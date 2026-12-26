@@ -44,6 +44,7 @@ pub(super) fn configured_run(
         base_url: format!("{}/v1", fake.base),
         dialect: None,
         max_output_tokens: 4096,
+        max_input_tokens: None,
         inputs: af_wire::inference::default_inputs(),
     });
     held.policy.model_context_tokens = PHYSICAL;

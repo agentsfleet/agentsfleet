@@ -36,6 +36,7 @@ async fn summarised(
         base_url: "https://model.fixture.test/v1".to_owned(),
         dialect: None,
         max_output_tokens: MODEL_OUTPUT,
+        max_input_tokens: None,
         inputs: vec![af_wire::inference::InputKind::Text],
     });
     let mut native = goals([evaluation("WAIT", Some(1.0), 0.0)]);
@@ -160,6 +161,7 @@ async fn a_summary_after_a_refused_length_asks_for_no_more_than_fits() -> crate:
             base_url: "https://model.fixture.test/v1".to_owned(),
             dialect: None,
             max_output_tokens: MODEL_OUTPUT,
+            max_input_tokens: None,
             inputs: vec![af_wire::inference::InputKind::Text],
         });
         let mut native = goals([evaluation("WAIT", Some(1.0), 0.0)]);

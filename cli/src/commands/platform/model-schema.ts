@@ -7,7 +7,7 @@ const text = Schema.String.check(Schema.isMinLength(1));
 const optionalNanos = Schema.optionalKey(Schema.NullOr(nanosSchema));
 const integer = Schema.Number.check(Schema.isInt32(), Schema.isGreaterThanOrEqualTo(0));
 const metadata = Schema.Struct({
-  display_name: text.check(Schema.isMaxLength(128)), context_cap_tokens: integer.check(Schema.isGreaterThan(0)),
+  display_name: text, context_cap_tokens: integer.check(Schema.isGreaterThan(0)),
   context_source_url: text.check(Schema.isMaxLength(2048)), context_verified_at: instant, advanced: Schema.Boolean,
 });
 const inputKind = Schema.Literals(["text", "image", "pdf", "audio", "video"]);
@@ -15,6 +15,7 @@ const inputs = Schema.Array(inputKind).check(Schema.isMinLength(1), Schema.isMax
 const inference = Schema.Struct({
   api: Schema.Literals(["chat", "responses", "messages", "gemini", "ollama"]), base_url: text,
   dialect: Schema.optionalKey(text), max_output_tokens: integer.check(Schema.isGreaterThan(0)),
+  max_input_tokens: Schema.optionalKey(integer.check(Schema.isGreaterThan(0))),
   inputs: Schema.optionalKey(inputs),
 });
 const price = Schema.Struct({

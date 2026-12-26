@@ -52,6 +52,7 @@ async fn should_refuse_a_custom_endpoint_whose_name_resolves_to_loopback() {
         base_url: endpoint,
         dialect: None,
         max_output_tokens: 4096,
+        max_input_tokens: None,
         inputs: af_wire::inference::default_inputs(),
     });
 

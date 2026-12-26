@@ -20,7 +20,7 @@ The `af_context` crate chooses which messages to include, and the runner asks th
 
 | Fact | Value | Source |
 |---|---|---|
-| Compaction fires at | 90 percent of the window, measured on input; the model's output allowance is not held back | `af_context::window` |
+| Compaction fires at | 90 percent of the longest prompt the model takes: its window, or `max_input_tokens` where the provider refuses a shorter one. Output is not held back | `af_context::window` |
 | History read in pages of | 64 complete groups | `af_context::plan` |
 | Recent groups kept verbatim | The newest that hold up to 20,000 estimated tokens, and always the newest one | `af_context::plan` (`RETAIN_RECENT_TOKENS`) |
 | Summary output | The model's output allowance that still fits the physical window; no size cap beyond the protocol frame (`af_wire::protocol::MESSAGE_BYTES_MAX`) | `af_context::summary`, `af_context::plan` |
@@ -66,7 +66,7 @@ It selects at least one complete group for the summary and keeps the most recent
 A small window keeps less: half of the room its fixed prompt, memory and current request leave.
 The newest group stays even when it is larger, unless it alone would not fit the window.
 
-If the summary request passes 90 percent of the model's physical window, the planner halves the number of selected groups until it does not.
+If the summary request passes 90 percent of the longest prompt the model takes, the planner halves the number of selected groups until it does not.
 It leaves the rest intact for later compaction.
 If no complete group fits, the planner returns a window error without sending a request.
 

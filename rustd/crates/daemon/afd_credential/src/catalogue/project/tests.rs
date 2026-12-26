@@ -24,6 +24,7 @@ fn row() -> Row {
             base_url: "https://api.openai.com/v1".into(),
             dialect: None,
             max_output_tokens: 8192,
+            max_input_tokens: None,
             inputs: af_wire::inference::default_inputs(),
         })),
     }

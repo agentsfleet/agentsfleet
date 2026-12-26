@@ -181,6 +181,11 @@ fn inference_validation_names_the_field_in_create_and_patch() {
             serde_json::json!(0),
             DETAIL_INFERENCE_OUTPUT,
         ),
+        (
+            "max_input_tokens",
+            serde_json::json!(0),
+            DETAIL_INFERENCE_INPUT,
+        ),
     ] {
         let mut inference = serde_json::json!({"api":"chat","base_url":"https://models.example/v1","max_output_tokens":4096});
         inference
@@ -194,6 +199,16 @@ fn inference_validation_names_the_field_in_create_and_patch() {
         assert_eq!(create(&body), Err(expected));
         assert_eq!(patch(&body), Err(expected));
     }
+}
+
+#[test]
+fn a_models_longest_prompt_is_kept() {
+    let mut body = body_with_inputs(&serde_json::json!(["text"]));
+    body["inference"]["max_input_tokens"] = 922_000.into();
+    let body = body.to_string();
+    let taken = create_request(body.as_bytes()).expect("a complete body");
+    let inference = taken.inference.as_ref().expect("a connection");
+    assert_eq!(inference.max_input_tokens, Some(922_000));
 }
 
 fn body_with_inputs(inputs: &serde_json::Value) -> serde_json::Value {

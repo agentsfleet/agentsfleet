@@ -28,6 +28,7 @@ fn provider(fake: &Fake, wire: Wire, budget: u32) -> Box<Provider> {
         base_url: format!("{}/v1", fake.base),
         dialect: None,
         max_output_tokens: CONTEXT,
+        max_input_tokens: None,
         inputs: af_wire::inference::default_inputs(),
     });
     // The run wire carries the saved physical limit separately from its operating budget.

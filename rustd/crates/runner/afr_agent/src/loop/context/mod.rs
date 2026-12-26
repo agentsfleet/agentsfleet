@@ -220,6 +220,11 @@ impl Harness<'_, '_> {
             .rfind(|percent| f32::from(*percent) / 100.0 <= threshold)
             .map_or(1, u32::from);
         let window = Window::new(self.shared.model_context_tokens, self.shared.output_tokens)?
+            .with_input_limit(
+                self.shared
+                    .inference
+                    .and_then(|settings| settings.max_input_tokens),
+            )
             .with_operating_tokens(self.shared.context.context_cap_tokens)
             .with_trigger_percent(percent);
         Ok((identity, window))

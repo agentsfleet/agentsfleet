@@ -27,6 +27,7 @@ fn settings(api: InferenceApi, limit: u32) -> ModelInference {
         base_url: "https://models.example.com/v1".into(),
         dialect: None,
         max_output_tokens: limit,
+        max_input_tokens: None,
         inputs: default_inputs(),
     }
 }

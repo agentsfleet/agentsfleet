@@ -119,7 +119,7 @@ Platform model defaults in the system workspace follow `model-<provider>` and re
 
 ### Routing from saved settings
 
-If requests reach the wrong endpoint, check `model.platform_models.inference`. It stores `api`, `base_url`, an optional `dialect`, `max_output_tokens`, and an optional `inputs` list. The provider and model names identify the row without choosing its endpoint or request format.
+If requests reach the wrong endpoint, check `model.platform_models.inference`. It stores `api`, `base_url`, an optional `dialect`, `max_output_tokens`, an optional `max_input_tokens`, and an optional `inputs` list. The provider and model names identify the row without choosing its endpoint or request format.
 
 The `inputs` list draws from `text`, `image`, `pdf`, `audio`, and `video`. An omitted `inputs` list defaults to `text` and `image`. Every explicit list must include `text` with no duplicate kinds.
 

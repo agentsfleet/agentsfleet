@@ -50,8 +50,8 @@ const modelSchema = z.strictObject({
   inputs_source_url: link.optional(),
   // Where `inference.max_output_tokens` was read. The reason says why the provider's own page does not settle it.
   max_output_source_url: link, max_output_verified_at: instant, max_output_unverified_reason: z.string().min(1).optional(),
-  // `max_input_tokens` is the longest prompt, when the provider refuses one before the window is full. An apply does not
-  // write it: the daemon has no field for it.
+  // `max_input_tokens` is the longest prompt, when the provider refuses one before the window is full. An apply writes it
+  // with the connection, and a run then summarizes at 90 percent of it.
   context: z.strictObject({ tokens: z.int32().positive(), max_input_tokens: z.int32().positive().optional(),
     source_url: link, verified_at: instant }).nullable(),
   context_unverified_reason: z.string().min(1).nullable(),
@@ -113,8 +113,9 @@ export function parseModels(list: unknown): Model[] {
 
 /** What the database should hold. A model whose context window nobody has proved stays out. */
 export function desiredRows(models: Model[]): ModelRow[] {
-  return models.flatMap(({ context, prices, ...model }) => context === null ? [] : [modelRowSchema.parse({
-    ...model, context_cap_tokens: context.tokens, context_source_url: context.source_url, context_verified_at: context.verified_at,
+  return models.flatMap(({ context, prices, inference, ...model }) => context === null ? [] : [modelRowSchema.parse({
+    ...model, inference: { ...inference, ...(context.max_input_tokens && { max_input_tokens: context.max_input_tokens }) },
+    context_cap_tokens: context.tokens, context_source_url: context.source_url, context_verified_at: context.verified_at,
     prices: prices.map((price) => ({ ...price,
       ...Object.fromEntries(RATES.map((rate) => [`${rate}_nanos_per_mtok`, toNanos(price[rate])])) })),
   })]);

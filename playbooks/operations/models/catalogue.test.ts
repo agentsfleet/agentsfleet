@@ -122,10 +122,14 @@ describe("entries", () => {
   });
 
   // The daemon refuses a field it does not know, so one here would cost the model its connection.
-  test("where a limit was read and the longest prompt stay out of the stored row", () => {
+  test("where a limit was read stays out of the stored row", () => {
+    expect(desiredRows(parseModels(list(model(LISTED_OUTPUT))))).toEqual(desiredRows([model()]));
+  });
+
+  test("the longest prompt is stored with the connection, and only where a provider has one", () => {
     const context = { tokens: 1_050_000, max_input_tokens: 922_000, source_url: "https://openrouter.ai/api/v1/models", verified_at: START };
-    const plain = model({ context: { tokens: 1_050_000, source_url: context.source_url, verified_at: START } });
-    expect(desiredRows(parseModels(list(model({ context, ...LISTED_OUTPUT }))))).toEqual(desiredRows([plain]));
+    expect(desiredRows(parseModels(list(model({ context }))))[0]?.inference).toEqual({ ...model().inference, max_input_tokens: 922_000 });
+    expect(desiredRows([model()])[0]?.inference).toEqual(model().inference);
   });
 
   test.each([

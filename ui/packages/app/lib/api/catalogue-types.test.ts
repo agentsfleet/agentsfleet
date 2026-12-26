@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { METADATA, PRICE } from "@/tests/helpers/catalogue-fixtures";
-import { metadataSchema,
+import { inferenceSchema, metadataSchema,
   nanosSchema, priceSchema } from "./catalogue-types";
 
 describe("catalogue validation", () => {
   it("accepts metadata, nullable cache writes and empty conditions", () => {
     expect(metadataSchema.parse(METADATA)).toEqual(METADATA);
     expect(priceSchema.parse(PRICE)).toEqual(PRICE);
+  });
+  it("reads a model's longest prompt where it has one, and refuses none at all", () => {
+    const inference = { api: "responses", base_url: "https://api.openai.com/v1", max_output_tokens: 128_000 };
+    expect(inferenceSchema.parse({ ...inference, max_input_tokens: 922_000 }).max_input_tokens).toBe(922_000);
+    expect(inferenceSchema.parse(inference)).toEqual(inference);
+    expect(inferenceSchema.safeParse({ ...inference, max_input_tokens: 0 }).success).toBe(false);
   });
   it.each(["bad", "-1", "1.5", "01", "9223372036854775808"])("returns validation errors for invalid nanos %s", (value) => {
     expect(nanosSchema.safeParse(value).success).toBe(false);
