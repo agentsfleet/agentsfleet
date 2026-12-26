@@ -821,7 +821,6 @@ dependencies = [
  "afd_turns",
  "afd_vault",
  "axum",
- "const_format",
  "futures-util",
  "garde",
  "headers",
