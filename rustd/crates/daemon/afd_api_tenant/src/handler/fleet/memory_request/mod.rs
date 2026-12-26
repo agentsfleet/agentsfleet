@@ -44,7 +44,7 @@ const QUERY_TEXT: &str = "query";
 const QUERY_CATEGORY: &str = "category";
 
 /// The refusal a query string this daemon cannot decode earns.
-const DETAIL_MALFORMED_QUERY: &str = "The search or category could not be read. Type it again";
+const DETAIL_MALFORMED_QUERY: &str = "The search or category could not be read; type it again";
 
 /// The refusal a limit that is not a positive integer earns.
 const DETAIL_LIMIT: &str = "limit must be a positive integer";
@@ -54,7 +54,7 @@ const DETAIL_KEY_BOUNDS: &str = "Memory key must be 1 to 2,668 bytes, without a 
 
 /// The refusal a key this daemon cannot decode earns.
 const DETAIL_KEY_ENCODING: &str =
-    "Memory key could not be read from the address. Copy it from the list of memories";
+    "Memory key could not be read from the address; copy it from the list of memories";
 
 /// Which rows the caller asked for, holding the text they asked with.
 ///

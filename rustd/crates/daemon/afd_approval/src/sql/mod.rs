@@ -19,11 +19,9 @@
 ///
 /// # Newest first, because the page is now every state at once
 ///
-/// This read was oldest-first while `status` was mandatory. Now that an
-/// absent `status` returns all five states, `LIMIT` picks from the whole
-/// history, and oldest-first would make page one the fifty most ANCIENT gates
-/// in the workspace — settled rows from months ago, with today's queue off the
-/// page.
+/// An absent `status` returns all five states, so `LIMIT` picks from the whole
+/// history. Oldest-first would fill page one with the workspace's most ancient
+/// gates, and leave today's queue off it.
 ///
 /// # The keyset predicate compares uuid to uuid
 ///

@@ -31,7 +31,7 @@ pub const DETAIL_APIKEY_MUST_REVOKE_FIRST: &str = "Active key must be revoked be
 
 /// Its refusal for a malformed provider API-key identifier.
 pub const DETAIL_APIKEY_ID: &str =
-    "That is not an API key's identifier. Copy it from the list of API keys";
+    "That is not an API key's identifier; copy it from the list of API keys";
 
 /// The detail when the identity provider cannot serve an API-key operation.
 pub const DETAIL_PROVIDER_UNAVAILABLE: &str = "Identity provider unavailable";

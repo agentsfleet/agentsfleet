@@ -18,7 +18,7 @@ pub const DATA_REQUIRED: &str = "secret data must be a non-empty JSON object";
 
 /// `MSG_SECRET_DATA_TOO_LARGE`.
 pub const DATA_TOO_LARGE: &str =
-    "The secret's value is larger than 1 MiB. Split it into several secrets.";
+    "The secret's value is larger than 1 MiB; split it into several secrets";
 
 /// `MSG_SECRET_NOT_FOUND`.
 pub const NOT_FOUND: &str = "secret not found in this workspace";

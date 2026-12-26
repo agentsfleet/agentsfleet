@@ -77,11 +77,33 @@ pub fn walk(query: &str, ceiling: Ceiling) -> Result<Walk, Refusal> {
 mod tests {
     use af_core::paging::{PagingRefusal, Walk};
     use af_validate::Ceiling;
+    use http::StatusCode;
+
+    use crate::handler::Refusal;
+
+    type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    /// The status, the code and the sentence a caller reads.
+    type Told = (StatusCode, Option<String>, Option<String>);
+
+    async fn told(refused: Refusal) -> Outcome<Told> {
+        let response = axum::response::IntoResponse::into_response(refused);
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
+        let body: serde_json::Value = serde_json::from_slice(&body)?;
+        let field = |name| Some(body.get(name)?.as_str()?.to_owned());
+        Ok((status, field("error_code"), field("detail")))
+    }
+
+    fn refusal(detail: &str) -> Told {
+        let code = Some("UZ-REQ-001".to_owned());
+        (StatusCode::BAD_REQUEST, code, Some(detail.to_owned()))
+    }
 
     /// A runner form-encodes the cursor and a browser escapes its colons; both
     /// read as the row the page before ended on.
-    #[test]
-    fn a_page_is_read_from_its_query_and_a_foreign_one_is_refused() {
+    #[tokio::test]
+    async fn a_page_is_read_from_its_query_and_a_foreign_one_is_refused() -> Outcome {
         let ceiling = Ceiling::new(100, 50);
         let row = "0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011";
         assert_eq!(super::walk("", ceiling).ok(), Some(Walk::first(50)));
@@ -94,22 +116,25 @@ mod tests {
                 .map(|after| after.to_string()),
             Some(format!("1970-01-01T00:00:02Z:{row}"))
         );
-        for refused in [
-            "limit=0",
-            "limit=101",
-            "starting_after=%",
-            "starting_after=x",
+        let limit = "limit must be between 1 and 100";
+        let cursor = "starting_after must be a cursor issued under the same sort";
+        for (query, detail) in [
+            ("limit=0", limit),
+            ("limit=101", limit),
+            ("starting_after=%", cursor),
+            ("starting_after=x", cursor),
         ] {
-            assert!(super::walk(refused, ceiling).is_err(), "{refused}");
+            let refused = super::walk(query, ceiling).err().ok_or(query)?;
+            assert_eq!(told(refused).await?, refusal(detail), "{query}");
         }
+        Ok(())
     }
 
     /// The limit sentence names the deployment's ceiling; sort and cursor
     /// refusals keep the shared sentences, whatever the ceiling.
     #[tokio::test]
-    async fn each_paging_refusal_reads_as_its_own_sentence()
-    -> Result<(), Box<dyn std::error::Error>> {
-        for (refusal, detail) in [
+    async fn each_paging_refusal_reads_as_its_own_sentence() -> Outcome {
+        for (paging, detail) in [
             (PagingRefusal::Limit, "limit must be between 1 and 500"),
             (
                 PagingRefusal::Sort,
@@ -120,22 +145,8 @@ mod tests {
                 "starting_after must be a cursor issued under the same sort",
             ),
         ] {
-            let response = axum::response::IntoResponse::into_response(super::refused(
-                refusal,
-                Ceiling::new(500, 50),
-            ));
-            assert_eq!(response.status(), http::StatusCode::BAD_REQUEST);
-            let body: serde_json::Value = serde_json::from_slice(
-                &axum::body::to_bytes(response.into_body(), usize::MAX).await?,
-            )?;
-            assert_eq!(
-                body.get("error_code").and_then(serde_json::Value::as_str),
-                Some("UZ-REQ-001")
-            );
-            assert_eq!(
-                body.get("detail").and_then(serde_json::Value::as_str),
-                Some(detail)
-            );
+            let refused = super::refused(paging, Ceiling::new(500, 50));
+            assert_eq!(told(refused).await?, refusal(detail));
         }
         Ok(())
     }

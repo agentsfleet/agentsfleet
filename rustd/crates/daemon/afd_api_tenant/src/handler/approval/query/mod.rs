@@ -51,7 +51,7 @@ const DETAIL_CURSOR: &str = "invalid cursor";
 ///
 /// Every spelling the column holds is served, so this names a value that is
 /// not one of them rather than one the filter merely cannot express.
-const DETAIL_STATUS: &str = "status must be pending, approved, denied or archived";
+const DETAIL_STATUS: &str = "status must be pending, approved, denied, archived or answered";
 
 /// The refusal a fleet id that is not an identifier earns.
 ///

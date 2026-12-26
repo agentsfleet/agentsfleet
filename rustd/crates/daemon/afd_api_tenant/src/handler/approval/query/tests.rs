@@ -67,13 +67,12 @@ fn the_three_filters_are_read_off_the_string() {
 fn every_state_a_row_can_be_in_maps_to_the_status_it_names() {
     // Every one, not the two the other cases happen to reach: `approved` and
     // `denied` could be swapped and the integration case that reads an empty
-    // page would pass either way. `archived` is the one that was
-    // unreachable — a state the column really holds, which the filter refused
-    // because it routed through the WRITER's three-arm vocabulary.
+    // page would pass either way.
     assert_eq!(parsed("status=approved").status, Some(GateStatus::Approved));
     assert_eq!(parsed("status=denied").status, Some(GateStatus::Denied));
     assert_eq!(parsed("status=archived").status, Some(GateStatus::Archived));
     assert_eq!(parsed("status=pending").status, Some(GateStatus::Pending));
+    assert_eq!(parsed("status=answered").status, Some(GateStatus::Answered));
 }
 
 #[test]

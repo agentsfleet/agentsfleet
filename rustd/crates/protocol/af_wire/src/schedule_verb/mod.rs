@@ -11,6 +11,8 @@
 
 use std::borrow::Cow;
 
+use af_validate::nul_free;
+use garde::Validate;
 use serde::{Deserialize, Serialize};
 
 /// `POST /v1/runners/me/runs/{run_id}/schedules` request.
@@ -120,42 +122,63 @@ pub enum TimerCancelCondition {
 
 /// `POST /v1/runners/me/runs/{run_id}/timers` request.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct TimerCreateRequest<'a> {
     /// The run's fencing token; a holder the fleet has superseded is refused.
+    #[garde(skip)]
     pub fencing_token: u64,
     /// The item this call is: a `UUIDv7` the runner mints once per call.
     #[serde(borrow)]
+    #[garde(skip)]
     pub item_id: Cow<'a, str>,
     /// The call's number within its run, from 1.
+    #[garde(skip)]
     pub call_number: u64,
     /// Prompt delivered to the fleet when the timer fires.
+    //
+    // Its length is bounded with the schedules' texts, by
+    // `afd_cron::validate::Fields` at the daemon, under the refusal they share.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(min_length = 1, max_length = 1_048_576, pattern = "\\S")
+    )]
     #[serde(borrow)]
+    #[garde(pattern(r"\S"), custom(nul_free))]
     pub prompt: Cow<'a, str>,
     /// One-shot timer delay in seconds (mutually exclusive with `cron_expression`).
+    #[cfg_attr(feature = "openapi", schema(minimum = 1))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[garde(inner(range(min = 1)))]
     pub duration_seconds: Option<u64>,
     /// Early-cancel condition for one-shot timers (`never`, `any`, or `sender`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[garde(skip)]
     pub timer_condition: Option<TimerCancelCondition>,
     /// Required `UUIDv7` sender id when `timer_condition` is `sender`.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    #[garde(skip)]
     pub cancel_sender_id: Option<Cow<'a, str>>,
     /// Five-field cron expression (mutually exclusive with `duration_seconds`).
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    #[garde(skip)]
     pub cron_expression: Option<Cow<'a, str>>,
     /// IANA timezone for `cron_expression`; defaults to `UTC`.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    #[garde(skip)]
     pub timezone: Option<Cow<'a, str>>,
     /// Disable deterministic Blake3 jitter for recurring crons.
     #[serde(default)]
+    #[garde(skip)]
     pub exact_timing: bool,
     /// Optional maximum recurring fire count before the cron retires.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[garde(inner(range(min = 1)))]
     pub max_iterations: Option<u32>,
     /// Keep the recurring timer alive after its owning task completes.
     #[serde(default)]
+    #[garde(skip)]
     pub daemon: bool,
 }
 

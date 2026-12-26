@@ -94,7 +94,7 @@ pub(crate) struct ResolvePath {
     ),
     params(
         afd_http::openapi::path::Workspace,
-        ("status" = Option<String>, Query, description = "Narrows to one state: \"pending\", \"approved\", \"denied\" or \"archived\". Omit it for every state."),
+        ("status" = Option<String>, Query, description = "Narrows to one state: \"pending\", \"approved\", \"denied\", \"archived\" or \"answered\". Omit it for every state."),
         ("fleet_id" = Option<String>, Query),
         ("gate_type" = Option<String>, Query),
         ("limit" = Option<String>, Query),

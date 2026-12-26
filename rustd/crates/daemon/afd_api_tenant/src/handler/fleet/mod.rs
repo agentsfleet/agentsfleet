@@ -55,7 +55,7 @@ const DETAIL_NAME: &str = "Fleet name must be 1 to 64 lower-case letters, digits
 
 /// The refusal a `starting_after` this daemon never issued earns.
 pub const DETAIL_INVALID_CURSOR: &str =
-    "This page of the list is no longer valid. Start again from the first page";
+    "This page of the list is no longer valid; start again from the first page";
 
 /// `GET /v1/workspaces/{workspace_id}/fleets` — one page, newest first.
 #[cfg_attr(feature = "openapi", utoipa::path(

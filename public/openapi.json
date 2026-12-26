@@ -14121,7 +14121,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "Narrows to one state: \"pending\", \"approved\", \"denied\" or \"archived\". Omit it for every state.",
+            "description": "Narrows to one state: \"pending\", \"approved\", \"denied\", \"archived\" or \"answered\". Omit it for every state.",
             "required": false,
             "schema": {
               "type": "string"
@@ -33446,7 +33446,7 @@
             ],
             "format": "int64",
             "description": "One-shot timer delay in seconds (mutually exclusive with `cron_expression`).",
-            "minimum": 0
+            "minimum": 1
           },
           "exact_timing": {
             "type": "boolean",
@@ -33469,11 +33469,14 @@
             ],
             "format": "int32",
             "description": "Optional maximum recurring fire count before the cron retires.",
-            "minimum": 0
+            "minimum": 1
           },
           "prompt": {
             "type": "string",
-            "description": "Prompt delivered to the fleet when the timer fires."
+            "description": "Prompt delivered to the fleet when the timer fires.",
+            "maxLength": 1048576,
+            "minLength": 1,
+            "pattern": "\\S"
           },
           "timer_condition": {
             "oneOf": [

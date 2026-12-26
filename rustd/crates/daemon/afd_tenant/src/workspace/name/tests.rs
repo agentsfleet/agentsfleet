@@ -58,8 +58,13 @@ fn the_cap_counts_the_bytes_an_index_entry_holds() {
             .is_some(),
         "1,334 letters of two bytes fit"
     );
-    assert!(
-        Chosen::parse(&format!("{at_cap}a")).is_err(),
+    let refused = Chosen::parse(&format!("{at_cap}a"))
+        .err()
+        .map(|refusal| (refusal.code(), refusal.to_string()));
+    let too_long = error::workspace_name_too_long();
+    assert_eq!(
+        refused,
+        Some((too_long.code(), too_long.to_string())),
         "one byte past it is refused"
     );
 }

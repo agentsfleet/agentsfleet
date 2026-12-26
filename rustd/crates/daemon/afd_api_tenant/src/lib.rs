@@ -146,18 +146,24 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
                 .merge(post(fleet::message_steer::steer::<D>).layer(DefaultBodyLimit::disable())),
         ),
         FleetRoute::TurnsStream => Some(get(handler::stream::fleet::<D>)),
-        FleetRoute::Schedules => {
-            let router = get(handler::schedule::list::<D>).post(handler::schedule::create::<D>);
-            Some(reading(router, TEXT_BODY_BYTES_MAX))
-        }
-        FleetRoute::Schedule => {
-            let router = get(handler::schedule::one::<D>)
-                .patch(handler::schedule::patch::<D>)
-                .delete(handler::schedule::purge::<D>);
-            Some(reading(router, TEXT_BODY_BYTES_MAX))
-        }
+        FleetRoute::Schedules => Some(schedules()),
+        FleetRoute::Schedule => Some(schedule()),
         FleetRoute::Subagents => Some(get(fleet::subagents::list::<D>)),
     }
+}
+
+/// A fleet's schedules: the list, and one more of them.
+fn schedules<D: TenantPlane>() -> MethodRouter<Arc<D>> {
+    let router = get(handler::schedule::list::<D>).post(handler::schedule::create::<D>);
+    reading(router, TEXT_BODY_BYTES_MAX)
+}
+
+/// One schedule of a fleet.
+fn schedule<D: TenantPlane>() -> MethodRouter<Arc<D>> {
+    let router = get(handler::schedule::one::<D>)
+        .patch(handler::schedule::patch::<D>)
+        .delete(handler::schedule::purge::<D>);
+    reading(router, TEXT_BODY_BYTES_MAX)
 }
 
 /// Selects the handler for a connector route the caller proves with a bearer.

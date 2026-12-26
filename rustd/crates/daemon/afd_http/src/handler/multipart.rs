@@ -30,9 +30,9 @@ const PART_FRAMING_BYTES_MAX: usize = 64 * 1024;
 const FRAMING_SLICE_BYTES: usize = 4 * 1024;
 const DETAIL_INVALID_MULTIPART: &str = "Request body is not valid multipart/form-data";
 const DETAIL_MALFORMED_MULTIPART: &str =
-    "The upload was damaged or cut short. Attach the files again";
+    "The upload was damaged or cut short; attach the files again";
 const DETAIL_FRAMING_TOO_LARGE: &str =
-    "A file's name is too long to upload. Rename the file and attach it again";
+    "A file's name is too long to upload; rename the file and attach it again";
 const DETAIL_REQUEST_FIRST: &str = "Multipart body must begin with a request part";
 const DETAIL_ONLY_FILES_FOLLOW: &str =
     "Multipart body accepts only a leading request part followed by file parts";

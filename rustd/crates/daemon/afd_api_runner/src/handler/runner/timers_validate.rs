@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use af_core::id::Uuid7;
+use af_validate::Sentences;
 use af_wire::schedule_verb::{TimerCancelCondition, TimerCreateRequest, TimerSummary};
 use afd_cron::model::DEFAULT_TIMEZONE;
 use afd_cron::timer::next_cron_fire;
@@ -10,6 +11,7 @@ use afd_cron::{CancelCondition, Timer, TimerType, validate};
 use afd_http::handler::Refusal;
 use afd_http::handler::parse_id;
 use afd_http::handler::schedule::checked;
+use garde::Validate as _;
 use jiff::SignedDuration;
 
 const DETAIL_PROMPT: &str = "prompt must hold text, with no NUL";
@@ -21,6 +23,15 @@ const DETAIL_SENDER_FORBIDDEN: &str =
     "cancel_sender_id is only allowed when timer_condition is sender";
 const DETAIL_MAX_ITERATIONS: &str = "max_iterations must be at least 1";
 const DETAIL_CRON_NEVER: &str = "cron_expression has no upcoming fire instant";
+
+/// The sentence each field out of its bounds earns.
+const INVALID: Sentences = Sentences::new(
+    &[
+        ("prompt", DETAIL_PROMPT),
+        ("max_iterations", DETAIL_MAX_ITERATIONS),
+    ],
+    DETAIL_DURATION,
+);
 
 pub(super) struct ValidatedTimer<'a> {
     pub(super) timer_type: TimerType,
@@ -36,17 +47,14 @@ pub(super) fn validate_create<'a>(
     timer_id: &Uuid7,
     now: jiff::Timestamp,
 ) -> Result<ValidatedTimer<'a>, Refusal> {
-    if request.prompt.trim().is_empty() || request.prompt.contains('\0') {
-        return Err(Refusal::malformed(DETAIL_PROMPT));
-    }
+    request
+        .validate()
+        .map_err(|report| Refusal::malformed(INVALID.pick(&report)))?;
     // The one ceiling every text has, as a schedule's message has it.
     checked(validate::Fields {
         message: Some(&request.prompt),
         ..validate::Fields::default()
     })?;
-    if request.max_iterations == Some(0) {
-        return Err(Refusal::malformed(DETAIL_MAX_ITERATIONS));
-    }
     match (request.duration_seconds, request.cron_expression.as_deref()) {
         (Some(seconds), None) => validate_one_shot(request, seconds, now),
         (None, Some(cron)) => validate_cron(request, timer_id, cron, now),
@@ -59,9 +67,6 @@ fn validate_one_shot<'a>(
     seconds: u64,
     now: jiff::Timestamp,
 ) -> Result<ValidatedTimer<'a>, Refusal> {
-    if seconds == 0 {
-        return Err(Refusal::malformed(DETAIL_DURATION));
-    }
     let condition = match request.timer_condition.unwrap_or_default() {
         TimerCancelCondition::Never => CancelCondition::Never,
         TimerCancelCondition::Any => CancelCondition::Any,

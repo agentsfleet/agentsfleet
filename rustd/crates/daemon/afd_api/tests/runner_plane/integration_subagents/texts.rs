@@ -41,6 +41,43 @@ impl Asked<'_> {
         );
         assert!(detail.starts_with(names), "{names}: {detail}");
     }
+
+    /// Saves a role at every ceiling, and none past one.
+    async fn roles(&self, longest: &str, longer: &str) {
+        let route = "subagent_roles";
+        let role = |name: &str, prompt: &str| json!({"name": name, "description": longest, "system_prompt": prompt});
+        let saved = self.post(route, 1, role(&name(NAME), longest)).await;
+        assert_eq!(saved.status(), StatusCode::CREATED);
+        let past = role(&name(NAME + 1), "p");
+        self.refused(route, 2, past, "name must be").await;
+        let past = role("r", longer);
+        self.refused(route, 3, past, "system_prompt must be").await;
+    }
+
+    /// Starts a subagent of the longest role, and answers its lane.
+    async fn start(&self, longest: &str, longer: &str) -> String {
+        let route = "subagents";
+        let start = |prompt: &str, role: &str| json!({"type_name": name(NAME), "role": role, "prompt": prompt, "workspace": "inherit"});
+        let started = self.post(route, 4, start(longest, &name(NAME))).await;
+        assert_eq!(started.status(), StatusCode::CREATED);
+        let started = json_body(started).await;
+        let child = text(&started, "conversation_id").expect("the subagent's lane");
+        let past = start(longer, "r");
+        self.refused(route, 5, past, "prompt must be").await;
+        let past = start("p", &name(NAME + 1));
+        self.refused(route, 6, past, "role must be").await;
+        child.to_owned()
+    }
+
+    /// Tells the subagent in lane `child` as much as one message holds.
+    async fn tell(&self, child: &str, longest: &str, longer: &str) {
+        let route = "subagents/messages";
+        let tell = |message: &str| json!({"recipient_lane_id": child, "message": message});
+        let told = self.post(route, 7, tell(longest)).await;
+        assert_eq!(told.status(), StatusCode::ACCEPTED);
+        self.refused(route, 8, tell(longer), "message must be")
+            .await;
+    }
 }
 
 /// A name of `bytes` in digests, which no index compression shortens.
@@ -75,48 +112,9 @@ async fn integration_subagent_texts_reach_the_ceiling_and_names_what_an_index_ho
     // Each quote is two bytes once escaped, so the body is twice its text.
     let (longest, longer) = ("\"".repeat(TEXT), "\"".repeat(TEXT + 1));
 
-    let role = |name: &str, prompt: &str| json!({"name": name, "description": longest, "system_prompt": prompt});
-    let saved = asked
-        .post("subagent_roles", 1, role(&name(NAME), &longest))
-        .await;
-    assert_eq!(saved.status(), StatusCode::CREATED);
-    asked
-        .refused(
-            "subagent_roles",
-            2,
-            role(&name(NAME + 1), "p"),
-            "name must be",
-        )
-        .await;
-    asked
-        .refused(
-            "subagent_roles",
-            3,
-            role("r", &longer),
-            "system_prompt must be",
-        )
-        .await;
-
-    let start = |prompt: &str, role: &str| json!({"type_name": name(NAME), "role": role, "prompt": prompt, "workspace": "inherit"});
-    let started = asked
-        .post("subagents", 4, start(&longest, &name(NAME)))
-        .await;
-    assert_eq!(started.status(), StatusCode::CREATED);
-    let started = json_body(started).await;
-    let child = text(&started, "conversation_id").expect("the subagent's lane");
-    asked
-        .refused("subagents", 5, start(&longer, "r"), "prompt must be")
-        .await;
-    asked
-        .refused("subagents", 6, start("p", &name(NAME + 1)), "role must be")
-        .await;
-
-    let tell = |message: &str| json!({"recipient_lane_id": child, "message": message});
-    let told = asked.post("subagents/messages", 7, tell(&longest)).await;
-    assert_eq!(told.status(), StatusCode::ACCEPTED);
-    asked
-        .refused("subagents/messages", 8, tell(&longer), "message must be")
-        .await;
+    asked.roles(&longest, &longer).await;
+    let child = asked.start(&longest, &longer).await;
+    asked.tell(&child, &longest, &longer).await;
 
     cleanup.finish().await.expect("cleanup rows");
     database.close().await;

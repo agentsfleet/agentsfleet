@@ -41,15 +41,32 @@ async fn integration_many_schedules_list_whole_and_fleet_delete_cascades() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 
-    let read = async |query: &str| {
-        let path = format!("{}{query}", fixture.collection());
-        json_body(send(&router, Method::GET, &path, Some(&fixture.token), "").await).await
-    };
-    let first = read("").await;
+    let first = read(&router, &fixture, "").await;
     assert_eq!(schedules(&first).len(), 50, "one page when none is asked");
     assert_first_page_opens_the_fleet(&router, &fixture, &first).await;
+    let (mut seen, pages) = every_page(&router, &fixture).await;
+    assert_eq!((seen.len(), pages), (SEEDED + 1, 2));
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), SEEDED + 1, "each schedule once");
+    let refused = read(&router, &fixture, "?starting_after=page-2").await;
+    assert_eq!(field(&refused, "error_code"), "UZ-REQ-001", "{refused}");
+
+    delete_fleet_and_verify_cascade(&router, &fixture).await;
+    fixture.cleanup().await;
+}
+
+/// One page of the fleet's schedules, as `query` asks for it.
+async fn read(router: &axum::Router, fixture: &Fixture, query: &str) -> serde_json::Value {
+    let path = format!("{}{query}", fixture.collection());
+    json_body(send(router, Method::GET, &path, Some(&fixture.token), "").await).await
+}
+
+/// Every schedule's id, read 100 at a time along the cursor, and how many
+/// pages that took.
+async fn every_page(router: &axum::Router, fixture: &Fixture) -> (Vec<String>, usize) {
     let mut seen = Vec::new();
-    let mut page = read("?limit=100").await;
+    let mut page = read(router, fixture, "?limit=100").await;
     let mut pages = 1;
     loop {
         seen.extend(
@@ -58,22 +75,14 @@ async fn integration_many_schedules_list_whole_and_fleet_delete_cascades() {
                 .map(|row| field(row, "schedule_id").to_owned()),
         );
         let Some(cursor) = page.get("next_cursor").and_then(serde_json::Value::as_str) else {
-            break;
+            return (seen, pages);
         };
         // As a browser escapes it.
         let cursor = cursor.replace(':', "%3A");
-        page = read(&format!("?limit=100&starting_after={cursor}")).await;
+        let next = format!("?limit=100&starting_after={cursor}");
+        page = read(router, fixture, &next).await;
         pages += 1;
     }
-    assert_eq!((seen.len(), pages), (SEEDED + 1, 2));
-    seen.sort();
-    seen.dedup();
-    assert_eq!(seen.len(), SEEDED + 1, "each schedule once");
-    let refused = read("?starting_after=page-2").await;
-    assert_eq!(field(&refused, "error_code"), "UZ-REQ-001", "{refused}");
-
-    delete_fleet_and_verify_cascade(&router, &fixture).await;
-    fixture.cleanup().await;
 }
 
 /// The fleet's own page carries the first page of its schedules, and the cursor
