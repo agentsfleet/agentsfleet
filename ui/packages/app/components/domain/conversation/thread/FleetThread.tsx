@@ -166,7 +166,7 @@ function useThreadRuntime(props: FleetThreadProps) {
     return deliver(message);
   }, [deliver]);
   const {entries: messages, convertEntry: convertMessage} = useFleetThreadEntries(stream.turns, stream.convertTurn);
-  const adapters = useMemo(() => ({attachments: FileAttachmentAdapter.forComposer()}), []);
+  const adapters = useMemo(() => ({attachments: new FileAttachmentAdapter()}), []);
   // Queueing permits another send while this viewer's newest reply runs.
   const queue = useFleetSteerQueue(onNew, runtimeRef);
   const isRunning = useMemo(() => reportsOwnRun(stream.turns, subject), [stream.turns, subject]);

@@ -113,10 +113,10 @@ describe("RepositoryDirectoryDialog", () => {
     );
 
     const search = await screen.findByRole("searchbox", { name: "Search GitHub repositories" });
+    const more = await screen.findByRole("button", { name: "Load more repositories" });
     expect(onStatus).toHaveBeenCalledWith(true);
-
     // Load page 2.
-    fireEvent.click(screen.getByRole("button", { name: "Load more repositories" }));
+    fireEvent.click(more);
     await screen.findByLabelText("acme/gamma");
 
     // Keyboard: Enter / Down from search moves to first checkbox; Up returns to search.
@@ -299,10 +299,10 @@ describe("RepositoryDirectoryDialog", () => {
       />,
     );
     const search = await screen.findByRole("searchbox", { name: "Search GitHub repositories" });
+    const box = await screen.findByLabelText("acme/alpha");
     fireEvent.keyDown(search, { key: "a" });
     fireEvent.keyDown(search, { key: "Enter", isComposing: true });
     fireEvent.keyDown(search, { key: "Enter" });
-    const box = screen.getByLabelText("acme/alpha");
     expect(document.activeElement).toBe(box);
     fireEvent.keyDown(box, { key: "Tab" });
 

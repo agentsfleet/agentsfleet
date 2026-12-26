@@ -66,7 +66,7 @@ export function RefreshVisualFixture() {
   const onNew = useCallback(async (message: AppendMessage) => {
     setSent(previous => [...previous, {id: `local-${previous.length}`, role: "user", content: [{type: "text", text: fleetMessageText(message)}], metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);
   }, []);
-  const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
+  const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const messages = useMemo(() => [...(scenario === "wake-up" || scenario === "error" ? grouped.entries.map(grouped.convertEntry) : conversation(turns, started)), ...sent], [turns, started, sent, scenario, grouped.entries, grouped.convertEntry]);
   const runtime = useExternalStoreRuntime({ messages, isDisabled: archived, isRunning: !archived && scenario === "running",
     convertMessage: (message: ThreadMessageLike) => message,

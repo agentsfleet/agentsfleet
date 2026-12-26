@@ -137,7 +137,7 @@ export function FleetStopFixture() {
   const turnStop = useTurnStop(WORKSPACE, FLEET_ID, turns, reconcile);
   const grouped = useFleetThreadEntries(turns, convertTurn);
   const messages = useMemo(() => grouped.entries.map(grouped.convertEntry), [grouped]);
-  const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
+  const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const runtimeRef = useRef<AssistantRuntime | null>(null);
   const onNew = async () => {};
   const queue = useFleetSteerQueue(onNew, runtimeRef);

@@ -25,6 +25,12 @@ facts.
 - Use the root `packageManager` pin for Bun installation and JavaScript tooling.
   Run package binaries with `bun run --bun` or `bunx --bun`. Node.js and npm
   stay in CLI release workflows.
+- For every PR, add 10 to the minor number in the latest `origin/main:VERSION`
+  and reset the patch to zero (for example, `0.450.0` → `0.460.0`). Bump once
+  per PR. If another PR changes the base version, recalculate from the new base.
+  Update `VERSION`, run `make sync-version`, refresh `rustd/Cargo.lock` with
+  `(cd rustd && cargo metadata --format-version 1 > /dev/null)`, then run
+  `make check-version`. Commit the synchronized files together.
 - Drive work with `orly gate` (work → verify → pr). Hooks run `orly gate work`;
   `orly gate pr` runs by hand at CHORE(close), before `gh pr create`.
   `.orly/orly.json` declares `verify.lint`, `verify.unit`,

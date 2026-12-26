@@ -268,7 +268,8 @@ describe("FleetThreadViewport scroll", () => {
       if (sent === null) throw new Error("the sent turn is not the top anchor");
       Object.defineProperties(sent, { offsetTop: { value: SENT_TOP_PX }, offsetHeight: { value: SENT_HEIGHT_PX } });
       browser.layout(frame.log, frame.content);
-      expect(frame.scrollTo).toHaveBeenLastCalledWith({ top: SENT_TOP_PX, behavior: "instant" });
+      // The viewport reserves space first, then positions the question on the next frame.
+      browser.layout();
       expect(frame.viewport.scrollTop).toBe(SENT_TOP_PX);
       // Room below the short reply: the sent turn's top plus a frame, less the log.
       const reserve = view.container.querySelector<HTMLElement>(RESERVE);
@@ -277,6 +278,7 @@ describe("FleetThreadViewport scroll", () => {
       view.rerender(<View messages={[...RUNNING_TURN.slice(0, 3), { id: "turn-1:reply", role: "assistant", content: "Rolling out to 5% of hosts." }]} turnsCount={2} isRunning />);
       frame.size.log = 1_100;
       browser.layout(frame.log, frame.content, reserve?.previousElementSibling ?? frame.content);
+      browser.layout();
       expect(frame.scrollTo).toHaveBeenCalledTimes(2);
       expect(frame.viewport.scrollTop).toBe(SENT_TOP_PX);
       expect(reserve?.style.height).toBe("120px");

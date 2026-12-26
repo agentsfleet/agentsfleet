@@ -21,6 +21,7 @@ const DRY_SERVER_COMMAND =
 // Pure JavaScript transport, analytics, and logic-only mocks run on desktop once.
 const MOBILE_DRY_SPECS: RegExp[] = [
   /\/a11y\.spec\.ts$/,
+  /\/account-setup\.spec\.ts$/,
   /\/account-settings\.spec\.ts$/,
   /\/appearance-toggle\.spec\.ts$/,
   /\/auth-theme\.spec\.ts$/,
@@ -34,6 +35,8 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/fleet-chat-disclosures\.spec\.ts$/,
   /\/fleet-config-summary\.spec\.ts$/,
   /\/fleet-conversation-(motion|performance|preview)\.spec\.ts$/,
+  /\/fleet-interactions\.spec\.ts$/,
+  /\/fleet-markdown\.spec\.ts$/,
   /\/fleet-navigation-labels\.spec\.ts$/,
   /\/fleet-scenario-acceptance\.spec\.ts$/,
   /\/fleet-summary-layout\.spec\.ts$/,
@@ -47,6 +50,7 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/mobile-dashboard\.spec\.ts$/,
   /\/new-fleet\.spec\.ts$/,
   /\/oauth-facade\.spec\.ts$/,
+  /\/repo-picker-parity\.spec\.ts$/,
   /\/resource-settings\.spec\.ts$/,
   /\/smoke\.spec\.ts$/,
   /\/turn-surfaces\.spec\.ts$/,

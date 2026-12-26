@@ -7,6 +7,7 @@ import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { OutputPanel, Time, cn } from "@agentsfleet/design-system";
 import { CompactToolResult, compactResult, resourceList } from "./CompactToolResult";
 import { ToolCallBody, ToolPreviewCopy } from "./FleetToolCallBody";
+import { ToolDisclosure } from "./ToolDisclosure";
 import { ToolCallInputPreview } from "./FleetToolInputElements";
 import { CELL_STATE, outputPreview } from "./copy/tool-call-copy";
 import { TOOL_BODY, TOOL_NAME, type ToolCopy } from "./presentation/tool-call-shape";
@@ -86,6 +87,16 @@ export function ToolCallDetails(props: ToolDetailsProps) {
       {argsText === undefined || onlyServer ? null : <FleetPayloadDisclosure json={argsText} label="Recorded input" />}
     </>;
   }
+  const recordedInput = argsText === undefined ? null : <FleetPayloadDisclosure json={argsText} label="Recorded input" />;
+  if (name === TOOL_NAME.SCREENSHOT && state === CELL_STATE.SUCCEEDED) {
+    return <ToolDisclosure label="Capture details">
+      <div className="space-y-sm px-md pb-md text-label text-muted-foreground">
+        <div className="flex items-center justify-between"><CallDuration running={false} />{copy}</div>
+        {body}
+        {recordedInput}
+      </div>
+    </ToolDisclosure>;
+  }
   const title = receiptPanelTitle(name);
   return <><OutputPanel header={<><Icon size={16} weight={weight} aria-hidden="true" /><span title={name}>{title ?? `Action · ${name}`}{title && <span className="sr-only"> ({name})</span>}</span>
     {copy}</>} footer={footer}>
@@ -97,7 +108,7 @@ export function ToolCallDetails(props: ToolDetailsProps) {
         {body}
       </div>
     </OutputPanel>
-    {argsText === undefined ? null : <FleetPayloadDisclosure json={argsText} label="Recorded input" />}</>;
+    {recordedInput}</>;
 }
 
 /** The native part clock only runs while its details are mounted. */

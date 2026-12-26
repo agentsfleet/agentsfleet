@@ -90,7 +90,7 @@ describe("dashboard entry — an account still opening", () => {
   ])("waits on account setup when a token with no tenant is refused %s", async (_where, status, code) => {
     network.mockResolvedValueOnce(problem(status, code));
     const entry = await DashboardIndexPage();
-    expect(entry.props.children.type).toBe(AccountSetup);
+    expect(entry.type).toBe(AccountSetup);
   });
 
   it("ends only the rejected session when Clerk still has the deleted account", async () => {

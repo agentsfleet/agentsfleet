@@ -5,7 +5,7 @@ import { readToolResult, type ToolResult } from "../../replies/fleetReplyMessage
 import { formatElapsed } from "@/lib/turns/run-figures-format";
 import { CELL_STATE, cellState, toolCopy } from "../copy/tool-call-copy";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
-import { pathArg, scalarArg, stringArg, urlArg } from "./tool-call-text";
+import { pathArg, stringArg, urlArg } from "./tool-call-text";
 import { processStatus, recordedSessionId } from "./tool-receipts";
 import { AGENTSFLEET_TURN_STATUS as TURN } from "@/lib/streaming/fleet-stream-row";
 import { isCommand, makesGood } from "./tool-recovery";
@@ -127,7 +127,7 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   };
   const recoveredCalls = new Set<string>();
   let state: CellState = CELL_STATE.SUCCEEDED;
-  let active: ToolActivity | undefined;
+  let lastActive: (typeof calls)[number] | undefined;
   let activeCount = 0;
   let firstFailure: (typeof calls)[number] | undefined;
   let firstProbe: (typeof calls)[number] | undefined;
@@ -145,7 +145,7 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
       recoveredCalls.add(call.toolCallId);
       continue;
     }
-    if (current === CELL_STATE.RUNNING) {active ??= toolActivity(call.toolName, call.args, current); activeCount++; continue;}
+    if (current === CELL_STATE.RUNNING) {lastActive = call; activeCount++; continue;}
     if (current === CELL_STATE.FAILED) {
       // A tool error explains a settled failure better than an earlier command exit.
       if (exited) firstProbe ??= call;
@@ -156,7 +156,8 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   }
   firstFailure ??= firstProbe;
   const recovery = recoveredCalls.size ? {recoveredCalls} : {};
-  if (active) {
+  if (lastActive) {
+    const active = toolActivity(lastActive.toolName, lastActive.args, CELL_STATE.RUNNING);
     const target = activeCount === 1 ? active.target : [active.target, `${activeCount} active`].filter(Boolean).join(" · ");
     return {...active, target, ...recovery};
   }
@@ -263,11 +264,12 @@ function describe(name: string, args: ToolArgs | undefined): Description {
 }
 
 function manageProcess(args: ToolArgs | undefined): Description {
-  const session = scalarArg(args, "process_id");
   const action = stringArg(args, "action");
-  const [running, done] = action === "send_input" ? ["Sending session input", "Sent session input"]
-    : action === "kill" ? ["Stopping command", "Stopped command"] : ["Reading session output", "Read session output"];
-  return {running, done, target: session === undefined ? "" : `session ${session}`, kind: "command"};
+  const [running, done] = action === "send_input" ? ["Sending input to background job", "Sent input to background job"]
+    : action === "kill" ? ["Stopping background job", "Stopped background job"]
+    : action === "list" ? ["Listing background jobs", "Listed background jobs"]
+    : ["Checking background job", "Checked background job"];
+  return {running, done, target: "", kind: "command"};
 }
 
 function catalogTarget(name: string, args: ToolArgs | undefined): string {

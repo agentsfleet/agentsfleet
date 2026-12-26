@@ -17,7 +17,7 @@ export function DurableTaskNextStep({task, resource, archived, tracking}: Props)
   let next: string | undefined;
   if (!archived && canWait && detail?.resource_version === task.resource_version && dependency?.active) {
     const checks = dependency.checks.filter(check => check.status !== "completed");
-    const wait = checks.length ? `Waiting for ${checks.map(check => check.name || "recorded checks").join(", ")} on ${dependency.head.slice(0, 7)}.`
+    const wait = checks.length ? `Waiting for ${checks.map(check => check.name || "recorded checks").join(", ")}.`
       : "Waiting for the fleet to confirm the checks.";
     next = resource.kind === "ready" ? wait : `Last confirmed: ${wait}`;
   }

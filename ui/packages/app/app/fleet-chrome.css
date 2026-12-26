@@ -393,9 +393,18 @@ a.upload-chip:is(:hover, :focus) .file-save { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .fleet-arriving-text .fleet-text-suffix, .fleet-arriving-text > :is(ul, ol, blockquote, pre) { animation: fleet-text-arrival 140ms ease-out; }
 }
-/* Already-recorded answers do not need an entrance animation when history mounts. */
-[data-skip-layout="true"] > [data-role="assistant"] { animation: none; }
 @keyframes fleet-text-arrival { from { opacity: .72; } }
+
+/* Include the space above the bubble in the scroll target without
+   adding a second gap between turns in history. */
+.fleet-thread-log [data-aui-top-anchor-user] {
+  margin-block-start: calc(-1 * var(--sp-lg));
+  padding-block-start: var(--sp-lg);
+}
+
+/* assistant-ui moves its spacer after the new rows on the next frame.
+   Keep it last during the handoff from a local send to the saved turn. */
+.fleet-thread-log [data-aui-top-anchor-reserve] { order: 1; }
 
 /* Group outputs underneath one heading without additional dividers. */
 .fleet-summary .summary-results > .work-section { border: 0; padding: 0; }

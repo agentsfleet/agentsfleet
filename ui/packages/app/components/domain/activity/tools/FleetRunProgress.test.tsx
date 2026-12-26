@@ -64,7 +64,7 @@ it("drops a pending full report when the turn changes and reads the new turn onl
   const progress = (turnId: string) => <FleetScopeProvider workspaceId="workspace" fleetId="fleet">
     <FleetRunProgress turnId={turnId} running={false} progress={readRunProgress(content)} /></FleetScopeProvider>;
   const view = render(progress("first"));
-  fireEvent.click(screen.getByText("Read hand-back"));
+  fireEvent.click(screen.getByText("Result"));
   fireEvent.click(screen.getByRole("button", {name: "Read full report"}));
   const signal = read.mock.calls[0]?.[1]?.signal as AbortSignal;
   expect(signal.aborted).toBe(false);
@@ -146,7 +146,7 @@ it("shows recorded failure details and keeps malformed IDs and control receipts 
     tool("interrupt_agent", {target: 9}, '{"previous_status":"failed"}')];
   render(<Progress content={content} running={false} />);
   const agents = screen.getByRole("region", {name: "Subagents"});
-  expect(within(agents).getByRole("listitem").textContent).toContain("Subagent 9");
+  expect(within(agents).getByRole("listitem").textContent).toContain("Agent 9");
   expect(within(agents).getByText("Failed")).toBeTruthy();
   expect(within(agents).getByText("Failure details")).toBeTruthy();
   expect(agents.querySelector("details p")?.textContent).toBe("Model unavailable");
@@ -157,7 +157,7 @@ it("renders an unnamed subagent using the kept output edge and a later wait stat
   const waited = tool("wait_agent", CHILD, '{"status":"interrupted"}');
   render(<Progress content={[spawn, waited]} running={false} />);
   const agents = screen.getByRole("region", {name: "Subagents"});
-  expect(within(agents).getByText("Subagent 1")).toBeTruthy();
+  expect(within(agents).getByText("Agent 1")).toBeTruthy();
   expect(within(agents).getByText("Interrupted")).toBeTruthy();
 });
 

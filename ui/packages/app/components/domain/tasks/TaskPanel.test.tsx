@@ -203,7 +203,7 @@ it("shows the native target immediately and its wait after expanding, without an
   const row = await screen.findByRole("button", {name: /PR #123 repair.*Waiting/});
   expect(row.getAttribute("aria-expanded")).toBe("false");
   await userEvent.click(row);
-  const wait = await screen.findByText("Waiting for check-42 on aaaaaaa.");
+  const wait = await screen.findByText("Waiting for check-42.");
   expect(wait.getAttribute("data-chat-loading")).toBe("true");
   expect(within(row).getByText("Waiting").getAttribute("data-chat-loading")).toBe("true");
   expect(within(screen.getByRole("region", {name: "Pull requests"})).getByRole("link").getAttribute("href")).toBe(target.url);
