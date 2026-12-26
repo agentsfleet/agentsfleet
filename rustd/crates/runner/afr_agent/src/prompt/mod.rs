@@ -18,7 +18,7 @@ use afr_tools::sandbox::{Checkout, checkouts};
 use jiff::tz::TimeZone;
 
 use memory::MemoryBlocks;
-use sections::{ENVIRONMENT, environment, integrations_block, tool_guidance};
+use sections::{ENVIRONMENT, apps_block, environment, tool_guidance};
 use tasks::Tasks;
 
 const TRUSTED_REPAIR_CONTEXT: &str = "## Trusted repair context";
@@ -115,7 +115,7 @@ impl Prompt {
                 sandbox,
                 fresh_sandbox,
             )),
-            integrations_block(
+            apps_block(
                 run.workspace_capabilities.as_ref(),
                 &run.policy.mcp_servers,
                 run.policy.network_policy.http_egress,

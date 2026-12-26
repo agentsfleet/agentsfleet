@@ -97,7 +97,7 @@ async fn waiting_on(fixture: &Fixture, head: &str) -> Uuid7 {
         .await
         .expect("seed transaction");
     sqlx::query(include_str!(
-        "../integration_fleet_durable_tasks/fixtures/seed_item.sql"
+        "../test_integration_fleet_durable_tasks/fixtures/seed_item.sql"
     ))
     .bind(&item)
     .bind(&fixture.fleet)

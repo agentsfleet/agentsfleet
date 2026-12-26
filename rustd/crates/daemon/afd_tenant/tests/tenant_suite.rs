@@ -44,37 +44,37 @@ mod onboarding_lane;
 #[path = "support/team_lane.rs"]
 mod team_lane;
 
-#[path = "integration_identity.rs"]
-mod integration_identity;
-#[path = "integration_invite_resolved_once.rs"]
-mod integration_invite_resolved_once;
-#[path = "integration_model_catalogue.rs"]
-mod integration_model_catalogue;
-#[path = "integration_onboarding.rs"]
-mod integration_onboarding;
-#[path = "integration_postgres_api_keys.rs"]
-mod integration_postgres_api_keys;
-#[path = "integration_signup.rs"]
-mod integration_signup;
-#[path = "integration_team.rs"]
-mod integration_team;
-#[path = "integration_team_email.rs"]
-mod integration_team_email;
-#[path = "integration_team_invites.rs"]
-mod integration_team_invites;
-#[path = "integration_team_members.rs"]
-mod integration_team_members;
-#[path = "integration_team_privacy.rs"]
-mod integration_team_privacy;
-#[path = "integration_team_races.rs"]
-mod integration_team_races;
-#[path = "integration_workspace_access_plan.rs"]
-mod integration_workspace_access_plan;
-#[path = "integration_workspace_credentials.rs"]
-mod integration_workspace_credentials;
-#[path = "integration_workspace_directory.rs"]
-mod integration_workspace_directory;
-#[path = "integration_workspace_membership.rs"]
-mod integration_workspace_membership;
-#[path = "integration_workspace_ownership.rs"]
-mod integration_workspace_ownership;
+#[path = "test_integration_identity.rs"]
+mod test_integration_identity;
+#[path = "test_integration_invite_resolved_once.rs"]
+mod test_integration_invite_resolved_once;
+#[path = "test_integration_model_catalogue.rs"]
+mod test_integration_model_catalogue;
+#[path = "test_integration_onboarding.rs"]
+mod test_integration_onboarding;
+#[path = "test_integration_postgres_api_keys.rs"]
+mod test_integration_postgres_api_keys;
+#[path = "test_integration_signup.rs"]
+mod test_integration_signup;
+#[path = "test_integration_team.rs"]
+mod test_integration_team;
+#[path = "test_integration_team_email.rs"]
+mod test_integration_team_email;
+#[path = "test_integration_team_invites.rs"]
+mod test_integration_team_invites;
+#[path = "test_integration_team_members.rs"]
+mod test_integration_team_members;
+#[path = "test_integration_team_privacy.rs"]
+mod test_integration_team_privacy;
+#[path = "test_integration_team_races.rs"]
+mod test_integration_team_races;
+#[path = "test_integration_workspace_access_plan.rs"]
+mod test_integration_workspace_access_plan;
+#[path = "test_integration_workspace_credentials.rs"]
+mod test_integration_workspace_credentials;
+#[path = "test_integration_workspace_directory.rs"]
+mod test_integration_workspace_directory;
+#[path = "test_integration_workspace_membership.rs"]
+mod test_integration_workspace_membership;
+#[path = "test_integration_workspace_ownership.rs"]
+mod test_integration_workspace_ownership;

@@ -1,4 +1,4 @@
-//! `[nats]`, `[identity]`, `[mcp]` and `[connectors]`.
+//! `[nats]`, `[identity]`, `[mcp]` and `[apps]`.
 
 use garde::Validate;
 use serde::Deserialize;
@@ -55,7 +55,7 @@ pub(in crate::config) struct Mcp {
 
 #[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
-pub(in crate::config) struct Connectors {
+pub(in crate::config) struct Apps {
     #[garde(inner(custom(|raw, &()| crate::config::urls::public(raw))))]
     pub slack_api_url: Option<String>,
     #[garde(dive)]

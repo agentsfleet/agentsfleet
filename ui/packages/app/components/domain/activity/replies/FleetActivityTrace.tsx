@@ -3,7 +3,7 @@ import { cn } from "@agentsfleet/design-system";
 import { readActivityTrace } from "./fleet-activity-trace";
 
 const ICONS = {files: FileTextIcon, images: ImagesIcon, agent: UsersIcon, edits: PencilSimpleIcon,
-  integration: PlugsConnectedIcon, process: TerminalWindowIcon, check: CheckCircleIcon};
+  app: PlugsConnectedIcon, process: TerminalWindowIcon, check: CheckCircleIcon};
 
 export function FleetActivityTrace({data}: {data: unknown}) {
   const rows = readActivityTrace(data);

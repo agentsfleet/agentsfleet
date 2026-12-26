@@ -8,7 +8,7 @@ CREATE SCHEMA runner;
 
 CREATE SCHEMA loops;
 
-CREATE SCHEMA connector;
+CREATE SCHEMA app;
 
 CREATE SCHEMA model;
 

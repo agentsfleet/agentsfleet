@@ -51,7 +51,7 @@ Log the event as `submitted`. A `delivered` label would imply that PostHog confi
 | Event | Fires when | Properties |
 |---|---|---|
 | `fleet_created` | The daemon saves a new fleet. Retrying the same creation sends no second event. | `fleet_id`, `origin` (`cli` for a terminal credential, `api` for an API key, `dashboard` for a browser session) |
-| `fleet_access_changed` | a grant is requested, approved, denied or revoked | `fleet_id`, `kind` (`secret` or `integration`), `change` |
+| `fleet_access_changed` | a grant is requested, approved, denied or revoked | `fleet_id`, `kind` (`secret` or `app`), `change` |
 | `fleet_completed` | The daemon settles a run's first report. Repeated reports send no event. | `workspace_id`, `fleet_id`, `turn_id`, `tokens`, `wall_ms`, `exit_status`, `time_to_first_token_ms`. The daemon computes `$insert_id` as the SHA-256 hash of `fleet_id`, a zero byte and `turn_id`. |
 | `server_started`, `worker_started` | the daemon or a worker starts | `port`, or `concurrency` |
 | `startup_failed` | boot fails | `command`, `reason`, `error_code` |
@@ -70,7 +70,7 @@ For a trigger change, look for `trigger_changed` in the [operator logs](./observ
 ### Dashboard events
 
 Check `EVENTS` in `events.ts` for the current list.
-It covers workspaces, API keys, models, provider keys, secrets, fleets, fleet memory, integrations, approvals and dashboard errors (`dashboard_error_shown`).
+It covers workspaces, API keys, models, provider keys, secrets, fleets, fleet memory, apps, approvals and dashboard errors (`dashboard_error_shown`).
 The browser adds the pathname and omits query strings and fragments.
 
 `AnalyticsBootstrap` passes the signed-in Clerk identity and current route to `lib/analytics/posthog.ts`.

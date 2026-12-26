@@ -107,7 +107,7 @@ pub enum Outcome {
     /// Its own arm rather than a permanent failure: nothing went wrong, the
     /// integration was simply never connected for this workspace, and the
     /// sentence a caller reads should say so.
-    UnknownIntegration,
+    UnknownApp,
 }
 
 impl Outcome {
@@ -119,7 +119,7 @@ impl Outcome {
             Self::ReconnectRequired
             | Self::Unconfigured
             | Self::MintFailed(_)
-            | Self::UnknownIntegration => None,
+            | Self::UnknownApp => None,
         }
     }
 }

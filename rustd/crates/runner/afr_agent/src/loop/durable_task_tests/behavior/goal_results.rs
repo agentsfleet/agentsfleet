@@ -210,21 +210,23 @@ async fn a_blocked_answer_reports_blocked_with_its_call() -> crate::Result<()> {
 }
 
 #[tokio::test]
-async fn a_done_or_wait_that_falls_short_reports_blocked() -> crate::Result<()> {
-    // DONE with its statement at 0.89, under the fixture's 0.90 bar; WAIT at
-    // confidence 0.89, and WAIT at probability 0.89, each under 0.90.
-    let (judged, unsure) = (
-        "or change what counts as done in the browser.",
-        "Tell the fleet how to go on with `agentsfleet fleet steer`.",
-    );
-    for (check, cause) in [
-        (picked("DONE", 1.0, 1.0, 0.89), judged),
-        (picked("WAIT", 1.0, 0.89, 0.0), unsure),
-        (picked("WAIT", 0.89, 1.0, 0.0), unsure),
+async fn a_done_or_wait_that_falls_short_continues_or_reports_blocked() -> crate::Result<()> {
+    // DONE with an unmet statement (0.89 under 0.90) hands back to the fleet
+    // (`Continue`) instead of blocking the person; WAIT below confidence or
+    // probability bars (0.89 under 0.90) still reports `Blocked`.
+    let (output, requests, _) = judged_run(vec![picked("DONE", 1.0, 1.0, 0.89)], None).await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Continue);
+    assert_eq!(requests.len(), 1);
+
+    let unsure = "Tell the fleet how to go on with `agentsfleet fleet steer`.";
+    for check in [
+        picked("WAIT", 1.0, 0.89, 0.0),
+        picked("WAIT", 0.89, 1.0, 0.0),
     ] {
         let (output, requests, _) = judged_run(vec![check], None).await?;
         assert!(
-            output.result.content.ends_with(cause),
+            output.result.content.ends_with(unsure),
             "{}",
             output.result.content
         );

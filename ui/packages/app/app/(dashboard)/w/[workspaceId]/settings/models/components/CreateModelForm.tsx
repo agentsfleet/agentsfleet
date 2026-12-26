@@ -66,7 +66,7 @@ export function CreateModelForm({workspaceId, secrets, secretsLoad, onSecretsNee
   }
 
   return (
-    <form action={submit} aria-busy={creation.pending}>
+    <form onSubmit={event => { event.preventDefault(); submit(); }} aria-busy={creation.pending}>
       <fieldset disabled={locked} className="min-w-0 space-y-xl border-0 p-0">
         <div className="grid min-w-0 grid-cols-1 gap-xl summary:grid-cols-2">
           <div className="space-y-md">

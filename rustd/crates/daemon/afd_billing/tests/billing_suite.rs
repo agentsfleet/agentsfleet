@@ -11,15 +11,18 @@ mod lane;
 
 #[path = "billing/biller.rs"]
 mod biller;
-#[path = "billing/integration_accounts.rs"]
-mod integration_accounts;
-#[path = "billing/integration_biller.rs"]
-mod integration_biller;
-#[path = "billing/integration_biller_debt.rs"]
-mod integration_biller_debt;
-#[path = "billing/integration_funds_cap.rs"]
-mod integration_funds_cap;
-#[path = "billing/integration_reads.rs"]
-mod integration_reads;
+mod error_surface;
 #[path = "billing/recorded.rs"]
 mod recorded;
+#[path = "billing/test_integration_accounts.rs"]
+mod test_integration_accounts;
+#[path = "billing/test_integration_biller.rs"]
+mod test_integration_biller;
+#[path = "billing/test_integration_biller_debt.rs"]
+mod test_integration_biller_debt;
+mod test_integration_charge_paging;
+#[path = "billing/test_integration_funds_cap.rs"]
+mod test_integration_funds_cap;
+#[path = "billing/test_integration_reads.rs"]
+mod test_integration_reads;
+mod test_integration_reports;

@@ -24,6 +24,7 @@ fn job(provider: &str) -> Outgoing {
     Outgoing {
         provider: provider.to_owned(),
         destination: DESTINATION.to_owned(),
+        tenant_id: mint_id(),
         workspace_id: mint_id(),
         fleet_id: mint_id(),
         turn_id: mint_id(),

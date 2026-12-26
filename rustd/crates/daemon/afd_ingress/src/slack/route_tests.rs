@@ -15,6 +15,7 @@ const IDS: [&str; 3] = [
 fn active(nth: usize, name: &str) -> Subscriber {
     Subscriber {
         fleet: Uuid7::parse(IDS.get(nth).expect("fixture id")).expect("v7 id"),
+        workspace: Uuid7::parse(IDS[0]).expect("v7 id"),
         name: name.to_owned(),
         runnable: true,
     }
@@ -23,6 +24,7 @@ fn active(nth: usize, name: &str) -> Subscriber {
 fn archived(nth: usize, name: &str) -> Subscriber {
     Subscriber {
         fleet: Uuid7::parse(IDS.get(nth).expect("fixture id")).expect("v7 id"),
+        workspace: Uuid7::parse(IDS[0]).expect("v7 id"),
         name: name.to_owned(),
         runnable: false,
     }

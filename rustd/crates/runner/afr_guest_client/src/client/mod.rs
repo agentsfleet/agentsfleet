@@ -164,7 +164,7 @@ impl Client {
         // Nothing closes the turns, so the wait ends only with one.
         let _turn = self.turns.acquire().await;
         let deadline_at = tokio::time::Instant::now() + deadline;
-        let Linked { calls, lost } = tokio::time::timeout_at(deadline_at, self.live())
+        let Linked { calls, lost, .. } = tokio::time::timeout_at(deadline_at, self.live())
             .await
             .map_err(|_elapsed| error::unresponsive(method))??;
         let (reply, answer) = oneshot::channel();

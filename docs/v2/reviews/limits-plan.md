@@ -75,7 +75,7 @@ Removing it needs a download link straight to storage, which is a change of its 
 | ✅ | C11 | Trace of one run: 256 spans | long runs keep their whole trace | No limit is left | `76a54ced50` |
 | ✅ | C12 | "up to 8 MiB each" in the fleet's instructions | fleets stop shrinking files; the code takes far more | No limit is left | `fcb3305dd2` |
 
-### Tools, web and MCP servers
+### Tools, web and Model Context Protocol (MCP) servers
 
 | Done | Row | Before | Now | Where it is now | Commit |
 |---|---|---|---|---|---|
@@ -127,24 +127,24 @@ Removing it needs a download link straight to storage, which is a change of its 
 | ✅ | R03 | Database pool 128; you said 100 | Indy's number, Dec 7 | ⚙️ [DB01](../../architecture/config_reference.md#database-and-bus) | `4d747dd697` |
 | ✅ | R04 | Dev wake-up queue: 128, production 1,024 | dev behaves like production | ⚙️ [DB09](../../architecture/config_reference.md#database-and-bus) | `4d747dd697` |
 
-### Connectors, identity and text fields
+### Apps, identity and text fields
 
 | Done | Row | Before | Now | Where it is now | Commit |
 |---|---|---|---|---|---|
 | ✅ | X01 | Zoho events per webhook: 64, the rest lost | every ticket event is processed | No limit is left | `3568134983` |
-| ✅ | X02 | "Already posted?" check: 50 pages; Linear and Zoho newest 25 only | no answer posted twice | ⚙️ [CN05](../../architecture/config_reference.md#connectors-and-webhooks) | `3568134983` |
+| ✅ | X02 | "Already posted?" check: 50 pages; Linear and Zoho newest 25 only | no answer posted twice | ⚙️ [CN05](../../architecture/config_reference.md#apps-and-webhooks) | `3568134983` |
 | ✅ | X03 | API keys listed: 2,000 | every key, and a right total | No limit is left | `3568134983` |
-| ✅ | X04 | Replies read from identity and connector vendors: 16 to 256 KiB | 1 MiB, the one body bound | 🔒 [AU05](../../architecture/config_reference.md#sign-in-and-secrets) | `3568134983` |
+| ✅ | X04 | Replies read from identity and app vendors: 16 to 256 KiB | 1 MiB, the one body bound | 🔒 [AU05](../../architecture/config_reference.md#sign-in-and-secrets) | `3568134983` |
 | ✅ | X05 | A secret's value: 4 KiB | certificates and cluster files fit; how secrets are stored is untouched | ⚙️ [DM03](../../architecture/config_reference.md#daemon-requests-and-live-streams) | `7e80fa7af0` |
 | ✅ | X06 | Approval note: 4,096 bytes | removed | No limit is left | `7e80fa7af0` |
-| ✅ | X07 | Trigger fields: 64, 255, 64, 255, 32, 128 | removed | 🔒 [DB10](../../architecture/config_reference.md#database-and-bus), 🔒 [CN09](../../architecture/config_reference.md#connectors-and-webhooks) | `7e80fa7af0` |
+| ✅ | X07 | Trigger fields: 64, 255, 64, 255, 32, 128 | removed | 🔒 [DB10](../../architecture/config_reference.md#database-and-bus), 🔒 [CN09](../../architecture/config_reference.md#apps-and-webhooks) | `7e80fa7af0` |
 | ✅ | X08 | A cron trigger nothing can create | dead code | No limit is left | `7e80fa7af0` |
 | ✅ | X09 | Repository 256 and branch 256 bytes | 2,668 (Postgres index) and 4,096 (Linux path) | No limit is left | `7e80fa7af0` |
 | ✅ | X10 | Provider name on a platform key: 32 | a provider you can add can also get a key | 🔒 [DM12](../../architecture/config_reference.md#daemon-requests-and-live-streams) | `7e80fa7af0` |
 | ✅ | X11 | Workspace name 128, model label 128, API key name 64 | 2,668 bytes, Postgres's index limit | 🔒 [DB10](../../architecture/config_reference.md#database-and-bus) | `7e80fa7af0` |
 | ✅ | X12 | List filters: 200, 256, 128 | removed | 🔒 [DM11](../../architecture/config_reference.md#daemon-requests-and-live-streams) | `7e80fa7af0` |
 | ✅ | X13 | Storage endpoint: 160 bytes | removed | No limit is left | `7e80fa7af0`, `da198c65d1` |
-| ✅ | X14 | Slack thread read: 1.5 s, and pages already read thrown away | the fleet sees most of the thread instead of none | ⚙️ [CN06](../../architecture/config_reference.md#connectors-and-webhooks) | `39c6f11335` |
+| ✅ | X14 | Slack thread read: 1.5 s, and pages already read thrown away | the fleet sees most of the thread instead of none | ⚙️ [CN06](../../architecture/config_reference.md#apps-and-webhooks) | `39c6f11335` |
 | ✅ | X15 | Upload size repeated in the database | one number, in the code. | No limit is left | `7e80fa7af0` |
 
 ### App
@@ -271,19 +271,19 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | 🔒 | TL14 | Body of a web page or an HTTP reply | 5 MiB read; the model is shown the part TL06 allows | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | ⚙️ | TL15 | Time for one web fetch or HTTP call | 30 s in all, 10 s of it to connect | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | ⚙️ | TL16 | Redirects followed | 20 | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
-| 🔒 | TL17 | Address of a redirect, and memory to mask the secrets in redirect addresses | 8,192 bytes; 10 MiB | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
-| 🔒 | TL18 | Web search | 10 results; 12 s in all | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
+| ⚙️ | TL17 | Memory to mask secrets in redirect addresses | 10 MiB | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
+| 🔒 | TL18 | Web search | 20 results; 12 s in all | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL19 | One call to an MCP server's tool | 300 s | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
-| 🔒 | TL20 | Time for an MCP server to start and list its tools | 30 s, in a run and when you test it | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
+| 🔒 | TL20 | Time for an MCP server to start and list its tools (connected concurrently) | 30 s, in a run and when you test it | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL21 | Reply an MCP server may give when you test it | 32 MiB | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
-| 🌐 | TL22 | Name of an MCP server's tool, server name included | 64 characters | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
-| 🔒 | TL23 | Short name of an MCP server | 32 characters | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
+| 🌐 | TL22 | Name of an MCP server's tool, server name included (hashed when longer) | 64 characters | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
+| 🔒 | TL23 | Short name of an MCP server | 64 characters | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | ⚙️ | TL24 | Longest `sleep` | 12 hours | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL25 | Browser screenshot | 8 MiB | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
 | 🔒 | TL26 | Short record of a tool call on a chat row | arguments 2,048 bytes and each text in them 256; output 5 lines or 1,024 bytes from each end | [Tools, web and MCP servers](../../architecture/config_reference.md#tools-web-and-mcp-servers) |
-| ⚙️ | ME01 | Time for one memory lookup | 12 s | [Memory](../../architecture/config_reference.md#memory) |
+| ⚙️ | ME01 | Time for one memory lookup, and inline retries | 12 s; 1 inline retry | [Memory](../../architecture/config_reference.md#memory) |
 | ⚙️ | ME02 | Time for one call that draws memories from a finished turn | 120 s | [Memory](../../architecture/config_reference.md#memory) |
-| 🔒 | ME04 | Pause after the memory provider refuses the key or reports no credit, and the part of its error that is read | 5 minutes; 4,096 bytes | [Memory](../../architecture/config_reference.md#memory) |
+| 🔒 | ME04 | Pause after the memory provider refuses the key or reports no credit, and the part of its error that is read | 5 minutes; 1 MiB | [Memory](../../architecture/config_reference.md#memory) |
 | 🌐 | ME05 | What the search for related facts reads of a finished turn, and the size of the request that draws new ones | the first 8,192 bytes; 272,000 bytes, where the whole turn comes first and related facts fill the rest | [Memory](../../architecture/config_reference.md#memory) |
 | 🔒 | ME06 | Memory loaded into a new run | 256 KiB of the fleet's own entries, then 64 KiB of entries the workspace shares | [Memory](../../architecture/config_reference.md#memory) |
 | 🔒 | ME07 | Key or category of one memory | 2,668 bytes | [Memory](../../architecture/config_reference.md#memory) |
@@ -296,7 +296,7 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | ⚙️ | DT05 | One slice of a task | 10 minutes of work, then 5 minutes for the goal check and 2 minutes for the hand-off | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | ⚙️ | DT06 | One step against GitHub or storage | 30 s; one GitHub read 10 s, one write 90 s (DT09), and a 32 MiB reply | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | 🔒 | DT07 | Waits when GitHub does not answer or limits us | 2 s doubling to 60 s, with no last try; 300 s when GitHub limits us and names no time | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
-| 🔒 | DT08 | Looks at a pull request whose checks have not reported | after 60 s, then 5, 15 and every 30 minutes | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
+| 🔒 | DT08 | Looks at a pull request whose checks have not reported | after 60 s, then 5, 15 and every 30 minutes (no empty-check cutoff) | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | 🔒 | DT09 | Time to use a permit to publish | 90 s | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | 🔒 | DT10 | Content one publication carries, and its validation command | 32 MiB of changed files; the command may use all the time its run has left | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
 | ⚙️ | DT11 | Text of a task | title: CH01; objective and each later message: 32 MiB; one task action in each call | [Durable tasks and the goal check](../../architecture/config_reference.md#durable-tasks-and-the-goal-check) |
@@ -321,7 +321,7 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | ⚙️ | FS12 | Life of a signed storage link | 5 minutes to start a piece; for an attached file, 1 hour more than FS11 allows, which is 75 minutes | [Files, uploads and saves](../../architecture/config_reference.md#files-uploads-and-saves) |
 | ⚙️ | FS13 | Hold on a save while it is restored, and life of an upload that never finished | hold: 2 minutes for a turn, 30 minutes for a task; unfinished uploads: 60 minutes | [Files, uploads and saves](../../architecture/config_reference.md#files-uploads-and-saves) |
 | ⚙️ | FS14 | Saves and restores one runner works on at once | 2, each with 4 uploads and 8 downloads | [Files, uploads and saves](../../architecture/config_reference.md#files-uploads-and-saves) |
-| 🔒 | FS15 | One storage request | from a runner 60 s, 5 s to connect; from the daemon 300 s, sent once | [Files, uploads and saves](../../architecture/config_reference.md#files-uploads-and-saves) |
+| 🔒 | FS15 | One storage request | from a runner 60 s, 5 s to connect; from the daemon 300 s to connect and 300 s idle read timeout, sent once | [Files, uploads and saves](../../architecture/config_reference.md#files-uploads-and-saves) |
 | ⚙️ | FS16 | Objects deleted in one storage call | 256 | [Files, uploads and saves](../../architecture/config_reference.md#files-uploads-and-saves) |
 | 🔒 | FS17 | Reading a repository | a download slower than 1,024 bytes a second for 30 s is ended; the list of tracked files gets 10 s and 32 MiB | [Files, uploads and saves](../../architecture/config_reference.md#files-uploads-and-saves) |
 | ⚙️ | RN01 | Memory of one sandbox | 2,048 MiB, a quarter of it for shared memory | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
@@ -344,9 +344,8 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | 🔒 | RN18 | Times of the runner link | an answer 5 s; idle 30 s; connecting 2 s over HTTP/3 and 2 s over HTTP/2; opening 3 s; the whole recovery 7 s; the secure handshake 5 s | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
 | ⚙️ | RN19 | One network packet to a runner | 1,232 bytes | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
 | 🔒 | RN20 | Sandbox networks on one host | 254 | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
-| 🔒 | RN21 | Time a stopping runner gives its open runs | 35 s | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
+| 🔒 | RN21 | Time a stopping runner gives its open runs | 275 s (keeps closing heartbeats alive while draining) | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
 | 🔒 | RN22 | Waits on the host's kernel | 200 looks to freeze or thaw a sandbox, 400 and 1,000 looks for its processes to end, all 5 ms apart; 0.2 s to remove their group; 2.5 s and 7 more tries for a disk device; 16 leftover mounts | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
-| 🔒 | RN23 | Time a finished chat waits for its sandbox to finish building | 20 s | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
 | ⚙️ | RN24 | Waiting turns looked at in one assignment pass | 64 | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
 | ⚙️ | RN25 | Assignments worked on at once after a wake link restart, and longest wait to restore a bus subscription | 8; 5 s | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
 | 🔒 | EX05 | A runner service that is told to stop | 300 s, then it is killed; a runner whose token was refused is never restarted | [Sandboxes and runners](../../architecture/config_reference.md#sandboxes-and-runners) |
@@ -357,11 +356,11 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | ⚙️ | DM05 | Rows in one page of a list | 50 when none is asked; 100 at most | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
 | 🔒 | DM06 | Silence on a live stream | a keep-alive every 15 s | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
 | ⚙️ | DM07 | Fleets told of one change at once, and messages held for a slow reader | 16; 4,096 | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
-| ⚙️ | DM08 | Stopping a daemon | 15 s for open requests; 10 s for background work; 8 s to send the last telemetry; 2 s for stuck work | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
+| ⚙️ | DM08 | Stopping a daemon | 15 s for open requests; 10 s shared budget for background work; 8 s to send the last telemetry; 2 s for stuck work (27 s total inside DP01's 30 s) | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
 | 🔒 | DM09 | Answer of Postgres and the bus to a health check | 2 s | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
 | 🔒 | DM10 | Values in one message from an AI app | 19,686 | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
 | 🔒 | DM11 | A value used only to find something | page cursor 4,096 bytes; event type 64; time in a billing filter 64; a `since` further back than 365,000 days reads as that | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
-| 🔒 | DM12 | Short names | fleet, secret, provider and bus namespace 64 bytes; restricted resource 128; 3 tries at a workspace name we make up | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
+| 🔒 | DM12 | Short names | fleet, secret, provider and bus namespace 64 bytes; restricted resource 128; 3 tries at a workspace name before falling back to its UUID suffix | [Daemon, requests and live streams](../../architecture/config_reference.md#daemon-requests-and-live-streams) |
 | ⚙️ | DB01 | Database connections of one daemon | 20, which is 80 shared by 4 daemons; both deployments set 100 for requests and 1 for migrations | [Database and bus](../../architecture/config_reference.md#database-and-bus) |
 | ⚙️ | DB02 | Connections kept open when idle | 1 in 4 of DB01, and at least 1; both deployments set 1 for requests and 0 for migrations | [Database and bus](../../architecture/config_reference.md#database-and-bus) |
 | ⚙️ | DB03 | Wait for a free connection | 5 s | [Database and bus](../../architecture/config_reference.md#database-and-bus) |
@@ -371,7 +370,7 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | 🔒 | DB07 | One database statement, its wait for a row lock, and one read of a task list | 5 s; 2 s; 5 s with the wait for a connection | [Database and bus](../../architecture/config_reference.md#database-and-bus) |
 | 🔒 | DB08 | One message on the bus, and the times around it | 128 KiB: 64 KiB of text in a 64 KiB envelope; 250 ms to send; 5 s to connect; 2 s of messages counted as missed after a break, for 4,096 fleets | [Database and bus](../../architecture/config_reference.md#database-and-bus) |
 | ⚙️ | DB09 | Fleets waiting in a daemon's wake-up queue | 1,024 | [Database and bus](../../architecture/config_reference.md#database-and-bus) |
-| 🔒 | DB10 | Text Postgres keeps in an index | 2,668 bytes for a workspace name, a model's label, an API key's name, a subagent's name, role or model, a trigger's source and a repository; 2,676 for a runner host or a goal-check revision; 2,647 for a send's retry key; 2,595 for a model's identifier | [Database and bus](../../architecture/config_reference.md#database-and-bus) |
+| 🔒 | DB10 | Text Postgres keeps in an index | 2,668 bytes for a workspace name, an API key's name, a registered subagent type name, a trigger's source and a repository; 2,676 for a runner host or a goal-check revision; 2,647 for a send's retry key; 2,595 for a model's identifier | [Database and bus](../../architecture/config_reference.md#database-and-bus) |
 | 🌐 | EX06 | A whole number in a database column | 2,147,483,647 for a count, 9,223,372,036,854,775,807 for bytes and money | [Database and bus](../../architecture/config_reference.md#database-and-bus) |
 | ⚙️ | AU01 | Life of a link that connects an outside app | 10 minutes | [Sign-in and secrets](../../architecture/config_reference.md#sign-in-and-secrets) |
 | ⚙️ | AU02 | One call to the identity provider, and one fetch of its signing keys | 5 s; 5 s | [Sign-in and secrets](../../architecture/config_reference.md#sign-in-and-secrets) |
@@ -381,19 +380,19 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | 🔒 | AU06 | Signing key the daemon accepts | 256 to 1,024 bytes, which is 2,048 to 8,192 bits | [Sign-in and secrets](../../architecture/config_reference.md#sign-in-and-secrets) |
 | ⚙️ | AU07 | Life of an outside app's token | a GitHub App token 60 minutes; 5 minutes when an app names none; renewed 1 minute early by the daemon and 30 s early by a runner; a GitHub App's proof 10 minutes | [Sign-in and secrets](../../architecture/config_reference.md#sign-in-and-secrets) |
 | ⚙️ | AU08 | Tokens and model keys held in memory | 8,192 tokens; 1,024 platform keys, each for 5 minutes | [Sign-in and secrets](../../architecture/config_reference.md#sign-in-and-secrets) |
-| 🔒 | AU09 | Life of an invitation, and of the retry key of a fleet's creation | 7 days; 24 hours | [Sign-in and secrets](../../architecture/config_reference.md#sign-in-and-secrets) |
+| ⚙️ | AU09 | Life of an invitation, and of the retry key of a fleet's creation | 7 days; 24 hours | [Sign-in and secrets](../../architecture/config_reference.md#sign-in-and-secrets) |
 | 🔒 | AU10 | Email address of an invited person | 254 bytes | [Sign-in and secrets](../../architecture/config_reference.md#sign-in-and-secrets) |
-| 🔒 | CN01 | Age of a signed webhook | 300 s | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| 🔒 | CN02 | Fetching the keys that prove a webhook | 4 s; at most every 30 s; kept 6 hours, for 16 senders | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| ⚙️ | CN03 | Tries to post one answer to an outside app | 3, with waits of 200 ms to 800 ms | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| ⚙️ | CN04 | Time for one post, and answers waiting for one place | 5 s; 8 posts at once; 32 answers waiting; 30 s before another daemon takes over a stopped one's answer | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| ⚙️ | CN05 | Looking for an answer that was already posted | 3 s; 100 comments a page, and 200 messages in Slack | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| ⚙️ | CN06 | Reading the Slack thread around a mention | 1,500 ms, 200 messages a page | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| 🌐 | CN07 | Text of one Slack message | 40,000 characters | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| ⚙️ | CN08 | Other calls to outside apps | an email 10 s; a token exchange 10 s; registering a webhook 4 s; a push notification 12 s and the check of its key 10 s; a fleet's own message 12 s | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| 🔒 | CN09 | Identifiers an outside app gives us | Slack channel 80 characters; app account 256 bytes; GitHub installation 32 digits; an app's error code 64 | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| 🔒 | CN11 | Slack channels one fleet answers in | 1 | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
-| 🔒 | CN12 | Container registry a runner may use | 259 bytes | [Connectors and webhooks](../../architecture/config_reference.md#connectors-and-webhooks) |
+| 🔒 | CN01 | Age of a signed webhook | 300 s | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| 🔒 | CN02 | Fetching the keys that prove a webhook | 4 s; at most every 30 s; kept 6 hours, for 16 senders | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| ⚙️ | CN03 | Tries to post one answer to an outside app | 3, with waits of 200 ms to 800 ms | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| ⚙️ | CN04 | Time for one post, and answers waiting for one place | 5 s; 8 posts at once; 32 answers waiting; 30 s before another daemon takes over a stopped one's answer | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| ⚙️ | CN05 | Looking for an answer that was already posted | 3 s; 100 comments a page, and 200 messages in Slack | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| ⚙️ | CN06 | Reading the Slack thread around a mention | 1,500 ms, 200 messages a page | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| 🌐 | CN07 | Text of one Slack message | 40,000 characters (longer replies split cleanly across consecutive threaded messages) | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| ⚙️ | CN08 | Other calls to outside apps | an email 10 s; a token exchange 10 s; registering a webhook 4 s; a push notification 12 s and the check of its key 10 s; a fleet's own message 12 s | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| 🔒 | CN09 | Identifiers an outside app gives us | Slack channel 80 Unicode characters; GitHub repository owner or name 100 bytes; GitHub installation 20 digits; app account 256 bytes; an app's error code 64 | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| 🔒 | CN11 | Slack channels one fleet answers in | 1 | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
+| 🔒 | CN12 | Container registry a runner may use | 259 bytes | [Apps and webhooks](../../architecture/config_reference.md#apps-and-webhooks) |
 | 🔒 | BL01 | Credit needed to run | above zero; a run is priced at 100 input and 100 output tokens before it starts | [Billing](../../architecture/config_reference.md#billing) |
 | ⚙️ | BL02 | Model prices held in memory | 1,024 | [Billing](../../architecture/config_reference.md#billing) |
 | ⚙️ | TE01 | Runners that get their own metric series | 4,096 | [Telemetry](../../architecture/config_reference.md#telemetry) |
@@ -407,17 +406,18 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | 🔒 | AP03 | Silence on a live stream | 45 s | [App](../../architecture/config_reference.md#app) |
 | 🔒 | AP04 | How fast the app tries again | a stream: 1 s to 15 s apart five times, then every 30 s; a server may ask for 60 s; a failed page: 3, 6 and 12 s, then every 30 s; a finished reply: every 5 s, or 60 s after a refusal | [App](../../architecture/config_reference.md#app) |
 | 🔒 | AP05 | Live stream of a chat you left | 30 s | [App](../../architecture/config_reference.md#app) |
-| 🔒 | AP06 | Time a notice stays on the page, an error included | 8 s, held while the pointer or the focus is on it | [App](../../architecture/config_reference.md#app) |
+| 🔒 | AP06 | Time a non-error notice stays on the page | 8 s for info and success notices, held while hovered or focused; destructive error notices stay until dismissed | [App](../../architecture/config_reference.md#app) |
 | 🔒 | AP07 | What the browser remembers of a message you dismissed | 24 hours | [App](../../architecture/config_reference.md#app) |
 | 🔒 | AP08 | Your open sessions in one page | 50 | [App](../../architecture/config_reference.md#app) |
-| 🔒 | AP09 | Wait for a new account to open after sign-up | 90 s | [App](../../architecture/config_reference.md#app) |
+| 🔒 | AP09 | Initial fast-poll window for a new account after sign-up (steady 30 s background polling continues after) | 90 s | [App](../../architecture/config_reference.md#app) |
 | 🌐 | EX08 | One reply from the app's host, streamed or not | 300 s; 800 s for a file download, the most our plan allows | [App](../../architecture/config_reference.md#app) |
 | 🌐 | EX09 | One request to the app's host | 4.5 MB | [App](../../architecture/config_reference.md#app) |
 | 🌐 | EX10 | A sign-in cookie | about 1 minute | [App](../../architecture/config_reference.md#app) |
 | 🔒 | CL01 | Wait for the live reply to open before a message is sent | 10 s | [Command line](../../architecture/config_reference.md#command-line) |
 | 🔒 | CL02 | Silence on a live reply | 45 s | [Command line](../../architecture/config_reference.md#command-line) |
 | 🔒 | CL03 | Signing in | one request 15 s and a 1 MiB reply; the local page's connection 30 s | [Command line](../../architecture/config_reference.md#command-line) |
-| 🔒 | CL04 | Wait for another command that is saving credentials | 10 s; a lock older than 30 s is broken | [Command line](../../architecture/config_reference.md#command-line) |
+| 🔒 | CL04 | Wait for another command that is saving credentials | 30 s; dead process locks are reclaimed immediately and stale locks older than 30 s are broken | [Command line](../../architecture/config_reference.md#command-line) |
+| 🔒 | CL05 | Longest wait the command line accepts from a 429 Retry-After header | 60 s | [Command line](../../architecture/config_reference.md#command-line) |
 | 🔒 | DP01 | Time a daemon gets to stop before its host kills it | 30 s | [Deployment](../../architecture/config_reference.md#deployment) |
 | 🔒 | DP02 | Health check of a machine | a daemon every 15 s, 5 s to answer, 30 s after start; the bus every 10 s, 2 s, 5 s; a collector every 15 s, 5 s, 20 s | [Deployment](../../architecture/config_reference.md#deployment) |
 | 🔒 | DP03 | Memory of one machine | a daemon 4 GB; the bus 512 MB; a collector 512 MB; the tunnel 256 MB | [Deployment](../../architecture/config_reference.md#deployment) |
@@ -427,4 +427,14 @@ The [limits page](../../architecture/config_reference.md) holds the value, the r
 | 🔒 | EX14 | Size of the tool image a sandbox mounts | 500 MB | [Deployment](../../architecture/config_reference.md#deployment) |
 | 🌐 | EX15 | Connections of a self-hosted Postgres | the image's own default, 100 | [Deployment](../../architecture/config_reference.md#deployment) |
 
-87 rows can be set in a file, 86 are fixed in the code, and 15 come from outside `agentsfleet`.
+## Follow-up audit changes (pull request 965)
+
+A second review of the remaining rows removed more invented caps and fixed limit bugs.
+The product now handles those limits automatically instead of refusing or dropping work.
+
+- **Removed caps:** `EMPTY_CHECKS_MAX_PROBES` is gone, so DT08 no longer blocks pull requests with pending checks. `RN23` (`BUILD_AFTER_ANSWER`) is gone; an unfinished sandbox build cancels immediately when a turn ends. `TL17` drops `TARGET_MAX_BYTES = 8,192` while keeping `MASK_MATCHER_BYTES = 10 MiB`. The 50-repository caps (`MAX_INITIAL_REPOSITORIES`, `MAX_FLEET_REPOSITORIES`, `MAX_REPO_PAGES`) are gone across wire, daemon, GitHub listing, and app picker.
+- **Aligned ceilings:** `DM12` keeps `GENERATED_ATTEMPTS = 3`, then appends the workspace UUID tail instead of failing. `CN09` tightens `MAX_INSTALLATION_ID_LEN` from `32` to `20` digits for unsigned 64-bit identifiers and keeps `MAX_ACCOUNT_ID_BYTES = 256`. `DB10` moves unindexed model `display_name` and subagent `display_name`, `role`, and `model` fields to `CH01`. `TL18` raises web search to `20` results, matching Parallel's ceiling. `TL23` raises MCP server short names to `64` characters, matching `DM12`. `ME04` reads up to `1 MiB` (`AU05`) of memory provider errors.
+- **Shutdown and runtime reliability:** `DM08` shares one `10 s` shutdown deadline across all supervisor handles so total daemon stop stays inside `DP01` (`30 s`). `RN21` raises runner shutdown grace to `275 s` inside `EX05` (`300 s`), keeping closing heartbeats, teardown headroom, and durable task captures alive. `FS15` gives the daemon storage client a `300 s` connect and idle read timeout so active transfers finish. `CN07` splits escaped Slack replies over `40,000` characters cleanly across consecutive threaded messages. `TL20` connects all MCP servers concurrently. `TL22` hashes long MCP tool names stably instead of colliding on truncation. `DT02` retries transient `429` and `5xx` goal-check answers without retrying egress refusals. `afr_guest_client` routes abandon-kills through an unbounded priority channel so they are never dropped.
+- **App and command line:** `AP06` keeps destructive error notices on screen with a dismiss button until closed. `AP09` continues steady `30 s` background polling after the `90 s` slow-setup banner. `FleetSettings` reconciles `412` conflicts across every editable field, not only `name`. The app and command line retry `429 UZ-API-001` once after `Retry-After` for safe reads and idempotent writes carrying `operation_id`. `CL04` writes the owner process ID to the lockfile, reclaims dead locks immediately, and aligns wait and staleness to `30 s`. Command-line list commands walk `100`-row pages (`DM05`) when `--limit` exceeds one page.
+
+89 rows can be set in a file, 84 are fixed in the code, and 15 come from outside `agentsfleet`.

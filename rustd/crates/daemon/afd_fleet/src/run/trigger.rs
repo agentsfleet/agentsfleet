@@ -197,7 +197,7 @@ impl RunService {
                 {
                     return Err(crate::error::access_restricted());
                 }
-                if provider_connected(connection, &standing.workspace_id, checked.source).await? {
+                if provider_connected(connection, &standing.tenant_id, checked.source).await? {
                     Ok(())
                 } else {
                     Err(FleetRefusal::ProviderNotConnected.into())

@@ -1,10 +1,10 @@
 // The journeys that need an app the fixture person connected: GitHub for
-// live-connectors (GitHub and Slack) and release-scout (connected durable tasks).
+// live-apps (GitHub and Slack) and release-scout (connected durable tasks).
 //
 // A connection is one workspace's: a provider account routes to the workspace
 // that connected it, and no fixture can make that connection, because it ends
 // in the provider's own consent screen. So these journeys run in whichever
-// workspace `connections show` reads as connected, beside the fleets other
+// workspace `apps show` reads as connected, beside the fleets other
 // suites create there. They run only against the deployed development API: a
 // local stack holds no connected app, and the production release run is not
 // set up for them.
@@ -18,7 +18,7 @@
 import assert from "node:assert/strict";
 import { Schema } from "effect";
 
-import { CONNECTOR_STATE } from "../../../src/services/connectors.ts";
+import { APP_STATE } from "../../../src/services/apps.ts";
 import { EXIT_CODE } from "../../../src/errors/index.ts";
 import { runFleetctl } from "./cli.js";
 import { API_URL_DEV } from "./constants.ts";
@@ -51,17 +51,17 @@ export interface NamedFleet extends CreatedFleet {
 
 /**
  * The fixture person's workspace that connected `provider`, read with
- * `connections show`. None connected fails the file, naming each workspace's state.
+ * `apps show`. None connected fails the file, naming each workspace's state.
  */
 export function connectedWorkspace(provider: string): WorkspaceChoice {
   return async (env) => {
     const states: string[] = [];
     for (const workspace of await listWorkspaces(env)) {
       const shown = await runFleetctl(
-        ["connections", "show", provider, "--workspace", workspace.workspace_id, "--json"], { env });
-      assert.equal(shown.code, 0, `connections show ${provider} exited ${shown.code}: ${shown.stderr}`);
+        ["apps", "show", provider, "--workspace", workspace.workspace_id, "--json"], { env });
+      assert.equal(shown.code, 0, `apps show ${provider} exited ${shown.code}: ${shown.stderr}`);
       const state = Schema.decodeUnknownSync(ConnectionSchema)(JSON.parse(shown.stdout.trim())).state;
-      if (state === CONNECTOR_STATE.connected) return workspace.workspace_id;
+      if (state === APP_STATE.connected) return workspace.workspace_id;
       states.push(`${workspace.workspace_id}: ${state}`);
     }
     throw new Error(`no workspace of the fixture person has connected ${provider} (${states.join("; ")}); ` +

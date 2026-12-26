@@ -28,8 +28,8 @@ pub struct Unheld;
 /// At most one is set, which is what lets the statement `COALESCE` them
 /// without ever mixing a stated half with an inherited one.
 pub(crate) struct ReplyBinds<'a> {
-    /// `$12`, a stated connector.
-    pub(crate) connector: Option<&'a str>,
+    /// `$12`, a stated app.
+    pub(crate) app: Option<&'a str>,
     /// `$13`, a stated address.
     pub(crate) address: Option<&'a str>,
     /// `$14`, the row the inherited event was admitted as.
@@ -38,13 +38,13 @@ pub(crate) struct ReplyBinds<'a> {
 
 impl<'a> From<Reply<'a>> for ReplyBinds<'a> {
     fn from(reply: Reply<'a>) -> Self {
-        let (connector, address, inherited) = match reply {
+        let (app, address, inherited) = match reply {
             Reply::None => (None, None, None),
-            Reply::To { connector, address } => (Some(connector), Some(address), None),
+            Reply::To { app, address } => (Some(app), Some(address), None),
             Reply::Inherit { turn_id } => (None, None, Some(turn_id.clone())),
         };
         Self {
-            connector,
+            app,
             address,
             inherited,
         }

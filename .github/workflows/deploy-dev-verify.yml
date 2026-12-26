@@ -139,7 +139,7 @@ jobs:
       # `approval-signing` is the deployment-level HMAC key. `agentsfleetd` reads
       # it as an admin-workspace vault row, never from the environment, so this
       # sync is what puts it in reach; without it every connector answers 503
-      # UZ-CONN-001.
+      # UZ-APP-001.
       #
       # `decision-typesafe` is the decision model's key; without it the setup edit check
       # is unavailable and a typed "Save" cannot finish.

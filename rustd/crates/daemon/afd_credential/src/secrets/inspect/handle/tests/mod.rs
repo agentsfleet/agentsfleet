@@ -1,4 +1,4 @@
-//! Connector readiness refuses unusable stored handles without a provider call.
+//! `AppCredential` readiness refuses unusable stored handles without a provider call.
 
 mod binding;
 mod oauth;

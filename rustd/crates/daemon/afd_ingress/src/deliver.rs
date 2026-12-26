@@ -122,7 +122,7 @@ impl Ingress {
         let workspace = binding.workspace();
         let key = format!("{fleet}:{}:{}", binding.source(), delivery.event_id);
         let reply = match reply {
-            Some((connector, address)) => Reply::To { connector, address },
+            Some((app, address)) => Reply::To { app, address },
             None => Reply::None,
         };
         let admitted = self

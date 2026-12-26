@@ -56,7 +56,7 @@ impl Attempt {
         }
         let delay = match parent.failure_reason.as_ref().map(|reason| &reason.0) {
             Some(DecisionUnavailableCause::ProviderStatus {
-                status: 429 | 529,
+                status: 429 | 500..=599,
                 retry_delay,
             }) => match retry_delay {
                 DecisionRetryDelay::Unspecified => 0,

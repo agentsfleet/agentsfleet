@@ -15,20 +15,6 @@ mod binary;
 mod cli;
 #[path = "daemon.rs"]
 mod daemon;
-#[path = "integration_cli/mod.rs"]
-mod integration_cli;
-#[path = "integration_cli_oauth_and_vault/mod.rs"]
-mod integration_cli_oauth_and_vault;
-#[path = "integration_mcp_tokens/mod.rs"]
-mod integration_mcp_tokens;
-#[path = "integration_platform_keys.rs"]
-mod integration_platform_keys;
-#[path = "integration_readyz.rs"]
-mod integration_readyz;
-#[path = "integration_serve.rs"]
-mod integration_serve;
-#[path = "integration_telemetry.rs"]
-mod integration_telemetry;
 #[path = "migrate.rs"]
 mod migrate;
 #[path = "nameplate.rs"]
@@ -45,5 +31,19 @@ mod serve;
 mod shutdown_drain;
 #[path = "supervisor.rs"]
 mod supervisor;
+#[path = "test_integration_cli/mod.rs"]
+mod test_integration_cli;
+#[path = "test_integration_cli_oauth_and_vault/mod.rs"]
+mod test_integration_cli_oauth_and_vault;
+#[path = "test_integration_mcp_tokens/mod.rs"]
+mod test_integration_mcp_tokens;
+#[path = "test_integration_platform_keys.rs"]
+mod test_integration_platform_keys;
+#[path = "test_integration_readyz.rs"]
+mod test_integration_readyz;
+#[path = "test_integration_serve.rs"]
+mod test_integration_serve;
+#[path = "test_integration_telemetry.rs"]
+mod test_integration_telemetry;
 #[path = "tls_posture.rs"]
 mod tls_posture;

@@ -1,7 +1,7 @@
 //! Typed vault bags for Pushover app and workspace connection credentials.
 
 use af_crypto::secret::SecretString;
-use afd_connector::{Provider, subscription};
+use afd_app::{Provider, subscription};
 use afd_vault::Kind;
 use afd_vault::bag::{self, Bag, BagFault};
 
@@ -30,7 +30,7 @@ impl Bag for PushoverAppBag {
 
 #[derive(serde::Deserialize)]
 pub(super) struct StoredConnection {
-    integration: Option<String>,
+    app: Option<String>,
     user_key: Option<SecretString>,
 }
 
@@ -43,9 +43,9 @@ impl Bag for PushoverConnectionBag {
     type Stored = StoredConnection;
 
     fn from_stored(stored: StoredConnection) -> Result<Self, BagFault> {
-        let integration = bag::filled(stored.integration, "integration")?;
-        if integration != Provider::Pushover.id() {
-            return Err(BagFault::Unparsed("integration"));
+        let app = bag::filled(stored.app, "app")?;
+        if app != Provider::Pushover.id() {
+            return Err(BagFault::Unparsed("app"));
         }
         let user_key = bag::secret(stored.user_key, "user_key")?;
         Ok(Self { user_key })

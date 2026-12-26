@@ -112,7 +112,7 @@ describe("HttpClient", () => {
       fetchImpl: async () =>
         new Response(
           JSON.stringify({
-            error_code: "UZ-FLEET-001",
+            error_code: "UZ-AGT-012",
             detail: "Review this draft before saving",
             request_id: "req_review",
           }),
@@ -121,7 +121,7 @@ describe("HttpClient", () => {
       check: (fail: unknown) => {
         expect(fail).toMatchObject({
           _tag: "ServerError",
-          code: "UZ-FLEET-001",
+          code: "UZ-AGT-012",
           requestId: "req_review",
           suggestion: "verify the request payload and retry",
         });
@@ -264,4 +264,56 @@ test("a connection that closes while files are sent says so, and never blames th
     suggestion: "check whether the message arrived before you send it again; a file may be larger than the server takes",
   });
   expect(await failure({ message: "hi" })).toMatchObject({ detail: "cannot reach agentsfleet API at https://api.test.local/v1/fleets" });
+});
+
+test("HttpClient auto-retries once on 429 UZ-API-001 for GET and non-empty operation_id POST and gives rate-limit suggestion", async () => {
+  const limited = (retryAfter?: string) =>
+    new Response(JSON.stringify({ error_code: "UZ-API-001", detail: "rate limited" }), {
+      status: 429,
+      headers: retryAfter === undefined ? {} : { "Retry-After": retryAfter },
+    });
+  let calls = 0;
+  setFetch((async () => {
+    calls += 1;
+    if (calls === 1) return limited("0");
+    if (calls === 2) return new Response(JSON.stringify({ ok: "get" }), { status: 200 });
+    if (calls === 3) return limited("0.005");
+    if (calls === 4) return new Response(JSON.stringify({ ok: "post" }), { status: 200 });
+    return limited("0");
+  }) as unknown as typeof globalThis.fetch);
+
+  expect(await runRequest<{ ok: string }>({ path: "/v1/read" })).toEqual({ ok: "get" });
+  expect(
+    await runRequest<{ ok: string }>({
+      path: "/v1/fleets",
+      method: "POST",
+      body: { operation_id: "0199a0b0-0000-7000-8000-000000000001" },
+    }),
+  ).toEqual({ ok: "post" });
+
+  const plainPost = await runRequestExit({ path: "/v1/unsafe", method: "POST", body: { x: 1 } });
+  expect(Exit.isFailure(plainPost)).toBe(true);
+  if (Exit.isFailure(plainPost)) {
+    const fail = Option.getOrThrow(Cause.findErrorOption(plainPost.cause));
+    expect(fail).toMatchObject({
+      _tag: "ServerError",
+      status: 429,
+      suggestion: "rate limit reached; wait briefly and retry",
+    });
+  }
+
+  const blankOp = await runRequestExit({ path: "/v1/blank-op", method: "POST", body: { operation_id: "   " } });
+  expect(Exit.isFailure(blankOp)).toBe(true);
+
+  setFetch((async () => limited("3600")) as unknown as typeof globalThis.fetch);
+  const tooLong = await runRequestExit({ path: "/v1/too-long" });
+  expect(Exit.isFailure(tooLong)).toBe(true);
+
+  const controller = new AbortController();
+  setFetch((async () => limited("   ")) as unknown as typeof globalThis.fetch);
+  const pending = runRequestExit({ path: "/v1/abort", signal: controller.signal });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  controller.abort(new Error("cancelled"));
+  const aborted = await pending;
+  expect(Exit.isFailure(aborted)).toBe(true);
 });

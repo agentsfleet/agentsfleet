@@ -105,6 +105,8 @@ pub(crate) struct Runner {
     pub(crate) limits: Limits,
     /// How long a resumed parked sandbox's guest agent has to answer.
     pub(crate) park_resume_timeout: std::time::Duration,
+    /// How long accepted work and memory-only delivery get to finish on shutdown.
+    pub(crate) shutdown_grace: std::time::Duration,
     /// Best-effort build-cache tier settings for durable-task captures.
     pub(crate) build_cache: af_wire::durable_task::BuildCacheSettings,
     /// The wall clock run deadlines are read against.
@@ -136,7 +138,7 @@ pub fn boot_without_sweep(env: &impl EnvSource) -> Result<(Config, StorageHome)>
 
 /// Runs the supervisor against the configured daemon until `shutdown` or stop.
 ///
-/// Retains accepted work and memory-only delivery for 35 seconds on shutdown.
+/// Retains accepted work and memory-only delivery for 275 seconds on shutdown.
 ///
 /// # Errors
 /// A client that cannot be built, or a daemon that refused this runner's token.
@@ -222,6 +224,7 @@ fn compose(
         probe,
         limits: config.tuning().limits,
         park_resume_timeout: config.tuning().park_resume_timeout,
+        shutdown_grace: config.tuning().shutdown_grace,
         build_cache: config.build_cache().clone(),
         clock: Arc::new(SystemClock),
     })
@@ -242,12 +245,14 @@ async fn serve_from_with(
 ) -> Result<()> {
     let sandboxes = runner.home.sandboxes();
     let probe = runner.probe.clone();
+    let shutdown_grace = runner.shutdown_grace;
     let (downlink, assignments, lessee) = build_lessee(runner, origin, transfers, shutdown)?;
     let serving = serve_composed(
         Arc::clone(&lessee),
         downlink,
         assignments,
         (&probe, &sandboxes),
+        shutdown_grace,
     );
     tokio::select! {
         result = Box::pin(serving) => result,
@@ -304,8 +309,10 @@ async fn serve_composed(
     downlink: downlink::Downlink,
     assignments: tokio::sync::mpsc::UnboundedReceiver<downlink::Assigned>,
     (probe, sandboxes): (&HostProbe, &std::path::Path),
+    shutdown_grace: std::time::Duration,
 ) -> Result<()> {
     let (assignment, watching) = watch::channel(Assignment::initial());
+    let drained = CancellationToken::new();
     let heartbeat = Heartbeat::new(
         &lessee.plane,
         probe,
@@ -314,10 +321,13 @@ async fn serve_composed(
         sandboxes,
     )
     .with_sandboxes_max(lessee.engine.admission_bound().map(|b| b.sandboxes_max))
-    .keep_beating(&assignment, &lessee.halt);
+    .keep_beating_until(&assignment, &lessee.halt, &drained);
     let pool = worker_pool::serve(Arc::clone(&lessee), watching, assignments);
-    let duties = shutdown::finish(&lessee.halt, async {
-        tokio::join!(heartbeat, pool);
+    let duties = shutdown::finish(&lessee.halt, shutdown_grace, async {
+        tokio::join!(heartbeat, async {
+            pool.await;
+            drained.cancel();
+        });
     });
     tokio::pin!(duties);
     // The connection remains available while accepted workers finish and their reports settle.

@@ -16,8 +16,8 @@ mod turn_checkpoint;
 mod usage;
 
 #[cfg(all(test, feature = "test-util"))]
-#[path = "integration_dispatch.rs"]
-mod integration_dispatch;
+#[path = "test_integration_dispatch.rs"]
+mod test_integration_dispatch;
 
 impl ConnectionServices {
     #[tracing::instrument(

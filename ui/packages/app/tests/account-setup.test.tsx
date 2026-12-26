@@ -26,6 +26,7 @@ vi.mock("next/navigation", () => ({
 import {
   ACCOUNT_SETUP_GIVE_UP_MS,
   ACCOUNT_SETUP_POLL_MS,
+  ACCOUNT_SETUP_STEADY_POLL_MS,
   AccountSetup,
 } from "@/app/(entry)/AccountSetup";
 
@@ -101,13 +102,16 @@ describe("AccountSetup", () => {
     const calls = reload.mock.calls.length;
     expect(screen.getByTestId("account-setup-retry")).toBeTruthy();
 
-    // Stalled means stopped: no more tokens are minted until the person asks.
+    // Fast polling slows down to the steady background pace rather than stopping dead.
     await tick(ACCOUNT_SETUP_POLL_MS * 5);
     expect(reload.mock.calls.length).toBe(calls);
 
+    await tick(ACCOUNT_SETUP_STEADY_POLL_MS - ACCOUNT_SETUP_POLL_MS * 5);
+    expect(reload.mock.calls.length).toBe(calls + 1);
+
     fireEvent.click(screen.getByTestId("account-setup-retry"));
     await tick(0);
-    expect(reload.mock.calls.length).toBe(calls + 1);
+    expect(reload.mock.calls.length).toBe(calls + 2);
     expect(screen.queryByTestId("account-setup-retry")).toBeNull();
   });
 

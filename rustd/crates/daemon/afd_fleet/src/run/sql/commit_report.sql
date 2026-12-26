@@ -253,7 +253,7 @@ WITH scope AS MATERIALIZED (
   USING released r
   WHERE pk.thread_id = r.id AND r.is_chat AND r.accepted_park IS NULL
 ), owed AS (
-  INSERT INTO loops.done_connector_turns
+  INSERT INTO loops.done_app_turns
     (id, fleet_id, workspace_id, provider, destination, turn_id, answer,
      receipt, claim_expires_at, delivered_at, attempt_count, created_at, updated_at)
   SELECT $37, m.fleet_id, m.workspace_id, d.reply_provider, d.reply_address, m.turn_id,
@@ -262,7 +262,7 @@ WITH scope AS MATERIALIZED (
   CROSS JOIN settled d
   WHERE d.reply_provider = ANY($39::text[])
     AND COALESCE(NULLIF($27::text, ''), $45::text) IS NOT NULL
-  ON CONFLICT ON CONSTRAINT uq_done_connector_turns_fleet_id_turn_id DO NOTHING
+  ON CONFLICT ON CONSTRAINT uq_done_app_turns_fleet_id_turn_id DO NOTHING
   RETURNING id
 )
 SELECT

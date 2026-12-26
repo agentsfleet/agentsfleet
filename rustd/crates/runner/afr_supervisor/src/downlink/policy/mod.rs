@@ -152,10 +152,17 @@ impl<'a> Heartbeat<'a> {
         Ok(self.last.clone())
     }
 
-    pub(crate) async fn keep_beating(
+    #[cfg(test)]
+    pub(crate) async fn keep_beating(self, assignment: &watch::Sender<Assignment>, halt: &Halt) {
+        self.keep_beating_until(assignment, halt, halt.serving())
+            .await;
+    }
+
+    pub(crate) async fn keep_beating_until(
         mut self,
         assignment: &watch::Sender<Assignment>,
         halt: &Halt,
+        stop_beating: &tokio_util::sync::CancellationToken,
     ) {
         let mut updates = self.plane.stream.policies.clone();
         let mut retries = self.plane.runtime.endless();
@@ -166,8 +173,11 @@ impl<'a> Heartbeat<'a> {
         loop {
             tokio::select! {
                 biased;
-                () = halt.serving().cancelled() => return self.last_beat(halt).await,
-                () = halt.taking_runs().cancelled(), if !self.closed => { self.close(); }
+                () = stop_beating.cancelled() => return self.last_beat(halt).await,
+                () = halt.stopped().cancelled() => return self.last_beat(halt).await,
+                () = halt.taking_runs().cancelled(), if !self.closed => {
+                    self.close();
+                }
                 changed = updates.changed() => {
                     if changed.is_err() { halt.stop(); return; }
                     let frame = updates.borrow_and_update().clone();
@@ -185,7 +195,8 @@ impl<'a> Heartbeat<'a> {
             }
             let beaten = tokio::select! {
                 biased;
-                () = halt.serving().cancelled() => return self.last_beat(halt).await,
+                () = stop_beating.cancelled() => return self.last_beat(halt).await,
+                () = halt.stopped().cancelled() => return self.last_beat(halt).await,
                 beaten = self.beat() => beaten,
             };
             match beaten {

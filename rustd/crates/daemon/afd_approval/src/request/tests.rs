@@ -32,60 +32,47 @@ fn row(
 }
 
 #[test]
-fn unrestricted_resource_is_covered() -> Outcome {
-    let outcome = row(None, None, None)?.outcome();
-    assert_eq!(outcome, Requested::Covered);
-    assert_eq!(outcome.gate(), None);
+fn request_row_maps_every_outcome_and_gate() -> Outcome {
+    let cases = [
+        ((None, None, None), Requested::Covered, None),
+        (
+            (Some(RESTRICTION), Some(CARD), None),
+            Requested::Raised {
+                restriction: id(RESTRICTION)?,
+                gate: id(CARD)?,
+                action: id(ACTION)?,
+            },
+            Some(id(CARD)?),
+        ),
+        (
+            (Some(RESTRICTION), None, Some(OPEN)),
+            Requested::Pending {
+                restriction: id(RESTRICTION)?,
+                gate: Some(id(OPEN)?),
+            },
+            Some(id(OPEN)?),
+        ),
+        (
+            (Some(RESTRICTION), None, None),
+            Requested::Pending {
+                restriction: id(RESTRICTION)?,
+                gate: None,
+            },
+            None,
+        ),
+    ];
+    for ((restriction, raised, open), expected, expected_gate) in cases {
+        let outcome = row(restriction, raised, open)?.outcome();
+        assert_eq!(outcome, expected);
+        assert_eq!(outcome.gate(), expected_gate.as_ref());
+    }
     Ok(())
 }
 
 #[test]
-fn restricted_resource_with_new_card_is_raised() -> Outcome {
-    let outcome = row(Some(RESTRICTION), Some(CARD), None)?.outcome();
-    assert_eq!(
-        outcome,
-        Requested::Raised {
-            restriction: id(RESTRICTION)?,
-            gate: id(CARD)?,
-            action: id(ACTION)?,
-        }
-    );
-    assert_eq!(outcome.gate(), Some(&id(CARD)?));
-    Ok(())
-}
-
-#[test]
-fn restricted_resource_with_open_card_is_pending() -> Outcome {
-    let outcome = row(Some(RESTRICTION), None, Some(OPEN))?.outcome();
-    assert_eq!(
-        outcome,
-        Requested::Pending {
-            restriction: id(RESTRICTION)?,
-            gate: Some(id(OPEN)?),
-        }
-    );
-    assert_eq!(outcome.gate(), Some(&id(OPEN)?));
-    Ok(())
-}
-
-#[test]
-fn restricted_resource_losing_race_waits_pending() -> Outcome {
-    let outcome = row(Some(RESTRICTION), None, None)?.outcome();
-    assert_eq!(
-        outcome,
-        Requested::Pending {
-            restriction: id(RESTRICTION)?,
-            gate: None,
-        }
-    );
-    assert_eq!(outcome.gate(), None);
-    Ok(())
-}
-
-#[test]
-fn evidence_carries_service_namespace_kind_and_hosts() -> Outcome {
+fn evidence_resource_kinds_and_card_type_match_wire() -> Outcome {
     let turn = id(RESTRICTION)?;
-    let evidence: serde_json::Value = serde_json::from_str(
+    let app_evidence: serde_json::Value = serde_json::from_str(
         &Wanted {
             name: "github",
             kind: ResourceKind::App,
@@ -96,7 +83,7 @@ fn evidence_carries_service_namespace_kind_and_hosts() -> Outcome {
         .evidence(),
     )?;
     assert_eq!(
-        evidence,
+        app_evidence,
         serde_json::json!({
             "service": "github",
             "namespace": "vault",
@@ -104,13 +91,7 @@ fn evidence_carries_service_namespace_kind_and_hosts() -> Outcome {
             "hosts": ["api.github.com", "uploads.github.com"],
         })
     );
-    Ok(())
-}
-
-#[test]
-fn mcp_resource_uses_mcp_namespace_and_omits_empty_hosts() -> Outcome {
-    let turn = id(RESTRICTION)?;
-    let evidence: serde_json::Value = serde_json::from_str(
+    let mcp_evidence: serde_json::Value = serde_json::from_str(
         &Wanted {
             name: "notion-mcp",
             kind: ResourceKind::Mcp,
@@ -121,18 +102,14 @@ fn mcp_resource_uses_mcp_namespace_and_omits_empty_hosts() -> Outcome {
         .evidence(),
     )?;
     assert_eq!(
-        evidence,
+        mcp_evidence,
         serde_json::json!({
             "service": "notion-mcp",
             "namespace": "mcp",
             "kind": "mcp",
         })
     );
-    Ok(())
-}
 
-#[test]
-fn resource_kind_maps_namespaces_and_card_copy() {
     assert_eq!(ResourceKind::Secret.namespace(), namespace::VAULT);
     assert_eq!(ResourceKind::App.namespace(), namespace::VAULT);
     assert_eq!(ResourceKind::Mcp.namespace(), namespace::MCP);
@@ -151,9 +128,6 @@ fn resource_kind_maps_namespaces_and_card_copy() {
         ResourceKind::Mcp.card("linear-mcp").0,
         "restore access to MCP server linear-mcp"
     );
-}
-
-#[test]
-fn card_type_constant_matches_wire() {
     assert_eq!(GATE_TYPE_ACCESS_RESTORE, "access_restore");
+    Ok(())
 }

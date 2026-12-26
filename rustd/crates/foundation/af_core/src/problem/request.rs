@@ -154,8 +154,8 @@ pub(super) const REQUEST: &[Problem] = &[
     Problem {
         code: error_code::WEBHOOK_INSTALL_NOT_MAPPED,
         status: 404,
-        title: "Connector installation is not mapped",
-        hint: "Reconnect the provider App to the intended workspace, then redeliver the event.",
+        title: "App connection is not mapped",
+        hint: "Reconnect the provider app to the organization, then redeliver the event.",
         user_message: None,
     },
     Problem {

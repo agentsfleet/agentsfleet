@@ -24,7 +24,7 @@
 //! is a new [`Interjector::interject`] for a line the thread already holds.
 //! The answer's marker names the fleet and the event; each line is stamped as
 //! an interim line and adds its run and its call's number there
-//! (`afd_connector::slack::Part`), so a repeat of a line finds only that line,
+//! (`afd_app::slack::Part`), so a repeat of a line finds only that line,
 //! a reassigned run's first line is not the dead run's, and a repeat of the
 //! answer is never silenced by one. A check that cannot read the thread
 //! posts, so the look never silences a line.
@@ -39,8 +39,8 @@ use std::time::Duration;
 
 use crate::delivery::Outgoing;
 use af_core::id::Uuid7;
-use afd_connector::Provider;
-use afd_connector::slack::{ChannelTarget, Part};
+use afd_app::Provider;
+use afd_app::slack::{ChannelTarget, Part};
 use tokio_util::sync::CancellationToken;
 
 use crate::poster::{Attempt, Deliver, Posters, Verdict, deliver_with_retry};
@@ -61,8 +61,10 @@ pub struct Interim {
     pub provider: Provider,
     /// Where that connector posts it, as the event's producer recorded it.
     pub destination: String,
-    /// The workspace whose grant pays for it.
+    /// The workspace that owns the fleet.
     pub workspace_id: Uuid7,
+    /// The organization whose connected app grant pays for it.
+    pub tenant_id: Uuid7,
     /// The fleet that is speaking.
     pub fleet_id: Uuid7,
     /// The event whose thread it lands in.
@@ -98,12 +100,12 @@ impl Interjector {
     /// unreachable.
     pub async fn resolve_slack_channel(
         &self,
-        workspace_id: &Uuid7,
+        tenant_id: &Uuid7,
         target: &ChannelTarget,
         deadline: Duration,
     ) -> Result<String, ChannelResolveFailure> {
         self.slack
-            .resolve_channel_target(workspace_id, target, deadline)
+            .resolve_channel_target(tenant_id, target, deadline)
             .await
     }
 
@@ -118,6 +120,7 @@ impl Interjector {
             provider,
             destination,
             workspace_id,
+            tenant_id,
             fleet_id,
             turn_id,
             run_id,
@@ -129,6 +132,7 @@ impl Interjector {
             provider: provider.id().to_owned(),
             destination,
             workspace_id,
+            tenant_id,
             fleet_id,
             turn_id,
             answer: text,
@@ -203,6 +207,7 @@ mod tests {
             provider: "github".to_owned(),
             destination: "dest".to_owned(),
             workspace_id: id.clone(),
+            tenant_id: id.clone(),
             fleet_id: id.clone(),
             turn_id: id,
             answer: "hi".to_owned(),

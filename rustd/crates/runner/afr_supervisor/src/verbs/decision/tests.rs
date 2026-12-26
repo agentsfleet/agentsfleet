@@ -53,7 +53,7 @@ type StatusCase = (
     Option<Duration>,
 );
 
-fn statuses() -> [StatusCase; 6] {
+fn statuses() -> [StatusCase; 7] {
     [
         (429, None, DecisionRetryDelay::Unspecified, Some(WAIT)),
         (
@@ -84,7 +84,8 @@ fn statuses() -> [StatusCase; 6] {
             },
             Some(Duration::from_secs(61)),
         ),
-        (500, Some("1"), DecisionRetryDelay::Unspecified, None),
+        (500, Some("1"), DecisionRetryDelay::Unspecified, Some(WAIT)),
+        (400, Some("1"), DecisionRetryDelay::Unspecified, None),
     ]
 }
 

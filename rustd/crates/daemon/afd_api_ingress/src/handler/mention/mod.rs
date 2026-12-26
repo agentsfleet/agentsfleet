@@ -2,22 +2,22 @@
 //! routed and admitted (`M269_002` §3).
 //!
 //! Split from `events.rs`, which keeps the wall and the handshake. Everything
-//! here runs on a body [`super::webhook::verified_connector_events`] already
+//! here runs on a body [`super::webhook::verified_app_events`] already
 //! proved, and every outcome is a 200 — a drop with its reason, or the event
 //! the mention woke — except a datastore that would not answer, which is a 503
 //! so the provider retries.
 
 use af_core::id::Uuid7;
 use afd_api_wire::ingress::Accepted;
-use afd_connector::Provider;
-use afd_connector::grant::BotIdentity;
-use afd_connector::slack::Thread;
+use afd_app::Provider;
+use afd_app::grant::BotIdentity;
+use afd_app::slack::Thread;
 use afd_ingress::slack::{Route, route};
 
 use super::events::REASON_UNREADABLE;
 use crate::handler::Refusal;
 use crate::services::{
-    IngressPlane, MentionIngress as _, WebhookDelivery as _, WorkspaceConnectors as _,
+    IngressPlane, MentionIngress as _, WebhookDelivery as _, WorkspaceApps as _,
 };
 
 mod admit;
@@ -102,7 +102,7 @@ pub(super) async fn admit<D: IngressPlane>(
         services,
         provider,
         Routed {
-            workspace: &workspace,
+            workspace: &fleet.workspace,
             asked,
             token: &identity.token,
             fleet,
@@ -175,7 +175,7 @@ async fn answerer<D: IngressPlane>(
         return Ok(None);
     };
     let identity = services
-        .connectors()
+        .apps()
         .bot_identity(&workspace, provider)
         .await
         .map_err(Refusal::at(EVENT_MENTION))?;

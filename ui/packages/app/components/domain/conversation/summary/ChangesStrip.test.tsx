@@ -3,8 +3,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ChangesStrip } from "./ChangesStrip";
 import type { FleetDurableTaskProps } from "../../tasks/FleetTaskProvider";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
-import { ChangesSummary, WorkChanges } from "./WorkContextSections";
+import { ChangesSummary, WorkOutputs } from "./WorkContextSections";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
+import { CurrentWorkSummaryContext } from "@/components/domain/shared/summary/FleetWorkSidebar";
 import { launchReviewTurn, LAUNCH_REVIEW_ID } from "@/tests/e2e/fixtures/launch-review-activity";
 import { launchChangeRepositories } from "@/tests/e2e/fixtures/launch-review-changes";
 
@@ -29,7 +30,7 @@ it("counts confirmed writes in the read-only flap and opens repository files inl
   const turns = [launchReviewTurn(0)];
   const repositories = launchChangeRepositories(LAUNCH_REVIEW_ID);
   state.view = {subject: "operator", turns, changeRepositories: repositories};
-  const {container} = render(<><ChangesStrip /><WorkChanges turns={turns} repositories={repositories} /></>);
+  const {container} = render(<><ChangesStrip /><WorkOutputs details={new Map()} hideEmpty turns={turns} repositories={repositories} /></>);
   const strip = container.querySelector("[data-changes-strip]");
   if (!(strip instanceof HTMLElement)) throw new Error("Expected the changes flap");
   const flap = within(strip);
@@ -81,7 +82,7 @@ it("identifies same-name repositories without adding a file disclosure", () => {
 it("keeps a one-file receipt compact when line totals are unavailable", () => {
   const turns = [evt({tools: [{name: "file_write", args: {path: "web/record.md"}, done: true, status: "succeeded", startedAtMs: 0, ms: 1}]})];
   state.view = {subject: "operator", turns};
-  render(<><ChangesStrip /><WorkChanges turns={turns} /></>);
+  render(<><ChangesStrip /><WorkOutputs details={new Map()} hideEmpty turns={turns} /></>);
   expect(screen.getByText("1 file changed")).toBeTruthy();
   expect(screen.getByText("web/record.md")).toBeTruthy();
   expect(screen.getAllByText("Line totals unavailable")).toHaveLength(1);
@@ -94,10 +95,10 @@ it("shows the confirmed native patch destination and totals in Summary", () => {
     outputHead: "Success. Updated the following files:\nM src/moved.ts\n+248 −3", outputLineCount: 3,
   }]})];
   state.view = {subject: "operator", turns};
-  render(<><ChangesStrip /><WorkChanges turns={turns} /></>);
+  render(<><ChangesStrip /><WorkOutputs details={new Map()} hideEmpty turns={turns} /></>);
   const summary = within(screen.getByRole("region", {name: "Changes"}));
   expect(summary.getByText("src/moved.ts")).toBeTruthy();
-  expect(summary.getByText("+248")).toBeTruthy();
+  expect(summary.getAllByText("+248")).toHaveLength(2);
   expect(screen.queryByText("src/old.ts")).toBeNull();
 });
 
@@ -161,4 +162,17 @@ it("shows missing line counts on only the affected row in a mixed list", () => {
   expect(within(known!).getByText("+3")).toBeTruthy();
   expect(within(known!).queryByText("Line totals unavailable")).toBeNull();
   expect(within(unknown!).getByText("Line totals unavailable")).toBeTruthy();
+});
+
+it("keeps a root filename readable without a redundant path disclosure in compact Summary", () => {
+  const name = "workspace-restoration-verification-report.md";
+  render(<CurrentWorkSummaryContext value><RecordedChangeRows preview changes={[
+    {path: name, running: false, lines: {kind: "complete", added: 6, removed: 0}},
+    {path: "tests/restore.test.ts", running: false, lines: {kind: "unknown"}},
+  ]} /></CurrentWorkSummaryContext>);
+  expect(screen.getByTitle(name).textContent).toBe(name);
+  expect(screen.queryByRole("button", {name})).toBeNull();
+  const path = screen.getByRole("button", {name: "tests/restore.test.ts"});
+  fireEvent.click(path);
+  expect(path.getAttribute("aria-expanded")).toBe("true");
 });

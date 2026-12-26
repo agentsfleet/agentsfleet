@@ -77,7 +77,13 @@ impl Error {
     /// The code and the sentence, decided together — see the module note.
     fn answer(&self) -> (ErrorCode, &'static str) {
         match self.kind() {
-            ErrorKind::Query { .. } | ErrorKind::Entropy { .. } => (
+            ErrorKind::Query { source, .. } => afd_db::error::query_answer(
+                source,
+                error_code::INTERNAL_OPERATION_FAILED,
+                DETAIL_DATABASE_UNAVAILABLE,
+                DETAIL_OPERATION_FAILED,
+            ),
+            ErrorKind::Entropy { .. } => (
                 error_code::INTERNAL_OPERATION_FAILED,
                 DETAIL_OPERATION_FAILED,
             ),

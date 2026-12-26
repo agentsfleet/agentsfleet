@@ -227,7 +227,7 @@ fn populate_workspace(root: &std::path::Path) -> crate::Result<Vec<u8>> {
 }
 
 #[tokio::test]
-async fn integration_oversized_build_cache_trims_without_blocking_task() -> crate::Result<()> {
+async fn test_integration_oversized_build_cache_trims_without_blocking_task() -> crate::Result<()> {
     let workspace = tempfile::tempdir()?;
     let source_edit = populate_workspace(workspace.path())?;
     let total_target = SMALL_FILES * SMALL_BYTES + LARGE_FILES * LARGE_BYTES;

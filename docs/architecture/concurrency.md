@@ -50,17 +50,17 @@ Use `std::sync::Mutex` for a short map update that completes before the task wai
 `Supervisor::spawn` in the daemon binary gives each process-lifetime task a cancellation token and keeps its handle.
 `test_boot_to_ready_on_compose` compares a booted daemon's task inventory against `BACKGROUND_TASKS` (`daemon/main/src/inventory.rs`).
 
-Long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`, `connector:webhook_refresh`), a runner connection or cancellation.
+Long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `app:outbound`, `app:webhook_refresh`), a runner connection or cancellation.
 
 | Task | Spawned by | Shared state and its guard | Stop path |
 |---|---|---|---|
 | `accept_loop` | `serve::listen` | Each connection gets a clone of the router. The task owns the listener. | `select!` lets cancellation interrupt `accept()` so the supervisor can join the task. |
 | One connection per socket | The accept loop | Its own request stream | The same token |
 | SSE response body | An HTTP handler | A stream permit and hub receivers, owned by the body | Dropping the body releases both |
-| `connector:outbound` | `outbound::spawn` | Lane heads of `loops.done_connector_turns`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
-| `connector:webhook_refresh` | `serve::start_workers`, after `connector:outbound` | Renews each Jira dynamic webhook when it is 15 days old, claiming its row in `connector.installs` (`FOR UPDATE SKIP LOCKED`) | `select!` on the token and the exact next-due deadline, then joined |
-| `connector_webhook_drain` | `serve::start_workers` | Bounded in-flight webhook dispatch queue during graceful shutdown | Drains in-flight webhook handlers on cancellation, then joined |
-| `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `loops.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand heartbeat reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
+| `app:outbound` | `outbound::spawn` | Lane heads of `loops.done_app_turns`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
+| `app:webhook_refresh` | `serve::start_workers`, after `app:outbound` | Renews each Jira dynamic webhook when it is 15 days old, claiming its row in `app.connections` (`FOR UPDATE SKIP LOCKED`) | `select!` on the token and the exact next-due deadline, then joined |
+| `app_webhook_drain` | `serve::start_workers` | Bounded in-flight webhook dispatch queue during graceful shutdown | Drains in-flight webhook handlers on cancellation, then joined |
+| `cron:timers` | `timers::spawn`, after `app:outbound` | Due rows of `loops.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand heartbeat reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
 | NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | The subject's one native subscription | The last reader's drop aborts it; `Bus::shutdown` joins every pump |
 | NATS gap watcher | `afd_bus::nats::connect` | Client events and the publish debt, under a short mutex | `Bus::shutdown` joins it before the client drains |
 | `checkpoint_maintenance` | `serve::start_workers`, after `cron:timers` | Wakes on `af.checkpoint.maintenance.wake` or exact next-due deadline (indefinite when empty); acquires `storage.session()` lazily only after claiming non-empty purges; takes exclusive `identity.lock_workspace_storage` for orphan Garbage Collection (GC) | `select!` on the token; a pass in flight is dropped and its transaction rolls back |
@@ -84,7 +84,7 @@ The [runner crates](./runner_execution.md#crates) communicate with the daemon an
 |---|---|---|---|
 | Native connection | `afr_supervisor::run` | Four streams carry requests and matching replies. Channels and permits limit work in flight. | The connection stays open until workers finish accepted work. The supervisor then joins the task. |
 | Heartbeat policy | `afr_supervisor::run` | The current assignment, in a `watch` channel | Halt, then joined |
-| Workers (N) | `worker_pool::serve`, one `JoinSet` | Each worker owns its run and sandbox (C5). One coordinator tracks busy lanes. | During normal shutdown, workers have 35 seconds to finish accepted work and 5 seconds for cleanup. The runner then cancels and joins remaining workers. |
+| Workers (N) | `worker_pool::serve`, one `JoinSet` | Each worker owns its run and sandbox (C5). One coordinator tracks busy lanes. | During normal shutdown, workers have 275 seconds to finish accepted work and 5 seconds for cleanup. The runner then cancels and joins remaining workers. |
 | Park keeper | `Parks::start` | Parked sandboxes kept for a fleet's next run, owned by the task | `parks.shutdown()` after the join destroys every park |
 | Warm-slot keeper | `afr_engine`'s `WarmSlots::start` on a Firecracker runner | The task boots microVMs ahead of time. A run claims one through a channel. | `WarmSlots::shutdown` stops starting new machines, waits for current starts and destroys unclaimed machines. |
 | Guest agent link, one per sandbox | `afr_guest_client` over a socket pair or vsock | The guest agent has at most eight calls at once; the rest wait their turn. The client reconnects when a call finds the sandbox's guest agent connection closed. | Ends with its sandbox |
@@ -142,7 +142,7 @@ Opening the wake subscription covers runs that have already expired.
 1. **Identify the shutdown trigger.** `Daemon::run` uses a `biased` `select!` to handle a shutdown signal or a server exit.
    If both are ready during startup, the signal wins (`test_boot_window_sigterm`).
 2. **Cancel and join tasks.** The outer `run` calls `Supervisor::shutdown` even on early return.
-   The supervisor cancels the token and waits up to ten seconds per task by default (`JOIN_TIMEOUT`).
+   The supervisor cancels the token and waits up to ten seconds across all tasks by default (`JOIN_TIMEOUT`).
 3. **Close subscriptions.** `Bus::shutdown` stops each message pump, waking waiting readers with `Closed`.
    The client drains after all pumps finish.
 4. **Release connections.** The caller drops its pools after `Supervisor::shutdown` returns.
@@ -182,11 +182,11 @@ Lane operations lock `loops.threads` → `loops.active_turns` → `loops.runs` (
 | Retire a revoked runner | Locks the runner row. Foreign keys remove its connections and parks and clear the runner ID on its attempts. | `afd_runner`'s `delete_runner_if_in_state.sql` |
 
 Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `loops.threads`.
-Taking the lane first would meet delete in the opposite order (`afd_approval`'s `integration_resolve_behind_stop.rs`).
+Taking the lane first would meet delete in the opposite order (`afd_approval`'s `test_integration_resolve_behind_stop.rs`).
 
 A claim keeps the lock on a lane it passes over because another claim just won it.
 The run starting on that lane holds the runner's row and waits for the lane.
-So the claim takes the runner's row before any lane (`integration_a_task_starts_while_another_is_assigned_to_the_same_runner`).
+So the claim takes the runner's row before any lane (`test_integration_a_task_starts_while_another_is_assigned_to_the_same_runner`).
 
 Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`). Settlement and continuation insert into `loops.active_turns` commit in one flat transaction with no `SAVEPOINT` and without locking `fleet.fleets`.
 

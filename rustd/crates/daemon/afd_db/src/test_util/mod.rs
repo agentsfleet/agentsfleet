@@ -54,8 +54,8 @@ use crate::pool::Db;
 /// pool's own window, for a suite that has to leave the pool alone past it.
 pub const PING_AFTER_IDLE: std::time::Duration = crate::pool::PING_AFTER_IDLE;
 
+mod app;
 mod billing;
-mod connector;
 mod fleet;
 mod handle;
 mod identity;
@@ -72,8 +72,8 @@ pub mod shared_table;
 pub mod statements;
 mod unreachable;
 
+pub use self::app::{AccessRestrictionSeed, FleetRepositorySeed, InstallSeed};
 pub use self::billing::WalletSeed;
-pub use self::connector::{AccessRestrictionSeed, FleetRepositorySeed, InstallSeed};
 pub use self::fleet::{FIXTURE_HTTP_EGRESS, FIXTURE_MODEL_REF, FleetSeed};
 pub use self::identity::{TenantSeed, UserSeed, WorkspaceSeed};
 pub use self::platform_default::{DefaultSeed, PlatformDefault};

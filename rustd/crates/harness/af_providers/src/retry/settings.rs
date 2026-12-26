@@ -16,11 +16,25 @@ pub struct RetrySettings {
     #[garde(range(min = 1))]
     pub max_stream_open_attempts: usize,
     /// Initial exponential delay, with jitter.
-    #[garde(range(min = 1))]
+    #[garde(range(min = 1), custom(within_retry_after_ceiling(&self.max_retry_after_seconds)))]
     pub initial_backoff_ms: u64,
     /// A larger Retry-After ends the attempt instead of sleeping.
     #[garde(range(min = 1))]
     pub max_retry_after_seconds: u64,
+}
+
+fn within_retry_after_ceiling(
+    ceiling_seconds: &u64,
+) -> impl FnOnce(&u64, &()) -> garde::Result + '_ {
+    move |initial_backoff_ms, ()| {
+        let ceiling_ms = ceiling_seconds.saturating_mul(1_000);
+        if *initial_backoff_ms > ceiling_ms {
+            return Err(garde::Error::new(
+                "initial_backoff_ms must not exceed max_retry_after_seconds",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl Default for RetrySettings {

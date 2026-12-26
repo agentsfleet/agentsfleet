@@ -5,7 +5,7 @@ import type { SaveNotice } from "@/lib/turns/save-activity";
 export const CHAT_ELEMENT = {
   OPERATOR: "operator-turn",
   REPLY: "reply-turn",
-  INTEGRATION: "integration-event",
+  APP: "app-event",
   WAKEUP: "scheduled-wakeup",
   APPROVAL: "approval-event",
   GROUP: "activity-group",
@@ -36,7 +36,7 @@ export type ActivityElementData = {
 export type FleetChatElementData = {
   "operator-turn": {turnId: string; actor: string; fleetSender?: string; uploads: readonly TurnUpload[]; text: string; createdAt: Date; optimistic: boolean; receipt?: string};
   "reply-turn": {message: MessageState; status: string};
-  "integration-event": ActivityElementData;
+  "app-event": ActivityElementData;
   "scheduled-wakeup": ActivityElementData;
   "approval-event": ActivityElementData;
   "activity-group": {members: readonly [ActivityElement, ...ActivityElement[]]};
@@ -48,4 +48,4 @@ export type ChatElementKind = keyof FleetChatElementData;
 export type FleetChatElement<K extends ChatElementKind = ChatElementKind> = {
   [P in K]: {kind: P; data: FleetChatElementData[P]}
 }[K];
-export type ActivityElement = FleetChatElement<"integration-event" | "scheduled-wakeup" | "approval-event">;
+export type ActivityElement = FleetChatElement<"app-event" | "scheduled-wakeup" | "approval-event">;

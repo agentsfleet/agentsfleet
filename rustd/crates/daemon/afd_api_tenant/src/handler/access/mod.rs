@@ -26,7 +26,7 @@ use serde::Deserialize;
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
 use crate::handler::fleet::detail::{FleetPath, parse_fleet_id};
-use crate::services::{FleetAccess as _, TenantPlane, WorkspaceConnectors as _};
+use crate::services::{FleetAccess as _, TenantPlane, WorkspaceApps as _};
 
 #[cfg(feature = "openapi")]
 pub(crate) use self::list::__path_list;
@@ -231,7 +231,7 @@ async fn analytics_kind<D: TenantPlane>(
     if resource_namespace == namespace::MCP {
         return resource_type::MCP;
     }
-    match services.connectors().mcp().resolve(resource_name).await {
+    match services.apps().mcp().resolve(resource_name).await {
         Ok(Some(_provider)) => resource_type::APP,
         _ => resource_type::SECRET,
     }

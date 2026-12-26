@@ -50,13 +50,13 @@ impl Handler for RequestAccess {
     const GUIDANCE: &'static str = "Use request_access when the person's newest request needs a \
         workspace secret, connected app, or MCP server that is restricted on this fleet. Connected \
         apps, host-bound secrets, and MCP servers in the workspace are available by default and \
-        listed under Workspace integrations (`Signed in to:` / `MCP servers:`); those need no \
+        listed under Workspace apps (`Signed in to:` / `MCP servers:`); those need no \
         request. Ask for one restricted name and a person can restore access on a card.";
     const ENTRY: &'static Entry = &REQUEST_ACCESS;
     const DESCRIPTION: &'static str = "Call this tool only when the person's newest message \
         asks for work that needs a workspace secret, connected app, or MCP server currently \
         restricted on this fleet (not already listed under `Signed in to:` or `MCP servers:`). \
-        Do not call it for a question, a greeting, an already available integration, or an \
+        Do not call it for a question, a greeting, an already available app, or an \
         approval; answer those in plain text. Ask for one restricted name in the workspace to \
         pause for a person to restore access on a card.";
     type Arguments = Request;

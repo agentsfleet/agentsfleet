@@ -1,7 +1,7 @@
 //! Owing a delivery from inside the report's transaction.
 //!
 //! The table itself lives in [`afd_outbound::delivery`], which owns every
-//! statement that touches `loops.done_connector_turns`. This module is the seam: it
+//! statement that touches `loops.done_app_turns`. This module is the seam: it
 //! mints the row's identifier from this store's entropy, calls the owner's verb
 //! on the transaction's own connection, and hands the new row's identifier back
 //! so the post-commit path can ring the outbound workers' wake.
@@ -19,7 +19,7 @@
 //! one commits the delivery and then gets out of the way.
 
 use af_core::id::Uuid7;
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_outbound::delivery::{self, Delivery};
 use jiff::Timestamp;
 use sqlx::PgConnection;
@@ -30,7 +30,7 @@ use crate::run::store::Runs;
 /// Statement name, for the context a destination read failure carries.
 const CONTEXT_REPLY: &str = "read reply destination";
 
-/// Logged when a stored connector id names no connector.
+/// Logged when a stored app id names no app.
 const EVENT_REPLY_PROVIDER_UNKNOWN: &str = "report_reply_provider_unknown";
 
 /// Logged when the bus refuses the outbound workers' wake.
@@ -38,12 +38,12 @@ pub(crate) const EVENT_OUTBOUND_WAKE_LOST: &str = "outbound_wake_lost";
 
 /// Where a settled event's answer goes, as its producer recorded it.
 ///
-/// Parsed once, here, so everything downstream holds the connector TYPE: the
+/// Parsed once, here, so everything downstream holds the app TYPE: the
 /// report also holds the run's model provider as a string, and nothing past
 /// this point can confuse the two.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplyDestination {
-    /// The connector whose poster delivers the answer.
+    /// The app whose poster delivers the answer.
     pub provider: Provider,
     /// The address only that poster reads.
     pub address: String,
@@ -67,8 +67,8 @@ impl Runs {
     /// statement, so the answer describes the same snapshot the settle does.
     /// `None` covers three cases that owe the same nothing: an event the
     /// ledger never admitted, an event admitted with no destination, and a stored
-    /// connector id no connector answers to — the last logged, because only an
-    /// out-of-band edit or a removed connector writes one.
+    /// app id no app answers to — the last logged, because only an
+    /// out-of-band edit or a removed app writes one.
     ///
     /// # Errors
     /// Reports a datastore that would not answer.
@@ -84,17 +84,15 @@ impl Runs {
                 .fetch_optional(&mut *connection)
                 .await
                 .map_err(query(CONTEXT_REPLY))?;
-        Ok(stored.and_then(|(connector, address)| {
+        Ok(stored.and_then(|(app, address)| {
             let parsed =
-                Provider::parse(&connector).map(|provider| ReplyDestination { provider, address });
+                Provider::parse(&app).map(|provider| ReplyDestination { provider, address });
             if parsed.is_none() {
                 let (fleet_id, agentsfleet_turn_id, event, message) = (
                     fleet_id.as_str(),
                     turn_id.as_str(),
                     EVENT_REPLY_PROVIDER_UNKNOWN,
-                    format_args!(
-                        "the recorded connector names no connector; the answer is owed nowhere"
-                    ),
+                    format_args!("the recorded app names no app; the answer is owed nowhere"),
                 );
                 tracing::warn!(message, fleet_id, agentsfleet_turn_id, event);
             }

@@ -11,6 +11,7 @@ fn job(address: &str) -> Outgoing {
     Outgoing {
         provider: Provider::Slack.id().to_owned(),
         destination: address.to_owned(),
+        tenant_id: mint_id(),
         workspace_id: mint_id(),
         fleet_id: mint_id(),
         turn_id: mint_id(),
@@ -116,6 +117,7 @@ fn test_the_body_escapes_an_answer_carrying_json_punctuation() {
         fleet_id: "0199a0b0-0000-7000-8000-000000000002".to_owned(),
         turn_id: "0199a0b0-0000-7000-8000-000000000003".to_owned(),
         part: None,
+        chunk: None,
     };
     let round_tripped: Option<serde_json::Value> = serde_json::to_vec(&Message {
         channel: "C123",
@@ -144,6 +146,7 @@ fn every_post_carries_its_answer_marker() {
         fleet_id: "0199a0b0-0000-7000-8000-000000000002".to_owned(),
         turn_id: "0199a0b0-0000-7000-8000-000000000003".to_owned(),
         part: None,
+        chunk: None,
     };
     let body: Option<serde_json::Value> = serde_json::to_vec(&Message {
         channel: "C123",
@@ -159,7 +162,7 @@ fn every_post_carries_its_answer_marker() {
         metadata
             .and_then(|metadata| metadata.get("event_type"))
             .and_then(serde_json::Value::as_str),
-        Some(afd_connector::slack::ANSWER_EVENT_TYPE)
+        Some(afd_app::slack::ANSWER_EVENT_TYPE)
     );
     let payload = metadata.and_then(|metadata| metadata.get("event_payload"));
     for (field, expected) in [

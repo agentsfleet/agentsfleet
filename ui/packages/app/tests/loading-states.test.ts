@@ -7,7 +7,7 @@ describe("shared page loading", () => {
   const routes = [
     { name: "loading.tsx", load: () => import("../app/loading") },
     { name: "oauth/loading.tsx", load: () => import("../app/oauth/loading") },
-    { name: "connectors/loading.tsx", load: () => import("../app/connectors/loading") },
+    { name: "connectors/loading.tsx", load: () => import("../app/apps/loading") },
     { name: "(dashboard)/loading.tsx", load: () => import("../app/(dashboard)/loading") },
     { name: "(dashboard)/settings/members/loading.tsx", load: () => import("../app/(dashboard)/settings/members/loading") },
     { name: "(dashboard)/w/[workspaceId]/turns/loading.tsx", load: () => import("../app/(dashboard)/w/[workspaceId]/turns/loading") },
@@ -42,8 +42,8 @@ describe("shared page loading", () => {
 
   it("renders the apps & tools header and one loading region on first navigation", async () => {
     const [{ default: Layout }, { default: Loading }] = await Promise.all([
-      import("../app/(dashboard)/w/[workspaceId]/integrations/layout"),
-      import("../app/(dashboard)/w/[workspaceId]/integrations/loading"),
+      import("../app/(dashboard)/settings/apps/layout"),
+      import("../app/(dashboard)/settings/apps/loading"),
     ]);
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(React.createElement(Layout, null, React.createElement(Loading)));

@@ -32,15 +32,15 @@ const EVENT_MCP_CONNECT_FAILED: &str = "mcp_server_connect_failed";
 /// Structured info event emitted for each MCP tool invocation.
 const EVENT_MCP_CALL: &str = "mcp_tool_call";
 
-/// Result future returned by [`McpConnector::connect`].
+/// Result future returned by [`McpTransport::connect`].
 pub type McpConnectFuture<'a> =
     Pin<Box<dyn Future<Output = crate::Result<Vec<Box<ContextTool<'static>>>>> + Send + 'a>>;
 
 /// Connector seam for initializing one remote MCP server and discovering its tools.
 ///
-/// Production runs use [`HttpMcpConnector`]; tests can inject a local fake
+/// Production runs use [`HttpMcpTransport`]; tests can inject a local fake
 /// without weakening SSRF protection in `guffbolt::tools::mcp::Server::http`.
-pub trait McpConnector: fmt::Debug + Send + Sync {
+pub trait McpTransport: fmt::Debug + Send + Sync {
     /// Connects to `server` through `outbound` and returns its discovered tools.
     fn connect<'a>(
         &'a self,
@@ -51,12 +51,12 @@ pub trait McpConnector: fmt::Debug + Send + Sync {
 
 /// Production connector speaking Streamable HTTP MCP through `guffbolt`.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct HttpMcpConnector;
+pub struct HttpMcpTransport;
 
-/// Process-wide singleton of [`HttpMcpConnector`].
-pub static HTTP_MCP_CONNECTOR: HttpMcpConnector = HttpMcpConnector;
+/// Process-wide singleton of [`HttpMcpTransport`].
+pub static HTTP_MCP_TRANSPORT: HttpMcpTransport = HttpMcpTransport;
 
-impl HttpMcpConnector {
+impl HttpMcpTransport {
     async fn connect_with_timeout(
         server: &McpServerPolicy<'_>,
         outbound: &dyn Outbound,
@@ -89,7 +89,7 @@ impl HttpMcpConnector {
     }
 }
 
-impl McpConnector for HttpMcpConnector {
+impl McpTransport for HttpMcpTransport {
     fn connect<'a>(
         &'a self,
         server: &'a McpServerPolicy<'_>,
@@ -112,8 +112,7 @@ pub(crate) async fn connect_servers<'b>(
     run: &'b Run<'_>,
     outbound: &'b dyn Outbound,
 ) -> Vec<Box<RunTool<'b>>> {
-    let mut held = Vec::new();
-    for server in run.mcp_servers {
+    let attempts = futures_util::future::join_all(run.mcp_servers.iter().map(async |server| {
         let connect_started = Instant::now();
         let server_slug = server.slug.as_ref();
         let connect_span = tracing::info_span!(
@@ -121,18 +120,23 @@ pub(crate) async fn connect_servers<'b>(
             "mcp.connect",
             slug = server_slug,
         );
-        match run
-            .mcp_connector
+        let outcome = run
+            .mcp_transport
             .connect(server, outbound)
             .instrument(connect_span)
-            .await
-        {
+            .await;
+        (server, connect_started.elapsed(), outcome)
+    }))
+    .await;
+    let mut held = Vec::new();
+    for (server, elapsed, outcome) in attempts {
+        match outcome {
             Ok(tools) => {
-                mcp_metrics::connect_observed(McpOutcome::Ok, connect_started.elapsed());
+                mcp_metrics::connect_observed(McpOutcome::Ok, elapsed);
                 register_safe_tools(run, server.slug.as_ref(), tools, &mut held).await;
             }
             Err(upstream) => {
-                mcp_metrics::connect_observed(McpOutcome::Failed, connect_started.elapsed());
+                mcp_metrics::connect_observed(McpOutcome::Failed, elapsed);
                 let (slug, error_code) = (server.slug.as_ref(), upstream.code().as_str());
                 let (error_class, http_status) =
                     (upstream.mcp_error_class(), upstream.mcp_http_status());

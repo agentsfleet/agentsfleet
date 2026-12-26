@@ -63,6 +63,9 @@ const isFetchFailed = (cause: unknown): boolean => {
 
 export const ERR_WORKSPACE_NAME_EXISTS = "UZ-WORKSPACE-001" as const;
 const ERR_INSUFFICIENT_SCOPE = "UZ-AUTH-022";
+const ERR_RATE_LIMITED = "UZ-API-001";
+// not a limit: fallback pause matching DM01's 1 s Retry-After when header is omitted
+const RATE_LIMIT_FALLBACK_DELAY_MS = 1_000;
 const WORKSPACE_NAME_EXISTS_SUGGESTION =
   "run `agentsfleet workspace list`, then `agentsfleet workspace use <workspace_id>`, or choose another name";
 
@@ -72,6 +75,9 @@ const apiErrorSuggestion = (cause: ApiError, status: number): string => {
   }
   if (cause.code === ERR_WORKSPACE_NAME_EXISTS) {
     return WORKSPACE_NAME_EXISTS_SUGGESTION;
+  }
+  if (status === 429) {
+    return "rate limit reached; wait briefly and retry";
   }
   return status === 401 || status === 403
     ? "re-authenticate with `agentsfleet login`; if you logged into a different server, check the target API URL (--api / AGENTSFLEET_API_URL)"
@@ -214,6 +220,28 @@ const attemptRecord = (method: string, path: string, status: number | undefined,
   `${TRACE_ATTEMPT} method=${method} endpoint=${endpointOf(path)} ` +
   `status=${status ?? STATUS_NONE} duration_ms=${durationMs}`;
 
+const canAutoRetryRateLimit = (method: HttpMethod, rawBody: unknown): boolean =>
+  method === HTTP_METHOD.get ||
+  (typeof rawBody === "object" &&
+    rawBody !== null &&
+    !(rawBody instanceof FormData) &&
+    "operation_id" in rawBody &&
+    typeof rawBody.operation_id === "string" &&
+    rawBody.operation_id.trim().length > 0);
+
+// limit: CL05
+const MAX_RETRY_AFTER_MS = 60_000;
+
+const waitRetryDelay = async (ms: number, signal: AbortSignal): Promise<void> => {
+  signal.throwIfAborted();
+  if (ms <= 0) return;
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+};
+
 const makeLive = (
   apiUrl: string,
   fetchImpl: FetchImpl | undefined,
@@ -238,21 +266,37 @@ const makeLive = (
     const trace: string[] = [];
     const request = Effect.tryPromise({
       try: async (signal) => {
-        const startedAt = Date.now();
-        try {
-          const result = await apiRequest(url, {
-            method,
-            signal: input.signal ? AbortSignal.any([input.signal, signal]) : signal,
-            headers,
-            ...(body !== undefined ? { body } : {}),
-            ...(fetchImpl !== undefined ? { fetchImpl } : {}),
-          });
-          trace.push(attemptRecord(method, input.path, 200, Date.now() - startedAt));
-          return result as T;
-        } catch (err) {
-          const status = err instanceof ApiError ? err.status : undefined;
-          trace.push(attemptRecord(method, input.path, status, Date.now() - startedAt));
-          throw err;
+        const combinedSignal = input.signal ? AbortSignal.any([input.signal, signal]) : signal;
+        for (let attempt = 0; ; attempt += 1) {
+          const startedAt = Date.now();
+          try {
+            const result = await apiRequest(url, {
+              method,
+              signal: combinedSignal,
+              headers,
+              ...(body !== undefined ? { body } : {}),
+              ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+            });
+            trace.push(attemptRecord(method, input.path, 200, Date.now() - startedAt));
+            return result as T;
+          } catch (err) {
+            const status = err instanceof ApiError ? err.status : undefined;
+            trace.push(attemptRecord(method, input.path, status, Date.now() - startedAt));
+            if (
+              attempt === 0 &&
+              err instanceof ApiError &&
+              err.status === 429 &&
+              err.code === ERR_RATE_LIMITED &&
+              canAutoRetryRateLimit(method, input.body)
+            ) {
+              const delayMs = err.retryAfterMs ?? RATE_LIMIT_FALLBACK_DELAY_MS;
+              if (delayMs <= MAX_RETRY_AFTER_MS) {
+                await waitRetryDelay(delayMs, combinedSignal);
+                continue;
+              }
+            }
+            throw err;
+          }
         }
       },
       catch: (cause) => toCliError(url, cause, multipart),

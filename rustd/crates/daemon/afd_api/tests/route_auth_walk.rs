@@ -135,7 +135,14 @@ async fn every_workspace_route_refuses_a_foreign_workspace() {
             continue;
         }
         probed += 1;
-        let path = concrete_path(meta.template, Some(FOREIGN_WORKSPACE));
+        let path = if meta.ownership == afd_http::route::Ownership::CurrentTenant {
+            format!(
+                "{}?workspace_id={FOREIGN_WORKSPACE}",
+                concrete_path(meta.template, None)
+            )
+        } else {
+            concrete_path(meta.template, Some(FOREIGN_WORKSPACE))
+        };
         let (status, problem) = exchange(&router, method.clone(), &path, Some(CAPABLE), BODY).await;
         let code = harness::error_code(&problem);
         let detail = harness::text(&problem, "detail");

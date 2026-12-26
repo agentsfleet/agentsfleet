@@ -83,7 +83,7 @@ struct SlackEntityRef {
 ///
 /// Unknown fields are ignored rather than refused. The payload must name the
 /// Slack team and user who pressed the button, and that pair must match
-/// `connector.person_links` before the gate is resolved.
+/// `app.person_links` before the gate is resolved.
 #[derive(Debug, Deserialize)]
 struct Answer {
     /// The gate this answers.

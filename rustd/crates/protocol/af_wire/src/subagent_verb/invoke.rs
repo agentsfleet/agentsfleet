@@ -30,7 +30,7 @@ pub struct SubagentInvokeRequest<'a> {
     pub type_name: Option<Cow<'a, str>>,
     /// Distinct short per-invocation worker label.
     #[serde(borrow)]
-    #[garde(length(bytes, min = 1, max = SUBAGENT_NAME_MAX_BYTES), custom(nul_free))]
+    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub role: Cow<'a, str>,
     /// Initial task prompt queued into the child lane's inbox.
     #[serde(borrow)]
@@ -38,7 +38,7 @@ pub struct SubagentInvokeRequest<'a> {
     pub prompt: Cow<'a, str>,
     /// Optional model override (must be allowed by the parent's policy).
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
-    #[garde(inner(length(bytes, min = 1, max = SUBAGENT_NAME_MAX_BYTES), custom(nul_free)))]
+    #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub model: Option<Cow<'a, str>>,
     /// Workspace isolation mode (`inherit`, `share`, or `branch`).
     #[serde(default)]

@@ -91,7 +91,7 @@ async fn text_mask_and_egress_never_fail_open_without_compiled_scrub()
     let mut policy = policy();
     policy.mintable.push(af_wire::policy::Mintable {
         name: "bad-host".into(),
-        integration: "github".into(),
+        app: "github".into(),
         allowed_hosts: vec!["".into()],
     });
     if let Some(map) = policy

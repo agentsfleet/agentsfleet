@@ -47,7 +47,7 @@ fn unset_optional_settings_resolve_to_documented_defaults() {
     assert!(config.identity().client_id.is_none());
     assert_eq!(
         config.slack_api_base(),
-        afd_connector::slack::SLACK_API_BASE,
+        afd_app::slack::SLACK_API_BASE,
         "every answer and interim line goes to slack.com unless told otherwise"
     );
 }
@@ -190,7 +190,7 @@ fn invalid_optionals_are_reported_together() {
 ///
 /// The successor of `afd_api`'s `a_dashboard_base_that_is_not_a_url_is_refused_
 /// rather_than_relayed_to`: the base used to be parsed per connect and refused
-/// there as `UZ-CONN-001`. It is parsed once, here, so the guarantee lives
+/// there as `UZ-APP-001`. It is parsed once, here, so the guarantee lives
 /// here, as the boot refusal's own code.
 #[test]
 fn a_dashboard_base_that_is_not_a_url_refuses_boot() {

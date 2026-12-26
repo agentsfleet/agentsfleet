@@ -110,10 +110,10 @@ fn credentials_and_connector_values_reach_the_runtime() -> Checked {
     let tuning = tuned(
         "[credentials]\ntoken_cache_count=10\nplatform_key_cache_minutes=2\n\
          assumed_token_ttl_minutes=3\n\
-         [connectors.github]\ninstallation_token_ttl_minutes=30\n\
-         [connectors.slack]\npost_timeout_seconds=2\nanswer_check_timeout_seconds=1\n\
+         [apps.github]\ninstallation_token_ttl_minutes=30\n\
+         [apps.slack]\npost_timeout_seconds=2\nanswer_check_timeout_seconds=1\n\
          thread_read_timeout_ms=700\n\
-         [connectors.mail]\nsend_timeout_seconds=4",
+         [apps.mail]\nsend_timeout_seconds=4",
     )?;
     assert_eq!(
         (

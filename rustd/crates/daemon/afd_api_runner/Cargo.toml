@@ -21,7 +21,7 @@ openapi = ["dep:utoipa", "afd_http/openapi", "afd_api_wire/openapi", "af_wire/op
 [dependencies]
 af_core.workspace = true
 # The run verbs' seam: minted credentials, captured memory, interim posts.
-afd_connector.workspace = true
+afd_app.workspace = true
 afd_credential.workspace = true
 afd_memory.workspace = true
 afd_outbound.workspace = true

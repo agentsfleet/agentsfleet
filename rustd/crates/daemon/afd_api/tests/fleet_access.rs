@@ -1,7 +1,7 @@
 //! The fleet access, access-restriction, and checkout-repository HTTP edge.
 //!
 //! Row behaviour against live Postgres is proved in `afd_approval` and
-//! `integration_fleet_routes/access.rs`. This suite drives the production
+//! `test_integration_fleet_routes/access.rs`. This suite drives the production
 //! stores over an unreachable Postgres so every request that gets past the edge
 //! ends at `503 Service Unavailable`, proving scope rungs, ownership, path
 //! parsing, and outage transport class.
@@ -10,12 +10,15 @@
 use crate::harness;
 use crate::harness::field_of;
 
+use std::collections::BTreeMap;
+
 use af_core::error_code;
+use afd_api_tenant::services::GithubRepository;
 use afd_auth::scope::{Scope, ScopeSet};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
-use self::harness::{Fleet, OWNED_WORKSPACE};
+use self::harness::{Fleet, GithubState, OWNED_WORKSPACE};
 
 const SESSION: &str = "fixture.header.payload";
 const SUBJECT: &str = "user_2access";
@@ -64,6 +67,14 @@ async fn send(
 ) -> axum::response::Response {
     let router = Fleet::new()
         .with_dashboard_holding(SUBJECT, scopes)
+        .with_github(GithubState::Connected {
+            repos: vec![GithubRepository {
+                full_name: "acme/widget".to_owned(),
+                default_branch: "main".to_owned(),
+                private: true,
+            }],
+            branches: BTreeMap::new(),
+        })
         .router();
     harness::send(&router, method, path, Some(SESSION), body).await
 }
@@ -130,6 +141,24 @@ async fn repository_scope_rungs_follow_fleet_scopes() {
     )
     .await;
     assert_ne!(add_as_writer.status(), StatusCode::FORBIDDEN);
+
+    let patch_as_reader = send(
+        FLEET_READ,
+        Method::PATCH,
+        &repository_item(),
+        r#"{"base_branch":"release"}"#,
+    )
+    .await;
+    assert_eq!(patch_as_reader.status(), StatusCode::FORBIDDEN);
+
+    let patch_as_writer = send(
+        FLEET_WRITE,
+        Method::PATCH,
+        &repository_item(),
+        r#"{"base_branch":"release"}"#,
+    )
+    .await;
+    assert_ne!(patch_as_writer.status(), StatusCode::FORBIDDEN);
 }
 
 /// Malformed fleet ids are refused at the door with 400 on every route.
@@ -153,6 +182,11 @@ async fn a_fleet_id_that_is_not_an_identifier_is_refused_at_the_door() {
             Method::POST,
             format!("{root}/repositories"),
             r#"{"provider":"github","repository":"acme/widget"}"#,
+        ),
+        (
+            Method::PATCH,
+            format!("{root}/repositories/{REPOSITORY}"),
+            r#"{"base_branch":"release"}"#,
         ),
         (
             Method::DELETE,
@@ -202,6 +236,25 @@ async fn malformed_item_ids_are_refused_as_invalid_request() {
         doc.get("error_code").and_then(Value::as_str),
         Some(error_code::INVALID_REQUEST.as_str())
     );
+
+    let bad_patch_id = authorised(
+        Method::PATCH,
+        &format!("{}/not-a-uuid", repositories_path()),
+        r#"{"base_branch":"main"}"#,
+    )
+    .await;
+    assert_eq!(bad_patch_id.status(), StatusCode::BAD_REQUEST);
+
+    let bad_patch_body = authorised(Method::PATCH, &repository_item(), "{invalid").await;
+    assert_eq!(bad_patch_body.status(), StatusCode::BAD_REQUEST);
+
+    let bad_patch_branch = authorised(
+        Method::PATCH,
+        &repository_item(),
+        r#"{"base_branch":"bad..branch"}"#,
+    )
+    .await;
+    assert_eq!(bad_patch_branch.status(), StatusCode::BAD_REQUEST);
 }
 
 /// An unreachable datastore reports 503 on every route.
@@ -220,6 +273,11 @@ async fn an_unreachable_datastore_answers_the_outage_class() {
             Method::POST,
             repositories_path(),
             r#"{"provider":"github","repository":"acme/widget"}"#,
+        ),
+        (
+            Method::PATCH,
+            repository_item(),
+            r#"{"base_branch":"release"}"#,
         ),
         (Method::DELETE, repository_item(), ""),
     ] {

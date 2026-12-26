@@ -1,0 +1,192 @@
+//! Seeding the rows a live callback walk needs before it can run.
+//!
+//! Split from the fixture's own construction and teardown beside it: that half
+//! is about a lane and a router, and this half is the arrangement of tenant,
+//! workspaces, owner and key. They changed for different reasons and
+//! together they put the file over its length cap.
+
+use super::*;
+use afd_db::test_util::{TenantSeed, UserSeed, WorkspaceSeed};
+
+impl Fixture {
+    pub(crate) async fn seed(&self) {
+        self.seed_rows().await;
+        self.seal(
+            STATE_KEY,
+            &format!(r#"{{"{SECRET_FIELD}":"{STATE_SECRET}"}}"#),
+        )
+        .await;
+        self.seal(
+            &Provider::Slack.app_key(),
+            &format!(r#"{{"client_id":"{CLIENT_ID}","client_secret":"{CLIENT_SECRET}"}}"#),
+        )
+        .await;
+    }
+
+    /// The tenant, the connected workspace, the admin workspace, and the owner.
+    async fn seed_rows(&self) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        TenantSeed::new(&self.tenant)
+            .name("Connector callback live")
+            .insert(&mut *connection)
+            .await
+            .expect("the tenant seeds");
+        TenantSeed::new(&self.other_tenant)
+            .name("Connector callback other org")
+            .insert(&mut *connection)
+            .await
+            .expect("the other tenant seeds");
+        for (workspace, name) in [
+            (&self.workspace, "connected"),
+            (&self.admin, "platform-admin"),
+        ] {
+            WorkspaceSeed::new(workspace, &self.tenant)
+                .name(name)
+                .insert(&mut *connection)
+                .await
+                .expect("its workspaces seed");
+        }
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.subject,
+            "connector-live@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("its owner seeds");
+
+        // The bystander: a second person holding a membership in the same
+        // tenant, with a credential of their own. Without one, presenting the
+        // starter's token would present the STARTER, and the callback would
+        // refuse on scope rather than on the state binding this fixture exists
+        // to exercise.
+        TenantSeed::new(&self.bystander_tenant)
+            .name("Connector callback bystander")
+            .insert(&mut *connection)
+            .await
+            .expect("the bystander's home tenant seeds");
+        UserSeed::new(
+            &self.bystander_user,
+            &self.bystander_tenant,
+            &self.bystander,
+            "connector-bystander@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("the bystander person seeds");
+        sqlx::query(
+            "INSERT INTO identity.memberships (id, tenant_id, user_id, role, created_at) \
+             VALUES ($1, $2, $3, 'member', now())",
+        )
+        .bind(mint_id())
+        .bind(&self.tenant)
+        .bind(&self.bystander_user)
+        .execute(&mut *connection)
+        .await
+        .expect("the bystander membership seeds");
+    }
+
+    /// Seals `document` into the admin workspace under `key`.
+    ///
+    /// Through the real vault under the harness's own key rather than an INSERT
+    /// of ciphertext: a row this fixture hand-wrote would be one the route could
+    /// not open, and every reader here answers "not configured" for that — a
+    /// refusal indistinguishable from having stored nothing at all.
+    pub(crate) async fn seal(&self, key: &str, document: &str) {
+        let raw = serde_json::value::RawValue::from_string(document.to_owned())
+            .expect("the fixture credential is an object");
+        let sealed = harness::vault(self.database.clone())
+            .create(
+                &self.admin,
+                &SecretName::parse(key).expect("the vault key is a storable name"),
+                &SecretBody::parse(&raw, Kind::PlatformKey)
+                    .expect("the fixture credential is a storable body"),
+                afd_db::test_util::SEEDED_AT,
+            )
+            .await;
+        // Named in the message rather than left to `expect`: this seals two
+        // secrets under different keys, and a failure that did not say which
+        // reads as the route being unconfigured for both.
+        assert!(sealed.is_ok(), "the fixture secret {key} seals: {sealed:?}");
+    }
+
+    /// Removes this deployment's app credentials for `provider`, as an
+    /// operator rotating them out mid-connect would.
+    pub(crate) async fn withdraw_app(&self, provider: Provider) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1 AND key_name = $2")
+            .bind(&self.admin)
+            .bind(provider.app_key())
+            .execute(&mut *connection)
+            .await
+            .expect("the app credentials are withdrawn");
+    }
+
+    /// The grant this organization holds for `provider`, opened.
+    pub(crate) async fn grant(&self, provider: Provider) -> Option<serde_json::Value> {
+        let opened = harness::vault(self.database.clone())
+            .tenant_load_with_kind(&self.tenant, provider.grant_key())
+            .await
+            .expect("the vault answers");
+        opened.map(|stored| {
+            serde_json::from_slice(stored.bytes.expose()).expect("a sealed grant is a JSON object")
+        })
+    }
+
+    /// What the published app for `provider` is called.
+    pub(crate) async fn listed_name(&self, provider: Provider) -> String {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query_scalar("SELECT manifest->>'name' FROM app.catalog WHERE provider = $1")
+            .bind(provider.id())
+            .fetch_one(&mut *connection)
+            .await
+            .expect("the lane publishes every app with code of its own")
+    }
+
+    /// How many organization secrets this tenant holds, by name.
+    pub(crate) async fn stored_secret_names(&self) -> Vec<String> {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query_scalar(
+            "SELECT key_name FROM vault.tenant_secrets WHERE tenant_id = $1 ORDER BY key_name",
+        )
+        .bind(&self.tenant)
+        .fetch_all(&mut *connection)
+        .await
+        .expect("the tenant's secret names read")
+    }
+
+    pub(crate) async fn cleanup(self) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        let mut transaction = sqlx::Acquire::begin(&mut *connection)
+            .await
+            .expect("the cleanup transaction opens");
+        for workspace in [&self.workspace, &self.admin] {
+            sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1")
+                .bind(workspace)
+                .execute(&mut *transaction)
+                .await
+                .expect("the fixture's sealed secrets clean up");
+        }
+        sqlx::query("DELETE FROM app.connections WHERE tenant_id IN ($1, $2)")
+            .bind(&self.tenant)
+            .bind(&self.other_tenant)
+            .execute(&mut *transaction)
+            .await
+            .expect("the fixture's routing rows clean up");
+        sqlx::query("DELETE FROM identity.tenants WHERE id IN ($1, $2, $3)")
+            .bind(&self.tenant)
+            .bind(&self.other_tenant)
+            .bind(&self.bystander_tenant)
+            .execute(&mut *transaction)
+            .await
+            .expect("the scoped fixture cleans up");
+        transaction
+            .commit()
+            .await
+            .expect("the scoped cleanup commits");
+        drop(connection);
+        drop(self.database);
+        self.lane.cleanup().await;
+    }
+}

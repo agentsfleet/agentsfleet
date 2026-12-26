@@ -1,0 +1,256 @@
+//! The mint verb against a live Postgres, gate by gate.
+//!
+//! What the unit suites prove is each decision in isolation: the outcome-to-code
+//! matrix, the write-gate verdicts, the cache identity. What only a datastore
+//! can prove is the ORDER — that a request refused by the grant gate never
+//! reaches the vault, that a run belonging to another runner resolves to
+//! nothing rather than to another tenant's workspace, and that two concurrent
+//! mints cannot spend one approval twice.
+//!
+//! # Only `renewal` posts to a vendor
+//!
+//! Every other case uses the `static` connector or a stand-in exchange. That is
+//! deliberate: what these prove is the path INTO the exchange, and a fake HTTP
+//! endpoint would add a moving part to tests about run scope and approvals.
+//! `renewal` proves where a refresh is posted, so it serves the vendor's own
+//! host on loopback.
+//!
+//! Named `test_integration_*` so the unit lane compiles and lints them without
+//! datastores; `make test-integration` is the only lane that runs them.
+#![cfg(feature = "test-util")]
+#![expect(
+    clippy::expect_used,
+    reason = "test target: an unmet precondition should fail the test loudly"
+)]
+
+// Child of this suite, not a crate-root module: it reaches its parent
+// through `super::`, so it must stay nested here. The path is relative
+// to THIS file's directory, which the aggregator does not change.
+mod authority;
+mod cases;
+mod claims;
+mod renewal;
+mod rotation;
+mod write_gate;
+use crate::seed;
+use crate::support;
+use af_core::error_code;
+use af_core::id::Uuid7;
+use af_crypto::aad::Aad;
+use af_crypto::envelope::Sealer;
+use af_crypto::secret::Kek;
+use afd_db::test_util::{TurnFacts, TurnSeed, mint_id};
+
+use self::seed::{Seeded, seeded};
+use self::support::Fixtures;
+
+/// How long the fixture runs, gates and minted credentials stay live.
+const RUN_WINDOW: std::time::Duration = afd_runner::timing::RUN_TTL;
+
+/// The key every fixture in this lane seals and opens under.
+///
+/// The same value `agentsfleetd`'s end-to-end suite uses, and that is the whole
+/// point of it. `model.platform_defaults` has `provider` as its PRIMARY
+/// KEY, so the row is a fact about the deployment rather than about a test, and
+/// both suites seed it with `ON CONFLICT DO NOTHING` — whichever runs first
+/// owns it, and the secret it names is opened by the other. Under two different
+/// keys that resolution fails with `OpenFailed`, which is what kept every gate
+/// below the provider resolution unreachable from this crate.
+///
+/// It was thirty-two zero bytes while nothing here opened an envelope. The
+/// comment that recorded that said the gates "refuse before any credential is
+/// resolved", which stopped being true the moment a test drove the run verb
+/// past the event type.
+const FIXTURE_KEK_HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// The connector every case mints through — see the module note.
+const CONNECTOR_STATIC: &str = "static";
+
+/// A connector that mints ON DEMAND, so the grant gate applies to it.
+const CONNECTOR_GITHUB: &str = "github";
+
+/// A refresh connector, whose handle may name an accounts server.
+const CONNECTOR_ZOHO: &str = "zoho";
+
+/// The token a static handle carries, distinct per workspace so a
+/// wrong-workspace resolution is caught by VALUE and not merely by absence.
+const OWNER_TOKEN: &str = "ghp_owner_workspace_token";
+
+/// The fencing token every fixture run carries.
+const FIXTURE_FENCE: i64 = 5;
+
+/// A fleet, a runner, and a live run binding them.
+struct Bound {
+    /// The runner presenting the run.
+    runner: Uuid7,
+    /// The run it presents.
+    run: Uuid7,
+    /// The fleet the run authorises.
+    fleet: Uuid7,
+    /// The workspace the vault is opened in.
+    workspace: Uuid7,
+}
+
+/// Seeds a fleet with one runner holding one live run, and no restrictions.
+async fn bound(fixtures: &Fixtures) -> Bound {
+    let Seeded { runners, fleet, .. } = seeded::<1>(fixtures).await;
+    let workspace = workspace_of(fixtures, &fleet).await;
+    let (run, event) = (mint_id(), mint_id());
+    let [runner] = runners;
+    seed_run(fixtures, &run, &runner, &fleet, &workspace, &event).await;
+    Bound {
+        runner,
+        run,
+        fleet,
+        workspace,
+    }
+}
+
+/// The workspace a seeded fleet belongs to.
+async fn workspace_of(fixtures: &Fixtures, fleet: &Uuid7) -> Uuid7 {
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    sqlx::query_scalar::<_, Uuid7>("SELECT workspace_id FROM fleet.fleets WHERE id = $1")
+        .bind(fleet)
+        .fetch_one(&mut *connection)
+        .await
+        .expect("a seeded fleet has a workspace")
+}
+
+/// Writes one live run binding `runner` to `fleet`, over the fleet's
+/// `event`.
+async fn seed_run(
+    fixtures: &Fixtures,
+    run: &Uuid7,
+    runner: &Uuid7,
+    fleet: &Uuid7,
+    workspace: &Uuid7,
+    event: &Uuid7,
+) {
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    let kind = TurnFacts {
+        actor: "fixture:steer",
+        event_type: "chat",
+        status: af_core::turn::status::RECEIVED,
+    };
+    TurnSeed::new(fleet, workspace, event, kind)
+        .insert(&mut *connection)
+        .await
+        .expect("the held event row must insert");
+    sqlx::query(
+        "INSERT INTO loops.runs
+           (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+            posture, provider, model, last_metered_at,
+            fencing_token, run_expires_at, status, created_at, updated_at)
+         SELECT $1, $3, $2, $3, $4, f.tenant_id, $5, now(),
+                'platform', 'anthropic', 'claude-fixture', now(),
+                $6, now() + $7::interval, $8, now(), now()
+         FROM fleet.fleets f WHERE f.id = $3",
+    )
+    .bind(run)
+    .bind(runner)
+    .bind(fleet)
+    .bind(workspace)
+    .bind(event)
+    .bind(FIXTURE_FENCE)
+    .bind(RUN_WINDOW)
+    .bind(afd_state::sql::RUN_STATUS_ACTIVE)
+    .execute(&mut *connection)
+    .await
+    .expect("the run row must insert");
+}
+
+/// Moves `fleet`'s live sequence past the fixture run's token, as a reassignment's
+/// assignment does, leaving the run row `active` and unexpired.
+async fn supersede(fixtures: &Fixtures, fleet: &Uuid7) {
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    sqlx::query(
+        "UPDATE loops.threads
+         SET fencing_token = $2, run_expires_at = now() + $3::interval, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(fleet)
+    .bind(FIXTURE_FENCE + 1)
+    .bind(RUN_WINDOW)
+    .execute(&mut *connection)
+    .await
+    .expect("the thread row must upsert");
+}
+
+/// Stores one credential handle in the vault, sealed under the fixture key.
+///
+/// Sealed rather than inserted as plaintext, because the read path OPENS it —
+/// a test that wrote unsealed bytes would prove the mint works against rows
+/// production could never produce.
+async fn seed_handle(fixtures: &Fixtures, workspace: &Uuid7, name: &str, handle: &str) {
+    let tenant = fixtures.tenant_of(workspace).await;
+    let kek = Kek::from_hex(FIXTURE_KEK_HEX).expect("the fixture key is well formed");
+    let sealed = Sealer::new()
+        .seal(
+            &kek,
+            &Aad::tenant_secret_current(tenant.as_str(), name),
+            handle.as_bytes(),
+        )
+        .expect("the fixture handle seals");
+
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    sqlx::query(
+        "INSERT INTO vault.tenant_secrets
+           (id, tenant_id, key_name, dek_ciphertext, dek_nonce, dek_tag,
+            secret_nonce, secret_ciphertext, secret_tag, kek_version, meta_kind, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'connection', now(), now())
+         ON CONFLICT (tenant_id, key_name) DO NOTHING",
+    )
+    .bind(mint_id())
+    .bind(&tenant)
+    .bind(name)
+    .bind(sealed.wrapped_dek())
+    .bind(sealed.dek_nonce().as_slice())
+    .bind(sealed.dek_tag().as_slice())
+    .bind(sealed.payload_nonce().as_slice())
+    .bind(sealed.payload_ciphertext())
+    .bind(sealed.payload_tag().as_slice())
+    .bind(sealed.kek_version())
+    .execute(&mut *connection)
+    .await
+    .expect("the tenant vault row must insert");
+}
+
+/// Explicitly blocks `service` on `fleet` via `fleet.access_restrictions`.
+async fn seed_restriction(fixtures: &Fixtures, fleet: &Uuid7, service: &str) {
+    fixtures.restrict_vault(fleet, service).await;
+}
+
+/// Removes any active `fleet.access_restrictions` row for `service` on `fleet`.
+async fn clear_restriction(fixtures: &Fixtures, fleet: &Uuid7, service: &str) {
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("a pooled connection");
+    sqlx::query(
+        "DELETE FROM fleet.access_restrictions \
+         WHERE fleet_id = $1 AND resource_namespace = $2 AND resource_name = $3",
+    )
+    .bind(fleet)
+    .bind(afd_api_wire::access::namespace::VAULT)
+    .bind(service)
+    .execute(&mut *connection)
+    .await
+    .expect("the restriction deletes");
+}

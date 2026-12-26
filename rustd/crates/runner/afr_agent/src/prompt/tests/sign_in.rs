@@ -32,7 +32,7 @@ fn should_render_signed_in_hosts_and_names() {
 
     let rendered = prompt(&run);
 
-    assert!(rendered.instructions.contains("## Workspace integrations"));
+    assert!(rendered.instructions.contains("## Workspace apps"));
     assert!(
         rendered.instructions.contains(
             "Signed in to: api.github.com (GitHub), randy.grafana.net (grafana), uploads.github.com (GitHub)"
@@ -87,7 +87,7 @@ fn tool_guidance_is_conditional_and_mcp_servers_are_never_duplicated() {
 
 #[test]
 fn should_state_no_sign_ins_on_public_fleets_when_request_access_is_offered() {
-    let expected = "## Workspace integrations\nSigned in to: none (no workspace secrets or connected apps are available on this turn; access can change between turns).";
+    let expected = "## Workspace apps\nSigned in to: none (no workspace secrets or connected apps are available on this turn; access can change between turns).";
 
     let mut run = payload(&[REQUEST_ACCESS.name()], unbounded());
     run.policy.network_policy.http_egress = HttpEgress::Public;
@@ -110,18 +110,14 @@ fn should_state_no_sign_ins_on_public_fleets_when_request_access_is_offered() {
 fn should_omit_no_sign_ins_when_restricted_or_request_access_not_offered() {
     let mut no_tools = payload(&[], unbounded());
     no_tools.policy.network_policy.http_egress = HttpEgress::Public;
-    assert!(
-        !prompt(&no_tools)
-            .instructions
-            .contains("## Workspace integrations")
-    );
+    assert!(!prompt(&no_tools).instructions.contains("## Workspace apps"));
 
     let mut other_tool = payload(&[HTTP_REQUEST.name()], unbounded());
     other_tool.policy.network_policy.http_egress = HttpEgress::Public;
     assert!(
         !prompt(&other_tool)
             .instructions
-            .contains("## Workspace integrations")
+            .contains("## Workspace apps")
     );
 
     let mut restricted_run = payload(&[REQUEST_ACCESS.name()], unbounded());
@@ -129,7 +125,7 @@ fn should_omit_no_sign_ins_when_restricted_or_request_access_not_offered() {
     assert!(
         !prompt(&restricted_run)
             .instructions
-            .contains("## Workspace integrations")
+            .contains("## Workspace apps")
     );
 
     let mut active = payload(&[REQUEST_ACCESS.name()], unbounded());

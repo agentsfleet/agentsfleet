@@ -53,7 +53,7 @@ export type OutputFormat = (typeof OUTPUT_FORMAT)[keyof typeof OUTPUT_FORMAT];
 /**
  * A machine payload, as the wire already carries it.
  *
- * An array arm because some commands answer with a bare list — `connector
+ * An array arm because some commands answer with a bare list — `app
  * list` has always emitted one — and re-keying it into `{ items }` to fit a
  * record would silently break every script indexing position zero.
  */

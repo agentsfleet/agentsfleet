@@ -27,7 +27,8 @@ use af_guest_wire::protocol::{
     SpawnResult, decoded,
 };
 
-/// How many calls may wait for the link to send them.
+/// How many normal calls buffer before `calls.send().await` applies backpressure.
+// not a limit: async mpsc buffer; callers wait rather than being refused, and abandon-kills bypass it on their own channel
 const CALL_BACKLOG: usize = 64;
 /// The link took its stream.
 const EVENT_LINK_STARTED: &str = "agent_link_started";
@@ -46,11 +47,24 @@ const FIELD_METHOD_OR_ID: &str = "method or id";
 /// Starts a link task over `stream`, numbering its own calls from `ids`.
 pub(super) fn start(stream: Box<dyn AgentStream>, ids: &Arc<CallIds>, sizes: Sizes) -> Linked {
     let (calls, queue) = mpsc::channel(CALL_BACKLOG);
+    let (kills_tx, kills_rx) = mpsc::unbounded_channel();
     let lost = CancellationToken::new();
-    let outbox = calls.downgrade();
-    let link = Link::new(stream, queue, outbox, Arc::clone(ids), lost.clone(), sizes);
+    let outbox = kills_tx.downgrade();
+    let link = Link::new(
+        stream,
+        queue,
+        kills_rx,
+        outbox,
+        Arc::clone(ids),
+        lost.clone(),
+        sizes,
+    );
     tokio::spawn(link.run());
-    Linked { calls, lost }
+    Linked {
+        calls,
+        _kills: kills_tx,
+        lost,
+    }
 }
 
 /// One link's ends the client keeps: where calls go, and the token that
@@ -58,6 +72,7 @@ pub(super) fn start(stream: Box<dyn AgentStream>, ids: &Arc<CallIds>, sizes: Siz
 #[derive(Debug, Clone)]
 pub(super) struct Linked {
     pub(super) calls: mpsc::Sender<Call>,
+    _kills: mpsc::UnboundedSender<Call>,
     pub(super) lost: CancellationToken,
 }
 
@@ -90,9 +105,12 @@ pub(super) struct Link {
     lines: FramedRead<ReadHalf<Box<dyn AgentStream>>, AnyDelimiterCodec>,
     write: WriteHalf<Box<dyn AgentStream>>,
     calls: mpsc::Receiver<Call>,
+    /// Priority channel for abandon-kills so a saturated normal backlog never
+    /// drops a process kill.
+    kills: mpsc::UnboundedReceiver<Call>,
     /// Where a process's events queue their kill when their reader leaves;
     /// weak, so a process kept open never keeps the connection open.
-    outbox: mpsc::WeakSender<Call>,
+    outbox: mpsc::WeakUnboundedSender<Call>,
     ids: Arc<CallIds>,
     lost: CancellationToken,
     pending: HashMap<u64, Reply>,
@@ -106,13 +124,15 @@ pub(super) struct Link {
 }
 
 impl Link {
-    /// A link over `stream`, taking calls from `calls`, whose weak sender
-    /// `outbox` each process's events queue their kill on, given up when
-    /// `lost` is cancelled, reading lines and keeping output as `sizes` says.
+    /// A link over `stream`, taking calls from `calls` and priority kills from
+    /// `kills`, whose weak sender `outbox` each process's events queue their
+    /// kill on, given up when `lost` is cancelled, reading lines and keeping
+    /// output as `sizes` says.
     pub(super) fn new(
         stream: Box<dyn AgentStream>,
         calls: mpsc::Receiver<Call>,
-        outbox: mpsc::WeakSender<Call>,
+        kills: mpsc::UnboundedReceiver<Call>,
+        outbox: mpsc::WeakUnboundedSender<Call>,
         ids: Arc<CallIds>,
         lost: CancellationToken,
         sizes: Sizes,
@@ -127,6 +147,7 @@ impl Link {
             lines: FramedRead::new(read, codec),
             write,
             calls,
+            kills,
             outbox,
             ids,
             lost,
@@ -160,9 +181,14 @@ impl Link {
         self.interrupt();
     }
 
-    /// Keep requests and responses fair while the outer wait prioritizes loss.
+    /// Prioritize abandon-kills ahead of normal calls while keeping requests
+    /// and responses fair so outbound bursts cannot starve inbound reads.
     async fn next(&mut self, lost: &CancellationToken) -> bool {
+        if let Ok(kill) = self.kills.try_recv() {
+            return self.send_unless_lost(kill, lost).await;
+        }
         tokio::select! {
+            Some(kill) = self.kills.recv() => self.send_unless_lost(kill, lost).await,
             call = self.calls.recv() => match call {
                 Some(call) => self.send_unless_lost(call, lost).await,
                 None => false,

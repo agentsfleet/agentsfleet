@@ -64,12 +64,12 @@ impl<'a, 'native> TurnSession<'a, 'native> {
             .await?;
         pin.validate()?;
         if pin.id != self.pin.id
-            || pin.operation_deadline != self.pin.operation_deadline
+            || pin.operation_deadline < self.pin.operation_deadline
             || Some(pin.resource_version) != self.pin.resource_version.checked_add(1)
             || pin.expires_at > pin.operation_deadline
         {
             return Err(error::config(
-                "turn renewal changed custody or its original deadline",
+                "turn renewal changed custody or shortened its deadline",
             ));
         }
         self.pin = pin;

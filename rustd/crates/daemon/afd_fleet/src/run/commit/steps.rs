@@ -1,6 +1,6 @@
 //! The steps a terminal report takes around its one statement: what to do with
 //! the statement's answer, how a statement that wrote nothing lets go of its
-//! connection, and where a task's notice and an unknown reply connector land.
+//! connection, and where a task's notice and an unknown reply app land.
 
 use std::borrow::Cow;
 
@@ -14,7 +14,7 @@ use crate::run::sql::report_statement::{HeldFacts, ReportAnswer, SettledReport};
 use crate::run::store::Runs;
 use crate::run::usage::Pricing;
 
-/// Logged when a stored reply connector names no connector this build knows.
+/// Logged when a stored reply app names no app this build knows.
 const EVENT_REPLY_PROVIDER_UNKNOWN: &str = "report_reply_provider_unknown";
 
 /// What a report does after one run of its statement.
@@ -77,7 +77,7 @@ pub(super) async fn apply_notice(
         .bind(delivery_id)
         .bind(receipt)
         .bind(
-            afd_connector::Provider::ALL
+            afd_app::Provider::ALL
                 .iter()
                 .map(|provider| provider.id())
                 .collect::<Vec<_>>(),
@@ -148,13 +148,13 @@ pub(super) fn finish_plain(
     }
 }
 
-/// Logs a stored reply connector no connector of this build names: the
+/// Logs a stored reply app no app of this build names: the
 /// answer is owed nowhere, as the read used to log.
 pub(super) fn warn_unknown_reply(run: &Reported, stored: Option<&str>) {
     let Some(stored) = stored else {
         return;
     };
-    if afd_connector::Provider::parse(stored).is_some() {
+    if afd_app::Provider::parse(stored).is_some() {
         return;
     }
     let fleet_id = run.fleet_id.as_str();
@@ -162,7 +162,7 @@ pub(super) fn warn_unknown_reply(run: &Reported, stored: Option<&str>) {
     {
         let (event, message) = (
             &EVENT_REPLY_PROVIDER_UNKNOWN,
-            format_args!("the recorded connector names no connector; the answer is owed nowhere"),
+            format_args!("the recorded app names no app; the answer is owed nowhere"),
         );
         tracing::warn!(message, fleet_id, agentsfleet_turn_id, event);
     };

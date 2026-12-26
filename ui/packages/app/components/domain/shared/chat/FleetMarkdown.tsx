@@ -135,7 +135,7 @@ const STANDALONE_COMPONENTS = {
 } satisfies Components;
 const EXTERNAL_COMPONENTS = {
   ...STANDALONE_COMPONENTS,
-  // Incoming integrations can render as soon as a conversation opens.
+  // Incoming app events can render as soon as a conversation opens.
   img: ({alt}) => <span>{alt || "Image"}</span>,
 } satisfies Components;
 

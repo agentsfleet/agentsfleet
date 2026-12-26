@@ -67,5 +67,6 @@ pub(super) fn supervisor(
         decision: provider.decision(),
         limits: sandbox.limits(),
         park_resume_timeout: sandbox.park_resume_timeout(),
+        shutdown_grace: afr_supervisor::config::Tuning::DEFAULT.shutdown_grace,
     }
 }

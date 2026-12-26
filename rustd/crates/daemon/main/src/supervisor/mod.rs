@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-/// How long a task may take to notice cancellation before it is reported,
+/// Shared wall-clock shutdown deadline for all supervised tasks once cancelled,
 /// when `[server] background_task_join_timeout_seconds` names nothing else.
 ///
 /// A deadline at the call site, per Invariant 4, and it exists because the
@@ -102,7 +102,7 @@ impl ShutdownReport {
 pub struct Supervisor {
     token: CancellationToken,
     tasks: Vec<Supervised>,
-    /// How long each task gets to stop once cancelled.
+    /// Shared wall-clock budget for all supervised tasks to stop once cancelled.
     join_timeout: Duration,
 }
 
@@ -117,14 +117,14 @@ impl Supervisor {
         }
     }
 
-    /// Gives each task `timeout` to stop once cancelled, in place of [`JOIN_TIMEOUT`].
+    /// Sets the shared shutdown deadline `timeout` across all supervised tasks, in place of [`JOIN_TIMEOUT`].
     #[must_use]
     pub const fn with_join_timeout(mut self, timeout: Duration) -> Self {
         self.join_timeout = timeout;
         self
     }
 
-    /// How long each task gets to stop once cancelled.
+    /// Shared wall-clock budget for all supervised tasks to stop once cancelled.
     #[must_use]
     pub const fn join_timeout(&self) -> Duration {
         self.join_timeout
@@ -193,22 +193,35 @@ impl Supervisor {
         };
         self.token.cancel();
 
+        // All supervised tasks were cancelled together above and are already
+        // winding down concurrently, so every handle shares one wall-clock
+        // deadline instead of stacking `join_timeout` per task. `timeout_at`
+        // polls the handle before checking the deadline, so a task that
+        // already finished while an earlier task timed out still records as
+        // joined, while another hung task times out immediately.
+        let deadline = tokio::time::Instant::now() + self.join_timeout;
+        let timeout = self.join_timeout;
         let mut report = ShutdownReport::default();
         for task in self.tasks {
-            settle(task, self.join_timeout, &mut report).await;
+            settle_at(task, deadline, timeout, &mut report).await;
         }
         report
     }
 }
 
-async fn settle(task: Supervised, timeout: Duration, report: &mut ShutdownReport) {
+async fn settle_at(
+    task: Supervised,
+    deadline: tokio::time::Instant,
+    timeout: Duration,
+    report: &mut ShutdownReport,
+) {
     let Supervised {
         task_id,
         name,
         started,
         handle,
     } = task;
-    match tokio::time::timeout(timeout, handle).await {
+    match tokio::time::timeout_at(deadline, handle).await {
         Ok(Ok(())) => completed(task_id, name, started, report),
         Ok(Err(_panicked)) => panicked(task_id, name, started, report),
         Err(_elapsed) => timed_out(task_id, name, started, timeout, report),

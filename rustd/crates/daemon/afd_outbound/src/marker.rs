@@ -17,7 +17,7 @@ pub const DEFAULT_POST_DEADLINE: Duration = Duration::from_secs(5);
 pub const DEFAULT_CHECK_DEADLINE: Duration = Duration::from_secs(3);
 
 /// Shared structured log event emitted when any of the 5 posters delivers an answer.
-pub const EVENT_OUTBOUND_DELIVERED: &str = "connector_outbound_delivered";
+pub const EVENT_OUTBOUND_DELIVERED: &str = "app_outbound_delivered";
 
 /// Formats the hidden HTML comment marker identifying one fleet turn.
 #[must_use]
@@ -77,7 +77,7 @@ pub(crate) async fn optional_comment_page<T: serde::de::DeserializeOwned>(
         .map_err(|_shape| Verdict::Retryable)
 }
 
-/// Emits the shared `connector_outbound_delivered` log line with zero body or
+/// Emits the shared `app_outbound_delivered` log line with zero body or
 /// token bytes.
 pub fn log_delivered(
     provider: &str,
@@ -99,7 +99,7 @@ pub fn log_failed(
 ) -> Verdict {
     let workspace_id = job.workspace_id.as_str();
     let fleet_id = job.fleet_id.as_str();
-    let event = "connector_outbound_failed";
+    let event = "app_outbound_failed";
     tracing::warn!(provider, workspace_id, fleet_id, reason, ?verdict, event);
     verdict
 }

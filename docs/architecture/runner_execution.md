@@ -84,7 +84,7 @@ The runner builds the sandbox while the model starts answering. A tool that need
 The `run_completed` record shows that wait as `sandbox_wait_ms`.
 
 If the build fails, the turn can continue, but sandbox tools return `sandbox_unavailable`.
-The runner never moves a command onto the host. It stops any unfinished build 20 seconds after the turn ends.
+The runner never moves a command onto the host. It cancels any unfinished build as soon as the turn ends.
 
 The final report includes memory changes and the time spent on each part of the run. The worker keeps the report in memory and [retries delivery](runner_protocol.md#results-and-acknowledgements) until the daemon acknowledges it or rejects it permanently.
 
@@ -378,7 +378,7 @@ When `http_egress` is `restricted`, the runner blocks outbound HTTP tools unless
 
 **Public internet** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
 
-Network egress does not relax credential host binding. Each minted integration token (`ExecutionPolicy.mintable[].allowed_hosts`) carries canonical API destination hosts from the daemon's connector registry. An empty `allowed_hosts` list fails closed, so a prompt-injected fleet with **Public internet** on cannot send a minted token to an arbitrary host.
+Network egress does not relax credential host binding. Each minted app token (`ExecutionPolicy.mintable[].allowed_hosts`) carries canonical API destination hosts from the daemon's app registry. An empty `allowed_hosts` list fails closed, so a prompt-injected fleet with **Public internet** on cannot send a minted token to an arbitrary host.
 
 Static secrets go only to their own `host`. The daemon reads its search and extraction credentials from `PLATFORM_ADMIN_WORKSPACE_ID`.
 

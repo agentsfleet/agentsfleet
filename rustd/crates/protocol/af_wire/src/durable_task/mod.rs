@@ -52,10 +52,9 @@ pub use state::DurableTaskState;
 pub use statement::{DurableTaskStatement, unique_statement_ids};
 pub use usage::DurableTaskUsage;
 
-/// Linux's `PATH_MAX` (`linux/limits.h`): the longest path a system call
-/// takes. A checkpointed or published path names a file in a Linux
-/// workspace, so the operating system refuses anything longer.
+/// Linux's `PATH_MAX` (`linux/limits.h`): longest path in a checkpoint,
+/// publication, or Git ref.
 // limit: FS08
-pub(crate) const PATH_MAX_BYTES: usize = 4096;
+pub const PATH_MAX_BYTES: usize = 4096;
 /// Runner capability required before task-bound work may be issued.
 pub const CAPABILITY: &str = "durable_tasks_v1";

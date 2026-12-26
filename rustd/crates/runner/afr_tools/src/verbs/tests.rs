@@ -42,17 +42,17 @@ fn any_other_refusal_reads_as_refused_and_names_its_code_and_title() {
         "{}",
         refused.detail()
     );
-    let daemon_managed = Unanswered::Refused(Some(error_code::FLEET_ACCESS_DAEMON_MANAGED));
+    let channel_not_joined = Unanswered::Refused(Some(error_code::FLEET_CHANNEL_NOT_JOINED));
     assert_eq!(
-        daemon_managed.tool_code(),
+        channel_not_joined.tool_code(),
         ToolErrorCode::AgentsfleetdRefused
     );
     assert!(
-        daemon_managed
+        channel_not_joined
             .detail()
-            .starts_with("UZ-AGT-030 (Daemon-managed integration): "),
+            .starts_with("UZ-AGT-031 (App not in channel): "),
         "{}",
-        daemon_managed.detail()
+        channel_not_joined.detail()
     );
     let unnamed = Unanswered::Refused(None);
     assert_eq!(unnamed.tool_code(), ToolErrorCode::AgentsfleetdRefused);

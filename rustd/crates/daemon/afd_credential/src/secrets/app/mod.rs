@@ -1,0 +1,304 @@
+//! Which connectors this daemon can resolve a credential for.
+//!
+//! # A connector is a descriptor, not a branch
+//!
+//! That rule is the reason this is a registry rather than an enum with a
+//! `match` per question. An enum reads
+//! well at five connectors and costs three edits at six — the id, the spelling,
+//! and the supply — each in a different function, each easy to get right and
+//! easy to forget. A descriptor is one value in one list.
+//!
+//! # Where the mint attaches
+//!
+//! Not here. [`AppCredential`] answers what the RUN path asks — what is this
+//! called, and does the runner receive its credential or come back for one. The
+//! exchange itself (a GitHub App JWT, an OAuth refresh round trip) belongs to
+//! the broker behind `POST /credentials/mint`, and it arrives as a second trait
+//! that a descriptor or a crate-backed connector implements. Nothing in this
+//! file moves when it does, and no caller here learns about it — which is the
+//! whole reason the seam is a trait today rather than after the broker lands.
+
+use std::fmt::Debug;
+
+use serde_json::Value;
+
+/// The vault-handle field carrying the app's name.
+///
+/// Shared with the broker, and the one field the run path reads out of a
+/// stored handle. Everything else in that object is the credential itself.
+pub const FIELD_APP: &str = "app";
+/// Stored Slack grants are used directly and still require a bound bot identity.
+pub const SLACK_APP: &str = "slack";
+
+/// How a connector's credential reaches the runner.
+///
+/// Two arms rather than a `bool`, because the two answers are not "yes" and
+/// "not yes" — they are two different delivery mechanisms, and a reader meeting
+/// `supply()` should not have to remember which way round the bool went.
+///
+/// DERIVED from [`Exchange`] rather than declared beside it — see
+/// [`Descriptor::supply`]. A descriptor that could state both independently
+/// could state them in contradiction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Supply {
+    /// The stored handle already holds a usable token; it ships as it stands.
+    Inline,
+    /// The runner comes back to the broker for a short-lived one.
+    OnDemand,
+}
+
+/// What the run path needs to know about one connector.
+///
+/// Object-safe on purpose: a registry holds these as `dyn`, so a declared
+/// descriptor and a crate-backed implementation are interchangeable to every
+/// caller. Synchronous and pure on purpose — nothing here opens a socket, so
+/// nothing here needs to be awaited, and the whole classification stays
+/// provable with no datastore.
+pub trait AppCredential: Debug + Send + Sync {
+    /// The `integration` value a stored handle names this connector by.
+    ///
+    /// Also the value stored in `fleet.access_restrictions.resource_name` and emitted
+    /// on the execution policy, so it is one audited string rather than
+    /// whatever a variant rename produces.
+    fn name(&self) -> &str;
+
+    /// How this connector turns a stored handle into a credential.
+    ///
+    /// The broker's dispatch reads this and nothing else, which is what keeps
+    /// "adding a connector" a row in [`DECLARED`] rather than an arm somewhere
+    /// in the broker.
+    fn exchange(&self) -> Exchange;
+
+    /// Canonical API destination hosts permitted to receive a token minted by
+    /// this connector. Empty fails closed for minted tokens.
+    fn allowed_hosts(&self) -> &[&'static str];
+
+    /// Optional workspace-specific git clone origin URL (e.g. for self-hosted
+    /// GitLab, GitHub Enterprise, or private `code.storage`), read from the
+    /// workspace's stored vault connection handle. Returns `None` when the
+    /// forge's default public origin applies.
+    fn git_origin(&self, _stored: &Value) -> Option<String> {
+        None
+    }
+
+    /// How its credential reaches the runner.
+    ///
+    /// PROVIDED, and deliberately not overridable in practice: it is derived
+    /// from [`Self::exchange`] here so no implementation can state the two in
+    /// contradiction — see [`Descriptor::supply`] for what that would cost.
+    fn supply(&self) -> Supply {
+        match self.exchange() {
+            Exchange::Stored => Supply::Inline,
+            Exchange::GithubApp | Exchange::OAuthRefresh { .. } => Supply::OnDemand,
+        }
+    }
+}
+
+/// Where a stored handle's `integration` value is resolved.
+///
+/// A trait rather than a free function over a constant, so the daemon can hold
+/// one registry and a test can hold another — which is what
+/// `mintsOnDemand(registry, id)` takes its registry parameter for, and what an
+/// operator-configured connector set would implement without this module
+/// knowing it exists.
+pub trait AppCredentials: Debug + Send + Sync {
+    /// The connector `name` names, if this registry has one.
+    fn resolve(&self, name: &str) -> Option<&dyn AppCredential>;
+}
+
+/// How a connector turns a stored handle into a usable credential.
+///
+/// # Why the exchange is DATA on the descriptor, and not a `dyn Mint`
+///
+/// The alternative — a trait object per connector — puts one implementation
+/// behind every provider, so a fourth refresh-token provider is a fourth type
+/// that reimplements what three others already do. Here it is a fourth ROW.
+///
+/// Zoho, Jira and Linear run the same refresh grant. The broker matches on
+/// this enum ONCE, so adding a provider that mints the way an existing one
+/// does costs no dispatch code at all, and adding a genuinely new KIND of
+/// exchange adds a variant the compiler then forces every match to answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exchange {
+    /// Nothing to exchange: the stored handle already holds a usable token.
+    Stored,
+    /// A GitHub App JWT exchanged for a run-mode installation token.
+    ///
+    /// Carries no endpoint because it has no per-provider one — the App
+    /// installation is addressed by an id out of the stored handle, and
+    /// read-only vs full reach comes from the run's execution mode.
+    GithubApp,
+    /// An RFC 6749 §6 `refresh_token` grant, posted to the token address in
+    /// the app's `app.catalog` row.
+    OAuthRefresh {
+        /// Exact `accounts_base` origins a handle may steer refreshes to; empty
+        /// for single-region providers so cross-provider handles cannot divert
+        /// platform client secrets.
+        allowed_accounts_bases: &'static [&'static str],
+    },
+}
+
+/// One connector's definition, as declared data.
+///
+/// The shape a crate-backed implementation converges on: whatever client
+/// eventually performs a GitHub exchange still answers these same two
+/// questions, so an adapter over it constructs one of these rather than
+/// re-implementing the trait from scratch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Descriptor {
+    /// See [`AppCredential::name`].
+    name: &'static str,
+    /// How this connector turns a handle into a credential.
+    exchange: Exchange,
+    /// See [`AppCredential::allowed_hosts`].
+    allowed_hosts: &'static [&'static str],
+}
+
+impl Descriptor {
+    /// How this connector mints, for the broker to dispatch on.
+    #[must_use]
+    pub const fn exchange(&self) -> Exchange {
+        self.exchange
+    }
+}
+
+impl AppCredential for Descriptor {
+    fn name(&self) -> &str {
+        self.name
+    }
+
+    fn exchange(&self) -> Exchange {
+        self.exchange
+    }
+
+    fn allowed_hosts(&self) -> &[&'static str] {
+        self.allowed_hosts
+    }
+}
+
+impl Descriptor {
+    const fn new(
+        name: &'static str,
+        exchange: Exchange,
+        allowed_hosts: &'static [&'static str],
+    ) -> Self {
+        Self {
+            name,
+            exchange,
+            allowed_hosts,
+        }
+    }
+}
+
+/// Every connector this daemon declares, in resolution order.
+///
+/// **Adding one is ONE line here, and that is the whole point of the table.**
+/// An earlier shape spelled each entry three times — a name constant, a public
+/// descriptor constant, and a row in this list — plus a fourth edit to widen a
+/// fixed-length array. That is precisely the per-connector edit count the enum
+/// alternative was rejected for in this module's own header, arrived at from
+/// the other direction. A slice has no length to keep in step, and a row that
+/// carries its own name has no constant to define away from it.
+///
+/// The api-key connectors — datadog, grafana, fly — are deliberately absent:
+/// their key is used directly and never reaches a broker, so a row for them
+/// would be a row nothing dispatches on. They resolve to nothing and take the
+/// same fail-safe path a typo does, which is what [`mintable`] is careful
+/// about.
+mod hosts;
+use self::hosts::{GITHUB_API_HOSTS, JIRA_API_HOSTS, LINEAR_API_HOSTS, ZOHO_API_HOSTS};
+
+const DECLARED: &[Descriptor] = &[
+    // A stored personal access token or equivalent, usable as it stands.
+    Descriptor::new("static", Exchange::Stored, &[]),
+    // GitHub: an App JWT exchanged for an installation token sized to run mode.
+    Descriptor::new("github", Exchange::GithubApp, GITHUB_API_HOSTS),
+    // Zoho, Jira and Linear: one exchange, three providers. Only Zoho has
+    // regions.
+    Descriptor::new(
+        "zoho",
+        Exchange::OAuthRefresh {
+            allowed_accounts_bases: &af_core::credential::ZOHO_ACCOUNTS_SERVERS,
+        },
+        ZOHO_API_HOSTS,
+    ),
+    Descriptor::new(
+        "jira",
+        Exchange::OAuthRefresh {
+            allowed_accounts_bases: &[],
+        },
+        JIRA_API_HOSTS,
+    ),
+    Descriptor::new(
+        "linear",
+        Exchange::OAuthRefresh {
+            allowed_accounts_bases: &[],
+        },
+        LINEAR_API_HOSTS,
+    ),
+];
+
+/// The connector set this daemon ships with.
+///
+/// Resolution is by name and nothing else — a linear scan over five entries,
+/// which beats a map at this size and stays deterministic in a way a hash
+/// iteration would not.
+#[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
+pub struct Registry;
+
+impl Registry {
+    /// The shipped registry, as a value a caller outside this crate can hold.
+    ///
+    /// `#[non_exhaustive]` stops another crate naming the unit struct, which is
+    /// the point — a field added here must not break them. It also leaves them
+    /// no way to obtain one, and `Default::default()` returns a temporary that
+    /// a borrowed connector cannot outlive. A `const` is the value with a
+    /// `'static` lifetime, which is what the borrow actually needs.
+    pub const SHIPPED: Self = Self;
+
+    /// Every connector this daemon ships, in declaration order.
+    ///
+    /// The seam the boot-time platform load walks: a deployment's App and OAuth
+    /// clients are one vault row per connector, and iterating the table is what
+    /// keeps "adding a connector is ONE line" true through the composition root
+    /// as well. A loader that named zoho, jira and linear itself would be the
+    /// fourth edit this module exists to avoid.
+    pub fn declared(&self) -> impl Iterator<Item = &'static Descriptor> {
+        DECLARED.iter()
+    }
+}
+
+impl AppCredentials for Registry {
+    fn resolve(&self, name: &str) -> Option<&dyn AppCredential> {
+        DECLARED
+            .iter()
+            .find(|declared| declared.name == name)
+            .map(|declared| -> &'static dyn AppCredential { declared })
+    }
+}
+
+/// The connector a stored handle must be MINTED through, if any.
+///
+/// `None` means the credential ships as its stored value, and it is the answer
+/// for every case that is not unambiguously a registered on-demand connector: a
+/// handle that is not an object, one with no `integration` field, one whose
+/// field is not a string, one naming something this registry does not carry,
+/// and one naming an inline connector.
+///
+/// That breadth is deliberate, and it fails in the cheaper direction.
+/// Falling through to a stored value costs a credential that could have been
+/// short-lived; falling through to a mint marker costs the runner a credential
+/// it never receives.
+#[must_use]
+pub fn mintable<'a>(apps: &'a dyn AppCredentials, handle: &Value) -> Option<&'a dyn AppCredential> {
+    handle
+        .as_object()?
+        .get(FIELD_APP)?
+        .as_str()
+        .and_then(|name| apps.resolve(name))
+        .filter(|entry| entry.supply() == Supply::OnDemand)
+}
+
+#[cfg(test)]
+mod tests;

@@ -11,7 +11,7 @@ const idle: Array<() => void> = [];
 
 beforeEach(() => {
   vi.resetModules(); vi.resetAllMocks(); idle.length = 0;
-  vi.doMock("posthog-js", () => {
+  vi.doMock("posthog-js/dist/module.slim", () => {
     boundary.load();
     return { default: { init: boundary.init, capture: boundary.capture, identify: boundary.identify, reset: boundary.reset, group: boundary.group, setPersonProperties: boundary.setPersonProperties } };
   });
@@ -60,6 +60,9 @@ describe("identity before queued telemetry", () => {
   it("binds current Clerk B before any queued group, person properties or event reaches persisted A", async () => {
     const delivered = persistedAccount(); boundary.user = { ...boundary.user, userId: "current-B" };
     await mountAndQueue(); await releaseIdle();
+    expect(boundary.init).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      extensionClasses: expect.objectContaining({autocapture: expect.any(Function)}),
+    }));
     expect(delivered).toEqual([
       { kind: "group", account: "current-B" }, { kind: "properties", account: "current-B" }, { kind: "event", account: "current-B" },
     ]);
@@ -206,7 +209,7 @@ describe("identity before queued telemetry", () => {
     expect(delivered).toEqual([{ kind: "group", account: "new-B" }, { kind: "event", account: "new-B" }]);
   });
 });
-afterEach(() => { cleanup(); vi.doUnmock("posthog-js"); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+afterEach(() => { cleanup(); vi.doUnmock("posthog-js/dist/module.slim"); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 async function move(path: string, rerender: () => void): Promise<void> {
   boundary.pathname = path; window.history.replaceState(null, "", path);
@@ -214,7 +217,7 @@ async function move(path: string, rerender: () => void): Promise<void> {
 }
 
 async function releaseIdle(): Promise<void> {
-  await act(async () => { for (const resume of idle.splice(0)) resume(); });
+  await act(async () => { for (const resume of idle.splice(0)) resume(); await vi.dynamicImportSettled(); });
 }
 
 describe("committed-route analytics startup", () => {

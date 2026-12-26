@@ -277,12 +277,11 @@ fn parse_dynamic_origin(dynamic: &str) -> Result<String> {
         || trimmed.starts_with("https:///")
     {
         return Err(error::config(
-            "connector-supplied git origin must be a valid https:// URL",
+            "app-supplied git origin must be a valid https:// URL",
         ));
     }
-    let parsed = url::Url::parse(trimmed).map_err(|_parse| {
-        error::config("connector-supplied git origin must be a valid https URL")
-    })?;
+    let parsed = url::Url::parse(trimmed)
+        .map_err(|_parse| error::config("app-supplied git origin must be a valid https URL"))?;
     let is_localhost = parsed.host_str().is_some_and(|raw| {
         let host = raw.trim_end_matches('.');
         host.eq_ignore_ascii_case("localhost") || host.to_ascii_lowercase().ends_with(".localhost")
@@ -297,7 +296,7 @@ fn parse_dynamic_origin(dynamic: &str) -> Result<String> {
         || af_egress::blocked_literal(&parsed)
     {
         return Err(error::config(
-            "connector-supplied git origin must be a public https URL without credentials or query",
+            "app-supplied git origin must be a public https URL without credentials or query",
         ));
     }
     let mut normalized = parsed.to_string();

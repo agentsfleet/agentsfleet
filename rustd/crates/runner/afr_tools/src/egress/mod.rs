@@ -242,11 +242,7 @@ async fn get_chain(
 }
 
 fn stopped(reason: Stop, chain: &Chain, inbound: &Inbound) -> Refused {
-    let code = if reason == Stop::InvalidTarget {
-        ToolErrorCode::InvalidArguments
-    } else {
-        ToolErrorCode::UpstreamUnreachable
-    };
+    let code = ToolErrorCode::UpstreamUnreachable;
     let location = inbound
         .location
         .as_deref()

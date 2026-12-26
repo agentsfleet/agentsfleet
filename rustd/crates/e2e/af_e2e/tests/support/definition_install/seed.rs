@@ -15,7 +15,7 @@ use crate::e2e::GOOD_KEK;
 /// The GitHub connection handle a workspace holds: the App installation the
 /// broker mints for. Its ids are never dialled; [`MintedToken`] answers.
 pub(super) fn github_handle(installation: &str) -> String {
-    format!(r#"{{"integration":"github","app_id":"7","installation_id":"{installation}"}}"#)
+    format!(r#"{{"app":"github","app_id":"7","installation_id":"{installation}"}}"#)
 }
 
 /// A fresh installation id per scenario.
@@ -77,15 +77,17 @@ pub(super) async fn seed_install(
         .acquire()
         .await
         .expect("a pooled connection");
-    InstallSeed::new(
-        afd_connector::Provider::GitHub.id(),
-        installation,
-        workspace,
-    )
-    .at(now)
-    .insert(&mut *connection)
-    .await
-    .expect("the routing row must insert");
+    let tenant_id: Uuid7 =
+        sqlx::query_scalar("SELECT tenant_id FROM identity.workspaces WHERE id = $1")
+            .bind(workspace)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("workspace tenant");
+    InstallSeed::new(afd_app::Provider::GitHub.id(), installation, &tenant_id)
+        .at(now)
+        .insert(&mut *connection)
+        .await
+        .expect("the routing row must insert");
 }
 
 /// Seals `body` into the workspace's vault under `name` as a `CustomSecret`.
@@ -99,7 +101,8 @@ pub(crate) async fn seal(
     seal_kind(booted, workspace, name, Kind::CustomSecret, body, now).await;
 }
 
-/// Seals `body` into the workspace's vault under `name` with an explicit `kind`.
+/// Seals `body` into the vault under `name` with an explicit `kind`.
+/// Organization-scoped kinds (`Connection`, `McpToken`) seal into `vault.tenant_secrets`.
 pub(crate) async fn seal_kind(
     booted: &agentsfleetd::serve::Booted,
     workspace: &Uuid7,
@@ -110,11 +113,32 @@ pub(crate) async fn seal_kind(
 ) {
     let kek = Arc::new(Kek::from_hex(GOOD_KEK).expect("the lane key is well formed"));
     let raw = serde_json::value::RawValue::from_string(body.to_owned()).expect("a JSON body");
-    Vault::new(booted.database.clone(), kek, Entropy::new())
+    let parsed = SecretBody::parse(&raw, kind).expect("a secret body is a JSON object");
+    let vault = Vault::new(booted.database.clone(), kek, Entropy::new());
+    if matches!(kind, Kind::Connection | Kind::McpToken) {
+        let mut conn = booted
+            .database
+            .acquire()
+            .await
+            .expect("a pooled connection");
+        let tenant_id: Uuid7 =
+            sqlx::query_scalar("SELECT tenant_id FROM identity.workspaces WHERE id = $1")
+                .bind(workspace)
+                .fetch_one(&mut *conn)
+                .await
+                .expect("workspace tenant");
+        drop(conn);
+        vault
+            .tenant_upsert(&tenant_id, name, &parsed, now)
+            .await
+            .expect("the organization vault takes the secret");
+        return;
+    }
+    vault
         .create(
             workspace,
             &SecretName::parse(name).expect("a valid secret name"),
-            &SecretBody::parse(&raw, kind).expect("a secret body is a JSON object"),
+            &parsed,
             now,
         )
         .await

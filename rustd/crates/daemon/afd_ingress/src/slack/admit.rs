@@ -28,7 +28,7 @@ pub struct MentionTurn<'a> {
     pub request_json: &'a str,
     /// The connector that answers, as its registry spells it. `&'static` for
     /// the reason [`Reply::To`] gives.
-    pub connector: &'static str,
+    pub app: &'static str,
     /// Where in the thread the answer goes.
     pub address: &'a str,
 }
@@ -53,11 +53,11 @@ impl Ingress {
             event_id,
             user,
             request_json,
-            connector,
+            app,
             address,
         } = mention;
         let key = format!("{team_id}:{event_id}");
-        let actor = format!("{connector}:{team_id}:{user}");
+        let actor = format!("{app}:{team_id}:{user}");
         Ok(self
             .turns
             .admit(IncomingTurn {
@@ -68,7 +68,7 @@ impl Ingress {
                 actor: &actor,
                 event_type: TurnKind::Chat,
                 request_json,
-                reply: Reply::To { connector, address },
+                reply: Reply::To { app, address },
                 sender_id: None,
             })
             .await?)

@@ -38,6 +38,27 @@ pub trait WorkspaceOwnership: Send + Sync + std::fmt::Debug + 'static {
         &self,
         principal: &Principal,
     ) -> impl Future<Output = afd_tenant::Result<Option<Uuid7>>> + Send;
+
+    /// Resolves the caller's organization membership and role (owner or member)
+    /// for organization-scoped routes (`/v1/tenants/me/apps*`, `/mcp-servers*`).
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer.
+    fn resolve_tenant(
+        &self,
+        principal: &Principal,
+    ) -> impl Future<Output = afd_tenant::Result<Option<Access>>> + Send;
+
+    /// Authorizes `principal` against an explicit organization `tenant` (such as
+    /// a signed OAuth callback state).
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer.
+    fn authorize_tenant(
+        &self,
+        principal: &Principal,
+        tenant: &Uuid7,
+    ) -> impl Future<Output = afd_tenant::Result<Option<Access>>> + Send;
 }
 
 /// The production resolver answers it directly.
@@ -55,5 +76,73 @@ impl WorkspaceOwnership for afd_tenant::workspace::Workspaces {
         principal: &Principal,
     ) -> impl Future<Output = afd_tenant::Result<Option<Uuid7>>> + Send {
         Self::tenant_of(self, principal)
+    }
+
+    fn resolve_tenant(
+        &self,
+        principal: &Principal,
+    ) -> impl Future<Output = afd_tenant::Result<Option<Access>>> + Send {
+        Self::resolve_tenant(self, principal)
+    }
+
+    fn authorize_tenant(
+        &self,
+        principal: &Principal,
+        tenant: &Uuid7,
+    ) -> impl Future<Output = afd_tenant::Result<Option<Access>>> + Send {
+        Self::authorize_tenant(self, principal, tenant)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WorkspaceOwnership;
+    use af_core::env::MapEnv;
+    use af_core::id::Uuid7;
+    use af_crypto::entropy::Entropy;
+    use afd_auth::principal::{Person, PersonCredential, Principal, Subject};
+    use afd_auth::scope::ScopeSet;
+    use afd_db::{Db, DbRole, PoolConfig};
+    use afd_tenant::workspace::Workspaces;
+
+    const NOWHERE: &str = "postgres://runner:secret@127.0.0.1:1/agentsfleet";
+
+    fn refusing_workspaces() -> Workspaces {
+        let env = MapEnv::from_pairs([
+            (DbRole::Api.url_knob(), NOWHERE),
+            ("DATABASE_ACQUIRE_TIMEOUT_MS", "50"),
+        ]);
+        let pool = PoolConfig::resolve(&env, DbRole::Api).unwrap_or_else(|_| unreachable!());
+        Workspaces::new(Db::unreachable(&pool), Entropy::new())
+    }
+
+    #[tokio::test]
+    async fn production_workspace_ownership_delegates_tenant_resolution_and_authorization() {
+        let workspaces = refusing_workspaces();
+        let tenant =
+            Uuid7::parse("0199a801-1000-7000-8000-000000000001").unwrap_or_else(|_| unreachable!());
+        let subject = Subject::new("user_delegation").unwrap_or_else(|_| unreachable!());
+        let principal = Principal::Person(Person::new(
+            PersonCredential::SessionToken {
+                workspace_scope: None,
+            },
+            tenant.clone(),
+            subject,
+            ScopeSet::EMPTY,
+        ));
+        assert_eq!(
+            WorkspaceOwnership::resolve_tenant(&workspaces, &principal)
+                .await
+                .err()
+                .map(|err| err.code()),
+            Some(af_core::error_code::INTERNAL_DB_UNAVAILABLE)
+        );
+        assert_eq!(
+            WorkspaceOwnership::authorize_tenant(&workspaces, &principal, &tenant)
+                .await
+                .err()
+                .map(|err| err.code()),
+            Some(af_core::error_code::INTERNAL_DB_UNAVAILABLE)
+        );
     }
 }

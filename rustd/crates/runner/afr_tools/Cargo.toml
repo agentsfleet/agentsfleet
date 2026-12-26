@@ -35,6 +35,8 @@ url.workspace = true
 # The bytes a sandboxed write or file call carries between the harness and
 # the guest agent.
 bytes.workspace = true
+# Connects all workspace MCP servers concurrently at run start.
+futures-util.workspace = true
 # `schedule` reads an RFC 3339 moment and writes its UTC minute as a cron.
 jiff.workspace = true
 # Every handler is a `guffbolt` tool lent a run's context per call, and

@@ -13,40 +13,93 @@ use crate::credentials::{FIELD_HOST, FIELD_TOKEN};
 
 use super::{FIELD_HEADERS, FIELD_PASSWORD, FIELD_USERNAME, Refusal, SignInKind};
 
-/// What an entry naming its scheme carries; one without is read as a host.
-const SCHEME_SEPARATOR: &str = "://";
 /// The scheme a bare entry is read under, to extract its host.
 const ASSUMED_SCHEME: &str = "https://";
 
 /// The canonical host `entry` names, or `None` when no host can be read from it.
 ///
-/// Drops scheme, port, path, userinfo, and trailing DNS root dot; lowercases
-/// domains; spells address literals without brackets. Idempotent: calling
-/// `canonical_host` on its own output (including bare IPv6 literals such as
-/// `::1`) returns the exact same host.
+/// Accepts a bare hostname/IP (with optional port) or an `http://` / `https://`
+/// URL and returns its canonical lowercase hostname (dropping scheme, port,
+/// path, and trailing DNS root dot; spelling IPv6 literals without brackets).
+/// Refuses non-HTTP(S) schemes, supplied URL credentials (userinfo), and
+/// malformed hosts. Idempotent: calling `canonical_host` on its own output
+/// (including bare IPv6 literals such as `::1`) returns the exact same host.
 #[must_use]
 pub fn canonical_host(entry: &str) -> Option<String> {
+    if entry.is_empty()
+        || entry
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return None;
+    }
     if let Ok(ip) = entry.parse::<Ipv6Addr>() {
         return Some(ip.to_string());
     }
-    let url = if entry.contains(SCHEME_SEPARATOR) {
+    let (has_scheme, authority_source) =
+        strip_http_scheme(entry).map_or((false, entry), |rest| (true, rest));
+    if authority_source.starts_with('/') || authority_source.starts_with('\\') {
+        return None;
+    }
+    let authority = authority_source
+        .split(['/', '\\', '?', '#'])
+        .next()
+        .unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    // Without an anchored `http://` or `https://` prefix, refuse scheme-like
+    // colons (such as `https:\@host`, `https:/host`, `ftp://host`, `https:@host`).
+    if !has_scheme && !authority.starts_with('[') && has_non_port_colon(authority) {
+        return None;
+    }
+    let url = if has_scheme {
         Url::parse(entry)
     } else {
         Url::parse(&format!("{ASSUMED_SCHEME}{entry}"))
     };
     let mut parsed = url.ok()?;
-    if let Some(domain) = parsed.domain().and_then(|host| host.strip_suffix('.')) {
-        if domain.is_empty() || domain.ends_with('.') {
+    let stripped_domain = parsed.domain().map(|domain| {
+        let stripped = domain.strip_suffix('.').unwrap_or(domain);
+        (stripped.len() != domain.len(), stripped.to_owned())
+    });
+    if let Some((had_trailing_dot, stripped)) = stripped_domain {
+        if stripped.is_empty()
+            || stripped.starts_with('.')
+            || stripped.ends_with('.')
+            || stripped.contains("..")
+        {
             return None;
         }
-        let stripped = domain.to_owned();
-        parsed.set_host(Some(&stripped)).ok()?;
+        if had_trailing_dot {
+            parsed.set_host(Some(&stripped)).ok()?;
+        }
     }
     parsed.host().map(|host| match host {
         Host::Domain(domain) => domain.to_ascii_lowercase(),
         Host::Ipv4(address) => address.to_string(),
         Host::Ipv6(address) => address.to_string(),
     })
+}
+
+fn strip_http_scheme(entry: &str) -> Option<&str> {
+    for prefix in ["https://", "http://"] {
+        if entry.len() >= prefix.len()
+            && entry
+                .get(..prefix.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+        {
+            return entry.get(prefix.len()..);
+        }
+    }
+    None
+}
+
+fn has_non_port_colon(authority: &str) -> bool {
+    let Some((_, rest)) = authority.split_once(':') else {
+        return false;
+    };
+    rest.is_empty() || rest.len() > 5 || !rest.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Encodes `username:password` as standard base64 for HTTP Basic auth.

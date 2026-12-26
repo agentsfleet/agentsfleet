@@ -26,7 +26,10 @@ impl RunService {
         let user_message = self
             .load_turn_prompt(&run.workspace_id, &run.fleet_id, &run.turn_id)
             .await;
-        let Ok(scrub) = self.workspace_scrubber(&run.workspace_id).await else {
+        let Ok(scrub) = self
+            .workspace_scrubber(&run.tenant_id, &run.workspace_id)
+            .await
+        else {
             let (fleet_id, turn_id) = (run.fleet_id.as_str(), run.turn_id.as_str());
             tracing::warn!(fleet_id, turn_id, event = "memory_ingest_scrub_failed");
             return;

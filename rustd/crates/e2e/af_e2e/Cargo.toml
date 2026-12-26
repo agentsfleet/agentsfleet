@@ -69,7 +69,7 @@ afd_api_wire.workspace = true
 afd_auth.workspace = true
 afd_billing.workspace = true
 afd_bus = { workspace = true, features = ["test-util"] }
-afd_connector = { workspace = true, features = ["test-util"] }
+afd_app = { workspace = true, features = ["test-util"] }
 afd_credential.workspace = true
 afd_cron = { workspace = true, features = ["test-util"] }
 afd_db = { workspace = true, features = ["test-util"] }
@@ -138,8 +138,8 @@ path = "tests/e2e_suite.rs"
 # A binary of its own: it owns the global tracer, and its verb spans leave
 # through the installed exporter.
 [[test]]
-name = "integration_verb_span_export"
-path = "tests/integration_verb_span_export.rs"
+name = "test_integration_verb_span_export"
+path = "tests/test_integration_verb_span_export.rs"
 
 # The layer rule, read from the manifests: no datastore, no subprocess, so it
 # runs in the unit lane.

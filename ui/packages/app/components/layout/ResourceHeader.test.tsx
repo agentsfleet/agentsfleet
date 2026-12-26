@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 it.each([
   ["/settings/members", "Team"], ["/w/workspace/settings/models", "Models"],
-  ["/settings/billing", "Usage"], ["/w/workspace/secrets", "Secrets"], ["/w/workspace/integrations", "Apps & tools"],
+  ["/settings/billing", "Usage"], ["/w/workspace/secrets", "Secrets"], ["/settings/apps", "Apps & tools"],
   ["/settings/security", "Security"], ["/w/workspace/fleets/new", "New fleet"],
 ])("labels the current resource at %s", (pathname, label) => {
   route.pathname = pathname;

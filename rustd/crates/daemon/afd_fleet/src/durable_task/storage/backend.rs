@@ -33,9 +33,9 @@ struct StoredR2 {
 /// The longest key half R2 issues, declared once on the type that guards it.
 #[derive(Validate)]
 struct Within<'a> {
-    #[garde(length(bytes, min = 1, max = 256))]
+    #[garde(length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS))]
     access_key_id: &'a str,
-    #[garde(length(bytes, min = 1, max = 256))]
+    #[garde(length(chars, min = 1, max = af_validate::TEXT_MAX_CHARS))]
     secret_access_key: &'a str,
 }
 

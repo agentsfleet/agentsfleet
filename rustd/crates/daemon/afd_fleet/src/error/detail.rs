@@ -100,7 +100,7 @@ pub const DETAIL_RENEWAL_NO_CREDITS: &str =
 /// naming a connector this registry does not carry. One sentence for both, and
 /// deliberately: a runner acts identically on either, and telling them apart
 /// would make the mint an oracle for which connectors a deployment ships.
-pub const DETAIL_INTEGRATION_NOT_CONNECTED: &str = "Integration not connected for this workspace";
+pub const DETAIL_APP_NOT_CONNECTED: &str = "App not connected for this organization";
 
 /// The mint refusal when this deployment holds no broker credential.
 ///
@@ -119,11 +119,10 @@ pub const DETAIL_MINT_FAILED: &str = "Credential mint failed";
 /// Provider-NEUTRAL on purpose. A Zoho refresh that failed must never tell a
 /// runner to reconnect a GitHub App, which is what a shared sentence across the
 /// two families would eventually do.
-pub const DETAIL_CONNECTOR_RECONNECT: &str =
-    "Connector authorization expired — reconnect the integration";
+pub const DETAIL_APP_RECONNECT: &str = "App authorization expired — reconnect the app";
 
 /// The mint refusal when a connector's token refresh failed.
-pub const DETAIL_CONNECTOR_MINT_FAILED: &str = "Connector token refresh failed";
+pub const DETAIL_APP_MINT_FAILED: &str = "App token refresh failed";
 
 /// The refusal a message earns when its event came from no thread.
 ///

@@ -50,6 +50,10 @@ fn is_canonical_link_path(path: &str) -> bool {
             .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
+/// Maximum symlink traversals permitted when validating checkpoint link chains (`MAXSYMLINKS`).
+// limit: FS08
+const MAX_LINKS: usize = 40;
+
 fn resolve<'a>(
     path: &'a str,
     target: &'a str,
@@ -87,7 +91,7 @@ fn resolve<'a>(
                 resolved.push_str(part);
                 if let Some(&next_target) = links.get(resolved.as_str()) {
                     followed += 1;
-                    if followed > 40 {
+                    if followed >= MAX_LINKS {
                         return Err(garde::Error::new(
                             "checkpoint link chain is cyclic or too deep",
                         ));
@@ -156,8 +160,8 @@ mod tests {
             let pairs = names.iter().zip(names.iter().skip(1)).take(links);
             checkpoint_links(pairs.map(|(path, target)| (path.as_str(), target.as_str())))
         };
-        assert_eq!(chain(41), Ok(()), "forty links behind the first");
-        assert!(chain(42).is_err());
+        assert_eq!(chain(40), Ok(()), "forty links including the first");
+        assert!(chain(41).is_err());
     }
 
     /// A target of many pieces follows one link, so its length is no cycle.

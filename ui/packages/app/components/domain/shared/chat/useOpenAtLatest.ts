@@ -15,6 +15,12 @@ export function useOpenAtLatest(viewport: RefObject<HTMLDivElement | null>, log:
     const frame = viewport.current;
     const rows = log.current;
     if (!frame || !rows) return;
+    // The mobile Summary precedes the log. Hide the floating jump button while
+    // the reader only sees Summary, without setting React state on scroll.
+    const visibility = new IntersectionObserver(entries => {
+      for (const entry of entries) frame.toggleAttribute("data-log-offscreen", !entry.isIntersecting);
+    }, {root: frame});
+    visibility.observe(rows);
     const mounted = aui.thread().getState().messages;
     const latestAtJump = mounted.at(-1)?.id;
     let opened = mounted.length > 0 ? mounted : undefined;
@@ -40,6 +46,10 @@ export function useOpenAtLatest(viewport: RefObject<HTMLDivElement | null>, log:
     }
     rows.addEventListener("focusin", stop, listenerOptions);
     frame.querySelector(".fleet-summary")?.addEventListener("focusin", stop, listenerOptions);
-    return stop;
+    return () => {
+      visibility.disconnect();
+      frame.removeAttribute("data-log-offscreen");
+      stop();
+    };
   }, [aui, viewport, log, jumps]);
 }

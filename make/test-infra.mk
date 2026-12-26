@@ -45,7 +45,7 @@ export AGENTSFLEET_RAUTHY_PORT AGENTSFLEET_RAUTHY_SEED
 # The services the suites read, by these exact names: `?=` so the environment
 # wins, `export` so a test reads what this file defines. The one service with
 # no local stand-in is defined nowhere here: the Linux-only recovery drill
-# (af_e2e `integration_recovery_process`) checkpoints into the CI R2 bucket and reads
+# (af_e2e `test_integration_recovery_process`) checkpoints into the CI R2 bucket and reads
 # AGENTSFLEET_R2_CI_ACCOUNT_ID, _BUCKET, _ACCESS_KEY_ID and _SECRET_ACCESS_KEY
 # from the environment, the fields of the development vault item
 # `cloudflare-r2-ci`; CI's kernel job loads them, and the drill fails naming
@@ -118,7 +118,7 @@ _reset-test-db: _ensure-test-infra
 # emptied first: a suite's own app stays behind under KEEP_TEST_STATE=1, and the
 # command refuses a published app that its list lacks.
 define _publish_apps
-docker compose exec -T postgres psql -U agentsfleet -d agentsfleetdb -v ON_ERROR_STOP=1 -q -c 'TRUNCATE connector.apps' && \
+docker compose exec -T postgres psql -U agentsfleet -d agentsfleetdb -v ON_ERROR_STOP=1 -q -c 'TRUNCATE app.catalog' && \
 DATABASE_URL="$(TEST_DATABASE_URL)" bun playbooks/operations/apps/seed.ts --apply \
   || { echo "✗ [infra] publishing the apps failed"; exit 1; }
 endef

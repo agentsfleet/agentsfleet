@@ -260,7 +260,7 @@ async fn a_path_naming_no_served_app_is_refused_before_anything_is_read() {
     assert!(status.is_client_error(), "{status} {document}");
     assert_eq!(
         harness::error_code(&document),
-        Some(error_code::CONNECTOR_UNKNOWN.as_str())
+        Some(error_code::APP_UNKNOWN.as_str())
     );
 }
 

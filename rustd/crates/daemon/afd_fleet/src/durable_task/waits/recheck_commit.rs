@@ -184,7 +184,7 @@ async fn stage_moved_head(
 }
 
 #[cfg(test)]
-mod integration_races {
+mod test_integration_races {
     #![expect(clippy::expect_used, reason = "integration test asserts race paths")]
     use super::{block_waiting, wake_moved_head};
     use crate::durable_task::{
@@ -299,7 +299,7 @@ mod integration_races {
     }
 
     #[tokio::test]
-    async fn integration_recheck_commit_returns_cancelled_race_when_task_is_not_waiting() {
+    async fn test_integration_recheck_commit_returns_cancelled_race_when_task_is_not_waiting() {
         let db = TestDatabase::shared().open(afd_db::DbRole::Api, &[]).await;
         let (tasks, scope, task) = seed_paused_task(&db).await;
         let head = "0".repeat(40);

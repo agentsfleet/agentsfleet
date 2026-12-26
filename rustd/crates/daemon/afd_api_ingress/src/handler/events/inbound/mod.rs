@@ -12,7 +12,7 @@ use af_core::error_code;
 use af_core::id::Uuid7;
 use af_webhook::Scheme;
 use afd_api_wire::ingress::{Accepted, EventsAnswer};
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_ingress::{Delivery, Fanout, Surface};
 use axum::Json;
 use axum::body::Bytes;
@@ -28,8 +28,8 @@ use crate::services::{IngressPlane, WebhookDelivery as _};
 
 pub(crate) use self::parse::{REASON_SELF_LOOP, contains_self_marker};
 
-const EVENT_APPEND: &str = "connector_app_event_append_failed";
-const EVENT_SELF_LOOP: &str = "connector_self_loop_dropped";
+const EVENT_APPEND: &str = "app_event_append_failed";
+const EVENT_SELF_LOOP: &str = "app_self_loop_dropped";
 const REASON_ACCOUNT_NOT_MAPPED: &str = "account_not_mapped";
 
 /// Logs a dropped self-authored comment without logging payload text.
@@ -61,7 +61,7 @@ pub(crate) async fn receive<D: IngressPlane>(
         body,
     )
     .instrument(tracing::info_span!(
-        "connector.webhook.verify",
+        "app.webhook.verify",
         provider = provider_id
     ))
     .await?;
@@ -117,7 +117,7 @@ async fn dispatch_batch<D: IngressPlane>(
             ItemOutcome::Dropped(reason) => {
                 dropped_items = dropped_items.saturating_add(1);
                 if reason != REASON_SELF_LOOP {
-                    let (provider, event) = (provider_id, &"connector_batch_item_dropped");
+                    let (provider, event) = (provider_id, &"app_batch_item_dropped");
                     tracing::debug!(provider, reason, event);
                 }
                 last_drop = Some(reason);
@@ -129,7 +129,7 @@ async fn dispatch_batch<D: IngressPlane>(
             let (provider, last_reason, event) = (
                 provider_id,
                 last_drop.unwrap_or(REASON_UNREADABLE),
-                &"connector_batch_partial_drop",
+                &"app_batch_partial_drop",
             );
             tracing::info!(provider, dropped_items, last_reason, event);
         }

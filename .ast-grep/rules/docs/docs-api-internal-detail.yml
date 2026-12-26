@@ -17,4 +17,4 @@ rule:
     - has:
         field: value
         kind: string
-        regex: '(?:\b|\\n)(core|identity|authoring|fleet|runner|connector|model|billing|vault|memory|audit)\.[A-Za-z_]|(?:\b|\\n)fleet_execution_telemetry\b|(?i:(?:\b|\\n)(PostgreSQL|Redis|JSONB|XADD|Lua-EVAL)\b)|(?i:(?:\b|\\n)(middleware|row-level|implementation detail|allocation failure|worker thread|runner plane|data plane|control plane)\b)|(?:\b|\\n)(src|docs)/[A-Za-z0-9_./-]+|(?:\b|\\n)RULE [A-Z0-9-]+\b|(?:\b|\\n)M[0-9]+([_-][0-9]+)?\b'
+        regex: '(?:\b|\\n)(core|identity|authoring|fleet|runner|model|billing|vault|memory|audit)\.[A-Za-z_]|(?:\b|\\n)app\.(catalog|connections|channels|person_links|oauth_nonces|mcp_servers)\b|(?:\b|\\n)fleet_execution_telemetry\b|(?i:(?:\b|\\n)(PostgreSQL|Redis|JSONB|XADD|Lua-EVAL)\b)|(?i:(?:\b|\\n)(middleware|row-level|implementation detail|allocation failure|worker thread|runner plane|data plane|control plane)\b)|(?:\b|\\n)(src|docs)/[A-Za-z0-9_./-]+|(?:\b|\\n)RULE [A-Z0-9-]+\b|(?:\b|\\n)M[0-9]+([_-][0-9]+)?\b'

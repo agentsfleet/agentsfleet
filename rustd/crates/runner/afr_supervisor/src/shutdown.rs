@@ -5,11 +5,15 @@ use afr_tools::ENGINE_STOP_GRACE;
 use tokio::task::JoinSet;
 
 // limit: RN21
-const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(35);
+pub(crate) const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(275);
 
 use crate::halt::Halt;
 
-pub(crate) async fn finish(halt: &Halt, duties: impl Future<Output = ()>) {
+pub(crate) async fn finish(
+    halt: &Halt,
+    grace: std::time::Duration,
+    duties: impl Future<Output = ()>,
+) {
     tokio::pin!(duties);
     tokio::select! {
         biased;
@@ -17,10 +21,7 @@ pub(crate) async fn finish(halt: &Halt, duties: impl Future<Output = ()>) {
         () = halt.serving().cancelled() => {},
     }
     if !halt.stopped().is_cancelled() {
-        if tokio::time::timeout(SHUTDOWN_GRACE, &mut duties)
-            .await
-            .is_ok()
-        {
+        if tokio::time::timeout(grace, &mut duties).await.is_ok() {
             return;
         }
         let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
@@ -93,7 +94,7 @@ mod tests {
                 "the expired grace ends pending memory-only delivery"
             );
         };
-        finish(&halt, reporting).await;
+        finish(&halt, SHUTDOWN_GRACE, reporting).await;
         assert_eq!(started.elapsed(), SHUTDOWN_GRACE);
         assert!(halt.stopped().is_cancelled());
     }
@@ -113,7 +114,7 @@ mod tests {
                 .await;
             assert!(matches!(delivered, Ok("acknowledged")));
         };
-        finish(&halt, reporting).await;
+        finish(&halt, SHUTDOWN_GRACE, reporting).await;
         assert_eq!(started.elapsed(), Duration::from_secs(2));
         assert!(!halt.stopped().is_cancelled());
     }

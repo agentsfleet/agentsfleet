@@ -13,8 +13,9 @@ export default async function NewFleetPage({params}: {params: Promise<{workspace
   const list = await dashboardWorkspaces(token);
   if (list.kind === "rejected") return <RejectedSession sessionId={list.sessionId} />;
   if (list.kind === "unavailable") throw list.failure;
-  if (!list.items.some(item => item.id === workspaceId)) notFound();
+  const membership = list.items.find(item => item.id === workspaceId);
+  if (!membership) notFound();
   return <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col">
-    <NewFleetChat key={workspaceId} workspace={workspaceId} />
+    <NewFleetChat account={membership.account.tenant_id} key={workspaceId} workspace={workspaceId} />
   </PageLayout>;
 }

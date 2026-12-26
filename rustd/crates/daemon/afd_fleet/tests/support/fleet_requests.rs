@@ -95,7 +95,7 @@ pub(crate) fn mint<'a>(
     af_wire::credentials::MintCredentialRequest {
         run_id: run_id.into(),
         fencing_token,
-        integration: integration.into(),
+        app: integration.into(),
         // No narrowing: the fleet's binding is what scopes a mint, and a scope
         // on the wire would be a second opinion about reach.
         scope: None,

@@ -8,7 +8,7 @@ const ORIGIN = "https://app.example.test";
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
-  vi.doMock("posthog-js", () => ({ default: client }));
+  vi.doMock("posthog-js/dist/module.slim", () => ({ default: client }));
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "test-public-project-key");
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
   vi.stubGlobal("requestIdleCallback", (callback: () => void) => { callback(); return 1; });
@@ -43,7 +43,7 @@ describe("queued telemetry ownership before the first SDK load", () => {
     let release!: () => void; let loading!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const started = new Promise<void>((resolve) => { loading = resolve; });
-    vi.doMock("posthog-js", async () => { loading(); await gate; return { default: client }; });
+    vi.doMock("posthog-js/dist/module.slim", async () => { loading(); await gate; return { default: client }; });
     const analytics = await import("../lib/analytics/posthog");
     const startup = analytics.initAnalytics(() => ({ id: "account-A" })); await started;
     analytics.captureProductEvent(EVENTS.fleet_viewed, { fleet_id: "A-fleet", status: "running" });
@@ -119,7 +119,7 @@ describe("queued telemetry ownership before the first SDK load", () => {
     expect(client.identify.mock.calls.map(([id]) => id)).toEqual(["account-A", "account-B"]);
   });
 });
-afterEach(() => { vi.doUnmock("posthog-js"); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.doUnmock("posthog-js/dist/module.slim"); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("authentication telemetry exclusion", () => {
   it.each(["/oauth/consent", "/oauth/device", "/sign-in", "/sign-up/continue"])("never initializes on %s", async (path) => {
@@ -180,7 +180,7 @@ describe("authentication telemetry exclusion", () => {
     let loading!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const started = new Promise<void>((resolve) => { loading = resolve; });
-    vi.doMock("posthog-js", async () => { loading(); await gate; return { default: client }; });
+    vi.doMock("posthog-js/dist/module.slim", async () => { loading(); await gate; return { default: client }; });
     const analytics = await import("../lib/analytics/posthog");
     const initialization = analytics.initAnalytics(); await started;
     window.history.replaceState(null, "", "/oauth/consent");

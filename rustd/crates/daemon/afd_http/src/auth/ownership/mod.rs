@@ -76,6 +76,18 @@ pub struct Owned {
     pub grant: Grant,
 }
 
+/// The organization this request acts in, and the caller's membership facts
+/// resolved by the organization ownership layer ([`own_tenant`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TenantOwned {
+    /// The organization resolved for this request.
+    pub tenant: Uuid7,
+    /// The member's `identity.users.id`, or `None` on a platform-wide crossing.
+    pub user: Option<Uuid7>,
+    /// How the caller holds access to the organization.
+    pub grant: Grant,
+}
+
 /// Everything the ownership layer holds, resolved once when a route is mounted.
 #[derive(Debug)]
 pub struct Owner<D> {
@@ -155,14 +167,10 @@ pub async fn own<D: Shared>(
 }
 
 /// Authorizes `principal` on `workspace` for routes whose workspace id arrives
-/// outside the URL path (such as OAuth callbacks carrying a signed state).
-///
-/// Enforces workspace membership, records the cross-tenant audit event, and
-/// applies `OWNER_ONLY` scope withholding identically to [`own`].
+/// outside the URL path, enforcing membership, crossing audit, and `OWNER_ONLY`.
 ///
 /// # Errors
-/// Returns `403 UZ-AUTH-001` when the workspace is not owned, `403 UZ-AUTH-026`
-/// when a member attempts an owner-only capability, or `503`/`500` on datastore fault.
+/// Returns `403 UZ-AUTH-001`, `403 UZ-AUTH-026`, or `503`/`500` on datastore fault.
 pub async fn authorize_workspace<D: Shared>(
     services: &D,
     principal: &Principal,
@@ -192,6 +200,9 @@ pub async fn authorize_workspace<D: Shared>(
         grant,
     })
 }
+
+/// Organization-level authorization helpers for [`crate::route::Ownership::CurrentTenant`].
+pub use self::tenant::{authorize_tenant, own_tenant};
 
 pub(super) fn require_workspace_scope(
     grant: Grant,
@@ -330,8 +341,9 @@ fn refuse<D>(
 
 mod extract;
 mod role;
+mod tenant;
 
-pub use self::extract::{Acting, WorkspaceContext};
+pub use self::extract::{Acting, OrgContext, WorkspaceContext};
 
 #[cfg(test)]
 mod tests;

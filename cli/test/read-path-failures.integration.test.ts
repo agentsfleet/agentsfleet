@@ -106,11 +106,14 @@ describe("read-path failures — server 5xx boundedness", () => {
 });
 
 describe("read-path failures — 429 rate limit boundedness", () => {
-  test("429 UZ-API-001 surfaces on the first round-trip and exits non-zero", async () => {
+  test("429 UZ-API-001 retries once after Retry-After and exits non-zero if still limited", async () => {
     await authedRead(async () => {
       const routes: MockRoutes = {
         [READ_ROUTE]: () =>
-          jsonResponse(429, errorEnvelope("UZ-API-001", "Too many in-flight requests")),
+          new Response(
+            JSON.stringify(errorEnvelope("UZ-API-001", "Too many in-flight requests")),
+            { status: 429, headers: { "content-type": "application/json", "Retry-After": "0" } },
+          ),
       };
       await withMockApi(routes, async (apiUrl, calls) => {
         const out = bufferStream();
@@ -124,7 +127,7 @@ describe("read-path failures — 429 rate limit boundedness", () => {
         const text = err.read();
         expect(text).toContain("UZ-API-001");
         expect(text).toContain("Too many in-flight requests");
-        expect(calls).toHaveLength(SINGLE_ROUND_TRIP);
+        expect(calls).toHaveLength(2);
       });
     });
   });

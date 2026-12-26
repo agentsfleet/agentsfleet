@@ -28,7 +28,6 @@ use crate::harness::{assert_reached_the_verb, detail_of};
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_vault::MAX_DATA_BYTES;
 use http::{Method, StatusCode};
-use serde_json::Value;
 
 use self::harness::{Fleet, OWNED_WORKSPACE};
 
@@ -140,29 +139,17 @@ async fn a_well_formed_request_reaches_the_store_on_every_verb() {
 }
 
 #[tokio::test]
-async fn deleting_a_connection_by_its_name_needs_connector_write_as_well() {
-    // That delete IS the connector's Disconnect, so a key scoped to secrets
-    // alone must not unplug a connector through it.
+async fn deleting_a_workspace_secret_never_disconnects_an_org_app() {
+    // Organization connections live in `vault.tenant_secrets`, completely
+    // decoupled from workspace secrets (`vault.secrets`). Deleting a secret
+    // named `slack` in a workspace only needs `secret:write` and touches the
+    // workspace vault alone.
     let path = format!("/v1/workspaces/{OWNED_WORKSPACE}/secrets/slack");
-    let refused = authorised(Method::DELETE, &path, "").await;
-    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-    let document = harness::json_body(refused).await;
-    assert_eq!(
-        document.get("error_code").and_then(Value::as_str),
-        Some("UZ-AUTH-022")
-    );
-    assert_eq!(
-        document.get("detail").and_then(Value::as_str),
-        Some("Requires scope connector:write")
-    );
-
-    let both = ScopeSet::from_scopes(&[Scope::SecretWrite, Scope::ConnectorWrite]);
-    let admitted = send(both, Method::DELETE, &path, Some(TENANT_KEY), "").await;
-    assert_eq!(
-        admitted.status(),
-        StatusCode::SERVICE_UNAVAILABLE,
-        "with both scopes the delete reaches the Disconnect's own store"
-    );
+    assert_reached_the_verb(
+        authorised(Method::DELETE, &path, "").await,
+        "workspace secret named slack",
+    )
+    .await;
 
     // A plain secret's delete still needs only the route's own scope.
     assert_reached_the_verb(

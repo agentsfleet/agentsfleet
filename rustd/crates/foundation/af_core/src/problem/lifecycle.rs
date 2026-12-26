@@ -5,13 +5,6 @@ use crate::error_code;
 
 pub(super) const LIFECYCLE: &[Problem] = &[
     Problem {
-        code: error_code::FLEET_STATE,
-        status: 409,
-        title: "Fleet state conflict",
-        hint: "Wait for the current work to finish or stop it before changing the fleet.",
-        user_message: Some("Finish or stop the current work before changing this fleet."),
-    },
-    Problem {
         code: error_code::FLEET_STALE,
         status: 412,
         title: "Fleet version changed",

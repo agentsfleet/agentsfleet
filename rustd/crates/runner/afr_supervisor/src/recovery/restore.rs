@@ -31,7 +31,7 @@ pub(crate) struct Restored {
     pub(crate) plan: CheckpointPlan,
     pub(crate) history: SecretBytes,
     pub(crate) base_paths: Vec<String>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "inspected in restore tests"))]
+    #[cfg(test)]
     pub(crate) cache_trimmed: bool,
 }
 
@@ -240,10 +240,12 @@ impl Restore<'_> {
         let landed = started.elapsed();
         let history = session.history(history_ids).await?;
         log_measured(session.progress, started, authorized, landed, fetch_elapsed);
+        let _ = cache_trimmed;
         Ok(Restored {
             plan: session.plan,
             history,
             base_paths,
+            #[cfg(test)]
             cache_trimmed,
         })
     }

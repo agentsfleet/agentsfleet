@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
 import { FleetDurableTaskProvider } from "../../tasks/FleetTaskProvider";
 import { RunResources } from "./RunResources";
-import { WorkChanges, WorkSources } from "./WorkContextSections";
+import { recordedChanges } from "./recorded-changes";
+import { ChangesSummary, WorkSources } from "./WorkContextSections";
 
 const NOTE = "From the messages shown";
 const TURNS = [evt({tools: [
@@ -16,7 +17,7 @@ afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 
 function sections(hasEarlier: boolean) {
   return <FleetDurableTaskProvider workspaceId="workspace" fleetId="fleet" subject="user" revision={0} turns={TURNS} hasEarlier={hasEarlier}>
-    <WorkChanges turns={TURNS} />
+    <ChangesSummary changes={recordedChanges(TURNS)} />
     <WorkSources turns={TURNS} />
     <RunResources rows={[{key: "p", kind: "process", label: "bun run dev", state: "Running", detail: ""}]} />
   </FleetDurableTaskProvider>;

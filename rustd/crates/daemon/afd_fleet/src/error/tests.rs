@@ -11,7 +11,7 @@ use af_core::error_code::{self, ErrorCode};
 use af_core::error::DETAIL_DATABASE_ERROR;
 
 use super::{
-    DETAIL_ACCESS_RESTRICTED, DETAIL_GITHUB_RECONNECT, DETAIL_INTEGRATION_NOT_CONNECTED,
+    DETAIL_ACCESS_RESTRICTED, DETAIL_APP_NOT_CONNECTED, DETAIL_GITHUB_RECONNECT,
     DETAIL_MINT_FAILED, DETAIL_MINT_UNCONFIGURED, DETAIL_RENEWAL_NO_CREDITS, DETAIL_RUN_LOST,
     DETAIL_RUN_NOT_FOUND, DETAIL_STALE_FENCE, DETAIL_VAULT_DATA_INVALID, Error,
 };
@@ -67,9 +67,9 @@ fn credential_refusals_have_stable_wire_classification() {
 fn mint_refusals() -> [Expected; 7] {
     [
         expected(
-            super::integration_not_connected(),
-            error_code::CRED_INTEGRATION_NOT_CONNECTED,
-            DETAIL_INTEGRATION_NOT_CONNECTED,
+            super::app_not_connected(),
+            error_code::CRED_APP_NOT_CONNECTED,
+            DETAIL_APP_NOT_CONNECTED,
         ),
         expected(
             super::mint_unconfigured(),
@@ -87,14 +87,14 @@ fn mint_refusals() -> [Expected; 7] {
             DETAIL_MINT_FAILED,
         ),
         expected(
-            super::connector_reconnect_required(),
-            error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED,
-            super::DETAIL_CONNECTOR_RECONNECT,
+            super::app_reconnect_required(),
+            error_code::APP_OAUTH_EXCHANGE_FAILED,
+            super::DETAIL_APP_RECONNECT,
         ),
         expected(
-            super::connector_mint_failed(),
-            error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED,
-            super::DETAIL_CONNECTOR_MINT_FAILED,
+            super::app_mint_failed(),
+            error_code::APP_OAUTH_EXCHANGE_FAILED,
+            super::DETAIL_APP_MINT_FAILED,
         ),
         expected(
             super::access_restricted(),

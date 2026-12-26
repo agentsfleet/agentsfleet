@@ -63,7 +63,7 @@ impl Turns {
             .bind(turn.request_json)
             .bind(i64::try_from(limit).unwrap_or(i64::MAX))
             .bind(i64::try_from(estimate).unwrap_or(i64::MAX))
-            .bind(reply.connector)
+            .bind(reply.app)
             .bind(reply.address)
             .bind(reply.inherited.as_ref())
             .bind(runnable.map(FleetStatus::as_str))

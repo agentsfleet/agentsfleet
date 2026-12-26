@@ -9,7 +9,7 @@
 //! rows such as Slack or Pushover) are omitted cleanly on every path, including
 //! approved grants.
 
-pub mod connector;
+pub mod app;
 mod defaults;
 mod inspect;
 mod rotate;
@@ -28,7 +28,7 @@ use serde_json::{Map, Value};
 
 use crate::error::{Result, credential_missing, vault_data_invalid};
 
-pub use self::connector::{Connector, Connectors, Descriptor, Exchange, Registry, Supply};
+pub use self::app::{AppCredential, AppCredentials, Descriptor, Exchange, Registry, Supply};
 
 const EVENT_CREDENTIAL_NOT_FOUND: &str = "credential_not_found";
 const FIELD_ACCESS_TOKEN: &str = "access_token";
@@ -39,7 +39,7 @@ pub struct Mintable {
     /// The name the fleet declared it under.
     pub name: Box<str>,
     /// Which connector mints it, by the name the broker resolves.
-    pub integration: Box<str>,
+    pub app: Box<str>,
     /// Canonical destination API hosts permitted to receive minted tokens.
     pub allowed_hosts: Box<[Box<str>]>,
     /// Optional workspace-specific git clone origin URL supplied by the connector.
@@ -84,9 +84,9 @@ pub async fn declared(
     vault: &Vault,
     workspace_id: &Uuid7,
     names: &[&str],
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
 ) -> Result<Declared> {
-    declared_with_mcp(vault, workspace_id, names, &BTreeSet::new(), connectors).await
+    declared_with_mcp(vault, workspace_id, names, &BTreeSet::new(), apps).await
 }
 
 /// As [`declared`], with the narrow hosted-MCP `access_token` exception.
@@ -102,7 +102,7 @@ pub async fn declared_with_mcp(
     workspace_id: &Uuid7,
     names: &[&str],
     hosted_mcp_allowed: &BTreeSet<&str>,
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
 ) -> Result<Declared> {
     let valid: Vec<SecretName> = names
         .iter()
@@ -120,7 +120,7 @@ pub async fn declared_with_mcp(
                 opened.kind,
                 stored,
                 hosted_mcp_allowed.contains(*name),
-                connectors,
+                apps,
             )?;
             Ok(declared)
         })
@@ -137,25 +137,36 @@ pub async fn declared_with_mcp(
 /// Reports datastore or envelope-open failures.
 pub async fn scrub_secrets(
     vault: &Vault,
+    tenant_id: &Uuid7,
     workspace_id: &Uuid7,
-    names: &[&str],
+    workspace_names: &[&str],
+    tenant_names: &[&str],
     hosted_mcp_allowed: &BTreeSet<&str>,
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
 ) -> Result<Map<String, Value>> {
-    let valid: Vec<SecretName> = names
+    let valid: Vec<SecretName> = workspace_names
         .iter()
         .filter_map(|name| SecretName::parse(name).ok())
         .collect();
     let held = vault.load_many_with_kind(workspace_id, &valid).await?;
+    let owned_tenant: Vec<String> = tenant_names.iter().map(|s| (*s).to_owned()).collect();
+    let held_tenant = vault
+        .tenant_load_many_with_kind(tenant_id, &owned_tenant)
+        .await?;
     let mut declared = Declared::default();
-    for name in names {
+    for name in workspace_names {
         if let Some(opened) = held.get(*name) {
+            route_scrub_entry(&mut declared, name, opened, false, apps);
+        }
+    }
+    for name in tenant_names {
+        if let Some(opened) = held_tenant.get(*name) {
             route_scrub_entry(
                 &mut declared,
                 name,
                 opened,
                 hosted_mcp_allowed.contains(*name),
-                connectors,
+                apps,
             );
         }
     }
@@ -167,7 +178,7 @@ fn route_scrub_entry(
     name: &str,
     opened: &afd_vault::OpenedSecret,
     allow_hosted_mcp_token: bool,
-    connectors: &dyn Connectors,
+    apps: &dyn AppCredentials,
 ) {
     let stored = match serde_json::from_slice::<Value>(opened.bytes.expose()) {
         Ok(stored) => stored,
@@ -182,7 +193,7 @@ fn route_scrub_entry(
             return;
         }
     };
-    if opened.kind == Kind::CustomSecret {
+    if matches!(opened.kind, Kind::CustomSecret | Kind::McpToken) {
         if stored.is_object() {
             declared.secrets_map.insert(name.to_owned(), stored);
         }
@@ -193,7 +204,7 @@ fn route_scrub_entry(
         opened.kind,
         &stored,
         allow_hosted_mcp_token,
-        connectors,
+        apps,
     );
 }
 
@@ -205,9 +216,9 @@ impl Declared {
         kind: Kind,
         stored: Value,
         allow_hosted_mcp_token: bool,
-        connectors: &dyn Connectors,
+        apps: &dyn AppCredentials,
     ) -> Result<()> {
-        if kind == Kind::CustomSecret {
+        if matches!(kind, Kind::CustomSecret | Kind::McpToken) {
             let Some(fields) = stored.as_object() else {
                 return Err(vault_data_invalid());
             };
@@ -215,7 +226,7 @@ impl Declared {
             self.secrets_map.insert(name, stored);
             return Ok(());
         }
-        self.route_non_custom(name, kind, &stored, allow_hosted_mcp_token, connectors);
+        self.route_non_custom(name, kind, &stored, allow_hosted_mcp_token, apps);
         Ok(())
     }
 
@@ -225,19 +236,19 @@ impl Declared {
         kind: Kind,
         stored: &Value,
         allow_hosted_mcp_token: bool,
-        connectors: &dyn Connectors,
+        apps: &dyn AppCredentials,
     ) {
         if kind == Kind::Connection {
-            if let Some(connector) = connector::mintable(connectors, stored) {
+            if let Some(entry) = app::mintable(apps, stored) {
                 self.mintable.push(Mintable {
                     name: name.into_boxed_str(),
-                    integration: connector.name().into(),
-                    allowed_hosts: connector
+                    app: entry.name().into(),
+                    allowed_hosts: entry
                         .allowed_hosts()
                         .iter()
                         .map(|host| (*host).into())
                         .collect(),
-                    git_origin: connector.git_origin(stored).map(String::into_boxed_str),
+                    git_origin: entry.git_origin(stored).map(String::into_boxed_str),
                 });
             } else if allow_hosted_mcp_token
                 && let Some(token) = stored
@@ -268,12 +279,12 @@ impl Declared {
                 .collect(),
             mintable: mintable
                 .into_iter()
-                .map(|(name, integration)| Mintable {
+                .map(|(name, app)| Mintable {
                     name: name.into(),
-                    integration: integration.into(),
+                    app: app.into(),
                     allowed_hosts: Registry::SHIPPED
-                        .resolve(integration)
-                        .map_or(&[][..], Connector::allowed_hosts)
+                        .resolve(app)
+                        .map_or(&[][..], AppCredential::allowed_hosts)
                         .iter()
                         .map(|host| (*host).into())
                         .collect(),

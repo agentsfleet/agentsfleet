@@ -40,9 +40,10 @@ const ATTEMPTS: usize = 5;
 // limit: CH03
 const OPENINGS: usize = 6;
 /// The first backoff, before jitter.
+// limit: CH04
 const BACKOFF: Duration = Duration::from_secs(1);
 /// The longest `Retry-After` waited: 60 s, the window a per-minute rate
-/// limit resets in. A provider that asks for longer is out of quota, not busy.
+/// limit resets in.
 // limit: CH05
 const WAIT_CEILING: Duration = Duration::from_secs(60);
 /// The most of a refusal's body rig reads, so no more is read here.

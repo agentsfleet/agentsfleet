@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use af_wire::policy::McpServerPolicy;
 use afr_tools::catalog::TOOL_SEARCH;
-use afr_tools::{McpConnectFuture, McpConnector};
+use afr_tools::{McpConnectFuture, McpTransport};
 use guffbolt::tools::outbound::Outbound;
 use guffbolt::tools::{Context, ContextTool};
 use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
@@ -45,9 +45,9 @@ impl<'c> Tool<Context<'c>> for FakeMcpTool {
 }
 
 #[derive(Debug)]
-struct FakeMcpConnector;
+struct FakeMcpTransport;
 
-impl McpConnector for FakeMcpConnector {
+impl McpTransport for FakeMcpTransport {
     fn connect<'a>(
         &'a self,
         _server: &'a McpServerPolicy<'_>,
@@ -73,13 +73,13 @@ impl McpConnector for FakeMcpConnector {
 }
 
 #[tokio::test]
-async fn integration_mcp_server_tools_discovered_via_tool_search_and_executed() {
+async fn test_integration_mcp_server_tools_discovered_via_tool_search_and_executed() {
     let script = Script::new([
         vec![call("c1", TOOL_SEARCH, json!({"query": "support tickets"}))],
         vec![call("c2", "mcp__acme__list_tickets", json!({}))],
         vec![say("Ticket #42 is open.")],
     ]);
-    let engine = engine(Vec::new(), &script).with_mcp_connector(Arc::new(FakeMcpConnector));
+    let engine = engine(Vec::new(), &script).with_mcp_transport(Arc::new(FakeMcpTransport));
     let mut run = payload(&[TOOL_SEARCH], unbounded());
     run.policy.mcp_servers = vec![McpServerPolicy {
         slug: Cow::Borrowed("acme"),

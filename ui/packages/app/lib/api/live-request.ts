@@ -4,6 +4,7 @@
 
 import type { z } from "zod";
 import { UNCONFIRMED_REQUEST_MESSAGE } from "@/lib/errors";
+import { MAX_RETRY_AFTER_MS } from "./errors";
 import { ProblemSchema } from "./problem";
 import { refusalSentence } from "./refusal";
 
@@ -13,6 +14,10 @@ const REFUSED = "This request couldn’t be completed. Refresh the page before t
 const UNREADABLE = "We couldn’t load this response. Please try again shortly.";
 const UNCONFIRMED = "The request could not be confirmed. Retry the same operation.";
 const EMPTY = "The response was empty";
+const RATE_LIMIT_CODE = "UZ-API-001";
+const RETRY_AFTER_PATTERN = /^\d+(?:\.\d+)?$/;
+// not a limit: fallback pause matching DM01's 1 s Retry-After when header is omitted
+const RATE_LIMIT_FALLBACK_DELAY_MS = 1_000;
 
 export type LiveRequest = {readonly path: string; readonly method?: string; readonly body?: unknown; readonly headers?: Readonly<Record<string, string>>};
 
@@ -28,29 +33,64 @@ export class RequestFailed extends Error {
 }
 
 export async function liveRequest<T>(request: LiveRequest, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
-  try {
-    signal.throwIfAborted();
-    const response = await fetch(request.path, {method: request.method ?? REQUEST_METHOD.get, credentials: "same-origin",
-      headers: {Accept: JSON_TYPE, ...(request.body === undefined ? {} : {"Content-Type": JSON_TYPE}), ...request.headers},
-      ...(request.body === undefined ? {} : {body: JSON.stringify(request.body)}), signal, cache: "no-store", redirect: "error"});
-    const value = response.status === 204 ? null : await readJson(response, signal).catch((cause: unknown) => {
-      if (response.ok) throw cause;
-      return null;
-    });
-    if (!response.ok) {
-      // A problem's `detail` is a diagnostic, and reaches a person only where `refusalSentence` says it is theirs to act on.
-      const problem = ProblemSchema.safeParse(value);
-      throw new RequestFailed((problem.success && refusalSentence(problem.data)) || REFUSED, response.status,
-        {code: problem.success ? problem.data.error_code : undefined, etag: response.headers.get("etag")});
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      signal.throwIfAborted();
+      const response = await fetch(request.path, {method: request.method ?? REQUEST_METHOD.get, credentials: "same-origin",
+        headers: {Accept: JSON_TYPE, ...(request.body === undefined ? {} : {"Content-Type": JSON_TYPE}), ...request.headers},
+        ...(request.body === undefined ? {} : {body: JSON.stringify(request.body)}), signal, cache: "no-store", redirect: "error"});
+      const value = response.status === 204 ? null : await readJson(response, signal).catch((cause: unknown) => {
+        if (response.ok || signal.aborted) throw cause;
+        return null;
+      });
+      if (!response.ok) {
+        // A problem's `detail` is a diagnostic, and reaches a person only where `refusalSentence` says it is theirs to act on.
+        const problem = ProblemSchema.safeParse(value);
+        const code = problem.success ? problem.data.error_code : undefined;
+        const retryDelayMs = retryAfterMsOf(response);
+        if (attempt === 0 && response.status === 429 && code === RATE_LIMIT_CODE && canAutoRetryRateLimit(request) && retryDelayMs <= MAX_RETRY_AFTER_MS) {
+          await waitForRetry(retryDelayMs, signal);
+          continue;
+        }
+        throw new RequestFailed((problem.success && refusalSentence(problem.data)) || REFUSED, response.status,
+          {code, etag: response.headers.get("etag")});
+      }
+      const parsed = schema.safeParse(value);
+      if (!parsed.success) throw new RequestFailed(UNREADABLE, 502, {cause: parsed.error});
+      signal.throwIfAborted();
+      return parsed.data;
+    } catch (cause) {
+      if (cause instanceof RequestFailed) throw cause;
+      throw new RequestFailed(UNCONFIRMED, 502, {cause});
     }
-    const parsed = schema.safeParse(value);
-    if (!parsed.success) throw new RequestFailed(UNREADABLE, 502, {cause: parsed.error});
-    signal.throwIfAborted();
-    return parsed.data;
-  } catch (cause) {
-    if (cause instanceof RequestFailed) throw cause;
-    throw new RequestFailed(UNCONFIRMED, 502, {cause});
   }
+}
+
+function hasNonEmptyOperationId(body: unknown): boolean {
+  if (typeof body !== "object" || body === null || !("operation_id" in body)) return false;
+  return typeof body.operation_id === "string" && body.operation_id.trim().length > 0;
+}
+
+function canAutoRetryRateLimit(request: LiveRequest): boolean {
+  const method = (request.method ?? REQUEST_METHOD.get).toUpperCase();
+  return method === REQUEST_METHOD.get || hasNonEmptyOperationId(request.body);
+}
+
+function retryAfterMsOf(response: Response): number {
+  const raw = response.headers.get("retry-after")?.trim() ?? "";
+  if (!RETRY_AFTER_PATTERN.test(raw)) return RATE_LIMIT_FALLBACK_DELAY_MS;
+  const seconds = Number(raw);
+  return Number.isFinite(seconds) ? seconds * 1_000 : RATE_LIMIT_FALLBACK_DELAY_MS;
+}
+
+async function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  if (ms <= 0) return;
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal.addEventListener("abort", onAbort, {once: true});
+  });
 }
 
 /** The caller lost its access to the resource, or the resource is gone. */

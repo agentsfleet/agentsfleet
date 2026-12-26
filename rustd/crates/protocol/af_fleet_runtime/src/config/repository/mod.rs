@@ -17,7 +17,7 @@ pub struct RepositoryBinding {
     /// How far the run's credentials reach.
     access: Access,
     /// Optional base branch per repository, keyed by its stored spelling.
-    /// Always empty for [`Access::Read`].
+    /// Honored on both [`Access::Read`] and [`Access::Write`] runs.
     bases: BTreeMap<Box<str>, Box<str>>,
     /// Git hosting provider (`github`, `gitlab`, ...) per repository.
     providers: BTreeMap<Box<str>, Box<str>>,
@@ -85,21 +85,6 @@ impl RepositoryBinding {
             .map_or(DEFAULT_PROVIDER, |(_, provider)| provider.as_ref())
     }
 
-    /// Builds a checkout binding from configured `(provider, repository, base_branch)`
-    /// rows and a run-mode [`Access`] level. Returns `None` when `entries` is empty.
-    #[must_use]
-    pub fn from_configured(
-        entries: impl IntoIterator<Item = (String, String, Option<String>)>,
-        access: Access,
-    ) -> Option<Self> {
-        Self::from_configured_with_origins(
-            entries
-                .into_iter()
-                .map(|(provider, repo, base)| (provider, repo, base, None)),
-            access,
-        )
-    }
-
     /// Builds a checkout binding from configured
     /// `(provider, repository, base_branch, origin)` rows and a run-mode [`Access`].
     #[must_use]
@@ -142,11 +127,10 @@ impl RepositoryBinding {
             if provider_changed {
                 bases.remove(&key);
             }
-            if access == Access::Write
-                && let Some(branch) = base_branch
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|b| !b.is_empty())
+            if let Some(branch) = base_branch
+                .as_deref()
+                .map(str::trim)
+                .filter(|b| !b.is_empty())
             {
                 bases.insert(key, Box::from(branch));
             }

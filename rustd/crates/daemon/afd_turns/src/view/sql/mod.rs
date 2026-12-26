@@ -62,6 +62,8 @@ pub const INSERT_TURN: &str = include_str!("insert_turn.sql");
 /// stored vault resource: workspace, name, actor, type, status, metadata,
 /// active fleet status, and vault namespace.
 pub(crate) const INSERT_ACCESS_ACTIVITY: &str = include_str!("insert_access_activity.sql");
+pub(crate) const INSERT_TENANT_ACCESS_ACTIVITY: &str =
+    include_str!("insert_tenant_access_activity.sql");
 
 /// End an event at a gate, naming what refused it.
 ///

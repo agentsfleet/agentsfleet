@@ -31,7 +31,7 @@ it("reconciles stream readiness without opening a task", async () => {
     .mockResolvedValueOnce(page([summary()])).mockResolvedValueOnce(Response.json(detail()));
   vi.stubGlobal("fetch", network);
   render(<LiveWork />, {wrapper: streamWrapper});
-  await screen.findByText("No outputs yet.");
+  await screen.findByText("No sources configured.");
   act(() => {FakeEventSource.instances[0]!.open(); FakeEventSource.instances[0]!.emit({kind: FRAME_KIND.HELLO, fleet_ids: [SCOPE.fleetId]});});
   const task = await screen.findByRole("button", {name: /PR #123 repair/});
   expect(task.getAttribute("aria-expanded")).toBe("false");
@@ -110,7 +110,7 @@ it("retains confirmed work during a failed read, then clears it on access loss",
   expect(screen.queryByText("PR #123 repair")).toBeNull();
   list = page([]);
   view.rerender(<DurableTaskPanel {...SCOPE} revision={2} />);
-  await screen.findByText("No outputs yet.");
+  await screen.findByText("No sources configured.");
 });
 
 it("shows attached files beside the repositories approved for the fleet", async () => {

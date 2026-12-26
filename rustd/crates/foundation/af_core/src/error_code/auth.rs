@@ -54,70 +54,10 @@ pub const SESSION_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-AUTH-005");
 ///
 /// `ERR_SESSION_EXPIRED`. Terminal, and the remedy is a fresh `agentsfleet
 /// login` rather than a retry of this one.
+///
+/// `UZ-AUTH-011..020`, `UZ-AUTH-023`, and `UZ-AUTH-024` stay unassigned; the
+/// legacy device-code and durable CLI-token flows were replaced by OIDC PKCE.
 pub const SESSION_EXPIRED: ErrorCode = ErrorCode::declare("UZ-AUTH-006");
-
-/// The six digits presented did not match the ones the browser showed.
-///
-/// `ERR_VERIFICATION_FAILED`. Retryable — deliberately, and up to a bounded
-/// count — which is what separates it from [`SESSION_ABORTED`]: the attempt
-/// that trips the ceiling answers that one instead, so a terminal informs the
-/// command line to stop prompting rather than burning its own retries.
-pub const VERIFICATION_FAILED: ErrorCode = ErrorCode::declare("UZ-AUTH-011");
-
-/// The device-flow session was already redeemed.
-///
-/// `ERR_SESSION_CONSUMED`. A 410: the session existed and is gone, which is a
-/// different fact from [`SESSION_NOT_FOUND`]'s 404 and reaches a caller only
-/// after it has proven possession of the id.
-pub const SESSION_CONSUMED: ErrorCode = ErrorCode::declare("UZ-AUTH-012");
-
-/// The device-flow session was cancelled, superseded, or rate-limited.
-///
-/// `ERR_SESSION_ABORTED`. Terminal. The stored reason rides the log rather
-/// than the wire, because the three causes have one remedy.
-pub const SESSION_ABORTED: ErrorCode = ErrorCode::declare("UZ-AUTH-013");
-
-/// A code was presented for a session no human has approved yet.
-///
-/// `ERR_SESSION_NOT_APPROVED`. A 409 rather than a 410: the session is still
-/// approvable, so the caller waits rather than starting over.
-pub const SESSION_NOT_APPROVED: ErrorCode = ErrorCode::declare("UZ-AUTH-014");
-
-/// A second approval arrived for a session already past `pending`.
-///
-/// `ERR_SESSION_ALREADY_APPROVED`. The losing half of two dashboards racing
-/// one Approve click; the winner's ciphertext stands.
-pub const SESSION_ALREADY_APPROVED: ErrorCode = ErrorCode::declare("UZ-AUTH-015");
-
-/// A presented public key is not one this daemon will store.
-///
-/// `ERR_INVALID_PUBLIC_KEY`. A SHAPE refusal and nothing more: the daemon
-/// performs no elliptic-curve operation for device flow, so it can bound the
-/// value's length and say nothing about whether it is a point on a curve.
-pub const INVALID_PUBLIC_KEY: ErrorCode = ErrorCode::declare("UZ-AUTH-016");
-
-/// The label a minted credential would carry is not a label.
-///
-/// `ERR_INVALID_TOKEN_NAME`.
-pub const INVALID_TOKEN_NAME: ErrorCode = ErrorCode::declare("UZ-AUTH-017");
-
-/// The verification code is not six decimal digits.
-///
-/// `ERR_INVALID_VERIFICATION_CODE`. Refused before any comparison, so a
-/// malformed code costs no message authentication code computation and reveals
-/// nothing about the stored one.
-pub const INVALID_VERIFICATION_CODE: ErrorCode = ErrorCode::declare("UZ-AUTH-018");
-
-/// The approval carried no ciphertext, or more than this daemon will relay.
-///
-/// `ERR_INVALID_CIPHERTEXT`. A bound rather than a decryption: the daemon
-/// relays the envelope and never opens it.
-pub const INVALID_CIPHERTEXT: ErrorCode = ErrorCode::declare("UZ-AUTH-019");
-
-/// The approval carried no nonce, or one longer than the construction takes.
-///
-/// `ERR_INVALID_NONCE`.
-pub const INVALID_NONCE: ErrorCode = ErrorCode::declare("UZ-AUTH-020");
 
 /// A credential could not be judged, because what judges it was unreachable.
 ///
@@ -127,22 +67,6 @@ pub const INVALID_NONCE: ErrorCode = ErrorCode::declare("UZ-AUTH-020");
 /// counter on transport-class failures, so answering a Postgres blip with a
 /// reject would walk a healthy fleet's runners to shutdown.
 pub const AUTH_UNAVAILABLE: ErrorCode = ErrorCode::declare("UZ-AUTH-004");
-
-/// The command-line credential resolved to a row whose `revoked_at` is set.
-///
-/// `ERR_CLI_CREDENTIAL_REVOKED`. A revoked credential answers its own code
-/// rather than collapsing into [`AUTH_UNAUTHORIZED`]: the holder is told the
-/// credential is dead instead of retrying one that will never work again.
-pub const AUTH_CLI_CREDENTIAL_REVOKED: ErrorCode = ErrorCode::declare("UZ-AUTH-023");
-
-/// No live command-line credential with that id belongs to this user.
-///
-/// `ERR_CLI_CREDENTIAL_NOT_FOUND`. One answer for three situations — never
-/// existed, already revoked, or belongs to somebody else — for the reason
-/// [`APIKEY_NOT_FOUND`] collapses its two: the revoke is owner-scoped in the
-/// statement itself, so telling them apart would confirm another person's
-/// credential to whoever guessed its identifier.
-pub const AUTH_CLI_CREDENTIAL_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-AUTH-024");
 
 /// The browser session could not be exchanged for a durable CLI credential.
 ///
@@ -165,9 +89,8 @@ pub const AUTH_OWNER_ONLY: ErrorCode = ErrorCode::declare("UZ-AUTH-026");
 
 /// The tenant api-key resolved to a row that is no longer active.
 ///
-/// `ERR_APIKEY_REVOKED`, and the tenant-key counterpart of
-/// [`AUTH_CLI_CREDENTIAL_REVOKED`] — same reasoning, different family because
-/// the two are revoked through different surfaces.
+/// `ERR_APIKEY_REVOKED`: the holder is told the key is dead instead of
+/// retrying one that will never work again.
 pub const APIKEY_REVOKED: ErrorCode = ErrorCode::declare("UZ-APIKEY-004");
 
 /// No api-key with that id belongs to this tenant.

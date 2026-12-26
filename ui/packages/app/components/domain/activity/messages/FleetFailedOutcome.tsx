@@ -7,7 +7,7 @@ const FAILED_OUTCOME_CLASS = "flex min-h-6 items-start gap-xs text-label font-me
 // the dashboard speaking, so it takes the quiet system ink, never the reply's.
 export const FLEET_OUTCOME_CLASS = "font-sans text-mono leading-mono text-muted-foreground";
 
-/** A shared failure mark and explanation for replies and integration events. */
+/** A shared failure mark and explanation for replies and app events. */
 export function FleetFailedOutcome({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <p className={cn(FAILED_OUTCOME_CLASS, className)} data-failed-outcome="true">

@@ -80,7 +80,7 @@ fn should_refuse_repeated_normalized_targets_before_the_hop_limit() {
 #[test]
 fn should_refuse_invalid_or_ambiguous_locations() {
     let base = Url::parse(FIRST).expect("fixture URL");
-    for raw in [String::new(), "../".repeat(2731), "https://[".to_owned()] {
+    for raw in [String::new(), "https://[".to_owned()] {
         assert_eq!(
             Target::new(&base, &raw).expect_err("invalid Location"),
             Stop::InvalidTarget
@@ -88,10 +88,10 @@ fn should_refuse_invalid_or_ambiguous_locations() {
     }
     let prefix = "https://storage.example/";
     let long_base =
-        Url::parse(&format!("{prefix}{}", "x".repeat(8190 - prefix.len()))).expect("long base");
-    assert_eq!(
-        Target::new(&long_base, "?q=overflow").expect_err("resolved URL exceeds the bound"),
-        Stop::InvalidTarget
+        Url::parse(&format!("{prefix}{}", "x".repeat(10_000 - prefix.len()))).expect("long base");
+    assert!(
+        Target::new(&long_base, "?q=signed").is_ok(),
+        "long signed redirect URLs past 8 KiB are accepted"
     );
     let mut headers = HeaderMap::new();
     assert!(Target::from_headers(&base, &headers).is_none());

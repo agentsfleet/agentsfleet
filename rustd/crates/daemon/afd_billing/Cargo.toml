@@ -10,6 +10,7 @@ repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
+autotests = false
 
 [lints]
 workspace = true
@@ -53,3 +54,11 @@ futures-util.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["json"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "time"] }
+
+[[test]]
+name = "billing_suite"
+path = "tests/billing_suite.rs"
+
+[[test]]
+name = "test_integration_direct_billing"
+path = "tests/test_integration_direct_billing/main.rs"

@@ -52,7 +52,7 @@ async fn a_fast_search_and_exa_highlights_are_each_a_single_paid_request() {
     assert_eq!(
         seen.body,
         json!({
-            "search_queries": [query], "mode": "fast", "advanced_settings": {"max_results": 10}
+            "search_queries": [query], "mode": "fast", "advanced_settings": {"max_results": 20}
         })
     );
     let rows = exa.search(&key, query, BUDGET).await.expect("Exa search");
@@ -65,7 +65,7 @@ async fn a_fast_search_and_exa_highlights_are_each_a_single_paid_request() {
     assert_eq!(
         seen.body,
         json!({
-            "query": query, "type":"auto", "numResults":10, "contents":{"highlights":true}
+            "query": query, "type":"auto", "numResults":20, "contents":{"highlights":true}
         })
     );
     assert_eq!(server.unconsumed(), 0);
@@ -256,11 +256,11 @@ async fn invalid_web_credentials_are_rejected_before_connecting() {
 }
 
 #[tokio::test]
-async fn a_truncated_page_is_an_outage_and_excess_search_rows_are_invalid() {
+async fn a_truncated_page_is_an_outage_and_excess_search_rows_are_truncated() {
     let row = json!({"url":PAGE,"excerpts":[]});
     let mut server = Server::start(vec![
         Reply::Cut(br#"{"results":["#.to_vec()),
-        Reply::Json(json!({"results":vec![row; 11]})),
+        Reply::Json(json!({"results":vec![row; 25]})),
     ])
     .await;
     let vendor = parallel(&server);
@@ -268,11 +268,11 @@ async fn a_truncated_page_is_an_outage_and_excess_search_rows_are_invalid() {
     let cut = vendor.extract(&key, PAGE, BUDGET).await;
     assert_eq!(cut.expect_err("dropped response"), WebFailure::Transport);
     assert_eq!(server.next().await.path, "/v1/extract");
-    let excess = vendor.search(&key, "question", BUDGET).await;
-    assert_eq!(
-        excess.expect_err("more than requested"),
-        WebFailure::InvalidResponse
-    );
+    let excess = vendor
+        .search(&key, "question", BUDGET)
+        .await
+        .expect("extra rows truncate to RESULT_COUNT instead of failing");
+    assert_eq!(excess.len(), 20);
     assert_eq!(server.next().await.path, "/v1/search");
     assert_eq!(server.unconsumed(), 0);
     server.shutdown().await;

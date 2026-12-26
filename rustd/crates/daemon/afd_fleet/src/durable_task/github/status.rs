@@ -132,6 +132,17 @@ struct CheckRun {
     conclusion: Option<String>,
     app: Option<App>,
 }
+#[derive(Deserialize)]
+struct CombinedStatus {
+    sha: String,
+    statuses: Vec<CommitStatus>,
+}
+#[derive(Deserialize)]
+struct CommitStatus {
+    id: u64,
+    context: String,
+    state: String,
+}
 
 impl Session<'_> {
     /// The pull request, then the latest check run per check on its head, from
@@ -170,12 +181,45 @@ impl Session<'_> {
                 checks: Vec::new(),
             });
         }
-        let checks = self.check_runs(owner, name, &target.head).await?;
+        let mut checks = self.check_runs(owner, name, &target.head).await?;
+        if checks.is_empty() {
+            checks = self.commit_statuses(owner, name, &target.head).await?;
+        }
         Ok(Snapshot {
             open,
             head: pr.head.sha,
             checks,
         })
+    }
+
+    /// Fallback to GitHub's legacy Commit Statuses API when no Checks API runs
+    /// exist on `head` (e.g., `CircleCI`, Jenkins, Buildkite status contexts).
+    async fn commit_statuses(&self, owner: &str, name: &str, head: &str) -> Result<Vec<Check>> {
+        let path = path(&["repos", owner, name, "commits", head, "status"])?;
+        let combined: CombinedStatus = self.get(&path).await?;
+        if combined.sha != head {
+            return Err(DurableTaskRefusal::InvalidTarget.into());
+        }
+        let mut checks = Vec::new();
+        let mut seen = BTreeSet::new();
+        for item in combined.statuses {
+            if item.id == 0 || !seen.insert(item.id) {
+                continue;
+            }
+            let (status, conclusion) = match item.state.as_str() {
+                "success" => ("completed", Some("success")),
+                "failure" | "error" => ("completed", Some("failure")),
+                _ => ("in_progress", None),
+            };
+            checks.push(Check {
+                id: item.id,
+                name: item.context,
+                app: String::new(),
+                status: status.to_owned(),
+                conclusion: conclusion.map(str::to_owned),
+            });
+        }
+        Ok(checks)
     }
 
     /// The latest run of every check on `head`, from every app, read page by

@@ -9,11 +9,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use af_webhook::Scheme;
-use afd_connector::Provider;
+use afd_app::Provider;
 use axum::body::Bytes;
 use http::HeaderMap;
 
-use super::verify_platform::{ProvenEvent, verified_connector_events};
+use super::verify_platform::{ProvenEvent, verified_app_events};
 use crate::handler::Refusal;
 use crate::services::IngressPlane;
 
@@ -59,7 +59,7 @@ pub(crate) fn app_event_verifier<D: IngressPlane>(
     }
 }
 
-/// Verifies deliveries signed with a deployment-level `<provider>-app` HMAC secret.
+/// Verifies deliveries signed with a deployment-level `app-<provider>` HMAC secret.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlatformHmacVerifier {
     scheme: Scheme,
@@ -79,7 +79,7 @@ impl<D: IngressPlane> InboundWebhookVerifier<D> for PlatformHmacVerifier {
     ) -> VerifyFuture<'a, Result<ProvenEvent, Refusal>> {
         let scheme = self.scheme;
         Box::pin(async move {
-            let proof = verified_connector_events(
+            let proof = verified_app_events(
                 services,
                 request.provider,
                 scheme,

@@ -65,7 +65,7 @@ A [task waiting for checks](durable_tasks.md#how-a-task-runs) can still receive 
 
 #### After you deploy
 
-Tell the fleet which revision reached production. You can also have your deployment pipeline send a [signed webhook](connectors.md#webhook-signing-recipes).
+Tell the fleet which revision reached production. You can also have your deployment pipeline send a [signed webhook](apps.md#webhook-signing-recipes).
 The GitHub App ignores `deployment_status` events.
 
 > Check the export service every five minutes for six checks. Use the approved test data. Report any timeout with the release ID and elapsed time.

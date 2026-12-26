@@ -3,7 +3,8 @@ import type { FleetToolCall } from "@/lib/streaming/fleet-stream-row";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { fleetSources } from "@/lib/fleet-sources";
-import { WorkApprovals, WorkChanges, WorkOutputs, WorkSources } from "@/components/domain/conversation/summary/WorkContextSections";
+import { WorkApprovals, WorkOutputs, WorkSources } from "@/components/domain/conversation/summary/WorkContextSections";
+import { FleetListsProvider } from "@/components/domain/fleet/FleetListsProvider";
 import { evt } from "./helpers/fleet-stream-fixtures";
 import { detail, DURABLE_TASK_IDS } from "./helpers/task-reads";
 afterEach(cleanup);
@@ -48,9 +49,9 @@ it("changes contain recorded writes, exclude reads and failed or unconfirmed mut
   expect(recordedChanges([evt(), evt({tools: ignored})])).toEqual([]);
   const turns = [evt({tools: [tool({}), tool({name: "file_edit", args: {path: "src/test.ts"}, done: false, status: undefined}), tool({})]})];
   expect(recordedChanges(turns)).toEqual([{path: "src/repair.ts", running: false, lines: {kind: "unknown"}}, {path: "src/test.ts", running: true, lines: {kind: "unknown"}}]);
-  const view = render(<WorkChanges turns={[]} />);
+  const view = render(<WorkOutputs details={new Map()} hideEmpty turns={[]} />);
   expect(screen.queryByRole("region", {name: "Changes"})).toBeNull();
-  view.rerender(<WorkChanges turns={turns} />);
+  view.rerender(<WorkOutputs details={new Map()} hideEmpty turns={turns} />);
   expect(screen.queryByRole("button", {name: "2 files"})).toBeNull();
   const changes = within(screen.getByRole("region", {name: "Changes"}));
   expect(changes.getByText("Write in progress")).toBeTruthy();
@@ -59,7 +60,7 @@ it("changes contain recorded writes, exclude reads and failed or unconfirmed mut
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(changes.getAllByText("Line totals unavailable")).toHaveLength(1);
   expect(screen.queryByRole("link")).toBeNull();
-  view.rerender(<WorkChanges turns={[evt({tools: [tool({})]})]} />);
+  view.rerender(<WorkOutputs details={new Map()} hideEmpty turns={[evt({tools: [tool({})]})]} />);
   expect(screen.getByText("src/repair.ts")).toBeTruthy();
 });
 
@@ -144,11 +145,40 @@ it.each([1, 3, 4, 6, 32])("previews %i unique web sources independently of uploa
   expect(section.getAllByRole("link", {name: /^Article /})).toHaveLength(count);
   expect(section.getByRole("link", {name: `Article ${count}`})).toBeTruthy();
   expect(section.getByRole("region", {name: "Web sources"}).tabIndex).toBe(0);
-  fireEvent.click(section.getByText("1 attached file"));
+  expect(section.getByText("brief.md")).toBeTruthy();
   fireEvent.click(section.getByText("a/b"));
   fireEvent.click(section.getByRole("button", {name: "Show fewer sources"}));
   expect(section.getAllByRole("link", {name: /^Article /})).toHaveLength(3);
   expect(section.getByText("brief.md")).toBeTruthy();
   expect(section.getByRole("link", {name: "Open a/b on GitHub"})).toBeTruthy();
   expect(section.getByRole("region", {name: "Web sources"}).tabIndex).toBe(-1);
+});
+
+it("previews more than three configured repositories, pluralizes files/links, and falls back for non-GitHub providers", () => {
+  const repos = [
+    {id: "0199a801-1000-7000-8000-000000000001", provider: "github", repository: "acme/one", base_branch: "main", created_at: "2026-11-24T10:00:00Z"},
+    {id: "0199a801-1000-7000-8000-000000000002", provider: "github", repository: "acme/two", base_branch: null, created_at: "2026-11-24T10:00:00Z"},
+    {id: "0199a801-1000-7000-8000-000000000003", provider: "custom", repository: "acme/three", base_branch: "dev", created_at: "2026-11-24T10:00:00Z"},
+    {id: "0199a801-1000-7000-8000-000000000004", provider: "github", repository: "acme/four", base_branch: "release", created_at: "2026-11-24T10:00:00Z"},
+  ];
+  const turns = [evt({tools: [tool({sources: [{title: "Doc 1", url: "https://example.com/1"}, {title: "Doc 2", url: "https://example.com/2"}]})]})];
+  const files = [{id: "f1", name: "a.md"}, {id: "f2", name: "b.md"}];
+  const view = render(
+    <FleetListsProvider workspace="0199a801-1000-7000-8000-00000000000a" fleet="0199a801-1000-7000-8000-00000000000b"
+      initial={{schedules: [], triggers: [], access: [], repositories: repos}}>
+      <WorkSources sources={fleetSources({repositories: ["acme/one", "acme/two"], access: "read"})} files={files} turns={turns} />
+    </FleetListsProvider>,
+  );
+  const section = within(screen.getByRole("region", {name: "Sources"}));
+  expect(section.getByText("2 files · 2 links")).toBeTruthy();
+  expect(section.getByText("acme/three")).toBeTruthy();
+  fireEvent.click(section.getByRole("button", {name: "View all 4 repositories"}));
+  expect(section.getByRole("link", {name: /acme\/four/})).toBeTruthy();
+  view.rerender(
+    <FleetListsProvider workspace="0199a801-1000-7000-8000-00000000000a" fleet="0199a801-1000-7000-8000-00000000000b"
+      initial={{schedules: [], triggers: [], access: [], repositories: repos}}>
+      <WorkSources sources={fleetSources({repositories: ["acme/one"], access: "write"})} turns={[evt({tools: [tool({sources: [{title: "Doc 1", url: "https://example.com/1"}]})]})]} />
+    </FleetListsProvider>,
+  );
+  expect(within(screen.getByRole("region", {name: "Sources"})).getByText("1 link")).toBeTruthy();
 });

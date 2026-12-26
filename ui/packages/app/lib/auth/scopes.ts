@@ -48,7 +48,7 @@ const SCOPE_INCLUDES: Readonly<Record<string, readonly string[]>> = {
   "apikey:admin": ["apikey:write", "apikey:read"],
   "apikey:write": ["apikey:read"],
   "access:write": ["access:read"],
-  "connector:write": ["connector:read"],
+  "app:write": ["app:read"],
   "model:admin": ["model:read"],
   "platform-key:admin": ["platform-key:read"],
   "runner:write": ["runner:read"],

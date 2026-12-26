@@ -1,3 +1,4 @@
+import { MAX_RETRY_AFTER_MS } from "@/lib/api/errors";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { cancelResponseBody, directRawFetch, isDirectBrowserApiEligible } from "@/lib/auth/browser-api";
 import { attachRecoveryListeners, FAST_RECONNECT_ATTEMPTS, retryDelayMs } from "./fleet-stream-reconnect";
@@ -9,10 +10,8 @@ export const CHAT_CONNECTION_STATUS = {
 } as const;
 export type ChatConnectionStatus = typeof CHAT_CONNECTION_STATUS[keyof typeof CHAT_CONNECTION_STATUS];
 
-// Bounded Retry-After floor/ceiling for 503 UZ-API-002 stream capacity refusals.
+// Bounded Retry-After floor for 503 UZ-API-002 stream capacity refusals.
 const MIN_RETRY_AFTER_MS = 1_000;
-// limit: AP04
-const MAX_RETRY_AFTER_MS = 60_000;
 
 type StreamHandle = Readonly<{ close: () => void }>;
 type Options = {

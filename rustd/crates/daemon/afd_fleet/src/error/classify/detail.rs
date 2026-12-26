@@ -3,8 +3,8 @@
 use af_core::error::{DETAIL_DATABASE_ERROR, DETAIL_DATABASE_UNAVAILABLE};
 
 use super::super::{
-    DETAIL_ACCESS_RESTRICTED, DETAIL_CONFIG_UNREADABLE, DETAIL_CONNECTOR_MINT_FAILED,
-    DETAIL_CONNECTOR_RECONNECT, DETAIL_GITHUB_RECONNECT, DETAIL_INTEGRATION_NOT_CONNECTED,
+    DETAIL_ACCESS_RESTRICTED, DETAIL_APP_MINT_FAILED, DETAIL_APP_NOT_CONNECTED,
+    DETAIL_APP_RECONNECT, DETAIL_CONFIG_UNREADABLE, DETAIL_GITHUB_RECONNECT,
     DETAIL_MESSAGE_NO_CHANNEL, DETAIL_MINT_FAILED, DETAIL_MINT_UNCONFIGURED,
     DETAIL_REGISTRATION_FAILED, DETAIL_RENEWAL_NO_CREDITS, DETAIL_RUN_LOST, DETAIL_RUN_NOT_FOUND,
     DETAIL_STALE_FENCE, DETAIL_VAULT_DATA_INVALID, Error, ErrorKind,
@@ -81,12 +81,12 @@ impl Error {
             ErrorKind::RunCancelled => super::super::DETAIL_RUN_CANCELLED,
             ErrorKind::RenewalNoCredits => DETAIL_RENEWAL_NO_CREDITS,
             ErrorKind::MessageNoChannel => DETAIL_MESSAGE_NO_CHANNEL,
-            ErrorKind::IntegrationNotConnected => DETAIL_INTEGRATION_NOT_CONNECTED,
+            ErrorKind::AppNotConnected => DETAIL_APP_NOT_CONNECTED,
             ErrorKind::MintUnconfigured => DETAIL_MINT_UNCONFIGURED,
             ErrorKind::GithubReconnectRequired => DETAIL_GITHUB_RECONNECT,
             ErrorKind::GithubMintFailed => DETAIL_MINT_FAILED,
-            ErrorKind::ConnectorReconnectRequired => DETAIL_CONNECTOR_RECONNECT,
-            ErrorKind::ConnectorMintFailed => DETAIL_CONNECTOR_MINT_FAILED,
+            ErrorKind::AppReconnectRequired => DETAIL_APP_RECONNECT,
+            ErrorKind::AppMintFailed => DETAIL_APP_MINT_FAILED,
             ErrorKind::Web { ref reason, .. } => reason.sentence(),
             ErrorKind::Notify { ref reason } => reason.sentence(),
             ErrorKind::AccessRestricted => DETAIL_ACCESS_RESTRICTED,

@@ -36,37 +36,37 @@ mod lane;
 #[path = "support/access_lane.rs"]
 mod access_lane;
 
-#[path = "integration_access_restore.rs"]
-mod integration_access_restore;
-#[path = "integration_access_restrictions.rs"]
-mod integration_access_restrictions;
-#[path = "integration_fleet_repositories.rs"]
-mod integration_fleet_repositories;
-#[path = "integration_gate_kinds.rs"]
-mod integration_gate_kinds;
-#[path = "integration_inbox.rs"]
-mod integration_inbox;
-#[path = "integration_inbox_continuation.rs"]
-mod integration_inbox_continuation;
-#[path = "integration_inbox_decider_name.rs"]
-mod integration_inbox_decider_name;
-#[path = "integration_inbox_late.rs"]
-mod integration_inbox_late;
-#[path = "integration_inbox_paging.rs"]
-mod integration_inbox_paging;
-#[path = "integration_inbox_resolved_once.rs"]
-mod integration_inbox_resolved_once;
-#[path = "integration_inbox_resolved_once_race.rs"]
-mod integration_inbox_resolved_once_race;
-#[path = "integration_inbox_tail.rs"]
-mod integration_inbox_tail;
-#[path = "integration_inbox_tail_continuation.rs"]
-mod integration_inbox_tail_continuation;
-#[path = "integration_resolve_behind_stop.rs"]
-mod integration_resolve_behind_stop;
+#[path = "test_integration_access_restore.rs"]
+mod test_integration_access_restore;
+#[path = "test_integration_access_restrictions.rs"]
+mod test_integration_access_restrictions;
+#[path = "test_integration_fleet_repositories.rs"]
+mod test_integration_fleet_repositories;
+#[path = "test_integration_gate_kinds.rs"]
+mod test_integration_gate_kinds;
+#[path = "test_integration_inbox.rs"]
+mod test_integration_inbox;
+#[path = "test_integration_inbox_continuation.rs"]
+mod test_integration_inbox_continuation;
+#[path = "test_integration_inbox_decider_name.rs"]
+mod test_integration_inbox_decider_name;
+#[path = "test_integration_inbox_late.rs"]
+mod test_integration_inbox_late;
+#[path = "test_integration_inbox_paging.rs"]
+mod test_integration_inbox_paging;
+#[path = "test_integration_inbox_resolved_once.rs"]
+mod test_integration_inbox_resolved_once;
+#[path = "test_integration_inbox_resolved_once_race.rs"]
+mod test_integration_inbox_resolved_once_race;
+#[path = "test_integration_inbox_tail.rs"]
+mod test_integration_inbox_tail;
+#[path = "test_integration_inbox_tail_continuation.rs"]
+mod test_integration_inbox_tail_continuation;
+#[path = "test_integration_resolve_behind_stop.rs"]
+mod test_integration_resolve_behind_stop;
 
 #[path = "error_surface.rs"]
 mod error_surface;
 
-#[path = "integration_inbox_connection.rs"]
-mod integration_inbox_connection;
+#[path = "test_integration_inbox_connection.rs"]
+mod test_integration_inbox_connection;

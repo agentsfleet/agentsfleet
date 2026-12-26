@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use af_core::id::Uuid7;
 use afd_api_wire::team::InviteSummary;
-use afd_connector::Dashboard;
+use afd_app::Dashboard;
 use afd_tenant::team::Invitation;
 
 /// The dashboard path an invite's accept page lives under.
@@ -42,7 +42,7 @@ pub(super) fn invite_link(dashboard: &Dashboard, invite: &Uuid7) -> String {
 )]
 mod tests {
     use af_core::id::Uuid7;
-    use afd_connector::Dashboard;
+    use afd_app::Dashboard;
 
     use super::invite_link;
 

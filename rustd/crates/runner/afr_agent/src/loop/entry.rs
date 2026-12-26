@@ -5,7 +5,7 @@ use std::sync::Arc;
 use af_providers::Connect;
 use af_secrets::Scrub;
 use af_wire::policy::ExecutionPolicy;
-use afr_tools::{Backends, Catalog, HttpMcpConnector, McpConnector};
+use afr_tools::{Backends, Catalog, HttpMcpTransport, McpTransport};
 use tracing::Instrument as _;
 
 use super::shared::{self, RunLimits, Shared};
@@ -21,7 +21,7 @@ pub struct Loop {
     catalog: Catalog,
     connect: Box<dyn Connect>,
     limits: RunLimits,
-    mcp_connector: Arc<dyn McpConnector>,
+    mcp_transport: Arc<dyn McpTransport>,
 }
 
 impl Loop {
@@ -33,7 +33,7 @@ impl Loop {
             catalog,
             connect: Box::new(connect),
             limits: RunLimits::default(),
-            mcp_connector: Arc::new(HttpMcpConnector),
+            mcp_transport: Arc::new(HttpMcpTransport),
         }
     }
 
@@ -44,10 +44,10 @@ impl Loop {
         self
     }
 
-    /// The same loop, connecting workspace MCP servers through `mcp_connector`.
+    /// The same loop, connecting workspace MCP servers through `mcp_transport`.
     #[must_use]
-    pub fn with_mcp_connector(mut self, mcp_connector: Arc<dyn McpConnector>) -> Self {
-        self.mcp_connector = mcp_connector;
+    pub fn with_mcp_transport(mut self, mcp_transport: Arc<dyn McpTransport>) -> Self {
+        self.mcp_transport = mcp_transport;
         self
     }
 }
@@ -124,7 +124,7 @@ impl AgentEngine for Loop {
             memory,
             provider.as_ref(),
             self.limits,
-            self.mcp_connector.as_ref(),
+            self.mcp_transport.as_ref(),
         );
         *tools_run.task_source.get_mut() = match state.as_ref() {
             Some(saved) if saved.task_source.is_some() || !saved.folds.is_empty() => {

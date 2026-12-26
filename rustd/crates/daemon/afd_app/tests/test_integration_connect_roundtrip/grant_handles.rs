@@ -1,0 +1,207 @@
+//! Batch `connections` listing and `grant_handle` / `bot_identity` shape guards.
+
+use super::*;
+use afd_app::grant::{Grant, Install, InstallClaim};
+use afd_app::registry::test_apps::{app_entry, publish_app};
+use serde_json::{Map, Value, json};
+
+fn json_map(value: Value) -> Map<String, Value> {
+    serde_json::from_value(value).expect("JSON object fixture")
+}
+
+#[tokio::test]
+async fn connections_lists_hosted_mcp_and_brokered_grants_in_one_batch() {
+    let vendor = FakeAtlassian::serving().await;
+    let round = Round::create(&vendor).await;
+    let grants = round.grants();
+    let hosted = publish_app(&round.lane, app_entry("amber-otter-mcp")).await;
+    let mcp = Grant {
+        external_person_id: None,
+        handle: json_map(json!({"access_token": "tok-mcp"})),
+        install: None,
+    };
+    grants
+        .land(&round.tenant, hosted, &mcp, NOW)
+        .await
+        .expect("hosted MCP lands");
+    let linear = Grant {
+        external_person_id: None,
+        handle: json_map(json!({"app": "linear", "refresh_token": "rt"})),
+        install: Some(Install {
+            external_account_id: format!("lin-{}", round.tenant),
+            claim: InstallClaim::Repoint,
+            metadata: json_map(json!({"label": "Acme Linear"})),
+        }),
+    };
+    grants
+        .land(&round.tenant, Provider::Linear, &linear, NOW)
+        .await
+        .expect("Linear grant lands");
+
+    let listed = grants
+        .connections(&round.tenant, &[Provider::Linear, hosted])
+        .await
+        .expect("connections list");
+    assert_eq!(listed.get(&hosted).map(|c| c.label.as_deref()), Some(None));
+    assert_eq!(
+        listed
+            .get(&Provider::Linear)
+            .and_then(|c| c.label.as_deref()),
+        Some("Acme Linear")
+    );
+    let mcp_handle = grants
+        .grant_handle(&round.tenant, hosted)
+        .await
+        .expect("MCP grant_handle reads");
+    assert!(mcp_handle.is_some());
+
+    let pushover = Grant {
+        external_person_id: None,
+        handle: json_map(json!({"app": "pushover", "user_key": "uKey001"})),
+        install: None,
+    };
+    grants
+        .land(&round.tenant, Provider::Pushover, &pushover, NOW)
+        .await
+        .expect("pushover grant lands");
+    assert!(
+        grants
+            .connection(&round.tenant, Provider::Pushover)
+            .await
+            .expect("pushover connection reads")
+            .is_some()
+    );
+    let zoho = Grant {
+        external_person_id: None,
+        handle: json_map(json!({"app": "zoho", "bot_token": "z-bot", "bot_user_id": "u-z"})),
+        install: None,
+    };
+    grants
+        .land(&round.tenant, Provider::Zoho, &zoho, NOW)
+        .await
+        .expect("zoho grant lands");
+    let bot = grants
+        .bot_identity(&round.tenant, Provider::Zoho)
+        .await
+        .expect("bot_identity reads")
+        .expect("zoho bot identity present");
+    assert_eq!(bot.user_id.as_deref(), Some("u-z"));
+    round.cleanup().await;
+}
+
+#[tokio::test]
+async fn grant_handle_rejects_malformed_and_mismatched_brokered_shapes() {
+    let vendor = FakeAtlassian::serving().await;
+    let round = Round::create(&vendor).await;
+    let grants = round.grants();
+    round.seal_tenant(&round.tenant, "jira", b"not json").await;
+    assert!(
+        grants
+            .grant_handle(&round.tenant, Provider::Jira)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    round.seal_tenant(&round.tenant, "linear", b"[]").await;
+    assert!(
+        grants
+            .grant_handle(&round.tenant, Provider::Linear)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    round
+        .seal_tenant(&round.tenant, "zoho", br#"{"app":"jira"}"#)
+        .await;
+    assert!(
+        grants
+            .grant_handle(&round.tenant, Provider::Zoho)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    assert!(
+        grants
+            .bot_identity(&round.tenant, Provider::Zoho)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    // A non-connection tenant vault row under a connector key name is ignored by both
+    // `landed_handle_with_install` and `bot_identity`.
+    round
+        .seal_tenant_raw(&round.tenant, "slack", "mcp_token", br#"{"token":"tok"}"#)
+        .await;
+    let mut conn = round.database.acquire().await.expect("conn");
+    afd_db::test_util::InstallSeed::new(
+        "slack",
+        &format!("T-NONCONN-{}", round.tenant),
+        &round.tenant,
+    )
+    .metadata_json(r#"{"bot_user_id":"U1"}"#)
+    .insert(&mut *conn)
+    .await
+    .expect("install seeds");
+    drop(conn);
+    assert!(
+        grants
+            .bot_identity(&round.tenant, Provider::Slack)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    assert!(
+        grants
+            .grant_handle(&round.tenant, Provider::Slack)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    round.cleanup().await;
+}
+
+#[tokio::test]
+async fn grant_handle_requires_slack_token_and_install_row() {
+    let vendor = FakeAtlassian::serving().await;
+    let empty_round = Round::create(&vendor).await;
+    empty_round
+        .seal_tenant(&empty_round.tenant, "slack", b"{}")
+        .await;
+    assert!(
+        empty_round
+            .grants()
+            .grant_handle(&empty_round.tenant, Provider::Slack)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    empty_round.cleanup().await;
+
+    let round = Round::create(&vendor).await;
+    let grants = round.grants();
+    round
+        .seal_tenant(&round.tenant, "slack", br#"{"bot_token":"xoxb-live"}"#)
+        .await;
+    assert!(
+        grants
+            .grant_handle(&round.tenant, Provider::Slack)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    let mut conn = round.database.acquire().await.expect("conn");
+    let team_id = format!("T2-{}", round.tenant);
+    afd_db::test_util::InstallSeed::new("slack", &team_id, &round.tenant)
+        .metadata_json(r#"{"team_name":"Live Slack"}"#)
+        .insert(&mut *conn)
+        .await
+        .expect("install seeds");
+    drop(conn);
+    let handle = grants
+        .grant_handle(&round.tenant, Provider::Slack)
+        .await
+        .expect("ok")
+        .expect("valid Slack handle");
+    assert_eq!(handle.field("team_name"), Some("Live Slack"));
+    round.cleanup().await;
+}

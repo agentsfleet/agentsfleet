@@ -1,6 +1,6 @@
 //! Boot's refusals, and the port rule, without opening anything.
 //!
-//! The happy path needs live datastores and lives in `integration_serve.rs`.
+//! The happy path needs live datastores and lives in `test_integration_serve.rs`.
 //! What is here is every way boot declines to proceed — which is the half that
 //! matters for a daemon, because each one is a process that must not end up
 //! serving traffic it cannot answer.

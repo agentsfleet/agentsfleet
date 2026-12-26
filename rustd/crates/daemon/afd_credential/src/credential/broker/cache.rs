@@ -128,7 +128,7 @@ impl From<Refused> for Outcome {
         match refused {
             Refused::Reconnect => Self::ReconnectRequired,
             Refused::Failed(retry) => Self::MintFailed(retry),
-            Refused::Unknown => Self::UnknownIntegration,
+            Refused::Unknown => Self::UnknownApp,
             Refused::Unconfigured => Self::Unconfigured,
         }
     }

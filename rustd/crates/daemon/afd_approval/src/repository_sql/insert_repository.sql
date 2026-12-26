@@ -2,8 +2,8 @@ WITH owner AS (
     SELECT id FROM fleet.fleets WHERE id = $2 AND workspace_id = $3
 ), inserted AS (
     INSERT INTO fleet.repositories
-        (id, fleet_id, provider, repository, base_branch, created_at)
-    SELECT $1, o.id, $4, $5, $6, now()
+        (id, fleet_id, provider, repository, base_branch, created_at, updated_at)
+    SELECT $1, o.id, $4, $5, $6, now(), now()
     FROM owner o
     RETURNING id, provider, repository, base_branch, created_at
 )

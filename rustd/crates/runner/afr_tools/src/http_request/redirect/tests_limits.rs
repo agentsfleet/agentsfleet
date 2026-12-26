@@ -38,12 +38,10 @@ async fn should_retain_safe_context_when_redirects_stop() {
         });
         let tool = sending(&HTTP_REQUEST, Arc::new(transport));
         let output = call(&tool, &run.run(), json!({"url": INITIAL})).await;
-        let code = if case == 0 {
-            ToolErrorCode::InvalidArguments
-        } else {
-            ToolErrorCode::UpstreamUnreachable
-        };
-        assert_eq!(output.error_code, Some(code.into()));
+        assert_eq!(
+            output.error_code,
+            Some(ToolErrorCode::UpstreamUnreachable.into())
+        );
         assert!(output.text.contains("Status: 302") && output.text.contains(reason));
         assert!(
             output.text.contains("Redirects followed:")

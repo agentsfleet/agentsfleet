@@ -98,9 +98,9 @@ jobs:
       # 10 GiB cache cap (preventing eviction of toolbox, guest-set, and release
       # caches):
       #   rustd-coverage-e2e-u24     saved by `e2e` on ubuntu-24.04 (superset of daemon + runner + e2e deps);
-      #                              restored read-only by `daemon*` and the KVM e2e jobs
+      #                              restored read-only by `daemon*` and `kernel-build` (which compiles once for all five KVM jobs)
       #   rustd-coverage-runner-u24  saved by `runner` on ubuntu-24.04 (non-DB runner/foundation/harness/guffbolt deps);
-      #                              restored read-only by `foundation`, `harness`, `guffbolt`, `kernel-sandbox`, `kernel-toolbox`
+      #                              restored read-only by `foundation`, `harness`, and `guffbolt`
       # Workspace artifacts cannot go stale: rust-cache prunes them before saving,
       # and `cargo llvm-cov clean --workspace` clears any left before building.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -217,6 +217,58 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Builds the llvm-cov-instrumented binaries and nextest archives once in
+  # parallel with `kernel-prepare` so none of the five KVM jobs compile Rust.
+  # Runs as a separate job rather than inside `kernel-prepare` so `rustd/target`
+  # stays isolated from `cargo-dist-guest-amd64`'s static musl target cache.
+  kernel-build:
+    name: coverage (kernel-build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the pinned toolchain
+        run: rustup show && cargo --version
+        working-directory: rustd
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rustd -> target
+          shared-key: rustd-coverage-e2e-u24
+          save-if: false
+      - name: Cache cargo registry
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-integration-v3-${{ runner.os }}-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-integration-v3-${{ runner.os }}-
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        with:
+          tool: cargo-llvm-cov,cargo-nextest@0.9.152
+      - name: Build instrumented kernel and KVM binaries once
+        run: make test-coverage-kernel-build KERNEL_PREBUILT_DIR=dist/kernel-prebuilt
+      - name: Upload instrumented sandbox binaries for kernel jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kernel-prebuilt-sandbox
+          path: dist/kernel-prebuilt/sandbox
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload instrumented KVM binaries for runner jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kernel-prebuilt-kvm
+          path: dist/kernel-prebuilt/kvm
+          if-no-files-found: error
+          retention-days: 1
+
   # The kernel lane, as root on hosted KVM runners, split into five parallel
   # purpose-named jobs so each finishes in parallel instead of queuing on one
   # host egress lock (make/test-kernel.mk):
@@ -227,7 +279,7 @@ jobs:
   #   kvm-recovery-drills         multi-host killed-runner process recovery & R2 checkpoint drills
   # Each fails, never skips, when the kernel lacks a mechanism.
   kernel:
-    needs: kernel-prepare
+    needs: [kernel-prepare, kernel-build]
     name: coverage (${{ matrix.part.label }})
     runs-on: ubuntu-24.04
     strategy:
@@ -238,31 +290,31 @@ jobs:
           - label: kernel-sandbox-conformance
             report: kernel-sandbox
             target: test-coverage-kernel
-            cache: rustd-coverage-runner-u24
+            prebuilt: kernel-prebuilt-sandbox
             datastores: false
             r2: false
           - label: kernel-toolbox-and-startup
             report: kernel-toolbox
             target: test-coverage-kernel-toolbox
-            cache: rustd-coverage-runner-u24
+            prebuilt: kernel-prebuilt-sandbox
             datastores: false
             r2: false
           - label: kvm-runner-stream
             report: kvm-runner-stream
             target: test-coverage-kvm-stream
-            cache: rustd-coverage-e2e-u24
+            prebuilt: kernel-prebuilt-kvm
             datastores: true
             r2: true
           - label: kvm-runner-workflows
             report: kvm-runner-workflows
             target: test-coverage-kvm-workflows
-            cache: rustd-coverage-e2e-u24
+            prebuilt: kernel-prebuilt-kvm
             datastores: true
             r2: false
           - label: kvm-recovery-drills
             report: kvm-recovery-drills
             target: test-coverage-kvm-drills
-            cache: rustd-coverage-e2e-u24
+            prebuilt: kernel-prebuilt-kvm
             datastores: true
             r2: true
     env:
@@ -270,23 +322,15 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_BUILD_JOBS: '4'
-    # Covers a cold instrumented build plus the kernel lane / KVM runner suites.
-    timeout-minutes: 75
+    # Runs prebuilt instrumented binaries from `kernel-build`; no Rust compilation.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
         run: rustup show && cargo --version
         working-directory: rustd
-      # Restore the matching ubuntu-24.04 coverage dependency cache read-only so
-      # the five KVM jobs reuse `rustd-coverage-e2e-u24` / `rustd-coverage-runner-u24`
-      # without adding duplicate caches toward the 10 GiB cap.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: rustd -> target
-          shared-key: ${{ matrix.part.cache }}
-          save-if: false
-      # Restore only. warm-cache.yml saves this key from main, shared with every
-      # coverage shard so the registry is stored once in the 10 GiB cache budget.
+      # Restore only. warm-cache.yml saves this key from main, so `cargo llvm-cov
+      # report --locked --workspace` resolves metadata offline without network hits.
       - name: Cache cargo registry
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -296,11 +340,16 @@ jobs:
           key: cargo-integration-v3-${{ runner.os }}-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml') }}
           restore-keys: |
             cargo-integration-v3-${{ runner.os }}-
-      # cargo-nextest runs the tests, under the instrument; its version matches
-      # CARGO_NEXTEST_VERSION in the Makefile.
+      # cargo-nextest runs the archived tests under the instrument; its version
+      # matches CARGO_NEXTEST_VERSION in the Makefile.
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
+      - name: Download prebuilt instrumented binaries for ${{ matrix.part.label }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.part.prebuilt }}
+          path: dist/kernel-prebuilt
       - name: Install the toolbox builder
         run: bash .github/actions/build-toolbox/install-tools.sh
       # Restored from the cache kernel-prepare (or warm-cache.yml) already saved.
@@ -400,9 +449,9 @@ jobs:
           TARGET: ${{ matrix.part.target }}
         run: |
           # Root-executed test binaries write .profraw under rustd/target; restore
-          # runner ownership on exit so rust-cache can prune and save cleanly.
+          # runner ownership on exit so post-step cleanup stays clean.
           trap 'sudo chown -R "$(id -u):$(id -g)" rustd/target 2>/dev/null || true' EXIT
-          make "$TARGET"
+          make "$TARGET" KERNEL_PREBUILT_DIR=dist/kernel-prebuilt
       - name: Show datastore logs when the kernel job fails
         if: failure() && matrix.part.datastores
         run: docker compose logs --tail 200 postgres ant bee elk rauthy

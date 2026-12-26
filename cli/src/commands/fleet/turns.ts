@@ -15,6 +15,7 @@ import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { isNumber, isString } from "../../lib/guards.ts";
 import { wsFleetTurnsPath } from "../../lib/api-paths.ts";
+import { parseRequestedLimit, readLimitedPages } from "../../lib/every-page.ts";
 import { eventTime } from "../../lib/event-time.ts";
 import { instantMs } from "../../lib/instant.ts";
 import { nextPageCommand } from "../../lib/next-page.ts";
@@ -101,7 +102,8 @@ export const turnsEffectFromFlags = (
     const output = yield* Output;
     const http = yield* HttpClient;
 
-    if (!flags.fleetId) {
+    const fleetId = flags.fleetId;
+    if (!fleetId) {
       return yield* Effect.fail(
         new ValidationError({
           detail: "fleet_id is required",
@@ -113,12 +115,28 @@ export const turnsEffectFromFlags = (
 
     const wsId = yield* requireWorkspaceId;
     const token = yield* resolveAuthToken;
-    const path = `${wsFleetTurnsPath(wsId, flags.fleetId)}?${buildQuery(flags)}`;
     // The flag's parser has read it already. A duration becomes its instant, so
     // the window stays where the first page had it.
     const since = flags.since ? eventTime(flags.since, yield* Clock.currentTimeMillis, true) : undefined;
-    const page = yield* checkTurnPage(yield* http.request<unknown>({ path, token }));
-    const res = flags.cursor && since ? cutToWindow(page, since) : page;
+    const requestedLimit = parseRequestedLimit(flags.limit);
+    const res = yield* readLimitedPages(
+      "turn",
+      requestedLimit,
+      flags.cursor,
+      (pageLimit, cursor) => {
+        const query = buildQuery({
+          ...flags,
+          limit: pageLimit === undefined ? flags.limit : String(pageLimit),
+          cursor,
+        });
+        return http
+          .request<unknown>({ path: `${wsFleetTurnsPath(wsId, fleetId)}?${query}`, token })
+          .pipe(
+            Effect.flatMap(checkTurnPage),
+            Effect.map((page) => (cursor && since ? cutToWindow(page, since) : page)),
+          );
+      },
+    );
 
     // `--json` on this command forces the register regardless of the global
     // flag, so the per-command arm stays beside the service's own.

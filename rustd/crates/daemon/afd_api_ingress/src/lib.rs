@@ -32,7 +32,7 @@ pub use handler::webhook::verify_platform::{HEADER_APPROVAL_SIGNATURE, HEADER_AP
 use std::sync::Arc;
 
 use axum::routing::{MethodRouter, get, post};
-use route::{AuthRoute, ConnectorRoute, WebhookRoute};
+use route::{AppRoute, AuthRoute, WebhookRoute};
 use services::IngressPlane;
 
 /// Selects the handler for a signed inbound delivery.
@@ -69,20 +69,20 @@ pub fn auth_handler_for<D: IngressPlane>(verb: AuthRoute) -> Option<MethodRouter
 /// connecting a provider proves itself, where a provider delivering an event
 /// proves only the signature. Returning `None` for those keeps this crate from
 /// answering a surface it does not own.
-pub fn connector_handler_for<D: IngressPlane>(
-    verb: ConnectorRoute,
-) -> Option<MethodRouter<Arc<D>>> {
+pub fn app_handler_for<D: IngressPlane>(verb: AppRoute) -> Option<MethodRouter<Arc<D>>> {
     match verb {
-        ConnectorRoute::Events => {
+        AppRoute::Events => {
             Some(get(handler::events::validate).post(handler::events::receive::<D>))
         }
-        ConnectorRoute::Connect
-        | ConnectorRoute::Status
-        | ConnectorRoute::Complete
-        | ConnectorRoute::Catalog
-        | ConnectorRoute::McpServers
-        | ConnectorRoute::McpServer
-        | ConnectorRoute::McpServerProbe => None,
+        AppRoute::Connect
+        | AppRoute::Status
+        | AppRoute::Complete
+        | AppRoute::Catalog
+        | AppRoute::GithubRepositories
+        | AppRoute::GithubRepositoryBranches
+        | AppRoute::McpServers
+        | AppRoute::McpServer
+        | AppRoute::McpServerProbe => None,
     }
 }
 

@@ -8,10 +8,12 @@
 //! call, repeats check for the [`AnswerMarker`] before reposting, and all text
 //! is escaped literally so channel names never page anyone.
 
+use std::collections::BTreeSet;
+
 use crate::delivery::Outgoing;
 use af_crypto::secret::SecretString;
-use afd_connector::slack::{AnswerMarker, Destination, Part, Stamp};
-use afd_connector::{Grants, Provider};
+use afd_app::slack::{AnswerMarker, Destination, Part, Stamp};
+use afd_app::{Grants, Provider};
 use serde::{Deserialize, Serialize};
 
 use crate::poster::{Deliver, Verdict};
@@ -33,7 +35,7 @@ const METHOD_POST_MESSAGE: &str = "/chat.postMessage";
 /// Invariant 4 — the deadline is at the call site. It also bounds a shutdown:
 /// the worker finishes the attempt in flight before it stops, so the
 /// supervisor's join waits out a repeat in the worst case — the thread check's
-/// `afd_connector::slack::ANSWER_CHECK_DEADLINE` and then this — and the pair
+/// `afd_app::slack::ANSWER_CHECK_DEADLINE` and then this — and the pair
 /// has to leave room inside `JOIN_TIMEOUT`.
 // limit: CN04
 pub const POST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
@@ -42,7 +44,7 @@ pub const POST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5)
 ///
 /// Spelled rather than reached through `RequestBuilder::json`, because this
 /// workspace resolves `reqwest` WITHOUT its `json` feature — see the note at
-/// `afd_connector::exchange`, which declined to turn one on for one call site.
+/// `afd_app::exchange`, which declined to turn one on for one call site.
 const CONTENT_TYPE_JSON: &str = "application/json; charset=utf-8";
 
 /// HTTP statuses that decide a verdict, named once each (RULE UFS).
@@ -98,7 +100,8 @@ struct Message<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     thread_ts: Option<&'a str>,
     text: &'a str,
-    /// Which answer this is, so a repeat can find it in the thread.
+    /// Which answer this is, so a repeat can find it in the thread (each chunk
+    /// of a multi-part reply carries its own chunk index).
     metadata: Stamp<'a>,
 }
 
@@ -118,7 +121,7 @@ pub struct Deadlines {
     /// One post; see [`POST_DEADLINE`].
     pub post: std::time::Duration,
     /// One already-answered check; see
-    /// [`afd_connector::slack::ANSWER_CHECK_DEADLINE`].
+    /// [`afd_app::slack::ANSWER_CHECK_DEADLINE`].
     pub answer_check: std::time::Duration,
 }
 
@@ -126,7 +129,7 @@ impl Default for Deadlines {
     fn default() -> Self {
         Self {
             post: POST_DEADLINE,
-            answer_check: afd_connector::slack::ANSWER_CHECK_DEADLINE,
+            answer_check: afd_app::slack::ANSWER_CHECK_DEADLINE,
         }
     }
 }
@@ -134,10 +137,10 @@ impl Default for Deadlines {
 impl SlackPoster {
     /// Binds the poster to the grant store and an HTTP client.
     ///
-    /// `api_base` is [`afd_connector::slack::SLACK_API_BASE`] in a
+    /// `api_base` is [`afd_app::slack::SLACK_API_BASE`] in a
     /// deployment and a loopback in a test, so a test reaches a real socket
     /// without reaching Slack. The client is shared with the rest of the
-    /// workspace rather than built here, so a connector adds no second HTTP
+    /// workspace rather than built here, so an app adds no second HTTP
     /// stack.
     #[must_use]
     pub fn new(grants: Grants, http: reqwest::Client, api_base: String) -> Self {
@@ -171,13 +174,16 @@ impl SlackPoster {
     /// nothing here is an error.
     async fn inputs(&self, job: &Outgoing, part: Option<&Part>) -> Result<Inputs, Verdict> {
         let destination = destination(job)?;
-        let workspace = &job.workspace_id;
         restriction::check_unrestricted(self.database.as_ref(), job).await?;
 
         // No handle, no token in it, or one that will not open: disconnected,
         // uninstalled, malformed, or sealed under another key. Retryable, so a
         // reconnect inside the lanes' cycle budget delivers.
-        let Ok(Some(identity)) = self.grants.bot_identity(workspace, Provider::Slack).await else {
+        let Ok(Some(identity)) = self
+            .grants
+            .bot_identity(&job.tenant_id, Provider::Slack)
+            .await
+        else {
             return Err(failed(job, REASON_TOKEN_LOAD_FAILED, Verdict::Retryable));
         };
 
@@ -185,6 +191,7 @@ impl SlackPoster {
             fleet_id: job.fleet_id.clone().into(),
             turn_id: job.turn_id.clone().into(),
             part: part.cloned(),
+            chunk: None,
         };
         Ok(Inputs {
             destination,
@@ -196,46 +203,77 @@ impl SlackPoster {
 
     /// The POST itself, with no pool connection held — see the module note.
     async fn post(&self, job: &Outgoing, inputs: &Inputs) -> Verdict {
-        let text = escape::literal(&job.answer);
-        // Strings and the marker's strings cannot fail to serialize; an empty
-        // body on that unreachable arm is refused by Slack, never a delivery.
-        let body = serde_json::to_vec(&Message {
-            channel: &inputs.destination.channel_id,
-            thread_ts: inputs.destination.thread_ts.as_deref(),
-            text: &text,
-            metadata: inputs.marker.metadata(),
-        })
-        .unwrap_or_default();
+        self.post_missing(job, inputs, &BTreeSet::new()).await
+    }
 
+    /// Posts every chunk of `job.answer` not already present in `skip`, sharing
+    /// one [`Deadlines::post`] budget across all chunks so multi-part retries
+    /// never exceed shutdown drain bounds or repost earlier chunks.
+    async fn post_missing(
+        &self,
+        job: &Outgoing,
+        inputs: &Inputs,
+        skip: &BTreeSet<usize>,
+    ) -> Verdict {
+        let parts = escape::literal_parts(&job.answer);
+        let multi_part = parts.len() > 1;
         let started = std::time::Instant::now();
-        let response = self
-            .http
-            .post(format!("{}{METHOD_POST_MESSAGE}", self.api_base))
-            .bearer_auth(inputs.token.expose())
-            .header(http::header::CONTENT_TYPE, CONTENT_TYPE_JSON)
-            .timeout(self.deadlines.post)
-            .body(body)
-            .send()
-            .await;
+        let deadline = started + self.deadlines.post;
+        for (index, text) in parts.iter().enumerate() {
+            if skip.contains(&index) {
+                continue;
+            }
+            let Some(remaining) = deadline
+                .checked_duration_since(std::time::Instant::now())
+                .filter(|duration| !duration.is_zero())
+            else {
+                return failed(job, "slack_post_transport_failed", Verdict::Retryable);
+            };
+            let chunk_marker = if multi_part {
+                inputs.marker.for_chunk(index)
+            } else {
+                inputs.marker.clone()
+            };
+            // Strings and the marker's strings cannot fail to serialize; an empty
+            // body on that unreachable arm is refused by Slack, never a delivery.
+            let body = serde_json::to_vec(&Message {
+                channel: &inputs.destination.channel_id,
+                thread_ts: inputs.destination.thread_ts.as_deref(),
+                text,
+                metadata: chunk_marker.metadata(),
+            })
+            .unwrap_or_default();
 
-        let Ok(response) = response else {
-            // Transport, DNS, a fired deadline. All the same answer: Slack was
-            // not reached, so nothing was said and saying it again may work.
-            return failed(job, "slack_post_transport_failed", Verdict::Retryable);
-        };
-        let status = response.status().as_u16();
-        let payload = response.text().await.unwrap_or_default();
-        let verdict = classify(status, &payload)
-            .unwrap_or_else(|(reason, verdict)| failed(job, reason, verdict));
-        if verdict == Verdict::Delivered {
-            crate::marker::log_delivered(
-                "slack",
-                &job.workspace_id,
-                "post",
-                crate::marker::elapsed_ms(started),
-            );
+            let response = self
+                .http
+                .post(format!("{}{METHOD_POST_MESSAGE}", self.api_base))
+                .bearer_auth(inputs.token.expose())
+                .header(http::header::CONTENT_TYPE, CONTENT_TYPE_JSON)
+                .timeout(remaining)
+                .body(body)
+                .send()
+                .await;
+
+            let Ok(response) = response else {
+                // Transport, DNS, a fired deadline. All the same answer: Slack was
+                // not reached, so nothing was said and saying it again may work.
+                return failed(job, "slack_post_transport_failed", Verdict::Retryable);
+            };
+            let status = response.status().as_u16();
+            let payload = response.text().await.unwrap_or_default();
+            let verdict = classify(status, &payload)
+                .unwrap_or_else(|(reason, verdict)| failed(job, reason, verdict));
+            if verdict != Verdict::Delivered {
+                return verdict;
+            }
         }
-        verdict
+        crate::marker::log_delivered(
+            "slack",
+            &job.workspace_id,
+            "post",
+            crate::marker::elapsed_ms(started),
+        );
+        Verdict::Delivered
     }
 }
 
@@ -249,41 +287,63 @@ impl SlackPoster {
     }
 
     /// Posts `job` under the marker `part` names, unless the thread already
-    /// holds a message carrying that marker.
+    /// holds every chunk carrying that marker.
     pub(crate) async fn redeliver_part(&self, job: &Outgoing, part: Option<&Part>) -> Verdict {
         let inputs = match self.inputs(job, part).await {
             Ok(inputs) => inputs,
             Err(verdict) => return verdict,
         };
-        let held = match inputs.author.as_deref() {
-            Some(author) => afd_connector::slack::holds_answer(
-                afd_connector::slack::Check {
+        let total_chunks = escape::literal_parts(&job.answer).len();
+        let posted = match inputs.author.as_deref() {
+            Some(author) => {
+                let check = afd_app::slack::Check {
                     client: &self.http,
                     api_base: &self.api_base,
                     token: &inputs.token,
                     destination: &inputs.destination,
-                },
-                &inputs.marker,
-                author,
-                self.deadlines.answer_check,
-            )
-            .await
-            .map_err(afd_connector::slack::Unavailable::as_str),
+                };
+                if total_chunks == 1 {
+                    afd_app::slack::holds_answer(
+                        check,
+                        &inputs.marker,
+                        author,
+                        self.deadlines.answer_check,
+                    )
+                    .await
+                    .map(|held| {
+                        if held {
+                            BTreeSet::from([0])
+                        } else {
+                            BTreeSet::new()
+                        }
+                    })
+                } else {
+                    afd_app::slack::posted_chunks(
+                        check,
+                        &inputs.marker,
+                        author,
+                        total_chunks,
+                        self.deadlines.answer_check,
+                    )
+                    .await
+                }
+                .map_err(afd_app::slack::Unavailable::as_str)
+            }
             None => Err(REASON_BOT_USER_UNRECORDED),
         };
         // Hoisted: see the `tracing` note in the workspace Cargo.toml.
         let workspace_id = job.workspace_id.as_str();
         let fleet_id = job.fleet_id.as_str();
-        match held {
-            Ok(true) => {
+        match posted {
+            Ok(already) if already.len() >= total_chunks => {
                 tracing::info!(workspace_id, fleet_id, event = EVENT_ALREADY_IN_THREAD);
                 Verdict::Delivered
             }
-            Ok(false) => self.post(job, &inputs).await,
+            Ok(already) => self.post_missing(job, &inputs, &already).await,
             Err(reason) => {
                 // The code `failed` stamps on every other vendor failure, so
                 // this line joins them for the same workspace.
-                let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
+                let error_code = af_core::error_code::APP_VENDOR_DEADLINE.as_str();
                 {
                     let event = &EVENT_THREAD_CHECK_FAILED;
                     tracing::warn!(error_code, workspace_id, fleet_id, reason, event);

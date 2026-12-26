@@ -115,7 +115,6 @@ struct Census {
 #[derive(Debug, Clone, Copy)]
 pub struct Held {
     assignments_allowed: bool,
-    continuations_allowed: bool,
     run_version: i64,
     decision_selected: bool,
     ownership: Ownership,
@@ -141,13 +140,6 @@ impl Held {
     #[must_use]
     pub const fn can_assign(self) -> bool {
         self.assignments_allowed
-    }
-
-    /// Current work may continue on a cordoned or draining host, while a
-    /// revoked, drained or degraded host may no longer mutate its checkpoint.
-    #[must_use]
-    pub const fn can_continue(self) -> bool {
-        self.continuations_allowed
     }
 
     /// The placement choice's revision, which the insert advances.
@@ -176,34 +168,12 @@ pub async fn lock_host<'a>(
     guard: impl Into<Guard<'a>>,
     work_tenant: Option<&Uuid7>,
 ) -> Result<Option<Held>> {
-    held(transaction, guard, work_tenant, sql::LOCK_HOST).await
-}
-
-/// Hold the connection and credential proof while independent fleets use the host.
-/// Exclusive placement and runner-row changes wait until this transaction ends.
-///
-/// # Errors
-/// Preserves a datastore failure while reading or locking the host.
-pub async fn share_host<'a>(
-    transaction: &mut Transaction<'_, Postgres>,
-    guard: impl Into<Guard<'a>>,
-) -> Result<Option<Held>> {
-    held(transaction, guard, None, sql::SHARE_HOST).await
-}
-
-async fn held<'a>(
-    transaction: &mut Transaction<'_, Postgres>,
-    guard: impl Into<Guard<'a>>,
-    work_tenant: Option<&Uuid7>,
-    statement: &'static str,
-) -> Result<Option<Held>> {
-    Ok(locked(transaction, guard, work_tenant, statement)
+    Ok(locked(transaction, guard, work_tenant, sql::LOCK_HOST)
         .await?
         .map(|(_, host)| Held {
             assignments_allowed: !host.degraded
                 && host.cordon_reason.is_none()
                 && host.status == crate::sql::RUNNER_STATUS_ACTIVE,
-            continuations_allowed: !host.degraded && renewable_state(&host.status),
             run_version: host.run_version,
             decision_selected: host.decision_selected,
             ownership: host.ownership,

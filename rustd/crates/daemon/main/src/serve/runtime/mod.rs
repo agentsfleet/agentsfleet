@@ -79,7 +79,7 @@ pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFai
     });
     #[cfg(feature = "test-util")]
     let plane = plane
-        .with_connector_endpoint(config.connector_endpoint())
+        .with_app_endpoint(config.app_endpoint())
         .with_web_clients(config.web_clients.as_deref().cloned());
     Ok(Runtime {
         database,

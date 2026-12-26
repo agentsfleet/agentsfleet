@@ -20,7 +20,14 @@ const SAVE = "Replace value";
 
 function dialog(onOpenChange = vi.fn(), extra?: { initialHost?: string; initialShape?: "token" | "basic" | "headers" }) {
   return render(
-    <EditSecretDialog workspaceId={WORKSPACE} name={NAME} open onOpenChange={onOpenChange} {...extra} />,
+    <EditSecretDialog
+      workspaceId={WORKSPACE}
+      name={NAME}
+      initialHost="api.fly.io"
+      open
+      onOpenChange={onOpenChange}
+      {...extra}
+    />,
   );
 }
 
@@ -38,10 +45,10 @@ afterEach(cleanup);
 it("replaces a secret under a locked name without renaming it", async () => {
   const existing = "my-key";
   replace.mockResolvedValue({ ok: true, data: { name: existing } });
-  render(<EditSecretDialog workspaceId={WORKSPACE} name={existing} open onOpenChange={vi.fn()} />);
+  render(<EditSecretDialog workspaceId={WORKSPACE} name={existing} initialHost="api.example.com" open onOpenChange={vi.fn()} />);
   enterToken();
   submit();
-  await waitFor(() => expect(replace).toHaveBeenCalledWith(WORKSPACE, existing, { token: TOKEN }));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith(WORKSPACE, existing, { token: TOKEN, host: "api.example.com" }));
   expect(create).not.toHaveBeenCalled();
 });
 

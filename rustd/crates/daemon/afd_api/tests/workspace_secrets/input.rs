@@ -29,7 +29,7 @@ async fn a_body_past_one_mebibyte_is_refused_with_its_own_code() {
     // A distinct code from the shape refusal, because the remedies differ: one
     // caller has the wrong kind of value, the other has too much of it.
     let oversized = format!(
-        r#"{{"name":"{SECRET}","kind":"custom_secret","data":{{"token":"{}"}}}}"#,
+        r#"{{"name":"{SECRET}","kind":"custom_secret","data":{{"host":"api.example.com","token":"{}"}}}}"#,
         "v".repeat(MAX_DATA_BYTES)
     );
     let response = authorised(Method::POST, &collection(), &oversized).await;
@@ -40,7 +40,10 @@ async fn a_body_past_one_mebibyte_is_refused_with_its_own_code() {
 
 #[tokio::test]
 async fn a_secret_just_inside_the_bound_reaches_the_store_on_both_routes() {
-    let data = format!(r#"{{"token":"{}"}}"#, "v".repeat(MAX_DATA_BYTES - 64));
+    let data = format!(
+        r#"{{"host":"api.example.com","token":"{}"}}"#,
+        "v".repeat(MAX_DATA_BYTES - 96)
+    );
     let create = format!(r#"{{"name":"{SECRET}","kind":"custom_secret","data":{data}}}"#);
     assert_reached_the_verb(
         authorised(Method::POST, &collection(), &create).await,
@@ -59,7 +62,7 @@ async fn whitespace_the_caller_sent_does_not_count_against_the_bound() {
     // The bound is measured on the canonical form, which is what gets stored.
     // Counting the request bytes would refuse a body that fits.
     let padded = format!(
-        r#"{{"name":"{SECRET}","kind":"custom_secret","data":{{ "token"{} : "v" }}}}"#,
+        r#"{{"name":"{SECRET}","kind":"custom_secret","data":{{"host":"api.example.com", "token"{} : "v" }}}}"#,
         " ".repeat(MAX_DATA_BYTES * 2)
     );
 
@@ -82,7 +85,9 @@ async fn test_secret_name_is_bounded_on_body_and_path() {
         authorised(
             Method::POST,
             &collection(),
-            &format!(r#"{{"name":"{at_cap}","kind":"custom_secret","data":{{"token":"v"}}}}"#),
+            &format!(
+                r#"{{"name":"{at_cap}","kind":"custom_secret","data":{{"host":"api.example.com","token":"v"}}}}"#
+            ),
         )
         .await,
         "a 64-byte name is within the bound",
@@ -93,7 +98,9 @@ async fn test_secret_name_is_bounded_on_body_and_path() {
         let create = authorised(
             Method::POST,
             &collection(),
-            &format!(r#"{{"name":"{name}","kind":"custom_secret","data":{{"token":"v"}}}}"#),
+            &format!(
+                r#"{{"name":"{name}","kind":"custom_secret","data":{{"host":"api.example.com","token":"v"}}}}"#
+            ),
         )
         .await;
         assert_eq!(create.status(), StatusCode::BAD_REQUEST, "create {name:?}");

@@ -21,7 +21,7 @@ export const PRIMARY_NAV: NavEntry[] = [
 ];
 
 export const WORKSPACE_NAV: NavEntry[] = [
-  { label: "Apps & tools", path: "integrations", icon: AppsIcon, workspaceScoped: true },
+  { label: "Apps & tools", path: "/settings/apps", icon: AppsIcon, workspaceScoped: false },
   { label: "Secrets", path: "secrets", icon: VaultKeyIcon, workspaceScoped: true },
 ];
 

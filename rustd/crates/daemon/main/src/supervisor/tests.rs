@@ -54,3 +54,19 @@ async fn the_configured_join_timeout_abandons_a_task_that_will_not_stop() {
     assert_eq!(report.abandoned, ["ignores_its_token"]);
     assert_eq!(started.elapsed(), timeout);
 }
+
+#[tokio::test(start_paused = true)]
+async fn multiple_stuck_tasks_share_one_join_deadline() {
+    let timeout = Duration::from_secs(3);
+    let mut supervisor = Supervisor::new().with_join_timeout(timeout);
+    supervisor.spawn("stuck_one", async |_token| {
+        tokio::time::sleep(Duration::from_secs(3_600)).await;
+    });
+    supervisor.spawn("stuck_two", async |_token| {
+        tokio::time::sleep(Duration::from_secs(3_600)).await;
+    });
+    let started = tokio::time::Instant::now();
+    let report = supervisor.shutdown().await;
+    assert_eq!(report.abandoned, ["stuck_one", "stuck_two"]);
+    assert_eq!(started.elapsed(), timeout);
+}

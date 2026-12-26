@@ -15,7 +15,6 @@
 //! fleet's next run or destroys it.
 
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use af_core::error_code::{Coded as _, Logged};
 use af_wire::report::FailureClass;
@@ -35,18 +34,6 @@ use crate::egress::Bound;
 use crate::parks::Release;
 use crate::report::Ending;
 
-/// How long a turn that ended processed waits for its build, so the
-/// complete sandbox can be parked: long enough for a checkout from a warm
-/// mirror, short against the fleet's next turn, which waits on this run's
-/// report. The answer is already out; past this, the build is told to stop
-/// and the report goes once its current step ends, so a stalled token mint or
-/// a wait on another run's mirror does not hold the run. A step that
-/// cannot hear the stop, such as a fetch stalled inside one network read,
-/// holds it until that step ends.
-// limit: RN23
-pub(super) const BUILD_AFTER_ANSWER: Duration = Duration::from_secs(20);
-/// The event a build stopped because it outlasted its turn is logged under.
-pub(super) const EVENT_BUILD_OUTLASTED: &str = "sandbox_build_outlasted_turn";
 /// What a run whose egress allowlist could not be resolved reports: a host
 /// that does not resolve, resolves to IPv6 alone, or an allowlist past its cap.
 const DETAIL_EGRESS: &str =
@@ -173,11 +160,9 @@ impl Run<'_> {
     }
 
     /// Runs the build and the turn together, and answers the turn's ending
-    /// once both are done. A turn that ended processed and uncut waits up to
-    /// [`BUILD_AFTER_ANSWER`] for the build, so a complete sandbox can be
-    /// parked; any other ending, or a build that outlasts the wait, stops the
-    /// build first. Either way the build runs to its end, never dropped
-    /// mid-step.
+    /// once both are done. If the turn answers before the build finishes, the
+    /// unneeded build is cancelled immediately so turn settlement and the next
+    /// user message are never stalled waiting for an unused sandbox.
     async fn beside(
         &self,
         building: impl Future<Output = ()>,
@@ -189,28 +174,8 @@ impl Run<'_> {
             biased;
             () = &mut building => driving.await,
             ending = &mut driving => {
-                // Only a sandbox `keep` would park is worth waiting for, and
-                // only while it still would: an interrupt, or running that
-                // stops mid-wait, ends the wait as surely as the deadline.
-                let waits = ending.parkable()
-                    && !self.interrupt.is_cancelled()
-                    && !self.lessee.halt.taking_runs().is_cancelled();
-                let built = waits && tokio::select! {
-                    biased;
-                    () = &mut building => true,
-                    () = self.interrupt.cancelled() => false,
-                    () = self.lessee.halt.taking_runs().cancelled() => false,
-                    () = tokio::time::sleep(BUILD_AFTER_ANSWER) => {
-                        let run_id = self.ids.run.as_str();
-                        let event = EVENT_BUILD_OUTLASTED;
-                        tracing::info!(run_id, event, "the build outlasted its answered turn");
-                        false
-                    }
-                };
-                if !built {
-                    stop.cancel();
-                    building.await;
-                }
+                stop.cancel();
+                building.await;
                 ending
             }
         }

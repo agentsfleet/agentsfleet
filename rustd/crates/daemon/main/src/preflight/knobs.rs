@@ -60,7 +60,7 @@ pub const PLATFORM_ADMIN_WORKSPACE_KNOB: &str = "PLATFORM_ADMIN_WORKSPACE_ID";
 
 /// Which Slack API the answer and interim posts go to.
 ///
-/// Optional, and its absence resolves to `afd_connector::slack::SLACK_API_BASE`.
+/// Optional, and its absence resolves to `afd_app::slack::SLACK_API_BASE`.
 /// A Slack that is not `slack.com` — a government tenancy, a regional
 /// deployment, a local stand-in — is a different base, and the outbound worker
 /// and the interim message poster must post to the same one.
@@ -94,7 +94,7 @@ pub(super) const APP_URL_DEFAULT: &str = "https://app.agentsfleet.net";
 
 /// Why [`APP_URL_KNOB`] must parse: every link a person follows hangs off it.
 pub(super) const WHY_APP_URL: &str = "an absolute http(s) URL with no credentials, query or \
-     fragment; every connector redirect and invite link is built under it";
+     fragment; every app redirect and invite link is built under it";
 
 /// This deployment's own base URL, as a minted credential records it.
 ///

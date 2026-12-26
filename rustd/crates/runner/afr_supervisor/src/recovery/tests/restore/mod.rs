@@ -241,10 +241,43 @@ async fn empty_api_recovery_requires_its_matching_history_root() -> crate::Resul
 fn changed_pin_reply(call: &Call, archive: &Archive, fault: &str) -> Option<Answer> {
     if fault == "renewal" && call.verb == Verb::DurableTaskCheckpointPin {
         let mut pin = archive.plan.pin.clone();
-        pin.operation_deadline = clock::after(pin.operation_deadline, Duration::from_secs(1));
+        pin.operation_deadline = clock::before(pin.operation_deadline, Duration::from_secs(1));
         return Some(json(&pin));
     }
     None
+}
+
+#[tokio::test]
+async fn reader_pin_renewal_accepts_forward_operation_deadline_extension() -> crate::Result<()> {
+    let mut archive = Archive::saved(vec![empty_file("kept")]);
+    archive.plan.pin.expires_at = clock::now();
+    let (plane, _calls, _) = remote(archive, |call, archive| {
+        if call.verb == Verb::DurableTaskCheckpointPin {
+            let mut pin = archive.plan.pin.clone();
+            pin.resource_version = pin.resource_version.saturating_add(1);
+            pin.operation_deadline = clock::after(pin.operation_deadline, Duration::from_mins(30));
+            pin.expires_at = pin.operation_deadline;
+            return Some(json(&pin));
+        }
+        None
+    });
+    let lander = Lander::on(&toolbox()).await;
+    let identity = id();
+    let task = task();
+    let restored = Restore {
+        plane: &plane,
+        transfers: &crate::recovery::Transfers::new()?,
+        run: &identity,
+        workspace: &identity,
+        fence: FENCE,
+        task: &task,
+        stop: &CancellationToken::new(),
+    }
+    .run(Some(lander.landing()))
+    .await?;
+    assert!(restored.plan.pin.resource_version >= 1);
+    assert!(lander.workspace().join("kept").is_file());
+    Ok(())
 }
 
 /// A checkpoint taken under another toolbox and another guest agent build

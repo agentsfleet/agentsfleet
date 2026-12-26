@@ -6,15 +6,15 @@
 //! secret and it is per-workspace; these are one deployment's and never leave
 //! this process — only the minted token crosses back to a runner.
 //!
-//! # Keyed by connector name, not by named fields
+//! # Keyed by app name, not by named fields
 //!
-//! A struct with one named field per connector cannot be looked up by a
-//! string, so every connector would need its own near-identical accessor to
-//! reach its row — and a fifth provider a fifth one.
+//! A struct with one named field per app cannot be looked up by a string, so
+//! every app would need its own near-identical accessor to reach its row — and
+//! a fifth provider a fifth one.
 //!
-//! A map keyed by the connector's declared name needs none of them. Adding a
-//! provider is a row in `connector::DECLARED` and a secret in the vault, and
-//! this file does not change at all.
+//! A map keyed by the app's declared name needs none of them. Adding a
+//! provider is a row in `app::DECLARED` and a secret in the vault, and this
+//! file does not change at all.
 
 use std::collections::BTreeMap;
 
@@ -23,7 +23,7 @@ use af_core::id::Uuid7;
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use crate::secrets::connector::{Connector as _, Exchange, Registry};
+use crate::secrets::app::{AppCredential as _, Exchange, Registry};
 use af_crypto::secret::SecretString;
 use afd_vault::Vault;
 use afd_vault::bag::{Bag, BagFault, filled, parsed, secret, usable};
@@ -109,8 +109,8 @@ impl Platform {
     /// Takes the name as a parameter rather than having a method per provider,
     /// which is the whole point of this module — see the header.
     #[must_use]
-    pub fn with_oauth(mut self, connector: &str, app: OauthApp) -> Self {
-        self.oauth.insert(connector.to_owned(), app);
+    pub fn with_oauth(mut self, provider: &str, app: OauthApp) -> Self {
+        self.oauth.insert(provider.to_owned(), app);
         self
     }
 
@@ -122,8 +122,8 @@ impl Platform {
 
     /// The OAuth client for `connector`, if configured.
     #[must_use]
-    pub fn oauth(&self, connector: &str) -> Option<&OauthApp> {
-        self.oauth.get(connector)
+    pub fn oauth(&self, provider: &str) -> Option<&OauthApp> {
+        self.oauth.get(provider)
     }
 }
 
@@ -232,7 +232,7 @@ async fn read<B: Bag>(vault: &Vault, admin_workspace: &Uuid7, key: &str) -> Opti
                 let (event, message) = (
                     &"platform_credential_unreadable",
                     format_args!(
-                        "a platform credential row would not open; that connector will not mint"
+                        "a platform credential row would not open; that app will not mint"
                     ),
                 );
                 tracing::warn!(message, key, error_code, reason, event);

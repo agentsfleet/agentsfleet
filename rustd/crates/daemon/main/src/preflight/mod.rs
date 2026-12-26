@@ -55,7 +55,7 @@ use self::read::{classify, identity, is_set, read_kek};
 use af_core::env::{EnvSource, optional};
 use af_core::id::Uuid7;
 use af_crypto::secret::Kek;
-use afd_connector::Dashboard;
+use afd_app::Dashboard;
 use afd_db::config::{DbRole, PoolConfig};
 
 #[doc(inline)]
@@ -234,7 +234,7 @@ impl Readings {
                 #[cfg(feature = "test-util")]
                 exchanger: None,
                 #[cfg(feature = "test-util")]
-                connector_endpoint: None,
+                app_endpoint: None,
                 #[cfg(feature = "test-util")]
                 web_clients: None,
                 #[cfg(feature = "test-util")]

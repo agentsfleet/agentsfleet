@@ -45,22 +45,21 @@ pub(super) fn waits() -> backon::ExponentialBackoff {
 /// How long until `receipt`'s call is sent again: what its provider asked, or
 /// `wait` when it named nothing. `None` when another send would not help.
 pub(super) fn retry_delay(receipt: &DecisionReceipt, wait: Duration) -> Option<Duration> {
-    let DecisionReceipt::Unknown {
-        cause:
-            DecisionUnavailableCause::ProviderStatus {
-                status: 429 | 529,
-                retry_delay,
-            },
-    } = receipt
-    else {
-        return None;
-    };
-    match retry_delay {
-        DecisionRetryDelay::Unspecified => Some(wait),
-        DecisionRetryDelay::WithinBudget { milliseconds } => {
-            Some(Duration::from_millis(u64::from(*milliseconds)))
-        }
-        DecisionRetryDelay::TooLong => None,
+    match receipt {
+        DecisionReceipt::Unknown {
+            cause:
+                DecisionUnavailableCause::ProviderStatus {
+                    status: 429 | 500..=599,
+                    retry_delay,
+                },
+        } => match retry_delay {
+            DecisionRetryDelay::Unspecified => Some(wait),
+            DecisionRetryDelay::WithinBudget { milliseconds } => {
+                Some(Duration::from_millis(u64::from(*milliseconds)))
+            }
+            DecisionRetryDelay::TooLong => None,
+        },
+        _ => None,
     }
 }
 

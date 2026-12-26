@@ -702,7 +702,7 @@
   },
   {
     "name": "request_access",
-    "description": "Call this tool only when the person's newest message asks for work that needs a workspace secret, connected app, or MCP server currently restricted on this fleet (not already listed under `Signed in to:` or `MCP servers:`). Do not call it for a question, a greeting, an already available integration, or an approval; answer those in plain text. Ask for one restricted name in the workspace to pause for a person to restore access on a card.",
+    "description": "Call this tool only when the person's newest message asks for work that needs a workspace secret, connected app, or MCP server currently restricted on this fleet (not already listed under `Signed in to:` or `MCP servers:`). Do not call it for a question, a greeting, an already available app, or an approval; answer those in plain text. Ask for one restricted name in the workspace to pause for a person to restore access on a card.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

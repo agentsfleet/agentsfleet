@@ -17,7 +17,7 @@ const DIGEST_BEFORE_DESTINATIONS: &str =
     "8b9567764bac9f4576acd8491bcf0c9ded10de18de4997503bccfa7bbb08b6fc";
 
 /// A connector id as a producer owning a reply surface would state it.
-const CONNECTOR: &str = "slack";
+const APP: &str = "slack";
 
 /// An event id as the ledger mints it: the turn row's `UUIDv7`.
 static RESUMED: LazyLock<Uuid7> =
@@ -55,7 +55,7 @@ fn every_destination_digests_apart() {
         sample().payload_digest(),
         IncomingTurn {
             reply: Reply::To {
-                connector: CONNECTOR,
+                app: APP,
                 address: THREAD_A,
             },
             ..sample()
@@ -63,7 +63,7 @@ fn every_destination_digests_apart() {
         .payload_digest(),
         IncomingTurn {
             reply: Reply::To {
-                connector: CONNECTOR,
+                app: APP,
                 address: THREAD_B,
             },
             ..sample()
@@ -93,24 +93,21 @@ fn every_destination_digests_apart() {
 #[test]
 fn a_reply_binds_at_most_one_pair() {
     let none = ReplyBinds::from(Reply::None);
-    assert_eq!(
-        (none.connector, none.address, none.inherited),
-        (None, None, None)
-    );
+    assert_eq!((none.app, none.address, none.inherited), (None, None, None));
 
     let stated = ReplyBinds::from(Reply::To {
-        connector: CONNECTOR,
+        app: APP,
         address: THREAD_A,
     });
     assert_eq!(
-        (stated.connector, stated.address, stated.inherited),
-        (Some(CONNECTOR), Some(THREAD_A), None)
+        (stated.app, stated.address, stated.inherited),
+        (Some(APP), Some(THREAD_A), None)
     );
 
     let resumed = resumed();
     let inherited = ReplyBinds::from(Reply::Inherit { turn_id: &resumed });
     assert_eq!(
-        (inherited.connector, inherited.address, inherited.inherited),
+        (inherited.app, inherited.address, inherited.inherited),
         (None, None, Some(resumed.clone()))
     );
 }
@@ -123,7 +120,7 @@ fn every_destination_digest_is_pinned_to_the_byte() {
     let resumed = resumed();
     let to = IncomingTurn {
         reply: Reply::To {
-            connector: CONNECTOR,
+            app: APP,
             address: THREAD_A,
         },
         ..sample()

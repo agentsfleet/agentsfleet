@@ -8,9 +8,19 @@ async function measure(page: Page, theme: string) {
     document.documentElement.dataset.theme = value;
     await document.fonts.ready;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    await Promise.allSettled(document.getAnimations()
-      .filter(animation => Number(animation.effect?.getComputedTiming().endTime) < 1000)
-      .map(animation => animation.finished));
+    const pending = document.getAnimations()
+      .filter(animation => Number(animation.effect?.getComputedTiming().endTime) < 1000);
+    await Promise.race([
+      Promise.allSettled(pending.map(animation => animation.finished)),
+      new Promise<void>(resolve => {
+        const deadline = performance.now() + 1000;
+        const poll = () => {
+          if (pending.every(animation => animation.playState !== "running") || performance.now() >= deadline) resolve();
+          else requestAnimationFrame(poll);
+        };
+        requestAnimationFrame(poll);
+      }),
+    ]);
 
     // Both surfaces use the same sidebar. Exclude the mock's review toolbar above it.
     function required(selector: string) {

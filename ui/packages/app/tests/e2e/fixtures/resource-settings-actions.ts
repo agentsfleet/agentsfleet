@@ -83,7 +83,7 @@ export const createApiKeyAction = refuse;
 export const listApiKeysAction = refuse;
 export const revokeApiKeyAction = refuse;
 export const deleteApiKeyAction = refuse;
-export async function disconnectConnectorAction(provider: string, workspace: string) {
+export async function disconnectAppAction(provider: string, workspace: string) {
   if (new URLSearchParams(location.search).has("hostedTransport")) {
     const response = await fetch(`/fixture/hosted/${workspace}/${provider}`, {method: "DELETE"});
     return response.json();

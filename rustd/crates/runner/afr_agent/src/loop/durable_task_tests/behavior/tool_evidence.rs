@@ -138,10 +138,10 @@ async fn a_failed_tool_keeps_its_observed_output_under_its_own_name() -> crate::
         execution_deadline: native.inputs.execution_deadline,
     };
     let output = run(&engine, &this_run, &native, &prepared).await?;
-    // `DONE` with its statement unmet is a judged stop.
+    // `DONE` with its statement unmet hands back to the fleet to keep working.
     assert_eq!(
         output.task.map(|report| report.disposition),
-        Some(DurableTaskDisposition::Blocked)
+        Some(DurableTaskDisposition::Continue)
     );
     let observed = output
         .records

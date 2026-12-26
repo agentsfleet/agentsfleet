@@ -105,7 +105,7 @@ jobs:
           CLERK_PUBLISHABLE_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
           CLERK_WEBHOOK_SECRET: op://${{ vars.VAULT_DEV }}/clerk-dev/webhook-secret
           VERCEL_BYPASS_SECRET: op://${{ vars.VAULT_PROD }}/vercel-bypass-app/credential
-          # The live GitHub and Slack fleets (tests/fixtures/fleets/live-connectors.json,
+          # The live GitHub and Slack fleets (tests/fixtures/fleets/live-apps.json,
           # release-scout.json): the daemon ignores events the platform caused
           # itself, so a test account opens the pull request and a test person
           # posts the mention. The GitHub App's own keys stay in the daemon's vault.
@@ -180,7 +180,7 @@ jobs:
           AUTH_E2E_ADMIN_EMAIL: op://${{ vars.VAULT_DEV }}/e2e-fixtures-email/admin
           # The handshake browser leg navigates the protected dev dashboard.
           VERCEL_BYPASS_SECRET: op://${{ vars.VAULT_PROD }}/vercel-bypass-app/credential
-          # The live GitHub and Slack fleets (tests/fixtures/fleets/live-connectors.json,
+          # The live GitHub and Slack fleets (tests/fixtures/fleets/live-apps.json,
           # release-scout.json): the daemon ignores events the platform caused
           # itself, so a test account opens the pull request and a test person
           # posts the mention. The GitHub App's own keys stay in the daemon's vault.

@@ -1,7 +1,7 @@
 //! What the inbox's live-tail suites all need: the subscription, the two reads,
 //! and the values the fixtures write.
 //!
-//! Split from `integration_inbox_tail.rs` when that file passed the 350-line
+//! Split from `test_integration_inbox_tail.rs` when that file passed the 350-line
 //! cap. The suites divide by CONCERN — the announcement and the answer turn —
 //! and both subscribe, wait for a frame, and answer as an operator, so the
 //! waiting and the spellings live here rather than twice over.

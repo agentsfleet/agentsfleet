@@ -44,7 +44,7 @@ const WORKSPACE_MISSING_SUGGESTION =
 /** The workspace override flag, as every command that has one declares it.
  *
  * One spelling now. `list` and `workspace show` carried `--workspace-id` while
- * `connector list`, `memory list` and `schedule list` carried `--workspace`,
+ * `app list`, `memory list` and `schedule list` carried `--workspace`,
  * so no shared refusal sentence could name a flag all of them accept. The
  * survivor matches `--fleet`, which is the only spelling the fleet id flag has
  * ever had — bare noun, no `-id` suffix.
@@ -117,7 +117,7 @@ export const requireWorkspaceId: Effect.Effect<
 /**
  * A required value, as an Effect.
  *
- * `requireFlag` in `grant`, `requireValue` in `api_key` and `connector`, and
+ * `requireFlag` in `grant`, `requireValue` in `api_key` and `app`, and
  * `requireGateId` in `approvals` were four spellings of this three-line
  * function, each with its own argument order.
  */

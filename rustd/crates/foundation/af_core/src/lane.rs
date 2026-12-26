@@ -1,4 +1,4 @@
-//! Execution lane types, lifecycle statuses, and workspace isolation modes.
+//! Execution lane types and lifecycle statuses.
 //!
 //! Shared between storage (`loops.threads`), scheduling, and runner wire frames so
 //! SQL never embeds vocabulary string literals (`STS`).
@@ -25,14 +25,4 @@ pub mod status {
     pub const FAILED: &str = "failed";
     /// Terminal cancelled state.
     pub const CANCELLED: &str = "cancelled";
-}
-
-/// Workspace checkout isolation modes stored in `loops.threads.workspace_mode`.
-pub mod workspace_mode {
-    /// Share the parent's workspace checkout directly.
-    pub const INHERIT: &str = "inherit";
-    /// Share object storage with an isolated working copy.
-    pub const SHARE: &str = "share";
-    /// Independent branched checkout.
-    pub const BRANCH: &str = "branch";
 }

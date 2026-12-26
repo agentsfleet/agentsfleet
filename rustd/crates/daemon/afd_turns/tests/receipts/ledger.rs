@@ -15,7 +15,7 @@ use sqlx::Connection as _;
 use super::{Fallible, lane::Lane, queue::over_lane};
 
 /// A connector and a thread, as a producer owning a reply surface states them.
-pub(super) const CONNECTOR: &str = "slack";
+pub(super) const APP: &str = "slack";
 pub(super) const THREAD: &str = r#"{"channel_id":"C0123456789","thread_ts":"1700000000.000100"}"#;
 
 /// The instants and the sequence Postgres stamped one row with.

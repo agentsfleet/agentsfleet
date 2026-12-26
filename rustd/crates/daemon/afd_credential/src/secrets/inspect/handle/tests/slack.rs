@@ -11,7 +11,7 @@ fn slack_requires_a_nonempty_install_team_id_and_bot_token() {
         (r#"{"bot_token":"private"}"#, None),
         (r#"{"bot_token":"private"}"#, Some("")),
         (
-            r#"{"integration":"slack","team_id":"TSLACKTEAM","bot_token":"private"}"#,
+            r#"{"app":"slack","team_id":"TSLACKTEAM","bot_token":"private"}"#,
             None,
         ),
         ("{}", Some("TSLACKTEAM")),

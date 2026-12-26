@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { Toast, cn, type ToastSeverity } from "@agentsfleet/design-system";
+import { XIcon } from "@phosphor-icons/react/ssr";
+import { Button, Toast, cn, type ToastSeverity } from "@agentsfleet/design-system";
 import { useNoticeTimer } from "./use-notice-timer";
 
 export type WorkspaceNoticeState = {
@@ -25,18 +26,26 @@ export function useWorkspaceNotice() {
   return { notice, showNotice };
 }
 
-/** Stays long enough to read, and for as long as the pointer rests on it. */
+/** Stays long enough to read, holds on hover/focus, and persists destructive errors until dismissed. */
 export function WorkspaceNotice({ notice }: { notice: WorkspaceNoticeState }) {
-  const held = useNoticeTimer(notice);
+  const held = useNoticeTimer({
+    id: notice.id,
+    visible: notice.visible,
+    dismiss: notice.dismiss,
+    persist: notice.severity === "destructive",
+  });
   return (
     <Toast
       visible={notice.visible}
       severity={notice.severity}
-      className={cn("fixed right-4 top-16 z-50 max-w-sm", !notice.visible && "pointer-events-none")}
+      className={cn("fixed right-4 top-16 z-50 flex max-w-sm items-center gap-md", !notice.visible && "pointer-events-none")}
       data-testid="workspace-toast"
       {...held}
     >
-      {notice.message}
+      <span className="min-w-0 flex-1">{notice.message}</span>
+      <Button variant="ghost" size="icon-compact" aria-label="Dismiss notification" onClick={notice.dismiss}>
+        <XIcon size={16} aria-hidden="true" />
+      </Button>
     </Toast>
   );
 }

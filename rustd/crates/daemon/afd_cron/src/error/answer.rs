@@ -18,7 +18,13 @@ impl Error {
                 detail::DATABASE_UNAVAILABLE,
             ),
             ErrorKind::TurnWrite { source } => (source.code(), source.detail()),
-            ErrorKind::Query { .. } | ErrorKind::RowUnreadable { .. } => {
+            ErrorKind::Query { source, .. } => afd_db::error::query_answer(
+                source,
+                error_code::INTERNAL_DB_QUERY,
+                detail::DATABASE_UNAVAILABLE,
+                detail::DATABASE_ERROR,
+            ),
+            ErrorKind::RowUnreadable { .. } => {
                 (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR)
             }
             ErrorKind::Identifier { .. } => (
