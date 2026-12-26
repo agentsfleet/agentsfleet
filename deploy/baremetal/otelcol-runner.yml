@@ -10,10 +10,6 @@ processors:
     check_interval: 1s
     limit_mib: 200
     spike_limit_mib: 50
-  # Grafana takes only cumulative histograms, and the runner sends its own as
-  # deltas: `delta` in rustd/crates/runner/afr_telemetry/src/families/census.tsv.
-  delta_to_cumulative:
-    max_stale: 5m
   batch:
     timeout: 5s
     send_batch_size: 8192
@@ -47,7 +43,7 @@ service:
       exporters: [otlp_http/grafana]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, delta_to_cumulative, batch]
+      processors: [memory_limiter, batch]
       exporters: [otlp_http/grafana]
   telemetry:
     logs:

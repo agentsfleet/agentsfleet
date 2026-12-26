@@ -103,7 +103,6 @@ agentsfleet_memory_last_failed_save_seconds	gauge	u64	s	-	-	-	fixed:1	no	errors	
 agentsfleet.memory.search_ms	histogram	f64	1	cumulative	backend,outcome	1,5,10,25,50,100,250,350,500,1000,2500,5000,15000	fixed:15	no	latency	semantic memory backend search latency in milliseconds by backend and outcome
 agentsfleet.memory.ingest_ms	histogram	f64	1	cumulative	backend,outcome	5,25,50,100,250,500,1000,2500,5000,10000,15000,30000	fixed:15	no	latency	async turn-settle memory extraction and reconciliation latency in milliseconds by backend and outcome
 agentsfleet.mcp.probe_ms	histogram	f64	1	cumulative	outcome	5,25,50,100,250,500,1000,2500,5000,10000,15000,30000	fixed:2	no	latency	remote MCP server probe latency in milliseconds by outcome
-agentsfleet_process_resident_memory_bytes	gauge	u64	By	-	-	-	fixed:1	yes	saturation	process RSS
 agentsfleet_runner_failures_total	counter	u64	1	cumulative	runner_id,reason	-	runner:4096	no	errors	failure rate per reason
 agentsfleet_runner_failures_overflow_total	counter	u64	1	cumulative	-	-	fixed:1	no	health	increments only past 4096 runner slots
 agentsfleet_runner_runs_total	counter	u64	1	cumulative	runner_id,outcome	-	runner:4096	no	traffic	runs acquired, succeeded, failed and expired per runner; a rising expired share is a runner dying mid-run

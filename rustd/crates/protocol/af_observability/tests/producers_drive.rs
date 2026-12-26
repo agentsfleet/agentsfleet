@@ -65,7 +65,6 @@ fn install() {
     let instruments = Instruments::new(
         Registry::declared().expect("the compiled-in census reads"),
         provider.meter(semconv::SCOPE_NAME),
-        provider.meter(semconv::SCOPE_NAME),
     );
     let _took = producers::install(&instruments, &GaugeSources::silent())
         .expect("the compiled-in census claims");
@@ -73,10 +72,6 @@ fn install() {
 
 /// A runner id short enough to stay under the per-runner table's capacity.
 const RUNNER: &str = "runner-drive-fixture";
-
-/// A resident-set reading, in bytes. Any plausible magnitude does: the cell
-/// stores what it is handed and this test asserts it did not panic doing so.
-const RESIDENT_BYTES: u64 = 67_108_864;
 
 /// Every fleet producer fires, including all six signup refusals.
 #[test]
@@ -194,11 +189,8 @@ fn test_every_http_producer_runs_its_body() {
     }
 }
 
-/// Every memory producer fires, and the resident cell takes both answers.
-///
-/// `resident_observed(None)` is the withdrawal path, which is a GAP rather
-/// than a zero: a process whose resident set could not be read has not shrunk
-/// to nothing. It is a distinct arm and gets driven as one.
+/// Every memory producer fires, and the count of unsaved turns takes both its
+/// answers: one that could not be read is a gap, not a zero.
 #[test]
 fn test_every_memory_producer_runs_its_body() {
     install();
@@ -231,8 +223,6 @@ fn test_every_memory_producer_runs_its_body() {
     producers::memory::unsaved_turns(None);
     producers::memory::save_tried(true, 1_800_000_000);
     producers::memory::save_tried(false, 1_800_000_060);
-    producers::memory::resident_observed(Some(RESIDENT_BYTES));
-    producers::memory::resident_observed(None);
 }
 
 /// Every library producer fires, across all surfaces, stages and outcomes.

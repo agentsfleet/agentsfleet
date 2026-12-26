@@ -1,9 +1,7 @@
-//! What a fleet remembered, and what this process is holding.
+//! What a fleet remembered.
 //!
-//! The memory families count a fleet's own recall — what was captured, what a
-//! load window carried, what a cap evicted — and beside them sit the
-//! process-level readings: resident memory, and the bytes a sensitive request
-//! or response had erased from it.
+//! The memory families count a fleet's own recall: what was captured, what a
+//! load window carried, what a cap evicted.
 
 use crate::metrics::family::{CounterKind, Declared, GaugeKind, HistogramKind};
 
@@ -56,7 +54,3 @@ pub const MEMORY_SEARCH_MS: Declared<HistogramKind> = Declared::new("agentsfleet
 
 /// Async turn-settle memory extraction and reconciliation latency in milliseconds.
 pub const MEMORY_INGEST_MS: Declared<HistogramKind> = Declared::new("agentsfleet.memory.ingest_ms");
-
-/// Process RSS.
-pub const PROCESS_RESIDENT_MEMORY_BYTES: Declared<GaugeKind> =
-    Declared::new("agentsfleet_process_resident_memory_bytes");

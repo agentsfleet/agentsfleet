@@ -106,12 +106,12 @@ pub(super) fn logger(
     Ok((Some(logger), records_lost))
 }
 
-/// One meter provider, exporting at `temporality`.
+/// The meter provider. It sends running totals, so a lost batch heals with the
+/// next one and any collector can forward them unchanged.
 pub(super) fn meter_provider(
     config: &OtlpConfig,
     resource: &Resource,
     registry: &Registry,
-    temporality: Temporality,
     headers: &HashMap<String, String>,
 ) -> Result<(SdkMeterProvider, BatchDrops)> {
     let exporter = CountingMetricExporter::new(
@@ -121,7 +121,7 @@ pub(super) fn meter_provider(
             .with_protocol(config.encoding().wire())
             .with_timeout(config.timeout())
             .with_headers(headers.clone())
-            .with_temporality(temporality)
+            .with_temporality(Temporality::Cumulative)
             .build()?,
     );
     let cycles_lost = exporter.drops();

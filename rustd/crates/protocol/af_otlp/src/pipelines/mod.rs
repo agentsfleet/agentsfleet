@@ -1,13 +1,5 @@
 //! The three signal pipelines, built from an accepted configuration.
 //!
-//! # Why two meter providers
-//!
-//! The SDK asks the EXPORTER which temporality it wants and aggregates to
-//! match. Daemon families declare running totals before the shared collector
-//! endpoint; runner histograms can declare windows for their isolated host
-//! collector. Two providers let the instrument set preserve each census's
-//! declared temporality without rewriting another family's aggregation.
-//!
 //! # The signal path is appended here, and that is not optional
 //!
 //! A programmatic endpoint is used verbatim. **Do not "simplify" this by
@@ -29,7 +21,6 @@ use std::time::Duration;
 use af_observability::metrics::instrument::Instruments;
 use af_observability::metrics::registry::Registry;
 use opentelemetry::metrics::MeterProvider as _;
-use opentelemetry_sdk::metrics::Temporality;
 use opentelemetry_sdk::trace::ShouldSample;
 
 use crate::config::OtlpConfig;
@@ -79,7 +70,7 @@ pub const COLLECT_INTERVAL: Duration = Duration::from_secs(60);
 /// Struct-driven so the two binaries say what differs between them and
 /// nothing else: the daemon adds a log pipeline, the runner a span sampler of
 /// its own. What they share — the exporters, the counting
-/// wrappers, the two meter providers, the globals — is built once, here.
+/// wrappers, the meter provider, the globals — is built once, here.
 pub struct Builder<'a> {
     config: &'a OtlpConfig,
     service: Service,
@@ -167,32 +158,20 @@ impl<'a> Builder<'a> {
 
         let (tracer, spans_lost) = tracer(config, &resource, &headers, sampler)?;
         let (logger, records_lost) = logger(config, &resource, &headers, logs)?;
-        let (cumulative, cycles_lost) = meter_provider(
-            config,
-            &resource,
-            &registry,
-            Temporality::Cumulative,
-            &headers,
-        )?;
-        let (delta, _delta_drops) =
-            meter_provider(config, &resource, &registry, Temporality::Delta, &headers)?;
+        let (metrics, cycles_lost) = meter_provider(config, &resource, &registry, &headers)?;
 
         if globals {
             opentelemetry::global::set_tracer_provider(tracer.clone());
-            opentelemetry::global::set_meter_provider(cumulative.clone());
+            opentelemetry::global::set_meter_provider(metrics.clone());
         }
 
         let scope = service.name();
-        let instruments = Instruments::new(registry, cumulative.meter(scope), delta.meter(scope));
+        let instruments = Instruments::new(registry, metrics.meter(scope));
         let exports = Exports {
             tracer,
-            cumulative,
-            delta,
+            metrics,
             logger,
             spans_lost,
-            // The cumulative provider's; the delta provider keeps its own. One
-            // number because the question it answers is whether the collector
-            // is taking metrics at all, and both readers post to one endpoint.
             cycles_lost,
             records_lost,
         };

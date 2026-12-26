@@ -221,7 +221,7 @@ Logs, metrics and traces share `service.name`, `service.namespace=agentsfleet` a
 
 - Dashboards show observed rates. The service has no target, error budget or alert for consuming that budget.
 - Metrics omit `deployment.environment`, so a query cannot separate development from production by that label.
-- The only resource measurement is `agentsfleet_process_resident_memory_bytes`. No metric family covers host, collector or datastore health, and the collector has no `hostmetrics` receiver.
+- No metric family covers host, process, collector or datastore health, and the collector has no `hostmetrics` receiver.
 - The daemon counts an HTTP 2xx response as successful delivery. It cannot detect later losses from the collector's in-memory queue.
 - Look on the host for runner logs. The runner collector carries only traces and metrics because log forwarding still needs an allowlist.
 - Only the daemon exports runner stream metrics. Check `agentsfleet_runner_stream_connect_total` for connection attempts and `agentsfleet_runner_stream_fallback_total` for switches to HTTP/2.

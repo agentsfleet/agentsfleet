@@ -1,4 +1,4 @@
-//! What a fleet's recall costs, and what this process is holding.
+//! What a fleet's recall costs.
 
 use core::time::Duration;
 
@@ -103,7 +103,6 @@ impl Handles {
                 &declared::MEMORY_LAST_FAILED_SAVE_SECONDS,
                 &LAST_FAILED_SAVE,
             ),
-            (&declared::PROCESS_RESIDENT_MEMORY_BYTES, &RESIDENT),
         ] {
             instruments.gauge_u64(family, || {
                 last.load().into_iter().map(Reading::unlabelled).collect()
@@ -111,27 +110,6 @@ impl Handles {
         }
 
         Ok(handles)
-    }
-}
-
-/// This process's resident set, as its last sampler saw it.
-///
-/// Published rather than read in the callback: the reading comes from
-/// `/proc/self/statm`, and a collection callback runs under the SDK's pipeline
-/// lock where a syscall that stalls takes every family silent at once — which
-/// is the hazard [`crate::metrics::observed`] exists to name.
-static RESIDENT: Observed = Observed::new();
-
-/// Publishes what a sampler just read, or withdraws the gauge when it could
-/// not read at all.
-///
-/// `None` is a GAP rather than a zero: a process whose resident set could not
-/// be read has not shrunk to nothing, and a zero there is a number an operator
-/// would act on.
-pub fn resident_observed(bytes: Option<u64>) {
-    match bytes {
-        Some(resident) => RESIDENT.publish(resident),
-        None => RESIDENT.withdraw(),
     }
 }
 

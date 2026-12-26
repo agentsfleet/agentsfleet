@@ -1,8 +1,8 @@
 //! Where telemetry is switched on, and what the two boot-owned gauges read.
 //!
 //! Split from `serve` because boot's job is to open things and this is one
-//! thing it opens: the export pipelines, the sampler that keeps the resident
-//! gauge fresh, and the flush that runs when the process is asked to stop.
+//! thing it opens: the export pipelines, and the flush that runs when the
+//! process is asked to stop.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,10 +42,6 @@ const _: () = assert!(
 /// makes them safe inside a collection callback: the SDK runs those under its
 /// own pipeline lock, with no timeout, so a reading that could block would
 /// take every family silent at once rather than slow one down.
-///
-/// The resident set is NOT here for exactly that reason — it comes from
-/// `/proc`, so the export task samples it and publishes it into a cell the
-/// callback loads.
 pub(super) fn gauge_sources(live: &afd_sse::Live, database: &afd_db::Db) -> GaugeSources {
     let streams = live.clone();
     let database = database.clone();
@@ -204,9 +200,8 @@ pub(crate) fn open_telemetry(
     let installed = af_observability::producers::install_within(&instruments, sources, limits)?;
     crate::telemetry::announce(&otlp, installed, &instruments);
 
-    let period = Duration::from_secs(otlp.pipeline().metrics_export_interval_seconds);
     supervisor.spawn(crate::OTLP_EXPORT, async move |token| {
-        sample_until_stopped(&token, period).await;
+        token.cancelled().await;
         // The last thing that happens to telemetry. Every signal the process
         // still holds is delivered here, before the pools it described are
         // dropped — which is the same ordering the analytics flush has, and
@@ -217,23 +212,6 @@ pub(crate) fn open_telemetry(
         crate::telemetry::flush_within(exports, FLUSH_BUDGET).await;
     });
     Ok(())
-}
-
-/// Samples local process resident memory (`/proc`) on the exporter's cadence;
-/// holds zero database and zero NATS references.
-async fn sample_until_stopped(token: &tokio_util::sync::CancellationToken, period: Duration) {
-    let mut sampler = tokio::time::interval(period);
-    sampler.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        tokio::select! {
-            () = token.cancelled() => break,
-            _tick = sampler.tick() => {
-                af_observability::producers::memory::resident_observed(
-                    crate::telemetry::resident_bytes(),
-                );
-            }
-        }
-    }
 }
 
 #[cfg(all(test, feature = "test-util"))]

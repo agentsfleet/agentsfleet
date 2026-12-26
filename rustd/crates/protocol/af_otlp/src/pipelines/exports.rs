@@ -13,7 +13,6 @@ use opentelemetry_sdk::trace::SdkTracerProvider;
 /// The signal a flush failure names, by the pipeline it came from.
 const SIGNAL_TRACES: &str = "traces";
 const SIGNAL_METRICS: &str = "metrics";
-const SIGNAL_METRICS_DELTA: &str = "metrics_delta";
 const SIGNAL_LOGS: &str = "logs";
 
 /// Everything the transport owns, held so shutdown can flush it.
@@ -22,8 +21,7 @@ const SIGNAL_LOGS: &str = "logs";
 /// of pipelines exporting the same measurements twice.
 pub struct Exports {
     pub(super) tracer: SdkTracerProvider,
-    pub(super) cumulative: SdkMeterProvider,
-    pub(super) delta: SdkMeterProvider,
+    pub(super) metrics: SdkMeterProvider,
     /// The log pipeline, where the binary asked for one.
     pub(super) logger: Option<SdkLoggerProvider>,
     pub(super) spans_lost: SpanDrops,
@@ -52,8 +50,7 @@ impl Exports {
     pub fn flush(&self) {
         report_failures([
             (SIGNAL_TRACES, Some(self.tracer.force_flush())),
-            (SIGNAL_METRICS, Some(self.cumulative.force_flush())),
-            (SIGNAL_METRICS_DELTA, Some(self.delta.force_flush())),
+            (SIGNAL_METRICS, Some(self.metrics.force_flush())),
             (
                 SIGNAL_LOGS,
                 self.logger.as_ref().map(SdkLoggerProvider::force_flush),
@@ -71,8 +68,7 @@ impl Exports {
     pub fn shutdown(&self) {
         report_failures([
             (SIGNAL_TRACES, Some(self.tracer.shutdown())),
-            (SIGNAL_METRICS, Some(self.cumulative.shutdown())),
-            (SIGNAL_METRICS_DELTA, Some(self.delta.shutdown())),
+            (SIGNAL_METRICS, Some(self.metrics.shutdown())),
             (
                 SIGNAL_LOGS,
                 self.logger.as_ref().map(SdkLoggerProvider::shutdown),
@@ -103,7 +99,7 @@ impl Exports {
 
     /// Metric collection cycles this process failed to deliver. Cycles rather
     /// than data points: losing one loses a MOMENT, and the next cycle carries
-    /// the running total again for every cumulative family.
+    /// the running total again.
     #[must_use]
     pub const fn cycles_lost(&self) -> &BatchDrops {
         &self.cycles_lost
@@ -121,7 +117,7 @@ impl Exports {
 ///
 /// This runs on the way out, where there is nothing left to abort and a lost
 /// batch is worth a line rather than a non-zero exit.
-fn report_failures(outcomes: [(&'static str, Option<OTelSdkResult>); 4]) {
+fn report_failures(outcomes: [(&'static str, Option<OTelSdkResult>); 3]) {
     for (signal, outcome) in outcomes {
         if let Some(Err(failure)) = outcome {
             let reason = match failure {
@@ -152,8 +148,7 @@ mod tests {
     fn debug_formats_summary_and_report_failures_handles_timeout() {
         let exports = Exports {
             tracer: SdkTracerProvider::builder().build(),
-            cumulative: SdkMeterProvider::builder().build(),
-            delta: SdkMeterProvider::builder().build(),
+            metrics: SdkMeterProvider::builder().build(),
             logger: None,
             spans_lost: SpanDrops::new(),
             cycles_lost: BatchDrops::new(),
@@ -168,7 +163,6 @@ mod tests {
                 Some(Err(OTelSdkError::Timeout(Duration::from_secs(1)))),
             ),
             (SIGNAL_METRICS, None),
-            (SIGNAL_METRICS_DELTA, None),
             (SIGNAL_LOGS, None),
         ]);
     }

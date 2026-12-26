@@ -200,7 +200,6 @@ impl Capture {
         let instruments = Instruments::new(
             Registry::declared().expect("the compiled-in census reads"),
             provider.meter(semconv::SCOPE_NAME),
-            provider.meter(semconv::SCOPE_NAME),
         );
         // `false` means a sibling already installed, which is harmless: what
         // matters is that `installed()` answers `Some` afterwards.

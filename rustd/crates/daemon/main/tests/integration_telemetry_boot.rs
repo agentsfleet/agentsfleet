@@ -115,12 +115,8 @@ const FIRST_EXPORT: Duration = Duration::from_secs(15);
 
 async fn live_samples(received: &mut mpsc::UnboundedReceiver<Delivery>) {
     tokio::time::timeout(af_otlp::COLLECT_INTERVAL + FIRST_EXPORT, async {
-        // Only Linux has `/proc/self/statm`; every other host reports no
-        // resident reading by design (`the_resident_reading_is_a_measurement_or_nothing`),
-        // so the wait asks for one only where one can exist.
-        let mut resident = !cfg!(target_os = "linux");
         let mut pools = false;
-        while !(resident && pools) {
+        while !pools {
             let (signal, body) = received.recv().await.expect("collector remains live");
             if signal == "metrics" {
                 for metric in metrics(&body) {
@@ -130,26 +126,13 @@ async fn live_samples(received: &mut mpsc::UnboundedReceiver<Delivery>) {
                             && name != concat!("agentsfleet_", "schedules"),
                         "retired DB-polled metric must not be exported: {name}"
                     );
-                    if name == "agentsfleet_process_resident_memory_bytes" {
-                        resident |= metric
-                            .pointer("/gauge/dataPoints")
-                            .and_then(Value::as_array)
-                            .into_iter()
-                            .flatten()
-                            .any(|point| {
-                                point["asInt"]
-                                    .as_str()
-                                    .and_then(|value| value.parse::<u64>().ok())
-                                    .is_some_and(|value| value > 0)
-                            });
-                    }
                     pools |= name == "agentsfleet_db_pool_connections";
                 }
             }
         }
     })
     .await
-    .expect("sampler publishes in-process memory and pool readings without DB polling");
+    .expect("the exporter publishes in-process pool readings without DB polling");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

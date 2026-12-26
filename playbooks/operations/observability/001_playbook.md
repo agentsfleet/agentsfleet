@@ -92,11 +92,10 @@ A family with no activity has no series; check a real run first.
 An unmapped provider omits `gen_ai.provider.name`, not the whole span.
 Check collector logs for downstream and metrics-ingest refusals, plus SDK export-loss counters.
 
-## Collector metric conversion
+## Where totals are kept
 
-- The daemon accumulates cumulative totals in process; the Fly collector forwards them unchanged and converts nothing.
-- The runner's host collector (`deploy/baremetal/otelcol-runner.yml`) converts the runner's delta histograms with `delta_to_cumulative`.
-  It tracks every stream and drops one idle for five minutes. A restart or expired stream starts a new cumulative window.
+- The daemon and the runner each accumulate cumulative totals in process. Their collectors forward them unchanged and convert nothing.
+- A restart starts a new total, which `rate()` handles.
 - The exporter queue is also in memory.
 
 ## Round-trip percentiles (p95 and p99, per fleet)
