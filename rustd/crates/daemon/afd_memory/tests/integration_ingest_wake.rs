@@ -1,4 +1,4 @@
-//! Zero-idle-poll `memory:ingest` cross-replica NATS wake (< 200ms), exact
+//! Zero-idle-poll `memory:ingest` cross-replica NATS wake, exact
 //! backoff retry, claim-hold expiry reclaim, and `Received::Gap` recovery.
 #![expect(
     clippy::expect_used,
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_secrets::Scrub;
-use afd_bus::Subject;
+use afd_bus::{Received, Subject};
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
 use afd_memory::backend::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn};
@@ -121,6 +121,16 @@ impl IsolatedFixture {
         }
     }
 
+    /// Settles `turn`, saying `text`, through `replica`.
+    async fn enqueue(&self, replica: &Memories, turn: &Uuid7, text: &str) {
+        let turn = scrubbed_turn(turn.clone(), text);
+        let now = af_core::clock::now();
+        replica
+            .enqueue_turn(&self.workspace_id, &self.fleet_id, &turn, now)
+            .await
+            .expect("enqueue the turn");
+    }
+
     pub(crate) async fn cleanup(self) {
         self.database.close().await;
         self.owner.close().await;
@@ -177,30 +187,29 @@ async fn wait_for_turn_count(
     }
 }
 
-async fn assert_fast_wake(
+/// The database is new, so no job is due and the worker sleeps with no timer:
+/// only the wake a second listener hears too can have it claim the turn.
+async fn assert_one_wake_claims(
     replica_a: &Memories,
     fixture: &IsolatedFixture,
+    bus: &afd_bus::Handle,
     backend: &ScriptedBackend,
 ) {
-    let (turn_fast, started) = (mint_id(), Instant::now());
-    replica_a
-        .enqueue_turn(
-            &fixture.workspace_id,
-            &fixture.fleet_id,
-            &scrubbed_turn(turn_fast.clone(), "cross-replica fast wake"),
-            af_core::clock::now(),
-        )
+    let mut heard = bus
+        .subscribe(&Subject::MemoryIngestWake)
         .await
-        .expect("enqueue fast turn");
-    wait_for_turn_count(
-        backend,
-        &turn_fast,
-        Duration::from_secs(2),
-        "cross-replica wake timed out",
-    )
-    .await;
-    let took = started.elapsed();
-    assert!(took < Duration::from_millis(200), "wake took {took:?}");
+        .expect("listen");
+    let turn_fast = mint_id();
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 0, "nothing was due");
+    fixture
+        .enqueue(replica_a, &turn_fast, "cross-replica fast wake")
+        .await;
+    wait_for_turn_count(backend, &turn_fast, Duration::from_secs(2), "no wake").await;
+    let wake = heard.recv().await.expect("the wake");
+    assert!(matches!(wake, Received::Message(_)), "{wake:?}");
+    let another = tokio::time::timeout(Duration::from_millis(50), heard.recv()).await;
+    assert!(another.is_err(), "one turn sends one wake: {another:?}");
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 1, "claimed once");
 }
 
 async fn assert_backoff_retry(
@@ -212,15 +221,9 @@ async fn assert_backoff_retry(
         .fail_first
         .store(backend.calls.load(Ordering::SeqCst) + 1, Ordering::SeqCst);
     let turn_retry = mint_id();
-    replica_a
-        .enqueue_turn(
-            &fixture.workspace_id,
-            &fixture.fleet_id,
-            &scrubbed_turn(turn_retry.clone(), "retry on backoff"),
-            af_core::clock::now(),
-        )
-        .await
-        .expect("enqueue retry turn");
+    fixture
+        .enqueue(replica_a, &turn_retry, "retry on backoff")
+        .await;
     wait_for_turn_count(
         backend,
         &turn_retry,
@@ -288,7 +291,7 @@ async fn integration_memory_ingest_nats_wake_backoff_and_claim_reclaim() {
     let task = tokio::spawn(worker.run_with_wake(Some(wake_sub), token.clone()));
     tokio::time::sleep(Duration::from_millis(80)).await;
 
-    assert_fast_wake(&replica_a, &fixture, &backend).await;
+    assert_one_wake_claims(&replica_a, &fixture, &bus, &backend).await;
     assert_backoff_retry(&replica_a, &fixture, &backend).await;
     assert_claim_reclaim(&fixture, &bus, &backend).await;
 
@@ -319,15 +322,9 @@ async fn integration_memory_ingest_recovers_on_nats_gap() {
     let writer = Memories::new(fixture.database.clone(), Entropy::new())
         .with_bus(afd_bus::test_util::unreachable());
     let turn_gap = mint_id();
-    writer
-        .enqueue_turn(
-            &fixture.workspace_id,
-            &fixture.fleet_id,
-            &scrubbed_turn(turn_gap.clone(), "recover via bus gap"),
-            af_core::clock::now(),
-        )
-        .await
-        .expect("enqueue dropped-wake turn");
+    fixture
+        .enqueue(&writer, &turn_gap, "recover via bus gap")
+        .await;
 
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(

@@ -4,13 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use af_observability::metrics::label::memory::{
-    HttpStatusClass, MemoryOpOutcome, MemoryOperation, MemoryProviderCode,
-};
-use af_observability::producers::memory as memory_metrics;
-
-/// Event logged whenever an external memory backend times out or degrades.
-pub const EVENT_BACKEND_DEGRADED: &str = "memory_backend_degraded";
+use af_observability::metrics::label::memory::MemoryOpOutcome;
 
 /// The code a provider refuses with when its account has no credit left.
 const INSUFFICIENT_QUOTA: &str = "insufficient_quota";
@@ -33,6 +27,17 @@ pub enum Held {
     KeyRefused,
 }
 
+impl Held {
+    /// The reason as a log record spells it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OutOfQuota => "out_of_quota",
+            Self::KeyRefused => "key_refused",
+        }
+    }
+}
+
 /// Failure modes returned by a [`MemoryBackend`].
 #[derive(Debug, Clone)]
 pub enum BackendError {
@@ -42,6 +47,13 @@ pub enum BackendError {
     Unavailable(String),
     /// Upstream HTTP transport or body stream failure with causal source preserved.
     Transport(Arc<reqwest::Error>),
+    /// Postgres did not do what memory asked of it, with causal source preserved.
+    Datastore {
+        /// What failed, under its registered code.
+        cause: Arc<crate::Error>,
+        /// Whether Postgres refused the turn's own data, so no retry helps.
+        refused: bool,
+    },
     /// Backend rejected our API key (401/403).
     Unauthorized,
     /// Backend answered with malformed JSON or 4xx client error.
@@ -80,9 +92,14 @@ impl BackendError {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::Timeout => "timeout",
-            Self::Unavailable(_) | Self::Transport(_) | Self::CoolingDown { .. } => "unavailable",
+            Self::Unavailable(_)
+            | Self::Transport(_)
+            | Self::Datastore { refused: false, .. }
+            | Self::CoolingDown { .. } => "unavailable",
             Self::Unauthorized => "unauthorized",
-            Self::BadResponse(_) | Self::Decode(_) => "bad_response",
+            Self::BadResponse(_) | Self::Datastore { refused: true, .. } | Self::Decode(_) => {
+                "bad_response"
+            }
             Self::UnusableVector { .. } => "unusable_vector",
             Self::Http { status, .. } => match *status {
                 401 | 403 => "unauthorized",
@@ -99,8 +116,10 @@ impl BackendError {
             Self::Timeout
             | Self::Unavailable(_)
             | Self::Transport(_)
+            | Self::Datastore { refused: false, .. }
             | Self::CoolingDown { .. } => true,
             Self::Unauthorized
+            | Self::Datastore { refused: true, .. }
             | Self::BadResponse(_)
             | Self::UnusableVector { .. }
             | Self::Decode(_) => false,
@@ -113,13 +132,15 @@ impl BackendError {
     pub const fn metric_outcome(&self) -> MemoryOpOutcome {
         match self {
             Self::Timeout => MemoryOpOutcome::Timeout,
-            Self::Unavailable(_) | Self::Transport(_) | Self::CoolingDown { .. } => {
-                MemoryOpOutcome::Unavailable
-            }
+            Self::Unavailable(_)
+            | Self::Transport(_)
+            | Self::Datastore { refused: false, .. }
+            | Self::CoolingDown { .. } => MemoryOpOutcome::Unavailable,
             Self::Unauthorized => MemoryOpOutcome::Unauthorized,
-            Self::BadResponse(_) | Self::UnusableVector { .. } | Self::Decode(_) => {
-                MemoryOpOutcome::BadResponse
-            }
+            Self::BadResponse(_)
+            | Self::Datastore { refused: true, .. }
+            | Self::UnusableVector { .. }
+            | Self::Decode(_) => MemoryOpOutcome::BadResponse,
             Self::Http { status, .. } => match *status {
                 401 | 403 => MemoryOpOutcome::Unauthorized,
                 429 | 500..=599 => MemoryOpOutcome::Unavailable,
@@ -137,6 +158,7 @@ impl BackendError {
             | Self::Timeout
             | Self::Unavailable(_)
             | Self::Transport(_)
+            | Self::Datastore { .. }
             | Self::Unauthorized
             | Self::BadResponse(_)
             | Self::UnusableVector { .. }
@@ -160,6 +182,7 @@ impl BackendError {
             Self::Timeout
             | Self::Unavailable(_)
             | Self::Transport(_)
+            | Self::Datastore { .. }
             | Self::Unauthorized
             | Self::BadResponse(_)
             | Self::UnusableVector { .. }
@@ -189,6 +212,7 @@ impl BackendError {
             | Self::Timeout
             | Self::Unavailable(_)
             | Self::Transport(_)
+            | Self::Datastore { .. }
             | Self::BadResponse(_)
             | Self::UnusableVector { .. }
             | Self::Decode(_) => None,
@@ -212,25 +236,13 @@ impl BackendError {
         matches!(
             self,
             Self::BadResponse(_)
+                | Self::Datastore { refused: true, .. }
                 | Self::Decode(_)
                 | Self::Http {
                     status: 400 | 413 | 422,
                     ..
                 }
         )
-    }
-
-    /// The closed reason an operator acts on, for the degraded counter.
-    fn metric_code(&self) -> MemoryProviderCode {
-        match (self.held(), self) {
-            (Some(Held::OutOfQuota), _) => MemoryProviderCode::InsufficientQuota,
-            (Some(Held::KeyRefused), _) | (None, Self::Http { status: 403, .. }) => {
-                MemoryProviderCode::Auth
-            }
-            (None, Self::Timeout) => MemoryProviderCode::Timeout,
-            (None, Self::Http { status: 429, .. }) => MemoryProviderCode::RateLimited,
-            (None, _) => MemoryProviderCode::Other,
-        }
     }
 }
 
@@ -255,6 +267,7 @@ impl fmt::Display for BackendError {
             Self::Timeout => f.write_str("memory backend timed out"),
             Self::Unavailable(detail) => write!(f, "memory backend unavailable: {detail}"),
             Self::Transport(err) => write!(f, "memory backend unavailable: {err}"),
+            Self::Datastore { cause, .. } => write!(f, "memory datastore failed: {cause:#}"),
             Self::Unauthorized => f.write_str("memory backend rejected credentials"),
             Self::BadResponse(detail) => write!(f, "memory backend bad response: {detail}"),
             Self::UnusableVector { length, needed } if length == needed => {
@@ -292,6 +305,7 @@ impl std::error::Error for BackendError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Transport(err) => Some(err.as_ref()),
+            Self::Datastore { cause, .. } => Some(cause.as_ref()),
             Self::Decode(err) => Some(err.as_ref()),
             Self::Timeout
             | Self::Unavailable(_)
@@ -304,31 +318,12 @@ impl std::error::Error for BackendError {
     }
 }
 
-/// Logs and counts a degraded backend operation, without credentials or payloads.
-pub fn log_degraded(operation: MemoryOperation, error: &BackendError) {
-    memory_metrics::degraded(
-        operation,
-        HttpStatusClass::of(error.http_status()),
-        error.metric_code(),
-    );
-    let (vector_length, vector_needed) = match error {
-        BackendError::UnusableVector { length, needed } => (Some(*length), Some(*needed)),
-        _ => (None, None),
-    };
-    let (operation, error_code, http_status, provider_code, event) = (
-        operation.as_str(),
-        error.code(),
-        error.http_status(),
-        error.provider_code(),
-        EVENT_BACKEND_DEGRADED,
-    );
-    tracing::warn!(
-        operation,
-        error_code,
-        http_status,
-        provider_code,
-        vector_length,
-        vector_needed,
-        event
-    );
+/// A datastore failure that says nothing about the turn, so it is tried again.
+impl From<crate::Error> for BackendError {
+    fn from(cause: crate::Error) -> Self {
+        Self::Datastore {
+            cause: Arc::new(cause),
+            refused: false,
+        }
+    }
 }

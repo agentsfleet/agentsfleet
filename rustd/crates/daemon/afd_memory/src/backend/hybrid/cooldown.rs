@@ -70,6 +70,7 @@ impl KeyCooldown {
                 BackendError::CoolingDown { .. }
                 | BackendError::Timeout
                 | BackendError::Transport(_)
+                | BackendError::Datastore { .. }
                 | BackendError::Unavailable(_),
             ) => {}
             (Some(held), _) => {
@@ -136,6 +137,34 @@ mod tests {
         assert_eq!(waits(&cooldown, &first, over), Some(KEY_COOLDOWN));
         cooldown.settle(&first, over, &Ok(()));
         assert_eq!(waits(&cooldown, &first, over), None, "an answer ends it");
+    }
+
+    // Value: protects=a provider that is still down gets one call when the wait
+    // ends, however many ask at once; fails_when=two callers read the wait as
+    // over before either starts the next one; seam=the gate the searches and
+    // the ingest worker share.
+    #[test]
+    fn many_callers_at_the_end_of_the_wait_send_one_probe() {
+        const CALLERS: usize = 16;
+        let first = key("sk-first");
+        let (cooldown, now) = refused(&first);
+        let over = now + KEY_COOLDOWN;
+        let gate = std::sync::Barrier::new(CALLERS);
+
+        let went_out = std::thread::scope(|scope| {
+            let callers: Vec<_> = (0..CALLERS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        gate.wait();
+                        waits(&cooldown, &first, over).is_none()
+                    })
+                })
+                .collect();
+            let joined = callers.into_iter().map(std::thread::ScopedJoinHandle::join);
+            joined.filter(|sent| matches!(sent, Ok(true))).count()
+        });
+
+        assert_eq!(went_out, 1);
     }
 
     // Value: protects=a new key works the moment it is saved; fails_when=the

@@ -13,7 +13,7 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_observability::producers::memory;
-use af_wire::memory::MemoryDelta;
+use af_wire::memory::{MemoryDelta, RECALL_DEADLINE_MAX};
 use afd_api_wire::fleet::{MemoryAccess, MemoryAccessRequest};
 use afd_db::Db;
 use jiff::Timestamp;
@@ -23,15 +23,17 @@ use tokio::sync::Notify;
 use crate::access::{Access, Directory};
 use crate::admit::admit;
 use crate::backend::MemoryBackend;
+use crate::captured::Captured;
 use crate::error::{Result, entry_not_found, fleet_not_found};
 use crate::page::{After, View};
 use crate::postgres::PgStore;
 use crate::record::{Owner, Record};
 
-/// How long a lookup waits for the provider before Postgres answers it alone.
-/// The runner gives up on the whole call after 20 s.
+/// How long a lookup waits for the provider before Postgres answers it alone,
+/// unless the deployment chooses another up to [`RECALL_DEADLINE_MAX`].
 // limit: ME01
 pub const DEFAULT_RECALL_TIMEOUT: Duration = Duration::from_secs(12);
+const _: () = assert!(DEFAULT_RECALL_TIMEOUT.as_nanos() <= RECALL_DEADLINE_MAX.as_nanos());
 
 /// An admin changed a fleet's shared-memory grants.
 const EVENT_ACCESS_CHANGED: &str = "memory_access_changed";
@@ -55,28 +57,6 @@ struct Inner {
     recall_timeout: Duration,
     ingest_wake: Arc<Notify>,
     bus: Option<afd_bus::Handle>,
-}
-
-/// What one capture wrote, and what it declined to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Captured {
-    /// Entries upserted.
-    pub stored: usize,
-    /// Entries refused for shape, and shares from a fleet that may not publish.
-    pub skipped: usize,
-    /// Of `skipped`, the shares refused for want of the publish grant.
-    pub unpublished: usize,
-    /// Rows the retention sweep removed.
-    pub swept: u64,
-}
-
-impl Captured {
-    /// Records what this capture stored and what it would not.
-    pub fn record(&self) {
-        let count = |size: usize| u64::try_from(size).unwrap_or(u64::MAX);
-        memory::captured(count(self.stored));
-        memory::capture_skipped(count(self.skipped));
-    }
 }
 
 impl Memories {

@@ -6,6 +6,7 @@
 //! — implemented by [`hybrid::PgHybridBackend`] directly over Postgres `pgvector`
 //! + `GIN` and [`pg_text::PgTextBackend`] as a zero-dependency fallback.
 
+mod degraded;
 mod failure;
 pub mod hybrid;
 pub mod pg_text;
@@ -20,7 +21,8 @@ use async_trait::async_trait;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-pub use self::failure::{BackendError, EVENT_BACKEND_DEGRADED, Held, log_degraded};
+pub use self::degraded::{EVENT_BACKEND_DEGRADED, log_degraded};
+pub use self::failure::{BackendError, Held};
 pub(crate) use self::failure::{KEY_COOLDOWN, known_provider_code};
 
 /// Tenant + fleet scope enforced on every backend read or write.

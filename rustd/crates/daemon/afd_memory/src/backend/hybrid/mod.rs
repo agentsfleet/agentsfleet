@@ -218,7 +218,9 @@ impl MemoryBackend for PgHybridBackend {
                     return store::search_fts(&self.database, scope, trimmed, limit).await;
                 }
             };
-            if self.cooldown.wait(&api_key, Instant::now()).is_some() {
+            if let Some((wait, held)) = self.cooldown.wait(&api_key, Instant::now()) {
+                let (reason, wait_seconds) = (held.as_str(), wait.as_secs());
+                tracing::debug!(event = "memory_search_held", reason, wait_seconds);
                 return store::search_fts(&self.database, scope, trimmed, limit).await;
             }
             let embedding =

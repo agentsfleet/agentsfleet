@@ -32,6 +32,9 @@ pub const PARK_RESUME_TIMEOUT: Duration = Duration::from_secs(2);
 // At the minimum supported runner timeout the daemon can still name its outcome.
 const _: () = assert!(af_wire::web::WEB_DEADLINE.as_secs() < CALL_TIMEOUT_MIN_SECONDS);
 const _: () = assert!(af_wire::notify::NOTIFY_DEADLINE.as_secs() < CALL_TIMEOUT_MIN_SECONDS);
+// A memory lookup that waits its longest is then answered by a text search,
+// which Postgres ends after 5 s. Both fit the default call timeout.
+const _: () = assert!(af_wire::memory::RECALL_DEADLINE_MAX.as_secs() + 5 <= CALL_TIMEOUT.as_secs());
 
 /// The supervisor's chosen bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

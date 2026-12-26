@@ -284,11 +284,11 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
     .expect("empty mutations short-circuit");
     assert!(matches!(
         super::store::db_err(sqlx::Error::PoolTimedOut),
-        BackendError::Unavailable(_)
+        BackendError::Datastore { refused: false, .. }
     ));
     assert!(matches!(
         super::store::db_err(sqlx::Error::RowNotFound),
-        BackendError::BadResponse(_)
+        BackendError::Datastore { refused: true, .. }
     ));
 }
 
@@ -328,11 +328,11 @@ impl sqlx::error::DatabaseError for StubDbError {
 fn db_err_classifies_sqlstate_codes() {
     assert!(matches!(
         super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("53300")))),
-        crate::BackendError::Unavailable(_)
+        crate::BackendError::Datastore { refused: false, .. }
     ));
     assert!(matches!(
         super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("22P02")))),
-        crate::BackendError::BadResponse(_)
+        crate::BackendError::Datastore { refused: true, .. }
     ));
     // A read-only server during a failover, and a privilege missing after a
     // deploy: neither is the turn's fault, so neither gives it up.

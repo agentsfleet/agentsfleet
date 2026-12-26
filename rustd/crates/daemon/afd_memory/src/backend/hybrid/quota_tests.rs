@@ -103,6 +103,7 @@ async fn an_account_out_of_quota_is_asked_once_until_its_key_changes() {
     let (scope, turn) = settled_turn();
     let wait = Duration::from_secs(5);
     let metrics = af_observability::test_util::Capture::install();
+    let records = af_core::test_util::trace::Capture::install();
     let refused = [
         ("operation", "embed_search"),
         ("http_status_class", "4xx"),
@@ -114,7 +115,20 @@ async fn an_account_out_of_quota_is_asked_once_until_its_key_changes() {
     // Each search falls back to Postgres, which this test leaves unreachable.
     for _ in 0..3 {
         let fell_back = backend.search(&scope, "staging region", 5, wait).await;
-        assert!(matches!(fell_back, Err(BackendError::Unavailable(_))));
+        assert!(matches!(
+            fell_back,
+            Err(BackendError::Datastore { refused: false, .. })
+        ));
+    }
+    let events = records.events();
+    let held: Vec<_> = events
+        .iter()
+        .filter(|event| event.field("event") == Some("memory_search_held"))
+        .collect();
+    assert_eq!(held.len(), 2, "each search the first refusal held");
+    for event in held {
+        assert_eq!(event.field("reason"), Some("out_of_quota"));
+        assert!(event.field("wait_seconds").is_some());
     }
     let held = backend.ingest_turn(&scope, &turn, wait).await;
     assert!(matches!(held, Err(BackendError::CoolingDown { .. })));

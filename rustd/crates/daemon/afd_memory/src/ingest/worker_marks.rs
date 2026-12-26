@@ -45,7 +45,7 @@ impl IngestWorker {
         let (id, claimed_at, code) = (&job.id, job.claimed_at, failure.code());
         if let Some(wait) = failure.hold() {
             let next = af_core::clock::after(now, wait);
-            self.postpone(id, claimed_at, code, next, now).await?;
+            self.postpone(id, claimed_at, code, next).await?;
             return Ok(Some(wait));
         }
         if failure.is_final() {
@@ -86,7 +86,7 @@ impl IngestWorker {
             Ok(Some(access)) if access.grants.publish => turn,
             Ok(_) => turn.kept_private(),
             Err(unread) => {
-                let failure = BackendError::Unavailable(unread.to_string());
+                let failure = BackendError::from(unread);
                 tried(false, now);
                 log_degraded(MemoryOperation::Ingest, &failure);
                 self.settle_failed(job, &failure, now).await?;
@@ -134,7 +134,7 @@ impl IngestWorker {
         claimed_at: jiff_sqlx::Timestamp,
         now: Timestamp,
     ) -> Result<()> {
-        self.update_job(sql::COMPLETE, job_id, claimed_at, None, None, now)
+        self.update_job(sql::COMPLETE, job_id, claimed_at, Some(now), None, None)
             .await
     }
 
@@ -150,9 +150,9 @@ impl IngestWorker {
             sql::RETRY,
             job_id,
             claimed_at,
+            Some(now),
             Some(error_code),
             Some(next_attempt_at),
-            now,
         )
         .await
     }
@@ -165,15 +165,14 @@ impl IngestWorker {
         claimed_at: jiff_sqlx::Timestamp,
         error_code: &str,
         next_attempt_at: Timestamp,
-        now: Timestamp,
     ) -> Result<()> {
         self.update_job(
             sql::POSTPONE,
             job_id,
             claimed_at,
+            None,
             Some(error_code),
             Some(next_attempt_at),
-            now,
         )
         .await
     }
@@ -189,21 +188,23 @@ impl IngestWorker {
             sql::ABANDON,
             job_id,
             claimed_at,
+            Some(now),
             Some(error_code),
             None,
-            now,
         )
         .await
     }
 
+    /// Runs `statement` on the claimed job, binding after its claim each of
+    /// `now`, `error_code` and `next_attempt_at` that it takes, in that order.
     async fn update_job(
         &self,
         statement: &'static str,
         job_id: &Uuid7,
         claimed_at: jiff_sqlx::Timestamp,
+        now: Option<Timestamp>,
         error_code: Option<&str>,
         next_attempt_at: Option<Timestamp>,
-        now: Timestamp,
     ) -> Result<()> {
         let mut connection = self.database.acquire().await?;
         let mut tx = connection
@@ -214,10 +215,10 @@ impl IngestWorker {
             .execute(&mut *tx)
             .await
             .map_err(error::query("update memory ingest job"))?;
-        let mut query = sqlx::query(statement)
-            .bind(job_id)
-            .bind(claimed_at)
-            .bind(jiff_sqlx::ToSqlx::to_sqlx(now));
+        let mut query = sqlx::query(statement).bind(job_id).bind(claimed_at);
+        if let Some(now) = now {
+            query = query.bind(jiff_sqlx::ToSqlx::to_sqlx(now));
+        }
         if let Some(code) = error_code {
             query = query.bind(code);
         }

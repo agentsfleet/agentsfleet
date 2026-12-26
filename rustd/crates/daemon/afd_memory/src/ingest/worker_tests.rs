@@ -161,16 +161,20 @@ async fn a_grant_that_cannot_be_read_puts_the_turn_back() {
     // Later than any other test of this binary says, so its reading stands.
     let later = af_core::clock::after(now, Duration::from_hours(24));
     let shared = worker.turn_of(&claimed(true), later).await;
-    assert!(shared.is_err(), "the turn is not saved as private");
+    let unread = shared.expect_err("the turn is not saved as private");
+    let unavailable = af_core::error_code::INTERNAL_DB_UNAVAILABLE;
+    assert_eq!(unread.code(), unavailable);
     assert_eq!(
         metrics.gauge("agentsfleet_memory_last_failed_save_seconds", &[]),
         u64::try_from(later.as_second()).ok(),
         "a try that ends here is a failed save"
     );
-    assert!(
-        capture
-            .events()
-            .iter()
-            .any(|event| event.field("event") == Some("memory_backend_degraded"))
-    );
+    let degraded = capture.only("memory_backend_degraded");
+    assert_eq!(degraded.field("error_code"), Some("unavailable"));
+    let cause = degraded.field("cause_error_code");
+    assert_eq!(cause, Some(unavailable.as_str()));
+    let reason = degraded
+        .field("reason")
+        .expect("why the grant was not read");
+    assert!(reason.starts_with("the datastore holding memory would not answer"));
 }

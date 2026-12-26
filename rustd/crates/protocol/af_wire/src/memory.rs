@@ -1,6 +1,7 @@
 //! Durable fleet memory: the load and capture halves, and their byte budgets.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use af_validate::{TEXT_MAX_CHARS, nul_free};
 use garde::Validate;
@@ -18,6 +19,14 @@ use serde::{Deserialize, Serialize};
 /// too long to have been stored cannot name a row.
 // limit: ME07, DB10, FS05
 pub const INDEXED_TEXT_MAX_BYTES: usize = 2704 - 8 - 16 - 8 - 4;
+
+/// The longest a deployment may let one lookup wait for the memory provider.
+///
+/// The daemon then still runs the full-text search, and both must end inside
+/// the runner's call (pinned at compile time in
+/// `afr_supervisor::config::tuning`).
+// limit: ME01
+pub const RECALL_DEADLINE_MAX: Duration = Duration::from_secs(15);
 
 /// The one category that loads before recency is considered, and that
 /// is never swept: a fleet's pinned memory, which every run's prompt

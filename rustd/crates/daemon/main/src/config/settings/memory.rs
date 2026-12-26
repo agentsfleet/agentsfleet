@@ -3,18 +3,13 @@
 
 use std::time::Duration;
 
+use af_wire::memory::RECALL_DEADLINE_MAX;
 use afd_memory::backend::hybrid::{
     DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, DEFAULT_OPENAI_BASE_URL,
 };
 use afd_memory::{DEFAULT_INGEST_TIMEOUT, DEFAULT_RECALL_TIMEOUT};
 use garde::Validate;
 use serde::Deserialize;
-
-/// The longest a lookup may wait for the provider. The runner gives up its
-/// whole call after 20 s, and a lookup the provider did not answer still runs
-/// the full-text search, which Postgres ends after 5 s.
-// limit: ME01
-const RECALL_TIMEOUT_MAX: Duration = Duration::from_secs(15);
 
 /// `[memory]` deployment settings.
 #[derive(Debug, Default, Deserialize, Validate)]
@@ -35,7 +30,7 @@ pub(crate) struct HybridMemorySettings {
     pub llm_model: String,
     #[garde(length(min = 1))]
     pub embed_model: String,
-    #[garde(range(min = 100, max = millis(RECALL_TIMEOUT_MAX)))]
+    #[garde(range(min = 100, max = millis(RECALL_DEADLINE_MAX)))]
     pub recall_timeout_ms: u64,
     #[garde(range(min = 500))]
     pub ingest_timeout_ms: u64,

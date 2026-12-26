@@ -1,6 +1,8 @@
 //! Postgres `memory.entries` operations for hybrid semantic + full-text recall
 //! and transactional fact reconciliation under `memory_runtime`.
 
+use std::sync::Arc;
+
 use af_core::id::Uuid7;
 use afd_db::Db;
 use sqlx::Acquire as _;
@@ -154,10 +156,7 @@ fn row_to_hit(row: SearchRow) -> MemoryHit {
 pub(super) async fn acquire(
     database: &Db,
 ) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, BackendError> {
-    database
-        .acquire()
-        .await
-        .map_err(|err| BackendError::Unavailable(err.to_string()))
+    Ok(database.acquire().await.map_err(crate::Error::from)?)
 }
 
 pub(super) async fn begin_memory_tx(
@@ -175,10 +174,6 @@ pub(super) async fn begin_memory_tx(
     Ok(tx)
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "used directly as a `Result::map_err` adapter across every sqlx call"
-)]
 pub(super) fn db_err(err: sqlx::Error) -> BackendError {
     // The turn's own fault only when Postgres refused its data (classes 22 and
     // 23) or a row it named is gone. A failover, a lost connection or a missing
@@ -188,9 +183,8 @@ pub(super) fn db_err(err: sqlx::Error) -> BackendError {
             .as_database_error()
             .and_then(sqlx::error::DatabaseError::code)
             .is_some_and(|code| code.starts_with("22") || code.starts_with("23"));
-    if refused {
-        BackendError::BadResponse(err.to_string())
-    } else {
-        BackendError::Unavailable(err.to_string())
+    BackendError::Datastore {
+        cause: Arc::new(crate::error::query("read or write memory facts")(err)),
+        refused,
     }
 }
