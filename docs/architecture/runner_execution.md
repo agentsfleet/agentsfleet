@@ -266,6 +266,8 @@ The agent configures the guest kernel to allow memory allocations beyond physica
 
 The agent listens on vsock port 1024. The host sends `CONNECT 1024` through the [monitor's socket](../../rustd/crates/runner/afr_engine_firecracker/src/vsock.rs) after each boot. The client reports `Interrupted` for processes on the previous connection.
 
+Port 1025 [passes a connection on](../../rustd/crates/guest/afg_entry/src/vm/forward.rs) to a server on the guest's own `127.0.0.1`. The host names the server's port in the first four bytes. The browser tools reach Chromium this way.
+
 The [guest startup code](../../rustd/crates/guest/afg_entry/src/vm/linux.rs) reads `--pids-max` from the kernel command line. It applies `[sandbox] pids_max` to `pids.max` in the tenant cgroup. Every tenant process runs under that group.
 
 If creating processes fails with `EAGAIN`, check the process limit. The guest agent runs outside the group and can still answer. At the end of the run, the supervisor [reads the `max` count](../../rustd/crates/runner/afr_supervisor/src/run_loop/park.rs) in `pids.events` through the agent.
@@ -290,7 +292,7 @@ The [guest mounts its own `/dev`](../../rustd/crates/guest/afg_entry/src/vm/linu
 
 #### Only the host reaches the guest agent
 
-- Before reading any bytes, the guest agent checks for the host's vsock context identifier, `2`. It drops all other peers.
+- Before reading any bytes on either port, the guest agent checks for the host's vsock context identifier, `2`. It drops all other peers.
 - The kernel disables vsock loopback, so guest processes cannot connect to their own guest agent.
 - Each microVM's vsock device connects only to its own host socket. That socket belongs to the jail's user and lives inside the jail.
 
@@ -499,7 +501,7 @@ The daemon reuses the checkpoint storage client and purge queue. A generated fil
 
 - If `browser_open` and `browser` are missing, check that both the fleet and its Firecracker assignment allow public access. The verified toolbox must include Chromium and its renderer sandbox helper. Models whose `inputs` list accepts images can also [request a PNG screenshot](../../rustd/crates/runner/afr_agent/src/offer/mod.rs) with `screenshot`.
 - The conversation records tool activity and sources from successful page reads.
-- The runner [starts one browser](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs) on demand and keeps its profile in guest memory. It confirms that the process stopped before final capture.
+- The runner [starts one browser](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs) on demand and keeps its profile in guest memory. Before final capture it confirms that the process stopped, then removes the profile.
 - `scripts/toolbox/guest.sh` rejects guest kernels with vsock loopback enabled.
 - The browser [checks intercepted requests](../../rustd/crates/runner/afr_supervisor/src/browser/session/network.rs) against the run's outbound policy and adds approved names to the guest's read-only hosts map. [Firecracker's network rules](../../rustd/crates/runner/afr_supervisor/src/egress/mod.rs) block reserved addresses and match allowed destinations by IP address.
 - A prestarted microVM accepts only runs with no network and default limits.

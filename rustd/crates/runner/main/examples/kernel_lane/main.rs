@@ -48,6 +48,8 @@ mod filesystems;
 #[cfg(target_os = "linux")]
 mod firecracker;
 #[cfg(target_os = "linux")]
+mod firecracker_browser;
+#[cfg(target_os = "linux")]
 mod firecracker_monitors;
 #[cfg(target_os = "linux")]
 mod firecracker_walls;

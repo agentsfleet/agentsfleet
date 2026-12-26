@@ -34,7 +34,7 @@ af_guest_wire.workspace = true
 # The flags the guest kernel's command line hands `init`.
 clap.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
 tracing.workspace = true
 # The agent's lines go to its error stream, which is the guest's console the
 # runner reads.

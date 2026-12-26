@@ -28,6 +28,7 @@ pub mod uploads;
 mod ending;
 mod entry;
 mod files;
+mod loopback;
 mod output;
 mod search;
 mod sizes;
@@ -39,6 +40,7 @@ pub use self::error::{Error, Result};
 pub use self::files::{
     DirEntry, EntryKind, FileContent, Imported, Listing, MAX_LIST_ENTRIES, MAX_LISTING_BYTES,
 };
+pub use self::loopback::{LOOPBACK_PORT, LOOPBACK_REQUEST_BYTES, loopback_port, loopback_request};
 pub use self::output::{Chunk, EDGE_BYTES, Stream};
 pub use self::protocol::{MAX_READ_BYTES, READ_CHUNK_BYTES};
 pub use self::search::{Found, Hit, Pattern, Search};

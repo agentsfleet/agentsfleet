@@ -9,7 +9,7 @@ mod snapshot;
 use af_egress::{Egress, Mint, Resolve};
 use af_guest_wire::timing::CALL_DEADLINE;
 use af_wire::policy::ExecutionPolicy;
-use afr_guest_client::{AgentSource, GuestAgent, Process};
+use afr_guest_client::{AgentSource, GuestAgent};
 use bytes::Bytes;
 use guffbolt::tools::browser::{Action, Browser, BrowserFuture, Snapshot};
 use guffbolt::tools::{Refusal, code};
@@ -31,7 +31,8 @@ pub(crate) struct RunBrowser<'run> {
 #[derive(Default)]
 struct Held<'run> {
     capture: Option<Bytes>,
-    process: Option<Process>,
+    browser: Option<guest::Launched>,
+    launches: u32,
     session: Option<Session<'run>>,
     spawn_in_doubt: bool,
 }
@@ -81,10 +82,12 @@ impl<'run> RunBrowser<'run> {
         // Cancellation can drop the launch before its process ID arrives.
         // In that case the supervisor has no proof for final capture.
         held.spawn_in_doubt = true;
-        let process = held.process.insert(guest::spawn(agent).await?);
+        held.launches = held.launches.wrapping_add(1);
+        let profile = guest::profile(self.run_id, held.launches);
+        let browser = held.browser.insert(guest::spawn(agent, profile).await?);
         held.spawn_in_doubt = false;
         let ready = async {
-            let peer = guest::connect(agent, process).await?;
+            let peer = guest::connect(agent, &mut browser.process).await?;
             let guard = Egress::new(
                 self.run_id,
                 self.policy,
@@ -110,7 +113,7 @@ impl<'run> RunBrowser<'run> {
                 // The guest already delivered `ProcessEvent::Ended` on this
                 // channel; drop the handle so `close()` does not block on a
                 // drained stream and fail final workspace capture.
-                held.process = None;
+                held.clear(agent).await;
                 return Err(refusal);
             }
             Err(guest::ConnectFailure::Running(refusal)) => return Err(refusal),
@@ -122,7 +125,7 @@ impl<'run> RunBrowser<'run> {
     /// Ends the browser's process group before the supervisor captures the workspace.
     pub(crate) async fn close(&self) -> bool {
         let mut held = self.held.lock().await;
-        if held.process.is_none() {
+        if held.browser.is_none() {
             return !held.spawn_in_doubt;
         }
         let Some(agent) = self.agent.peek() else {
@@ -135,7 +138,7 @@ impl<'run> RunBrowser<'run> {
 impl Held<'_> {
     async fn reap(&mut self, agent: &dyn GuestAgent) -> bool {
         self.session = None;
-        let Some(process) = self.process.as_mut() else {
+        let Some(guest::Launched { process, .. }) = self.browser.as_mut() else {
             return !self.spawn_in_doubt;
         };
         let ending = async {
@@ -156,9 +159,16 @@ impl Held<'_> {
             .await
             .unwrap_or(false);
         if reaped {
-            self.process = None;
+            self.clear(agent).await;
         }
         reaped
+    }
+
+    /// Lets go of a browser the guest said has ended, and of what it stored.
+    async fn clear(&mut self, agent: &dyn GuestAgent) {
+        if let Some(ended) = self.browser.take() {
+            guest::remove(agent, &ended.profile).await;
+        }
     }
 
     fn after<T>(&mut self, result: Result<T, Refusal>) -> Result<T, Refusal> {

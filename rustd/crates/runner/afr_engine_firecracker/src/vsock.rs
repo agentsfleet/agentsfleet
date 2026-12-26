@@ -18,7 +18,7 @@ use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use af_guest_wire::AgentStream;
+use af_guest_wire::{AgentStream, LOOPBACK_PORT, loopback_request};
 use afr_guest_client::route::AgentRoute;
 use backon::{ConstantBuilder, Retryable as _};
 use rustix::fs::{FileType, Mode, OFlags, ResolveFlags};
@@ -118,8 +118,9 @@ impl AgentRoute for VsockRoute {
         Ok(Box::new(stream))
     }
 
-    async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
-        let stream = connect(&self.socket()?, port, self.within).await?;
+    async fn dial_loopback(&self, port: u16) -> io::Result<Box<dyn AgentStream>> {
+        let mut stream = connect(&self.socket()?, LOOPBACK_PORT, self.within).await?;
+        stream.write_all(&loopback_request(port)).await?;
         Ok(Box::new(stream))
     }
 }

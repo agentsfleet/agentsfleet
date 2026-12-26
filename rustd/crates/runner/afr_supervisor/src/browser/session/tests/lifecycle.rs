@@ -7,18 +7,26 @@
 )]
 
 use af_core::test_util::trace::Capture;
-use af_guest_wire::{BROWSER_EXECUTABLE, BROWSER_SANDBOX_HELPER, Ending, Stream};
-use afr_guest_client::{AgentSlot, AgentSource, Events, Process, ProcessId, Unavailable};
+use af_guest_wire::{Ending, Stream};
+use afr_guest_client::{AgentSlot, AgentSource, Events, ProcessId, Spawn, Unavailable};
 use afr_tools::sandbox::{ScriptedGuest, ScriptedProcess};
 use bytes::Bytes;
 use guffbolt::tools::browser::{Action, Browser};
 
 use crate::browser::{Held, RunBrowser, guest};
 
+use super::launch::{PORT, READY, assert_launches_chromium_over, process};
 use super::{FIRST, Fixture, SECOND, Step, code, open_page, scripted_peer, snapshot, startup};
 
-const PORT: u32 = 9_223;
-const READY: &str = "9223 /devtools/browser/test\n";
+/// A Chromium that announces its address, then runs until it is killed.
+fn ready() -> ScriptedProcess {
+    ScriptedProcess::stays_open(READY).on_stderr()
+}
+
+/// The command that removes a profile folder, having removed it.
+fn removed() -> ScriptedProcess {
+    ScriptedProcess::exits("", 0)
+}
 
 fn browser<'a>(fixture: &'a Fixture, source: &'a dyn AgentSource) -> RunBrowser<'a> {
     RunBrowser::new(
@@ -30,10 +38,14 @@ fn browser<'a>(fixture: &'a Fixture, source: &'a dyn AgentSource) -> RunBrowser<
     )
 }
 
+fn assert_removes(asked: &Spawn, profile: &str) {
+    assert_eq!(asked.argv(), ["rm", "-rf", "--", profile]);
+}
+
 #[tokio::test]
 async fn artifact_capture_keeps_only_the_latest_image_and_consumes_it_once() {
     let mut fixture = Fixture::new();
-    fixture.guest.processes = ScriptedGuest::new([ScriptedProcess::stays_open(READY)]);
+    fixture.guest.processes = ScriptedGuest::new([ready()]);
     let slot = AgentSlot::ready(&fixture.guest);
     let browser = browser(&fixture, &slot);
     let steps =
@@ -61,10 +73,7 @@ async fn artifact_capture_keeps_only_the_latest_image_and_consumes_it_once() {
 #[tokio::test]
 async fn starting_over_reaps_the_disconnected_browser_before_opening_another() {
     let mut fixture = Fixture::new();
-    fixture.guest.processes = ScriptedGuest::new([
-        ScriptedProcess::stays_open(READY),
-        ScriptedProcess::stays_open(READY),
-    ]);
+    fixture.guest.processes = ScriptedGuest::new([ready(), removed(), ready(), removed()]);
     let slot = AgentSlot::ready(&fixture.guest);
     let browser = browser(&fixture, &slot);
     let first = startup()
@@ -80,9 +89,7 @@ async fn starting_over_reaps_the_disconnected_browser_before_opening_another() {
     assert_eq!(opened.source.title.as_deref(), Some("First launch"));
     let requests = fixture.guest.processes.spawned();
     assert_eq!(requests.len(), 1);
-    let argv = requests.first().unwrap().argv();
-    assert_eq!(&argv[..3], ["/usr/bin/python3", "-I", "-c"]);
-    assert_eq!(&argv[4..], [BROWSER_EXECUTABLE, BROWSER_SANDBOX_HELPER]);
+    assert_launches_chromium_over(&requests[0], "/dev/shm/chromium-browser-test-1");
     let read = browser.act(Action::Read { find: None }).await.unwrap();
     assert_eq!(read.source.title.as_deref(), Some("Reading"));
     let opened = browser.open(SECOND).await.unwrap();
@@ -99,14 +106,20 @@ async fn starting_over_reaps_the_disconnected_browser_before_opening_another() {
     *fixture.guest.route.lock() = Some((PORT, client));
     let opened = browser.open(FIRST).await.unwrap();
     assert_eq!(opened.source.title.as_deref(), Some("Second launch"));
-    assert_eq!(fixture.guest.processes.spawned().len(), 2);
+    let requests = fixture.guest.processes.spawned();
+    assert_eq!(requests.len(), 3);
+    assert_removes(&requests[1], "/dev/shm/chromium-browser-test-1");
+    assert_launches_chromium_over(&requests[2], "/dev/shm/chromium-browser-test-2");
     assert_eq!(fixture.guest.processes.killed(), [ProcessId::new(1)]);
     assert!(browser.close().await);
     assert_eq!(
         fixture.guest.processes.killed(),
-        [ProcessId::new(1), ProcessId::new(2)]
+        [ProcessId::new(1), ProcessId::new(3)]
     );
     assert!(browser.close().await);
+    let requests = fixture.guest.processes.spawned();
+    assert_eq!(requests.len(), 4);
+    assert_removes(&requests[3], "/dev/shm/chromium-browser-test-2");
     second_peer.await.unwrap();
 }
 
@@ -204,10 +217,14 @@ async fn a_missing_process_ending_cannot_authorize_final_capture() {
     assert_eq!(fixture.guest.processes.killed(), [ProcessId::new(1)]);
 }
 
-fn process(events: Events) -> Process {
-    Process {
-        id: ProcessId::new(1),
-        events,
+/// A browser already launched, whose events a test feeds.
+fn launched(events: Events) -> Held<'static> {
+    Held {
+        browser: Some(guest::Launched {
+            process: process(events),
+            profile: "/dev/shm/chromium-held".to_owned(),
+        }),
+        ..Held::default()
     }
 }
 
@@ -230,13 +247,14 @@ async fn cleanup_refuses_an_interrupted_process_ending() {
     let guest = ScriptedGuest::default();
     let (feed, events) = Events::channel();
     feed.end(Ending::Interrupted, false);
-    let mut held = Held {
-        process: Some(process(events)),
-        ..Held::default()
-    };
+    let mut held = launched(events);
     assert!(!held.reap(&guest).await);
-    assert!(held.process.is_some());
+    assert!(held.browser.is_some());
     assert_eq!(guest.killed(), [ProcessId::new(1)]);
+    assert!(
+        guest.spawned().is_empty(),
+        "a browser that may still write keeps its folder"
+    );
 }
 
 #[tokio::test]
@@ -245,28 +263,35 @@ async fn cleanup_reads_past_stdout_until_it_receives_the_process_ending() {
     let (feed, events) = Events::channel();
     feed.output(Stream::Stdout, Bytes::from_static(b"final output\n"));
     feed.end(Ending::Exited(0), false);
-    let mut held = Held {
-        process: Some(process(events)),
-        ..Held::default()
-    };
+    let mut held = launched(events);
     assert!(held.reap(&guest).await);
-    assert!(held.process.is_none());
+    assert!(held.browser.is_none());
     assert_eq!(guest.killed(), [ProcessId::new(1)]);
 }
 
+// Value: protects=a closed browser gives the sandbox its memory back;
+// fails_when=the folder is removed while a process of the browser still
+// writes, which brings it back for good; seam=the reap over fed events;
+// no_claim=that the guest says so only once every process is gone, which
+// `afg_agent` proves.
 #[tokio::test]
-async fn the_port_announcement_accepts_stdout_chunks_and_ignores_stderr() {
-    let fixture = Fixture::new();
-    let (client, server) = scripted_peer([]);
-    *fixture.guest.route.lock() = Some((PORT, client));
+async fn the_profile_folder_is_removed_only_once_the_browser_has_ended() {
+    let guest = ScriptedGuest::new([removed()]);
     let (feed, events) = Events::channel();
-    feed.output(Stream::Stderr, Bytes::from_static(b"Chromium startup\n"));
-    feed.output(Stream::Stdout, Bytes::from_static(b"9223 /devtools/"));
-    feed.output(Stream::Stdout, Bytes::from_static(b"browser/test\n"));
-    let mut process = process(events);
-    let peer = guest::connect(&fixture.guest, &mut process).await.unwrap();
-    drop(peer);
-    server.await.unwrap();
+    let mut held = launched(events);
+    let mut reaping = Box::pin(held.reap(&guest));
+
+    assert!(futures_util::poll!(&mut reaping).is_pending());
+    feed.output(Stream::Stderr, Bytes::from_static(b"shutting down\n"));
+    assert!(futures_util::poll!(&mut reaping).is_pending());
+    assert_eq!(guest.killed(), [ProcessId::new(1)]);
+    assert!(guest.spawned().is_empty(), "it has not ended yet");
+
+    feed.end(Ending::Signaled(9), false);
+    assert!(reaping.await);
+    let asked = guest.spawned();
+    assert_eq!(asked.len(), 1);
+    assert_removes(&asked[0], "/dev/shm/chromium-held");
 }
 
 #[tokio::test]
@@ -274,7 +299,9 @@ async fn an_early_confirmed_exit_still_authorizes_final_capture_and_relaunch() {
     let mut fixture = Fixture::new();
     fixture.guest.processes = ScriptedGuest::new([
         ScriptedProcess::exits("", 133),
-        ScriptedProcess::stays_open(READY),
+        removed(),
+        ready(),
+        removed(),
     ]);
     let slot = AgentSlot::ready(&fixture.guest);
     let browser = browser(&fixture, &slot);
@@ -284,6 +311,10 @@ async fn an_early_confirmed_exit_still_authorizes_final_capture_and_relaunch() {
     assert_eq!(refused.detail, "The browser closed before it was ready.");
     assert!(browser.close().await);
     assert_eq!(fixture.guest.processes.killed(), []);
+    assert_removes(
+        &fixture.guest.processes.spawned()[1],
+        "/dev/shm/chromium-browser-test-1",
+    );
 
     let (client, server) =
         scripted_peer(startup().into_iter().chain(open_page(FIRST, "Recovered")));
@@ -291,64 +322,6 @@ async fn an_early_confirmed_exit_still_authorizes_final_capture_and_relaunch() {
     let opened = browser.open(FIRST).await.unwrap();
     assert_eq!(opened.source.title.as_deref(), Some("Recovered"));
     assert!(browser.close().await);
-    assert_eq!(fixture.guest.processes.killed(), [ProcessId::new(2)]);
+    assert_eq!(fixture.guest.processes.killed(), [ProcessId::new(3)]);
     server.await.unwrap();
-}
-
-#[tokio::test]
-async fn bad_announcements_and_an_early_exit_are_refused_before_dialing() {
-    let fixture = Fixture::new();
-    for (output, expect_exited) in [
-        (b"\xff\n".as_slice(), false),
-        (b"9223\n", false),
-        (b"none /devtools/browser/test\n", false),
-        (b"", true),
-    ] {
-        let (feed, events) = Events::channel();
-        feed.output(Stream::Stdout, Bytes::from_static(output));
-        feed.end(Ending::Exited(1), false);
-        let mut process = process(events);
-        let failure = guest::connect(&fixture.guest, &mut process)
-            .await
-            .unwrap_err();
-        let (exited, refusal) = match failure {
-            guest::ConnectFailure::Exited(refusal) => (true, refusal),
-            guest::ConnectFailure::Running(refusal) => (false, refusal),
-        };
-        assert_eq!(exited, expect_exited, "output={output:?}");
-        assert_eq!(refusal.code, code::BROWSER_UNAVAILABLE);
-        assert_eq!(refusal.detail, "The browser closed before it was ready.");
-    }
-    let (feed, events) = Events::channel();
-    feed.output(Stream::Stdout, Bytes::from(vec![b'x'; 5_000]));
-    let mut oversized = process(events);
-    assert!(matches!(
-        guest::connect(&fixture.guest, &mut oversized).await,
-        Err(guest::ConnectFailure::Running(refusal)) if refusal.code == code::BROWSER_UNAVAILABLE
-    ));
-
-    let (feed, events) = Events::keeping(4);
-    feed.output(Stream::Stderr, Bytes::from_static(b"1234567890abcdef"));
-    let mut omitted = process(events);
-    assert!(matches!(
-        guest::connect(&fixture.guest, &mut omitted).await,
-        Err(guest::ConnectFailure::Running(refusal)) if refusal.code == code::BROWSER_UNAVAILABLE
-    ));
-}
-
-#[tokio::test]
-async fn a_guest_without_a_port_route_refuses_the_browser_connection() {
-    let (feed, events) = Events::channel();
-    feed.output(Stream::Stdout, Bytes::from_static(READY.as_bytes()));
-    let mut process = process(events);
-    let failure = guest::connect(&ScriptedGuest::default(), &mut process)
-        .await
-        .unwrap_err();
-    let (exited, refusal) = match failure {
-        guest::ConnectFailure::Exited(refusal) => (true, refusal),
-        guest::ConnectFailure::Running(refusal) => (false, refusal),
-    };
-    assert!(!exited);
-    assert_eq!(refusal.code, code::BROWSER_UNAVAILABLE);
-    assert_eq!(refusal.detail, "The browser connection did not open.");
 }

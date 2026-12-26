@@ -125,9 +125,9 @@ impl GuestAgent for Client {
         .await
     }
 
-    async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
+    async fn dial_loopback(&self, port: u16) -> io::Result<Box<dyn AgentStream>> {
         let route = self.route.as_ref().ok_or(io::ErrorKind::Unsupported)?;
-        route.dial_port(port).await
+        route.dial_loopback(port).await
     }
 
     async fn read_file(&self, path: &str, max_bytes: u64) -> Result<FileContent> {
