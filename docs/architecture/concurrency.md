@@ -87,7 +87,7 @@ The [runner crates](./runner_execution.md#crates) communicate with the daemon an
 | Workers (N) | `worker_pool::serve`, one `JoinSet` | Each worker owns its run and sandbox (C5). One coordinator tracks busy lanes. | During normal shutdown, workers have 35 seconds to finish accepted work and 5 seconds for cleanup. The runner then cancels and joins remaining workers. |
 | Park keeper | `Parks::start` | Parked sandboxes kept for a fleet's next run, owned by the task | `parks.shutdown()` after the join destroys every park |
 | Warm-slot keeper | `afr_engine`'s `WarmSlots::start` on a Firecracker runner | The task boots microVMs ahead of time. A run claims one through a channel. | `WarmSlots::shutdown` stops starting new machines, waits for current starts and destroys unclaimed machines. |
-| Guest agent link, one per sandbox | `afr_guest_client` over a socket pair or vsock | The client reconnects when a call finds the sandbox's guest agent connection closed. | Ends with its sandbox |
+| Guest agent link, one per sandbox | `afr_guest_client` over a socket pair or vsock | The guest agent has at most eight calls at once; the rest wait their turn. The client reconnects when a call finds the sandbox's guest agent connection closed. | Ends with its sandbox |
 
 Workers keep unacknowledged reports in memory. If the runner process exits first, it can lose those reports.
 See [results and acknowledgements](runner_protocol.md#results-and-acknowledgements) for retries.
