@@ -124,7 +124,7 @@ test("typed chat outcomes remain readable in dark and light appearance", async (
   expect(errors).toEqual([]);
 });
 
-test("an oversized file stays local and a refused multipart send keeps its draft", async ({page, chatProbe}) => {
+test("a refused multipart send keeps its draft and resends the same file", async ({page, chatProbe}) => {
   const sent: {message: unknown; bytes: Buffer; filename: string}[] = [];
   const posts: string[] = [];
   page.on("request", request => {if (request.method() === "POST") posts.push(new URL(request.url()).pathname);});
