@@ -6,7 +6,7 @@ import type {Schedule} from "@/lib/api/schedule-types";
 import {SCHEDULE_RUN_STATE} from "@/lib/api/schedule-types";
 import {scheduleStateText} from "@/lib/api/schedule-status";
 
-// setTimeout holds its delay in a signed 32-bit integer; a longer one fires at once.
+// not a limit: setTimeout holds a signed 32-bit integer; the effect re-arms until instant
 const MAX_TIMER_MS = 2_147_483_647;
 const WAKEUP_PREFIX = "text-foreground @max-[8.75rem]:sr-only";
 

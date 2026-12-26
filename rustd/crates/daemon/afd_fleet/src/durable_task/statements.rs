@@ -36,7 +36,6 @@ pub(super) async fn apply(
     edit: &DurableTaskStatements,
 ) -> Result<DurableTaskSnapshot> {
     let parsed = decision::compile::statements(&edit.questions)?;
-    tasks.dependencies.policy.statements(&parsed)?;
     let questions = decision::compile::questions(&parsed)?;
     let wake = Continuation::read_next(tasks, scope, durable_task_id, CONTEXT).await?;
     let prepared = tasks.turns.prepare(wake.turn()).await?;

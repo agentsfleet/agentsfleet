@@ -11,6 +11,7 @@ use super::{DurableTaskScope, DurableTasks, head, transaction};
 use crate::{Result, error::query};
 
 /// Initial backoff delay after transient `HeadRefresh::Unavailable`.
+// limit: DT07
 pub const HEAD_REFRESH_RETRY_INITIAL_SECS: u64 = 2;
 
 /// Maximum backoff delay for `head_refresh_retry` timers.

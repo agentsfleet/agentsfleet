@@ -181,7 +181,6 @@ pub(crate) fn durable_task_dependencies(
     database: Db,
 ) -> afd_fleet::durable_task::DurableTaskDependencies {
     afd_fleet::durable_task::DurableTaskDependencies {
-        policy: afd_fleet::durable_task::policy::DurableTaskPolicy::default(),
         admin_workspace: None,
         github: None,
         storage: None,

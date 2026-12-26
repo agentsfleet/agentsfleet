@@ -54,7 +54,6 @@ pub(crate) struct Tuning {
     pub slack: SlackTuning,
     pub mail: MailTuning,
     pub metrics: MetricTuning,
-    pub default_wake_queue_size: usize,
 }
 
 /// `[server]`'s timing, fan-out and body keys.
@@ -136,7 +135,6 @@ impl From<&super::settings::ConfigToml> for Tuning {
             slack: settings.apps.slack,
             mail: settings.apps.mail,
             metrics: MetricTuning::from(&settings.telemetry),
-            default_wake_queue_size: settings.nats.default_wake_queue_size,
         }
     }
 }

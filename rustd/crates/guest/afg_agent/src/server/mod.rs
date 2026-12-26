@@ -46,6 +46,7 @@ use af_guest_wire::tree::Tracker;
 /// Output lines that may wait for the writer, across every process on the
 /// connection: 64 pipe reads, about 1 MiB of output. Past it a process's
 /// output waits.
+// limit: TL13
 const OUTPUT_LINES_IN_FLIGHT: usize = 64;
 
 /// The guest agent took its socket and waits for the supervisor.

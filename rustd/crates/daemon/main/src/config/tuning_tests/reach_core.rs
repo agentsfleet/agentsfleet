@@ -69,13 +69,6 @@ fn database_values_are_defaults_the_environment_overrides() -> Checked {
 }
 
 #[test]
-fn nats_values_size_the_wake_queue() -> Checked {
-    let tuning = tuned("[nats]\ndefault_wake_queue_size=8")?;
-    assert_eq!(tuning.default_wake_queue_size, 8);
-    Ok(())
-}
-
-#[test]
 fn runners_values_reach_the_runtime() -> Checked {
     let tuning = tuned(
         "[runner.stream]\nmax_message_mib=16\nmax_control_message_mib=1\n\

@@ -53,6 +53,7 @@ const CPU_PERIOD_MICROS: u64 = 100_000;
 /// Thousandths of a core in one core.
 const MILLIS_PER_CORE: u64 = 1_000;
 /// How often a killed cgroup's removal is retried while its last process dies.
+// limit: RN22
 const DRAIN_POLL: Duration = Duration::from_millis(5);
 /// How many retries before removal gives up: five seconds' worth.
 // limit: RN22

@@ -39,6 +39,7 @@ const FROZEN_STATE: &str = "frozen";
 /// The running state's name, likewise.
 const THAWED_STATE: &str = "thawed";
 /// How often a freeze or thaw is checked for having settled.
+// limit: RN22
 const SETTLE_POLL: Duration = Duration::from_millis(5);
 /// How many checks before the kernel is taken not to settle: one second's
 /// worth, since a freeze waits only for every task to reach a stop point.

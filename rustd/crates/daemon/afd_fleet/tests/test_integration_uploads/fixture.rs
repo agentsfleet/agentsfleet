@@ -52,7 +52,6 @@ impl Fixture {
             Runs::new(db.clone(), bus.clone(), Entropy::new()),
             Turns::new(db.clone(), bus, Entropy::new()),
             DurableTaskDependencies {
-                policy: afd_fleet::durable_task::policy::DurableTaskPolicy::default(),
                 admin_workspace: None,
                 biller: Arc::new(afd_billing::ledger::LedgerBiller::new(db.clone())),
                 providers: afd_credential::provider::Providers::new(

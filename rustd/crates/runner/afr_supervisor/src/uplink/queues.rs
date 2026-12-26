@@ -29,13 +29,21 @@ pub(crate) struct Receivers {
     pub(crate) progress: mpsc::Receiver<Outbound>,
 }
 
+/// Progress frames held for the uplink writer before newer ones drop on `try_send`.
+// limit: RN15
+const PROGRESS_QUEUE: usize = 16;
+
 impl Queues {
     pub(crate) fn new() -> (Self, Receivers) {
+        // not a limit: async channel buffer; send awaits with backpressure up to the frame's own deadline
         let (priority, priority_rx) = mpsc::channel(64);
+        // not a limit: async channel buffer; send awaits with backpressure up to the frame's own deadline
         let (control, control_rx) = mpsc::channel(16);
+        // not a limit: async channel buffer; send awaits with backpressure up to the frame's own deadline
         let (work, work_rx) = mpsc::channel(16);
+        // not a limit: async channel buffer; send awaits with backpressure up to the frame's own deadline
         let (reports, reports_rx) = mpsc::channel(16);
-        let (progress, progress_rx) = mpsc::channel(16);
+        let (progress, progress_rx) = mpsc::channel(PROGRESS_QUEUE);
         (
             Self {
                 priority,
