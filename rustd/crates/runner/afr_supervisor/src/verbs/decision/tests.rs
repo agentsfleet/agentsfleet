@@ -152,6 +152,26 @@ async fn an_unusable_success_reply_is_unknown_and_never_qualifies_for_a_status_r
     Ok(())
 }
 
+// Value: protects=a check whose provider stayed silent says it was not answered
+// in time; fails_when=the request's own deadline reads as a lost connection;
+// seam=one real request to a listener that never answers.
+#[tokio::test]
+async fn a_request_that_ran_out_of_time_is_a_timeout() -> TestResult {
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let server = TestHttpsServer::with_headers(StatusCode::OK, Vec::new(), false, HeaderMap::new());
+    let request = server
+        .await?
+        .client()
+        .get(format!("https://{}", silent.local_addr()?))
+        .timeout(Duration::from_millis(20));
+    let Err(late) = request.send().await else {
+        return Err("a silent provider answered".into());
+    };
+    let failure = af_providers::Error::lost(late);
+    assert_eq!(unavailable(&failure), DecisionUnavailableCause::Timeout);
+    Ok(())
+}
+
 #[test]
 fn a_provider_delay_past_the_budget_buys_no_retry() {
     let cause = DecisionUnavailableCause::ProviderStatus {

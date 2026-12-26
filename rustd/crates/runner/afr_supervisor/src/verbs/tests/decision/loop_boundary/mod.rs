@@ -47,14 +47,17 @@ async fn exercise(mode: &'static str) {
     server.stop();
 }
 
-/// What a person reads when the check behaved as `mode`: it never answered, or
-/// its answer could not be used.
+/// What a person reads when the check behaved as `mode`: it never answered, its
+/// answer could not be used, or it was never made.
 fn reason(mode: &str) -> &'static str {
     match mode {
         "refused" | "stale" => {
             "we could not check whether the goal is met, because the check sent an answer we could not read"
         }
-        _ => "we could not check whether the goal is met, because the check did not answer in time",
+        "issued" | "unknown" => {
+            "we could not check whether the goal is met, because the check did not answer in time"
+        }
+        _ => "we could not check whether the goal is met, because the check could not be made",
     }
 }
 

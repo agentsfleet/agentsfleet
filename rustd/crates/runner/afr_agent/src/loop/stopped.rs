@@ -1,7 +1,12 @@
 //! Why a run ended before it finished: its report's detail, and the only words
 //! a person gets about a task run that left no goal report.
 
+use af_core::error_code;
+use af_wire::durable_task::{DecisionReceipt, DecisionUnavailableCause};
+use afr_tools::verbs::Unanswered;
+
 use super::{Ending, Harness};
+use crate::error::ErrorKind;
 
 pub(super) const NO_GOAL_CHECK: &str =
     "the task's goal check could not run, because no decision model is assigned to this run";
@@ -11,6 +16,10 @@ pub(super) const EVIDENCE_UNAVAILABLE: &str =
 pub(super) const OUT_OF_CREDIT: &str = "the task's goal check could not run, because the workspace is out of credit (add credit first)";
 pub(super) const GOAL_LATE: &str =
     "we could not check whether the goal is met, because the check did not answer in time";
+pub(super) const GOAL_KEY_REFUSED: &str = "we could not check whether the goal is met, because the check's model provider refused its key";
+pub(super) const GOAL_NO_KEY: &str = "we could not check whether the goal is met, because no key is set for the check's model provider";
+pub(super) const GOAL_NOT_MADE: &str =
+    "we could not check whether the goal is met, because the check could not be made";
 pub(super) const GOAL_UNREADABLE: &str = "we could not check whether the goal is met, because the check sent an answer we could not read";
 pub(super) const TASK_UNREADABLE: &str = "the task's new input or saved changes could not be read";
 pub(super) const HEAD_MOVED: &str = "the pull request changed while the run was working on it";
@@ -58,6 +67,33 @@ impl Harness<'_, '_> {
             tracing::warn!(event, error_code, reason);
         }
         self.stopped(reason)
+    }
+}
+
+/// What a person reads about a goal check that gave no judgment.
+pub(super) fn unjudged(failure: &crate::Error) -> &'static str {
+    match failure.kind() {
+        ErrorKind::GoalUnreadable => GOAL_UNREADABLE,
+        ErrorKind::GoalUnanswered { failure } => match failure {
+            None
+            | Some(DecisionReceipt::Unknown {
+                cause: DecisionUnavailableCause::Timeout,
+            }) => GOAL_LATE,
+            Some(DecisionReceipt::Unknown {
+                cause:
+                    DecisionUnavailableCause::ProviderStatus {
+                        status: 401 | 403, ..
+                    },
+            }) => GOAL_KEY_REFUSED,
+            Some(_made) => GOAL_NOT_MADE,
+        },
+        ErrorKind::DurableTaskNative {
+            reason: Unanswered::Refused(Some(code)),
+        } if *code == error_code::RUN_RENEWAL_NO_CREDITS => OUT_OF_CREDIT,
+        ErrorKind::DurableTaskNative {
+            reason: Unanswered::Refused(Some(code)),
+        } if *code == error_code::PROVIDER_PLATFORM_KEY_MISSING => GOAL_NO_KEY,
+        _not_made => GOAL_NOT_MADE,
     }
 }
 

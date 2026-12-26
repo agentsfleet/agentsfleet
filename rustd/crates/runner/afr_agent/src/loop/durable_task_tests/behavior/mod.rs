@@ -160,6 +160,7 @@ fn evaluation(choice: &str, confidence: Option<f64>, statement: f64) -> Decision
             },
             disposition: DecisionRecordDisposition::Current,
         })),
+        failure: None,
     }
 }
 

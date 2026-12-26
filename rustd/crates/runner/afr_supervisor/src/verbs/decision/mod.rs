@@ -65,6 +65,7 @@ impl FencedVerbs<'_> {
                         call_id,
                         state,
                         recorded,
+                        failure: None,
                     });
                 }
                 DecisionReservationResult::Dispatch { call_id, dispatch } => {
@@ -145,10 +146,7 @@ impl FencedVerbs<'_> {
         let retry = wait
             .and_then(|wait| retry_delay(&receipt, wait))
             .map(|delay| (delay, expires_at));
-        let recorded = match &receipt {
-            DecisionReceipt::Provider { result } => Some(result.clone()),
-            DecisionReceipt::Unknown { .. } | DecisionReceipt::NotSent { .. } => None,
-        };
+        let made = receipt.clone();
         let input = garde::Unvalidated::new(af_wire::durable_task::DecisionReceiptInput {
             fencing_token: self.fencing_token,
             receipt,
@@ -169,18 +167,22 @@ impl FencedVerbs<'_> {
             af_wire::activity::ActivityFrame::DurableTaskDecisionCompleted(progress),
         )
         .await;
-        Ok(finish_dispatch(call_id, request, recorded, &result, retry))
+        Ok(finish_dispatch(call_id, request, made, &result, retry))
     }
 }
 
 fn finish_dispatch(
     call_id: String,
     request: af_wire::decision::DecisionRequest,
-    recorded: Option<af_wire::decision::DecisionResult>,
+    made: DecisionReceipt,
     result: &af_wire::durable_task::DecisionReceiptResult,
     retry: Option<(std::time::Duration, jiff::Timestamp)>,
 ) -> Dispatched {
     let retry = retry.filter(|_| result.state == DecisionCallState::Unknown);
+    let (recorded, failure) = match made {
+        DecisionReceipt::Provider { result } => (Some(result), None),
+        failure => (None, Some(failure)),
+    };
     let recorded = recorded
         .filter(|_| result.state == DecisionCallState::Known)
         .map(|result_body| {
@@ -195,6 +197,7 @@ fn finish_dispatch(
             call_id,
             state: result.state,
             recorded,
+            failure,
         },
         retry,
     )

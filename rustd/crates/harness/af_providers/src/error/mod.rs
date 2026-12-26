@@ -121,6 +121,14 @@ impl Error {
         )
     }
 
+    /// Whether this decision's request ran out of time before its whole reply.
+    #[must_use]
+    pub fn decision_timed_out(&self) -> bool {
+        matches!(self.kind(), ErrorKind::Lost { source } if source
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_timeout))
+    }
+
     /// A refusal with `status`, which no retry changes.
     #[must_use]
     pub fn refused(status: u16) -> Self {

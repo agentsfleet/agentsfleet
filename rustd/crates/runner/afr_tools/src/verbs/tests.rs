@@ -202,6 +202,7 @@ fn a_decision_evaluation_debug_view_omits_the_recorded_receipt() {
         call_id: ID.to_owned(),
         state: af_wire::durable_task::DecisionCallState::Unknown,
         recorded: None,
+        failure: None,
     };
     assert_eq!(
         format!("{evaluation:?}"),

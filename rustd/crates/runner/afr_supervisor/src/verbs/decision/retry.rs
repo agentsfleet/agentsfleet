@@ -10,6 +10,9 @@ use backon::{BackoffBuilder as _, ExponentialBuilder};
 
 /// Why a call that left without an answer has none, as its receipt says it.
 pub(super) fn unavailable(failure: &af_providers::Error) -> DecisionUnavailableCause {
+    if failure.decision_timed_out() {
+        return DecisionUnavailableCause::Timeout;
+    }
     failure
         .decision_status()
         .map_or(DecisionUnavailableCause::Transport, |status| {

@@ -132,6 +132,7 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
                 reason: DecisionInvalid::Answers,
             } => DecisionOutcome::InvalidAnswers,
         },
+        Err(error) if error.decision_timed_out() => DecisionOutcome::Timeout,
         Err(error) => match error.kind() {
             ErrorKind::DecisionEndpoint { .. }
             | ErrorKind::DecisionBuild { .. }
@@ -149,13 +150,6 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
             ErrorKind::DecisionStatus { .. } => DecisionOutcome::ProviderFailure,
             ErrorKind::DecisionOversize => DecisionOutcome::Oversize,
             ErrorKind::Unreadable { .. } => DecisionOutcome::Malformed,
-            ErrorKind::Lost { source }
-                if source
-                    .downcast_ref::<reqwest::Error>()
-                    .is_some_and(reqwest::Error::is_timeout) =>
-            {
-                DecisionOutcome::Timeout
-            }
             ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
             | ErrorKind::Ended { .. }

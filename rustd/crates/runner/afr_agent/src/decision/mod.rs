@@ -11,7 +11,7 @@ pub(crate) mod goal;
 use crate::Result;
 use af_providers::Provider;
 use af_wire::durable_task::{
-    DecisionDurableTaskVersion, DurableTaskContext, DurableTaskInputsQuery,
+    DecisionDurableTaskVersion, DecisionReceipt, DurableTaskContext, DurableTaskInputsQuery,
     DurableTaskInputsResponse,
 };
 use afr_tools::RunVerbs;
@@ -32,6 +32,12 @@ pub(crate) fn unavailable() -> crate::Error {
 
 pub(crate) fn unreadable() -> crate::Error {
     crate::error::ErrorKind::GoalUnreadable.into()
+}
+
+/// The goal check has no answer, for the reason in `failure`; none means that
+/// the time for one ran out.
+pub(crate) fn unanswered(failure: Option<DecisionReceipt>) -> crate::Error {
+    crate::error::ErrorKind::GoalUnanswered { failure }.into()
 }
 
 pub(crate) fn boundary(
@@ -57,20 +63,6 @@ pub(crate) fn exceeds_input(failure: &crate::Error) -> bool {
     matches!(failure.kind(), crate::error::ErrorKind::DurableTaskNative {
         reason: afr_tools::verbs::Unanswered::Refused(Some(code)),
     } if *code == af_core::error_code::PAYLOAD_TOO_LARGE)
-}
-
-/// Whether `agentsfleetd` refused a decision because the workspace's wallet
-/// cannot cover it.
-pub(crate) fn out_of_credit(failure: &crate::Error) -> bool {
-    matches!(failure.kind(), crate::error::ErrorKind::DurableTaskNative {
-        reason: afr_tools::verbs::Unanswered::Refused(Some(code)),
-    } if *code == af_core::error_code::RUN_RENEWAL_NO_CREDITS)
-}
-
-/// Whether the goal check answered and its answer could not be used, as
-/// against no answer in time.
-pub(crate) fn is_unreadable(failure: &crate::Error) -> bool {
-    matches!(failure.kind(), crate::error::ErrorKind::GoalUnreadable)
 }
 
 /// Whether `failure` is a model step that ended before its answer was whole.

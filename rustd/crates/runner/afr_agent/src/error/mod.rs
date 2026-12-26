@@ -50,6 +50,12 @@ pub(crate) enum ErrorKind {
     /// other work, or picks no next step.
     #[error("the goal check's answer could not be used")]
     GoalUnreadable,
+    /// The goal check has no answer: its call's own receipt says why, or none
+    /// arrived in time.
+    #[error("the goal check was not answered: {failure:?}")]
+    GoalUnanswered {
+        failure: Option<af_wire::durable_task::DecisionReceipt>,
+    },
     /// A tool-free model step ended before its answer was whole.
     #[error("a model step ended before its answer was whole")]
     AnswerCut,
@@ -153,6 +159,7 @@ impl Error {
             | ErrorKind::RecoveryMemory { .. } => error_code::RUN_CHECKPOINT_INCOMPATIBLE,
             ErrorKind::DurableTaskDecision
             | ErrorKind::GoalUnreadable
+            | ErrorKind::GoalUnanswered { .. }
             | ErrorKind::AnswerCut
             | ErrorKind::DurableTaskBoundary { .. } => error_code::INTERNAL_OPERATION_FAILED,
             ErrorKind::DurableTaskNative {
@@ -183,6 +190,7 @@ impl Error {
             | ErrorKind::RecoveryMemory { .. } => None,
             ErrorKind::DurableTaskDecision
             | ErrorKind::GoalUnreadable
+            | ErrorKind::GoalUnanswered { .. }
             | ErrorKind::AnswerCut
             | ErrorKind::DurableTaskBoundary { .. } => None,
             ErrorKind::DurableTaskNative { .. }

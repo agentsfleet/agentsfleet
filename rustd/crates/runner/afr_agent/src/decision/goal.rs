@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{PreparedDurableTask, identity, unavailable, unreadable, version};
+use super::{PreparedDurableTask, identity, unanswered, unavailable, unreadable, version};
 use crate::Result;
 use af_wire::{
     decision::{
@@ -130,12 +130,15 @@ fn log_unmet(
     );
 }
 
-/// The current, known answers of `evaluation`. A call still unknown was not
-/// answered in time; a superseded record, a refusal or an invalid reply is an
-/// answer that cannot be used.
+/// The current, known answers of `evaluation`. A call without them says why
+/// when this run made it; a superseded record, a refusal or an invalid reply is
+/// an answer that cannot be used.
 fn answers(evaluation: &DecisionEvaluation) -> Result<&BTreeMap<String, DecisionAnswer>> {
-    if evaluation.state != DecisionCallState::Known {
-        return Err(unavailable());
+    match evaluation.state {
+        DecisionCallState::Known => {}
+        // Another worker's call, which left this run no reason.
+        DecisionCallState::NotSent if evaluation.failure.is_none() => return Err(unavailable()),
+        _unanswered => return Err(unanswered(evaluation.failure.clone())),
     }
     let recorded = evaluation.recorded.as_ref().ok_or_else(unreadable)?;
     if recorded.disposition != DecisionRecordDisposition::Current {

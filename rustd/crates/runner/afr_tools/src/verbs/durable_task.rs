@@ -1,6 +1,6 @@
 //! The root coordinator receives accounted evidence, never a dispatch credential.
 
-use af_wire::durable_task::{DecisionCallState, DecisionRecorded};
+use af_wire::durable_task::{DecisionCallState, DecisionReceipt, DecisionRecorded};
 
 /// A native physical call and its non-secret, originally bound result.
 /// Existing unresolved reservations remain unresolved; reading never sends again.
@@ -11,6 +11,8 @@ pub struct DecisionEvaluation {
     pub state: DecisionCallState,
     /// Absent until a complete provider receipt is available.
     pub recorded: Option<Box<DecisionRecorded>>,
+    /// Why the call this run made got no answer; absent for one it only read.
+    pub failure: Option<DecisionReceipt>,
 }
 
 impl std::fmt::Debug for DecisionEvaluation {
