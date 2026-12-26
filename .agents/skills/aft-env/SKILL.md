@@ -365,7 +365,7 @@ Workspace secrets stay scoped to each workspace (`/w/<WORKSPACE_ID>/secrets`).
 
 The Model Context Protocol (MCP) server lets an AI app such as Claude reach `agentsfleet`.
 The [MCP server playbook](../../../playbooks/operations/mcp_server/001_playbook.md) owns its Clerk settings and its hostname, and a wipe keeps both.
-Its last check needs Clerk CLI 4.5.0 or later, signed in and linked to our application.
+The playbook's check 5 needs Clerk CLI 4.5.0 or later, signed in and linked to our application.
 
 1. Read the address that the daemon publishes. It must equal the playbook table's address for `<ENV>`:
    ```bash

@@ -25,7 +25,7 @@ The Human follows [Open the hostname](../../operations/mcp_server/001_playbook.m
 When the API hostname is not listed, they add only the `CNAME` record now.
 
 This release deploys `cloudflared-prod` with the merged rule only when that app has no machines.
-If it was already running, deploy it after the release with that section's command, then check `/readyz`.
+If it already has machines, running or stopped, deploy it after the release with that section's command, then check `/readyz`.
 
 ## Steps
 
@@ -41,7 +41,7 @@ If it was already running, deploy it after the release with that section's comma
 3. The Human approves the exact version and tag `v$(cat VERSION)`. Record the approval verbatim.
 4. Push the tag and watch the run with the [production release commands](../../deploy/prod/001_playbook.md#steps).
 5. If `https://app.agentsfleet.net` does not reach the production Vercel deployment, the Human attaches the domain.
-6. Once the web app is live, the Human [lets AI apps ask for access](../../operations/mcp_server/001_playbook.md#let-any-app-ask-for-access).
+6. Once the live consent page marks an app's self-chosen name as unchecked, the Human [lets AI apps ask for access](../../operations/mcp_server/001_playbook.md#let-any-app-ask-for-access). Until then, leave this step open.
 7. Record the tag, commit, run identifier as `PROD_RELEASE_RUN_ID` and every job result.
 
 ## Verify it works

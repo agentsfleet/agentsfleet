@@ -98,7 +98,7 @@ Person                                          Underneath
 | `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | EDIT, with the owner's approval | §2: the public check after a deploy |
 | `.agents/skills/{aft-env,aft-readiness}/SKILL.md` | EDIT | §6: the AI app checks and the missing live cases |
 | `./VERSION`, `cli/package.json`, `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | the owner's version, 0.460.0 |
-| The separate `agentsfleet/docs` repository, branch `chore/m275-mcp-server-changelog` | EDIT, landed before `M275_004`'s PR merges | §5: the guide at `https://docs.agentsfleet.net/ai-apps`, and the changelog entry |
+| The separate `agentsfleet/docs` repository, branch `chore/m275-mcp-server-changelog` | EDIT, landed before `M275_004`'s second PR merges, the one that carries its §1 | §5: the guide at `https://docs.agentsfleet.net/ai-apps`, and the changelog entry |
 
 ## Applicable Rules
 
@@ -191,7 +191,7 @@ Both ends are anchored. A bare `/mcp` would also match `/v1/workspaces/{workspac
 | 3 | Add the hostname and its path expression to the tunnel, with its DNS record | Owner | **The server is open** |
 | 4 | Run the public check, then sign in from the apps in Dimensions 1.2, 2.4 and 5.1 | CI, then owner | Nothing more |
 
-**To close the server, remove the hostname and its DNS record.** The API is untouched. `M275_004`'s PR merges after step 3 on development, because its page would otherwise show an address that does not resolve. To hide that address later, unset `[mcp] resource_url` and deploy.
+**To close the server, remove the hostname and its DNS record.** The API is untouched. `M275_004`'s second PR merges after step 3 on development, because its page would otherwise show an address that does not resolve. To hide that address later, unset `[mcp] resource_url` and deploy.
 
 **Before step 3, find out which settings the tunnel obeys.** Both tunnels were created in Cloudflare's dashboard and start with a token and a `config.yml`. The moment Cloudflare sends such a tunnel routes from the dashboard, they replace every rule in `config.yml`; the file counts only until then (`UpdateConfig` in `cloudflared`'s `orchestrator.go`).
 
@@ -225,7 +225,7 @@ A dashboard section was built here and reviewed, and the owner rejected its desi
 
 ### §5 — The owner connects real apps
 
-The public guide, `https://docs.agentsfleet.net/ai-apps`, is written from these sign-ins. It has one heading for each app that signed in and one for any other. It also covers what an app can do, checking who is asking, disconnecting and common refusals. `M275_004`'s pages link to it, so it is published before they merge.
+The public guide, `https://docs.agentsfleet.net/ai-apps`, is written from these sign-ins. It has one heading for each app that signed in and one for any other. It also covers what an app can do, checking who is asking, disconnecting and common refusals. `M275_004`'s second PR links to it, so the guide is published before that merges.
 
 - **Dimension 5.1** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual): on development, before this spec closes, the owner pastes the address into Claude and Cursor. They send a message from each and read the reply. A screenshot from each shows the fleet's reply and no token, and both land in the PR
 - **Dimension 5.2** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
@@ -348,7 +348,7 @@ N/A: no files deleted.
 5. **What we build** — A playbook, a hostname, a guide and the skill checks that prove them.
 6. **What we do NOT build** — A connected-apps page or directory listings, for the reasons above.
 7. **Fit with existing features** — The same daemon and tunnel carry it. The API hostname does not change.
-8. **Surface order** — The hostname opens, then `M275_004` ships what people see, then registration opens.
+8. **Surface order** — `M275_004` §2 ships the approval page, then the hostname and registration open, then the rest of `M275_004` ships.
 9. **Dashboard restraint** — None here: `M275_004` owns it.
 10. **Confused-user next step** — The guide covers sign-in, refusals and disconnecting for that app.
 

@@ -148,6 +148,7 @@ A named app stays only once someone has signed in from it. The public guide will
 - **Dimension 1.2** — an unready deployment promises nothing → Test `shows nothing without a published address` (unit, Vitest): a `404`, a dropped connection and a malformed address each show nothing, and the page still works
 - **Dimension 1.3** — a person can finish it in a browser → Test `ai-apps.spec.ts` (e2e, Playwright): from **Apps & tools**, each app's value is copied and shown, at 320, 390 and 1440 pixels, by keyboard alone
 - **Dimension 1.4** — the event names only the app → Test `the setup event carries only the app` (unit, Vitest): a refused copy sends nothing, and a finished one sends one fixed word
+- **Dimension 1.5** — a fault can be told from an empty deployment → Test `logs why the address could not be read` (unit, Vitest): a dropped connection and a malformed address each log one reason without the address, and a `404` logs nothing
 
 ### §2 — The approval page says who is asking
 
@@ -214,6 +215,7 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 | Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
 |----------------|----------|------------|--------------------|---------------|------|
 | `ai_app_setup_used` | product | a copy succeeds, or a person opens an app's link | app (`claude`, `claude_code`, `cursor`, `chatgpt`, `vscode`, `other`) | no address, workspace or person | `the setup event carries only the app` |
+| `mcp_address_unreadable` (server log) | operator | the discovery read fails, or names a malformed address | reason (`unreachable`, `malformed`) | no address, workspace or person | `logs why the address could not be read` |
 
 ## Acceptance Rubric (single scoring surface)
 
@@ -224,7 +226,7 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 | R3 | The approval page no longer assumes our CLI (§2) | `git grep -n -E "[^e] .agentsfleet CLI" -- ui/packages/app/app/oauth` | no output, exit 1 | P0 | |
 | R4 | The guide the pages link to exists (§1) | `curl -s -o /dev/null -w "%{http_code}" https://docs.agentsfleet.net/ai-apps` | `200` | P0 | |
 | R5 | A first-time user finished it unaided (§1) | `gh pr view --json body --jq .body` | the body says who tried, where they started and what they got stuck on | P0 | |
-| R6 | The audit reaches the new pages (§4) | `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts` | exit 0 | P1 | |
+| R6 | The audit reaches the new pages (§4) | `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts` | exit 0 | P0 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
