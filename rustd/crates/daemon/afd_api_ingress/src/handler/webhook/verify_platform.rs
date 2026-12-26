@@ -94,7 +94,7 @@ async fn proven<D: IngressPlane>(
 ///
 /// Split from [`proven`] because the two callers below differ only in WHERE the
 /// secret comes from — the ingress seam's platform bag for an App, the
-/// connector seam's `<provider>-app` bag for Slack — and nothing else. Keeping
+/// app seam's `app-<provider>` bag for Slack — and nothing else. Keeping
 /// the header read and the verdict mapping in one place is what stops the two
 /// from drifting into answering the same forged signature differently.
 pub(super) fn checked<D: IngressPlane>(
@@ -131,7 +131,7 @@ pub(super) fn checked<D: IngressPlane>(
 ///
 /// # Why the secret comes from the connector seam and not the ingress one
 ///
-/// A connector's signing secret is a FIELD of its `<provider>-app` vault bag —
+/// An app's signing secret is a FIELD of its `app-<provider>` vault bag —
 /// the same document the OAuth client id and secret live in, because one
 /// registration at the vendor produces all of them. [`proven`]'s reader looks
 /// for `webhook_secret` in a bag of its own, which that document does not

@@ -45,7 +45,7 @@ pub struct Catalogued {
 impl Apps {
     /// What `provider` signs its deliveries to this DEPLOYMENT with.
     ///
-    /// Read from the admin workspace's `<provider>-app` bag rather than from a
+    /// Read from the admin workspace's `app-<provider>` bag rather than from a
     /// tenant's, because the secret belongs to the app registration this
     /// deployment owns — one secret for every workspace that installed it.
     /// Slack's is the only one today; see [`crate::app::PlatformApp`] on why it
@@ -71,7 +71,7 @@ impl Apps {
     }
 
     /// Reads the platform OAuth `client_secret` for `provider` from the admin
-    /// workspace's `<provider>-app` bag (used to verify Atlassian OAuth 2.0
+    /// workspace's `app-<provider>` bag (used to verify Atlassian OAuth 2.0
     /// `Authorization: Bearer <HS256 JWT>` dynamic webhook deliveries).
     ///
     /// # Errors

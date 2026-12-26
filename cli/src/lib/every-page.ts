@@ -26,9 +26,6 @@ const CURSOR_REPEATED = Object.freeze({
   subagent: "SUBAGENT_LIST_CURSOR_REPEATED",
 });
 
-const readRecordField = (env: object, key: string): unknown =>
-  new Map<string, unknown>(Object.entries(env)).get(key);
-
 /**
  * Fetches one page when `requestedLimit` fits within the server's per-page
  * ceiling (or is omitted), or walks consecutive cursors up to `requestedLimit`
@@ -42,24 +39,25 @@ export const readLimitedPages = <
   requestedLimit: number | undefined,
   initialCursor: string | undefined,
   fetchPage: (pageLimit: number | undefined, cursor: string | undefined) => Effect.Effect<Env, CliError, R>,
-  itemsKey = "items",
+  itemsKey?: (keyof Env & string) | undefined,
 ): Effect.Effect<Env, CliError, R> => Effect.gen(function* () {
   if (requestedLimit === undefined || requestedLimit <= SERVER_PAGE_MAX) {
     return yield* fetchPage(requestedLimit, initialCursor);
   }
+  const fieldKey: string = itemsKey ?? "items";
   const rows: unknown[] = [];
   const followed = new Set<string>(initialCursor ? [initialCursor] : []);
   let cursor = initialCursor;
   for (;;) {
     const pageLimit = Math.min(requestedLimit - rows.length, SERVER_PAGE_MAX);
     const env = yield* fetchPage(pageLimit, cursor);
-    const raw = readRecordField(env, itemsKey);
+    const raw = readRecordField(env, fieldKey);
     const added = Array.isArray(raw) ? raw.length : 0;
     if (Array.isArray(raw)) rows.push(...raw);
     const nextRaw = readRecordField(env, "next_cursor");
     const next = typeof nextRaw === "string" && nextRaw.length > 0 ? nextRaw : null;
     if (rows.length >= requestedLimit || next === null || added === 0) {
-      return { ...env, [itemsKey]: rows, next_cursor: next };
+      return { ...env, [fieldKey]: rows, next_cursor: next };
     }
     if (followed.has(next)) {
       return yield* Effect.fail(new ServerError({
@@ -118,3 +116,7 @@ export const readEveryPage = <Row>(
     followed.add(next);
   }
 });
+
+function readRecordField(env: object, key: string): unknown {
+  return new Map<string, unknown>(Object.entries(env)).get(key);
+}

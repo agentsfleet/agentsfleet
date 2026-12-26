@@ -146,7 +146,7 @@ pub const APP_OAUTH_EXCHANGE_FAILED: ErrorCode = ErrorCode::declare("UZ-APP-006"
 
 /// No operator has configured this deployment's app for the provider.
 ///
-/// A 503, and an OPERATOR's fault rather than a tenant's: the `<provider>-app`
+/// A 503, and an OPERATOR's fault rather than a tenant's: the `app-<provider>`
 /// bag holds one OAuth app serving every workspace, so its absence is a
 /// deployment that was never set up to connect that provider. Nothing a person
 /// clicking Connect can do changes it, which is why it is not a 4xx.

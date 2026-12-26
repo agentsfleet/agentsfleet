@@ -5,7 +5,7 @@
 //!
 //! A connector's `client_id`/`client_secret` pair belongs to whoever RUNS this
 //! deployment, not to the workspace doing the connecting — so it is read from
-//! the admin workspace under `<provider>-app` rather than from the tenant's.
+//! the admin workspace under `app-<provider>` rather than from the tenant's.
 //! The key is built in exactly one place (RULE UFS): [`Provider::app_key`].
 //!
 //! # Slack's signing secret lives in the same bag, and that is why this is one module
@@ -76,7 +76,7 @@ pub struct SubscriptionCredentials {
 /// Cheap to clone — [`Vault`] holds its key behind an `Arc`.
 #[derive(Debug, Clone)]
 pub struct PlatformApp {
-    /// Where the `<provider>-app` bags are sealed.
+    /// Where the `app-<provider>` bags are sealed.
     vault: Vault,
 }
 
@@ -201,7 +201,7 @@ fn unusable<B>(read: core::result::Result<B, BagFault>, key: &str) -> Option<B> 
     usable(read, key, EVENT_APP_UNUSABLE, error_code)
 }
 
-/// The OAuth half of a `<provider>-app` bag as stored. Each reader decodes only
+/// The OAuth half of an `app-<provider>` bag as stored. Each reader decodes only
 /// its own fields, so a malformed field of the other half cannot fail it.
 #[derive(Deserialize)]
 struct StoredOauth {
@@ -215,7 +215,7 @@ struct StoredSigning {
     signing_secret: Option<SecretString>,
 }
 
-/// The OAuth client a `<provider>-app` bag holds.
+/// The OAuth client an `app-<provider>` bag holds.
 struct ProviderApp(AppCredentials);
 
 impl ProviderApp {

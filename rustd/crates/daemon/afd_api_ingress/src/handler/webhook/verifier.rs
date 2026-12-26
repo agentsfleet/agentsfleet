@@ -59,7 +59,7 @@ pub(crate) fn app_event_verifier<D: IngressPlane>(
     }
 }
 
-/// Verifies deliveries signed with a deployment-level `<provider>-app` HMAC secret.
+/// Verifies deliveries signed with a deployment-level `app-<provider>` HMAC secret.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlatformHmacVerifier {
     scheme: Scheme,

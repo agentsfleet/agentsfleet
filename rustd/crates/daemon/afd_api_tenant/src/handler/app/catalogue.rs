@@ -7,7 +7,7 @@
 //!
 //! # `configured` and `connected` are different facts and stay apart
 //!
-//! One is about the DEPLOYMENT — has an operator vaulted the `<provider>-app`
+//! One is about the DEPLOYMENT — has an operator vaulted the `app-<provider>`
 //! bag — and the other about this workspace. A single "available" flag would
 //! collapse two states a person acts on differently: nothing to press versus a
 //! button that starts a connect. It would also hide the real combination where

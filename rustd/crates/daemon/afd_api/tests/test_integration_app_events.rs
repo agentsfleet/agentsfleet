@@ -3,7 +3,7 @@
 //! `app_events_route.rs` proves the two refusals that happen in FRONT of
 //! the wall — a connector with no inbound surface, and a body past the cap —
 //! and proves them with no datastore because neither may reach one. The wall
-//! itself reads the `<provider>-app` bag's signing secret out of the platform
+//! itself reads the `app-<provider>` bag's signing secret out of the platform
 //! admin workspace, so everything from the signature onward needs a live vault
 //! and lives here.
 //!

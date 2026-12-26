@@ -1,6 +1,6 @@
 //! The steps a terminal report takes around its one statement: what to do with
 //! the statement's answer, how a statement that wrote nothing lets go of its
-//! connection, and where a task's notice and an unknown reply connector land.
+//! connection, and where a task's notice and an unknown reply app land.
 
 use std::borrow::Cow;
 
@@ -14,7 +14,7 @@ use crate::run::sql::report_statement::{HeldFacts, ReportAnswer, SettledReport};
 use crate::run::store::Runs;
 use crate::run::usage::Pricing;
 
-/// Logged when a stored reply connector names no connector this build knows.
+/// Logged when a stored reply app names no app this build knows.
 const EVENT_REPLY_PROVIDER_UNKNOWN: &str = "report_reply_provider_unknown";
 
 /// What a report does after one run of its statement.

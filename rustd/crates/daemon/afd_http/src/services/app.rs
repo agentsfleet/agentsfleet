@@ -99,7 +99,7 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
     /// What `provider` signs its deliveries to this deployment with.
     ///
     /// Here rather than on [`super::WebhookIngress`] because the secret is a
-    /// FIELD of the `<provider>-app` bag this seam already owns — the same
+    /// FIELD of the `app-<provider>` bag this seam already owns — the same
     /// document `start` reads its client credentials out of. Reaching it
     /// through the ingress seam would mean a second reader for one row and a
     /// second place for the key name to drift, which is the duplication

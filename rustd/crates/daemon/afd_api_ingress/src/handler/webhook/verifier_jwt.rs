@@ -1,6 +1,6 @@
 //! JWT-backed [`InboundWebhookVerifier`] implementations:
 //! - [`BearerHs256JwtVerifier`]: OAuth 2.0 `Authorization: Bearer <HS256 JWT>`
-//!   signed with `<provider>-app.client_secret` (Jira Cloud), with optional
+//!   signed with `app-<provider>.client_secret` (Jira Cloud), with optional
 //!   manual per-workspace HMAC fallback when `Authorization` is absent.
 //! - [`RegionalJwksJwtVerifier`]: RS256 JWT verified via cached regional JWKS
 //!   (Zoho Desk `X-ZDesk-JWT` with `iss`, `aud`, and millisecond/second `exp`).
@@ -35,7 +35,7 @@ const UNIX_MILLIS_THRESHOLD: u64 = 10_000_000_000;
 const DETAIL_JWKS_UNAVAILABLE: &str = "Webhook verification keys are temporarily unavailable.";
 
 /// Verifies OAuth 2.0 `Authorization: Bearer <HS256 JWT>` webhooks signed with
-/// `<provider>-app`'s `client_secret`, with optional manual HMAC fallback.
+/// `app-<provider>`'s `client_secret`, with optional manual HMAC fallback.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BearerHs256JwtVerifier {
     fallback_hmac: Option<Scheme>,
