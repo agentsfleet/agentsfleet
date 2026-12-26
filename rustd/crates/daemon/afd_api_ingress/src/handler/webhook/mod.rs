@@ -17,9 +17,9 @@
 //! lives behind a vault read keyed by the URL's own `fleet_id`, which means the
 //! check cannot happen before routing has picked the fleet out of the path.
 
-pub(crate) mod app_route;
 pub(crate) mod approval_route;
 pub(crate) mod github;
+pub(crate) mod github_app;
 pub(crate) mod github_route;
 pub(crate) mod identity_route;
 pub(crate) mod source_route;

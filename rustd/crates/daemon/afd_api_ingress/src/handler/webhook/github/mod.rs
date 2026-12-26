@@ -80,7 +80,7 @@ pub(crate) enum Policy {
     /// addressed directly, so the narrow set is what keeps a label edit or an
     /// assignment from spending a model.
     Manual,
-    /// `POST /v1/ingress/github` — the App fans one delivery out to subscribers.
+    /// `POST /v1/apps/github/events` — the App fans one delivery out to subscribers.
     ///
     /// Accepts EVERY pull-request action except a repair branch's.
     /// Deliberately wider than [`Policy::Manual`]: a subscription already

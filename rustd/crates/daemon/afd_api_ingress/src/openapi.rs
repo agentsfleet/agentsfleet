@@ -27,7 +27,6 @@ afd_http::plane_collector! {
     paths(
         crate::handler::events::validate,
         crate::handler::events::receive,
-        crate::handler::webhook::app_route::receive,
         crate::handler::webhook::approval_route::receive,
         crate::handler::webhook::github_route::receive,
         crate::handler::webhook::identity_route::receive,

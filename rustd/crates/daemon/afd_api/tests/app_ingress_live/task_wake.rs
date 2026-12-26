@@ -58,7 +58,7 @@ async fn deliver(router: &axum::Router, event: &str, body: &str) -> StatusCode {
     send_with_headers(
         router,
         Method::POST,
-        "/v1/ingress/github",
+        "/v1/apps/github/events",
         None,
         body,
         &headers,

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-11
+verified: 2026-12-26
 executable: false
 ---
 
@@ -66,7 +66,7 @@ Without a GitHub connection, `trigger_add` refuses the request.
 
 ### 2. A pull request opens
 
-A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed event to `POST /v1/ingress/github`.
+A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed event to `POST /v1/apps/github/events`.
 
 1. The daemon checks the body against `app-github.webhook_secret` before reading any field.
 2. It maps `installation.id` to the workspace through `app.connections`.

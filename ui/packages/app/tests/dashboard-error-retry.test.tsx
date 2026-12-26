@@ -3,15 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { EVENTS } from "@/lib/analytics/events";
 
-const { captureProductEventMock, pathnameRef } = vi.hoisted(() => ({
+const { captureProductEventMock, pathnameRef, refreshMock } = vi.hoisted(() => ({
   captureProductEventMock: vi.fn(),
   pathnameRef: { current: "/w/ws_1/fleets" },
+  refreshMock: vi.fn(),
 }));
 vi.mock("@/lib/analytics/posthog", () => ({
   captureProductEvent: captureProductEventMock,
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => pathnameRef.current,
+  useRouter: () => ({ refresh: refreshMock }),
 }));
 
 const ROUTE_A = "/w/ws_1/fleets";
@@ -59,9 +61,11 @@ describe("dashboard error boundary — automatic recovery", () => {
     expect(screen.getByRole("heading", {name: "Trying again"})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Retry now"})).toBeTruthy();
     expect(reset).not.toHaveBeenCalled();
+    expect(refreshMock).not.toHaveBeenCalled();
     act(() => {
       vi.advanceTimersByTime(FIRST_DELAY_MS);
     });
+    expect(refreshMock).toHaveBeenCalledOnce();
     expect(reset).toHaveBeenCalledOnce();
   });
 
@@ -136,6 +140,24 @@ describe("dashboard error boundary — automatic recovery", () => {
     });
   });
 
+  it("cancels the pending countdown when the user clicks Retry now while mounted", () => {
+    const reset = vi.fn();
+    renderBoundary(reset);
+    act(() => {
+      screen.getByTestId("dashboard-error-retry").click();
+    });
+    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(reset).toHaveBeenCalledOnce();
+
+    // While router.refresh() is in flight the boundary remains mounted; the
+    // cancelled countdown must not fire a second refresh or advance the ladder.
+    act(() => {
+      vi.advanceTimersByTime(FIRST_DELAY_MS * 2);
+    });
+    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(reset).toHaveBeenCalledOnce();
+  });
+
   it("restarts the ladder when the user takes over", () => {
     const reset = vi.fn();
     const first = renderBoundary(reset);
@@ -150,6 +172,7 @@ describe("dashboard error boundary — automatic recovery", () => {
     act(() => {
       screen.getByTestId("dashboard-error-retry").click();
     });
+    expect(refreshMock).toHaveBeenCalledTimes(2);
     expect(reset).toHaveBeenCalledTimes(2);
     second.unmount();
 

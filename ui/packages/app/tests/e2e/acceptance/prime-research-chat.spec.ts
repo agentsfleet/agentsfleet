@@ -138,6 +138,11 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     if (named === null) throw new Error("first message made no fleet");
     await signInAs(page, PRIME_PERSON);
     await page.goto(workspaceHref(workspaceId, `fleets/${named.id}`));
+    const environment = page.locator("details", { has: page.locator("summary", { hasText: "Environment" }) });
+    await expect(environment).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
+    if ((await environment.getAttribute("open")) === null) {
+      await environment.locator(":scope > summary").click();
+    }
     const allowAll = page.getByRole("switch", { name: "Allow all public internet access" });
     if (!(await allowAll.isChecked())) await allowAll.click();
     await expect(allowAll).toBeChecked({ timeout: RENDER_TIMEOUT_MS });

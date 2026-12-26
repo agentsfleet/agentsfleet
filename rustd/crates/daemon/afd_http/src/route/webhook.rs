@@ -17,18 +17,11 @@ pub enum WebhookRoute {
     Approval,
     /// A GitHub delivery for a fleet.
     GitHub,
-    /// A provider's application ingress.
-    AppIngress,
 }
 
 impl WebhookRoute {
     /// Every webhook route.
-    pub const ALL: &'static [Self] = &[
-        Self::ReceiveSource,
-        Self::Approval,
-        Self::GitHub,
-        Self::AppIngress,
-    ];
+    pub const ALL: &'static [Self] = &[Self::ReceiveSource, Self::Approval, Self::GitHub];
 
     /// The verbs this route identity serves.
     ///
@@ -50,7 +43,6 @@ impl WebhookRoute {
             Self::ReceiveSource => (Guard::WebhookSignature, "/v1/webhooks/{fleet_id}/{source}"),
             Self::GitHub => (Guard::WebhookSignature, "/v1/webhooks/{fleet_id}/github"),
             Self::Approval => (Guard::WebhookHmac, "/v1/webhooks/{fleet_id}/approval"),
-            Self::AppIngress => (Guard::PayloadSigned, "/v1/ingress/{provider}"),
         };
         RouteMeta::new(guard, RouteClass::Api, template, Scopes::Always(NONE))
     }

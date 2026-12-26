@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-24
+verified: 2026-12-26
 executable: false
 ---
 
@@ -25,8 +25,7 @@ A connected app uses that credential to do work, such as reading a repository or
 | Which providers accept events? | `slack`, `github`, `zoho` (Zoho Desk), `jira` and `linear`. An app reached over a Model Context Protocol (MCP) server, such as Notion, sends none; see [hosted MCP sign-in](#hosted-mcp-sign-in). |
 | How does an organization connect one? | An organization owner selects **Connect** once in `/settings/apps`. The callback saves a credential reference in `vault.tenant_secrets`. |
 | Where do the platform's app secrets live? | In the system workspace vault (`PLATFORM_ADMIN_WORKSPACE_ID`), one `app-<provider>` entry (`kind = platform_key`) per provider |
-| Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
-| Which URL receives app events? | `POST /v1/apps/{provider}/events` for `slack`, `linear`, `jira`, or `zoho` ([Slack mentions](slack_mentions.md)). `GET /v1/apps/zoho/events` answers Zoho Desk URL validation probes with `200 OK`. GitHub uses `POST /v1/ingress/github`. |
+| Which URL receives app events? | `POST /v1/apps/{provider}/events` for `github`, `slack`, `linear`, `jira`, and `zoho` ([Slack mentions](slack_mentions.md)). `GET /v1/apps/zoho/events` answers Zoho Desk URL validation probes with `200 OK`. |
 | What does a fleet need to call a provider? | Nothing more. It inherits every connection in its organization, unless someone [restricts](user_flow.md#access) it. |
 
 For example, **Connected** tells you that the workspace saved a Slack credential.
@@ -96,7 +95,7 @@ A provider's type is its archetype, which picks the sign-in flow.
 | Archetype | Flow | Providers | Inbound events | Outbound replies |
 |---|---|---|---|---|
 | `Oauth2` | The user gives consent. The daemon exchanges a code for a token. | `slack`, `zoho`, `jira`, `linear` and [apps reached over an MCP server](#hosted-mcp-sign-in) | `/v1/apps/{provider}/events` (`Mention` for Slack and `AppEvent` for Linear, Jira and Zoho) | `SlackPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster` in `afd_outbound` |
-| `AppInstall` | The user's authorization proves access to an App installation. | `github` | App deliveries at `/v1/ingress/github` (`pull_request`, `issue_comment`, `workflow_run`, `check_run`) | `GitHubPoster` checks for duplicate comments on pull requests and issues. |
+| `AppInstall` | The user's authorization proves access to an App installation. | `github` | App deliveries at `/v1/apps/github/events` (`pull_request`, `issue_comment`, `workflow_run`, `check_run`) | `GitHubPoster` checks for duplicate comments on pull requests and issues. |
 | `Subscription` | The user subscribes at the vendor and returns a user key, relayed in a POST JSON body and validated before storage. | `pushover` | None | Daemon sends notifications via `POST /v1/runners/me/runs/{run_id}/notifications` under `run::effect`. |
 
 Each outbound comment includes `<!-- agentsfleet:turn:<turn_id> -->`.
@@ -163,7 +162,7 @@ One GitHub App serves every tenant in an environment, with two URLs for two jobs
 
 ```text
 browser install callback               machine event ingress
-/api/apps/github/callback        /v1/ingress/github
+/api/apps/github/callback        /v1/apps/github/events
         |                                     |
         | relays the signed-in completion     | wakes subscribed fleets
         v                                     v
@@ -199,17 +198,17 @@ GitHub sends an installation ID and repository name.
 The daemon uses the installation to find the `agentsfleet` workspace, then checks which fleets subscribed to the repository.
 
 ```text
-GitHub                         agentsfleetd                              Postgres
-  |-- POST /v1/ingress/github -->|                                           |
-  |                              | check signature before reading fields     |
-  |                              | (a ping answers pong only after it)       |
-  |                              |-- installation.id -> app.connections ->|
-  |                              |<----------------------- workspace W ------|
-  |                              |-- app_event rows in W, active fleets ---->|
-  |                              |   repositories names the repository       |
-  |                              |   events admits the event (none = all)    |
-  |                              |-- one queued turn per matching fleet ---->|
-  |<-- 202 {matched, enqueued} --|  then a best-effort wake per fleet        |
+GitHub                              agentsfleetd                               Postgres
+  |-- POST /v1/apps/github/events -->|                                           |
+  |                                  | check signature before reading fields     |
+  |                                  | (a ping answers pong only after it)       |
+  |                                  |-- installation.id -> app.connections ---->|
+  |                                  |<----------------------- workspace W ------|
+  |                                  |-- app_event rows in W, active fleets ---->|
+  |                                  |   repositories names the repository       |
+  |                                  |   events admits the event (none = all)    |
+  |                                  |-- one queued turn per matching fleet ---->|
+  |<-- 202 {matched, enqueued} ------|  then a best-effort wake per fleet        |
 ```
 
 The daemon ignores case when it matches repository names.

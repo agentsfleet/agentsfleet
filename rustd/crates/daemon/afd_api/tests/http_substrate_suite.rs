@@ -51,6 +51,8 @@ mod openapi_instants;
 mod route_inventory;
 #[path = "route_inventory_mcp.rs"]
 mod route_inventory_mcp;
+#[path = "route_meta_policy.rs"]
+mod route_meta_policy;
 #[path = "route_meta_scopes.rs"]
 mod route_meta_scopes;
 #[path = "route_meta_total.rs"]

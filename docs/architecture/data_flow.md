@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-26
 executable: false
 ---
 
@@ -113,7 +113,7 @@ The reply destination on that turn tells the worker which thread should receive 
 | `steer` (person) | `POST …/fleets/{fleet_id}/messages` | `steer:<user>` | `<fleet_id>:<operation_id>` | None |
 | `steer` (fleet) | `fleet_steer` run verb | `fleet:<sender_fleet_id>` | Target, sender turn and a digest of the text | Copied from the sender's turn |
 | `webhook` | `POST /v1/webhooks/{fleet_id}/{source}` | `webhook:<source>` | `{fleet}:{source}:{event_id}` | None |
-| `webhook_app` | `POST /v1/ingress/github` | `github-app` | `{fleet}:github:{event_id}` | None |
+| `webhook_app` | `POST /v1/apps/github/events` | `github-app` | `{fleet}:github:{event_id}` | None |
 | `schedule_fire` | Native PostgreSQL `TimerDispatcher` (`loops.timers`) | `cron:<schedule_id>` | `{fleet}:{schedule}:{fire_count}`; a `once` schedule uses a fixed word | None |
 | `timer_fire` | Native PostgreSQL `TimerDispatcher` (`loops.timers`) | `timer:<timer_id>` | `timer:{timer_id}:{fired_count}` | None |
 | `question_answer` | Approve, Deny or an answer on a card | `continuation:<waiting_turn_id>` | The card's action | Inherited from the waiting turn |
@@ -148,7 +148,7 @@ A webhook's `event_id` is the SHA-256 hash of the signed body, or the Svix deliv
 For [rejected deliveries](https://docs.agentsfleet.net/api-reference/error-codes#UZ-WH-020), `UZ-WH-020` indicates a configuration problem.
 `UZ-WH-010` indicates a bad signature and `UZ-WH-011` a stale timestamp.
 
-`/v1/webhooks/` and `/v1/ingress/` carry customer events only.
+`/v1/webhooks/` and `/v1/apps/{provider}/events` carry customer events only.
 Clerk sends the sign-up events that [create tenants](../AUTH.md) to `POST /v1/auth/identity-events/clerk`.
 
 ### Schedules

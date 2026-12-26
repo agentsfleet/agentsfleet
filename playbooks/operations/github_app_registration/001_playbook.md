@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-20
+verified: 2026-12-26
 executable: false
 ---
 
@@ -28,7 +28,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
    - Homepage URL: `https://<APP_HOST>`.
    - Callback URL: `https://<APP_HOST>/api/apps/github/callback`.
    - **Request user authorization during installation**: on. The callback uses the one-time `code` and the signed-in person to verify or discover an installation.
-   - Webhook: active, URL `<API_BASE>/v1/ingress/github`, a new high-entropy secret, Secure Sockets Layer (SSL) verification on.
+   - Webhook: active, URL `<API_BASE>/v1/apps/github/events`, a new high-entropy secret, Secure Sockets Layer (SSL) verification on.
    - Events: **Pull request**, **Issue comment**, **Workflow run**, **Check run**.
    - Repository permissions: Metadata read-only; Contents, Pull requests, Issues and Workflows read and write; Actions and Checks read-only.
 
@@ -56,7 +56,7 @@ The webhook handler routes `pull_request`, `issue_comment`, `workflow_run` and `
 3. Indy opens a test pull request.
    The agent confirms exactly one intended fleet gets the delivery and posts a review with a short-lived installation token.
 4. Indy posts a comment on the test pull request.
-   The agent confirms the signed `issue_comment` delivery reaches `/v1/ingress/github` with the repository, pull request and delivery identifiers GitHub shows.
+   The agent confirms the signed `issue_comment` delivery reaches `/v1/apps/github/events` with the repository, pull request and delivery identifiers GitHub shows.
 5. The agent replays each delivery identifier and confirms no second fleet event or review.
 6. Indy selects **Disconnect**; the dashboard reads **Not connected** while the App stays installed.
 7. Indy selects **Connect** again; the dashboard reads **Connected**.

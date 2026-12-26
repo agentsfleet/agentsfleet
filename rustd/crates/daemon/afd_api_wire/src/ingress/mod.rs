@@ -114,22 +114,23 @@ pub struct EchoAnswer<'a> {
 
 /// What `POST /v1/apps/{provider}/events` answers with a 200.
 ///
-/// One status, three documents: a handshake is echoed, a delivery that wakes
-/// nothing is acknowledged with its reason, and one that wakes a fleet names
-/// its event. All are 200 because all are correct outcomes for a correctly
+/// One status, four documents: a handshake is echoed (`Echo`) or answered
+/// `pong` (`Pong`), a delivery that wakes nothing is acknowledged with its
+/// reason (`Ignored`), and one that wakes a single fleet names its turn
+/// (`Accepted`). All are 200 because all are correct outcomes for a correctly
 /// signed request, and a sender treats anything else as a retry.
-// Untagged, so the bytes are exactly the inner document's. The enum exists so
-// the published contract can say "one of these two" where a single `body =`
-// could only name one, and so the handler's two exits are one type. The schema
-// is written by hand below rather than derived: the derive publishes `oneOf`,
-// and the echo is a free-form object that ALSO matches `{"ignored": …}`, so a
-// strict client would refuse every ignored answer as ambiguous. `anyOf` is the
-// claim that is true.
+// Untagged, so the bytes are exactly the inner document's. The schema is
+// written by hand in `schema.rs` rather than derived: the derive publishes
+// `oneOf`, and the echo is a free-form object that ALSO matches
+// `{"ignored": …}`, so a strict client would refuse every ignored answer as
+// ambiguous. `anyOf` is the claim that is true.
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum EventsAnswer<'a> {
     /// The provider's challenge, echoed under the field name it arrived in.
     Echo(EchoAnswer<'a>),
+    /// A provider ping handshake, answered with the word the provider expects.
+    Pong(Pong<'a>),
     /// A signed delivery that was ignored, with the reason.
     Ignored(Ignored<'a>),
     /// A delivery that woke a fleet, and the turn it runs as. A provider's
@@ -137,24 +138,12 @@ pub enum EventsAnswer<'a> {
     Accepted(Accepted<'a>),
 }
 
-/// A successful provider handshake or an ignored delivery with its reason.
-// Untagged, so the bytes are exactly the inner document's; the two shapes are
-// disjoint (one requires `status`, the other `ignored`), so `oneOf` is exact.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Serialize)]
-#[serde(untagged)]
-pub enum AppIngressAnswer<'a> {
-    /// The handshake, answered with the word the provider expects.
-    Pong(Pong<'a>),
-    /// A signed delivery that was ignored, with the reason.
-    Ignored(Ignored<'a>),
-}
-
 /// What `POST /v1/auth/identity-events/clerk` answers with a 200.
 ///
 /// An event that opened or found an account names it; one that changes nothing
 /// says why.
-// Untagged and disjoint, as [`AppIngressAnswer`].
+// Untagged, so the bytes are exactly the inner document's; the two shapes are
+// disjoint (one requires `workspace_id`, the other `ignored`), so `oneOf` is exact.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]

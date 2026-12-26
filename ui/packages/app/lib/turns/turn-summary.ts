@@ -24,7 +24,7 @@ import {
 // `webhook:<source>` (`actor` in
 // rustd/crates/daemon/afd_api_ingress/src/handler/webhook/mod.rs), a platform identity
 // such as `github-app` (`ACTOR_APP_GITHUB` in
-// rustd/crates/daemon/afd_api_ingress/src/handler/webhook/app_route.rs), another
+// rustd/crates/daemon/afd_api_ingress/src/handler/webhook/github_app.rs), another
 // fleet's steer, `fleet:<sender_fleet_id>` (`FLEET_ACTOR_PREFIX` in
 // rustd/crates/daemon/afd_turns/src/steer/fleet.rs), and the runtime's own actors.
 
