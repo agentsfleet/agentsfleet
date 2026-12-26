@@ -5,7 +5,7 @@ import { List, ListItem, cn } from "@agentsfleet/design-system";
 import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
 import { SummaryLink, SummaryTrigger } from "@/components/domain/shared/summary/SummaryRow";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
-import { SUMMARY_PREVIEW_ROWS, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
+import { SUMMARY_PREVIEW_MAX_ROWS, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
 import { useMessagesShownNote } from "@/components/domain/tasks/FleetTaskProvider";
 import { SubagentProse, SubagentText } from "@/components/domain/activity/tools/SubagentText";
 import type { WebSource } from "@/lib/api/turns";
@@ -51,7 +51,7 @@ export function RunResources({rows}: {rows: readonly RunResource[]}) {
     </WorkSection>}
     {processes.length > 0 && <WorkSection title="Background processes" count={processes.length} note={note}>
       <SummaryPreview kind="background processes" count={processes.length}>
-        {preview => <RunResourceRows Icon={TerminalWindowIcon} rows={preview ? processes.slice(0, SUMMARY_PREVIEW_ROWS) : processes} />}
+        {preview => <RunResourceRows Icon={TerminalWindowIcon} rows={preview ? processes.slice(0, SUMMARY_PREVIEW_MAX_ROWS) : processes} />}
       </SummaryPreview>
     </WorkSection>}
   </>;

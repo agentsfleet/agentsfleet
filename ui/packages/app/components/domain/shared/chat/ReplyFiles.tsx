@@ -11,7 +11,11 @@ type Change = (file: Artifact, action: "cancel" | "retry" | "check") => void;
 const Files = createContext<{turnId: string; byPath: Bindings; change: Change} | null>(null);
 
 const EMPTY: Bindings = new Map();
+/** How long a new link has to settle before its status is read. */
+// not a limit: it only paces reads that go on
+const FIRST_CHECK_DELAY_MS = 1_000;
 /** How long after a failed status read the next one starts. It never gives up. */
+// not a limit: it only paces reads that go on
 const FILE_RECHECK_MS = 10_000;
 
 function bindings(files: unknown) {
@@ -55,7 +59,7 @@ function TurnFiles({turnId, files, children}: Props) {
         timer = setTimeout(() => void refresh(), FILE_RECHECK_MS);
       }
     }
-    let timer = setTimeout(() => void refresh(), 1000);
+    let timer = setTimeout(() => void refresh(), FIRST_CHECK_DELAY_MS);
     return () => { owner.abort(); clearTimeout(timer); };
   }, [scope, turnId, byPath, current, original]);
   const value = useMemo(() => {

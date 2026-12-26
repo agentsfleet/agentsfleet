@@ -10,6 +10,7 @@ export type DirectTarget = Readonly<{
 // before it takes that way. Nothing is refused at this point: the live stream
 // and every write but one have a same-origin route. A send with files has none,
 // so it waits for sign-in instead (`directTargetWhenSignedIn`).
+// not a limit: past it, a request goes through the app's own host
 const SAME_ORIGIN_AFTER_MS = 5_000;
 
 class BrowserAuthState {

@@ -34,7 +34,7 @@ export const READ_FAILED_NOTE = "Couldn't read the full output; this is what the
 export const OUTPUT_CUT_NOTE = "The output was cut short.";
 export const ARGS_NOT_KEPT_NOTE = "The arguments were too large to keep.";
 // not a limit: the rest opens on a click
-const INLINE_OUTPUT_ROWS = 200;
+const INLINE_OUTPUT_MAX_ROWS = 200;
 const OUTPUT_TITLE = "Output";
 const COPY_OUTPUT_LABEL = "Copy output";
 const NOTE_CLASS = "text-body-sm text-text-subtle";
@@ -95,7 +95,7 @@ function FullCall({ call, name, embedded }: { call: ToolCallFull; name: string; 
 /** Lines beside their numbers; a row numbered null marks lines left out. */
 function NumberedOutput({ rows, copyValue, embedded }: { rows: readonly NumberedRow[]; copyValue: string | null; embedded: boolean }) {
   const copy = copyValue === null ? undefined : <CopyButton value={copyValue} label={COPY_OUTPUT_LABEL} />;
-  const body = rows.length > INLINE_OUTPUT_ROWS ? <FleetVirtualOutput rows={rows} /> : <pre className="grid grid-cols-[auto_1fr] gap-x-md p-lg font-mono text-mono leading-mono text-foreground">
+  const body = rows.length > INLINE_OUTPUT_MAX_ROWS ? <FleetVirtualOutput rows={rows} /> : <pre className="grid grid-cols-[auto_1fr] gap-x-md p-lg font-mono text-mono leading-mono text-foreground">
         {rows.map((row, index) => (
           <FleetOutputLine key={index} row={row} />
         ))}

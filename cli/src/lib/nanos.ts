@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 // not a limit: the widest number the database holds
 const MAX_NANOS = 9_223_372_036_854_775_807n;
+// not a limit: the smallest number the database holds
 const MIN_NANOS = -MAX_NANOS - 1n;
 const DECIMAL = /^(?:0|[1-9][0-9]*)$/;
 const SIGNED_DECIMAL = /^(?:0|-?[1-9][0-9]*)$/;

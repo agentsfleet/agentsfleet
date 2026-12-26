@@ -2,6 +2,7 @@ import { z } from "zod";
 
 // not a limit: the widest number the database holds
 export const MAX_NANOS = 9_223_372_036_854_775_807n;
+// not a limit: the smallest number the database holds
 const MIN_NANOS = -MAX_NANOS - 1n;
 export const nanosSchema = z.string().refine(
   (value) => /^(?:0|[1-9]\d*)$/.test(value) && BigInt(value) <= MAX_NANOS,

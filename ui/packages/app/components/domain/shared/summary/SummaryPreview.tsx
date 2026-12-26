@@ -8,7 +8,7 @@ import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 export type SummaryPreviewKind = keyof typeof LIST_LABEL;
 
 // not a limit: the rest opens on a click
-export const SUMMARY_PREVIEW_ROWS = 3;
+export const SUMMARY_PREVIEW_MAX_ROWS = 3;
 const LIST_LABEL = {
   files: "Changed file paths",
   sources: "Web sources",
@@ -22,7 +22,7 @@ export function SummaryPreview({kind, count, children}: {
   const listId = useId();
   const [expanded, setExpanded] = useState(false);
   const files = kind === "files";
-  const canExpand = count > SUMMARY_PREVIEW_ROWS;
+  const canExpand = count > SUMMARY_PREVIEW_MAX_ROWS;
   if (!files && !canExpand) return children(false);
   const showAll = canExpand && expanded;
   return <>

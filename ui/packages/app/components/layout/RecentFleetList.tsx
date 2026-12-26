@@ -15,6 +15,7 @@ import { ArchivedDate, FleetSelection, NavigationPages, PickFleet } from "./Flee
 import { FleetLifecycleDialog } from "./FleetLifecycleDialog";
 
 // Reuse a recent list during rapid switches and reconcile server-side changes on later navigation.
+// not a limit: past it, the list is read again
 const FLEET_LIST_FRESH_MS = 30_000;
 const SELECTION_MOTION = "(prefers-reduced-motion: no-preference) and (forced-colors: none)";
 

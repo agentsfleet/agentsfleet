@@ -16,7 +16,7 @@ import { FleetApprovalSummary } from "@/components/domain/approvals/FleetApprova
 import { useFleetListCommands, useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
 import { AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
-import { SUMMARY_PREVIEW_ROWS, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
+import { SUMMARY_PREVIEW_MAX_ROWS, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
 import { groupRecordedChanges, recordedChanges } from "./recorded-changes";
 
@@ -87,7 +87,7 @@ export function WorkSources({sources, files, turns = []}: {turns?: readonly Flee
   if (configured && !repositories.length && !files?.length && !links.length) return null;
   return <WorkSection title="Sources" note={files?.length || links.length ? note : undefined}>
     <SummaryPreview kind="sources" count={links.length}>
-      {preview => <WebSources pages={preview ? links.slice(0, SUMMARY_PREVIEW_ROWS) : links} />}
+      {preview => <WebSources pages={preview ? links.slice(0, SUMMARY_PREVIEW_MAX_ROWS) : links} />}
     </SummaryPreview>
     {files?.length ? <AttachedSources files={files} /> : null}
     {sources && repositories.length ? <RepositorySources sources={{...sources, repositories}} /> : files?.length || links.length ? null :
@@ -118,7 +118,7 @@ function PullRequestRows({records}: {records: PullRequestRecord[]}) {
 }
 
 function ChangeGroups({groups, preview}: {groups: ChangeGroup[]; preview: boolean}) {
-  let remaining = preview ? SUMMARY_PREVIEW_ROWS : Infinity;
+  let remaining = preview ? SUMMARY_PREVIEW_MAX_ROWS : Infinity;
   return groups.map(group => {
     if (remaining === 0) return null;
     const files = group.changes.slice(0, remaining);

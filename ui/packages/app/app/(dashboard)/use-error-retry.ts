@@ -48,6 +48,7 @@ export const RETRY_DELAYS_MS: readonly number[] = [3_000, 6_000, 12_000];
 export const STEADY_RETRY_MS = 30_000;
 
 /** How often the countdown label re-renders. One second, so it reads as seconds. */
+// not a limit: it only redraws a countdown
 const TICK_MS = 1_000;
 
 const MS_PER_SECOND = 1_000;

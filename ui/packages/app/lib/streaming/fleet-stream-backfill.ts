@@ -12,6 +12,7 @@ import { AGENTSFLEET_TURN_STATUS } from "./fleet-stream-row";
 
 // A receipt can share a timestamp with the anchor. Read a small overlap and
 // let mergeBackfill deduplicate by the stored row's ID.
+// not a limit: it reads a little twice so that nothing is missed
 const BACKFILL_OVERLAP_MS = 2_000;
 
 // Keep diagnostics out of the retry notice shown in the conversation.

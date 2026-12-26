@@ -13,6 +13,7 @@ import { useSessionRefresh } from "@/lib/auth/client";
 // the entry page, which redirects as soon as the token carries the tenant.
 
 /** How often a fresh token is minted while the account opens. */
+// not a limit: it only paces reads until the account opens
 export const ACCOUNT_SETUP_POLL_MS = 2_000;
 
 /**
@@ -20,6 +21,7 @@ export const ACCOUNT_SETUP_POLL_MS = 2_000;
  * signup whose writeback failed at 5 s and then 5 min, so a minute and a half
  * covers the first redelivery and a slow provider with room to spare.
  */
+// limit: AP09
 export const ACCOUNT_SETUP_GIVE_UP_MS = 90_000;
 
 // The page heading names the screen and never changes; the heading under it
