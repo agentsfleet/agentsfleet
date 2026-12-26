@@ -140,7 +140,7 @@ If the model calls a tool outside the policy, the call fails and the run continu
 | `browser_open`, `browser`, `screenshot` | Sandbox Chromium, driven by the supervisor | Requires public network egress and Chromium in the toolbox; `screenshot` requires an image-capable model |
 | `tool_search` | Supervisor | Searches deferred remote MCP tool schemas on demand before calling them |
 
-Check `[tools]` in the [configuration reference](config_reference.md#tools) for tool limits.
+Check `[tools]` in the [configuration reference](config_reference.md#tools-web-and-mcp-servers) for tool limits.
 
 Successful `web_search` and `web_fetch` calls save their sources with the result. The dashboard reads those sources from the saved turn. Source URLs omit credentials, query strings and fragments.
 
@@ -252,7 +252,7 @@ At that hard limit, the kernel can stop the monitor.
 
 The monitor's own threads have no `pids.max` limit. The guest enforces the process limit on tenant programs.
 
-See the [configuration reference](config_reference.md#firecracker) and the [`[firecracker]` settings](../../rustd/crates/runner/main/src/config/firecracker.rs) for defaults.
+See the [configuration reference](config_reference.md#sandboxes-and-runners) and the [`[firecracker]` settings](../../rustd/crates/runner/main/src/config/firecracker.rs) for defaults.
 
 #### Inside a microVM
 
@@ -329,7 +329,7 @@ If guests exhaust host memory, the host kernel can stop a monitor. The engine lo
 
 #### Sizes
 
-All sandboxes use the runner's `[sandbox]` settings. Run assignments carry no size overrides, and sandboxes have no swap. Check the [configuration reference](config_reference.md#sandbox) for memory, processor, process, disk and disk-speed defaults.
+All sandboxes use the runner's `[sandbox]` settings. Run assignments carry no size overrides, and sandboxes have no swap. Check the [configuration reference](config_reference.md#sandboxes-and-runners) for memory, processor, process, disk and disk-speed defaults.
 
 ### Sandbox filesystem
 
@@ -390,7 +390,7 @@ By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harne
 
 `af_providers` opens each model turn through `guffbolt_ai::wire::Connected`. Rig streams the reply as a `StreamTurn`. `HttpTransport` uses the runner's [pooled client](../../rustd/crates/harness/af_providers/src/transport/mod.rs), which rejects private or reserved destinations without retrying.
 
-A reply must fit in one runner frame to reach the daemon. For timeouts, check the `[inference]` settings for connection time and silence between bytes in the [configuration reference](config_reference.md#inference-provider-provider_retries).
+A reply must fit in one runner frame to reach the daemon. For timeouts, check the `[inference]` settings for connection time and silence between bytes in the [configuration reference](config_reference.md#chat-and-models).
 
 A caller cancels a turn, or ends it at its own deadline, by dropping it. A provider that sends no byte for `stream_idle_timeout_seconds` ends it too. None of these is retried.
 

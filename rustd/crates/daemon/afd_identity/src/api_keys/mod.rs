@@ -32,6 +32,7 @@ use crate::transport::Transport;
 use self::wire::{classify_verify_failure, decode_verified, verify_api_key_body};
 
 /// Default TTL for cached live API-key verifications.
+// limit: AU04
 pub const DEFAULT_VERIFY_TTL: Duration = Duration::from_secs(60);
 
 /// Maximum distinct live API keys cached in process memory.

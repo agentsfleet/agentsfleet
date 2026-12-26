@@ -52,6 +52,7 @@ use crate::secrets::connector::{Connector, Connectors, Exchange, FIELD_INTEGRATI
 ///
 /// A bound on memory — `moka` evicts least-recently used beyond it, and an
 /// evicted entry costs one re-mint.
+// limit: AU08
 pub const MAX_CACHED_TOKENS: u64 = 8192;
 
 /// The vault-handle fields that change on an ordinary rotation.

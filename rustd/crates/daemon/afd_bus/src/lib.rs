@@ -24,6 +24,7 @@ pub use subscription::{Message, Received, Subscription};
 /// The tail's largest batch: a final reply's inline text. A publisher's frame
 /// limit, declared here so the broker's payload floor and the publisher read
 /// one number.
+// limit: DB08
 pub const TAIL_BATCH_BYTES: usize = 64 * 1024;
 
 /// Boot selects one adapter; callers never inspect or downcast it.

@@ -104,6 +104,5 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         RunnerRoute::SubagentMessages => post(handler::runner::subagents::message::handle::<D>)
             .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
     };
-    // limit: DM03
     handler.layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX))
 }

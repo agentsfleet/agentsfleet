@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// The operator surface bounds a path segment by it before decoding one: a key
 /// too long to have been stored cannot name a row.
+// limit: ME07, DB10, FS05
 pub const INDEXED_TEXT_MAX_BYTES: usize = 2704 - 8 - 16 - 8 - 4;
 
 /// The one category that loads before recency is considered, and that
@@ -27,6 +28,7 @@ pub const PINNED_CATEGORY: &str = "core";
 ///
 /// Bounds the payload a run seeds into the child regardless of how large the
 /// durable set has grown; dropped entries stay durable, just not loaded.
+// limit: ME06
 pub const LOAD_WINDOW_BYTES: usize = 256 * 1024;
 
 /// Byte budget for the workspace's shared entries one load carries.

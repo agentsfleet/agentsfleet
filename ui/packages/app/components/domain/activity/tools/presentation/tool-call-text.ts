@@ -21,7 +21,6 @@ const CARRIAGE_RETURN = "\r";
 // A line ending in a return leaves its text on screen; only text after one overwrites.
 const TRAILING_RETURNS = /\r+$/;
 // A one-line preview for the row; opening the call shows its whole arguments.
-// not a limit: the rest opens on a click
 const COMPACT_ARGS_MAX_CHARS = 120;
 
 /** Whether the runner cut this argument, or an output's first lines, short. */

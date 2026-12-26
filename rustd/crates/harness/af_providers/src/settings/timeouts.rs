@@ -7,6 +7,7 @@ use serde::Deserialize;
 use std::time::Duration;
 
 /// Shared connection establishment bound for guarded physical senders.
+// limit: CH06
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Startup settings; caller cancellation and earlier absolute deadlines still win.

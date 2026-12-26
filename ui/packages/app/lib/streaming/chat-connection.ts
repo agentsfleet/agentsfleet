@@ -10,7 +10,6 @@ export const CHAT_CONNECTION_STATUS = {
 export type ChatConnectionStatus = typeof CHAT_CONNECTION_STATUS[keyof typeof CHAT_CONNECTION_STATUS];
 
 // Bounded Retry-After floor/ceiling for 503 UZ-API-002 stream capacity refusals.
-// limit: AP04
 const MIN_RETRY_AFTER_MS = 1_000;
 // limit: AP04
 const MAX_RETRY_AFTER_MS = 60_000;

@@ -14,6 +14,7 @@ use crate::{Result, error::query};
 pub const HEAD_REFRESH_RETRY_INITIAL_SECS: u64 = 2;
 
 /// Maximum backoff delay for `head_refresh_retry` timers.
+// limit: DT07
 pub const HEAD_REFRESH_RETRY_MAX_SECS: u64 = 60;
 
 /// Computes bounded exponential backoff (`2s, 4s, 8s, 16s, 32s`, capped at `60s`) for

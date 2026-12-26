@@ -20,6 +20,7 @@ const BEARER: &str = "Bearer ";
 /// failure, unless the runner's file chooses another. It must outlast the
 /// daemon's message deadline (asserted below, and checked against a chosen
 /// one at boot); renewal races its own deadline rather than relying on this.
+// limit: RN14
 pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
 // The daemon bounds a message post by its own deadline and answers

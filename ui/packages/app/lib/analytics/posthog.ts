@@ -32,7 +32,7 @@ export type AnalyticsContext = {
 };
 
 const EVENT_NAVIGATION_CLICKED = "navigation_clicked";
-// limit: TE05
+// not a limit: past it, events load while the page is still busy
 const ANALYTICS_IDLE_TIMEOUT_MS = 1_500;
 // Lets a signed-out mount detect a prior session without PostHog internals.
 const IDENTIFIED_MARKER_KEY = "uz_analytics_identified";

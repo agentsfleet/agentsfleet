@@ -16,5 +16,4 @@ export const TENANT_API_KEY_PREFIX = "ak_" as const;
 export const API_KEY_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 // Refresh a stored OIDC `id_token` when it is within 60 seconds of expiry.
-// not a limit: it renews early; nothing ends sooner
 export const TOKEN_REFRESH_SKEW_MS = 60_000;

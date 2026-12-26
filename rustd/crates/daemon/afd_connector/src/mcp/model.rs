@@ -14,6 +14,7 @@ pub use super::record::{
 use crate::error::{Result, detail, raise};
 
 /// Maximum length of an MCP server slug.
+// limit: TL23
 pub const MAX_SLUG_LEN: usize = 32;
 
 /// How `agentsfleet` authenticates to a remote HTTP MCP server.

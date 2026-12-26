@@ -36,6 +36,7 @@ use afd_vault::Vault;
 /// broker maps any failure to a transient refusal, so what it needs from a hung
 /// token endpoint is a BOUND, not a taxonomy. Ten seconds — a cold-cache round
 /// trip to a vendor, not an interactive one.
+// limit: CN08
 const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Builds the broker this deployment mints through.

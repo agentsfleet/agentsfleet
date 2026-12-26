@@ -1,4 +1,4 @@
-use std::{convert::Infallible, time::Duration};
+use std::convert::Infallible;
 
 use http::{Request, Response};
 use hyper_util::rt::TokioIo;
@@ -34,7 +34,7 @@ where
 {
     async fn serve(self, socket: TcpStream, tls: &boring::ssl::SslAcceptor) -> Result<()> {
         socket.set_nodelay(true)?;
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + crate::HANDSHAKE_TIMEOUT;
         let tls = within(&self.abort, deadline, Stage::Handshake, async {
             Ok(tokio_boring::accept(tls, socket).await?)
         })

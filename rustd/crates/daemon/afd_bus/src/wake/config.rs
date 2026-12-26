@@ -8,6 +8,7 @@ use crate::Result;
 /// Per-daemon capacity; independent of runner concurrency and durable backlog.
 pub const ENV_WAKE_QUEUE_CAPACITY: &str = "AGENTSFLEET_RUNNER_WAKE_QUEUE_CAPACITY";
 /// Default scheduling look-ahead, rather than an admission or runner limit.
+// limit: DB09
 pub const DEFAULT_WAKE_QUEUE_CAPACITY: usize = 1_024;
 
 #[derive(Validate)]

@@ -7,14 +7,15 @@ use crate::protocol::MAX_FRAME_BYTES;
 
 /// The most entries one listing carries.
 /// Kept: a listing past one frame would fail the whole call.
+// limit: TL12
 pub const MAX_LIST_ENTRIES: usize = 4_096;
 /// The longest one listed entry can serialize to: a 255-byte name of control
 /// characters, each escaped to six, and the entry's other fields.
-const MAX_ENTRY_JSON_BYTES: usize = 255 * 6 + 128;
+const ENTRY_JSON_BYTES: usize = 255 * 6 + 128;
 /// The longest a full listing can serialize to. It must fit the frame the
 /// client reads, or the answer would end the connection instead of arriving:
 /// a starter choosing a frame keeps it longer than this.
-pub const MAX_LISTING_BYTES: usize = MAX_LIST_ENTRIES * MAX_ENTRY_JSON_BYTES;
+pub const MAX_LISTING_BYTES: usize = MAX_LIST_ENTRIES * ENTRY_JSON_BYTES;
 const _: () = assert!(MAX_LISTING_BYTES < MAX_FRAME_BYTES);
 
 /// What a directory entry is.

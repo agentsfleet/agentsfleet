@@ -47,9 +47,12 @@ impl RuntimePolicy {
     /// Existing runner behavior, including four retries after the initial send.
     pub const DEFAULT: Self = Self {
         settings: RuntimeSettings {
+            // limit: RN14
             daemon_max_attempts: 5,
             daemon_initial_backoff_ms: 250,
+            // limit: RN14
             daemon_max_backoff_ms: 30_000,
+            // limit: FS14
             max_concurrent_file_operations: 2,
         },
     };

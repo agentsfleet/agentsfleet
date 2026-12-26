@@ -11,7 +11,11 @@ use std::time::Duration;
 
 /// How long GitHub may take over a read before it counts as unreachable. A
 /// write carries a change's files, and may take the publication's own time.
+// limit: DT06
 const READ_TIME: Duration = Duration::from_secs(10);
+/// The wait when GitHub limits us and names no time of its own.
+// limit: DT07
+const COOLDOWN: Duration = Duration::from_secs(300);
 
 pub(in crate::durable_task) struct Session<'a> {
     client: &'a reqwest::Client,
@@ -215,7 +219,7 @@ fn refused(response: &reqwest::Response) -> crate::Error {
         .chain(reset)
         .max()
         .filter(|until| *until > now)
-        .unwrap_or_else(|| af_core::clock::after(now, Duration::from_secs(300)));
+        .unwrap_or_else(|| af_core::clock::after(now, COOLDOWN));
     ErrorKind::DurableTaskRemoteCooldown { status, until }.into()
 }
 

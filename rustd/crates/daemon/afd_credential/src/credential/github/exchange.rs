@@ -19,6 +19,7 @@ use crate::credential::platform::GithubApp;
 const INSTALLATIONS_ROUTE: &str = "/app/installations";
 
 /// How long an installation token lasts, per GitHub's documentation.
+// limit: AU07
 pub const INSTALLATION_TOKEN_TTL: Duration = Duration::from_hours(1);
 
 /// Everything one GitHub mint needs.

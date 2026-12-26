@@ -22,9 +22,7 @@ export const PAGE_SIZE_PARAM = "ps";
  * Shared table density. Kept server-safe so the pager and the server fetch
  * boundary read the same value without importing a client module.
  */
-// not a limit: the other rows are on the next pages
 export const DEFAULT_TABLE_PAGE_SIZE = 25;
-// not a limit: the other rows are on the next pages
 export const TABLE_PAGE_SIZE_OPTIONS: readonly number[] = [25, 50, 100];
 
 /** Read a trail only when it was produced with the current row count. */

@@ -21,7 +21,6 @@ import { CliError, CliOutput } from "effect/cli";
 import { visibleLength, wrapAt } from "../../output/text.ts";
 import { palette, type StyleOpts } from "../../output/palette.ts";
 
-// not a limit: it only wraps help text
 const MAX_WIDTH = 80;
 const NEWLINE = "\n";
 const HELP_HEADING = /^(DESCRIPTION|USAGE|ARGUMENTS|FLAGS|GLOBAL FLAGS|SUBCOMMANDS|EXAMPLES)$/gmu;
@@ -47,7 +46,6 @@ const INDENT_PATTERN = /^\s*/;
 
 // Past this, aligning the description would leave it a sliver of the line, so
 // the entry breaks after its term instead and the description starts fresh.
-// not a limit: it only aligns help text
 const MAX_TERM_COLUMN = 34;
 const HANGING_INDENT = "    ";
 

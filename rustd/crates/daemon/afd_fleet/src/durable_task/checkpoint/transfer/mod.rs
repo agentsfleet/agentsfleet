@@ -27,6 +27,9 @@ use serde::Serialize;
 use sqlx::{PgConnection, types::Json};
 use std::collections::BTreeSet;
 
+/// Saved pieces named in one answer; its cursor leads to the rest.
+const OBJECTS_PER_PAGE: u8 = 100;
+
 struct Batch {
     plan: Plan,
     pin: Pin,
@@ -204,11 +207,11 @@ pub(in crate::durable_task) async fn list(
         .bind(&plan.base_id)
         .bind(&plan.workspace_id)
         .bind(&after)
-        .bind(101_i64)
+        .bind(i64::from(OBJECTS_PER_PAGE) + 1)
         .fetch_all(&mut *tx)
         .await
         .map_err(query("page the scoped restore object set"))?;
-    let more = ids.len() > 100;
+    let more = ids.len() > usize::from(OBJECTS_PER_PAGE);
     if more {
         ids.pop();
     }

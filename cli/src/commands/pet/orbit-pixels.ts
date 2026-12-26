@@ -4,7 +4,6 @@ import { orbitCourt, orbitStar, type Orbit } from "./orbit.ts";
 const CELL_WIDTH = 6;
 const CELL_HEIGHT = 12;
 const SIDE = 18;
-// not a limit: it only draws a picture
 const CAP = 6;
 const PADDLE_DROP = 13;
 const ORBIT_FLOOR = CAP + orbitCourt.height * CELL_HEIGHT;

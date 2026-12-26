@@ -45,6 +45,7 @@ use crate::error::Result;
 pub(super) const METHOD_CONVERSATIONS_REPLIES: &str = "/conversations.replies";
 
 /// How long the whole read may take, every page included.
+// limit: CN06
 pub const READ_DEADLINE: Duration = Duration::from_millis(1_500);
 
 /// How many messages one page asks for; Slack advises no more than 200.

@@ -99,6 +99,7 @@ impl RetryPolicy {
 ///
 /// Three, because a crash is already covered by the lapsed claim, so this
 /// budget only has to cover a transient.
+// limit: CN03
 pub const DELIVERY_ATTEMPTS: usize = 3;
 
 /// The first delay, and the base the rest double from.

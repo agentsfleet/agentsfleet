@@ -24,6 +24,7 @@ use super::catalogue::Catalogue;
 
 /// How long an app may keep a tool list: the life of the cached scopes it
 /// follows (`afd_identity::capability::DEFAULT_TTL`, which a test holds it to).
+// not a limit: the app reads the list again after it
 const TOOLS_TTL: Duration = Duration::from_secs(60);
 
 const DETAIL_UNKNOWN_TOOL: &str = "Unknown tool";

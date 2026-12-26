@@ -29,6 +29,7 @@ const CLOCK_DRIFT: Duration = Duration::from_mins(1);
 ///
 /// GitHub refuses one whose `exp` lies more than ten minutes ahead; counted
 /// from the backdated `iat`, this one lies nine ahead.
+// limit: AU07
 const JWT_LIFETIME: Duration = Duration::from_mins(10);
 
 /// The media type GitHub's REST API answers in.

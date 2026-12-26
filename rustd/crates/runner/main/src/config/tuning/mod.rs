@@ -50,6 +50,7 @@ const CPU_MILLICORES_MAX: u32 = afr_engine_firecracker::MAX_CPU_MILLIS;
 /// The highest process cap a cgroup's `pids.max` takes: the kernel's
 /// `PID_MAX_LIMIT` on a 64-bit build, four mebi-processes
 /// (`include/linux/threads.h`), past which the write answers `EINVAL`.
+// limit: RN04
 const PIDS_MAX_MAX: u32 = 4 * 1024 * 1024;
 
 /// The supervisor's bounds: its daemon link, its decision calls and what

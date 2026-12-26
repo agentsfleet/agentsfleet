@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{DecisionApi, DecisionCapabilities};
 
+/// One, in basis points: no share is larger.
+const WHOLE_BPS: u16 = 10_000;
+
 /// Probability and native confidence requirements, in integer basis points:
 /// 10,000 is one, so no requirement exceeds it.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -13,11 +16,11 @@ use super::{DecisionApi, DecisionCapabilities};
 pub struct DecisionThreshold {
     /// The selected option's required probability; 10,000 means one.
     #[cfg_attr(feature = "openapi", schema(maximum = 10000))]
-    #[garde(range(max = 10000))]
+    #[garde(range(max = WHOLE_BPS))]
     pub probability_bps: u16,
     /// Required provider-native confidence; absence cannot meet this bound.
     #[cfg_attr(feature = "openapi", schema(maximum = 10000))]
-    #[garde(range(max = 10000))]
+    #[garde(range(max = WHOLE_BPS))]
     pub confidence_bps: u16,
 }
 
@@ -34,7 +37,7 @@ pub struct GoalDecisionPolicy {
     /// threshold, whatever the next action says; independently checked native
     /// evidence still applies.
     #[cfg_attr(feature = "openapi", schema(maximum = 10000))]
-    #[garde(range(max = 10000))]
+    #[garde(range(max = WHOLE_BPS))]
     pub statement_min_bps: u16,
     /// Continue acceptance, subject to native remaining limits.
     #[garde(dive)]

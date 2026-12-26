@@ -47,6 +47,7 @@ pub(crate) const LOGS_PATH: &str = "/v1/logs";
 /// process environment, so a host variable or an SDK bump would move the
 /// number a span budget is sized against with nothing to say so. The value is
 /// the SDK's own default, so pinning it changes nothing a deployment sees.
+// limit: TE04
 pub const SPAN_QUEUE: usize = 2048;
 
 /// Spans one export carries at most. The SDK's default, pinned.
@@ -54,6 +55,7 @@ pub const SPAN_BATCH: usize = 512;
 
 /// How often the batch processor sends what it holds. The SDK's default,
 /// pinned.
+// limit: TE02
 pub const SPAN_SEND_EVERY: Duration = Duration::from_secs(5);
 
 /// How often the metric reader collects and exports.
@@ -62,6 +64,7 @@ pub const SPAN_SEND_EVERY: Duration = Duration::from_secs(5);
 /// sample per minute per series, so a shorter interval multiplies the bill.
 /// Dashboard rates use `$__rate_interval`, which the data source's 60 s scrape
 /// setting keeps at four samples or more.
+// limit: TE02
 pub const COLLECT_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Builds every pipeline for one process, installs the process-wide handles,

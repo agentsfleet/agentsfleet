@@ -13,7 +13,6 @@ import { useSessionRefresh } from "@/lib/auth/client";
 // the entry page, which redirects as soon as the token carries the tenant.
 
 /** How often a fresh token is minted while the account opens. */
-// not a limit: it only paces reads until the account opens
 export const ACCOUNT_SETUP_POLL_MS = 2_000;
 
 /**

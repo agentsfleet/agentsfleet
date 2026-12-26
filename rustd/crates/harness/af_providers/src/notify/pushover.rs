@@ -22,6 +22,7 @@ const MAX_REPLY_BYTES: usize = 1024 * 1024;
 
 /// The most of Pushover's own error text a refusal repeats, so its sentence
 /// stays one sentence; a longer text ends in "…".
+// limit: CN08
 const MAX_DETAIL_BYTES: usize = 140;
 
 /// Pushover's priority wire integers: `Low => -1`, `Normal => omitted`, `High => 1`.

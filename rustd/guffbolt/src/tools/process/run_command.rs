@@ -16,8 +16,10 @@ use crate::tools::files::failed;
 use crate::tools::{Context, Handler, Limits, Schema};
 
 /// Default inline wait before a still-running command auto-backgrounds.
+// limit: TL02
 pub const DEFAULT_WAIT_BEFORE_ASYNC: Duration = Duration::from_secs(5);
 /// Default stall notification delay for non-daemon background processes.
+// limit: TL02
 pub const DEFAULT_NOTIFICATION_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// `run_command` arguments.

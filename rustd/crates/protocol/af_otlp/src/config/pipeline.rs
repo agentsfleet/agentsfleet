@@ -42,6 +42,7 @@ impl Default for PipelineSettings {
             export_timeout_seconds: None,
             trace_queue_capacity: crate::SPAN_QUEUE,
             trace_batch_size: crate::SPAN_BATCH,
+            // limit: TE04
             log_queue_capacity: 2048,
             log_batch_size: 512,
         }

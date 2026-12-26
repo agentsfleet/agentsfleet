@@ -30,7 +30,6 @@ import {
 
 // Table preview cap in Unicode code points. Full content is never lost —
 // JSON mode carries it verbatim.
-// not a limit: it shortens a table cell; the full text has its own command
 const PREVIEW_MAX = 80;
 const SERVER_ERROR_TAG = "ServerError" as const;
 

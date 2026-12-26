@@ -1,0 +1,10 @@
+# The comments above an item, its attributes between, say which row of
+# docs/architecture/config_reference.md the limit is, or why it is none.
+id: rust-limit-marked
+language: Rust
+rule:
+  follows:
+    kind: line_comment
+    regex: '^// (limit: [A-Z]{2}[0-9]{2}(, [A-Z]{2}[0-9]{2})*|not a limit: \S.*)\s*$'
+    stopBy:
+      not: { any: [{ kind: line_comment }, { kind: block_comment }, { kind: attribute_item }] }

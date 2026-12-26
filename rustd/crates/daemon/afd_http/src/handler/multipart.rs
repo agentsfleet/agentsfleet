@@ -23,6 +23,7 @@ use super::setup_input::TEXT_BODY_BYTES_MAX;
 const PART_REQUEST: &str = "request";
 const PART_FILE: &str = "file";
 /// Maximum bytes `multer` may scan per preamble or part header block (64 KiB).
+// limit: FS03
 const PART_FRAMING_BYTES_MAX: usize = 64 * 1024;
 /// Maximum slice yielded per poll while `FramingBudget` is armed so a single large
 /// upstream chunk containing short headers plus file bytes is never charged whole.

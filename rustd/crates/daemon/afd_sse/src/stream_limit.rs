@@ -36,6 +36,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 /// Postgres pool (`afd_db` `config.rs:52-60`), one NATS connection and the
 /// runtime's own — which leaves room for 256 and not for 1,024. A host with a
 /// raised descriptor limit can set the knob higher.
+// limit: DM02
 pub const MAX_STREAMS_DEFAULT: usize = 256;
 
 /// The instance's concurrent-stream budget.

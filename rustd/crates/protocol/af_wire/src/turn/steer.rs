@@ -88,6 +88,7 @@ pub struct SteerMultipart {
 ///
 /// The `operation_id` description spells this number out, because that
 /// description is published and a constant's name means nothing to a client.
+// limit: DB10
 pub const OPERATION_ID_MAX_BYTES: usize = 2704 - 8 - 8 - 4 - 37;
 
 /// Where an accepted steer went.

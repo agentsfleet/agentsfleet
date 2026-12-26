@@ -26,6 +26,7 @@ pub use result::{DecisionAnswer, DecisionInvalid, DecisionOutcome, DecisionResul
 /// `revision`). Postgres refuses an index row past 2,704 bytes; less its 8-byte
 /// tuple header, the 16-byte `uuid` key and the revision's 4-byte varlena
 /// header, 2,676 remain. A revision is ASCII, so bytes are characters.
+// limit: DB10
 pub const REVISION_MAX_BYTES: usize = 2704 - 8 - 16 - 4;
 
 /// Native decision protocols; none is a structured-chat substitute.

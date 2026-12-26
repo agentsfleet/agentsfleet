@@ -18,7 +18,7 @@ const EVENT_NAME_SHARED: &str = "mcp_tools_share_name";
 const EVENT_TOOL_DROPPED: &str = "mcp_tool_dropped";
 /// The longest name the protocol lets a server give a tool; a log line keeps
 /// no more of a longer one.
-const REMOTE_NAME_MAX: usize = 128;
+const REMOTE_NAME_SHOWN: usize = 128;
 /// How many of the names that clash a log line shows beside their count: a
 /// server may list any number of them.
 const REMOTES_SHOWN: usize = 3;
@@ -90,7 +90,7 @@ impl Server {
 /// Logs that `server`'s tools `remotes` would all be offered as `name`: what
 /// an operator renames to get them back.
 fn shared(server: &str, name: &str, remotes: &BTreeSet<String>) {
-    let cut = |remote: &String| remote.chars().take(REMOTE_NAME_MAX).collect::<String>();
+    let cut = |remote: &String| remote.chars().take(REMOTE_NAME_SHOWN).collect::<String>();
     let shown = remotes.iter().take(REMOTES_SHOWN).map(cut);
     let tools = shown.collect::<Vec<_>>().join(", ");
     let (count, error_code) = (remotes.len(), code::MCP_FAILED.as_str());

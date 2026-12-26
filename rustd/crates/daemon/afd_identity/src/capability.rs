@@ -28,12 +28,14 @@ use afd_auth::scope::{ScopeSet, parse_claim};
 use jiff::Timestamp;
 
 /// How long a fetched claim is served without asking again.
+// limit: AU04
 pub const DEFAULT_TTL: Duration = Duration::from_mins(1);
 
 /// How long a claim may be served after the provider stops answering.
 ///
 /// Past this a claim could contradict a revocation nobody can confirm, so the
 /// answer becomes an outage.
+// limit: AU04
 pub const DEFAULT_STALE_CEILING: Duration = Duration::from_mins(15);
 
 /// Distinct subjects held at once.

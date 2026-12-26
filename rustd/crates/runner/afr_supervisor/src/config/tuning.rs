@@ -26,6 +26,7 @@ pub const CALL_TIMEOUT_MIN_SECONDS: u64 =
 ///
 /// Two seconds is Indy's number (Indy, Nov 27, 2026: "park resume wait 2 s"). The runner's
 /// `[sandbox] park_resume_timeout_seconds` chooses it.
+// limit: RN06
 pub const PARK_RESUME_TIMEOUT: Duration = Duration::from_secs(2);
 
 // At the minimum supported runner timeout the daemon can still name its outcome.

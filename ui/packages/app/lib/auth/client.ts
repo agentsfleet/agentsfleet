@@ -12,11 +12,9 @@ import { beginBrowserAuthHydration, registerBrowserTokenSource } from "./browser
 // Clerk session tokens live for roughly one minute. Refresh with enough
 // headroom that a long dashboard journey cannot submit a Server Action POST
 // after the cookie expires; POST cannot complete Clerk's redirect handshake.
-// not a limit: it renews early; nothing ends sooner
 const SESSION_REFRESH_INTERVAL_MS = 45_000;
 
 // Retry a failed proactive refresh within the remaining minute of token lifetime.
-// not a limit: it renews early; nothing ends sooner
 const EXPIRY_HEADROOM_MS = 15_000;
 
 type RefreshState = {

@@ -19,6 +19,7 @@
 /// `vendor/svix.rs` alike. It is named once here (RULE UFS) and it is an
 /// explicit invariant rather than a magic number (RULE TIM): widening it widens
 /// the replay window every provider on this surface is exposed to.
+// limit: CN01
 pub const MAX_DRIFT_SECONDS: i64 = 300;
 
 /// Whether `timestamp` — unix SECONDS, as the providers send it — is within

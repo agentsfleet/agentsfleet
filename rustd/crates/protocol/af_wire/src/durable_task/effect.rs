@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// How long an authority to publish lasts before it lapses. The daemon rebuilds
 /// the change within it, and gives GitHub as long to write one.
+// limit: DT09
 pub const PUBLICATION_TIME: Duration = Duration::from_secs(90);
 
 /// Complete content for one supported regular-file change.

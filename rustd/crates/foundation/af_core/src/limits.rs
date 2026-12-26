@@ -28,6 +28,7 @@ pub const MAX_WORKERS: u32 = i32::MAX.cast_unsigned();
 /// A turn that outlived this many holders will not finish on another one,
 /// and while it heads its fleet's queue nothing behind it runs. A durable
 /// task's turn is bounded by the task's own run allowance instead.
+// limit: CH10
 pub const DEFAULT_MAX_RUNS_PER_TURN: u32 = 3;
 
 /// How many workers a runner is assigned, guaranteed within `MIN..=MAX`.

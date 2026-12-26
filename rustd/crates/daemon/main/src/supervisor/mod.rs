@@ -45,6 +45,7 @@ use tokio_util::sync::CancellationToken;
 /// alternative is worse: a task that ignores its token would hang shutdown
 /// forever, and an operator would see a process that will not die rather than
 /// a line naming the task that would not stop.
+// limit: DM08
 pub const JOIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The supervised-task boundary's three stable event names.

@@ -31,12 +31,15 @@ use crate::transport::{Inbound, Outbound, Transport};
 
 /// The most of one response a tool reads, 5 MiB (Indy, Dec 25, 2026): a whole
 /// long page, held in memory while it is masked and turned into text.
+// limit: TL14
 pub const RESPONSE_MAX_BYTES: usize = 5 * 1024 * 1024;
 
 /// How long one request may take, connection to last byte, unless the
 /// runner chooses another ([`Limits::request_timeout`]).
+// limit: TL15
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long connecting may take, unless the runner chooses another.
+// limit: TL15
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const _: () = assert!(CONNECT_TIMEOUT.as_secs() <= REQUEST_TIMEOUT.as_secs());
 

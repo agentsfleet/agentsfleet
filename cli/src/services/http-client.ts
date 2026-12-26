@@ -183,7 +183,6 @@ const QUERY_ASSIGNMENT = "=";
 const QUERY_VALUE_PLACEHOLDER = "{value}";
 const TRACE_ATTEMPT = "http.attempt";
 const STATUS_NONE = "none";
-// not a limit: it only delays a spinner
 const PROGRESS_DELAY_MS = 400;
 
 /**

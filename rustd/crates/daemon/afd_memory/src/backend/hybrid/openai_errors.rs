@@ -32,6 +32,7 @@ struct OpenAiErrorBody {
 /// One OS memory page (4 KiB): `OpenAI` JSON error envelopes are ~150–400 bytes,
 /// so a single 4 KiB page holds any valid provider error code while bounding
 /// arbitrary HTML gateway error pages.
+// limit: ME04
 pub(in crate::backend::hybrid) const MAX_ERROR_BODY_BYTES: usize = 4096;
 
 pub(super) async fn read_provider_code(

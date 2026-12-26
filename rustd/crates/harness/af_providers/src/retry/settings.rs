@@ -26,9 +26,13 @@ pub struct RetrySettings {
 impl Default for RetrySettings {
     fn default() -> Self {
         Self {
+            // limit: CH02
             max_attempts: 5,
+            // limit: CH03
             max_stream_open_attempts: 6,
+            // limit: CH04
             initial_backoff_ms: 1000,
+            // limit: CH05
             max_retry_after_seconds: 60,
         }
     }

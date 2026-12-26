@@ -39,3 +39,6 @@ pub(crate) const STREAM_WINDOW: u32 = 64 * 1024;
 pub(crate) const CONNECTION_WINDOW: u32 = 512 * 1024;
 pub(crate) const STREAMS: u32 = 4;
 pub(crate) const HEADER_BYTES: u32 = 16 * 1024;
+/// How long a new connection may take over its secure handshake.
+// limit: RN18
+pub(crate) const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);

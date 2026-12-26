@@ -29,7 +29,7 @@ use tokio::net::UnixStream;
 const ACCEPTED: &str = "OK ";
 /// The longest answer the monitor gives: `OK `, a 32-bit port in decimal and
 /// its newline, as Firecracker's hybrid vsock writes it.
-const REPLY_BYTES_MAX: usize = ACCEPTED.len() + 10 + 1;
+const REPLY_BYTES: usize = ACCEPTED.len() + 10 + 1;
 /// The pause between two dials of a guest that is not listening yet.
 const DIAL_RETRY_DELAY: Duration = Duration::from_millis(10);
 /// Where the kernel names each of this process's descriptors.
@@ -145,9 +145,9 @@ async fn connect_inner(socket: &OwnedFd, port: u32) -> io::Result<UnixStream> {
         .write_all(format!("CONNECT {port}\n").as_bytes())
         .await?;
     // One byte at a time: what follows the newline is the guest agent's.
-    let mut reply = Vec::with_capacity(REPLY_BYTES_MAX);
+    let mut reply = Vec::with_capacity(REPLY_BYTES);
     let mut newline = false;
-    while reply.len() < REPLY_BYTES_MAX {
+    while reply.len() < REPLY_BYTES {
         match stream.read_u8().await {
             Ok(b'\n') => {
                 newline = true;

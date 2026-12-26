@@ -25,6 +25,7 @@ pub const RUN_TTL: Duration = HOST_HEARTBEAT_TTL;
 ///
 /// Three host heartbeat lifetimes: an idle host beats every cycle, and a busy one
 /// is reported `busy` by the live-run check before this threshold is consulted.
+// limit: RN12
 pub const RUNNER_OFFLINE_AFTER: Duration = RUN_TTL.saturating_mul(3);
 
 /// How often a runner sends `Up::Heartbeat` to extend its host-connection heartbeat.
@@ -33,9 +34,11 @@ pub const RUNNER_OFFLINE_AFTER: Duration = RUN_TTL.saturating_mul(3);
 pub const HEARTBEAT_INTERVAL: Duration = HOST_HEARTBEAT_INTERVAL;
 
 /// Continuous healthy native heartbeats required to lift automatic quarantine.
+// limit: RN13
 pub const UNCORDON_AFTER: Duration = HEARTBEAT_INTERVAL.saturating_mul(3);
 
 /// The default of `[runner.sandboxes] max_idle_park_seconds`.
+// limit: RN08
 pub const SANDBOX_PARK_IDLE: Duration = Duration::from_mins(10);
 
 // The relationships, proven at compile time, as `af_core`'s are.

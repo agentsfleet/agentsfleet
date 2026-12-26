@@ -17,7 +17,6 @@ import type { TurnRow } from "@/lib/api/turns";
 const STATUS_FAILED = "fleet_error";
 
 /** Consecutive identical failures before the table collapses them. */
-// not a limit: it only groups rows
 export const MIN_ROW_GROUP = 2;
 
 export type TurnRowEntry = {

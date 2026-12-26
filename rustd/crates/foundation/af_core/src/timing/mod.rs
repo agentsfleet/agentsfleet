@@ -25,37 +25,47 @@ use std::time::Duration;
 pub const RENEWAL_WINDOW: Duration = Duration::from_secs(15);
 
 /// Steady-state cadence of a runner's host-connection heartbeat.
+// limit: RN11
 pub const HOST_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
 /// Lifetime granted to an active host connection on opening and on each heartbeat.
+// limit: RN10
 pub const HOST_HEARTBEAT_TTL: Duration = Duration::from_secs(45);
 
 /// Turn recovery material, including temporary undelivered file copies.
+// limit: FS10
 pub const TURN_RETENTION: Duration = DAY.saturating_mul(7);
 
 /// Safety margin before `heartbeat_expires_at` by which a runner must self-fence all local sandboxes
 /// so physical teardown finishes before the daemon bulk-reaps the expired connection.
+// limit: RN10
 pub const HEARTBEAT_SELF_FENCE_MARGIN: Duration = Duration::from_secs(9);
 
 /// Maximum time to answer an application request or finish a partial stream frame.
+// limit: RN18
 pub const STREAM_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the runner stream's transport keeps an idle connection open: both carriers
 /// close a session that carried nothing for this long, with no keep-alive.
+// limit: RN18
 pub const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Preferred transport gets this much of the bounded reconnect attempt.
 /// Kept: a network that drops UDP would otherwise never reach the TCP fallback.
+// limit: RN18
 pub const STREAM_HTTP3_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// The TCP fallback gets its own bounded connection attempt.
 ///
 /// Kept: an attempt outliving the daemon's 5-second TLS accept reads its
 /// hang-up as a refused handshake, which ends the runner instead of retrying.
+// limit: RN18
 pub const STREAM_HTTP2_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// Ownership confirmation and lane attachment share the remaining recovery budget.
 /// Kept: the daemon holds a connection permit for an opening, and a peer that
 /// never says hello would hold it forever.
+// limit: RN18
 pub const STREAM_OPEN_TIMEOUT: Duration = Duration::from_secs(3);
 /// Complete carrier setup, ownership confirmation and database rebuild budget.
 /// Kept: a stuck attempt is abandoned so a fresh one fits inside a held run's heartbeat.
+// limit: RN18
 pub const STREAM_RECOVERY_BUDGET: Duration = Duration::from_secs(7);
 
 /// One day.

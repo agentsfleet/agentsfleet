@@ -16,6 +16,7 @@
 const SLACK_ENTITIES: [(char, &str); 3] = [('&', "&amp;"), ('<', "&lt;"), ('>', "&gt;")];
 
 /// The most characters a message's `text` may carry; Slack documents 40,000.
+// limit: CN07
 const TEXT_MAX_CHARS: usize = 40_000;
 
 /// What ends a text cut to fit.

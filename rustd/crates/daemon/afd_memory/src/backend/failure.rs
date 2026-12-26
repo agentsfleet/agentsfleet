@@ -21,6 +21,7 @@ const INVALID_API_KEY: &str = "invalid_api_key";
 /// How long a key the provider turned away is left alone: its account has no
 /// credit, or the key itself was refused. Either ends when a person acts, so
 /// this only bounds how late that is noticed.
+// limit: ME04
 pub(crate) const KEY_COOLDOWN: Duration = Duration::from_mins(5);
 
 /// Why every call under one key is left alone for a while.

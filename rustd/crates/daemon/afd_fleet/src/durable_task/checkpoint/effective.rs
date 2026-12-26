@@ -5,6 +5,7 @@ use crate::{Result, durable_task::DurableTaskRefusal};
 use af_wire::durable_task::{BuildCacheCaps, CheckpointEntry, CheckpointPage, CheckpointTier};
 use std::collections::{BTreeMap, BTreeSet};
 
+// limit: FS08
 const MAX_LINKS: usize = 40;
 
 struct Node {

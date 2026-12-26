@@ -13,8 +13,10 @@ use afr_engine::Sandbox;
 use afr_guest_client::Spawn;
 
 /// Upper bound on guest `git ls-files -z` runtime before falling back.
+// limit: FS17
 const LS_FILES_TIMEOUT: Duration = Duration::from_secs(10);
 /// Maximum stdout bytes buffered from guest `git ls-files -z` before falling back.
+// limit: FS17
 const LS_FILES_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// Returns workspace-relative paths tracked by Git inside `sandbox`.

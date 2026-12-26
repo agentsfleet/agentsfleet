@@ -54,6 +54,7 @@ pub use guard::Guard;
 /// [`crate::supervisor::JOIN_TIMEOUT`] would make the drain the thing that fails
 /// first on a slow host; the two are independent bounds on different phases, and
 /// this one covers a request rather than a background task.
+// limit: DM08
 pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(15);
 
 const _: () = assert!(

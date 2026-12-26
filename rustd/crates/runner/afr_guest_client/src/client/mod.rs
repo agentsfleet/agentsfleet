@@ -61,7 +61,6 @@ const DETAIL_TOO_LONG: &str = "the call is longer than the guest agent reads";
 /// [`af_guest_wire::protocol::MAX_READ_BYTES`] three times over on its way out
 /// (the bytes, their base64 and the frame), so eight hold under 256 MiB of the
 /// 2 GiB the sandbox shares with the fleet's own programs.
-// limit: NEW
 const CALLS_AT_ONCE: usize = 8;
 
 /// A connection to one sandbox's guest agent.

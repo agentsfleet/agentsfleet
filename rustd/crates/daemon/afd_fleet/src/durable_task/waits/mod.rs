@@ -27,13 +27,16 @@ pub use wake::{DeliveredCheck, DurableTaskCheck};
 
 /// Initial sparse fallback delay for dropped-webhook recovery (`60 s`).
 /// Healthy webhooks wake the task and cancel this timer before it ever fires.
+// limit: DT08
 pub(in crate::durable_task) const WAIT_RECHECK_INITIAL_DELAY: Duration = Duration::from_secs(60);
 
 /// Sparse backoff schedule for subsequent `wait_recheck` probes (`5m -> 15m -> 30m`).
+// limit: DT08
 const WAIT_RECHECK_BACKOFF_SECS: [u64; 3] = [300, 900, 1_800];
 
 /// Number of consecutive sparse probes (`60 s` + `5 m` = 6 min) allowed when GitHub
 /// reports zero check runs before concluding the repository runs no checks on this PR.
+// limit: DT08
 pub(in crate::durable_task) const EMPTY_CHECKS_MAX_PROBES: u32 = 2;
 
 /// Computes the next sparse fallback delay after `fired_count` probes (`1`-based).

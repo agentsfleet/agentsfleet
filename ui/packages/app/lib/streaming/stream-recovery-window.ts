@@ -1,15 +1,12 @@
 // Named keepalives share the data path with activity. A successful HTTP open
 // alone proves neither liveness nor recovery.
 export const HEARTBEAT_EVENT = "heartbeat";
-// limit: AP02
 const STABLE_CONNECTION_MS = 30_000;
-// limit: AP02
 const RENEWAL_GRACE_MS = 25_000;
 // Three missed server keepalives tolerate ordinary scheduling jitter.
 // A connection attempt is held to the same silence: EventSource has no connect
 // timeout, so a hung open would otherwise never reconnect. Once the server's
 // `hello` advertises `keep_alive_ms`, the window tracks three times that value.
-// limit: AP03
 const MISSED_HEARTBEATS_BEFORE_STALE = 3;
 // Browser and Node timers clamp signed 32-bit delays past 2^31 - 1 ms to 1 ms.
 // not a limit: the longest wait a timer holds

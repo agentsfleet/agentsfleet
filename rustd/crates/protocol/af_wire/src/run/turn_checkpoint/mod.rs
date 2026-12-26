@@ -30,6 +30,7 @@ pub use response::{TurnCheckpointPlan, TurnCheckpointResponse, TurnCheckpointSav
 /// The independently versioned private root format.
 pub const TURN_CHECKPOINT_FORMAT: u32 = 2;
 /// A page fits together with native correlation and authority fields.
+// limit: FS07
 pub const TURN_CHECKPOINT_PAGE_BYTES: usize = 512 * 1024;
 
 /// Correlation includes the exact operation family as well as run and operation ID.

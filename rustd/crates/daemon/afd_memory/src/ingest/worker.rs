@@ -19,7 +19,7 @@ use sqlx::Acquire as _;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use crate::backend::{BackendError, INGEST_CALLS_MAX, MemoryBackend, MemoryScope, log_degraded};
+use crate::backend::{BackendError, INGEST_CALLS, MemoryBackend, MemoryScope, log_degraded};
 use crate::error::{self, Result};
 use crate::ingest::sql;
 
@@ -36,7 +36,6 @@ const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
 const CONTENDED_RETRY_FLOOR: Duration = Duration::from_millis(200);
 /// What a claim is held for beyond its provider calls: the reads and writes
 /// around them, each of which the login's statement timeout ends after 5 s.
-// limit: NEW
 const CLAIM_MARGIN: Duration = Duration::from_mins(1);
 
 #[derive(Debug, sqlx::FromRow)]
@@ -94,7 +93,7 @@ impl IngestWorker {
     /// hold would let another replica take the turn, and pay for it, twice.
     const fn claim_hold(&self) -> Duration {
         self.ingest_timeout
-            .saturating_mul(INGEST_CALLS_MAX)
+            .saturating_mul(INGEST_CALLS)
             .saturating_add(CLAIM_MARGIN)
     }
 

@@ -12,10 +12,8 @@ const Files = createContext<{turnId: string; byPath: Bindings; change: Change} |
 
 const EMPTY: Bindings = new Map();
 /** How long a new link has to settle before its status is read. */
-// not a limit: it only paces reads that go on
 const FIRST_CHECK_DELAY_MS = 1_000;
 /** How long after a failed status read the next one starts. It never gives up. */
-// not a limit: it only paces reads that go on
 const FILE_RECHECK_MS = 10_000;
 
 function bindings(files: unknown) {

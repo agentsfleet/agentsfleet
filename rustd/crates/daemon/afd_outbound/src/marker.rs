@@ -9,9 +9,11 @@ use crate::delivery::Outgoing;
 use crate::poster::Verdict;
 
 /// Default per-call deadline for outbound vendor HTTP requests.
+// limit: CN04
 pub const DEFAULT_POST_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Default per-call deadline for `redeliver()` duplicate checks.
+// limit: CN05
 pub const DEFAULT_CHECK_DEADLINE: Duration = Duration::from_secs(3);
 
 /// Shared structured log event emitted when any of the 5 posters delivers an answer.

@@ -106,7 +106,7 @@ impl FencedVerbs<'_> {
         };
         // Progress cannot lengthen the decision's physical/logical deadline.
         let _sent = tokio::time::timeout(
-            std::time::Duration::from_millis(500),
+            crate::activity::PROGRESS_SEND_TIMEOUT,
             self.plane.activity(self.run_id, &request),
         )
         .await;

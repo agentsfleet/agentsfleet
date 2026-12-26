@@ -24,6 +24,7 @@ use crate::error::{ErrorKind, Result};
 
 /// Longest fleet name that fits the URL segments, log scopes and datastore keys
 /// it is used as.
+// limit: DM12
 pub(crate) const MAX_NAME_LEN: usize = 64;
 /// Why a name was refused, phrased for the author who has to fix it.
 const REASON_EMPTY: &str = "it is empty";

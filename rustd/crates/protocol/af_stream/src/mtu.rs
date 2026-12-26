@@ -7,6 +7,7 @@
 use garde::Validate;
 
 /// The smallest MTU an IPv6 link must carry.
+// limit: RN19
 const IPV6_MIN_MTU: usize = 1280;
 /// The IPv6 header (40 bytes) and the UDP header (8) that ride on every datagram.
 const IPV6_UDP_HEADER_BYTES: usize = 48;
@@ -35,6 +36,7 @@ impl DatagramLimit {
     /// QUIC requires support for UDP payloads of at least 1200 bytes.
     pub const MIN_BYTES: usize = QUIC_MIN_DATAGRAM_BYTES;
     /// Largest IPv4 UDP payload after minimum IP and UDP headers.
+    // limit: RN19
     pub const MAX_BYTES: usize = 65_507;
 
     /// UDP payload ceiling in bytes, excluding IP and UDP headers.

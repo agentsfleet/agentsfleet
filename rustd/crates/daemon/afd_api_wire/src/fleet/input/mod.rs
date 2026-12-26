@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 /// The longest fleet name, in bytes: `af_fleet_runtime::name`'s bound, which
 /// the name's URL segments, log scopes and datastore keys share.
+// limit: DM12
 const NAME_MAX_BYTES: usize = 64;
 
 /// `POST /v1/workspaces/{workspace_id}/fleets`: a person's first message makes

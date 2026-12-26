@@ -122,6 +122,7 @@ pub struct DurableTaskBindingsInput {
     #[garde(length(bytes, min = 36, max = 36), pattern(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"))]
     pub operation_id: String,
     /// The one item this tool call binds.
+    // limit: DT11
     #[garde(length(min = 1, max = 1), dive)]
     pub items: Vec<DurableTaskBindingItem>,
 }

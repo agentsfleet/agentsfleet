@@ -8,7 +8,6 @@ import { fleetNameFromLabel } from "@/lib/chat-address";
 
 type Edit = {text: string; error: string | null};
 const NAME_FORMAT = "Use letters, numbers, spaces or hyphens.";
-// not a limit: it only fades a colour
 const SAVED_TINT_MS = 700;
 
 export function FleetTitle({name, rename}: {name: string; rename: ReturnType<typeof useFleetRename>}) {

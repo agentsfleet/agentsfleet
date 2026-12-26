@@ -26,7 +26,6 @@ const CONNECTION_LABEL = "Workspace connection";
 
 // Enough of the head to tell two subjects apart at a glance, enough of the
 // tail to match one against a log line by eye.
-// not a limit: it only shortens an identifier on the page
 const ID_HEAD = 10;
 const ID_TAIL = 4;
 const ELLIPSIS = "…";

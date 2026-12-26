@@ -3,8 +3,10 @@
 use crate::{Result, error::ErrorKind};
 
 /// Default compaction fill, in integer percent of the longest prompt the model takes.
+// limit: CX01
 pub const COMPACT_PERCENT: u32 = 90;
 /// Space available to input and reserved output after framing headroom.
+// limit: CX02
 pub const SAFE_PERCENT: u32 = 95;
 const PERCENT: u64 = 100;
 

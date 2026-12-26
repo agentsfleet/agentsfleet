@@ -51,8 +51,10 @@ pub const PREFIX: &str = "mcp__";
 /// What parts a server's name from its tool's in a tool's name.
 const SEPARATOR: &str = "__";
 /// The longest name a provider's function wire takes.
+// limit: TL22
 const NAME_MAX: usize = 64;
 /// How long one request to a server may take.
+// limit: TL19
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(300);
 /// What a tool call that got no answer reads after why: the request may have
 /// arrived, and only its answer been lost.

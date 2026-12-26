@@ -27,7 +27,7 @@ pub use self::engine::{Isolation, Kvm, SandboxEngine};
 pub use self::parked::{FLEET_ID_TEXT_BYTES, ParkedFleets};
 use self::rules::registry_entry;
 pub use self::rules::{
-    HOST_ID_MAX_BYTES, REGISTRY_ENTRY_MAX_BYTES, REGISTRY_PORT_MAX_DIGITS, label_list,
+    HOST_ID_MAX_BYTES, REGISTRY_ENTRY_MAX_BYTES, REGISTRY_PORT_DIGITS, label_list,
 };
 pub use self::selftest::{SelftestCheck, SelftestReport};
 

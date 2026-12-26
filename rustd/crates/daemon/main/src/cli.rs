@@ -195,6 +195,7 @@ fn configured_port(
 /// under the supervisor's join deadline, and past that budget the process has
 /// already decided the signal is lost — so this is a last resort measured in
 /// the time a thread needs to notice, not a second chance for the work.
+// limit: DM08
 const BLOCKING_SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 /// Runs `body` on a runtime from `runtime`, reporting one that would not build.

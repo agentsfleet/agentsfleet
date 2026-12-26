@@ -117,7 +117,9 @@ impl Default for Migration {
             idle_timeout_seconds: None,
             max_lifetime_seconds: None,
             ping_after_idle_ms: None,
+            // limit: DB06
             lock_max_attempts: 30,
+            // limit: DB06
             lock_retry_interval_ms: 1000,
         }
     }

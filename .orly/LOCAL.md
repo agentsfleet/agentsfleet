@@ -81,6 +81,13 @@ facts.
   otherwise match Codex and Pi, and where neither caps something, cap nothing (Indy, Nov 21,
   2026). Name the forcing limit beside the constant. A bound on untrusted input is the text
   ceiling or the frame, never a smaller invented number.
+  Start from what the person was doing when they meet it. A forced limit must not hand them
+  work: wait, retry, split, page or summarise for them, and ask them only when nothing else
+  can be done (Indy, Dec 26, 2026).
+  Each limit is a named constant under a `// limit: <row>` comment, and the row is in
+  [the configuration reference](../docs/architecture/config_reference.md). After you change a
+  number, run `bun scripts/checks/limits.ts --write`; `make lint-source` refuses a limit
+  without a row and a row without a limit.
 - **No hand-rolled code where a battle-tested crate does it.** Before writing a limiter,
   retry, cache, parser, pool or protocol piece, use the workspace's existing crates or a
   well-maintained one (tower layers, backon, moka, …); delete our version when a crate covers

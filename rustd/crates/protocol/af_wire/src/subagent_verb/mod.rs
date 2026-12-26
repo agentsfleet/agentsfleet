@@ -21,9 +21,9 @@ pub const QUERY_FENCING_TOKEN: &str = "fencing_token";
 /// The longest name of a saved role, label of a subagent, and model a subagent
 /// is given, in bytes. Postgres indexes a saved role by its name, and the three
 /// share the one bound an indexed text has.
-// limit: DB10
 pub const SUBAGENT_NAME_MAX_BYTES: usize = crate::memory::INDEXED_TEXT_MAX_BYTES;
 /// Maximum byte length of a `UUIDv7` operation identifier.
+// not a limit: the runner makes this identifier itself
 pub const SUBAGENT_OPERATION_ID_MAX_BYTES: usize = 64;
 
 /// Workspace isolation mode chosen for a cross-turn async subagent.

@@ -8,13 +8,13 @@ use crate::Result;
 use crate::error::{self, ApiKeyField};
 
 /// The longest opaque provider key identifier accepted in URLs and cursors.
+// not a limit: the provider makes these identifiers, 36 bytes long
 const ID_MAX: usize = 128;
 
 /// A key name that passed its bound and its character set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Validate)]
 #[garde(transparent)]
 pub struct KeyName<'a>(
-    // limit: DB10
     #[garde(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES), custom(charset(is_name_char)))]
     &'a str,
 );

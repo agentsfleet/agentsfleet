@@ -5,9 +5,11 @@ use serde::Deserialize;
 
 /// Default build-cache byte ceiling (512 MiB), capped independently of required
 /// workspace state.
+// limit: FS09
 pub const DEFAULT_BUILD_CACHE_MAX_BYTES: u64 = 512 * 1024 * 1024;
 /// Default build-cache entry ceiling (200,000 entries). The workspace itself
 /// has no count of its own.
+// limit: FS09
 pub const DEFAULT_BUILD_CACHE_MAX_ENTRIES: u32 = 200_000;
 /// Default workspace directory names treated as best-effort build caches when
 /// untracked by Git.

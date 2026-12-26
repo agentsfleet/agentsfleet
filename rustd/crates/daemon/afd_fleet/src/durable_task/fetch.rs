@@ -15,6 +15,7 @@ use crate::error::{Result, query};
 /// Includes acquisition and rows.
 ///
 /// Kept: a stalled read otherwise holds its pool permit forever (`tests/integration_durable_tasks/read_deadline.rs`).
+// limit: DB07
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) async fn rows<R>(

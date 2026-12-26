@@ -135,7 +135,7 @@ impl PgHybridBackend {
     }
 
     /// Extracts `turn`'s facts and writes what they change: at most
-    /// [`super::INGEST_CALLS_MAX`] provider calls, one after another.
+    /// [`super::INGEST_CALLS`] provider calls, one after another.
     async fn extract(
         &self,
         scope: &MemoryScope,

@@ -11,8 +11,10 @@ use crate::{Result, error::query};
 const GIB: u64 = 1024 * 1024 * 1024;
 
 /// A turn save's ceiling on new bytes: Indy's number (Nov 28, 2026).
+// limit: FS06
 pub const TURN_SAVE_CEILING_BYTES: u64 = 16 * GIB;
 /// A task's base save's ceiling on new bytes: Indy's number (Nov 28, 2026).
+// limit: FS06
 pub const TASK_BASE_SAVE_CEILING_BYTES: u64 = 16 * GIB;
 /// A task increment's ceiling on new bytes: Indy's number (Nov 28, 2026).
 pub const TASK_INCREMENT_SAVE_CEILING_BYTES: u64 = GIB;

@@ -20,6 +20,7 @@ use url::Host;
 use crate::{Result, error};
 
 /// The longest address SMTP carries (RFC 5321 section 4.5.3.1.3, path minus brackets).
+// limit: AU10
 const MAX_LEN: usize = 254;
 
 /// The separator between an address's local part and its domain.

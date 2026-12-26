@@ -17,7 +17,6 @@ use super::host_connection;
 /// How much of each direction is copied at a time. Copying 8 MiB, about one
 /// screenshot, took 6.6 ms at 8 KiB, 4.6 ms at 64 KiB, 5.5 ms at 256 KiB and
 /// 5.6 ms at 1 MiB, measured over vsock on arm64 on Dec 26, 2026.
-// limit: NEW
 const COPY_BUFFER_BYTES: usize = 64 * 1024;
 
 /// The event a listener that failed is logged under: no browser can be

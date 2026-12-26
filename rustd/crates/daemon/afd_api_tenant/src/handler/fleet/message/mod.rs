@@ -48,6 +48,7 @@ const DETAIL_EVENT_TYPE: &str = "event_type must contain 1 to 64 bytes without n
 
 #[derive(Deserialize, garde::Validate)]
 pub(crate) struct TurnFilter {
+    // limit: DM11
     #[garde(inner(length(bytes, min = 1, max = 64), custom(af_validate::nul_free)))]
     event_type: Option<String>,
 }

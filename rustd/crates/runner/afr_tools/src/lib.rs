@@ -19,6 +19,7 @@
 /// 5 s is Indy's number (Nov 24, 2026); no provider or transport forces one. It sits
 /// inside the runner's expiry margin, which a compile-time assertion keeps within the
 /// renewal window.
+// limit: TL08
 pub const ENGINE_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 mod backed;

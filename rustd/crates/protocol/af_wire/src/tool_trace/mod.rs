@@ -20,9 +20,11 @@ use serde_json::{Map, Value};
 use self::rules::{argument_leaves_fit, arguments_fit, call_number, edge, valid_call};
 
 /// The largest arguments object one call may carry, encoded.
+// limit: TL26
 pub const ARGS_MAX_BYTES: usize = 2048;
 
 /// The longest string value anywhere inside a call's arguments.
+// limit: TL26
 pub const ARGS_LEAF_MAX_BYTES: usize = 256;
 
 /// What ends a cut argument and a cut output head, and starts a cut output
@@ -30,9 +32,11 @@ pub const ARGS_LEAF_MAX_BYTES: usize = 256;
 pub const CUT_MARK: &str = "…";
 
 /// The most lines an output edge may hold.
+// limit: TL26
 pub const OUTPUT_EDGE_MAX_LINES: usize = 5;
 
 /// The most bytes an output edge may hold.
+// limit: TL26
 pub const OUTPUT_EDGE_MAX_BYTES: usize = 1024;
 
 /// How one tool call ended.

@@ -23,7 +23,6 @@ import {
 } from "../../lib/api-paths.ts";
 import { isRecord } from "../../lib/guards.ts";
 
-// limit: CL02
 const FALLBACK_POLL_MS = 1_500;
 const TURN_NOT_FOUND_CODE = "UZ-AGT-015";
 export const STATUS_COMPLETE = "complete" as const;

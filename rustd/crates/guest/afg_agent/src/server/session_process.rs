@@ -19,6 +19,7 @@ use crate::server::launch::Plan;
 use crate::server::process::ProcessRun;
 
 /// Maximum exited process records retained per session for status inspection.
+// limit: TL05
 const FINISHED_HISTORY_MAX: usize = 256;
 
 /// The session's hold on one running process; dropping it cancels `stop`.

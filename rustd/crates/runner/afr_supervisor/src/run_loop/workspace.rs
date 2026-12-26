@@ -43,6 +43,7 @@ use crate::report::Ending;
 /// a wait on another run's mirror does not hold the run. A step that
 /// cannot hear the stop, such as a fetch stalled inside one network read,
 /// holds it until that step ends.
+// limit: RN23
 pub(super) const BUILD_AFTER_ANSWER: Duration = Duration::from_secs(20);
 /// The event a build stopped because it outlasted its turn is logged under.
 pub(super) const EVENT_BUILD_OUTLASTED: &str = "sandbox_build_outlasted_turn";

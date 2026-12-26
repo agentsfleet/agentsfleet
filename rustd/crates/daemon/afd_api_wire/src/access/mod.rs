@@ -158,6 +158,7 @@ pub struct CreateAccessRestrictionRequest<'a> {
     #[garde(skip)]
     pub namespace: AccessNamespace,
     /// Workspace resource name (`github`, `sandbox-secret`, MCP slug, etc.).
+    // limit: DM12
     #[serde(borrow)]
     #[garde(
         length(bytes, min = 1, max = 128),

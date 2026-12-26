@@ -16,6 +16,7 @@ use crate::{
 use guffbolt_ai::wire::retry_after;
 
 /// Initial connect bound for a physical decision call.
+// limit: DT01
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// One physical request, its full reply included, may use the whole time its
 /// goal check has.

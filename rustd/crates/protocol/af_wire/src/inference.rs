@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// `uuid`s, the name's 4-byte varlena header and a `secret_ref` at the vault's
 /// 64-byte name bound with its 1-byte header, 2,595 remain. The catalogue's
 /// UNIQUE (`provider`, `model_name`) holds more.
+// limit: DB10
 pub const MODEL_ID_MAX_BYTES: usize = 2704 - 8 - 16 - 16 - 4 - 65;
 
 /// Static refusal marker when an `inference.inputs` entry is not a known kind.

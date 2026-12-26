@@ -17,6 +17,9 @@ use tokio::{
     io::{AsyncReadExt as _, AsyncSeekExt as _},
 };
 
+/// Sends of one part past which the daemon counts as busy, so fewer parts go at once.
+const BUSY_AFTER: usize = 2;
+
 pub(crate) fn directory(owner: &Lessee) -> PathBuf {
     owner.staging.root().with_file_name("deliveries")
 }
@@ -134,7 +137,7 @@ async fn deliver(
     };
     let mut attempts = 0;
     let mut response = job.send(job.frame(Action::Probe)?, &mut attempts).await;
-    let mut busy = attempts > 2;
+    let mut busy = attempts > BUSY_AFTER;
     let mut file = fs::File::open(&path).await?;
     loop {
         match response {
@@ -182,7 +185,7 @@ async fn deliver(
                 {
                     response = job.send(job.frame(Action::Probe)?, &mut attempts).await;
                 }
-                busy |= attempts > 2;
+                busy |= attempts > BUSY_AFTER;
                 if matches!(&response,Ok(progress) if progress.state==State::Uploading && progress.received_bytes<=offset)
                 {
                     return Err(io::ErrorKind::InvalidData.into());

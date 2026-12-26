@@ -14,7 +14,7 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_db::test_util::mint_id;
 use afd_memory::backend::{
-    BackendError, INGEST_CALLS_MAX, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn,
+    BackendError, INGEST_CALLS, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn,
 };
 use afd_memory::{IngestWorker, Memories};
 use async_trait::async_trait;
@@ -163,6 +163,6 @@ async fn integration_a_turn_that_teaches_a_fact_makes_every_call_the_hold_counts
 
     assert!(job(&ws, &turn).await.saved);
     let calls = account.calls.load(Ordering::SeqCst);
-    assert_eq!(u32::try_from(calls), Ok(INGEST_CALLS_MAX));
+    assert_eq!(u32::try_from(calls), Ok(INGEST_CALLS));
     ws.cleanup().await;
 }

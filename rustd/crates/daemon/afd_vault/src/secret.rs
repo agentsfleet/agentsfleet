@@ -15,6 +15,7 @@ use crate::error::{ErrorKind, Result};
 use crate::projection::{FIELD_PROVIDER, Kind, OPENAI_COMPATIBLE_PROVIDER, Projection};
 
 /// The most bytes a secret name may carry — `MAX_SECRET_NAME_LEN`.
+// limit: DM12
 pub(crate) const MAX_NAME_BYTES: usize = 64;
 
 /// The most bytes a stringified secret body may carry: the one ceiling every

@@ -13,7 +13,6 @@ const SHOTS = [
   {from: [0.63, 0.86], hit: [1, 0.55], bend: -0.12, delay: 0.06, flight: 0.49, push: [-1, 0]},
   {from: [0.77, 0.27], hit: [0.34, 1], bend: -0.04, delay: 0.39, flight: 0.42, push: [0, -1]},
 ] as const;
-// not a limit: it only draws a picture
 const AFTERGLOW = 0.88;
 export const ORBIT_LAUNCH_MS = {fast: 1_750, slow: 2_800} as const;
 export const ORBIT_LAUNCH_FRAME_MS = 40;

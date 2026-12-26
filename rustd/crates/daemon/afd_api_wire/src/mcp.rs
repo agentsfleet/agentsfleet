@@ -110,6 +110,7 @@ pub struct McpServersResponse<'a> {
 #[serde(deny_unknown_fields)]
 pub struct CreateMcpServerRequest {
     /// Workspace-unique lowercase slug (`[a-z0-9-]`, 1–32 chars).
+    // limit: TL23
     #[garde(length(min = 1, max = 32), custom(nul_free))]
     pub slug: String,
     /// Human-readable server display name (1 to 1,048,576 characters).
@@ -120,6 +121,7 @@ pub struct CreateMcpServerRequest {
     pub endpoint_url: String,
     /// Authentication mode (`none`, `bearer_secret`, or `header_secret`).
     #[serde(default = "default_auth_kind")]
+    // not a limit: every kind is shorter, and any other word is refused
     #[garde(length(min = 4, max = 32), custom(nul_free))]
     pub auth_kind: String,
     /// Existing workspace vault secret name (required for `bearer_secret` / `header_secret`).
@@ -146,6 +148,7 @@ pub struct PatchMcpServerRequest {
     #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub endpoint_url: Option<String>,
     /// Replacement authentication mode (`none`, `bearer_secret`, `header_secret`).
+    // not a limit: every kind is shorter, and any other word is refused
     #[garde(inner(length(min = 4, max = 32), custom(nul_free)))]
     pub auth_kind: Option<String>,
     /// Replacement vault secret name, or explicit `null` to clear.

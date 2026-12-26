@@ -7,7 +7,7 @@ use crate::backend::ScrubbedTurn;
 /// The most one extraction request may hold: the default model reads 272,000
 /// input tokens, and a token is never less than one byte. The fleet's facts
 /// fill what the instructions and the turn leave of it.
-// limit: NEW
+// limit: ME05
 const LLM_INPUT_MAX_BYTES: usize = 272_000;
 
 /// What marks a fact a later turn wrote.

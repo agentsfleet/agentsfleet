@@ -67,6 +67,7 @@ use self::refusal::failed;
 use self::segments::{Segment, Timeline};
 
 /// How long a settled run waits for its live tail to finish posting.
+// limit: RN15
 pub(crate) const ACTIVITY_DRAIN_WAIT: Duration = Duration::from_secs(5);
 const DETAIL_TURN: &str = "the worker pool was shutting down when the run arrived";
 const DETAIL_MEMORY: &str = "the fleet's memory could not be read";

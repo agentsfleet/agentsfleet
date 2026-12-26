@@ -7,6 +7,7 @@ UPDATE memory.ingest_jobs
        updated_at = $3
  WHERE id = $1
    AND claimed_at >= $2
+   -- not a limit: a forgotten fact moves a claim by less than this
    AND claimed_at < $2 + interval '1 second'
    AND completed_at IS NULL
    AND abandoned_at IS NULL

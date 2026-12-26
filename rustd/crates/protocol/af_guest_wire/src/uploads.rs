@@ -20,9 +20,11 @@ pub const UPLOADS_ROOT: &str = "/workspace/.agentsfleet/uploads";
 pub const FALLBACK_SANDBOX_NAME: &str = "file";
 
 /// Maximum size of a single uploaded file (20 MiB).
+// limit: FS01
 pub const MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024;
 
 /// Maximum byte length of a single Linux directory entry (`NAME_MAX`).
+// limit: FS02
 pub const MAX_SANDBOX_NAME_BYTES: usize = 255;
 
 /// Derives a safe single-segment sandbox filename from any caller-supplied name.

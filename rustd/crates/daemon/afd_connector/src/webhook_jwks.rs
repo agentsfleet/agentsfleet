@@ -19,18 +19,22 @@ use crate::endpoint;
 
 /// Cache TTL for regional provider JWKS documents; matches `afd_identity`'s
 /// 6-hour key-set lifetime (`afd_identity::jwks::cache::DEFAULT_TTL`).
+// limit: CN02
 const JWKS_TTL: Duration = Duration::from_hours(6);
 
 /// Shortest interval between live refetches for the same JWKS origin; matches
 /// `afd_identity::jwks::cache::REFRESH_MIN_INTERVAL` so forged `kid` floods
 /// cannot storm upstream or evict a valid cached key set.
+// limit: CN02
 pub const JWKS_REFRESH_MIN_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Upper bound on cached regional JWKS origins (7 Zoho Desk data centres + headroom).
+// not a limit: a sender pushed out has its keys fetched again
 const MAX_JWKS_ORIGINS: u64 = 16;
 
 /// Bounded transport timeout for a webhook JWKS fetch so an unresponsive vendor
 /// endpoint cannot stall webhook verification threads.
+// limit: CN02
 const JWKS_FETCH_TIMEOUT: Duration = Duration::from_secs(4);
 
 const _: () = assert!(

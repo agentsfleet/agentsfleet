@@ -38,9 +38,11 @@ use af_guest_wire::timing::DRAIN_GRACE;
 /// reader's backlog holds, room for that and a pipe's buffer. Past it, a
 /// descendant outside the group that keeps writing is not forwarded.
 /// Kept: a descendant writing forever would otherwise keep the exit from ever being reported.
+// limit: TL08
 const DRAIN_BYTES_MAX: usize = 2 * OUTPUT_BACKLOG * READ_CHUNK_BYTES;
 /// Writes that may wait for a process to read its input; past this a write
 /// is refused rather than held.
+// limit: TL13
 pub(crate) const INPUT_BACKLOG: usize = 16;
 /// A process started.
 const EVENT_PROCESS_STARTED: &str = "agent_process_started";

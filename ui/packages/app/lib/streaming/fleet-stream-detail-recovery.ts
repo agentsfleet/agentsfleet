@@ -21,11 +21,8 @@ export type ApplyTurns = (next: (prev: FleetTurn[]) => FleetTurn[], facts: Parti
 /** Reads one turn's saved detail when a streamed reply needs its final text. */
 export type TurnDetailReader = (workspaceId: string, fleetId: string, turnId: string, owner: AbortSignal) => Promise<ActionResult<TurnDetail>>;
 
-// limit: AP04
 const TRANSIENT_MAX_RETRY_MS = 5_000;
-// limit: AP04
 const FINAL_REPLY_RETRY_MS = [100, 300, TRANSIENT_MAX_RETRY_MS] as const;
-// limit: AP04
 const PERMANENT_DETAIL_RETRY_MS = 60_000;
 // A read answered 404 or 410 names a turn that no longer exists. Recovery
 // reads only turns whose row the stream or a list read already showed, so it

@@ -18,6 +18,7 @@ use super::Unavailable;
 
 const METHOD_USERS_CONVERSATIONS: &str = "/users.conversations";
 /// Slack's documented maximum channel name length (`conversations.create`).
+// limit: CN09
 const SLACK_CHANNEL_NAME_MAX_BYTES: usize = 80;
 /// Slack recommends up to 200 items per page.
 const PAGE_LIMIT: &str = "200";

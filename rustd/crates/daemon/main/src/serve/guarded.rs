@@ -14,6 +14,7 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 ///
 /// Kept: `afd_identity::direct` builds no client without one, and it is the
 /// only bound on a storage or GitHub peer that stops answering.
+// limit: FS15
 pub(super) const TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Builds the storage client.

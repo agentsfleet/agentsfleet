@@ -116,4 +116,5 @@ async fn attach_durable_task(
 }
 
 /// How long a task works in one run before its goal is checked, by default.
+// limit: DT05
 pub(crate) const SLICE: std::time::Duration = std::time::Duration::from_mins(10);

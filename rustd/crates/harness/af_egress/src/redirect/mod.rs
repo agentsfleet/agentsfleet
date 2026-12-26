@@ -18,6 +18,7 @@ pub const MAX_REDIRECTS: u8 = 20;
 
 /// The memory the automaton masking a redirect's secrets in its response may
 /// build when the runner's `[egress] max_secret_mask_mib` names nothing else.
+// limit: TL17
 pub const MASK_MATCHER_BYTES: usize = 10 * 1024 * 1024;
 
 /// Closed stopping reasons; none holds private target data.

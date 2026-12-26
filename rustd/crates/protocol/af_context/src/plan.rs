@@ -11,6 +11,7 @@ use crate::{
 pub const HISTORY_PAGE_SIZE: usize = 64;
 /// The most estimated tokens of the newest whole exchanges a summary leaves
 /// word for word, so the model still reads its latest work as it happened.
+// limit: CX03
 const RETAIN_RECENT_TOKENS: u64 = 20_000;
 
 /// One complete authored exchange or assistant/tool-result group.

@@ -13,15 +13,18 @@ use super::{DecisionAssessment, DecisionUnavailableCause};
 /// The most times one goal check is sent: once, and again each time its
 /// provider asks for slower traffic. The runner sends no more, and the daemon
 /// reserves no more.
+// limit: DT02
 pub const DECISION_SENDS: u8 = 5;
 
 /// How long one goal check may take, its retries and waits included: the
 /// silence a chat model is allowed. A task run keeps this much time for the
 /// check its slice ends on.
+// limit: DT03, DT05
 pub const DECISION_TIME: Duration = Duration::from_mins(5);
 
 /// What a task run keeps after its last goal check, to save its work and post
 /// its report while it still holds the task.
+// limit: DT05
 pub const HANDOFF_TIME: Duration = Duration::from_mins(2);
 
 /// Task identity and generation supplied from the native run context.

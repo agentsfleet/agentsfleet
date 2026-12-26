@@ -19,6 +19,7 @@ use crate::envelope::ProblemResponse;
 use crate::request_id::RequestId;
 
 /// Requests one instance serves at once when nothing configures otherwise.
+// limit: DM01
 pub const DEFAULT_MAX_IN_FLIGHT: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 
 /// The sentence a shed carries.

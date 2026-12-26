@@ -153,14 +153,21 @@ impl Allowlist {
     }
 }
 
+/// The longest host name the internet's name standard allows.
+// not a limit: a longer one is no host name
+const HOST_NAME_MAX_BYTES: usize = 253;
+/// The longest part of one between two dots.
+// not a limit: a longer one is no host name
+const HOST_LABEL_MAX_BYTES: usize = 63;
+
 /// Validates a strict ASCII DNS hostname (no NUL, whitespace, comments, or control bytes).
 fn is_valid_hostname(name: &str) -> bool {
-    if name.is_empty() || name.len() > 253 {
+    if name.is_empty() || name.len() > HOST_NAME_MAX_BYTES {
         return false;
     }
     name.split('.').all(|label| {
         !label.is_empty()
-            && label.len() <= 63
+            && label.len() <= HOST_LABEL_MAX_BYTES
             && !label.starts_with('-')
             && !label.ends_with('-')
             && label

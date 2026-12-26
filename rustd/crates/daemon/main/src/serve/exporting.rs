@@ -28,6 +28,7 @@ use crate::supervisor::{JOIN_TIMEOUT, Supervisor};
 /// it: an abandoned task is reported as a failed shutdown and tells an
 /// operator nothing about which signal was lost. Bounded, the join is clean
 /// and the warning below names what did not make it out.
+// limit: DM08
 pub(crate) const FLUSH_BUDGET: Duration = Duration::from_secs(8);
 
 /// The budget only works while it is under the join deadline it is protecting.
