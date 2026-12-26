@@ -82,7 +82,7 @@ facts.
   2026). Name the forcing limit beside the constant. A bound on untrusted input is the text
   ceiling or the frame, never a smaller invented number.
   Start from what the person was doing when they meet it. A forced limit must not hand them
-  work: wait, retry, split, page or summarise for them, and ask them only when nothing else
+  work: wait, retry, split, page or summarize for them, and ask them only when nothing else
   can be done (Indy, Dec 26, 2026).
   Each limit is a named constant under a `// limit: <row>` comment, and the row is in
   [the configuration reference](../docs/architecture/config_reference.md). After you change a
