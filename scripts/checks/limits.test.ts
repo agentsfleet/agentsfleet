@@ -1,6 +1,6 @@
 import type { Limit } from "./limits.ts";
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { disagreements, marked, spellings, unmarkedText, written } from "./limits.ts";
@@ -9,8 +9,11 @@ const PAGE = "| Row | Limit | Value | Source |\n| CH01 | Sends | 5 min | old |\n
 const limit = (changed: Partial<Limit> = {}): Limit =>
   ({ file: "rustd/crates/daemon/afd_a/src/lib.rs", line: 2, rows: ["CH01"], name: "SEND_TIMEOUT", value: "Duration::from_secs(300)", ...changed });
 
+const scratch = mkdtempSync(join(tmpdir(), "limits-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
 function tree(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "limits-"));
+  const root = mkdtempSync(join(scratch, "tree-"));
   for (const [file, source] of Object.entries(files)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), source);

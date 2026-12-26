@@ -8,7 +8,7 @@
 //
 //   bun scripts/checks/limits.ts          check
 //   bun scripts/checks/limits.ts --write  write the page's last column
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Limit = { file: string; line: number; rows: string[]; name: string; value: string };
@@ -19,6 +19,8 @@ export const PAGE = "docs/architecture/config_reference.md";
 const OUTSIDE = /^(?:EX|DP)/;
 const ROW = /^\| ([A-Z]{2}\d{2}) \|/;
 const KIB = 1024;
+/** Ends a subprocess that hangs; the scan of the whole tree takes seconds. */
+const SUBPROCESS_TIMEOUT_MS = 120_000;
 const SECONDS: Record<string, number> = { nanos: 1e-9, micros: 1e-6, millis: 1e-3, secs: 1, mins: 60, hours: 3600, days: 86_400 };
 /** The marks, and what stands under one: `*-limit-marked` is the source rules' own. */
 const MARKED = `
@@ -105,7 +107,7 @@ type Match = { ruleId: string; file: string; text: string; range: { start: { lin
 /** Every marked limit, and one sentence for each mark that stands above nothing the engine knows. */
 export function marked(root: string): { limits: Limit[]; stray: string[] } {
   const engine = [join(ROOT, "node_modules/.bin/ast-grep"), "scan", "-c", join(ROOT, "sgconfig.yml"), "--inline-rules", MARKED, "--json"];
-  const matches: Match[] = JSON.parse(Bun.spawnSync([...engine, "rustd", "ui/packages/app", "cli/src"], { cwd: root }).stdout.toString());
+  const matches: Match[] = JSON.parse(printed([...engine, "rustd", "ui/packages/app", "cli/src"], root));
   const [marks = [], under = []] = [true, false].map((mark) =>
     matches.filter(({ ruleId }) => ruleId.endsWith("-mark") === mark).toSorted((a, b) => a.file.localeCompare(b.file) || a.range.start.line - b.range.start.line));
   const used = new Set<Match>();
@@ -133,17 +135,24 @@ export function unmarkedText(file: string, source: string, page: string): string
   });
 }
 
-function main(): number {
+/** What `command` printed in `cwd`; a failed one throws its own error text. */
+function printed(command: string[], cwd: string): string {
+  const { exitCode, signalCode, stdout, stderr } = Bun.spawnSync(command, { cwd, timeout: SUBPROCESS_TIMEOUT_MS });
+  if (exitCode !== 0) throw new Error(`${command.slice(0, 2).join(" ")} ended with ${signalCode ?? exitCode}: ${stderr.toString().trim()}`);
+  return stdout.toString();
+}
+
+async function main(): Promise<number> {
   const page = readFileSync(join(ROOT, PAGE), "utf8");
   const { limits, stray } = marked(ROOT);
-  const texts = Bun.spawnSync(["git", "-C", ROOT, "ls-files", "rustd/**.sql", "deploy/fly/**.toml", "deploy/baremetal/**.toml"]).stdout.toString().trim().split("\n");
+  const texts = printed(["git", "ls-files", "-z", "rustd/**.sql", "deploy/fly/**.toml", "deploy/baremetal/**.toml"], ROOT).split("\0").filter(Boolean);
   const wanted = written(page, limits);
   const wrong = [...stray, ...texts.flatMap((file) => unmarkedText(file, readFileSync(join(ROOT, file), "utf8"), page)), ...disagreements(limits, wanted)];
-  if (process.argv.includes("--write")) writeFileSync(join(ROOT, PAGE), wanted);
+  if (process.argv.includes("--write")) await Bun.write(join(ROOT, PAGE), wanted);
   else if (wanted !== page) wrong.push(`${PAGE} is not what the marks write: run \`bun scripts/checks/limits.ts --write\``);
   for (const line of wrong) console.error(`✗ ${line}`);
   console.log(wrong.length > 0 ? `\n${wrong.length} to settle` : `✓ [limits] ${limits.length} limits, each in its row of ${PAGE}`);
   return wrong.length > 0 ? 1 : 0;
 }
 
-if (import.meta.main) process.exit(main());
+if (import.meta.main) process.exit(await main());
