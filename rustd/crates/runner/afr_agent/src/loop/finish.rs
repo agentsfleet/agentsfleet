@@ -29,14 +29,6 @@ impl Harness<'_, '_> {
         if !pending {
             return Ok(());
         }
-        // A run bound to no task has no execution ceiling: the fleet's budget
-        // and a person's Stop bound its replies, as they bound the run. A
-        // bound task whose ceiling is missing still answers nothing.
-        if self.task.as_ref().is_some_and(|task| {
-            task.execution_deadline.is_none() && task.inputs.current_durable_task.is_none()
-        }) {
-            return self.answer_durable_task_inputs().await;
-        }
         let budget = self.durable_task_execution_budget();
         super::durable_task_slice::within_budget(budget, self.answer_durable_task_inputs()).await
     }
@@ -77,17 +69,10 @@ impl Harness<'_, '_> {
             );
             tracing::warn!(event, run_id, error_code);
             self.durable_task_report = None;
-            let bound = self
-                .task
-                .as_ref()
-                .is_some_and(|task| task.inputs.current_durable_task.is_some());
-            if bound {
-                // The daemon blocks a task whose run left no report, and says
-                // why only when the run ends stopped for a reason.
-                ending = self.stopped(REPLIES_UNSETTLED);
-            } else if let Ending::Answered(text) = &mut ending {
-                text.push_str("\n\nThe task paused because its input replies could not be acknowledged. Its final status has not been confirmed.");
-            }
+            // The daemon blocks a task whose run left no report, and says why
+            // only when the run ends stopped for a reason. Only a run bound to
+            // a task has replies to give: one that is not never gets here.
+            ending = self.stopped(REPLIES_UNSETTLED);
         }
         if let Ending::Answered(text) = ending {
             ending = Ending::Answered(self.combined_durable_task_answer(text));

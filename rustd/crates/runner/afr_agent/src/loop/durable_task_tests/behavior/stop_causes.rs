@@ -166,3 +166,63 @@ async fn a_history_that_cannot_be_saved_is_the_reason_the_run_gives() -> crate::
     assert!(output.result.content.is_empty());
     Ok(())
 }
+
+// Value: protects=a person reads the first reason a task stopped, which is the
+// one to act on; fails_when=a save lost as the run ends replaces it;
+// seam=an empty wallet at the goal check, then the pending save of the last
+// boundary.
+#[tokio::test]
+async fn a_save_lost_after_the_run_stopped_keeps_the_first_reason() -> crate::Result<()> {
+    use super::super::super::recovery_boundary_tests::{Answer, Sink, identify};
+    let tool = &afr_tools::catalog::UPDATE_PLAN;
+    let script = Script::new([
+        vec![
+            call("plan", tool.name(), serde_json::json!({})),
+            ended(false),
+        ],
+        vec![say("done"), ended(false)],
+    ]);
+    let engine = super::super::super::tests::engine(vec![Canned::boxed(tool, "planned")], &script);
+    let mut this_run = assigned_run(&[tool.name()], 16_384);
+    identify(&mut this_run);
+    let mut native = receipts();
+    native.goals.replies = Mutex::default();
+    native.goals.refusal = Some(af_core::error_code::RUN_RENEWAL_NO_CREDITS);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.goals.inputs.execution_deadline,
+        inputs: native.goals.inputs.clone(),
+    };
+    let sink = Sink::new(None, Answer::Lost);
+
+    let output = engine
+        .run(AgentRun {
+            uploads: &[],
+            browser: None,
+            recovery: Some(&sink),
+            run: &this_run,
+            prepared_durable_task: Some(&prepared),
+            recovered_durable_task: None,
+            recovered_turn: None,
+            memory: afr_memory::Seed::default(),
+            agent: &afr_guest_client::AgentSlot::unavailable(
+                afr_guest_client::Unavailable::NoSandbox,
+            ),
+            mint: &af_egress::testing::CountingMint::never(),
+            verbs: &native,
+            checkpoint: &crate::testing::Discard,
+            inbox: &crate::testing::NoInbox,
+            events: &|_| {},
+            meter: &Meter::default(),
+            stop: &CancellationToken::new(),
+        })
+        .await?;
+
+    assert_eq!(sink.saves.load(Ordering::SeqCst), 1, "the save was begun");
+    assert_eq!(
+        output.result.outcome,
+        failed(
+            "the task's goal check could not run, because the workspace is out of credit (add credit first)"
+        )
+    );
+    Ok(())
+}

@@ -54,7 +54,7 @@ impl Harness<'_, '_> {
                 }
                 let effect = reread_unsettled(verbs, previous).await?;
                 if blocks_publication(effect.state, effect.commit.is_some()) {
-                    return Err(unavailable());
+                    return Err(crate::error::ErrorKind::PublicationUnconfirmed.into());
                 }
                 if matches!(effect.state, DurableTaskEffectState::Confirmed) {
                     self.confirmed_effect_watermark = effect.ordinal;

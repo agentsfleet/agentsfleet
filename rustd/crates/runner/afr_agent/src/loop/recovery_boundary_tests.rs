@@ -27,7 +27,7 @@ use crate::{
 
 /// What the scripted capture owner answers a save with.
 #[derive(Debug, Clone, Copy)]
-enum Answer {
+pub(super) enum Answer {
     /// No new generation: the guest agent was busy.
     Skipped,
     /// A committed receipt for another attempt.
@@ -43,15 +43,15 @@ enum Answer {
 /// A capture owner whose workspace is ready, whose reservation refuses with
 /// `refusal` when set, and whose saves answer `answer`.
 #[derive(Debug)]
-struct Sink {
+pub(super) struct Sink {
     refusal: Option<RecoverySkip>,
     answer: Answer,
-    saves: AtomicUsize,
+    pub(super) saves: AtomicUsize,
     stop: CancellationToken,
 }
 
 impl Sink {
-    fn new(refusal: Option<RecoverySkip>, answer: Answer) -> Self {
+    pub(super) fn new(refusal: Option<RecoverySkip>, answer: Answer) -> Self {
         Self {
             refusal,
             answer,
@@ -103,13 +103,18 @@ impl RecoveryBoundarySink for Sink {
 /// An ordinary run that may be recovered: its identities are the ones a
 /// checkpoint scope carries.
 fn recoverable() -> RunPayload<'static> {
-    let id = |number: u32| format!("019f0000-0000-7000-8000-{number:012x}");
     let mut run = payload(&[UPDATE_PLAN.name(), MESSAGE.name()], unbounded());
+    identify(&mut run);
+    run
+}
+
+/// Gives `run` the identities a checkpoint scope carries.
+pub(super) fn identify(run: &mut RunPayload<'_>) {
+    let id = |number: u32| format!("019f0000-0000-7000-8000-{number:012x}");
     run.event.workspace_id = id(1).into();
     run.event.fleet_id = id(2).into();
     run.event.turn_id = id(3).into();
     run.run_id = id(5).into();
-    run
 }
 
 /// `run` driven to its end over a call and an answer, saving through `sink`.

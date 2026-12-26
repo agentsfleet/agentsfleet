@@ -56,6 +56,9 @@ pub(crate) enum ErrorKind {
     GoalUnanswered {
         failure: Option<af_wire::durable_task::DecisionReceipt>,
     },
+    /// GitHub has not said yet whether the task's last publication landed.
+    #[error("the task's last publication is not confirmed yet")]
+    PublicationUnconfirmed,
     /// A tool-free model step ended before its answer was whole.
     #[error("a model step ended before its answer was whole")]
     AnswerCut,
@@ -160,6 +163,7 @@ impl Error {
             ErrorKind::DurableTaskDecision
             | ErrorKind::GoalUnreadable
             | ErrorKind::GoalUnanswered { .. }
+            | ErrorKind::PublicationUnconfirmed
             | ErrorKind::AnswerCut
             | ErrorKind::DurableTaskBoundary { .. } => error_code::INTERNAL_OPERATION_FAILED,
             ErrorKind::DurableTaskNative {
@@ -191,6 +195,7 @@ impl Error {
             ErrorKind::DurableTaskDecision
             | ErrorKind::GoalUnreadable
             | ErrorKind::GoalUnanswered { .. }
+            | ErrorKind::PublicationUnconfirmed
             | ErrorKind::AnswerCut
             | ErrorKind::DurableTaskBoundary { .. } => None,
             ErrorKind::DurableTaskNative { .. }

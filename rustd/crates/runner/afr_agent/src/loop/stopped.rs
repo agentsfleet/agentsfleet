@@ -22,9 +22,12 @@ pub(super) const GOAL_NOT_MADE: &str =
     "we could not check whether the goal is met, because the check could not be made";
 pub(super) const GOAL_UNREADABLE: &str = "we could not check whether the goal is met, because the check sent an answer we could not read";
 pub(super) const TASK_UNREADABLE: &str = "the task's new input or saved changes could not be read";
+pub(super) const CHANGE_UNCONFIRMED: &str =
+    "GitHub has not confirmed the task's last change to its pull request yet";
+pub(super) const SUMMARY_LATE: &str = "the task's goal check could not run, because the summary of this run's work was not ready in time";
 pub(super) const HEAD_MOVED: &str = "the pull request changed while the run was working on it";
 pub(super) const REPLIES_UNSETTLED: &str =
-    "the task's replies to its new input could not be confirmed";
+    "the run could not confirm that it had read the latest message to the task";
 pub(super) const HISTORY_UNSAVED: &str = "the task's private history could not be saved";
 pub(super) const SAVE_UNCONFIRMED: &str = "the run's saved progress could not be confirmed";
 pub(super) const REPLY_CUT: &str = "the model's reply was cut off before it finished";
@@ -44,19 +47,23 @@ impl Harness<'_, '_> {
         self.stopped_by = kept(self.stopped_by, self.stop.is_cancelled(), why);
     }
 
-    /// Ends the run because its progress could not be saved. The capture owner
-    /// stops the run's token as it fails, so the token is no sign here of a
-    /// stop from outside.
+    /// Ends the run because its progress could not be saved, unless it had
+    /// stopped for a reason of its own before, which a person needs first. The
+    /// capture owner stops the run's token as it fails, so the token is no sign
+    /// here of a stop from outside.
     pub(super) fn save_failed(&mut self) -> Ending {
-        self.stopped_by = Some(SAVE_UNCONFIRMED);
+        self.stopped_by.get_or_insert(SAVE_UNCONFIRMED);
         Ending::Stopped
     }
 
     /// Ends a run whose task could not be read past `failure`, naming what
-    /// stood in the way: another writer, the clock, or the read itself.
+    /// stood in the way: another writer, a change GitHub has not confirmed, the
+    /// clock, or the read itself.
     pub(super) fn unread(&mut self, failure: &crate::Error) -> Ending {
         let reason = if self.off_head {
             HEAD_MOVED
+        } else if matches!(failure.kind(), ErrorKind::PublicationUnconfirmed) {
+            CHANGE_UNCONFIRMED
         } else if self.durable_task_execution_budget().is_none() {
             TIME_SPENT
         } else {

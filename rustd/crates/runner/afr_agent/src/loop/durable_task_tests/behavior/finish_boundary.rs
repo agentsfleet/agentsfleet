@@ -88,7 +88,8 @@ fn assert_late_reply_outcome(native: &LateReply, script: &Script, output: &crate
         output.result.outcome,
         crate::ResultOutcome::Failed(crate::Failure {
             class: None,
-            detail: "the task's replies to its new input could not be confirmed".into(),
+            detail: "the run could not confirm that it had read the latest message to the task"
+                .into(),
         })
     );
     assert!(output.task.is_none());

@@ -138,3 +138,31 @@ async fn an_input_sent_between_two_reads_is_taken_before_the_next_action() -> cr
     }
     Ok(())
 }
+
+// Value: protects=a person reads that GitHub has not confirmed the last change;
+// fails_when=the pending change reads as input that could not be read;
+// seam=a publication still unknown when it is read back before the next action.
+#[tokio::test]
+async fn a_change_github_has_not_confirmed_is_the_reason_the_run_gives() -> crate::Result<()> {
+    let mut native = receipts();
+    let mut unknown = publication_fixture::Publisher::receipt();
+    unknown.state = DurableTaskEffectState::Unknown;
+    unknown.commit = None;
+    native.effects = vec![unknown.clone()];
+    native.resolved = Some(unknown);
+    let script = Script::new([]);
+
+    let output = execute(&script, &native, None).await?;
+
+    assert!(
+        script.sent().is_empty(),
+        "nothing is done before it settles"
+    );
+    assert_eq!(
+        output.result.outcome,
+        stop_causes::failed(
+            "GitHub has not confirmed the task's last change to its pull request yet"
+        )
+    );
+    Ok(())
+}

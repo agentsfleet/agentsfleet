@@ -67,6 +67,26 @@ async fn a_summary_may_use_the_models_whole_output_and_the_runs_time() -> crate:
     Ok(())
 }
 
+// Value: protects=a person reads that the summary was slow, not that the work
+// was; fails_when=the run's clock, ending inside the summary, names the run's
+// time; seam=a summary still being written when the run's time ends.
+#[tokio::test(start_paused = true)]
+async fn a_summary_the_run_has_no_time_for_is_the_reason_it_gives() -> crate::Result<()> {
+    let summaries = vec![vec![say(SUMMARY), ended(false)]];
+
+    let (output, sent) = summarised(summaries, Duration::from_secs(170)).await?;
+
+    assert_eq!(sent.len(), 3, "the summary was asked for");
+    assert!(output.task.is_none());
+    assert_eq!(
+        output.result.outcome,
+        stop_causes::failed(
+            "the task's goal check could not run, because the summary of this run's work was not ready in time"
+        )
+    );
+    Ok(())
+}
+
 // Value: protects=one cut summary does not block a task; fails_when=the first
 // cut ends the run, or a second is retried again; seam=the calls the model
 // receives and the run's own report.

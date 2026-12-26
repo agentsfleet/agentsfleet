@@ -3,7 +3,7 @@
 //! and a semantic summary only after it refuses the whole as too large.
 
 use super::Harness;
-use super::stopped::{GOAL_LATE, TIME_SPENT};
+use super::stopped::{GOAL_LATE, SUMMARY_LATE, TIME_SPENT};
 use crate::{
     Result,
     decision::{
@@ -45,10 +45,11 @@ impl Harness<'_, '_> {
             Err(Unassessed::Goal(failure)) if exceeds_input(&failure) => {}
             judged => return judged,
         }
-        let summary = self
-            .summarised_evidence(answer)
-            .await
-            .map_err(Unassessed::Evidence)?;
+        // The summary is a model call of its own, and the run's time can end in it.
+        self.out_of_time = SUMMARY_LATE;
+        let summary = self.summarised_evidence(answer).await;
+        self.out_of_time = TIME_SPENT;
+        let summary = summary.map_err(Unassessed::Evidence)?;
         match self.assess_goal(assignment, summary).await {
             Err(Unassessed::Goal(failure)) if exceeds_input(&failure) => {
                 Err(Unassessed::Evidence(failure))
