@@ -58,7 +58,7 @@ test("incoming progress never moves the draft or the reading position, and Jump 
   await expect(input).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const draft = "Keep the login fix in the callback handler. Preserve session expiry.";
-  // Match Claude: a live update never moves the view, at the bottom or not, composing or not.
+  // A live update never moves the view, at the bottom or not, composing or not.
   for (const {atBottom, composing} of [{atBottom: true, composing: false}, {atBottom: true, composing: true}, {atBottom: false, composing: true}, {atBottom: false, composing: false}]) {
     await input.fill(composing ? draft : "");
     if (!composing) await input.blur();
@@ -91,94 +91,35 @@ test("incoming progress never moves the draft or the reading position, and Jump 
     if (composing) await expect(input).toBeFocused();
     else await expect(input).not.toBeFocused();
   }
-  // Match Claude: the reader follows the progress with Jump to latest; the first case above shows the view held there.
+  // The reader follows the progress with Jump to latest; the first case above shows the view held there.
   await page.getByRole("button", {name: "Jump to latest"}).click();
   await expect.poll(() => viewport.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(1);
   await expect(input).toHaveValue("");
 });
 
-// The composer's own growth is measured over a live reply in fleet-thread.spec.ts.
 test("opens at the latest turn, lifts a sent turn to the top and holds it while the reply streams and the window resizes", async ({page, chatProbe}) => {
   const roomy = page.viewportSize();
   if (roomy === null) throw new Error("the project sets no viewport to resize from");
-  await page.addInitScript(() => {
-    const nativeObserver = ResizeObserver;
-    const mark = (name: string) => performance.mark(`chat-opening:${name}`);
-    window.ResizeObserver = class extends nativeObserver {
-      private observesLog = false;
-      constructor(callback: ResizeObserverCallback) {
-        super((entries, observer) => {
-          for (const entry of entries) {
-            if (entry.target.classList.contains("fleet-thread-log")) mark(`resize ${entry.contentRect.height}`);
-          }
-          callback(entries, observer);
-        });
-      }
-      observe(target: Element, options?: ResizeObserverOptions): void {
-        if (target.classList.contains("fleet-thread-log")) this.observesLog = true;
-        super.observe(target, options);
-      }
-      disconnect(): void {
-        if (this.observesLog) mark(`disconnect ${new Error().stack?.split("\n").slice(2, 4).join(" ")}`);
-        super.disconnect();
-      }
-    };
-    const scrollTo = Reflect.get(Element.prototype, "scrollTo") as Element["scrollTo"];
-    Element.prototype.scrollTo = new Proxy(scrollTo, {
-      apply(scrollTo, element, args) {
-        if (element instanceof Element && element.classList.contains("fleet-thread-viewport")) {
-          mark(`scrollTo ${args[0]?.top ?? args[1]} ${args[0]?.behavior ?? "auto"}`);
-        }
-        return Reflect.apply(scrollTo, element, args);
-      },
-    });
-    window.addEventListener("scroll", event => {
-      if (event.target instanceof Element && event.target.classList.contains("fleet-thread-viewport")) mark("scroll");
-    }, {capture: true, passive: true});
-  });
   // A settled reply taller than its layout placeholder sits just above the newest turn.
   await page.goto(`${chatProbe}?scroll=1&tall=18`);
-  const viewport = page.locator('[data-testid="fleet-thread-root"] [role="presentation"]');
+  const viewport = page.locator(".fleet-thread-viewport");
   const input = page.getByRole("textbox");
   await expect(input).toBeVisible();
   const fromBottom = () => viewport.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop);
   const scrollTop = () => viewport.evaluate(element => element.scrollTop);
-  const painted = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  try {
-    await expect.poll(fromBottom).toBeLessThanOrEqual(1);
-  } catch (cause) {
-    const timeline = await page.evaluate(() => performance.getEntriesByType("mark")
-      .filter(mark => mark.name.startsWith("chat-opening:"))
-      .map(mark => `${Math.round(mark.startTime)}ms ${mark.name}`));
-    throw new Error(`Opening scroll timeline\n${timeline.join("\n")}`, {cause});
-  }
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(fromBottom).toBeLessThanOrEqual(1);
   await input.fill("Check the canary rollout.");
-  await page.evaluate(() => performance.clearMarks());
   await page.getByRole("button", {name: "Send", exact: true}).click();
   const sent = page.locator("[data-aui-top-anchor-user]");
   await expect(sent).toContainText("Check the canary rollout.");
-  // NaN, failing every bound, if the sent turn is no longer the anchor.
-  const sentTop = () => viewport.evaluate(element => {
-    const anchor = element.querySelector("[data-aui-top-anchor-user]");
-    return anchor === null ? Number.NaN : anchor.getBoundingClientRect().top - element.getBoundingClientRect().top;
-  });
-  await expect.poll(async () => Math.abs(await sentTop())).toBeLessThanOrEqual(1);
-  const sendScrolls = await page.evaluate(() => performance.getEntriesByType("mark")
-    .map(mark => mark.name)
-    .filter(name => name.startsWith("chat-opening:scrollTo"))
-    .map(name => name.split(" ").at(-1)));
-  expect(sendScrolls).toContain("instant");
-  expect(sendScrolls).not.toContain("smooth");
-  // The reserve is the room below a short reply that lets the sent turn reach the top.
-  expect(await page.locator("[data-aui-top-anchor-reserve]").evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(0);
+  await expect.poll(() => questionOffset(viewport)).toBeLessThanOrEqual(1);
+  await afterPaint(page);
   const held = await scrollTop();
-  await page.evaluate(async chunks => {
-    for (let chunk = 0; chunk < chunks; chunk++) {
-      window.dispatchEvent(new Event("fixture:chunk"));
-      await new Promise(resolve => requestAnimationFrame(resolve));
-    }
-  }, 25);
-  // Match Claude: the reply runs on below the composer and the view never follows it.
+  expect(await page.locator("[data-aui-top-anchor-reserve]").evaluate(node => node.clientHeight)).toBeGreaterThan(0);
+  await resizeWhilePinned(page, input, viewport, roomy);
+  await streamReply(page);
+  // A long reply grows below the composer until the reader asks to follow it.
   await expect.poll(fromBottom).toBeGreaterThan(1);
   expect(Math.abs(await scrollTop() - held)).toBeLessThanOrEqual(1);
   await expect(page.getByRole("button", {name: "Jump to latest"})).toBeVisible();
@@ -193,14 +134,75 @@ test("opens at the latest turn, lifts a sent turn to the top and holds it while 
   expect(await composerOffFloor()).toBeLessThanOrEqual(1);
   for (const size of [{width: roomy.width, height: 360}, roomy]) {
     await page.setViewportSize(size);
-    await painted();
+    await afterPaint(page);
     expect(Math.abs(await scrollTop() - held)).toBeLessThanOrEqual(1);
-    expect(Math.abs(await sentTop())).toBeLessThanOrEqual(1);
+    expect(await questionOffset(viewport)).toBeLessThanOrEqual(1);
     expect(await composerOffFloor()).toBeLessThanOrEqual(1);
   }
   await page.getByRole("button", {name: "Jump to latest"}).click();
   await expect.poll(fromBottom).toBeLessThanOrEqual(1);
 });
+
+test("reduced motion keeps the question at the top when a reply starts immediately", async ({page, chatProbe}, info) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.goto(`${chatProbe}?scroll=1&tall=18`);
+  const viewport = page.locator(".fleet-thread-viewport");
+  const input = page.getByRole("textbox");
+  await expect(input).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(() => viewport.evaluate(v => v.scrollHeight - v.clientHeight - v.scrollTop)).toBeLessThanOrEqual(1);
+  await input.fill("Check the canary rollout.");
+  await page.getByRole("button", {name: "Send", exact: true}).click();
+  const question = viewport.locator("[data-aui-top-anchor-user]");
+  await expect(question).toContainText("Check the canary rollout.");
+  await streamReply(page);
+  await expect(page.getByRole("button", {name: "Jump to latest"})).toBeVisible();
+  await expect.poll(() => questionOffset(viewport)).toBeLessThanOrEqual(1);
+  await expect(question).toBeInViewport();
+  await page.screenshot({path: info.outputPath("chat-reduced-motion.png"), scale: "css"});
+});
+
+// Layout reads can force an early resize before the observer has delivered the new size.
+function afterPaint(page: Page) {
+  return page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
+async function resizeWhilePinned(page: Page, input: Locator, viewport: Locator, roomy: {width: number; height: number}) {
+  const originalHeight = await input.evaluate(node => node.clientHeight);
+  for (let i = 0; i < 3; i++) {
+    await input.fill("Draft trace\nSecond line\nThird line\nFourth line");
+    await expect.poll(() => input.evaluate(node => node.clientHeight)).toBeGreaterThan(originalHeight);
+    await afterPaint(page);
+    expect(await questionOffset(viewport)).toBeLessThanOrEqual(1);
+    await input.fill("");
+    await expect.poll(() => input.evaluate(node => node.clientHeight)).toBe(originalHeight);
+    await afterPaint(page);
+    expect(await questionOffset(viewport)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({...roomy, height: roomy.height - 250});
+    await afterPaint(page);
+    expect(await questionOffset(viewport)).toBeLessThanOrEqual(1);
+    await page.setViewportSize(roomy);
+    await afterPaint(page);
+    expect(await questionOffset(viewport)).toBeLessThanOrEqual(1);
+  }
+}
+
+function questionOffset(viewport: Locator) {
+  return viewport.evaluate(node => {
+    const row = node.querySelector("[data-aui-top-anchor-user]");
+    if (!row) throw new Error("Expected a sent question in the chat");
+    return Math.abs(row.getBoundingClientRect().top - node.getBoundingClientRect().top);
+  });
+}
+
+async function streamReply(page: Page) {
+  await page.evaluate(async () => {
+    for (let chunk = 0; chunk < 25; chunk++) {
+      window.dispatchEvent(new Event("fixture:chunk"));
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+  });
+}
 
 test("conversation and composer use the approved Manrope scale", async ({page, chatProbe}, info) => {
   const errors: string[] = []; page.on("pageerror", error => {errors.push(error.message); console.error(error);});

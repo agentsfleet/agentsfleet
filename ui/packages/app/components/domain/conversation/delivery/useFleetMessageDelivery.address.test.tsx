@@ -78,7 +78,7 @@ function chat(fleetId = HERE, fleetName = HERE_NAME) {
 function composer(): AssistantRuntime["thread"]["composer"] {
   const { result } = renderHook(() => {
     const { delivery } = useChat(HERE, HERE_NAME, paint());
-    const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
+    const attachments = useMemo(() => new FileAttachmentAdapter(), []);
     const thread = useExternalStoreRuntime({ messages: NO_MESSAGES, convertMessage: (entry: ThreadMessageLike) => entry,
       onNew: delivery.onNew, adapters: { attachments } });
     return thread;

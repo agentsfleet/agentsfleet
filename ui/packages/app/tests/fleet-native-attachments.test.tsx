@@ -30,6 +30,21 @@ it("sends a file of any size and shows the daemon's own refusal beside the messa
   expect(composerInput().value).toBe("Review both");
 });
 
+it("sends extensionless files without a MIME type through the standard all-files picker", async () => {
+  mockStream([]);
+  postSteerMock.mockResolvedValueOnce(ACCEPTED("turn_readme"));
+  renderThread();
+  const readme = new File(["notes"], "README");
+  const notes = new File(["other"], "資料");
+  await choose(readme, notes);
+  await send("Compare these");
+  const files = postSteerMock.mock.calls[0]?.[5];
+  expect(files).toHaveLength(2);
+  expect(files?.[0]).toBe(readme);
+  expect(files?.[1]).toBe(notes);
+  expect(screen.queryByTitle("README")).toBeNull();
+});
+
 it("removes a chosen file before it is sent", async () => {
   mockStream([]); renderThread();
   await choose(new File(["sample"], "README"));

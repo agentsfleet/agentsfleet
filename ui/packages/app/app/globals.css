@@ -265,6 +265,9 @@ code, pre, kbd { font-family: var(--ff-mono); }
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  /* The full spacer height must be available when a sent question scrolls into place. */
+  [data-aui-top-anchor-reserve] { transition: none !important; }
 }
 
 

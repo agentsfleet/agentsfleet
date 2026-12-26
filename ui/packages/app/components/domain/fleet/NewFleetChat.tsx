@@ -38,7 +38,7 @@ export function NewFleetChat({workspace}: {workspace: string}) {
     changing: false, loading, error, open,
     select: ref => setModelOverride(ref === WORKSPACE_DEFAULT.ref ? null : ref),
   }), [models, modelOverride, defaultModel, loading, error, open]);
-  const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
+  const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const adapter = useMemo(() => ({messages: NO_MESSAGES, isRunning: creation.creating, onNew: creation.onNew, adapters: {attachments}}),
     [creation.creating, creation.onNew, attachments]);
   const runtime = useExternalStoreRuntime(adapter);

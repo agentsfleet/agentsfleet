@@ -21,8 +21,5 @@
   "version": "0.28.2",
   "dependencies": {
     "decimal.js": "^10.6.0"
-  },
-  "patchedDependencies": {
-    "@assistant-ui/react@0.15.45": "patches/@assistant-ui%2Freact@0.15.45.patch"
   }
 }
