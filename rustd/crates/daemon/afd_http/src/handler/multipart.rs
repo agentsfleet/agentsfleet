@@ -28,12 +28,14 @@ const PART_FRAMING_BYTES_MAX: usize = 64 * 1024;
 /// upstream chunk containing short headers plus file bytes is never charged whole.
 const FRAMING_SLICE_BYTES: usize = 4 * 1024;
 const DETAIL_INVALID_MULTIPART: &str = "Request body is not valid multipart/form-data";
-const DETAIL_MALFORMED_MULTIPART: &str = "Malformed multipart/form-data body";
-const DETAIL_FRAMING_TOO_LARGE: &str = "Multipart part header exceeds the maximum size";
+const DETAIL_MALFORMED_MULTIPART: &str =
+    "The upload was damaged or cut short. Attach the files again";
+const DETAIL_FRAMING_TOO_LARGE: &str =
+    "A file's name is too long to upload. Rename the file and attach it again";
 const DETAIL_REQUEST_FIRST: &str = "Multipart body must begin with a request part";
 const DETAIL_ONLY_FILES_FOLLOW: &str =
     "Multipart body accepts only a leading request part followed by file parts";
-const DETAIL_REQUEST_TOO_LARGE: &str = "Request part exceeds the maximum size";
+const DETAIL_REQUEST_TOO_LARGE: &str = "The message is too long to send with files";
 const DETAIL_FILE_TOO_LARGE: &str = "Uploaded file exceeds the 20 MiB limit";
 const DETAIL_BODY_TOO_LARGE: &str = "The request body exceeds this endpoint's size limit";
 const DETAIL_BODY_UNREADABLE: &str = "Request body could not be read";
@@ -244,7 +246,8 @@ where
 /// # Errors
 /// Returns `400 UZ-REQ-001` on malformed multipart framing or any part name other
 /// than `file`, `413 UZ-REQ-002` when a file or part header exceeds limits, or any
-/// refusal from `on_part_header`.
+/// refusal from `on_part_header`. A file past its limit is refused once the
+/// rest of the request was read, so its sender is still there for the answer.
 pub async fn next_file_part<F>(
     multipart: &mut MultipartParts,
     on_part_header: F,
@@ -263,12 +266,35 @@ where
     let name = field.file_name().map(str::to_owned);
     let declared_media_type = field.content_type().map(str::to_owned);
     let max_bytes = usize::try_from(MAX_UPLOAD_BYTES).unwrap_or(usize::MAX);
-    let bytes = read_field_bounded(field, max_bytes, DETAIL_FILE_TOO_LARGE).await?;
-    Ok(Some(UploadedPart {
-        name,
-        declared_media_type,
-        bytes,
-    }))
+    match read_field_bounded(field, max_bytes, DETAIL_FILE_TOO_LARGE).await {
+        Ok(bytes) => Ok(Some(UploadedPart {
+            name,
+            declared_media_type,
+            bytes,
+        })),
+        Err(refusal) => {
+            discard_rest(multipart).await;
+            Err(refusal)
+        }
+    }
+}
+
+/// Reads the parts that are left and keeps none of them. A server that answers
+/// and closes while bytes still come resets the connection, and the sender
+/// never sees the answer. The listener's read deadline ends an endless body.
+async fn discard_rest(multipart: &mut MultipartParts) {
+    loop {
+        multipart.framing.arm();
+        match next_field_bounded(&mut multipart.inner, &multipart.framing).await {
+            Ok(Some(part)) => discard(part).await,
+            _ended => return,
+        }
+    }
+}
+
+/// Reads what is left of one part and keeps none of it.
+async fn discard(mut part: axum::extract::multipart::Field<'_>) {
+    while let Ok(Some(_chunk)) = part.chunk().await {}
 }
 
 async fn next_field_bounded<'a>(
@@ -298,6 +324,8 @@ async fn read_field_bounded(
         .map_err(|_bad| Refusal::malformed(DETAIL_MALFORMED_MULTIPART))?
     {
         if bytes.len().saturating_add(chunk.len()) > max_bytes {
+            drop(bytes);
+            discard(field).await;
             return Err(Refusal::coded(
                 error_code::PAYLOAD_TOO_LARGE,
                 too_large_detail,
