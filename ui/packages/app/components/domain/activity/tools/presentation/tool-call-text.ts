@@ -20,7 +20,7 @@ const TERMINAL_CONTROL = /\u001B\[[0-?]*[ -/]*[@-~]|\u001B[\]PX^_][^\u0007\u001B
 const CARRIAGE_RETURN = "\r";
 // A line ending in a return leaves its text on screen; only text after one overwrites.
 const TRAILING_RETURNS = /\r+$/;
-// A one-line preview for the row; opening the call shows its whole arguments.
+// not a limit: one-line row preview only; opening the call shows its whole arguments
 const COMPACT_ARGS_MAX_CHARS = 120;
 
 /** Whether the runner cut this argument, or an output's first lines, short. */

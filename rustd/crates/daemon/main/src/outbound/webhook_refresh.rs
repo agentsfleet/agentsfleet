@@ -23,6 +23,7 @@ pub(super) const WEBHOOK_REFRESH_WORKER: &str = "app:webhook_refresh";
 /// How long after a renewal that failed it is tried again, by whichever replica
 /// comes to it, so a vendor that is down is not asked in a loop. Also the wait
 /// after a read of what is due that Postgres did not answer.
+// not a limit: background retry pace for failed webhook renewal; 15 days of headroom before expiry
 pub(super) const RETRY_AFTER: Duration = Duration::from_hours(1);
 
 /// The wait before what is due is read again when some still is: another

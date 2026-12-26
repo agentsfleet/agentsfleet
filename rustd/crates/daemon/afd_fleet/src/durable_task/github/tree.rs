@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 /// Requests one publication has open at a time. GitHub refuses the 101st of an
 /// installation, so ten leave room for the fleets that share it.
+// not a limit: concurrency pace for GitHub object writes; every file still uploads
 const AT_ONCE: usize = 10;
 /// The modes a publication meets: a folder on the way, a file at its end.
 const FOLDER: &str = "040000";

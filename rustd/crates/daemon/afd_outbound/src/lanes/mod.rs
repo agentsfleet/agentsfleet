@@ -80,9 +80,11 @@ mod dispatch;
 mod retire;
 
 /// How many vendor calls may be in flight at once, across every lane.
+// limit: CN04
 pub const IN_FLIGHT_DELIVERIES: usize = 8;
 
 /// How many jobs one lane holds before a dispatch to it waits.
+// limit: CN04
 pub const LANE_DEPTH: usize = 32;
 
 /// The structured events this module emits, named once each (RULE UFS).

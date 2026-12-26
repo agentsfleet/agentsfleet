@@ -43,7 +43,7 @@ const REFUSED: &[(&str, &str)] = &[
     ),
     ("[database]\nmax_connections=262144", "max_connections"),
     (
-        "[nats]\ndefault_wake_queue_size=0",
+        "[nats]\ndefault_wake_queue_size=8",
         "default_wake_queue_size",
     ),
     (

@@ -45,6 +45,7 @@ pub const CHECKPOINT_STORED_OBJECT_BYTES: u64 = CHECKPOINT_OBJECT_BYTES + 16 + 1
 // limit: FS07
 pub const CHECKPOINT_PAGE_BYTES: usize = 1024 * 1024;
 /// Maximum objects registered or authorized in one request.
+// limit: FS07
 pub const CHECKPOINT_BATCH: usize = 256;
 
 pub(super) fn digest<C: ?Sized>(value: &str, _context: &C) -> garde::Result {

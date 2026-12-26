@@ -29,22 +29,22 @@ fn configured_capacity_is_applied_and_invalid_settings_fail() -> TestResult {
     use af_core::env::MapEnv;
     for raw in ["0", "-1", "not-a-number"] {
         let env = MapEnv::from_pairs([(super::ENV_WAKE_QUEUE_CAPACITY, raw)]);
-        let Err(_) = Wake::from_env(&env, CAPACITY) else {
+        let Err(_) = Wake::from_env(&env) else {
             return Err("invalid capacity accepted".into());
         };
     }
     // A deployment names as many as its memory holds.
     let env = MapEnv::from_pairs([(super::ENV_WAKE_QUEUE_CAPACITY, "1000000")]);
-    let _large = Wake::from_env(&env, CAPACITY)?;
+    let _large = Wake::from_env(&env)?;
     let env = MapEnv::from_pairs([(super::ENV_WAKE_QUEUE_CAPACITY, "2")]);
-    let wake = Wake::from_env(&env, CAPACITY)?;
+    let wake = Wake::from_env(&env)?;
     for id in 0..3 {
         wake.ring(fleet(id)?);
     }
     assert_eq!(wake.take(), Some(fleet(1)?));
     assert_eq!(wake.take(), Some(fleet(2)?));
     assert_eq!(wake.take(), None);
-    let default = Wake::from_env(&MapEnv::default(), CAPACITY)?;
+    let default = Wake::from_env(&MapEnv::default())?;
     default.ring(fleet(0)?);
     assert_eq!(default.take(), Some(fleet(0)?));
     Ok(())

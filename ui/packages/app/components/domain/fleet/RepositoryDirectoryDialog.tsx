@@ -15,7 +15,6 @@ import { appsSettingsHref } from "@/lib/apps/completion";
 import { isSameRepository, repositorySelectionProblem } from "@/lib/git-branch";
 import { SWITCHER_DIALOG_CLASS, SWITCHER_DIALOG_TITLE_CLASS } from "@/components/shared/switcher-styles";
 
-const DIRECTORY_TIMEOUT_MS = 15_000;
 const SEARCH_DEBOUNCE_MS = 200;
 
 export type RepositoryDirectoryProps = {
@@ -78,10 +77,9 @@ function RepositoryDirectoryBody({
     loadMoreController.current?.abort();
     loadMoreController.current = null;
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(DIRECTORY_TIMEOUT_MS)]);
     setDirectory({ kind: "loading" });
     setSearchResults(null);
-    void listGithubRepositories(workspace, {}, signal)
+    void listGithubRepositories(workspace, {}, controller.signal)
       .then((page) => {
         controller.signal.throwIfAborted();
         onConnectionStatus?.(page.connected);
@@ -109,8 +107,7 @@ function RepositoryDirectoryBody({
     const controller = new AbortController();
     setSearching(true);
     const timer = window.setTimeout(() => {
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(DIRECTORY_TIMEOUT_MS)]);
-      void listGithubRepositories(workspace, { query: trimmed }, signal)
+      void listGithubRepositories(workspace, { query: trimmed }, controller.signal)
         .then((page) => {
           controller.signal.throwIfAborted();
           setSearchResults(page);
@@ -157,9 +154,8 @@ function RepositoryDirectoryBody({
     loadMoreController.current?.abort();
     const controller = new AbortController();
     loadMoreController.current = controller;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(DIRECTORY_TIMEOUT_MS)]);
     setLoadingMore(true);
-    void listGithubRepositories(workspace, { cursor, query: query.trim() }, signal)
+    void listGithubRepositories(workspace, { cursor, query: query.trim() }, controller.signal)
       .then((page) => {
         controller.signal.throwIfAborted();
         const next = {...page, items: [...source.items, ...page.items]};

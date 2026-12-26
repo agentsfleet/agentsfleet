@@ -1,4 +1,4 @@
-//! Task deployment policy rejects unsafe values before opening services.
+//! Retired `[fleet.durable_tasks]` sections refuse startup rather than being silently ignored.
 
 use std::io::Write as _;
 
@@ -9,43 +9,23 @@ use super::{ConfigBuilder, FILE_KNOB};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn durable_task_admission_settings_refuse_zero() -> TestResult {
+fn retired_fleet_durable_tasks_sections_refuse_startup() -> TestResult {
     let environment = MapEnv::default();
-    for (setting, field) in [
-        ("max_objective_bytes = 0", "max_objective_bytes"),
-        ("max_title_bytes = 0", "max_title_bytes"),
-        ("max_question_text_bytes = 0", "max_question_text_bytes"),
-        (
-            "max_authored_question_bytes = 0",
-            "max_authored_question_bytes",
-        ),
+    for section in [
+        "[fleet.durable_tasks]\nmax_objective_bytes = 16384",
+        "[fleet.durable_tasks]\nmax_title_bytes = 160",
+        "[fleet.durable_tasks.defaults]\nmax_runs = 12",
     ] {
         let mut file = tempfile::NamedTempFile::new()?;
-        writeln!(file, "[fleet.durable_tasks]\n{setting}")?;
+        writeln!(file, "{section}")?;
         let result = ConfigBuilder::new(&environment)
             .file(Some(file.path()))
             .build();
         let failure = result
             .err()
-            .ok_or("unsafe task policy must refuse startup")?;
+            .ok_or("retired fleet.durable_tasks section must refuse startup")?;
         assert_eq!(failure.knobs(), [FILE_KNOB]);
-        assert!(failure.to_string().contains(field), "{failure}");
+        assert!(failure.to_string().contains("durable_tasks"), "{failure}");
     }
-    Ok(())
-}
-
-#[test]
-fn durable_task_cap_table_is_refused_because_tasks_carry_no_caps() -> TestResult {
-    let environment = MapEnv::default();
-    let mut file = tempfile::NamedTempFile::new()?;
-    writeln!(file, "[fleet.durable_tasks.defaults]\nmax_runs = 12")?;
-    let result = ConfigBuilder::new(&environment)
-        .file(Some(file.path()))
-        .build();
-    let failure = result
-        .err()
-        .ok_or("a removed task cap table must refuse startup")?;
-    assert_eq!(failure.knobs(), [FILE_KNOB]);
-    assert!(failure.to_string().contains("defaults"), "{failure}");
     Ok(())
 }
