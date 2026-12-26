@@ -71,14 +71,15 @@ async fn a_checkout_nobody_changed_makes_the_same_tree_and_no_change() {
     assert_eq!(files(&read), []);
 }
 
-// Value: a second publication carries only what changed since the first.
+// Value: protects=a task publishes as often as its work needs, each time only
+// what changed since; fails_when=the tree a publication made is not kept in the
+// checkout, so the next one has nothing to compare with; seam=two readings of
+// one checkout, with nothing staged or committed between them.
 #[tokio::test]
 async fn a_second_reading_against_the_first_tree_lists_only_the_second_change() {
     let mut checkout = Checkout::start().await;
-    checkout.write("first.txt", b"first change\n");
+    checkout.write("folder/first.txt", b"first change\n");
     let first = published(&checkout).await;
-    checkout.git(&["add", "first.txt"]);
-    checkout.git(&["commit", "--quiet", "--message", "published"]);
     checkout.base.clone_from(&first.tested_tree);
     checkout.write("second.txt", b"second change\n");
 

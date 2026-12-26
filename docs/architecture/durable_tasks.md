@@ -334,6 +334,7 @@ The runner reads the change with the sandbox's own `git`, once before the valida
 Both readings must match.
 The fleet controls everything in its checkout, so `git` opens a scratch repository beside it instead.
 No setting, hook or filter from the checkout runs.
+The files and trees it writes stay in the checkout's own objects, so the next publication has the last one to compare with.
 
 - The repository's `.gitattributes` decide line ends, for edited files only.
 - An ignored file is published only once the fleet stages it.

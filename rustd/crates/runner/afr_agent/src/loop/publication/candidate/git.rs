@@ -6,7 +6,9 @@
 //! that repository. Each opens a bare one of our own, made for this reading in
 //! a scratch folder beside the checkout, with no setting, hook or attribute in
 //! it. The checkout lends it only data: its files, its objects, its index and
-//! its own list of ignored names.
+//! its own list of ignored names. What a reading writes goes to the checkout's
+//! own objects, because the tree it makes is the one the next publication is
+//! compared with, after the scratch folder is gone.
 
 use af_guest_wire::protocol::ImportEntryKind;
 use af_guest_wire::tree::{TarStreamItem, feed_tar_stream};
@@ -33,7 +35,7 @@ const ALTERNATES: &str = ".git/objects/info/alternates";
 /// What every call is told before its own arguments: take no lock it can do
 /// without, run no hook and no monitor, and read modes, links and line ends
 /// from the files and the repository's attributes alone.
-const ALWAYS: [&str; 19] = [
+const ALWAYS: [&str; 17] = [
     "--no-optional-locks",
     "-c",
     "core.hooksPath=/dev/null",
@@ -51,9 +53,6 @@ const ALWAYS: [&str; 19] = [
     "core.safecrlf=false",
     "-c",
     "core.excludesFile=.git/info/exclude",
-    // The objects written here are deleted with the scratch folder.
-    "-c",
-    "core.compression=0",
 ];
 /// A list goes in and an answer comes out through files, so neither is cut by
 /// what a process's reader holds. The script is fixed; `"$@"` is only Git's
@@ -173,7 +172,7 @@ impl Checkout<'_> {
             .cwd(self.repository)
             .env("GIT_DIR", FROM_CHECKOUT)
             .env("GIT_WORK_TREE", ".")
-            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", OBJECTS)
+            .env("GIT_OBJECT_DIRECTORY", OBJECTS)
             .env("GIT_INDEX_FILE", index)
     }
 
