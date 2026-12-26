@@ -189,6 +189,33 @@ async fn line_end_rules_convert_an_edited_file_and_leave_the_others_alone() {
     );
 }
 
+// Value: protects=a repository whose checkout holds CRLF line ends still
+// publishes; fails_when=an executable or the submodule settings nobody touched
+// are refused for the line ends the repository's own rules gave them, or a real
+// edit of one is not; seam=the comparison without those rules, then with them.
+#[tokio::test]
+async fn an_untouched_executable_with_checkout_line_ends_refuses_nothing() {
+    let mut checkout = Checkout::start().await;
+    checkout.write(".gitmodules", b"[submodule]\n");
+    checkout.write(".gitattributes", b"* text eol=crlf\n");
+    checkout.git(&["add", ".gitmodules", ".gitattributes"]);
+    checkout.rebase();
+    checkout.write(".gitmodules", b"[submodule]\r\n");
+    checkout.write("script.sh", b"#!/bin/sh\r\nexit 0\r\n");
+    checkout.write("ordinary.txt", b"after\r\n");
+
+    assert_eq!(
+        files(&published(&checkout).await),
+        [("ordinary.txt", Some(b"after\n".to_vec()))]
+    );
+
+    checkout.write("script.sh", b"#!/bin/sh\r\nexit 1\r\n");
+    assert_eq!(
+        read(&checkout).await.expect_err("refused").text,
+        "[agentsfleetd_refused] The change could not be published: \"script.sh\" is an executable file, and only files without the executable bit can be added, changed or deleted."
+    );
+}
+
 // Value: protects=a file the fleet added on purpose is published although
 // ignored; fails_when=it is left out without a word, or an ignored file nobody
 // staged is published; seam=the fleet's own index and both ignore lists.

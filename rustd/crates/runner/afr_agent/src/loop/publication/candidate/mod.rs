@@ -150,7 +150,11 @@ impl Checkout<'_> {
             .await?;
         let (_tree, edited) = self.compared(base).await?;
         self.nothing_left_out(staged, &edited).await?;
-        changes::publishable(&edited)?;
+        // A path of one kind on both sides may differ only in the line ends the
+        // repository's own rules gave it on checkout. The tree made by those
+        // rules says whether it changed, and that change is refused there.
+        let another_kind = edited.iter().filter(|change| change.before != change.after);
+        changes::publishable(&another_kind.cloned().collect::<Vec<_>>())?;
         let edited = edited.into_iter().map(|change| change.path);
         Ok(edited.chain(staged.iter().cloned()).collect())
     }
