@@ -13,7 +13,7 @@ use sqlx::postgres::types::PgInterval;
 
 use crate::{
     app::PlatformApp,
-    error::{Result, query, raise},
+    error::{Result, detail, query, raise},
     provider::Provider,
 };
 
@@ -49,7 +49,7 @@ impl HostedRefresh {
     ) -> Result<()> {
         let name = SecretName::parse(provider.grant_key())?;
         let lease = PgInterval::try_from(LEASE)
-            .map_err(|_overflow| raise::mcp_probe_failed("Invalid refresh lease interval"))?;
+            .map_err(|_overflow| raise::mcp_probe_failed(detail::MCP_REFRESH_LEASE_INVALID))?;
         let deadline = Instant::now() + LEASE;
         let mut delay = POLL;
         loop {
@@ -60,7 +60,7 @@ impl HostedRefresh {
                 return Ok(());
             }
             if Instant::now() >= deadline {
-                return Err(raise::mcp_probe_failed("Token refresh still in progress"));
+                return Err(raise::mcp_probe_failed(detail::MCP_REFRESH_IN_PROGRESS));
             }
             // Include database waits in the exchange budget so a delayed owner
             // cannot start a new request after its claim has expired.
@@ -118,14 +118,14 @@ impl HostedRefresh {
             .and_then(Value::as_str)
             .ok_or_else(reconnect)?;
         if Instant::now() >= exchange_deadline {
-            return Err(raise::mcp_probe_failed("Token refresh timed out"));
+            return Err(raise::mcp_probe_failed(detail::MCP_REFRESH_TIMED_OUT));
         }
         let renewed = timeout_at(
             exchange_deadline,
             self.exchange(vault, provider, refresh, now),
         )
         .await
-        .map_err(|_elapsed| raise::mcp_probe_failed("Token refresh timed out"))??;
+        .map_err(|_elapsed| raise::mcp_probe_failed(detail::MCP_REFRESH_TIMED_OUT))??;
         let raw = serde_json::value::to_raw_value(&renewed)?;
         let body = SecretBody::parse(&raw, Kind::Connection)?;
         let outcome = vault
@@ -158,7 +158,7 @@ impl HostedRefresh {
         let app = PlatformApp::new(vault.clone())
             .credentials(&self.admin, provider)
             .await?
-            .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
+            .ok_or_else(|| raise::mcp_probe_failed(detail::MCP_OAUTH_APP_UNAVAILABLE))?;
         let token_url = &provider.hosted().ok_or_else(reconnect)?.sign_in.token_url;
         let result = crate::exchange::token_request(
             &self.client,
@@ -169,7 +169,7 @@ impl HostedRefresh {
         )?
         .send()
         .await
-        .map_err(|_transport| raise::mcp_probe_failed("OAuth provider unavailable"))?;
+        .map_err(|_transport| raise::mcp_probe_failed(detail::MCP_OAUTH_UNREACHABLE))?;
         if !result.status().is_success() {
             return Err(reconnect());
         }
@@ -207,5 +207,5 @@ fn expired(handle: &Value, now: Timestamp) -> bool {
 }
 
 fn reconnect() -> crate::Error {
-    raise::mcp_probe_failed("Sign in to this provider again")
+    raise::mcp_probe_failed(detail::MCP_SIGN_IN_AGAIN)
 }

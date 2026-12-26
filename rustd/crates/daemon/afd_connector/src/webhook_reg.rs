@@ -27,7 +27,7 @@ pub use self::zoho_reg::{register_zoho, resolve_zoho_org_id, unregister_zoho};
 /// Timeout for best-effort Connect/Disconnect/Refresh webhook calls so a slow
 /// vendor endpoint never stalls an OAuth callback or shutdown drain.
 // limit: CN08
-const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(4);
+pub const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Metadata field storing the remote provider webhook identifier (`Jira`, `Zoho`).
 pub const HANDLE_WEBHOOK_ID: &str = "webhook_id";

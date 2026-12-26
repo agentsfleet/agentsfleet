@@ -35,7 +35,8 @@ pub const ANALYTICS_FLUSH: &str = "analytics_flush";
 /// It claims rows of `loops.done_connector_turns`; see [`crate::outbound`].
 pub const OUTBOUND_WORKER: &str = crate::outbound::OUTBOUND_WORKER;
 
-/// The hourly sweep that renews finite-TTL dynamic provider webhooks (Jira Cloud).
+/// The task that renews each expiring provider webhook (Jira Cloud) when it is
+/// due.
 pub const CONNECTOR_WEBHOOK_REFRESH: &str = crate::outbound::WEBHOOK_REFRESH_WORKER;
 
 /// The task that claims and dispatches due PostgreSQL timers across replicas;

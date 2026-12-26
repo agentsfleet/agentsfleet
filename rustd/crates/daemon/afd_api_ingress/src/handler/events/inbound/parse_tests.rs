@@ -145,8 +145,7 @@ fn zoho_array_and_jira_self_or_query_account_ids_parse() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn zoho_multi_event_batch_parses_every_item_and_caps_amplification()
--> Result<(), Box<dyn std::error::Error>> {
+fn zoho_multi_event_batch_parses_every_item() -> Result<(), Box<dyn std::error::Error>> {
     let marker = "Done <!-- agentsfleet:turn:01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f -->";
     let batch = json!([
         {"orgId": 42, "eventType": "Ticket_Thread_Add", "payload": {"ticketId": "7", "content": marker}},

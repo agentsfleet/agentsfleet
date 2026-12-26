@@ -11,7 +11,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::model::{AuthKind, ProbedTool};
-use crate::error::{Result, raise};
+use crate::error::{Result, detail, raise};
 
 /// How long a server may take to start and list its tools when a person tests
 /// it: what a run gives it.
@@ -107,8 +107,8 @@ impl HttpMcpProbe {
             tokio::net::lookup_host((host.trim_start_matches('[').trim_end_matches(']'), port)),
         )
         .await
-        .map_err(|_elapsed| raise::mcp_probe_failed("MCP host DNS lookup timed out"))?
-        .map_err(|_io| raise::mcp_probe_failed("MCP host DNS lookup failed"))?;
+        .map_err(|_elapsed| raise::mcp_probe_failed(detail::MCP_PROBE_LOOKUP_TIMED_OUT))?
+        .map_err(|_io| raise::mcp_probe_failed(detail::MCP_PROBE_LOOKUP_FAILED))?;
         let addresses: Vec<_> = resolved.collect();
         for addr in &addresses {
             if is_blocked(addr.ip()) {
@@ -116,7 +116,7 @@ impl HttpMcpProbe {
             }
         }
         if addresses.is_empty() {
-            return Err(raise::mcp_probe_failed("MCP host resolved to no address"));
+            return Err(raise::mcp_probe_failed(detail::MCP_PROBE_NO_ADDRESS));
         }
         afd_identity::direct(self.timeout)
             .https_only(true)
@@ -124,7 +124,7 @@ impl HttpMcpProbe {
             .retry(reqwest::retry::never())
             .resolve_to_addrs(host, &addresses)
             .build()
-            .map_err(|_build| raise::mcp_probe_failed("Cannot open the MCP transport"))
+            .map_err(|_build| raise::mcp_probe_failed(detail::MCP_PROBE_NO_TRANSPORT))
     }
 }
 
@@ -142,7 +142,7 @@ impl McpProbe for HttpMcpProbe {
                 session::list_tools(&client, target).await
             })
             .await
-            .map_err(|_elapsed| raise::mcp_probe_failed("MCP probe timed out"))?
+            .map_err(|_elapsed| raise::mcp_probe_failed(detail::MCP_PROBE_TIMED_OUT))?
         })
     }
 }
@@ -155,18 +155,18 @@ fn apply_auth(
         (AuthKind::None, _) => Ok(req),
         (AuthKind::BearerSecret, Some(secret)) => {
             let mut val = HeaderValue::from_str(&format!("Bearer {}", secret.expose()))
-                .map_err(|_hdr| raise::mcp_probe_failed("MCP auth credential is not valid HTTP"))?;
+                .map_err(|_hdr| raise::mcp_probe_failed(detail::MCP_PROBE_CREDENTIAL_INVALID))?;
             val.set_sensitive(true);
             Ok(req.header(AUTHORIZATION, val))
         }
         (AuthKind::HeaderSecret, Some(secret)) => {
             let raw_name = target
                 .auth_header
-                .ok_or_else(|| raise::mcp_probe_failed("MCP header_secret missing header name"))?;
+                .ok_or_else(|| raise::mcp_probe_failed(detail::MCP_PROBE_NO_HEADER_NAME))?;
             let name = HeaderName::from_bytes(raw_name.as_bytes())
-                .map_err(|_name| raise::mcp_probe_failed("MCP auth header name is invalid"))?;
+                .map_err(|_name| raise::mcp_probe_failed(detail::MCP_PROBE_HEADER_INVALID))?;
             let mut val = HeaderValue::from_str(secret.expose())
-                .map_err(|_hdr| raise::mcp_probe_failed("MCP auth credential is not valid HTTP"))?;
+                .map_err(|_hdr| raise::mcp_probe_failed(detail::MCP_PROBE_CREDENTIAL_INVALID))?;
             val.set_sensitive(true);
             Ok(req.header(name, val))
         }
@@ -180,7 +180,7 @@ fn apply_auth(
 /// a Streamable HTTP `text/event-stream` reply.
 fn parse_rpc_body(content_type: &str, bytes: &[u8]) -> Result<Value> {
     let text = std::str::from_utf8(bytes)
-        .map_err(|_utf8| raise::mcp_probe_failed("MCP response was not valid UTF-8"))?;
+        .map_err(|_utf8| raise::mcp_probe_failed(detail::MCP_PROBE_NOT_TEXT))?;
     if content_type
         .to_ascii_lowercase()
         .contains("text/event-stream")
@@ -195,12 +195,9 @@ fn parse_rpc_body(content_type: &str, bytes: &[u8]) -> Result<Value> {
                 }
             }
         }
-        return Err(raise::mcp_probe_failed(
-            "MCP event-stream reply carried no JSON-RPC payload",
-        ));
+        return Err(raise::mcp_probe_failed(detail::MCP_PROBE_EMPTY_STREAM));
     }
-    serde_json::from_str(text)
-        .map_err(|_json| raise::mcp_probe_failed("MCP response was not valid JSON-RPC"))
+    serde_json::from_str(text).map_err(|_json| raise::mcp_probe_failed(detail::MCP_PROBE_NOT_RPC))
 }
 
 fn extract_tools(reply: &Value) -> Result<Vec<ProbedTool>> {
@@ -208,7 +205,7 @@ fn extract_tools(reply: &Value) -> Result<Vec<ProbedTool>> {
         .get("result")
         .and_then(|r| r.get("tools"))
         .and_then(Value::as_array)
-        .ok_or_else(|| raise::mcp_probe_failed("MCP tools/list returned no tools array"))?;
+        .ok_or_else(|| raise::mcp_probe_failed(detail::MCP_PROBE_NO_TOOLS))?;
     let mut out = Vec::with_capacity(tools.len());
     for entry in tools {
         let Some(name) = entry

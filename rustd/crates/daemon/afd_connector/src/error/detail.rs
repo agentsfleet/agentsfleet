@@ -102,3 +102,85 @@ pub const MCP_HEADER_REQUIRED: &str = "Enter the name of the header the secret i
 
 /// What a caller is told when a server that needs a sign-in names no secret.
 pub const MCP_SECRET_REQUIRED: &str = "Choose the workspace secret this server is signed in with";
+
+// What a caller is told when an MCP server could not be probed, or its token
+// not refreshed: a fixed sentence each, never the server's own words.
+
+/// The server did not answer a probe's request.
+pub(crate) const MCP_PROBE_UNREACHABLE: &str = "MCP server unreachable or timed out";
+
+/// The server answered a probe with a status other than success.
+pub(crate) const MCP_PROBE_REJECTED: &str = "MCP server rejected the request";
+
+/// The connection ended inside the server's answer.
+pub(crate) const MCP_PROBE_BODY_UNREAD: &str = "MCP response body could not be read";
+
+/// The server's answers passed the most one probe reads.
+pub(crate) const MCP_PROBE_TOO_LONG: &str = "MCP server sent more than 32 MiB";
+
+/// The server answered another call, or an error.
+pub(crate) const MCP_PROBE_RPC_FAILED: &str = "MCP server returned an unsuccessful RPC response";
+
+/// The server named no protocol version.
+pub(crate) const MCP_PROBE_NO_VERSION: &str = "MCP protocol negotiation failed";
+
+/// The server's list of tools never ends.
+pub(crate) const MCP_PROBE_PAGE_REPEATED: &str = "MCP server repeated a page of its tool list";
+
+/// This deployment holds no OAuth application for the provider.
+pub(crate) const MCP_OAUTH_APP_UNAVAILABLE: &str = "OAuth application is unavailable";
+
+/// The secret the server is signed in with holds no token.
+pub(crate) const MCP_SECRET_HAS_NO_TOKEN: &str = "Vault secret has no token field";
+
+/// The name of the server's host was not resolved in time.
+pub(crate) const MCP_PROBE_LOOKUP_TIMED_OUT: &str = "MCP host DNS lookup timed out";
+
+/// The name of the server's host could not be resolved.
+pub(crate) const MCP_PROBE_LOOKUP_FAILED: &str = "MCP host DNS lookup failed";
+
+/// The name of the server's host has no address.
+pub(crate) const MCP_PROBE_NO_ADDRESS: &str = "MCP host resolved to no address";
+
+/// The client for a probe could not be built.
+pub(crate) const MCP_PROBE_NO_TRANSPORT: &str = "Cannot open the MCP transport";
+
+/// The whole probe took longer than it may.
+pub(crate) const MCP_PROBE_TIMED_OUT: &str = "MCP probe timed out";
+
+/// The secret holds a byte a header cannot carry.
+pub(crate) const MCP_PROBE_CREDENTIAL_INVALID: &str = "MCP auth credential is not valid HTTP";
+
+/// The server is stored without the header its secret is sent in.
+pub(crate) const MCP_PROBE_NO_HEADER_NAME: &str = "MCP header_secret missing header name";
+
+/// The stored header name is no HTTP header name.
+pub(crate) const MCP_PROBE_HEADER_INVALID: &str = "MCP auth header name is invalid";
+
+/// The server's answer is not text.
+pub(crate) const MCP_PROBE_NOT_TEXT: &str = "MCP response was not valid UTF-8";
+
+/// The server's stream held no answer.
+pub(crate) const MCP_PROBE_EMPTY_STREAM: &str =
+    "MCP event-stream reply carried no JSON-RPC payload";
+
+/// The server's answer is not JSON-RPC.
+pub(crate) const MCP_PROBE_NOT_RPC: &str = "MCP response was not valid JSON-RPC";
+
+/// The server's list of tools is not a list.
+pub(crate) const MCP_PROBE_NO_TOOLS: &str = "MCP tools/list returned no tools array";
+
+/// The end of a token refresh's lease is past the calendar.
+pub(crate) const MCP_REFRESH_LEASE_INVALID: &str = "Invalid refresh lease interval";
+
+/// Another call is still refreshing the provider's token.
+pub(crate) const MCP_REFRESH_IN_PROGRESS: &str = "Token refresh still in progress";
+
+/// The provider's token was not refreshed in time.
+pub(crate) const MCP_REFRESH_TIMED_OUT: &str = "Token refresh timed out";
+
+/// The provider did not answer a token refresh.
+pub(crate) const MCP_OAUTH_UNREACHABLE: &str = "OAuth provider unavailable";
+
+/// The provider no longer takes the stored sign-in.
+pub(crate) const MCP_SIGN_IN_AGAIN: &str = "Sign in to this provider again";

@@ -113,9 +113,9 @@ pub struct Message {
 pub struct Replies {
     /// The messages the thread held, oldest first.
     pub messages: Vec<Message>,
-    /// Whether the read ended before the thread did, so its newest messages
-    /// are missing.
-    pub cut: bool,
+    /// Why the read ended before the thread did, when its newest messages are
+    /// missing.
+    pub cut: Option<Unavailable>,
 }
 
 /// One page of Slack's answer. Every field defaults, so a 200 that is JSON
@@ -209,7 +209,7 @@ pub async fn replies(
         Err(reason) if messages.is_empty() => Err(reason),
         ended => Ok(Replies {
             messages,
-            cut: ended.is_err(),
+            cut: ended.err(),
         }),
     }
 }

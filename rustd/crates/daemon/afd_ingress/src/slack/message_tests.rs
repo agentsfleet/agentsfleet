@@ -19,7 +19,7 @@ fn said(ts: &str, author: &str, text: &str) -> Message {
 const fn thread(messages: Vec<Message>) -> Replies {
     Replies {
         messages,
-        cut: false,
+        cut: None,
     }
 }
 
@@ -54,7 +54,7 @@ fn the_thread_follows_the_question_under_its_heading() {
 fn a_thread_cut_short_says_its_newest_messages_are_missing() {
     let read = Ok(Replies {
         messages: vec![said("1", "U01", "looking")],
-        cut: true,
+        cut: Some(Unavailable::Timeout),
     });
     assert_eq!(
         compose("why?", MENTION_TS, &read).message,

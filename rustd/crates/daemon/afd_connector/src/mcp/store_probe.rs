@@ -13,7 +13,7 @@ use jiff_sqlx::ToSqlx as _;
 use super::model::{AuthKind, McpServerRecord, ProbeOutcome, ProbedTool, extract_secret_token};
 use super::probe::ProbeTarget;
 use super::store::McpServers;
-use crate::error::{Result, query, raise};
+use crate::error::{Result, detail, query, raise};
 
 const RECORD_PROBE: &str = include_str!("sql/record_probe.sql");
 
@@ -31,7 +31,7 @@ impl McpServers {
         let refresh = self
             .hosted
             .as_ref()
-            .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
+            .ok_or_else(|| raise::mcp_probe_failed(detail::MCP_OAUTH_APP_UNAVAILABLE))?;
         refresh.ensure(self, workspace, provider, now).await
     }
 
@@ -131,7 +131,7 @@ impl McpServers {
                     return Err(raise::mcp_secret_not_found());
                 }
                 let token = extract_secret_token(opened.bytes.expose())
-                    .ok_or_else(|| raise::mcp_probe_failed("Vault secret has no token field"))?;
+                    .ok_or_else(|| raise::mcp_probe_failed(detail::MCP_SECRET_HAS_NO_TOKEN))?;
                 Ok(Some(token))
             }
             (AuthKind::BearerSecret | AuthKind::HeaderSecret, None) => {

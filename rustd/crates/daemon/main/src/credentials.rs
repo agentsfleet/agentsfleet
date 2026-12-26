@@ -37,7 +37,7 @@ use afd_vault::Vault;
 /// token endpoint is a BOUND, not a taxonomy. Ten seconds — a cold-cache round
 /// trip to a vendor, not an interactive one.
 // limit: CN08
-const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Builds the broker this deployment mints through.
 ///

@@ -75,7 +75,7 @@ async fn a_thread_is_read_across_pages_with_the_bots_bearer() {
     let replies = read(&fake).await.expect("both pages answered");
     let texts: Vec<&str> = replies.messages.iter().map(|m| m.text.as_str()).collect();
     assert_eq!(texts, ["build failed", "looking", "it is the cache"]);
-    assert!(!replies.cut, "the thread was read to its end");
+    assert_eq!(replies.cut, None, "the thread was read to its end");
 
     let requests = fake.requests();
     assert_eq!(requests.len(), 2, "one request per page");
@@ -98,10 +98,13 @@ async fn a_thread_is_read_across_pages_with_the_bots_bearer() {
 }
 
 /// A long thread whose second page is late, or fails, keeps its first page and
-/// says it was cut.
+/// says why it was cut.
 #[tokio::test]
 async fn a_thread_cut_short_keeps_the_pages_that_came() {
-    for second in [Reply::Stalls, Reply::answers(503, "{}")] {
+    for (second, reason) in [
+        (Reply::Stalls, Unavailable::Timeout),
+        (Reply::answers(503, "{}"), Unavailable::Status),
+    ] {
         let first = Reply::answers(
             200,
             r#"{"ok":true,"has_more":true,"response_metadata":{"next_cursor":"dGhlIG5leHQ="},
@@ -113,7 +116,7 @@ async fn a_thread_cut_short_keeps_the_pages_that_came() {
 
         let texts: Vec<&str> = replies.messages.iter().map(|m| m.text.as_str()).collect();
         assert_eq!(texts, ["build failed"]);
-        assert!(replies.cut);
+        assert_eq!(replies.cut, Some(reason));
     }
 }
 

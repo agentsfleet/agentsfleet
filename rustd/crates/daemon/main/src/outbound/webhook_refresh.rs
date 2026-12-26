@@ -8,11 +8,14 @@
 use std::time::Duration;
 
 use af_core::clock::{Clock, before, elapsed};
+use afd_connector::webhook_reg::REGISTRATION_TIMEOUT;
 use afd_connector::{Grants, Provider, StaleWebhook, refresher_for};
 use afd_outbound::{TokenLookup, TokenSource};
 use jiff::Timestamp;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+
+use crate::credentials::EXCHANGE_TIMEOUT;
 
 /// Supervised background task name for dynamic webhook TTL renewal.
 pub(super) const WEBHOOK_REFRESH_WORKER: &str = "connector:webhook_refresh";
@@ -29,6 +32,12 @@ const NEXT_BATCH_AFTER: Duration = Duration::from_mins(1);
 /// Webhooks one replica claims in a pass: they are renewed one after another,
 /// and a claim held past [`RETRY_AFTER`] would be taken by another replica.
 const CLAIM_BATCH_LIMIT: i64 = 50;
+// The longest one renewal takes: a token exchange, then the vendor's renewal.
+const _: () = assert!(
+    CLAIM_BATCH_LIMIT.unsigned_abs()
+        * (EXCHANGE_TIMEOUT.as_secs() + REGISTRATION_TIMEOUT.as_secs())
+        < RETRY_AFTER.as_secs()
+);
 
 /// Each provider whose webhooks expire, and how old one is when it is renewed.
 fn expiring() -> impl Iterator<Item = (Provider, Duration)> {

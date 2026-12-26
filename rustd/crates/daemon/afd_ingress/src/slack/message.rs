@@ -64,7 +64,7 @@ fn told(asked: &str, mention_ts: &str, replies: &Replies) -> Composed {
     let message = if lines.is_empty() {
         asked.to_owned()
     } else {
-        let cut = if replies.cut { THREAD_CUT } else { "" };
+        let cut = replies.cut.map_or("", |_reason| THREAD_CUT);
         format!("{asked}\n\n{THREAD_HEADING}\n{}{cut}", lines.join("\n"))
     };
     Composed {

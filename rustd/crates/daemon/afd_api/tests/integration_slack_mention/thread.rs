@@ -12,7 +12,8 @@ use afd_ingress::slack::{THREAD_HEADING, THREAD_UNAVAILABLE};
 use serde_json::json;
 
 use super::*;
-use afd_connector::test_util::FakeSlack;
+use af_core::test_util::trace::Capture;
+use afd_connector::test_util::{FakeSlack, Reply};
 
 /// What every case asks, once the bot's own mention is removed.
 const QUESTION: &str = "why did it fail?";
@@ -166,6 +167,29 @@ async fn failed_reread_degrades_to_the_mention() {
         );
     }
 
+    fixture.cleanup().await;
+}
+
+// Value: protects=an operator can tell a thread read in part from one read
+// whole; fails_when=the read's reason is dropped once a page has come;
+// seam=the signed route's own record, over a Slack whose second page fails.
+#[tokio::test]
+async fn a_thread_cut_short_is_recorded_with_its_reason() {
+    let first = r#"{"ok":true,"has_more":true,"response_metadata":{"next_cursor":"bmV4dA=="},
+        "messages":[{"ts":"1700000000.000100","bot_id":"B0CIBOT01","text":"build failed"}]}"#;
+    let pages = vec![Reply::answers(200, first), Reply::answers(503, "{}")];
+    let mut fixture = Fixture::create().await;
+    fixture.slack = FakeSlack::in_order(pages).await;
+    let (fixture, router) = with_responder(fixture).await;
+
+    let records = Capture::install();
+    let body = mention(&fixture.team, "EvThread07", PERSON, &asked());
+    assert_eq!(deliver(&router, &body).await.status(), StatusCode::OK);
+
+    let routed = records.only("slack_mention_routed");
+    assert_eq!(routed.field("thread_cut"), Some("unexpected_status"));
+    assert_eq!(routed.field("thread_unavailable"), None);
+    assert_eq!(routed.field("message_count"), Some("1"));
     fixture.cleanup().await;
 }
 
