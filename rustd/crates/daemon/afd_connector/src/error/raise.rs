@@ -4,7 +4,7 @@
 //! and the one table pairing each with its code and sentence — while this holds
 //! the ways to produce one.
 
-use super::{Error, ErrorKind, detail};
+use super::{Error, ErrorKind};
 
 // Every lift is a `From`, so `?` does the conversion at the call site and no
 // `map_err` appears on a path that adds nothing (`RUST_ERROR_STANDARD` rule 2).
@@ -187,9 +187,12 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         ("mcp secret not found", mcp_secret_not_found()),
         (
             "mcp probe failed",
-            mcp_probe_failed(detail::MCP_PROBE_TIMED_OUT),
+            mcp_probe_failed(super::detail::MCP_PROBE_TIMED_OUT),
         ),
         ("mcp version conflict", mcp_version_conflict()),
-        ("mcp invalid input", mcp_invalid_input(detail::MCP_SLUG)),
+        (
+            "mcp invalid input",
+            mcp_invalid_input(super::detail::MCP_SLUG),
+        ),
     ]
 }
