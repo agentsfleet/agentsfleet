@@ -29,7 +29,7 @@ it("keeps expanded Summary sources stable through 100 text flushes and shows new
   const section = within(await screen.findByRole("region", {name: "Sources"}));
   fireEvent.click(section.getByText("Files and links"));
   fireEvent.click(section.getByRole("button", {name: "View all 8 sources"}));
-  expect(section.getByText("1 attached file")).toBeTruthy();
+  expect(section.getByText("brief.md")).toBeTruthy();
   paint.mockClear();
   for (let count = 1; count <= FLUSHES; count += 1) {
     shell.stream.mockReturnValue({...stream, turns: [{...running, reply: `Reply update ${count}`}], workTurns});
@@ -43,7 +43,7 @@ it("keeps expanded Summary sources stable through 100 text flushes and shows new
       outputHead: href, outputTail: leftRunning(12), startedAtMs: 2, ms: 1, status: "succeeded", done: true}]}];
   shell.stream.mockReturnValue({...stream, turns: updated, workTurns: updated});
   view.rerender(thread());
-  expect(section.getByText("2 attached files")).toBeTruthy();
+  expect(section.getByText("2 files · 8 links")).toBeTruthy();
   expect(section.getByText("Unnamed file")).toBeTruthy();
   expect(within(screen.getByRole("region", {name: "Output"})).getByRole("link", {name: "Launch preview"}).getAttribute("href")).toBe(href);
 });
@@ -113,6 +113,7 @@ it("keeps the last confirmed plan during an outage and points to the reconnect a
   const step = within(await within(screen.getByRole("complementary", {name: "Summary"})).findByRole("region", {name: "Plan"}));
   expect(step.getByText("Last confirmed progress")).toBeTruthy();
   expect(step.getByText("Verify the restored workspace")).toBeTruthy();
+  expect(step.getByText("0 of 1 step")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", {name: "Review connection"}));
   expect(document.activeElement).toBe(screen.getByRole("button", {name: "Reconnect"}));
 

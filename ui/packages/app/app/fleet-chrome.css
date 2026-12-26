@@ -68,11 +68,15 @@
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
-.fleet-summary .wake-strip {
+.summary-wake > span { font: inherit; }
+.fleet-summary details:has(> summary .summary-wake) fieldset > div { margin: 0; gap: 0; }
+.fleet-summary details:has(> summary .summary-wake) fieldset button {
+  width: 36px;
+  height: 36px;
   margin: 0;
-  border-color: var(--horizon-line);
-  border-radius: 12px;
-  background: var(--surface-1);
+}
+@media (pointer: coarse) {
+  .fleet-summary details:has(> summary .summary-wake) fieldset button { width: 44px; height: 44px; }
 }
 .fleet-summary .work-section:has(:focus-visible) > h2.text-text-dim { color: var(--aurora); }
 @media (max-width: 42.5rem), (pointer: coarse) {
@@ -120,14 +124,14 @@
   .fleet-summary .overflow-label > span { transition-duration: 4s; transition-delay: .5s; }
 }
 .fleet-summary .web-sources > li { margin-block-end: 0; }
-/* A grant without a host has a sibling action instead of a disclosure. */
+/* A plain filename or grant has no disclosure of its own. */
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .fleet-summary li:not(:hover, :focus-within) .access-name > span {
+  .fleet-summary li:not(:hover, :focus-within) .summary-name > span {
     width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .fleet-summary li:is(:hover, :focus-within) .access-name > span {
+  .fleet-summary li:is(:hover, :focus-within) .summary-name > span {
     transform: translateX(min(0px, calc(100cqw - 100%)));
   }
 }
@@ -184,7 +188,7 @@
 .fleet-summary-banner + section:empty { margin-top: var(--summary-inset); }
 .fleet-summary-banner + section:has(> details:first-child) { margin-top: var(--sp-lg); }
 .fleet-summary-banner + [data-has-tasks], .summary-plan + * { margin-top: 8px; }
-.fleet-summary .summary-plan { margin-inline: -1px; min-height: 40px; }
+.fleet-summary .summary-plan { min-height: 40px; }
 .fleet-summary-banner .watch-sky[data-variant="summary"] {
   --surface: var(--bg);
   border-radius: 0;

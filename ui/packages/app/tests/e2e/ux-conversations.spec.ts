@@ -40,6 +40,7 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await page.getByText("Environment", {exact: true}).click();
   const wake = summary.getByRole("region", {name: "Wakes on"});
   await expect(wake).toContainText("12:30 PM");
+  await wake.locator("summary").click();
   await wake.getByRole("button", {name: "Edit scheduled wake-up"}).click();
   await expect(page.getByRole("dialog").getByLabel("Repeat")).toHaveValue("Every 30 minutes");
   await page.keyboard.press("Escape");

@@ -26,7 +26,7 @@ export function SummaryProgress({question, children}: {question: boolean; childr
   const plan = progress?.plan;
   const current = progress?.currentStep;
   const completed = progress?.completedSteps ?? 0;
-  const count = plan && `${completed} of ${plan.steps.length} steps`;
+  const count = plan && `${completed} of ${plan.steps.length} ${plan.steps.length === 1 ? "step" : "steps"}`;
   const recovering = reply && readReplyRecovering(reply);
   const failure = reply?.metadata.custom?.status === STATUS_AGENT_ERROR && !recovering ? reply : null;
   const failureId = failure ? failure.id.endsWith(REPLY_ID_SUFFIX) ? failure.id.slice(0, -REPLY_ID_SUFFIX.length) : failure.id : null;

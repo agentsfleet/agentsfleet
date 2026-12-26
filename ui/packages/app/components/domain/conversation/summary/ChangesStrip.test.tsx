@@ -5,6 +5,7 @@ import type { FleetDurableTaskProps } from "../../tasks/FleetTaskProvider";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
 import { ChangesSummary, WorkOutputs } from "./WorkContextSections";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
+import { CurrentWorkSummaryContext } from "@/components/domain/shared/summary/FleetWorkSidebar";
 import { launchReviewTurn, LAUNCH_REVIEW_ID } from "@/tests/e2e/fixtures/launch-review-activity";
 import { launchChangeRepositories } from "@/tests/e2e/fixtures/launch-review-changes";
 
@@ -161,4 +162,17 @@ it("shows missing line counts on only the affected row in a mixed list", () => {
   expect(within(known!).getByText("+3")).toBeTruthy();
   expect(within(known!).queryByText("Line totals unavailable")).toBeNull();
   expect(within(unknown!).getByText("Line totals unavailable")).toBeTruthy();
+});
+
+it("keeps a root filename readable without a redundant path disclosure in compact Summary", () => {
+  const name = "workspace-restoration-verification-report.md";
+  render(<CurrentWorkSummaryContext value><RecordedChangeRows preview changes={[
+    {path: name, running: false, lines: {kind: "complete", added: 6, removed: 0}},
+    {path: "tests/restore.test.ts", running: false, lines: {kind: "unknown"}},
+  ]} /></CurrentWorkSummaryContext>);
+  expect(screen.getByTitle(name).textContent).toBe(name);
+  expect(screen.queryByRole("button", {name})).toBeNull();
+  const path = screen.getByRole("button", {name: "tests/restore.test.ts"});
+  fireEvent.click(path);
+  expect(path.getAttribute("aria-expanded")).toBe("true");
 });

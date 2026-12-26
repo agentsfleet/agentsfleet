@@ -20,6 +20,8 @@ async function theme(page: Page, value: string) {
 // A chat row can start on a fractional pixel. Strip the surrounding canvas only;
 // any missing or changed sprite pixel still breaks this live/reference comparison.
 async function spritePixels(sprite: Locator) {
+  // The pinned composer can cover an otherwise intersecting sender on phones.
+  await sprite.evaluate(el => el.scrollIntoView({block: "center", behavior: "instant"}));
   const png = await sprite.screenshot({scale: "css", animations: "disabled"});
   return sprite.page().evaluate(async encoded => {
     const image = new Image();

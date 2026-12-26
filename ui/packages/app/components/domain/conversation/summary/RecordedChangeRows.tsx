@@ -1,5 +1,6 @@
 import type { ChangeTotals, RecordedChange } from "./recorded-changes";
 import { Fragment, use, useState } from "react";
+import { OverflowLabel } from "@/components/shared/OverflowLabel";
 import { CurrentWorkSummaryContext } from "@/components/domain/shared/summary/FleetWorkSidebar";
 import { Button, List, ListItem } from "@agentsfleet/design-system";
 
@@ -7,7 +8,7 @@ export function RecordedChangeRows({changes, preview}: {changes: readonly Record
   const compact = use(CurrentWorkSummaryContext) && preview;
   const allUnknown = changes.length > 0 && changes.every(change => change.lines.kind === "unknown");
   return <>
-    {allUnknown ? <p className="py-xs text-eyebrow text-muted-foreground">Line totals unavailable</p> : null}
+    {allUnknown ? <p className="py-xs pl-6 text-eyebrow text-muted-foreground">Line totals unavailable</p> : null}
     <List variant="plain" aria-label="Changed files" className="space-y-0">
       {changes.map(change => <ListItem key={change.path} className="flex items-baseline gap-md py-1 pl-6 text-label leading-label">
         {compact && !change.running ? <PreviewPath path={change.path} /> : <span className="min-w-0 flex-1 font-mono text-eyebrow font-semibold leading-label"><span className="wrap-anywhere">{change.path.split("/").map((segment, index) =>
@@ -34,6 +35,7 @@ export function RecordedChangeCounts({lines}: {lines: ChangeTotals}) {
  * normally so a large change set stays one keyboard stop. */
 function PreviewPath({path}: {path: string}) {
   const [expanded, setExpanded] = useState(false);
+  if (!path.includes("/")) return <OverflowLabel title={path} className="summary-name flex-1 font-mono text-eyebrow font-semibold leading-label">{path}</OverflowLabel>;
   return <Button variant="ghost" size="compact" wrap className="change-path motion-reduce:transition-none block min-w-0 flex-1 px-0 text-inherit rounded-sm text-left font-mono wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring"
     title={path} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
     <span>{path}</span>

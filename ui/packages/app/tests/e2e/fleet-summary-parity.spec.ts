@@ -17,7 +17,10 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
     await surface.getByText("Environment", {exact: true}).click();
     await surface.getByText("Run activity", {exact: true}).click();
   }
+  const schedule = panel.getByRole("region", {name: "Wakes on"}).locator("summary");
+  await schedule.press("Enter");
   await expect(panel.getByRole("button", {name: "Edit wake-up"})).toBeVisible();
+  await schedule.press("Enter");
   const plan = panel.getByRole("button", {name: "Waiting for CI 2 of 3 steps · Show plan", exact: true});
   await expect(plan).toContainText("2 of 3 steps");
   await expect(plan.locator('[data-plan-step="completed"]')).toHaveCount(2);

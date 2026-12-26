@@ -16,9 +16,9 @@ import { SummaryRowContent, SummaryTrigger, SummaryValue } from "@/components/do
 import { confirmed } from "@/components/domain/tasks/use-task-read";
 import { FleetApprovalSummary } from "@/components/domain/approvals/FleetApprovalSummary";
 import { useFleetListCommands, useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
-import { AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
+import { AttachmentRows, AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
-import { SUMMARY_PREVIEW_ROWS, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
+import { SUMMARY_PREVIEW_ROWS, SummaryItems, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
 import { groupRecordedChanges, recordedChanges, recordedChangeTotals } from "./recorded-changes";
 
@@ -52,9 +52,15 @@ export function WorkOutputs({turns, repositories, details, expectedDetails = det
   if (!showOutput && !related.size && !changes.length) return null;
   return <WorkSection title="Results" className="summary-results">
     <ChangesSummary changes={changes} />
-    {related.size > 0 && <section aria-label="Pull requests"><PullRequestRows records={[...related.values()]} /></section>}
+    {related.size > 0 && <section aria-label="Pull requests"><SummaryItems kind="pull requests" items={[...related.values()]}>{records => <PullRequestRows records={records} />}</SummaryItems></section>}
     {showOutput && <WorkSection title="Output">
-      {hasOutput ? <><PreviewOutputs links={previews} /><PullRequestRows records={[...published.values()]} /></> :
+      {hasOutput ? <SummaryPreview kind="outputs" count={previews.length + published.size}>
+        {preview => {
+          const limit = preview ? SUMMARY_PREVIEW_ROWS : Infinity;
+          return <><PreviewOutputs links={previews.slice(0, limit)} />
+            <PullRequestRows records={[...published.values()].slice(0, Math.max(0, limit - previews.length))} /></>;
+        }}
+      </SummaryPreview> :
         <SummaryValue loading={loading}>{loading ? "Loading outputs…" : unavailable ? "Outputs unavailable." : "No outputs yet."}</SummaryValue>}
     </WorkSection>}
   </WorkSection>;
@@ -107,13 +113,13 @@ export function WorkSources({sources, files, turns = [], children}: {
         <Button variant="outline" size="compact" onClick={lists?.reload}>Try again</Button>
       </SummaryDisclosure>
     ) : empty ? <SummaryValue>No sources configured.</SummaryValue> : null}
-    {items.length > 0 && <SummaryPreview kind="repositories" count={items.length}>
-      {preview => <List variant="plain" aria-label="Repositories" className="space-y-0 text-label leading-label">
-        {(preview ? items.slice(0, SUMMARY_PREVIEW_ROWS) : items).map(repo =>
+    {items.length > 0 && <SummaryItems kind="repositories" items={items}>
+      {visible => <List variant="plain" aria-label="Repositories" className="space-y-0 text-label leading-label">
+        {visible.map(repo =>
           <SummaryRepositoryRow key={repo.id} repo={repo}
             access={repo.provider === "github" && policy.has(repo.repository.toLowerCase()) ? sources?.access : undefined} />)}
       </List>}
-    </SummaryPreview>}
+    </SummaryItems>}
     {sources && repositories.length > 0 && <RepositorySources sources={{...sources, repositories}} />}
     {links.length > 0 ? <details className="group/evidence">
       <SummaryTrigger icon={PaperclipIcon} trailing={<>
@@ -123,10 +129,8 @@ export function WorkSources({sources, files, turns = [], children}: {
         ].filter(Boolean).join(" · ")}</span>
         <CaretDownIcon className={`${SUMMARY_ICON} group-open/evidence:rotate-180`} aria-hidden="true" />
       </>}>Files and links</SummaryTrigger>
-      {files?.length ? <AttachedSources files={files} /> : null}
-      <SummaryPreview kind="sources" count={links.length}>
-        {preview => <WebSources pages={preview ? links.slice(0, SUMMARY_PREVIEW_ROWS) : links} />}
-      </SummaryPreview>
+      {files?.length ? <AttachmentRows files={files} /> : null}
+      <SummaryItems kind="sources" items={links}>{pages => <WebSources pages={pages} />}</SummaryItems>
     </details> : files?.length ? <AttachedSources files={files} /> : null}
     {children}
   </WorkSection>;
@@ -161,7 +165,7 @@ export function WorkApprovals({approvals, scope, inline, bindQuestion}: {inline?
   </WorkSection>;
 }
 
-function PullRequestRows({records}: {records: PullRequestRecord[]}) {
+function PullRequestRows({records}: {records: readonly PullRequestRecord[]}) {
   return <List variant="plain" className="space-y-sm text-label leading-label">{records.map(({target, published, stale}) => <ListItem key={target.url}>
     <a href={target.url} onKeyDown={panOverflowLabel} target="_blank" rel="noopener noreferrer"
       title={published ? "The fleet published changes to this pull request. Opens on GitHub in a new tab." : "This task targets an existing pull request. Publication is unconfirmed. Opens on GitHub in a new tab."}
@@ -202,9 +206,9 @@ function RepositorySources({sources}: {sources: FleetSources}) {
       <CaretRightIcon className={cn(SUMMARY_ICON, "transition-transform group-open:rotate-90 motion-reduce:transition-none")} aria-hidden="true" />
     }>{single ? label : <>Policy · <span>{label}</span></>}</SummaryTrigger>
     <p className="mt-sm pl-6 text-eyebrow leading-eyebrow text-text-dim">{repositoryAccessDescription(sources)}</p>
-    <List variant="plain" className="mt-sm space-y-sm pl-6 text-label leading-label">{repositories.map(repository => <ListItem key={repository} className="break-words">
+    <SummaryItems kind="policy repositories" items={repositories}>{visible => <List variant="plain" className="mt-sm space-y-sm pl-6 text-label leading-label">{visible.map(repository => <ListItem key={repository} className="break-words">
       <a href={`https://github.com/${repository}`} target="_blank" rel="noopener noreferrer" aria-label={single ? `Open ${repository} on GitHub` : undefined} className="hover:underline">{single ? "Open on GitHub" : repository}</a>
-    </ListItem>)}</List>
+    </ListItem>)}</List>}</SummaryItems>
   </details>;
 }
 

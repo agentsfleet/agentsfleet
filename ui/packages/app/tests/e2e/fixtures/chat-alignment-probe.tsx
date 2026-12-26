@@ -1,3 +1,5 @@
+import {areas} from "./summary-data";
+import {SummaryCase} from "./summary-cases";
 import { useState, type ReactNode } from "react";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import FleetRouteLoading from "@/app/(dashboard)/w/[workspaceId]/fleets/[id]/loading";
@@ -155,7 +157,14 @@ export function ChatAlignmentFixture() {
     ]}];
     return toolCases ? [toolReceiptTurn(toolCases, longLabels)] : [];
   });
-  const [messages, setMessages] = useState(() => query.has("tasks") ? [{
+  const scenario = query.get("summaryCase");
+  const [messages, setMessages] = useState(() => Number(scenario) > 0 ? [toReplyMessage({id: TURN_ID, role: "assistant", content: []},
+    rowToTurn(row({turn_id: TURN_ID, fleet_id: FLEET_ID, workspace_id: WORKSPACE, tool_calls: savedToolTrace([{
+      name: "update_plan", label: "Migration plan", output: ["Updated"],
+      arguments: {plan: Array.from({length: Number(scenario)}, (_, i) => ({
+        step: "Verify " + areas[i] + " compatibility", status: i === 0 ? "in_progress" : "pending",
+      }))},
+    }])})))] : query.has("tasks") ? [{
     id: "tasks", role: "assistant" as const, content: [
       "- [x] Completed", "  - [ ] A longer nested task that wraps across several lines on a phone",
       "  - A plain nested bullet", "- A plain bullet", "- [X] Checked", "",
@@ -169,7 +178,7 @@ export function ChatAlignmentFixture() {
   const runtime = useExternalStoreRuntime({messages, convertMessage: (message: ThreadMessageLike) => message,
     onNew: async message => {setMessages(previous => [...previous, {id: `sent-${previous.length}`, role: "user", content: message.content,
       metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);}});
-  const work = scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel lists={geometry ? <FleetListSections workspace={WORKSPACE} /> : null} workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} turns={receiptTurns}
+  const work = scenario ? <SummaryCase scenario={scenario} /> : scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel lists={geometry ? <FleetListSections workspace={WORKSPACE} /> : null} workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} turns={receiptTurns}
     sources={{repositories: compact ? [] : geometry ? ["agentsfleet/linkwarden", "agentsfleet/docs"] : ["agentsfleet/linkwarden"], access: "write"}} />;
   return <AppRouterContext value={router}><ChatFixtureShell>
     {connectionStatus === CONNECTION_STATUS.CONNECTING && <button className="fixed top-0 right-0 z-50" onClick={() => setConnectionStatus(CONNECTION_STATUS.LIVE)}>Connect stream</button>}

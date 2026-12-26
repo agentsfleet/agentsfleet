@@ -24,6 +24,7 @@ import { useFleetListCommands } from "../fleet/FleetListsProvider";
 import { WorkApprovals, WorkOutputs, WorkSources } from "../conversation/summary/WorkContextSections";
 import { RunResources } from "../conversation/summary/RunResources";
 import { recordedRunResources } from "../conversation/summary/recorded-run-resources";
+import { SummaryItems } from "../shared/summary/SummaryPreview";
 import { SummaryRowContent } from "../shared/summary/SummaryRow";
 import { panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
@@ -137,8 +138,8 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
   const readOnly = view?.readOnly;
   const [selected, setSelected] = useState("");
   if (selected && !tasks.some(task => task.id === selected)) setSelected("");
-  return <Accordion type="single" collapsible value={selected} onValueChange={setSelected}>
-    {ordered.map(task => {
+  return <SummaryItems kind="tasks" items={ordered}>{visible => <Accordion type="single" collapsible value={selected} onValueChange={setSelected}>
+    {visible.map(task => {
       const status = TASK_STATUS[task.status];
       const showStatus = status.attention || task.status === "waiting" || task.status === "paused";
       const resource = details.get(task.id) ?? {kind: "loading", previous: null} as const;
@@ -161,9 +162,9 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
           {detail && !readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail}
             enabled={resource.kind === "ready" && view?.read?.resource.kind === "ready"} onChanged={retry} /> : null}
         </div>
-        <AccordionContent className="pb-md pt-sm"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}
+        <AccordionContent className="pb-md pt-sm pl-6"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}
           task={task} onChanged={retry} resource={resource} retry={retryDetails} /></AccordionContent>
       </AccordionItem>;
     })}
-  </Accordion>;
+  </Accordion>}</SummaryItems>;
 }

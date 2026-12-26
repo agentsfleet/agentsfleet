@@ -503,27 +503,13 @@ test("long Summary names roll without moving controls and pan with reduced motio
   const disclosure = (name: string) => panel.getByRole("region", {name, exact: true}).locator("summary").first();
   const rows = [
     panel.locator(".summary-plan"), disclosure("Subagents"), disclosure("Background processes"),
-    disclosure("Wakes on"), disclosure("Can access"), disclosure("Remembers"),
+    panel.getByRole("region", {name: "Wakes on"}).locator("summary").filter({hasText:"Webhook"}), disclosure("Can access"), disclosure("Remembers"),
   ];
-  const path = panel.getByRole("button", {name: "workspace-restoration-verification-report.md"});
-  const filename = path.locator("span");
-  await expect(filename).toHaveCSS("white-space", "nowrap");
-  await expect.poll(() => filename.evaluate(el => el.clientWidth - el.parentElement!.clientWidth)).toBeGreaterThan(0);
-  if (!isMobile) {
-    await path.hover();
-    await expect(filename).toHaveCSS("transition-duration", "4s");
-    await expect.poll(() => filename.evaluate(el => el.getBoundingClientRect().left - el.parentElement!.getBoundingClientRect().left),
-      {timeout: 8000}).toBeGreaterThan(-1);
-  }
-  await page.emulateMedia({reducedMotion: "reduce"});
-  if (isMobile) await path.tap();
-  else await path.press("Enter");
-  await expect(filename).toHaveCSS("white-space", "normal");
-  expect(await path.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await path.click();
-  const grant = panel.locator(".access-name");
-  for (const row of [...rows, grant]) {
-    const label = row === grant ? grant : row.locator(".overflow-label");
+  const filename = panel.locator('.summary-name[title="workspace-restoration-verification-report.md"]');
+  const grant = panel.getByRole("region", {name: "Can access"}).locator(".summary-name");
+  for (const row of [...rows, grant, filename]) {
+    const passive = row === grant || row === filename;
+    const label = passive ? row : row.locator(".overflow-label");
     const text = label.locator(":scope > span");
     await row.scrollIntoViewIfNeeded();
     await page.mouse.move(0, 0);
@@ -547,7 +533,7 @@ test("long Summary names roll without moving controls and pan with reduced motio
     }
     await page.emulateMedia({reducedMotion: "reduce"});
     await expect(text).toHaveCSS("transform", "none");
-    if (row === grant) {
+    if (passive) {
       await expect(label).toHaveCSS("overflow-x", "auto");
     } else {
       await row.focus();

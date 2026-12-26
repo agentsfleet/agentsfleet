@@ -101,6 +101,8 @@ describe("the fleet page's lists", () => {
     const wakes = await screen.findByRole("list", {name: "Wakes on"});
     const labels = (list: HTMLElement) => within(list).getAllByRole("listitem").map(row =>
       row.querySelector("summary")?.textContent);
+    expect(labels(wakes)).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", {name: "View all 11 wake-ups"}));
     expect(labels(wakes)).toEqual([
       SCHEDULE.description, "Every hour at :07Paused",
       "Webhook · sentry", "GitHub · org/app", "GitHub · every repository",

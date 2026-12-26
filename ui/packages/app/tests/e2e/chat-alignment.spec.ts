@@ -197,7 +197,7 @@ test("the expanded task keeps its goal and control icons aligned", async ({page,
     return [glyph.left - highlight.left, highlight.right - bounds("fieldset").right,
       bounds("summary svg").left - glyph.left,
       bounds("fieldset svg").right - bounds("summary svg:last-child").right];
-  })).toEqual([8, 8, 0, 0]);
+  })).toEqual([8, 8, 24, 0]);
   const panel = page.getByRole("complementary", {name: "Summary"});
   await page.getByText("Environment", {exact: true}).click();
   await page.getByText("Run activity", {exact: true}).click();

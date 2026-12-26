@@ -5,7 +5,7 @@ import { List, ListItem, cn } from "@agentsfleet/design-system";
 import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
 import { SummaryLink, SummaryTrigger } from "@/components/domain/shared/summary/SummaryRow";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
-import { SUMMARY_PREVIEW_ROWS, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
+import { SummaryItems } from "@/components/domain/shared/summary/SummaryPreview";
 import { SubagentProse, SubagentText } from "@/components/domain/activity/tools/SubagentText";
 import type { WebSource } from "@/lib/api/turns";
 import type { RunResource } from "./recorded-run-resources";
@@ -18,7 +18,7 @@ const STATUS_COLOR: Record<RunResource["state"], string> = {
 export function PreviewOutputs({links}: {links: readonly string[]}) {
   if (!links.length) return null;
   return <>{links.map(href =>
-    <SummaryLink key={href} href={href} icon={GlobeIcon}>Launch preview</SummaryLink>)}</>;
+    <SummaryLink key={href} href={href} icon={GlobeIcon}>{links.length === 1 ? "Launch preview" : new URL(href).host}</SummaryLink>)}</>;
 }
 
 /** Only web links without embedded credentials become navigable. */
@@ -44,12 +44,10 @@ export function RunResources({rows}: {rows: readonly RunResource[]}) {
   const processes = rows.filter(row => row.kind === "process");
   return <>
     {agents.length > 0 && <WorkSection title="Subagents" count={agents.length}>
-      <RunResourceRows Icon={UsersIcon} rows={agents} />
+      <SummaryItems kind="subagents" items={agents}>{rows => <RunResourceRows Icon={UsersIcon} rows={rows} />}</SummaryItems>
     </WorkSection>}
     {processes.length > 0 && <WorkSection title="Background processes" count={processes.length}>
-      <SummaryPreview kind="background processes" count={processes.length}>
-        {preview => <RunResourceRows Icon={TerminalWindowIcon} rows={preview ? processes.slice(0, SUMMARY_PREVIEW_ROWS) : processes} />}
-      </SummaryPreview>
+      <SummaryItems kind="background processes" items={processes}>{rows => <RunResourceRows Icon={TerminalWindowIcon} rows={rows} />}</SummaryItems>
     </WorkSection>}
   </>;
 }
@@ -85,7 +83,15 @@ export function AttachedSources({files}: {files: readonly {id: string; name: str
   return <details className="group min-w-0">
     <SummaryTrigger icon={PaperclipIcon} trailing={<CaretDownIcon className={cn(SUMMARY_ICON, "text-text-dim group-open:rotate-180")} aria-hidden="true" />}>
       {files.length} attached {files.length === 1 ? "file" : "files"}
-    </SummaryTrigger><List variant="plain" className="space-y-sm py-sm pl-2xl text-label leading-label text-muted-foreground">
-    {files.map(file => <ListItem key={file.id} className="wrap-anywhere">{file.name}</ListItem>)}
-  </List></details>;
+    </SummaryTrigger>
+    <AttachmentRows files={files} />
+  </details>;
+}
+
+export function AttachmentRows({files}: {files: readonly {id: string; name: string}[]}) {
+  return <SummaryItems kind="attachments" items={files}>{visible =>
+      <List variant="plain" className="space-y-sm py-sm pl-6 text-label leading-label text-muted-foreground">
+        {visible.map(file => <ListItem key={file.id} className="wrap-anywhere">{file.name}</ListItem>)}
+      </List>}
+    </SummaryItems>;
 }

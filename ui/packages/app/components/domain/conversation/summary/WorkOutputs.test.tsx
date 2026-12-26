@@ -1,5 +1,5 @@
 import {afterEach, expect, it} from "vitest";
-import {cleanup, render, screen, within} from "@testing-library/react";
+import {cleanup, fireEvent, render, screen, within} from "@testing-library/react";
 import type {DurableTaskDetail} from "@/lib/api/tasks";
 import {detail, DURABLE_TASK_IDS} from "@/tests/helpers/task-reads";
 import {WorkOutputs} from "./WorkContextSections";
@@ -30,4 +30,17 @@ it("requires the confirmed commit and matching PR before reporting a published o
   if (changed.publication) changed.publication.pull_request_url = "https://github.com/a/b/pull/124";
   view.rerender(<WorkOutputs details={new Map([[DURABLE_TASK_IDS[0], {kind: "ready", value: changed}]])} />);
   expect(screen.queryByText("Published")).toBeNull();
+});
+
+it("shares the three-row Output limit across distinct previews and published PRs", () => {
+  const previews = Array.from({length: 4}, (_, i) => `https://preview-${i}.example.test/launch`);
+  render(<WorkOutputs previews={previews} details={new Map([[DURABLE_TASK_IDS[0], {kind: "ready", value: saved("confirmed")}]])} />);
+  const output = within(screen.getByRole("region", {name: "Output"}));
+  expect(output.getAllByRole("link").map(link => link.textContent)).toEqual(previews.slice(0, 3).map(url => new URL(url).host));
+  expect(output.queryByText("Published")).toBeNull();
+  fireEvent.click(output.getByRole("button", {name: "View all 5 outputs"}));
+  expect(output.getAllByRole("link")).toHaveLength(5);
+  expect(output.getByText("Published")).toBeTruthy();
+  fireEvent.click(output.getByRole("button", {name: "Show fewer outputs"}));
+  expect(output.getAllByRole("link")).toHaveLength(3);
 });
