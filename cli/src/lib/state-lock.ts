@@ -36,16 +36,17 @@ export async function acquireCredentialsLock(
   const deadline = Date.now() + timeoutMs;
   const ownerToken = `${process.pid}:${randomBytes(8).toString("hex")}`;
   const tmpPath = `${lockPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  await fs.writeFile(tmpPath, `${ownerToken}\n`, { mode: LOCK_FILE_MODE });
 
   try {
+    // Keep `node:fs/promises` for atomic `0o600` creation (`Bun.write` ignores `mode`).
+    await fs.writeFile(tmpPath, `${ownerToken}\n`, { mode: LOCK_FILE_MODE });
     for (let attempt = 0; attempt < MAX_LOCK_ATTEMPTS; attempt += 1) {
       try {
         const now = new Date();
         await fs.utimes(tmpPath, now, now);
         await fs.link(tmpPath, lockPath);
         return async () => {
-          const current = await fs.readFile(lockPath, "utf8").catch(ignoreFsError);
+          const current = await Bun.file(lockPath).text().catch(ignoreFsError);
           if (current?.trim() === ownerToken) {
             await fs.unlink(lockPath).catch(ignoreFsError);
           }
@@ -98,7 +99,7 @@ async function isLockReclaimable(lockPath: string, staleMs: number): Promise<boo
   const stat = await fs.lstat(lockPath).catch(ignoreFsError);
   if (stat === undefined) return false;
   if (stat.isSymbolicLink() || Date.now() - stat.mtimeMs >= staleMs) return true;
-  const text = await fs.readFile(lockPath, "utf8").catch(ignoreFsError);
+  const text = await Bun.file(lockPath).text().catch(ignoreFsError);
   if (text === undefined) return false;
   const pidText = text.trim().split(":", 1)[0] ?? "";
   return POSITIVE_PID_PATTERN.test(pidText) && isPidDead(Number(pidText));
@@ -125,7 +126,7 @@ async function tryReclaimLock(lockPath: string, staleMs: number): Promise<boolea
       reclaimed = true;
     }
   } finally {
-    await handle.close();
+    await handle.close().catch(ignoreFsError);
     await fs.unlink(reclaimPath).catch(ignoreFsError);
   }
   return reclaimed;
