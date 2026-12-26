@@ -100,7 +100,8 @@ impl PgStore {
         Ok(Housekept { swept: 0 })
     }
 
-    /// Removes the fleet's own entry under `key`; whether there was one.
+    /// Removes the fleet's own entry under `key`; whether there was one. Turns
+    /// that settled before now and are not saved yet are told what it said.
     ///
     /// The transaction commits BEFORE the verdict is read: answering from inside
     /// it would drop the transaction on the not-found path and roll back nothing,
@@ -112,14 +113,21 @@ impl PgStore {
     pub async fn forget(&self, owner: Owner<'_>, key: &str) -> Result<bool> {
         let failure = Failure::Operator(FORGET_FAILED);
         self.as_memory_role(failure, async |connection| {
-            let forgotten = sqlx::query(sql::DELETE_ENTRY_BY_KEY)
+            let forgotten: Option<String> = sqlx::query_scalar(sql::DELETE_ENTRY_BY_KEY)
                 .bind(owner.fleet)
                 .bind(key)
                 .bind(owner.workspace)
                 .fetch_optional(&mut *connection)
                 .await
                 .map_err(|source| failure.raise(source))?;
-            Ok(forgotten.is_some())
+            let Some(content) = forgotten else {
+                return Ok(false);
+            };
+            let (whose, now) = ((owner.workspace, owner.fleet), af_core::clock::now());
+            crate::ingest::tell_forgotten(connection, whose, &[content], now)
+                .await
+                .map_err(|source| failure.raise(source))?;
+            Ok(true)
         })
         .await
     }

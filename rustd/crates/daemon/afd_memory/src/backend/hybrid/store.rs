@@ -6,7 +6,8 @@ use afd_db::Db;
 use sqlx::Acquire as _;
 
 pub(super) use super::mutations::apply_mutations;
-use super::openai::{ExistingFact, FACT_LINE_EXTRA_BYTES};
+use super::openai::ExistingFact;
+use super::prompt::FACT_LINE_EXTRA_BYTES;
 use crate::backend::{BackendError, MemoryHit, MemoryScope};
 use crate::window::SEMANTIC_CATEGORY;
 

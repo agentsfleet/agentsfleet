@@ -48,6 +48,11 @@ pub(crate) struct Account {
     pub(crate) asks: Mutex<Option<Value>>,
     /// The fleet whose facts a newer turn writes while the model answers.
     pub(crate) newer: tokio::sync::Mutex<Option<(afd_db::Db, Uuid7)>>,
+    /// The entry a person forgets while the model answers, once: its fleet,
+    /// named with its workspace, and its key.
+    pub(crate) forgets: tokio::sync::Mutex<Option<(Memories, [Uuid7; 2], &'static str)>>,
+    /// How many numbers its embedding model answers for a text; none is right.
+    pub(crate) vector: Mutex<Option<usize>>,
 }
 
 impl Account {
@@ -59,8 +64,14 @@ impl Account {
         })
     }
 
-    /// The changes its model asks for, on every turn alike.
-    fn asks_for(&self) -> Value {
+    /// The changes its model asks for: on every turn alike, except one that is
+    /// told [`LEARNED`] was forgotten, of which it keeps nothing.
+    fn asks_for(&self, prompt: &str) -> Value {
+        if prompt.contains(&format!("<forgotten>\n- {LEARNED}\n</forgotten>")) {
+            let held = prompt.contains(&format!("0: {LEARNED}\n"));
+            let delete = json!({"op": "DELETE", "id": 0});
+            return json!({ "actions": held.then_some(delete).as_slice() });
+        }
         let asked = self.asks.lock().expect("fixture mutex is unpoisoned");
         let change = asked.clone();
         json!({ "actions": [change.unwrap_or_else(|| json!({"op": "ADD", "text": LEARNED}))] })
@@ -112,12 +123,20 @@ async fn answer(State(account): State<Arc<Account>>, Json(body): Json<Value>) ->
         if let Some((database, fleet)) = account.newer.lock().await.as_ref() {
             date_facts(database, fleet, af_core::clock::now()).await;
         }
-        let actions = account.asks_for();
+        let forgets = account.forgets.lock().await.take();
+        if let Some((memories, [workspace, fleet], key)) = forgets {
+            let forgotten = memories.forget(&workspace, &fleet, key).await;
+            forgotten.expect("the entry is forgotten");
+        }
+        let prompt = body.pointer("/messages/1/content").and_then(Value::as_str);
+        let actions = account.asks_for(prompt.unwrap_or_default());
         let message = json!({"message": {"content": actions.to_string()}});
         return Json(json!({ "choices": [message] })).into_response();
     };
+    let length = *account.vector.lock().expect("fixture mutex is unpoisoned");
+    let vector = vec![0.5_f32; length.unwrap_or(1536)];
     let data: Vec<_> = (0..inputs.len())
-        .map(|index| json!({"index": index, "embedding": vec![0.5_f32; 1536]}))
+        .map(|index| json!({"index": index, "embedding": vector}))
         .collect();
     Json(json!({ "data": data })).into_response()
 }

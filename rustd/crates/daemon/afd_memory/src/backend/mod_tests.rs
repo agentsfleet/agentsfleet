@@ -30,7 +30,7 @@ fn should_scrub_secrets_before_backend_ingest() {
     assert_eq!(ScrubbedTurn::from_persisted_json("not-json").ok(), None);
     assert_eq!(
         ScrubbedTurn::from_persisted_json(
-            r#"{"turn_id":"bad","user_message":"u","assistant_message":"a","shared":false}"#
+            r#"{"turn_id":"bad","user_message":"u","assistant_message":"a","shared":false,"forgotten":[]}"#
         )
         .ok(),
         None

@@ -157,8 +157,16 @@ async fn a_grant_that_cannot_be_read_puts_the_turn_back() {
     );
     // The write that puts the job back meets the same database, so it fails
     // here; what matters is that the turn was not handed on to be saved.
-    let shared = worker.turn_of(&claimed(true), now).await;
+    let metrics = af_observability::test_util::Capture::install();
+    // Later than any other test of this binary says, so its reading stands.
+    let later = af_core::clock::after(now, Duration::from_hours(24));
+    let shared = worker.turn_of(&claimed(true), later).await;
     assert!(shared.is_err(), "the turn is not saved as private");
+    assert_eq!(
+        metrics.gauge("agentsfleet_memory_last_failed_save_seconds", &[]),
+        u64::try_from(later.as_second()).ok(),
+        "a try that ends here is a failed save"
+    );
     assert!(
         capture
             .events()

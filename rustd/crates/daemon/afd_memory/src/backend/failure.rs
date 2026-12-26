@@ -45,6 +45,15 @@ pub enum BackendError {
     Unauthorized,
     /// Backend answered with malformed JSON or 4xx client error.
     BadResponse(String),
+    /// The embedding model answered a vector the store cannot hold: of another
+    /// length, or, at the right one, holding a value that is no number. The
+    /// setup's fault and never the turn's, so the turn waits for it to be fixed.
+    UnusableVector {
+        /// How many numbers came back.
+        length: usize,
+        /// How many the store holds.
+        needed: usize,
+    },
     /// Complete HTTP 2xx body failed JSON decoding with causal source preserved.
     Decode(Arc<serde_json::Error>),
     /// Upstream HTTP status failure carrying structured status and allowlisted provider code.
@@ -73,6 +82,7 @@ impl BackendError {
             Self::Unavailable(_) | Self::Transport(_) | Self::CoolingDown { .. } => "unavailable",
             Self::Unauthorized => "unauthorized",
             Self::BadResponse(_) | Self::Decode(_) => "bad_response",
+            Self::UnusableVector { .. } => "unusable_vector",
             Self::Http { status, .. } => match *status {
                 401 | 403 => "unauthorized",
                 429 | 500..=599 => "unavailable",
@@ -89,7 +99,10 @@ impl BackendError {
             | Self::Unavailable(_)
             | Self::Transport(_)
             | Self::CoolingDown { .. } => true,
-            Self::Unauthorized | Self::BadResponse(_) | Self::Decode(_) => false,
+            Self::Unauthorized
+            | Self::BadResponse(_)
+            | Self::UnusableVector { .. }
+            | Self::Decode(_) => false,
             Self::Http { status, .. } => matches!(*status, 429 | 500..=599),
         }
     }
@@ -103,7 +116,9 @@ impl BackendError {
                 MemoryOpOutcome::Unavailable
             }
             Self::Unauthorized => MemoryOpOutcome::Unauthorized,
-            Self::BadResponse(_) | Self::Decode(_) => MemoryOpOutcome::BadResponse,
+            Self::BadResponse(_) | Self::UnusableVector { .. } | Self::Decode(_) => {
+                MemoryOpOutcome::BadResponse
+            }
             Self::Http { status, .. } => match *status {
                 401 | 403 => MemoryOpOutcome::Unauthorized,
                 429 | 500..=599 => MemoryOpOutcome::Unavailable,
@@ -123,6 +138,7 @@ impl BackendError {
             | Self::Transport(_)
             | Self::Unauthorized
             | Self::BadResponse(_)
+            | Self::UnusableVector { .. }
             | Self::Decode(_) => None,
         }
     }
@@ -145,6 +161,7 @@ impl BackendError {
             | Self::Transport(_)
             | Self::Unauthorized
             | Self::BadResponse(_)
+            | Self::UnusableVector { .. }
             | Self::Decode(_) => None,
         }
     }
@@ -172,6 +189,7 @@ impl BackendError {
             | Self::Unavailable(_)
             | Self::Transport(_)
             | Self::BadResponse(_)
+            | Self::UnusableVector { .. }
             | Self::Decode(_) => None,
         }
     }
@@ -238,6 +256,13 @@ impl fmt::Display for BackendError {
             Self::Transport(err) => write!(f, "memory backend unavailable: {err}"),
             Self::Unauthorized => f.write_str("memory backend rejected credentials"),
             Self::BadResponse(detail) => write!(f, "memory backend bad response: {detail}"),
+            Self::UnusableVector { length, needed } if length == needed => {
+                f.write_str("the embedding model answered a value that is no number")
+            }
+            Self::UnusableVector { length, needed } => write!(
+                f,
+                "the embedding model answered {length} numbers for a text, and memory needs {needed}"
+            ),
             Self::Decode(err) => write!(f, "memory backend bad response: {err}"),
             Self::Http {
                 status,
@@ -271,6 +296,7 @@ impl std::error::Error for BackendError {
             | Self::Unavailable(_)
             | Self::Unauthorized
             | Self::BadResponse(_)
+            | Self::UnusableVector { .. }
             | Self::Http { .. }
             | Self::CoolingDown { .. } => None,
         }
@@ -284,6 +310,10 @@ pub fn log_degraded(operation: MemoryOperation, error: &BackendError) {
         HttpStatusClass::of(error.http_status()),
         error.metric_code(),
     );
+    let (vector_length, vector_needed) = match error {
+        BackendError::UnusableVector { length, needed } => (Some(*length), Some(*needed)),
+        _ => (None, None),
+    };
     let (operation, error_code, http_status, provider_code, event) = (
         operation.as_str(),
         error.code(),
@@ -291,5 +321,13 @@ pub fn log_degraded(operation: MemoryOperation, error: &BackendError) {
         error.provider_code(),
         EVENT_BACKEND_DEGRADED,
     );
-    tracing::warn!(operation, error_code, http_status, provider_code, event);
+    tracing::warn!(
+        operation,
+        error_code,
+        http_status,
+        provider_code,
+        vector_length,
+        vector_needed,
+        event
+    );
 }

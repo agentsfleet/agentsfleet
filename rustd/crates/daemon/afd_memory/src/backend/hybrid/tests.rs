@@ -7,6 +7,7 @@ use af_core::id::Uuid7;
 use af_secrets::Scrub;
 
 use super::openai::{self, ExistingFact, ReconcileAction};
+use super::prompt;
 use super::reconcile::{TURN_QUERY_MAX_BYTES, collect_texts, prepare_mutations, turn_query_text};
 use super::store::PreparedMutation;
 use crate::backend::ScrubbedTurn;
@@ -52,15 +53,15 @@ fn the_facts_a_turn_leaves_room_for_never_overfill_the_request() {
         ScrubbedTurn::scrub(id, &scrub, said, "Noted.".into(), false)
     };
     let turn = turn_of("Staging moved. ".repeat(1_000));
-    let budget = openai::facts_budget(&turn);
+    let budget = prompt::facts_budget(&turn);
     let fact = ExistingFact {
         id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("uuid7"),
         content: "f".into(),
         updated_at: SETTLED + jiff::SignedDuration::from_secs(1),
     };
-    let most = budget / (openai::FACT_LINE_EXTRA_BYTES + fact.content.len());
+    let most = budget / (prompt::FACT_LINE_EXTRA_BYTES + fact.content.len());
 
-    let prompt = openai::build_reconcile_prompt(&vec![fact; most], &turn, SETTLED);
+    let prompt = prompt::build_reconcile_prompt(&vec![fact; most], &turn, SETTLED);
 
     assert!(
         most > 5_000,
@@ -68,7 +69,7 @@ fn the_facts_a_turn_leaves_room_for_never_overfill_the_request() {
     );
     assert!(prompt.len() <= 272_000, "{} bytes", prompt.len());
     assert_eq!(
-        openai::facts_budget(&turn_of("x".repeat(272_000))),
+        prompt::facts_budget(&turn_of("x".repeat(272_000))),
         0,
         "a turn that fills the request leaves no room"
     );
@@ -151,8 +152,18 @@ fn a_late_turn_leaves_newer_facts_alone() {
         false,
     );
 
-    let prompt = openai::build_reconcile_prompt(&existing, &turn, SETTLED);
+    let prompt = prompt::build_reconcile_prompt(&existing, &turn, SETTLED);
     assert!(prompt.contains("0 (newer than this turn): Staging is eu-west.\n1: CI is slow."));
+
+    // A turn nothing was forgotten since says nothing of it.
+    assert!(!prompt.contains("- Staging is eu-west."));
+    let mut told = turn.clone();
+    told.forgotten = vec![scrub.clean("Staging is eu-west.".to_owned())];
+    let prompt = prompt::build_reconcile_prompt(&existing, &told, SETTLED);
+    assert!(prompt.contains(
+        "</existing_memories>\n\n<forgotten>\n- Staging is eu-west.\n</forgotten>\n\n<turn>"
+    ));
+    assert!(prompt::facts_budget(&told) < prompt::facts_budget(&turn));
 
     let change = |index| ReconcileAction::Update {
         index,

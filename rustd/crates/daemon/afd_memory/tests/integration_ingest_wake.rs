@@ -135,7 +135,7 @@ pub(crate) fn scrubbed_turn(turn_id: Uuid7, text: &str) -> ScrubbedTurn {
 
 async fn seed_crashed_claim(db: &afd_db::Db, workspace: &Uuid7, fleet: &Uuid7, turn: &Uuid7) {
     let payload = format!(
-        r#"{{"turn_id":"{}","user_message":"reclaim crashed claim","assistant_message":"ok","shared":false}}"#,
+        r#"{{"turn_id":"{}","user_message":"reclaim crashed claim","assistant_message":"ok","shared":false,"forgotten":[]}}"#,
         turn.as_str()
     );
     let mut conn = db.acquire().await.expect("claim conn");

@@ -65,6 +65,8 @@ pub struct ScrubbedTurn {
     shared: bool,
     /// When the turn settled, for one read back from the queue.
     settled_at: Option<Timestamp>,
+    /// What the fleet's facts said that were forgotten while the turn waited.
+    forgotten: Vec<Clean<String>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -73,6 +75,8 @@ struct PersistedTurn {
     user_message: String,
     assistant_message: String,
     shared: bool,
+    /// Empty for a new turn; `ingest/sql/tell_forgotten.sql` adds to it.
+    forgotten: Vec<String>,
 }
 
 impl ScrubbedTurn {
@@ -92,6 +96,7 @@ impl ScrubbedTurn {
             assistant_message: scrub.clean(assistant_message),
             shared,
             settled_at: None,
+            forgotten: Vec::new(),
         }
     }
 
@@ -134,6 +139,11 @@ impl ScrubbedTurn {
         self
     }
 
+    /// What the fleet's facts said that were forgotten since the turn settled.
+    pub(crate) fn forgotten(&self) -> impl Iterator<Item = &str> {
+        self.forgotten.iter().map(|text| text.as_str())
+    }
+
     /// When the turn settled: now, unless it waited in the queue.
     pub(crate) fn settled_at(&self) -> Timestamp {
         self.settled_at.unwrap_or_else(af_core::clock::now)
@@ -145,6 +155,7 @@ impl ScrubbedTurn {
             user_message: self.user_message.as_str().to_owned(),
             assistant_message: self.assistant_message.as_str().to_owned(),
             shared: self.shared,
+            forgotten: self.forgotten().map(str::to_owned).collect(),
         })
     }
 
@@ -163,6 +174,11 @@ impl ScrubbedTurn {
             assistant_message: empty.clean(parsed.assistant_message),
             shared: parsed.shared,
             settled_at: None,
+            forgotten: parsed
+                .forgotten
+                .into_iter()
+                .map(|text| empty.clean(text))
+                .collect(),
         })
     }
 }

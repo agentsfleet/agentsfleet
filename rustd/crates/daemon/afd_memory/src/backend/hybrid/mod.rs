@@ -8,6 +8,7 @@ mod mutations;
 mod openai;
 #[cfg(test)]
 mod openai_tests;
+mod prompt;
 #[cfg(test)]
 mod quota_tests;
 mod reconcile;
@@ -128,7 +129,7 @@ impl PgHybridBackend {
         let offer = store::Offer {
             query: &query,
             embedding: embedding.as_deref(),
-            budget: openai::facts_budget(turn),
+            budget: prompt::facts_budget(turn),
         };
         store::offered_facts(&self.database, scope, &offer).await
     }

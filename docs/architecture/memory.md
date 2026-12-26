@@ -194,7 +194,16 @@ The worker gives up on a turn in three cases only.
 The provider refused the turn's own content or sent a reply nothing can read, or Postgres refused the turn's own data.
 It also gives up when the queued turn itself cannot be read; any other failure, a database failover included, is tried again.
 
+A wrong embedding model is the setup's fault, not the turn's, so its turns wait too.
+The log line `memory_backend_degraded` then says how many numbers came back (`vector_length`) and how many memory needs (`vector_needed`).
+
 Each fact is dated when its turn settled, and a turn saved late never changes a fact that a later turn wrote.
+
+A forgotten fact stays forgotten.
+When a person forgets an entry, or a newer turn deletes one, its text joins every turn that settled earlier and is not saved yet.
+The model is told not to add that fact again, and to delete it if it is there.
+
+A turn being saved at that moment is saved once more, because the change moves its `claimed_at` on.
 
 When a turn is saved, the worker reads the fleet's publish grant again.
 A turn queued before sharing was turned off therefore stays private.

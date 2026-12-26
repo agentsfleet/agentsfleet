@@ -3,3 +3,4 @@ DELETE FROM memory.entries
    AND fleet_id = $2
    AND workspace_id = $3
    AND updated_at <= $4
+RETURNING content
