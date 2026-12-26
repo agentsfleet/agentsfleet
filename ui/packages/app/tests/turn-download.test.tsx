@@ -214,6 +214,41 @@ it("clears inaccessible bindings and stops status reads after access loss", asyn
   } finally {vi.useRealTimers();}
 });
 
+it("slows the status reads down while they fail, and never stops", async () => {
+  vi.useFakeTimers();
+  const random = vi.spyOn(Math, "random").mockReturnValue(1);
+  try {
+    const upstream = vi.fn(async () => new Response(null, {status: 503}));
+    vi.stubGlobal("fetch", upstream);
+    render(transfer());
+    // The first read, five fast tries that back off, then one every half minute.
+    for (const [read, waitMs] of [1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 30_000, 30_000].entries()) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(waitMs - 1); });
+      expect(upstream).toHaveBeenCalledTimes(read);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(upstream).toHaveBeenCalledTimes(read + 1);
+    }
+  } finally {random.mockRestore(); vi.useRealTimers();}
+});
+
+it("drops an unanswered request at the next press and on leaving, but not when the file moves on", async () => {
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal("fetch", vi.fn((_url: string, {signal}: {signal: AbortSignal}) => {
+    signals.push(signal);
+    return new Promise<Response>((_resolve, reject) => { signal.addEventListener("abort", () => reject(signal.reason)); });
+  }));
+  const press = () => act(async () => { fireEvent.click(screen.getByRole("button", {name: "Cancel delivery of test-logs.zip"})); });
+  const view = render(transfer("preparing"));
+  await press();
+  view.rerender(transfer("uploading"));
+  expect(signals.map(signal => signal.aborted)).toEqual([false]);
+  await press();
+  expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
+  expect(screen.queryByText("Request unconfirmed")).toBeNull();
+  view.unmount();
+  expect(signals.map(signal => signal.aborted)).toEqual([true, true]);
+});
+
 it.each([408, 503])("keeps a timeout or server error unconfirmed after HTTP %s", async (status) => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, {status})));
   render(transfer("interrupted"));

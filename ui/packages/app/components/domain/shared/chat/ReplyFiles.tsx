@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, use, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { artifactPath, ArtifactSchema, type Artifact } from "@/lib/api/turn-download";
 import { readTurnDetailRoute } from "@/lib/streaming/fleet-stream-detail-reader";
+import { retryDelayMs } from "@/lib/streaming/fleet-stream-reconnect";
 import { FileIcon } from "../../conversation/composer/UploadAttachments";
 import { useFleetScope } from "../../conversation/stream/FleetScope";
 
@@ -13,8 +14,6 @@ const Files = createContext<{turnId: string; byPath: Bindings; change: Change} |
 const EMPTY: Bindings = new Map();
 /** How long a new link has to settle before its status is read. */
 const FIRST_CHECK_DELAY_MS = 1_000;
-/** How long after a failed status read the next one starts. It never gives up. */
-const FILE_RECHECK_MS = 10_000;
 
 function bindings(files: unknown) {
   if (!Array.isArray(files) || !files.length) return EMPTY;
@@ -46,6 +45,7 @@ function TurnFiles({turnId, files, children}: Props) {
       file.progress?.state === "uploading" || file.progress?.state === "preparing"))) return;
     const owner = new AbortController();
     const {workspaceId, fleetId} = scope;
+    let failedReads = 0;
     async function refresh() {
       const result = await readTurnDetailRoute(workspaceId, fleetId, turnId, owner.signal);
       if (owner.signal.aborted) return;
@@ -54,7 +54,8 @@ function TurnFiles({turnId, files, children}: Props) {
       } else if (!result.ok && (result.status === 401 || result.status === 403 || result.status === 404)) {
         update({source:original, data:EMPTY});
       } else {
-        timer = setTimeout(() => void refresh(), FILE_RECHECK_MS);
+        failedReads += 1;
+        timer = setTimeout(() => void refresh(), retryDelayMs(failedReads));
       }
     }
     let timer = setTimeout(() => void refresh(), FIRST_CHECK_DELAY_MS);
@@ -74,7 +75,20 @@ function TurnFiles({turnId, files, children}: Props) {
   return <Files value={value}>{children}</Files>;
 }
 
-function Pending({file, name, path, change}: {file: Artifact; name: string; path: string; change: Change}) {
+/** Gives each request its signal. It aborts when the next request starts or the file leaves the page. */
+function useRequestSignal(): () => AbortSignal {
+  const owner = useRef<AbortController>(undefined);
+  useEffect(() => () => owner.current?.abort(), []);
+  return useCallback(() => {
+    owner.current?.abort();
+    owner.current = new AbortController();
+    return owner.current.signal;
+  }, []);
+}
+
+type PendingProps = {file: Artifact; name: string; path: string; change: Change; nextSignal: () => AbortSignal};
+
+function Pending({file, name, path, change, nextSignal}: PendingProps) {
   const scope = useFleetScope();
   const [busy, start] = useTransition();
   const [failure, setFailure] = useState<"rejected" | "uncertain" | null>(null);
@@ -87,12 +101,16 @@ function Pending({file, name, path, change}: {file: Artifact; name: string; path
       Math.min(99, Math.floor(file.progress.received_bytes * 100 / file.size_bytes)) + "%" : "Preparing…";
   function submit() {
     start(async () => {
+      const signal = nextSignal();
       try {
         const res = await fetch("/live" + path, {method: "PATCH", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify(action), redirect: "error"});
+          body: JSON.stringify(action), redirect: "error", signal});
         setFailure(res.ok ? null : res.status < 500 && res.status !== 408 ? "rejected" : "uncertain");
         change(file, res.ok ? action : "check");
-      } catch { setFailure("uncertain"); change(file, "check"); }
+      } catch {
+        if (signal.aborted) return;
+        setFailure("uncertain"); change(file, "check");
+      }
     });
   }
   return <span className="upload-chip"><FileIcon name={name} /><bdi className="min-w-0 wrap-anywhere">{name}</bdi>
@@ -108,6 +126,7 @@ function Pending({file, name, path, change}: {file: Artifact; name: string; path
 export function ReplyFile({href, children}: {href: string; children: ReactNode}) {
   const scope = useFleetScope();
   const saved = use(Files);
+  const nextSignal = useRequestSignal();
   // Markdown percent-encodes non-ASCII filenames. Keep escaped separators inert.
   let reference: string;
   try {reference = decodeURI(href);} catch {return <span>{children}</span>;}
@@ -115,7 +134,7 @@ export function ReplyFile({href, children}: {href: string; children: ReactNode})
   const path = scope && saved && file ? artifactPath({...scope, turnId: saved.turnId, artifactId: file.id}) : null;
   const name = reference.split("/").at(-1);
   if (!path || !file || !name || !saved) return <span>{children}</span>;
-  if (!file.available) return <Pending key={file.progress?.state} file={file} name={name} path={path} change={saved.change} />;
+  if (!file.available) return <Pending key={file.progress?.state} file={file} name={name} path={path} change={saved.change} nextSignal={nextSignal} />;
   return <a className="upload-chip" href={`/live${path}`} download aria-label={`Save as… ${name}`}>
     <FileIcon name={name} /><bdi className="min-w-0 wrap-anywhere">{name}</bdi>
     <span className="file-save" aria-hidden="true">Save as…</span>
