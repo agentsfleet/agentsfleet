@@ -57,6 +57,8 @@ petname.workspace = true
 garde.workspace = true
 # The rules garde lacks (digits, a charset) and the report-to-variant table.
 af_validate.workspace = true
+# The most text an index of Postgres holds, which bounds both kinds of name.
+af_wire.workspace = true
 
 [features]
 # M-TEST-UTIL. Unlocks the seams the suites drive through the crates that own

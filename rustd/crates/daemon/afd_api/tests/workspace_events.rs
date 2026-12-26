@@ -55,9 +55,6 @@ const FLEET: &str = "01924f4e-0000-7000-8000-00000000f1ee";
 /// A well-formed event identifier: the `UUIDv7` an event's row is keyed by.
 const EVENT: &str = "01924f4e-0000-7000-8000-0000000e7e01";
 
-/// The longest event identifier the expanded read will look up.
-const TURN_ID_MAX_LEN: usize = 256;
-
 /// The one rung all three routes declare.
 const FLEET_READ: ScopeSet = ScopeSet::from_scopes(&[Scope::FleetRead]);
 
@@ -183,22 +180,14 @@ async fn every_route_reaches_the_store_once_its_path_is_valid() {
     }
 }
 
-/// An event identifier too long to look up is malformed, and one at the bound
-/// that is not a `UUIDv7` is an absent event.
-///
-/// The bound refuses an identifier long enough to be an attack on the index
-/// rather than a lookup; inside it, a segment that is not a `UUIDv7` names no
-/// event and earns the same 404 a missing one does. Both sides in one case,
-/// because the off-by-one a `>=` in place of a `>` would introduce is invisible
-/// from either half alone: it would answer a 400 where a 404 belongs.
+/// A segment that is not a `UUIDv7` names no turn, whatever its length: it
+/// earns the same 404 a missing one does.
 #[tokio::test]
-async fn a_turn_id_past_the_length_bound_is_malformed_and_one_at_it_is_absent() {
-    let at_bound = one_event(OWNED_WORKSPACE, FLEET, &"e".repeat(TURN_ID_MAX_LEN));
-    assert_refusal(authorised(&at_bound).await, EVENT_ABSENT, "256 bytes").await;
-
-    let past_it = one_event(OWNED_WORKSPACE, FLEET, &"e".repeat(TURN_ID_MAX_LEN + 1));
-    let expected = malformed("turn_id must be 1-256 bytes");
-    assert_refusal(authorised(&past_it).await, expected, "257 bytes").await;
+async fn a_turn_id_that_is_no_identifier_is_absent_at_any_length() {
+    for length in [1, 257] {
+        let path = one_event(OWNED_WORKSPACE, FLEET, &"e".repeat(length));
+        assert_refusal(authorised(&path).await, EVENT_ABSENT, "not an identifier").await;
+    }
 }
 
 /// The code an absent event answers with is the event's own, and it is a 404.

@@ -17,8 +17,10 @@ use crate::projection::{FIELD_PROVIDER, Kind, OPENAI_COMPATIBLE_PROVIDER, Projec
 /// The most bytes a secret name may carry — `MAX_SECRET_NAME_LEN`.
 pub(crate) const MAX_NAME_BYTES: usize = 64;
 
-/// The most bytes a stringified secret body may carry — `MAX_SECRET_DATA_LEN`.
-pub const MAX_DATA_BYTES: usize = 4 * 1024;
+/// The most bytes a stringified secret body may carry: the one ceiling every
+/// text a person writes has.
+// limit: CH01
+pub const MAX_DATA_BYTES: usize = af_validate::TEXT_MAX_CHARS;
 
 /// The single field a `webhook_secret` object carries.
 const FIELD_WEBHOOK_SECRET: &str = "webhook_secret";

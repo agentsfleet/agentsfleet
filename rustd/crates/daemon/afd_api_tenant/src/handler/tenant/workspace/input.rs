@@ -18,23 +18,16 @@ pub const DETAIL_MALFORMED_QUERY: &str = "Malformed query string";
 pub const DETAIL_INVALID_CURSOR: &str = "Invalid starting_after cursor";
 
 /// The refusal an unusable `name` filter earns.
-pub const DETAIL_INVALID_NAME: &str = "Name must be between 1 and 128 Unicode code points";
-
-/// The most code points a `name` FILTER may carry — the stored cap's number,
-/// restated here because the refusal sentence above names it (RULE UFS).
-const NAME_FILTER_MAX_CODEPOINTS: usize = 128;
+pub const DETAIL_INVALID_NAME: &str = "Name cannot be empty or contain a null character";
 
 /// An exact-name filter as the caller sent it, decoded.
 ///
-/// Bounds only — 1 to 128 code points, no NUL — because a FILTER that would
+/// Bounds only — not empty, no NUL — because a FILTER that would
 /// match nothing is the caller's business; the strict character rules belong
 /// to the create, where a value is stored rather than compared.
 #[derive(Debug, garde::Validate)]
 struct NameFilter<'q> {
-    #[garde(
-        length(chars, min = 1, max = NAME_FILTER_MAX_CODEPOINTS),
-        custom(nul_free)
-    )]
+    #[garde(length(chars, min = 1), custom(nul_free))]
     name: Cow<'q, str>,
 }
 

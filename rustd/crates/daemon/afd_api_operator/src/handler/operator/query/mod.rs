@@ -24,7 +24,6 @@ const QUERY_FLEET: &str = "fleet";
 const QUERY_EVENT_TYPE: &str = "event_type";
 const QUERY_SINCE: &str = "since";
 const QUERY_UNTIL: &str = "until";
-const MAX_FLEET_FILTER_LEN: usize = 200;
 /// Between the tokens of an `?event_type` set.
 const EVENT_TYPE_SEPARATOR: char = ',';
 
@@ -48,13 +47,10 @@ pub(super) struct EventQuery {
     pub(super) filter: RunnerHistoryFilter,
 }
 
-/// The `?fleet` filter on the run list: an id or a name, bounded.
+/// The `?fleet` filter on the run list: an id or a name.
 #[derive(garde::Validate)]
 struct FleetFilter<'q> {
-    #[garde(inner(
-        length(bytes, min = 1, max = MAX_FLEET_FILTER_LEN),
-        custom(af_validate::rules::nul_free)
-    ))]
+    #[garde(inner(length(bytes, min = 1), custom(af_validate::rules::nul_free)))]
     fleet: Option<&'q str>,
 }
 
@@ -67,7 +63,7 @@ struct EventTypeTokens<'q> {
 
 const DETAIL_BAD_RUN_CURSOR: &str = "starting_after must be a run id held by this runner, and must match workspace_id and fleet when those filters are set";
 const DETAIL_BAD_WORKSPACE: &str = "workspace_id must be a workspace id";
-const DETAIL_BAD_FLEET: &str = "fleet must be a fleet id or name, at most 200 characters";
+const DETAIL_BAD_FLEET: &str = "fleet must be a fleet id or name";
 /// What follows the limit's clause in a runner list's sentence.
 const PAGE_CURSOR_CLAUSE: &str = "starting_after must be a cursor from a previous page";
 /// What follows the limit's clause in the runner events sentence.

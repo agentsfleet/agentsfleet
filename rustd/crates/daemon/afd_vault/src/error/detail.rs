@@ -17,7 +17,8 @@ pub const NAME_REQUIRED: &str = "a secret name is 1 to 64 lowercase letters, dig
 pub const DATA_REQUIRED: &str = "secret data must be a non-empty JSON object";
 
 /// `MSG_SECRET_DATA_TOO_LARGE`.
-pub const DATA_TOO_LARGE: &str = "secret data exceeds 4KB when stringified";
+pub const DATA_TOO_LARGE: &str =
+    "The secret's value is larger than 1 MiB. Split it into several secrets.";
 
 /// `MSG_SECRET_NOT_FOUND`.
 pub const NOT_FOUND: &str = "secret not found in this workspace";

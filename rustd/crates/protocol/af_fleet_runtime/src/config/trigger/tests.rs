@@ -1,34 +1,52 @@
 //! Trigger parsing and set-level uniqueness.
 
-use super::{Cron, Trigger, VERIFIED_WEBHOOK_SOURCES, WebhookVerifier, parse_set, raw};
+use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
+use serde_json::json;
+
+use super::{Trigger, VERIFIED_WEBHOOK_SOURCES, WebhookVerifier, parse_set, parse_triggers, raw};
 use crate::Error;
 use crate::error::ErrorKind;
 
 #[test]
-fn cron_defaults_and_each_duplicate_class_are_deterministic() -> Result<(), Error> {
-    let parsed = parse_set(vec![raw::Trigger::Cron {
-        schedule: Some("0 * * * *".to_owned()),
-        timezone: None,
-        message: None,
-    }])?;
+fn two_webhooks_on_one_source_are_refused() {
     assert!(matches!(
-        parsed.first(),
-        Some(Trigger::Cron(Cron { schedule, timezone, message }))
-            if schedule.as_ref() == "0 * * * *"
-                && timezone.as_ref() == "UTC"
-                && message.as_ref() == "Scheduled Fleet run"
+        parse_set(vec![webhook("github", None), webhook("github", None)]),
+        Err(ref refusal) if matches!(refusal.kind(), ErrorKind::InvalidTriggerSet { .. })
     ));
+}
 
-    for duplicate in [
-        vec![cron("one"), cron("two")],
-        vec![webhook("github", None), webhook("github", None)],
-    ] {
-        assert!(matches!(
-            parse_set(duplicate),
-            Err(ref refusal) if matches!(refusal.kind(), ErrorKind::InvalidTriggerSet { .. })
-        ));
-    }
+/// A name another product gave is taken at any length; only the source has a
+/// bound, the one the index that holds it has.
+#[test]
+fn long_names_are_taken_and_only_the_source_is_bounded() -> Result<(), Error> {
+    let trigger = |source: &str| {
+        json!([{
+            "type": "webhook",
+            "source": source,
+            "events": ["e".repeat(300)],
+            "repositories": [format!("acme/{}", "r".repeat(300))],
+            "credential_name": "c".repeat(300),
+            "verifier": {"scheme": "body-hex", "header": "X".repeat(300)},
+        }])
+        .to_string()
+    };
+    let longest = "s".repeat(INDEXED_TEXT_MAX_BYTES);
+
+    assert_eq!(parse_triggers(&trigger(&longest))?.len(), 1);
+    assert!(matches!(
+        parse_triggers(&trigger(&format!("{longest}s"))),
+        Err(ref refusal) if matches!(refusal.kind(), ErrorKind::OutOfBounds { .. })
+    ));
     Ok(())
+}
+
+/// Schedules have routes of their own, so a trigger list names none.
+#[test]
+fn a_cron_trigger_is_an_unknown_kind() {
+    assert!(matches!(
+        parse_triggers(r#"[{"type": "cron", "schedule": "0 9 * * *"}]"#),
+        Err(ref refusal) if matches!(refusal.kind(), ErrorKind::InvalidFieldType { .. })
+    ));
 }
 
 /// The exported source names are exactly the scheme table's, in its order, so
@@ -88,19 +106,10 @@ fn an_empty_trigger_set_is_a_message_only_fleet() -> Result<(), Error> {
 
 #[test]
 fn arity_and_required_trigger_fields_fail_closed() {
-    for trigger in [
-        webhook("", None),
-        raw::Trigger::Cron {
-            schedule: Some(String::new()),
-            timezone: None,
-            message: None,
-        },
-    ] {
-        assert!(matches!(
-            parse_set(vec![trigger]),
-            Err(ref refusal) if matches!(refusal.kind(), ErrorKind::InvalidTriggerSet { .. })
-        ));
-    }
+    assert!(matches!(
+        parse_set(vec![webhook("", None)]),
+        Err(ref refusal) if matches!(refusal.kind(), ErrorKind::InvalidTriggerSet { .. })
+    ));
 
     assert!(matches!(
         parse_set(vec![webhook("stripe", Some(raw::Verifier::BodyHex { header: None }))]),
@@ -145,18 +154,10 @@ fn arity_and_required_trigger_fields_fail_closed() {
     };
     assert!(parse_set(vec![mention(), mention()]).err().is_some());
     assert!(
-        parse_set(vec![cron("tick"), webhook("github", None)])
+        parse_set(vec![mention(), webhook("github", None)])
             .ok()
             .is_some()
     );
-}
-
-fn cron(message: &str) -> raw::Trigger {
-    raw::Trigger::Cron {
-        schedule: Some("0 * * * *".to_owned()),
-        timezone: Some("Asia/Kolkata".to_owned()),
-        message: Some(message.to_owned()),
-    }
 }
 
 fn webhook(source: &str, verifier: Option<raw::Verifier>) -> raw::Trigger {

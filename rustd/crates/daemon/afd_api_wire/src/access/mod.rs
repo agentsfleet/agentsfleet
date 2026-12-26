@@ -14,6 +14,7 @@
 use std::borrow::Cow;
 
 use af_validate::nul_free;
+use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
@@ -226,19 +227,16 @@ pub struct CreateFleetRepositoryRequest<'a> {
     pub provider: GitProvider,
     /// Qualified repository path (`owner/name` for GitHub, or `group/subgroup/name` for GitLab).
     #[serde(borrow)]
+    // limit: DB10
     #[garde(
-        length(bytes, min = 3, max = 256),
+        length(bytes, min = 3, max = INDEXED_TEXT_MAX_BYTES),
         custom(nul_free),
         custom(valid_repository_for(&self.provider))
     )]
     pub repository: Cow<'a, str>,
     /// Optional base branch to check out.
     #[serde(borrow, default)]
-    #[garde(inner(
-        length(bytes, min = 1, max = 256),
-        custom(nul_free),
-        custom(valid_base_branch)
-    ))]
+    #[garde(inner(length(bytes, min = 1), custom(nul_free), custom(valid_base_branch)))]
     pub base_branch: Option<Cow<'a, str>>,
 }
 

@@ -17,8 +17,7 @@ CREATE TABLE fleet.uploads (
     -- Verbatim filename as sent by the caller; NULL when unnamed.
     name             TEXT,
     media_type       TEXT NOT NULL,
-    -- Canonical constant: afd_fleet::upload::MAX_UPLOAD_BYTES (20 MiB ceiling).
-    size_bytes       BIGINT NOT NULL CHECK (size_bytes >= 0 AND size_bytes <= 20971520),
+    size_bytes       BIGINT NOT NULL CHECK (size_bytes >= 0),
     sha256           TEXT NOT NULL,
     bucket_reference TEXT NOT NULL,
     -- NULL marker: NULL until the bucket create-only write succeeds; set to `now()` once durable.

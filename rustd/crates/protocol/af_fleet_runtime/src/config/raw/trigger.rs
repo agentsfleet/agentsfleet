@@ -1,14 +1,12 @@
 //! What may wake a fleet, and how a signed delivery proves itself.
 
-use af_validate::{charset, slug};
+use af_validate::{TEXT_MAX_CHARS, charset, slug};
+use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
 use garde::Validate;
 use serde::{Deserialize, Deserializer};
 
+use super::MENTION_CHANNELS;
 use super::predicate::{is_not_reserved_source, is_repository, is_token};
-use super::{
-    MAX_CHANNEL_ID_LEN, MAX_CREDENTIAL_LEN, MAX_EVENT_LEN, MAX_REFERENCE_LEN, MAX_REPOSITORY_LEN,
-    MENTION_CHANNELS,
-};
 use crate::error::Result;
 
 /// One way a fleet can start a run. `type` selects the kind.
@@ -23,8 +21,9 @@ pub(crate) enum Trigger {
     Webhook {
         /// The provider that sends the delivery, as a lowercase slug: it is the
         /// last segment of the URL the fleet's deliveries are sent to.
+        // limit: DB10
         #[garde(inner(
-            length(chars, min = 1, max = MAX_REFERENCE_LEN),
+            length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES),
             custom(slug),
             custom(is_not_reserved_source)
         ))]
@@ -34,39 +33,28 @@ pub(crate) enum Trigger {
         // so the minimum is one.
         #[garde(inner(
             length(min = 1),
-            inner(length(chars, min = 1, max = MAX_EVENT_LEN), custom(is_token))
+            inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(is_token))
         ))]
         events: Option<Vec<String>>,
         /// The repositories whose deliveries may start a run, as `owner/name`.
         #[garde(inner(
             length(min = 1),
-            inner(length(chars, min = 1, max = MAX_REPOSITORY_LEN), custom(is_repository))
+            inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(is_repository))
         ))]
         repositories: Option<Vec<String>>,
         /// A secret name to use instead of the provider's default, so two fleets
         /// on one provider can hold different secrets.
-        #[garde(inner(length(bytes, min = 1, max = MAX_CREDENTIAL_LEN), custom(slug)))]
+        #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(slug)))]
         credential_name: Option<String>,
         /// How the delivery proves it came from the provider.
         #[garde(dive)]
         verifier: Option<Verifier>,
     },
-    /// Starts on a schedule.
-    Cron {
-        /// The schedule, as a cron expression.
-        #[garde(inner(length(chars, min = 1, max = MAX_REFERENCE_LEN)))]
-        schedule: Option<String>,
-        /// The time zone the schedule is read in.
-        #[garde(inner(length(chars, min = 1, max = MAX_REFERENCE_LEN)))]
-        timezone: Option<String>,
-        /// The message each scheduled run receives.
-        #[garde(inner(length(chars, max = MAX_REFERENCE_LEN)))]
-        message: Option<String>,
-    },
     /// Starts when someone mentions the bot in one chat channel.
     Mention {
         /// The chat provider.
-        #[garde(inner(length(chars, min = 1, max = MAX_REFERENCE_LEN)))]
+        // limit: DB10
+        #[garde(inner(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES)))]
         source: Option<String>,
         /// The channel identifier, as a list with exactly one entry.
         // A list so the key reads like `repositories`; exactly one entry, so a
@@ -74,7 +62,7 @@ pub(crate) enum Trigger {
         // it is typed.
         #[garde(inner(
             length(min = MENTION_CHANNELS, max = MENTION_CHANNELS),
-            inner(length(chars, min = 1, max = MAX_CHANNEL_ID_LEN))
+            inner(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES))
         ))]
         channels: Option<Vec<String>>,
     },
@@ -88,21 +76,21 @@ pub(crate) enum Verifier {
     #[serde(rename = "body-hex-sha256")]
     BodyHexSha256 {
         /// Header holding the signature.
-        #[garde(inner(length(chars, min = 1, max = MAX_HEADER_LEN), custom(charset(is_header_char))))]
+        #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(charset(is_header_char))))]
         header: Option<String>,
     },
     /// Raw body with a bare hex digest.
     #[serde(rename = "body-hex")]
     BodyHex {
         /// Header holding the signature.
-        #[garde(inner(length(chars, min = 1, max = MAX_HEADER_LEN), custom(charset(is_header_char))))]
+        #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(charset(is_header_char))))]
         header: Option<String>,
     },
     /// Raw body with a base64 digest.
     #[serde(rename = "body-base64-sha256")]
     BodyBase64Sha256 {
         /// Header holding the signature.
-        #[garde(inner(length(chars, min = 1, max = MAX_HEADER_LEN), custom(charset(is_header_char))))]
+        #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(charset(is_header_char))))]
         header: Option<String>,
     },
     /// Fixed Slack headers with a signed timestamp.
@@ -130,9 +118,6 @@ impl<'de> Deserialize<'de> for ForbiddenHeader {
         Err(serde::de::Error::unknown_variant(&name, &[]))
     }
 }
-
-/// Bound on an authored signature header, in ASCII characters.
-const MAX_HEADER_LEN: usize = 128;
 
 const fn is_header_char(character: char) -> bool {
     character.is_ascii_alphanumeric()

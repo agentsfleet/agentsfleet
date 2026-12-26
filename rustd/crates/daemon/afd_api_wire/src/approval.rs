@@ -168,7 +168,7 @@ pub struct ResolveApprovalRequest<'a> {
     // `inner` reaches through the `Option`: an absent note and an empty one are
     // the same answer, so only a note that was SENT is bounded.
     #[garde(inner(
-        length(bytes, max = APPROVAL_REASON_MAX_BYTES),
+        length(chars, max = af_validate::TEXT_MAX_CHARS),
         custom(af_validate::rules::nul_free)
     ))]
     pub reason: Option<Cow<'a, str>>,
@@ -181,12 +181,6 @@ pub struct ResolveApprovalRequest<'a> {
     ))]
     pub answer: Option<Cow<'a, str>>,
 }
-
-/// The longest note an operator may file with a gate answer.
-///
-/// `REASON_MAX`, mirrored: the column is unbounded text and a note is a
-/// sentence, so the cap is what keeps a decision from becoming storage.
-pub const APPROVAL_REASON_MAX_BYTES: usize = 4096;
 
 /// What answering a gate reports, whether or not this caller won the race.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

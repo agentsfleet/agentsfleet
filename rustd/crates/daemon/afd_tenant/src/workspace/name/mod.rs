@@ -34,15 +34,12 @@
 
 use af_crypto::entropy::Entropy;
 use af_validate::rules::charset;
+use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
 
 use crate::{Result, error};
 
 /// The separator between every part.
 const SEPARATOR: char = '-';
-
-/// The most Unicode code points a caller-supplied name may carry — counted
-/// the way a person counts "128 characters", not the way UTF-8 spends bytes.
-const MAX_NAME_CODEPOINTS: usize = 128;
 
 /// The ASCII whitespace a name's ends lose before any rule runs.
 const TRIMMED: &[char] = &[' ', '\t', '\x0b', '\x0c', '\r', '\n'];
@@ -65,7 +62,7 @@ impl Chosen {
     /// # Errors
     /// Refuses a name carrying a control character, a bidirectional override,
     /// or a line separator — each of which lets a name lie about itself in a
-    /// list — and one past the code-point cap. The character check runs first,
+    /// list — and one past what an index entry holds. The character check runs first,
     /// so a long name with a forbidden character is refused for the character.
     pub fn parse(raw: &str) -> Result<Option<Self>> {
         let trimmed = raw.trim_matches(TRIMMED);
@@ -105,7 +102,8 @@ struct Clean<'a> {
 /// the spaces a caller pasted around it.
 #[derive(Debug, garde::Validate)]
 struct Trimmed<'a> {
-    #[garde(length(chars, max = MAX_NAME_CODEPOINTS))]
+    // limit: DB10
+    #[garde(length(bytes, max = INDEXED_TEXT_MAX_BYTES))]
     name: &'a str,
 }
 

@@ -1,5 +1,4 @@
-//! A cron trigger's schedule: what this product will register, decided in one
-//! place for a trigger list's parse and the schedule routes alike.
+//! A schedule's cron expression: what this product will register.
 //!
 //! # The parser is the crate's; the policy is this product's
 //!
@@ -28,15 +27,14 @@
 //! `&Valid<CronSchedule>`: a value only a passed bound constructs, the text
 //! ceiling every caller-written string holds.
 
-use garde::{Unvalidated, Valid};
+use garde::Valid;
 use philiprehberger_cron_parser::CronExpr;
 
-use super::{Cron, DEFAULT_CRON_MESSAGE, DEFAULT_CRON_TIMEZONE, REASON_NO_SCHEDULE};
-use crate::error::{Error, ErrorKind, Result};
+use crate::error::{ErrorKind, Result};
 
-/// Why a cron trigger's schedule was refused. It names the key, so an author
-/// or a model reading the refusal knows which value to change.
-const REASON_INVALID_SCHEDULE: &str = "a cron trigger's `schedule` must be five numeric fields, \
+/// Why a schedule was refused. It names the key, so an author or a model
+/// reading the refusal knows which value to change.
+const REASON_INVALID_SCHEDULE: &str = "a `schedule` must be five numeric fields, \
      with no alias or name, each step inside its field and each range running forwards";
 
 /// The span of each field, in the order an expression writes them.
@@ -72,8 +70,7 @@ pub struct CronSchedule<'a> {
 
 /// Whether a proved expression is one this product will register.
 ///
-/// The daemon's schedule routes and a trigger list's parse both call this, so
-/// a schedule either accepts is one the daemon registers.
+/// The daemon's schedule routes call this for every schedule they register.
 ///
 /// # Errors
 /// [`Error::InvalidTriggerSet`] naming `schedule`, for an expression the parser
@@ -97,46 +94,11 @@ pub fn check_schedule(schedule: &Valid<CronSchedule<'_>>) -> Result<()> {
     if admissible {
         Ok(())
     } else {
-        Err(refused(REASON_INVALID_SCHEDULE))
+        Err(ErrorKind::InvalidTriggerSet {
+            reason: REASON_INVALID_SCHEDULE,
+        }
+        .into())
     }
-}
-
-impl Cron {
-    /// Builds a cron trigger from its authored keys, defaulting the zone and
-    /// the message.
-    ///
-    /// # Errors
-    /// [`Error::InvalidTriggerSet`] for an absent or empty schedule, one past
-    /// the text ceiling, or one [`check_schedule`] refuses.
-    pub(super) fn parse(
-        schedule: Option<String>,
-        timezone: Option<String>,
-        message: Option<String>,
-    ) -> Result<Self> {
-        let schedule = schedule
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| refused(REASON_NO_SCHEDULE))?;
-        let proved = Unvalidated::new(CronSchedule {
-            expression: &schedule,
-        })
-        .validate()
-        .map_err(|_too_long| refused(REASON_INVALID_SCHEDULE))?;
-        check_schedule(&proved)?;
-        Ok(Self {
-            schedule: schedule.into(),
-            timezone: timezone
-                .unwrap_or_else(|| DEFAULT_CRON_TIMEZONE.to_owned())
-                .into(),
-            message: message
-                .unwrap_or_else(|| DEFAULT_CRON_MESSAGE.to_owned())
-                .into(),
-        })
-    }
-}
-
-/// The trigger-set refusal carrying `reason`.
-fn refused(reason: &'static str) -> Error {
-    ErrorKind::InvalidTriggerSet { reason }.into()
 }
 
 /// Whether a field carries only digits and the punctuation cron gives meaning.

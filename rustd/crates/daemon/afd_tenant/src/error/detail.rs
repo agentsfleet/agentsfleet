@@ -11,7 +11,7 @@ pub(crate) use af_core::error::DETAIL_DATABASE_ERROR;
 
 /// Its refusal for a name outside the character set or the bound.
 pub const DETAIL_APIKEY_NAME: &str =
-    "key_name must be 1-64 chars, alphanumeric + hyphen + underscore";
+    "The key's name must be 1 to 2,668 characters: letters, digits, hyphens and underscores";
 
 /// Its refusal for an id naming no key this tenant holds.
 pub const DETAIL_APIKEY_NOT_FOUND: &str = "API key not found";
@@ -30,7 +30,8 @@ pub const DETAIL_APIKEY_READONLY_FIELD: &str =
 pub const DETAIL_APIKEY_MUST_REVOKE_FIRST: &str = "Active key must be revoked before deletion";
 
 /// Its refusal for a malformed provider API-key identifier.
-pub const DETAIL_APIKEY_ID: &str = "id must be 1-128 chars, alphanumeric + hyphen + underscore";
+pub const DETAIL_APIKEY_ID: &str =
+    "That is not an API key's identifier. Copy it from the list of API keys";
 
 /// The detail when the identity provider cannot serve an API-key operation.
 pub const DETAIL_PROVIDER_UNAVAILABLE: &str = "Identity provider unavailable";
@@ -51,9 +52,9 @@ pub const DETAIL_WORKSPACE_NAME_INVALID: &str = "Workspace name contains unsuppo
 
 /// Its refusal for a name past the cap.
 ///
-/// The sentence says "characters" where the rule counts Unicode code points,
-/// and stays that way: a client may be matching on it.
-pub const DETAIL_WORKSPACE_NAME_TOO_LONG: &str = "Workspace name must be 128 characters or fewer";
+/// The bound is in bytes, which is one for a Latin letter and up to four for
+/// another script's.
+pub const DETAIL_WORKSPACE_NAME_TOO_LONG: &str = "Workspace name must be 2,668 bytes or fewer";
 
 /// Its refusal for a name this tenant already uses.
 pub const DETAIL_WORKSPACE_NAME_EXISTS: &str = "A workspace with this name already exists";

@@ -40,8 +40,9 @@ const DETAIL_ANSWER_MISSING: &str = "answer is required";
 /// The refusal a gate of an archived fleet earns.
 const DETAIL_FLEET_ARCHIVED: &str = "The fleet is archived, so its approvals take no answer";
 
-/// The refusal a note past the column's working bound earns.
-const DETAIL_REASON_TOO_LONG: &str = "reason or answer is out of bounds";
+/// The refusal a note or an answer outside its bounds earns.
+const DETAIL_NOTE_OUT_OF_BOUNDS: &str =
+    "The note or answer must be at most 1,048,576 characters, and an answer cannot be empty";
 
 /// The refusal a body this daemon cannot read earns.
 const DETAIL_MALFORMED_JSON: &str = "Request body is not valid JSON";
@@ -234,7 +235,7 @@ fn read_detail(body: &Bytes, outcome: Decision) -> Result<Cow<'_, str>, Refusal>
     // without cloning either one.
     request
         .validate()
-        .map_err(|_report| Refusal::malformed(DETAIL_REASON_TOO_LONG))?;
+        .map_err(|_report| Refusal::malformed(DETAIL_NOTE_OUT_OF_BOUNDS))?;
     if outcome == Decision::Answered {
         return request
             .answer
