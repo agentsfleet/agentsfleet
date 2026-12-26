@@ -195,6 +195,6 @@ describe("logsEffectFromFlags — nothing is left out without a word", () => {
     expect(shown.cap.stderr).toEqual(["warn: Subagents could not be read: The database is busy"]);
     expect(shown.cap.infos.join("\n")).toContain("processed");
     const json = await runLogs({ fleetId: VALID_FLEET_ID }, { jsonMode: true, http: halfHttp(response) });
-    expect(json.cap.jsons[0]).toEqual({ ...response, subagents_error: "The database is busy" });
+    expect(json.cap.jsons[0]).toEqual({ ...response, subagents_error: { code: "UZ-INTERNAL-001", message: "The database is busy" } });
   });
 });

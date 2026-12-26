@@ -11,6 +11,7 @@ import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { isString } from "../../lib/guards.ts";
 import { wsFleetSubagentsPath, wsFleetTurnsPath } from "../../lib/api-paths.ts";
+import { cliErrorCode } from "../../lib/cli-error-render.ts";
 import { readEveryPage } from "../../lib/every-page.ts";
 import { nextPageCommand } from "../../lib/next-page.ts";
 import { validateRequiredId } from "../../lib/id.ts";
@@ -101,19 +102,19 @@ export const logsEffectFromFlags = (
       readEveryPage("subagent", wsFleetSubagentsPath(wsId, fleetId), token, decodeSubagentPage),
     );
     const subagents = Result.isSuccess(read) ? read.success.items : [];
-    const unread = Result.isFailure(read) ? read.failure.detail : undefined;
+    const unread = Result.isFailure(read) ? read.failure : undefined;
     const res = yield* http.request<LogsResponse>({ path, token });
 
     if (output.format !== OUTPUT_FORMAT.text) {
       yield* output.success(LOGS_LISTED, {
         ...res,
         ...(Result.isSuccess(read) && subagents.length > 0 ? { subagents: read.success.body.items } : {}),
-        ...(unread === undefined ? {} : { subagents_error: unread }),
+        ...(unread === undefined ? {} : { subagents_error: { code: cliErrorCode(unread), message: unread.detail } }),
       });
       return;
     }
 
-    if (unread !== undefined) yield* output.warn(`Subagents could not be read: ${unread}`);
+    if (unread !== undefined) yield* output.warn(`Subagents could not be read: ${unread.detail}`);
     const turns = res.items ?? [];
     if (turns.length === 0 && subagents.length === 0) {
       yield* output.info("No turns yet.");
