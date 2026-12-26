@@ -4,12 +4,12 @@ import { test } from "./fixtures/chat-probe";
 import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
 import { SCHEDULE_TURN } from "../helpers/schedule-activity";
 
+type Sample = {top: number; opacity: string; footer: number; visible: boolean};
+
 const turn = "0199a801-1000-7000-8000-0000000000d7";
 const answer = "The title regression passed.";
 const row = {...SCHEDULE_TURN, turn_id: turn, fleet_id: FLEET_ID, workspace_id: WORKSPACE,
   event_type: "chat", actor: "steer:fixture-owner", response_text: answer, tool_calls: null, status: "processed"};
-
-type Sample = {top: number; opacity: string; footer: number; visible: boolean};
 
 /** A scrollTop trace alone misses a message displaced by the previous turn's spacer. */
 function trackSend(viewport: Locator) {
@@ -169,6 +169,12 @@ test("Summary opens Add repositories immediately and keeps the actions still thr
   await page.screenshot({path: info.outputPath("saving.png"), scale: "css"});
   expect(await position()).toEqual(start);
   save.resolve();
+  await reopenWithoutSaving(page, search, item);
+  await expect(input).toHaveValue("Keep this draft");
+  expect(writes()).toBe(1);
+});
+
+async function reopenWithoutSaving(page: Page, search: Locator, item: Locator) {
   const manage = page.getByRole("button", {name: "Manage repositories and branches"});
   await expect(manage).toBeFocused();
   await manage.press("Enter");
@@ -181,9 +187,7 @@ test("Summary opens Add repositories immediately and keeps the actions still thr
   await expect(item).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(manage).toBeFocused();
-  await expect(input).toHaveValue("Keep this draft");
-  expect(writes()).toBe(1);
-});
+}
 
 test("two short lines fit below the top inset and a long prompt leaves space for the answer", async ({page, chatProbe}) => {
   for (const lines of [2, 16]) {
@@ -194,19 +198,20 @@ test("two short lines fit below the top inset and a long prompt leaves space for
     await input.press("Enter");
     const question = page.locator("[data-aui-top-anchor-user]");
     await expect(question).toContainText("Step " + lines);
-    const position = () => question.evaluate(node => {
-      const viewport = node.closest(".fleet-thread-viewport");
-      if (!viewport) throw new Error("Missing conversation viewport");
-      const top = viewport.getBoundingClientRect().top;
-      const box = node.getBoundingClientRect();
-      return {top: Math.round(box.top - top), bottom: Math.round(box.bottom - top)};
-    });
-    await expect.poll(async () => (await position()).top).toBeLessThanOrEqual(1);
+    // Both sizes finish with a short reply and enough reserved space to pin
+    // the question. Wait for the end of that travel, not a passing frame.
+    const viewport = page.locator(".fleet-thread-viewport");
+    await expect.poll(() => viewport.evaluate(node =>
+      Math.abs(node.scrollHeight - node.clientHeight - node.scrollTop))).toBeLessThanOrEqual(1);
+    const frame = await viewport.boundingBox();
+    const prompt = await question.boundingBox();
+    if (!frame || !prompt) throw new Error("Missing question or viewport");
+    const top = prompt.y - frame.y;
     if (lines === 2) {
-      expect((await position()).top).toBeGreaterThanOrEqual(-1);
+      expect(Math.abs(top)).toBeLessThanOrEqual(1);
     } else {
-      await expect.poll(async () => (await position()).bottom).toBeLessThanOrEqual(100);
-      expect((await position()).bottom).toBeGreaterThan(50);
+      expect(top + prompt.height).toBeLessThanOrEqual(100);
+      expect(top + prompt.height).toBeGreaterThan(50);
     }
   }
 });
