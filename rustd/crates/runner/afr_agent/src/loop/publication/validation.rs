@@ -23,10 +23,9 @@ pub(super) async fn validate(
     left: Duration,
     stop: &CancellationToken,
 ) -> Result<String, ToolOutput> {
-    let (program, args) = input
-        .validation
-        .split_first()
-        .ok_or_else(|| super::refused("Validation command is empty."))?;
+    // The arguments were refused unless they name a program.
+    let program = input.validation.first().map_or("", String::as_str);
+    let args = input.validation.iter().skip(1);
     let asked = input
         .timeout_seconds
         .map(|seconds| Duration::from_secs(u64::from(seconds)))

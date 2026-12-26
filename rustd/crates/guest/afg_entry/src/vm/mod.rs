@@ -25,6 +25,8 @@ mod listen;
 mod loopback;
 #[cfg(target_os = "linux")]
 mod run;
+#[cfg(any(target_os = "linux", test))]
+mod serving;
 #[cfg(target_os = "linux")]
 mod tracker;
 

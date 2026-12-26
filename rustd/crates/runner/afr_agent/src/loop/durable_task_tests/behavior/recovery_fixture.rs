@@ -28,6 +28,9 @@ pub(super) struct Receipts {
     pub(super) hangs_from: Option<usize>,
     /// The first read of the task's inputs that is refused, counted from 0.
     pub(super) refused_from: Option<usize>,
+    /// When the run must end, as every read during it says; a read says what
+    /// the start said otherwise.
+    pub(super) ends_at: Option<jiff::Timestamp>,
     /// The human message the run was assigned with, as the daemon sends it.
     pub(super) task_source: Option<af_wire::run::TaskSource>,
     /// What answers the saves of a run whose identities a save can carry.
@@ -48,6 +51,7 @@ impl RunVerbs for Receipts {
     ) -> Result<DurableTaskInputsResponse<'static>, Unanswered> {
         assert!(query.starting_after.is_none());
         let mut input = self.goals.inputs.clone();
+        input.execution_deadline = self.ends_at.or(input.execution_deadline);
         let earlier_reads = self.input_reads.fetch_add(1, Ordering::SeqCst);
         let sent = if earlier_reads < self.inputs_from {
             &[]
@@ -181,6 +185,7 @@ pub(super) fn receipts() -> Receipts {
         input_reads: AtomicUsize::new(0),
         hangs_from: None,
         refused_from: None,
+        ends_at: None,
         task_source: None,
         sink: None,
     }

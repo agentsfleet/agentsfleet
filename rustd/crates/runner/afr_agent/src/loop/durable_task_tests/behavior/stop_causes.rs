@@ -119,6 +119,24 @@ async fn a_task_that_cannot_be_read_is_the_reason_the_run_gives() -> crate::Resu
     Ok(())
 }
 
+// Value: protects=a person reads that the run's time was over, not that its
+// task could not be read; fails_when=the failed read names itself although no
+// time was left to read in; seam=a read that says the run has ended, then one
+// that fails.
+#[tokio::test]
+async fn a_read_that_fails_after_the_runs_time_is_not_the_reason() -> crate::Result<()> {
+    let mut native = with_time(Duration::from_hours(1));
+    native.ends_at = Some(af_core::clock::now());
+    native.refused_from = Some(1);
+    let script = Script::new([]);
+
+    let output = execute(&script, &native, None).await?;
+
+    assert_eq!(output.result.outcome, failed(TIME));
+    assert!(script.sent().is_empty(), "no step ran");
+    Ok(())
+}
+
 // Value: protects=a person whose task stopped on a silent goal check reads that
 // the check did not answer; fails_when=the run's own clock, which ends with the
 // time kept for the check, names the run's work instead; seam=a check that

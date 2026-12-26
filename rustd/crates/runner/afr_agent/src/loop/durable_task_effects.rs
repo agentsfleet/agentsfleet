@@ -11,9 +11,7 @@ impl Harness<'_, '_> {
     /// then the task again. Answers whether the task has an input, sent
     /// meanwhile, that the run has not taken yet.
     pub(super) async fn reconcile_durable_task_effects(&mut self) -> Result<bool> {
-        let Some(prepared) = self.task.as_mut() else {
-            return Ok(false);
-        };
+        let prepared = self.task.as_mut().ok_or_else(unavailable)?;
         let durable_task_id = prepared
             .inputs
             .current_durable_task

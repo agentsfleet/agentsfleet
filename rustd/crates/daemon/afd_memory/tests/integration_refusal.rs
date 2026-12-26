@@ -125,14 +125,14 @@ async fn test_a_capture_whose_grants_cannot_be_read_reports_the_datastore_refusa
 /// refused `SET LOCAL ROLE`.
 const ROLELESS: &str = "memory_roleless_probe";
 
-/// The lane's URL with its userinfo swapped for [`ROLELESS`], keeping the
-/// query string that carries `sslmode`.
-fn roleless_url(lane_url: &str) -> String {
+/// The lane's URL with its userinfo swapped for `role`, whose password is its
+/// name, keeping the query string that carries `sslmode`.
+pub(crate) fn url_as(role: &str, lane_url: &str) -> String {
     let (scheme, rest) = lane_url
         .split_once("://")
         .expect("the lane's URL carries a scheme");
     let tail = rest.split_once('@').map_or(rest, |(_, tail)| tail);
-    format!("{scheme}://{ROLELESS}:{ROLELESS}@{tail}")
+    format!("{scheme}://{role}:{role}@{tail}")
 }
 
 /// A store whose pool authenticates as [`ROLELESS`].
@@ -158,7 +158,7 @@ async fn roleless_store(lane: &TestDatabase) -> PgStore {
         .open(
             DbRole::Api,
             &[
-                (DbRole::Api.url_knob(), &roleless_url(&lane.url())),
+                (DbRole::Api.url_knob(), &url_as(ROLELESS, &lane.url())),
                 ("DATABASE_POOL_SIZE", "1"),
                 ("DATABASE_MIN_POOL_SIZE", "1"),
             ],

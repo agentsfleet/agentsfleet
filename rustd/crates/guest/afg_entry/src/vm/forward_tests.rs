@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::net::Ipv4Addr;
 
+use af_core::test_util::trace::Capture;
 use af_guest_wire::{HOST_CID, loopback_request};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
 use tokio::net::TcpListener;
@@ -103,4 +104,22 @@ async fn every_connection_from_the_host_is_passed_on_and_no_other_peers() {
     stranger.read_to_end(&mut read).await.unwrap();
     assert!(read.is_empty(), "a refused peer is dropped unread");
     idle.shutdown().await.unwrap();
+}
+
+/// A connection that cannot be passed on ends alone, and the log says why.
+#[tokio::test]
+async fn a_connection_that_fails_ends_alone_and_is_logged() {
+    let capture = Capture::install();
+    let (mut host, guest) = tokio::io::duplex(64);
+    host.write_all(&[0; 4]).await.unwrap();
+    let mut listener = VecDeque::from([(guest, HOST_CID)]);
+
+    let ended = serve(async || next(&mut listener)).await;
+    let mut answer = Vec::new();
+    host.read_to_end(&mut answer).await.unwrap();
+
+    assert_eq!(ended.kind(), io::ErrorKind::ConnectionAborted);
+    assert!(answer.is_empty(), "the host sees it closed");
+    let failed = capture.only("agent_loopback_failed");
+    assert_eq!(failed.field("reason"), Some("invalid input parameter"));
 }

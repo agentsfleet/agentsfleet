@@ -202,4 +202,9 @@ fn messages_require_content_and_enforce_the_length_cap() {
     ] {
         assert_eq!(message(text), expected, "{label}");
     }
+    assert_eq!(
+        Invalid::MessageTooLong.detail(),
+        af_validate::TEXT_TOO_LONG,
+        "the caller reads how long a message may be"
+    );
 }

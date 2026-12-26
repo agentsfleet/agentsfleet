@@ -135,17 +135,14 @@ async fn settle_with_evidence(
     if current.input_sequence > current.covered_input_sequence {
         return settle_ready(connection, current, settlement, "unread_input").await;
     }
-    let decided = evidence::decide(connection, current, &settlement)
-        .await?
-        .filter(|(state, _)| *state != DurableTaskState::Ready || settlement.turn.is_some());
+    let decided = evidence::decide(connection, current, &settlement).await?;
     let Some((state, reason)) = decided else {
         let unverified = "recovery_or_completion_unverified";
         return stop_blocked(connection, current, unverified, None).await;
     };
-    if state == DurableTaskState::Ready
-        && let Some(turn) = settlement.turn
-    {
-        return continue_ready(connection, current, settlement.plan, turn, reason).await;
+    if state == DurableTaskState::Ready {
+        let (plan, turn) = (settlement.plan, settlement.turn);
+        return continue_ready(connection, current, plan, turn, reason).await;
     }
     transition(connection, current, state, reason).await?;
     // Only `Waiting` arms a pull-request head wait; `Blocked` stays stopped.
@@ -180,10 +177,8 @@ async fn settle_ready(
     settlement: DurableTaskSettlement<'_>,
     reason: &'static str,
 ) -> Result<SettledTask> {
-    let Some(turn) = settlement.turn else {
-        return stop_blocked(connection, current, "continuation_unavailable", None).await;
-    };
-    continue_ready(connection, current, settlement.plan, turn, Some(reason)).await
+    let (plan, turn) = (settlement.plan, settlement.turn);
+    continue_ready(connection, current, plan, turn, Some(reason)).await
 }
 
 /// Blocks the task under `reason`. `failure` is why its run failed, which is

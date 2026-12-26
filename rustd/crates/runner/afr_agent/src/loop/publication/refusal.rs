@@ -85,18 +85,15 @@ impl fmt::Display for Refusal {
                 "{path:?} is in the repository but was left out of this checkout, so publishing would delete it; run `git sparse-checkout disable`, or restore the file."
             ),
             Self::TooLarge { bytes, largest } => {
+                let largest = largest.as_ref().map_or_else(String::new, |(path, size)| {
+                    format!("; its largest file is {path:?}, {}", Mebibytes(*size))
+                });
                 write!(
                     f,
-                    "the change is {} once encoded, and one publication carries at most {}",
+                    "the change is {} once encoded, and one publication carries at most {}{largest}.",
                     Mebibytes(*bytes),
                     Mebibytes(MESSAGE_BYTES_MAX)
-                )?;
-                match largest {
-                    Some((path, size)) => {
-                        write!(f, "; its largest file is {path:?}, {}.", Mebibytes(*size))
-                    }
-                    None => f.write_str("."),
-                }
+                )
             }
             Self::TooManyFolders => f.write_str(
                 "the repository has too many folders to search them all for submodules.",

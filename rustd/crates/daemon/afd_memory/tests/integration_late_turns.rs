@@ -11,12 +11,15 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use af_secrets::Scrub;
 use afd_api_wire::fleet::MemoryAccessRequest;
-use afd_db::test_util::mint_id;
+use afd_db::config::DbRole;
+use afd_db::test_util::{TestDatabase, mint_id};
+use afd_memory::IngestWorker;
 use afd_memory::backend::hybrid::PgHybridBackend;
 use afd_memory::backend::{MemoryBackend as _, MemoryScope, ScrubbedTurn};
 use serde_json::json;
 
 use crate::integration_hybrid::INGEST_QUEUE_LOCK;
+use crate::integration_refusal::url_as;
 use crate::provider::{Account, LEARNED, OUTDATED, backend, date_facts, job, queued, queued_as};
 use crate::workspace::{Grants, Workspace};
 
@@ -153,5 +156,61 @@ async fn integration_a_queued_turn_is_not_shared_once_its_grant_is_withdrawn() {
         assert!(job(&ws, &turn).await.saved, "{name}");
         assert_eq!(shares(&ws, &fleet).await, Some(!withdrawn), "{name}");
     }
+    ws.cleanup().await;
+}
+
+/// A login that may work the memory queue and may not read a fleet's grants.
+const QUEUE_ONLY: &str = "memory_queue_probe";
+
+/// A pool whose login is [`QUEUE_ONLY`], which the lane's owner creates.
+async fn queue_only(lane: &TestDatabase) -> afd_db::Db {
+    let owner = lane.open(DbRole::Migrator, &[]).await;
+    // `IF NOT EXISTS` by exception: the lane is shared and a rerun finds it.
+    sqlx::query(
+        "DO $$ BEGIN \
+           EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L IN ROLE memory_runtime', \
+             'memory_queue_probe', 'memory_queue_probe'); \
+         EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$",
+    )
+    .execute(&mut *owner.acquire().await.expect("the lane's owner connects"))
+    .await
+    .expect("the lane's owner may create a probe role");
+    owner.close().await;
+    let url = url_as(QUEUE_ONLY, &lane.url());
+    lane.open(DbRole::Api, &[(DbRole::Api.url_knob(), &url)])
+        .await
+}
+
+// Value: protects=a turn to be shared is neither saved as private nor lost
+// while its fleet's grant cannot be read; fails_when=the job stays claimed, or
+// is given up on; seam=the worker on a login the grant's table refuses, then
+// on the daemon's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_a_turn_whose_grant_cannot_be_read_waits_and_is_then_shared() {
+    let _guard = INGEST_QUEUE_LOCK.lock().await;
+    let ws = Workspace::create().await;
+    let backend = backend(&ws, &Account::funded()).await;
+    let publishing = Grants {
+        read: false,
+        publish: true,
+    };
+    let fleet = ws.fleet("patient-puffin", publishing).await;
+    let now = af_core::clock::now();
+    let (turn, worker) = queued_as(&ws, &fleet, &backend, (now, true)).await;
+    let refused = queue_only(&TestDatabase::shared()).await;
+    let shut_out = IngestWorker::new(
+        refused.clone(),
+        Arc::clone(&backend) as Arc<dyn afd_memory::backend::MemoryBackend>,
+        ws.memories.ingest_wake(),
+    );
+
+    shut_out.process_once(now).await.expect("a drain");
+
+    assert!(job(&ws, &turn).await.waits_after(1), "it is tried again");
+    assert_eq!(shares(&ws, &fleet).await, None, "nothing was saved");
+    refused.close().await;
+    let later = af_core::clock::after(now, Duration::from_mins(1));
+    assert_eq!(worker.process_once(later).await.expect("a drain"), 1);
+    assert_eq!(shares(&ws, &fleet).await, Some(true));
     ws.cleanup().await;
 }

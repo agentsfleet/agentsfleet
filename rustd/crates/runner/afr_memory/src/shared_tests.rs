@@ -229,6 +229,25 @@ async fn a_full_window_and_a_refusing_daemon_both_answer_from_the_window() {
     assert!(!answered.is_complete, "and says more may be stored");
 }
 
+/// A caller that asks for two reads two, however many the daemon answers.
+#[tokio::test]
+async fn a_recall_answers_no_more_than_was_asked_for() {
+    let window = vec![entry("deploy-1")];
+    let daemon = Daemon {
+        shares: Some("deploy-2"),
+        ..Daemon::default()
+    };
+    let memory = Loaded::new(Seed {
+        recall: Some(&daemon),
+        ..Seed::window(&window)
+    });
+
+    let found = memory.recall("deploy", 2).await.unwrap();
+
+    assert_eq!(keys(&found.found), ["deploy-1", "deploy-7"]);
+    assert!(found.is_complete, "agentsfleetd answered");
+}
+
 /// A seed's size is the fleet's own window: entries other fleets shared never
 /// make an empty window read as a full one.
 #[test]

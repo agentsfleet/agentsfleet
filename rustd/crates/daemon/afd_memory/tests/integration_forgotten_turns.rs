@@ -85,6 +85,39 @@ async fn integration_a_forgotten_fact_is_not_brought_back_by_a_turn_saved_later(
     ws.cleanup().await;
 }
 
+/// Forgetting and telling the waiting turn are one change: when the turn cannot
+/// be told, the person reads that nothing was forgotten, and nothing was.
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_a_forget_that_cannot_reach_the_waiting_turn_forgets_nothing() {
+    let _guard = INGEST_QUEUE_LOCK.lock().await;
+    let ws = Workspace::create().await;
+    let now = af_core::clock::now();
+    let hour_ago = af_core::clock::before(now, Duration::from_hours(1));
+    let backend = backend(&ws, &Account::funded()).await;
+    let fleet = taught(&ws, "held-heron").await;
+    let (turn, _worker) = queued(&ws, &fleet, &backend, hour_ago).await;
+    let lane = afd_db::test_util::TestDatabase::shared();
+    let owner = lane.open(afd_db::config::DbRole::Migrator, &[]).await;
+    let connection = owner.acquire().await.expect("an owner connection");
+    let mut holder = sqlx::Transaction::begin(connection, None)
+        .await
+        .expect("the holder's transaction opens");
+    sqlx::query("SELECT 1 FROM memory.ingest_jobs WHERE turn_id = $1 FOR UPDATE")
+        .bind(&turn)
+        .execute(&mut *holder)
+        .await
+        .expect("the holder locks the waiting turn");
+
+    let refused = ws.memories.forget(&ws.id, &fleet, KEY).await;
+
+    let refused = refused.expect_err("the waiting turn cannot be told");
+    assert_eq!(refused.detail(), afd_memory::error::detail::FORGET_FAILED);
+    assert_eq!(known(&ws, &fleet).await, [LEARNED]);
+    holder.rollback().await.expect("the holder lets go");
+    owner.close().await;
+    ws.cleanup().await;
+}
+
 // Value: protects=a fact a newer turn deleted stays deleted; fails_when=an
 // older turn still waiting adds it again; seam=the newer turn's own delete and
 // the older one's payload.

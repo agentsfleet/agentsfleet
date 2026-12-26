@@ -6,32 +6,22 @@ use std::io;
 use af_guest_wire::{AGENT_PORT, LOOPBACK_PORT};
 use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener, VsockStream};
 
-use super::{forward, host_connection};
+use super::serving;
 use crate::error::Result;
 
-/// Hands each connection from the host to `session`, one after another, and
-/// passes those on the second port on beside it, until the agent's listener
-/// fails.
+/// Listens on both ports, and serves them as [`serving::serve`] says.
 ///
 /// # Errors
 /// A port could not be listened on, or `session` failed.
-pub(super) async fn serve(mut session: impl AsyncFnMut(VsockStream) -> Result<()>) -> Result<()> {
+pub(super) async fn serve(session: impl AsyncFnMut(VsockStream) -> Result<()>) -> Result<()> {
     let listener = VsockListener::bind(VsockAddr::new(VMADDR_CID_ANY, AGENT_PORT))?;
     let passed_on = VsockListener::bind(VsockAddr::new(VMADDR_CID_ANY, LOOPBACK_PORT))?;
-    let passing = forward::serve(async || accepted(&passed_on).await);
-    let serving = async {
-        let mut accept = async || accepted(&listener).await;
-        while let Ok(stream) = host_connection(&mut accept).await {
-            session(stream).await?;
-        }
-        Ok(())
-    };
-    tokio::pin!(serving);
-    tokio::select! {
-        served = &mut serving => served,
-        // Only a server on the guest's loopback is out of reach then.
-        _failed = passing => serving.await,
-    }
+    serving::serve(
+        async || accepted(&listener).await,
+        async || accepted(&passed_on).await,
+        session,
+    )
+    .await
 }
 
 /// The next connection on `listener`, with the context identifier of its peer.

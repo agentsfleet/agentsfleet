@@ -212,6 +212,8 @@ fn a_held_call_names_the_refusal_that_holds_it() {
         held: Held::OutOfQuota,
     };
     assert_eq!(refused.hold(), Some(wait));
+    assert_eq!(refused.held(), Some(Held::KeyRefused));
+    assert_eq!(empty.held(), Some(Held::OutOfQuota));
     assert_eq!(refused.provider_code(), Some("invalid_api_key"));
     assert_eq!(empty.provider_code(), Some("insufficient_quota"));
     assert_eq!(
@@ -241,4 +243,27 @@ fn a_held_call_names_the_refusal_that_holds_it() {
     };
     log_degraded(MemoryOperation::Ingest, &forbidden);
     assert_eq!(metrics.sum(family, &auth), before + 2);
+}
+
+/// A provider that asks for fewer calls is counted as that, and holds nothing:
+/// the next turn may be sent.
+#[test]
+fn a_provider_that_is_asked_too_often_is_counted_as_that() {
+    let metrics = af_observability::test_util::Capture::install();
+    let family = "agentsfleet_memory_backend_degraded_total";
+    let limited = [
+        ("operation", "ingest"),
+        ("http_status_class", "4xx"),
+        ("provider_code", "rate_limited"),
+    ];
+    let before = metrics.sum(family, &limited);
+    let slowed = BackendError::Http {
+        status: 429,
+        provider_code: Some("rate_limit_exceeded"),
+    };
+
+    log_degraded(MemoryOperation::Ingest, &slowed);
+
+    assert_eq!(metrics.sum(family, &limited), before + 1);
+    assert_eq!((slowed.held(), slowed.hold()), (None, None));
 }
