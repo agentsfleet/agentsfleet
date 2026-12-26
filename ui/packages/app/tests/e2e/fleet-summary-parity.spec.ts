@@ -13,6 +13,10 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
   await page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=restore");
   const nav = page.getByRole("navigation", {name: "Primary"});
   const panel = page.getByRole("complementary", {name: "Summary"});
+  for (const surface of [page, reference]) {
+    await surface.getByText("Fleet settings", {exact: true}).click();
+    await surface.getByText("Run activity", {exact: true}).click();
+  }
   await expect(panel.getByRole("button", {name: "Edit wake-up"})).toBeVisible();
   const plan = panel.getByRole("button", {name: "Waiting for CI 2 of 3 steps · Show plan", exact: true});
   await expect(plan).toContainText("2 of 3 steps");
@@ -42,6 +46,7 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
 
 test("the GitHub access disclosure keeps its label aligned across viewport widths", async ({page}) => {
   await page.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
+  await page.getByText("Fleet settings", {exact: true}).click();
   const row = page.locator("#restore-access");
   for (const width of [1440, 820, 420, 320]) {
     await page.setViewportSize({width, height: 900});
@@ -81,6 +86,7 @@ test("empty Summary rows and section headings use the approved type and spacing 
   ]);
   const live = page.getByRole("complementary", {name: "Summary", exact: true});
   const approved = reference.getByRole("complementary", {name: "Fleet summary", exact: true});
+  for (const panel of [live, approved]) await panel.getByText("Fleet settings", {exact: true}).click();
   for (const theme of ["dark", "light"]) {
     await Promise.all([page, reference].map(surface => surface.evaluate(async value => {
       document.documentElement.dataset.theme = value;

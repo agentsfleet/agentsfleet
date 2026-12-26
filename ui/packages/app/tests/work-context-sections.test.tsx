@@ -3,7 +3,7 @@ import type { FleetToolCall } from "@/lib/streaming/fleet-stream-row";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { fleetSources } from "@/lib/fleet-sources";
-import { WorkApprovals, WorkChanges, WorkOutputs, WorkSources } from "@/components/domain/conversation/summary/WorkContextSections";
+import { WorkApprovals, WorkOutputs, WorkSources } from "@/components/domain/conversation/summary/WorkContextSections";
 import { evt } from "./helpers/fleet-stream-fixtures";
 import { detail, DURABLE_TASK_IDS } from "./helpers/task-reads";
 afterEach(cleanup);
@@ -48,9 +48,9 @@ it("changes contain recorded writes, exclude reads and failed or unconfirmed mut
   expect(recordedChanges([evt(), evt({tools: ignored})])).toEqual([]);
   const turns = [evt({tools: [tool({}), tool({name: "file_edit", args: {path: "src/test.ts"}, done: false, status: undefined}), tool({})]})];
   expect(recordedChanges(turns)).toEqual([{path: "src/repair.ts", running: false, lines: {kind: "unknown"}}, {path: "src/test.ts", running: true, lines: {kind: "unknown"}}]);
-  const view = render(<WorkChanges turns={[]} />);
+  const view = render(<WorkOutputs details={new Map()} hideEmpty turns={[]} />);
   expect(screen.queryByRole("region", {name: "Changes"})).toBeNull();
-  view.rerender(<WorkChanges turns={turns} />);
+  view.rerender(<WorkOutputs details={new Map()} hideEmpty turns={turns} />);
   expect(screen.queryByRole("button", {name: "2 files"})).toBeNull();
   const changes = within(screen.getByRole("region", {name: "Changes"}));
   expect(changes.getByText("Write in progress")).toBeTruthy();
@@ -59,7 +59,7 @@ it("changes contain recorded writes, exclude reads and failed or unconfirmed mut
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(changes.getAllByText("Line totals unavailable")).toHaveLength(1);
   expect(screen.queryByRole("link")).toBeNull();
-  view.rerender(<WorkChanges turns={[evt({tools: [tool({})]})]} />);
+  view.rerender(<WorkOutputs details={new Map()} hideEmpty turns={[evt({tools: [tool({})]})]} />);
   expect(screen.getByText("src/repair.ts")).toBeTruthy();
 });
 

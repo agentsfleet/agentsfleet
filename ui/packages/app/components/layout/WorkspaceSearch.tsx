@@ -12,7 +12,7 @@ import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail
 import { workspacePath } from "@/lib/workspace-routes";
 import { appsSettingsHref } from "@/lib/connectors/completion";
 import { serviceDestinations } from "@/app/(dashboard)/settings/apps/connector-actions";
-import { SWITCHER_DIALOG_TITLE_CLASS, SWITCHER_ROW_CLASS } from "@/components/shared/switcher-styles";
+import { SWITCHER_DIALOG_CLASS, SWITCHER_DIALOG_TITLE_CLASS, SWITCHER_ROW_CLASS } from "@/components/shared/switcher-styles";
 import { SearchIcon } from "./RailIcons";
 import { AppsIcon } from "./AppsIcon";
 import { ACCOUNT_NAV } from "./account-menu-data";
@@ -53,7 +53,7 @@ export function WorkspaceSearch({workspace, collapsed}: {workspace: string; coll
           const index = rows.findIndex(row => row === event.target);
           rows[(index + (event.key === "ArrowUp" ? -1 : 1) + rows.length) % rows.length]?.focus();
         }
-      }} aria-describedby={undefined} className="ph-no-capture ph-no-record">
+      }} aria-describedby={undefined} className={SWITCHER_DIALOG_CLASS}>
       <DialogTitle className={SWITCHER_DIALOG_TITLE_CLASS}>Go to</DialogTitle>
       <Results workspace={workspace} close={() => setOpen(false)} />
     </DialogContent>
@@ -76,7 +76,7 @@ function Results({workspace, close}: {workspace: string; close: () => void}) {
   const pages = PAGES.filter(page => (page.label + (page.path === "/settings/apps" ? " connected apps integrations mcp" : "")).toLowerCase().includes(query));
   return <>
     <Input type="search" placeholder="Find a fleet, page or app" aria-label="Search fleets and pages" value={term} onChange={event => setTerm(event.target.value)} />
-    <div className="mt-md max-h-[50dvh] overflow-auto p-xs">
+    <div className="mt-lg max-h-[50dvh] overflow-auto p-xs">
       {fleets && <Matches collection={fleets} workspace={workspace} query={query} close={close} hasPages={pages.length + destinations.length > 0} />}
       {destinations.map(service => <Link key={service.id} className={ROW} prefetch={false}
         href={appsSettingsHref(workspace, service.id)} onClick={close}>

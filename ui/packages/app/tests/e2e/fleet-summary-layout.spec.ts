@@ -22,6 +22,7 @@ test("Summary exposes long source names and readable subagent controls", async (
   });
   await page.goto(chatProbe + "?research=1");
   const summary = page.getByRole("complementary", {name: "Summary"});
+  await summary.getByText("Files and links", {exact: true}).click();
   const link = summary.getByRole("link", {name: title});
   const label = link.locator(".overflow-label");
   for (const reducedMotion of ["reduce", "no-preference"] as const) {
@@ -35,6 +36,7 @@ test("Summary exposes long source names and readable subagent controls", async (
   await link.press("Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(link).toBeFocused();
+  await summary.getByText("Run activity", {exact: true}).click();
   const helpers = summary.getByRole("region", {name: "Subagents", exact: true});
   await helpers.locator("summary").press("Enter");
   const expand = helpers.getByRole("button", {name: "Read full assignment"});
@@ -94,7 +96,7 @@ test("a pending approval links back to chat without duplicating its controls", a
   }
 });
 
-test("Merge watch uses the same Summary sections in the dashboard and the design reference", async ({page, chatProbe}) => {
+test("Merge watch folds the reference repository section into Sources", async ({page, chatProbe}) => {
   const reference = await page.context().newPage();
   await Promise.all([
     page.goto(chatProbe + "?visual=1&state=wake-up"),
@@ -106,10 +108,16 @@ test("Merge watch uses the same Summary sections in the dashboard and the design
     await expect(panel.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
     await expect(panel.getByText("Watch PR #58", {exact: true})).toBeVisible();
     await expect(panel.getByText("Waiting", {exact: true})).toBeVisible();
+    await expect(panel.getByText("Every 30 minutes", {exact: true})).toBeHidden();
+  }
+  const headings = await design.getByRole("heading", {level: 2}).allTextContents();
+  await expect(app.getByRole("heading", {level: 2})).toHaveText(headings);
+  for (const panel of [app, design]) {
+    await panel.getByText("Fleet settings", {exact: true}).click();
     await expect(panel.getByText("Every 30 minutes", {exact: true})).toBeVisible();
   }
-  const sections = "section:is([aria-label],[aria-labelledby]) > :is(h2,h3)";
-  await expect(app.locator(sections)).toHaveText(await design.locator(sections).allTextContents());
+  await expect(app.getByRole("heading", {level: 2})).toHaveText(await design.getByRole("heading", {level: 2}).allTextContents());
+  await expect(app.getByRole("region", {name: "Sources", exact: true})).toHaveCount(1);
   await reference.close();
 });
 
@@ -149,7 +157,7 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
     await page.setViewportSize(window);
     await expect(page.getByRole("region", {name: "Pull requests"}).getByRole("link", {name: /^Pull request #123 ·/})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden/pull/123");
     const panel = page.getByRole("region", {name: "Current work"});
-    await expect(panel.getByRole("heading", {name: "Durable tasks", exact: true})).toBeVisible();
+    await expect(panel.getByRole("heading", {name: "Current work", exact: true})).toBeVisible();
     for (const section of ["Pull requests", "Sources"]) await expect(panel.getByRole("heading", {name: section, exact: true})).toBeAttached();
     await expect(panel.getByRole("heading", {name: "Output", exact: true})).toHaveCount(0);
     await expect(panel.getByRole("heading", {name: "Changes", exact: true})).toHaveCount(0);
@@ -307,6 +315,7 @@ test("Review focuses the exact restore request and both decision targets remain 
   await page.goto(chatProbe + "?visual=1&state=completed&approvalRoute=1&approvalsInChat=1");
   const card = page.getByRole("log").locator("[data-approval-gate]");
   await expect(card).toContainText("Restore GitHub access?");
+  await page.getByText("Fleet settings", {exact: true}).click();
   const review = page.getByRole("button", {name: "Review access: GitHub"});
   for (const width of isMobile ? [390, 320] : [1440]) {
     await page.setViewportSize({width, height: isMobile ? 844 : 900});
@@ -338,4 +347,59 @@ test("Review focuses the exact restore request and both decision targets remain 
   await expect(dialog).toContainText("Restore Incident tools access?");
   await expect(dialog).not.toContainText("GitHub");
   expect(detailReads).toBe(1);
+});
+
+test("Sources keeps settings and policy together, returns focus and preserves the draft", async ({page, chatProbe, isMobile}, info) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.setViewportSize(isMobile ? {width: 375, height: 812} : {width: 720, height: 450});
+  await page.route("**/live/v1/tenants/me/connectors/github/repositories?*", route =>
+    route.fulfill({json: {connected: true, items: [{full_name: "agentsfleet/linkwarden", private: false, default_branch: "main"}], next_cursor: null}}));
+  await page.goto(chatProbe + "?alignment=1&geometry=1");
+  const message = page.getByRole("textbox");
+  await message.fill("Keep this draft");
+  const sources = page.getByRole("region", {name: "Sources", exact: true});
+  const manage = sources.getByRole("button", {name: "Manage repositories"});
+  await expect(sources.getByText("agentsfleet/docs", {exact: true})).toBeVisible();
+  await sources.evaluate(node => node.scrollIntoView({block: "center"}));
+  await expect(manage).toBeInViewport({ratio: 1});
+  expect(await sources.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    await page.screenshot({path: info.outputPath(`sources-${theme}.png`), scale: "css", animations: "disabled"});
+  }
+  await manage.press("Enter");
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await expect(page.getByRole("checkbox", {name: "agentsfleet/linkwarden"})).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(manage).toBeFocused();
+  await sources.locator("summary").press("Enter");
+  await expect(sources.getByText("Set up for write access.")).toBeVisible();
+  await expect(message).toHaveValue("Keep this draft");
+});
+
+test("archived Sources can be read without checkout controls", async ({page, chatProbe}) => {
+  await page.goto(chatProbe + "?visual=1&state=wake-up&archived=1");
+  await page.getByRole("region", {name: "Status", exact: true}).locator("summary").first().click();
+  const sources = page.getByRole("region", {name: "Sources", exact: true});
+  await expect(sources).toHaveCount(1);
+  await expect(sources.getByText("agentsfleet/platform-images", {exact: true})).toBeVisible();
+  await expect(sources.getByRole("button", {name: /repositories|Configure branches/i})).toHaveCount(0);
+});
+
+test("recorded file changes and source settings stay distinct in Summary", async ({page, chatProbe, isMobile}, info) => {
+  await page.setViewportSize(isMobile ? {width: 375, height: 900} : {width: 1440, height: 1000});
+  await page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=linkwarden");
+  const rail = page.getByRole("complementary", {name: "Summary"});
+  const changes = rail.getByRole("region", {name: "Changes", exact: true});
+  const sources = rail.getByRole("region", {name: "Sources", exact: true});
+  await expect(changes.getByRole("list", {name: "Changed files"})).toBeVisible();
+  await expect(sources.getByRole("button", {name: "Add repositories"})).toBeVisible();
+  await expect(sources.getByRole("list", {name: "Changed files"})).toHaveCount(0);
+  await expect(rail.getByRole("region", {name: "Repositories", exact: true})).toHaveCount(0);
+  await changes.evaluate(node => node.scrollIntoView({block: "start"}));
+  await page.mouse.move(0, 0);
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(async value => {document.documentElement.dataset.theme = value; await document.fonts.ready;}, theme);
+    await page.screenshot({path: info.outputPath(`changes-${theme}.png`), scale: "css", animations: "disabled"});
+  }
 });

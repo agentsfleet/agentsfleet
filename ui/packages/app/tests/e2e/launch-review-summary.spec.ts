@@ -7,6 +7,7 @@ test("the launch review Summary shows the recorded output, people, processes and
   await page.goto(chatProbe + "?visual=1&state=activity");
   const summary = page.getByRole("complementary", {name: "Summary"});
   const outputs = summary.getByRole("region", {name: "Output", exact: true});
+  await summary.getByText("Run activity", {exact: true}).click();
   const subagents = summary.getByRole("region", {name: "Subagents", exact: true});
   const processes = summary.getByRole("region", {name: "Background processes", exact: true});
   const sources = summary.getByRole("region", {name: "Sources", exact: true});
@@ -48,6 +49,7 @@ test("a current preview process has a running status and both repositories agree
   await expect(changes.locator("p").filter({hasText: "docs"})).toContainText("+23");
   await changes.getByRole("button", {name: "Show fewer files"}).press("Enter");
   await expect(allFiles).toBeFocused();
+  await summary.getByText("Run activity", {exact: true}).click();
   await expect(summary.locator("summary").filter({hasText: "Preview server"})).toHaveText(/Preview serverRunning/);
   const flap = page.locator("[data-changes-strip]");
   await expect(flap).toContainText("6 files changed");
@@ -85,6 +87,7 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
   const labels = ["Changes", "Output", "Sources"];
   for (const panel of [summary, design]) {
     await expectSummaryFonts(panel);
+    await panel.getByText("Run activity", {exact: true}).click();
     const processes = panel.getByRole("region", {name: "Background processes", exact: true});
     await expect(processes.getByText("Running", {exact: true})).toHaveCSS("animation-name", "chat-status-sweep");
     await expectSummaryColumns(panel, labels.map(label => panel.getByRole("heading", {name: label})), [
@@ -176,7 +179,13 @@ test("repository Sources keeps each label on one line and opens with the keyboar
   await reference.getByRole("region", {name: "Needs a response"}).getByRole("link", {name: "Review in chat"}).click();
   await reference.getByRole("region", {name: "Restore GitHub access", exact: true}).getByRole("button", {name: "Approve", exact: true}).click();
   const sources = page.getByRole("region", {name: "Sources", exact: true});
-  const design = reference.locator(".summary-section").filter({has: reference.getByText("Sources", {exact: true})});
+  const design = reference.getByRole("region", {name: "Sources", exact: true});
+  // Compare the policy-only disclosure after removing this checkout.
+  await design.getByRole("button", {name: "Manage repositories"}).click();
+  const picker = reference.getByRole("dialog");
+  await picker.getByRole("checkbox", {name: "agentsfleet/platform-images"}).uncheck();
+  await picker.getByRole("button", {name: "Done"}).click();
+  await picker.getByRole("button", {name: "Confirm removal"}).click();
   const row = sources.locator("summary");
   const designRow = design.locator("summary");
   const repository = "agentsfleet/platform-images";
@@ -234,7 +243,7 @@ async function expectCompactSourceLabel(row: Locator) {
   await row.hover();
   await expect.poll(() => title.evaluate(el =>
     Math.round(el.getBoundingClientRect().right - el.parentElement!.getBoundingClientRect().right)
-  )).toBe(0);
+  ), {timeout: 8000}).toBe(0);
 }
 
 function sourceDisclosureGeometry(row: Locator) {

@@ -47,6 +47,7 @@ test("The tool examples fleet filters the original tool examples without losing 
 
 test("compact approval choices keep their tap targets and keyboard denial keeps access restricted", async ({page, isMobile}) => {
   await page.goto(review("linkwarden-restore"));
+  await page.getByText("Fleet settings", {exact: true}).click();
   const access = page.getByRole("region", {name: "Can access"});
   await access.getByRole("button", {name: "Review access restore request"}).click();
   const request = page.getByRole("region", {name: "Restore GitHub access"});

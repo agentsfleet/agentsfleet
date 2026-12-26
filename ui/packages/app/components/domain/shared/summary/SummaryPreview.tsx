@@ -11,6 +11,7 @@ export const SUMMARY_PREVIEW_ROWS = 3;
 const LIST_LABEL = {
   files: "Changed file paths",
   sources: "Web sources",
+  repositories: "Checkout repositories",
   "access entries": "Access entries",
   "background processes": "Recorded processes",
 };

@@ -76,7 +76,7 @@ function FleetRoute({fleetId, research, restore}: {fleetId: string; research: bo
       <FleetHeader workspaceId={WORKSPACE} fleet={fleet} canGrant />
       <div className="page-entrance flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-clip">
         <ChatView workspaceId={WORKSPACE} fleetId={fleetId} schedules={fleet.schedules} senderLabel={fleet.name} modelLabel={MODEL.label}
-          lists={<><FleetListSections /><FleetNetworkSection /></>} initial={page.items}
+          lists={<FleetListSections><FleetNetworkSection /></FleetListSections>} initial={page.items}
           initialSummary={buildRunSummary(fleet.status, page, fleet.pending_approvals)}
           approvalsHref={`/w/${WORKSPACE}/fleets/${fleetId}#fleet-approvals`} viewer={VIEWER} senderNames={[]} />
       </div>

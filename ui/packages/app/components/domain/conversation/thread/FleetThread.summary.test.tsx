@@ -27,6 +27,7 @@ it("keeps expanded Summary sources stable through 100 text flushes and shows new
   shell.stream.mockReturnValue({...stream, turns: workTurns, workTurns});
   const view = render(thread());
   const section = within(await screen.findByRole("region", {name: "Sources"}));
+  fireEvent.click(section.getByText("Files and links"));
   fireEvent.click(section.getByRole("button", {name: "View all 8 sources"}));
   expect(section.getByText("1 attached file")).toBeTruthy();
   paint.mockClear();

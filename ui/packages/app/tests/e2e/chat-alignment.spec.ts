@@ -3,7 +3,7 @@ import { expect } from "@playwright/test";
 import { FLEET_DETAIL } from "@/tests/helpers/fleet-fixtures";
 
 test("reply text, tool icons and the Summary sit on consistent left edges", async ({page, chatProbe, isMobile}, info) => {
-  await page.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1440, height: 850});
+  await page.setViewportSize(isMobile ? {width: 375, height: 844} : {width: 1440, height: 850});
   let reads = 0;
   await page.route("**/items/f1%3A1", route => {
     reads++;
@@ -32,6 +32,9 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   expect(reads).toBe(0);
   const panel = call.locator('[data-slot="terminal-block"]');
   await expect(panel.getByText("exit 0")).toBeVisible();
+  const more = panel.getByText("+2 lines", {exact: true});
+  await expect(more).toBeVisible();
+  expect(await more.evaluate(node => node.clientHeight / parseFloat(getComputedStyle(node).lineHeight))).toBeLessThanOrEqual(1);
   await call.getByRole("button", {name: "Show all"}).click();
   await expect(panel.getByText("five")).toBeVisible();
   expect(reads).toBe(1);
@@ -44,14 +47,29 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   const taskButton = tasks.getByRole("button", {name: /Validate the Linkwarden repair/});
   const backgroundTask = taskButton.locator(".overflow-label");
   const sourceSection = summary.getByRole("region", {name: "Sources"});
+  await page.getByText("Fleet settings", {exact: true}).click();
   const access = summary.getByRole("region", {name: "Can access"});
-  const repositoriesSection = summary.getByRole("region", {name: "Repositories"});
+  await expect(sourceSection).toHaveCount(1);
+  await expect(summary.getByRole("heading", {name: "Repositories"})).toHaveCount(0);
   const repository = sourceSection.getByText("agentsfleet/docs", {exact: true});
   const accessLabel = access.getByText("GitHub", {exact: true});
   const accessRow = access.getByRole("listitem").filter({hasText: "GitHub"});
   await expect(accessLabel).toBeVisible();
-  await expect(repositoriesSection.getByRole("link", {name: "agentsfleet/linkwarden"})).toBeVisible();
-  await expect(sourceSection.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
+  const checkout = sourceSection.getByRole("link", {name: "agentsfleet/linkwarden"});
+  await expect(checkout).toBeVisible();
+  const name = checkout.getByText("agentsfleet/linkwarden", {exact: true});
+  const base = checkout.getByText("main", {exact: true});
+  await expect(name).toHaveCSS("font-family", /Manrope/);
+  await expect(name).toHaveCSS("font-size", "13px");
+  await expect(base).toHaveCSS("font-size", "12px");
+  const configure = sourceSection.getByRole("button", {name: "Configure branches"});
+  for (const icon of [checkout.locator("svg").first(), checkout.locator("svg").last(), configure.locator("svg")]) {
+    await expect(icon).toHaveCSS("width", "16px");
+    await expect(icon).toHaveCSS("height", "16px");
+    await expect(icon).toHaveAttribute("aria-hidden", "true");
+  }
+  await expect(sourceSection.getByRole("link", {name: /agentsfleet\/linkwarden/})).toHaveCount(1);
+  if (isMobile) expect(await checkout.locator(".overflow-label").evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
     const [prose, icon, form, railHeading, sources, grant, source, task, taskIcon, sourceIcon, grantIcon] = await Promise.all([
@@ -67,6 +85,10 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
     expect(Math.abs(prose.x - form.x)).toBeLessThanOrEqual(1);
     expect(icon.width).toBe(16);
     expect(Math.abs(railHeading.x - sources.x)).toBeLessThanOrEqual(1);
+    const box = await name.boundingBox();
+    if (!box) throw new Error("Missing checkout label");
+    expect(Math.abs(box.x - source.x)).toBeLessThanOrEqual(1);
+    await expect(checkout).toHaveCSS("height", isMobile ? "44px" : "36px");
     expect(Math.abs(grant.x - source.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(task.x - source.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(taskIcon.x - sourceIcon.x)).toBeLessThanOrEqual(1);
@@ -78,12 +100,34 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   }
 });
 
-test("long checkout repository names wrap cleanly without horizontal overflow", async ({page, chatProbe}) => {
-  await page.setViewportSize({width: 390, height: 844});
+test("long checkout names pan inside a single fixed row with a manual reduced motion fallback", async ({page, chatProbe, isMobile}, info) => {
+  await page.setViewportSize({width: 375, height: 844});
   await page.goto(`${chatProbe}?alignment=1&geometry=1&longScope=1`);
-  const repositories = page.getByRole("region", {name: "Repositories"});
+  const repositories = page.getByRole("region", {name: "Sources", exact: true});
   const longLink = repositories.getByRole("link", {name: "agentsfleet/another-repository-with-a-long-name"});
   await expect(longLink).toBeVisible();
+  const label = longLink.locator(".overflow-label");
+  const text = label.locator(":scope > span");
+  await longLink.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await expect(longLink).toHaveCSS("height", "44px");
+  await expect(text).toHaveCSS("white-space", "nowrap");
+  const arrow = longLink.locator("svg").last();
+  const start = await arrow.boundingBox();
+  if (!isMobile) {
+    await expect(text).toHaveCSS("text-overflow", "ellipsis");
+    await longLink.hover();
+    await expect(text).toHaveCSS("transition-duration", "4s");
+    await expect.poll(() => text.evaluate(el => el.getBoundingClientRect().left < el.parentElement!.getBoundingClientRect().left - 2)).toBe(true);
+    expect(await arrow.boundingBox()).toEqual(start);
+  }
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await longLink.press("ArrowRight");
+  expect(await label.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(text).toHaveCSS("transform", "none");
+  await longLink.press("ArrowLeft");
+  await page.screenshot({path: info.outputPath("long-sources.png"), scale: "css", animations: "disabled"});
   expect(await repositories.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
@@ -155,9 +199,13 @@ test("the expanded task keeps its goal and control icons aligned", async ({page,
       bounds("fieldset svg").right - bounds("summary svg:last-child").right];
   })).toEqual([8, 8, 0, 0]);
   const panel = page.getByRole("complementary", {name: "Summary"});
-  for (const name of ["Changes", "Background processes", "Wakes on", "Can access", "Remembers", "Sources"]) {
+  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Run activity", {exact: true}).click();
+  for (const name of ["Background processes", "Wakes on", "Can access", "Remembers", "Sources"]) {
     const region = panel.getByRole("region", {name, exact: true});
-    await expect(region).toHaveCSS("height", isMobile ? "81px" : "73px");
+    const rowHeight = isMobile ? 44 : 36;
+    const headerHeight = name === "Sources" ? rowHeight : 24;
+    await expect(region).toHaveCSS("height", `${13 + headerHeight + rowHeight}px`);
     await expect(region.getByRole("heading")).toHaveCSS("color", await tasks.locator("h2").evaluate(h => getComputedStyle(h).color));
   }
   await goal.click();
@@ -166,7 +214,7 @@ test("the expanded task keeps its goal and control icons aligned", async ({page,
 
 test("the reconnect flap stays centered above the draft in both themes", async ({page, chatProbe}, info) => {
   const phone = info.project.name === "mobile-chromium";
-  await page.setViewportSize(phone ? {width: 390, height: 844} : {width: 1480, height: 900});
+  await page.setViewportSize(phone ? {width: 375, height: 844} : {width: 1480, height: 900});
   await page.goto(`${chatProbe}?alignment=1&offline=1`);
   const form = page.getByRole("form", {name: "Chat composer"});
   const draft = form.getByRole("textbox");
@@ -237,7 +285,7 @@ test("Secrets is current inside the avatar menu and reachable by keyboard", asyn
 
 test("the fleet disclosure retains loaded pages when collapsed and reopened", async ({page, chatProbe}, info) => {
   const mobile = info.project.name === "mobile-chromium";
-  await page.setViewportSize(mobile ? {width: 390, height: 844} : {width: 1480, height: 1000});
+  await page.setViewportSize(mobile ? {width: 375, height: 844} : {width: 1480, height: 1000});
   const first = {...FLEET_DETAIL, name: "Pull request review", status: "active"};
   const next = {...first, id: "0199a801-1000-7000-8000-000000000008", name: "Support triage"};
   let fleetReads = 0;

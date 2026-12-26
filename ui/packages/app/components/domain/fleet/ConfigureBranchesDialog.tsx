@@ -2,7 +2,7 @@
 
 import type { DraftRepository } from "./new-fleet-drafts";
 import type { FormEvent } from "react";
-import { Fragment, useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -22,7 +22,7 @@ import { FolderSimpleIcon, GitBranchIcon } from "@phosphor-icons/react/ssr";
 import { listGithubBranches } from "@/lib/api/fleet-client";
 import { requestErrorMessage } from "@/lib/api/live-request";
 import { splitRepository, validateBranchName } from "@/lib/git-branch";
-import { SWITCHER_LIST_TITLE_CLASS } from "@/components/shared/switcher-styles";
+import { SWITCHER_DIALOG_CLASS, SWITCHER_LIST_TITLE_CLASS } from "@/components/shared/switcher-styles";
 
 const REPO_DEFAULT_SENTINEL = "\u0000default";
 const CUSTOM_BRANCH_SENTINEL = "\u0000custom";
@@ -56,7 +56,7 @@ export function ConfigureBranchesDialog({
 }: ConfigureBranchesProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-describedby={undefined} className="ph-no-capture ph-no-record">
+      <DialogContent aria-describedby={undefined} className={SWITCHER_DIALOG_CLASS}>
         <DialogTitle className={SWITCHER_LIST_TITLE_CLASS}>Configure branches</DialogTitle>
         {open ? (
           <ConfigureBranchesBody
@@ -197,7 +197,7 @@ function ConfigureBranchesBody({
         </Alert>
       ) : null}
 
-      <DialogFooter className="pt-md">
+      <DialogFooter className="pt-lg">
         <Button type="submit" disabled={saving} aria-busy={saving || undefined}>
           {saving ? <Spinner size="sm" aria-hidden="true" /> : null}
           Done
@@ -220,12 +220,9 @@ function BranchRowItem({
   fetched: readonly string[];
   onUpdate: (patch: Partial<BranchRowDraft>) => void;
 }) {
-  const choices = Array.from(
-    new Set([
-      ...fetched,
-      ...(row.base && !fetched.includes(row.base) ? [row.base] : []),
-    ]),
-  );
+  const focusCustom = useRef(false);
+  const [shortViewport, setShortViewport] = useState(false);
+  const choices = [...new Set(row.base ? [...fetched, row.base] : fetched)];
   const selectValue = row.customMode
     ? CUSTOM_BRANCH_SENTINEL
     : row.base || REPO_DEFAULT_SENTINEL;
@@ -235,10 +232,10 @@ function BranchRowItem({
   const split = splitRepository(row.repository);
 
   return (
-    <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_minmax(0,40%)] items-center gap-sm py-xs text-label max-summary:grid-cols-[minmax(0,1fr)_fit-content(48%)]">
-      <span className="flex min-w-0 items-center gap-sm wrap-anywhere">
+    <div data-branch-row="" className="grid min-h-11 grid-cols-[minmax(0,1fr)_minmax(0,40%)] items-center gap-md py-xs text-label max-summary:grid-cols-[minmax(0,1fr)_fit-content(48%)]">
+      <span className="flex min-w-0 items-center gap-md wrap-anywhere">
         <FolderSimpleIcon
-          size={15}
+          size={16}
           aria-hidden="true"
           className="shrink-0 text-text-dim max-summary:hidden"
         />
@@ -253,15 +250,17 @@ function BranchRowItem({
           )}
         </span>
       </span>
-      <div className="flex w-full min-w-0 justify-end overflow-hidden">
+      <div className="flex w-full min-w-0 justify-end">
         <Select
           value={selectValue}
+          onOpenChange={open => {
+            // When neither side has room, center the menu on its selection.
+            if (open) setShortViewport(window.matchMedia("(max-height: 32rem)").matches);
+          }}
           onValueChange={(value) => {
             if (value === CUSTOM_BRANCH_SENTINEL) {
               onUpdate({ customMode: true, customInput: row.base, error: null });
-              requestAnimationFrame(() => {
-                document.getElementById(`${baseId}-custom-${index}`)?.focus();
-              });
+              focusCustom.current = true;
             } else if (value === REPO_DEFAULT_SENTINEL) {
               onUpdate({ base: "", customMode: false, error: null });
             } else {
@@ -273,16 +272,27 @@ function BranchRowItem({
             appearance="composer"
             aria-label={`Base branch for ${row.repository}`}
             title={displayLabel}
-            className="h-auto min-h-9 max-w-full min-w-0 overflow-hidden gap-xs px-xs text-label font-normal text-muted-foreground max-summary:min-h-11 pointer-coarse:min-h-11 [&>span:first-child>span]:min-w-0 [&>span:first-child>span]:truncate"
+            className="h-auto min-h-9 max-w-full min-w-0 overflow-hidden gap-sm px-sm sm:px-sm focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2 text-label font-normal text-muted-foreground max-summary:min-h-11 pointer-coarse:min-h-11 [&>span:first-child>span]:min-w-0 [&>span:first-child>span]:truncate"
           >
             <span className="flex min-w-0 flex-1 items-center gap-xs overflow-hidden">
-              <GitBranchIcon size={15} aria-hidden="true" className="shrink-0" />
+              <GitBranchIcon size={16} aria-hidden="true" className="shrink-0" />
               <SelectValue>
                 <span className="block truncate">{displayLabel}</span>
               </SelectValue>
             </span>
           </SelectTrigger>
-          <SelectContent align="end" collisionPadding={12} className="min-w-40 max-w-[min(20rem,calc(100vw-2rem))]">
+          <SelectContent
+            align="end"
+            collisionPadding={12}
+            position={shortViewport ? "item-aligned" : "popper"}
+            className="min-w-40 max-w-[min(20rem,calc(100vw-2rem))]"
+            onCloseAutoFocus={event => {
+              if (!focusCustom.current) return;
+              focusCustom.current = false;
+              const input = document.getElementById(`${baseId}-custom-${index}`);
+              if (input) { event.preventDefault(); input.focus(); }
+            }}
+          >
             <SelectItem
               value={REPO_DEFAULT_SENTINEL}
               className="min-h-9 wrap-anywhere max-summary:min-h-11 pointer-coarse:min-h-11"
@@ -314,6 +324,7 @@ function BranchRowItem({
             type="text"
             aria-label={`Custom branch for ${row.repository}`}
             aria-invalid={row.error ? true : undefined}
+              aria-describedby={row.error ? `${baseId}-error-${index}` : undefined}
             placeholder="Branch name"
             spellCheck={false}
             autoCapitalize="none"
@@ -327,7 +338,7 @@ function BranchRowItem({
             }}
           />
           {row.error ? (
-            <p role="alert" className="text-eyebrow text-destructive">
+            <p id={`${baseId}-error-${index}`} role="alert" className="text-eyebrow text-destructive">
               {row.error}
             </p>
           ) : null}

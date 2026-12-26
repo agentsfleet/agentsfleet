@@ -109,26 +109,26 @@ describe("the fleet page's lists", () => {
     expect(screen.getByRole("button", {name: `Delete schedule: ${SCHEDULE.description}`})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Delete trigger: Webhook · sentry"})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
-    expect(within(section("Repositories")).getByRole("button", {name: "Manage repositories"})).toBeTruthy();
-    expect(within(section("Repositories")).getByRole("button", {name: "Configure branches"})).toBeTruthy();
+    expect(within(section("Sources")).getByRole("button", {name: "Manage repositories"})).toBeTruthy();
+    expect(within(section("Sources")).getByRole("button", {name: "Configure branches"})).toBeTruthy();
     expect(screen.getByRole("button", {name: "Remove pinned memory: evidence"})).toBeTruthy();
   });
 
   it("shows a saved non-repository path without turning it into a link", () => {
     lists({repositories: [{...REPO, repository: "../untrusted"}]});
     page();
-    const repos = within(section("Repositories"));
+    const repos = within(section("Sources"));
     expect(repos.getByText("../untrusted")).toBeTruthy();
     expect(repos.queryAllByRole("link")).toHaveLength(0);
   });
 
-  it("says what each empty list means including Repositories empty state", async () => {
+  it("says what each empty list means including Sources", async () => {
     lists({schedules: [], triggers: [], access: [], repositories: [], pinned: []});
     page();
     expect(await screen.findByText("Messages only")).toBeTruthy();
     expect(await screen.findByText("No workspace access configured")).toBeTruthy();
-    const repos = within(section("Repositories"));
-    expect(repos.getByText("No repositories selected")).toBeTruthy();
+    const repos = within(section("Sources"));
+    expect(repos.getByText("No sources configured.")).toBeTruthy();
     expect(repos.getByRole("button", {name: "Add repositories"})).toBeTruthy();
     expect(await screen.findByText("No pinned memories")).toBeTruthy();
   });
@@ -200,7 +200,7 @@ describe("the fleet page's lists", () => {
 
     fireEvent.click(screen.getByRole("button", {name: "Restrict access: GitHub"}));
     await waitFor(() => expect(screen.getByRole("button", {name: "Allow access: GitHub"})).toBeTruthy());
-    expect(within(section("Repositories")).getByText(/GitHub is restricted for this fleet/)).toBeTruthy();
+    expect(within(section("Sources")).getByText(/GitHub is restricted for this fleet/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", {name: "Allow access: grafana"}));
     await waitFor(() => expect(screen.getByRole("button", {name: "Restrict access: grafana"})).toBeTruthy());
@@ -376,20 +376,20 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   function Capture() {commands = useFleetLists(); return null;}
   const getCommands = () => commands;
   const view = page(<><FleetListSections /><Capture /></>);
-  expect(within(section("Repositories")).getByText("GitHub is restricted for this fleet.")).toBeTruthy();
+  expect(within(section("Sources")).getByText("GitHub is restricted for this fleet.")).toBeTruthy();
 
   // Open Manage dialog: add org/web and uncheck org/app -> confirm removal.
-  fireEvent.click(within(section("Repositories")).getByRole("button", {name: "Manage repositories"}));
+  fireEvent.click(within(section("Sources")).getByRole("button", {name: "Manage repositories"}));
   fireEvent.click(await screen.findByLabelText("org/web"));
   fireEvent.click(screen.getByLabelText("org/app"));
   fireEvent.click(screen.getByRole("button", {name: "Done"}));
   fireEvent.click(screen.getByRole("button", {name: "Confirm removal"}));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(within(section("Repositories")).getByRole("link", {name: /org\/web/})).toBeTruthy();
+  expect(within(section("Sources")).getByRole("link", {name: /org\/web/})).toBeTruthy();
 
   // Trigger a dialog-level commit refusal for Manage repositories.
   serve("POST", `${BASE}/repositories`, () => response({user_message: "Repo refused"}, 422));
-  fireEvent.click(within(section("Repositories")).getByRole("button", {name: "Manage repositories"}));
+  fireEvent.click(within(section("Sources")).getByRole("button", {name: "Manage repositories"}));
   fireEvent.click(await screen.findByLabelText("org/app"));
   fireEvent.click(screen.getByRole("button", {name: "Done"}));
   expect(await screen.findByText("Repo refused")).toBeTruthy();
@@ -398,7 +398,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
 
   // Configure branches for org/web -> refusal first, then succeed setting develop.
   serve("PATCH", `${BASE}/repositories/${ADDED_ID}`, () => response({user_message: "Invalid branch"}, 422));
-  fireEvent.click(within(section("Repositories")).getByRole("button", {name: "Configure branches"}));
+  fireEvent.click(within(section("Sources")).getByRole("button", {name: "Configure branches"}));
   await waitFor(() => expect(screen.getByRole("combobox", {name: "Base branch for org/web"})).toBeTruthy());
   fireEvent.click(screen.getByRole("combobox", {name: "Base branch for org/web"}));
   fireEvent.click(await screen.findByRole("option", {name: "develop"}));
@@ -410,7 +410,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   );
   fireEvent.click(screen.getByRole("button", {name: "Done"}));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(within(section("Repositories")).getByText("develop")).toBeTruthy();
+  expect(within(section("Sources")).getByText("develop")).toBeTruthy();
 
   // Cover unchanged branch, unknown repo, and error paths on syncRepositories & updateBranches.
   expect(await getCommands()?.updateBranches([
@@ -433,7 +433,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   // Missing GitHub access while repos exist shows connect link.
   lists({access: [SENTRY_ACCESS], repositories: [REPO]});
   const missingView = page(<FleetListSections />);
-  expect(within(section("Repositories")).getByRole("link", {name: "Apps & tools"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#app-github`);
+  expect(within(section("Sources")).getByRole("link", {name: "Apps & tools"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#app-github`);
   missingView.unmount();
 
   // Loading & failed repository states (unseeded FleetListsProvider) + unready commands.
@@ -449,9 +449,9 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
       <CaptureUnready />
     </FleetListsProvider>,
   );
-  expect(within(section("Repositories")).getByRole("status").textContent).toContain("Loading…");
+  expect(within(section("Sources")).getByRole("status").textContent).toContain("Loading…");
   await act(async () => {heldRepos.resolve(response({user_message: "Repos unavailable now"}, 503));});
-  const reposFail = await within(section("Repositories")).findByText("Repositories unavailable");
+  const reposFail = await within(section("Sources")).findByText("Repositories unavailable");
   fireEvent.click(reposFail.closest("summary")!);
   serve("POST", `${BASE}/repositories`, () =>
     response({id: ADDED_ID, provider: "github", repository: "org/web", base_branch: null, created_at: "2026-11-24T10:00:00Z"}, 201),

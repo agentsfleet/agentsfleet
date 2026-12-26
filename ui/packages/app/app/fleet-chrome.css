@@ -91,6 +91,12 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
+/* Keep checkout metadata on one line. Only the text pans, with the same
+   manual scrolling fallback as other overflow labels. */
+.fleet-summary .work-section a[target="_blank"] > .source-label { text-decoration: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .fleet-summary .source-label > span { transition-duration: 4s; transition-delay: .5s; }
+}
 .fleet-summary .web-sources > li { margin-block-end: 0; }
 .fleet-summary [aria-label="Can access"] .overflow-label > span {
   width: 100%;
@@ -156,6 +162,7 @@
 .fleet-summary-banner + :not(.summary-plan) { margin-top: calc(var(--summary-inset) + 1px); }
 .fleet-summary-banner + .work-section:has(> .summary-plan) { margin-top: var(--sp-sm); }
 .fleet-summary-banner + section:empty { margin-top: var(--summary-inset); }
+.fleet-summary-banner + section:has(> details:first-child) { margin-top: var(--sp-lg); }
 .fleet-summary-banner + [data-has-tasks], .summary-plan + * { margin-top: 8px; }
 .fleet-summary .summary-plan { margin-inline: -1px; min-height: 40px; }
 .fleet-summary-banner .watch-sky[data-variant="summary"] {
@@ -364,3 +371,12 @@ a.upload-chip:is(:hover, :focus) .file-save { opacity: 1; }
 /* Already-recorded answers do not need an entrance animation when history mounts. */
 [data-skip-layout="true"] > [data-role="assistant"] { animation: none; }
 @keyframes fleet-text-arrival { from { opacity: .72; } }
+
+/* Group outputs underneath one heading without additional dividers. */
+.fleet-summary .summary-results > .work-section { border: 0; padding: 0; }
+.fleet-summary .summary-results > .work-section > h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+.fleet-summary .summary-results > .work-section + .work-section { margin-top: var(--sp-sm); }

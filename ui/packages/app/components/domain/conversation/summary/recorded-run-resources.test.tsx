@@ -20,7 +20,7 @@ const preview = (detail: string) => call("run_command", {command_line: "bun run 
 const status = (id: number, word: string, extra?: Partial<FleetToolCall>) =>
   call("manage_process", {action: "status", process_id: id}, JSON.stringify({process_id: id, status: word, output_tail: "Earlier output"}), extra);
 
-it("keeps a repository in Sources until Repositories already names it", () => {
+it("merges policy access into matching GitHub checkouts and keeps attachments", () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({items: [], next_cursor: null})));
   const attachedRepo = {
     id: "0199a801-1000-7000-8000-0000000000e9",
@@ -37,12 +37,12 @@ it("keeps a repository in Sources until Repositories already names it", () => {
   expect(screen.queryByText("agentsfleet/linkwarden", {exact: true})).toBeNull();
   expect(screen.getByText("agentsfleet/docs", {exact: true})).toBeTruthy();
   view.rerender(source(["agentsfleet/linkwarden"]));
-  expect(screen.queryByRole("region", {name: "Sources"})).toBeNull();
+  expect(screen.getByRole("link", {name: /Agentsfleet\/Linkwarden · main · Read-only/})).toBeTruthy();
   view.rerender(source(["agentsfleet/linkwarden"], [{id: "log", name: "check.log"}]));
   expect(screen.getByRole("region", {name: "Sources"})).toBeTruthy();
   expect(screen.getByText("1 attached file")).toBeTruthy();
   view.rerender(source());
-  expect(screen.queryByRole("region", {name: "Sources"})).toBeNull();
+  expect(screen.getByRole("link", {name: /Agentsfleet\/Linkwarden/})).toBeTruthy();
 });
 
 it("tracks native subagent IDs, follow-ups and hand-backs under the same run", () => {

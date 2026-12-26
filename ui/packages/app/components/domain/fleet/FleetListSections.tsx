@@ -11,7 +11,7 @@ import {
   BrainIcon,
   CaretRightIcon,
   ClockIcon,
-  FolderSimpleIcon,
+  GearSixIcon,
   GitBranchIcon,
   KeyIcon,
   LightningIcon,
@@ -24,12 +24,12 @@ import {
   ACCESS_STATUS,
   TRIGGER_KIND,
   type FleetAccessEntry,
-  type FleetRepository,
   type FleetTrigger,
 } from "@/lib/api/fleet-detail";
-import { repositoryHref } from "@/lib/fleet-sources";
+import { WorkSources } from "../conversation/summary/WorkContextSections";
+import { useFleetDurableTaskView } from "../tasks/FleetTaskProvider";
+import { confirmed } from "../tasks/use-task-read";
 import { appsSettingsHref } from "@/lib/connectors/completion";
-import { splitRepository } from "@/lib/git-branch";
 import { requestErrorMessage } from "@/lib/api/live-request";
 import { scheduleStateText } from "@/lib/api/schedule-status";
 import { SummaryValue } from "../shared/summary/SummaryValue";
@@ -64,8 +64,8 @@ type DialogCopy = {title: string; description: string; confirm: string; intent: 
 
 const REMOVAL_ICON = {schedule: TrashIcon, trigger: TrashIcon, memory: XIcon};
 
-/** "Wakes on", "Can access", "Repositories" and "Remembers": what the fleet inherits or configured, each row adjustable by a person. */
-export function FleetListSections({workspace}: {workspace?: string}) {
+/** "Wakes on", "Can access", "Sources" and "Remembers": what the fleet inherits or configured, each row adjustable by a person. */
+export function FleetListSections({workspace, children}: {workspace?: string; children?: ReactNode}) {
   const lists = useFleetLists();
   const [review, setReview] = useState<string | null>(null);
   const [pending, setPending] = useState<Removal | null>(null);
@@ -152,7 +152,7 @@ export function FleetListSections({workspace}: {workspace?: string}) {
   );
   const githubRestricted = githubEntry?.status === ACCESS_STATUS.restricted;
   const githubMissing = lists.access.kind === "ready" && !githubEntry && githubRepos.length > 0;
-  const repoActionLabel = repoItems.length > 0 ? "Manage" : "Add";
+  const repoActionLabel = githubRepos.length ? "Manage" : "Add";
   const repoHeaderAction = lists.repositories.kind === "ready" ? (
     <Button
       type="button"
@@ -161,42 +161,25 @@ export function FleetListSections({workspace}: {workspace?: string}) {
       aria-haspopup="dialog"
       aria-label={`${repoActionLabel} repositories`}
       onClick={() => setRepoDialogOpen(true)}
-      className="min-h-7 px-xs text-eyebrow font-semibold text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+      className="min-h-9 px-sm text-label font-medium text-pulse hover:bg-muted hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
     >
-      {repoActionLabel}
+      <span>{repoActionLabel}<span className="max-[361px]:hidden"> repositories</span></span>
     </Button>
   ) : null;
   return <>
-    <ListSection title="Wakes on" footer={schedules} empty={schedules ? "" : "Messages only"} unavailable="Wake-ups unavailable" retry={lists.reload} onAction={ask} resource={wakeRows} />
-    <WorkSection title="Repositories" action={repoHeaderAction}>
-      {lists.repositories.kind === "loading" ? (
-        <Spinner size="sm" label="Loading…" data-chat-loading="true" className="text-eyebrow leading-eyebrow" />
-      ) : lists.repositories.kind === "failed" ? (
-        <SummaryDisclosure label="Repositories unavailable" tone="attention">
-          <p>{lists.repositories.message}</p>
-          <Button variant="outline" size="compact" onClick={lists.reload}>Try again</Button>
-        </SummaryDisclosure>
-      ) : repoItems.length === 0 ? (
-        <SummaryValue>No repositories selected</SummaryValue>
-      ) : (
-        <>
-          <List variant="plain" aria-label="Repositories" className="divide-y divide-border-subtle space-y-0 text-label leading-label">
-            {repoItems.map(repo => <SummaryRepositoryRow key={repo.id} repo={repo} />)}
-          </List>
-          {githubRepos.length > 0 && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="compact"
-              aria-haspopup="dialog"
-              onClick={() => setBranchDialogOpen(true)}
-              className="mt-xs min-h-7 w-fit gap-1.5 px-0 text-eyebrow font-semibold text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-11"
-            >
-              <GitBranchIcon size={16} aria-hidden="true" />
-              Configure branches
-            </Button>
-          )}
-        </>
+    <FleetSources action={repoHeaderAction}>
+      {githubRepos.length > 0 && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="compact"
+          aria-haspopup="dialog"
+          onClick={() => setBranchDialogOpen(true)}
+          className="min-h-9 w-fit gap-md px-0 text-label font-medium text-pulse hover:bg-muted hover:text-foreground pointer-coarse:min-h-11"
+        >
+          <GitBranchIcon size={16} aria-hidden="true" />
+          Configure branches
+        </Button>
       )}
       {githubRestricted ? (
         <p className="mt-xs text-eyebrow text-muted-foreground">GitHub is restricted for this fleet.</p>
@@ -205,21 +188,30 @@ export function FleetListSections({workspace}: {workspace?: string}) {
           Connect GitHub in <Link href={appsSettingsHref(lists.workspace, "app-github")} className="text-pulse hover:underline">Apps &amp; tools</Link> to use these repositories.
         </p>
       ) : null}
-    </WorkSection>
-    <ListSection title="Can access" footer={<>
-      {accessError && <p role="alert" className="text-label text-destructive">{accessError}</p>}
-      {manageAppsLink}
-    </>} empty="No workspace access configured" unavailable="Access list unavailable" retry={lists.reloadAccess} onAction={ask}
-      resource={rows(lists.access, entry => [accessRow(entry, access)])} previewKind="access entries" accessPending={accessPending} />
-    <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onAction={ask}
-      resource={rows(lists.pinned, memory => [{key: memory.key, icon: <BrainIcon className={SUMMARY_ICON} aria-hidden="true" />, label: memory.content,
-        action: {kind: "memory", memory}, actionLabel: `Remove pinned memory: ${memory.key}`}])} />
+    </FleetSources>
+    <details className="group/settings border-t border-[var(--horizon-line)] pt-sm">
+      <summary className={`${SUMMARY_ROW} cursor-pointer list-none rounded-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden`}>
+        <GearSixIcon className={SUMMARY_ICON} aria-hidden="true" />Fleet settings
+        <CaretRightIcon className={`${SUMMARY_ICON} ml-auto group-open/settings:rotate-90`} aria-hidden="true" />
+      </summary>
+      <ListSection title="Wakes on" footer={schedules} empty={schedules ? "" : "Messages only"} unavailable="Wake-ups unavailable" retry={lists.reload} onAction={ask} resource={wakeRows} />
+      <ListSection title="Can access" footer={<>
+        {accessError && <p role="alert" className="text-label text-destructive">{accessError}</p>}
+        {manageAppsLink}
+      </>} empty="No workspace access configured" unavailable="Access list unavailable" retry={lists.reloadAccess} onAction={ask}
+        resource={rows(lists.access, entry => [accessRow(entry, access)])} previewKind="access entries" accessPending={accessPending} />
+      <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onAction={ask}
+        resource={rows(lists.pinned, memory => [{key: memory.key, icon: <BrainIcon className={SUMMARY_ICON} aria-hidden="true" />, label: memory.content,
+          action: {kind: "memory", memory}, actionLabel: `Remove pinned memory: ${memory.key}`}])} />
+      {children}
+    </details>
     <output className="sr-only" aria-live="polite">{announcement}</output>
     <RepositoryDirectoryDialog
       open={repoDialogOpen}
       onOpenChange={setRepoDialogOpen}
       workspace={lists.workspace}
       selected={draftRepos}
+      otherRepositories={repoDialogOpen ? repoItems.filter(repo => repo.provider !== "github").map(repo => repo.repository) : undefined}
       mode="existing"
       onCommit={async next => {
         const refusal = await lists.syncRepositories(next);
@@ -244,6 +236,16 @@ export function FleetListSections({workspace}: {workspace?: string}) {
       description={dialog.description} confirmLabel={dialog.confirm} intent={dialog.intent} errorMessage={error}
       onConfirm={() => confirm(pending)} />}
   </>;
+}
+
+// Keep repository settings available while the task page loads. Only expose
+// files and recorded links once the same read as CurrentWork is confirmed.
+function FleetSources({action, children}: {action: ReactNode; children: ReactNode}) {
+  const view = useFleetDurableTaskView();
+  const evidence = view?.read && confirmed(view.read.resource) ? view : null;
+  return <WorkSources action={action} sources={evidence?.sources} files={evidence?.files} turns={evidence?.turns}>
+    {children}
+  </WorkSources>;
 }
 
 function dialogFor(action: Removal): DialogCopy {
@@ -383,43 +385,6 @@ function accessRow(entry: FleetAccessEntry, access: readonly FleetAccessEntry[])
     action,
     actionLabel,
   };
-}
-
-function SummaryRepositoryRow({repo}: {repo: FleetRepository}) {
-  const href = repositoryHref(repo.provider, repo.repository);
-  const base = repo.base_branch ?? "Repo default";
-  const split = splitRepository(repo.repository);
-  const title = `${repo.repository} · ${base}`;
-  const content = <>
-    <FolderSimpleIcon size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
-    <span className="min-w-0 flex-1 wrap-anywhere">
-      <span className="block font-medium group-hover/repo:underline group-focus-visible/repo:underline underline-offset-3">
-        {split ? <>{split.owner}/<wbr />{split.name}</> : repo.repository}
-      </span>
-      <small className="block text-eyebrow leading-eyebrow text-text-dim">{base}</small>
-    </span>
-    {href ? <ArrowUpRightIcon size={16} aria-hidden="true" className="shrink-0 text-text-dim" /> : null}
-  </>;
-  return (
-    <ListItem className="py-xs">
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={title}
-          aria-label={`${title}, opens in a new tab`}
-          className="group/repo flex min-h-9 min-w-0 items-center gap-sm rounded-sm text-label text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-        >
-          {content}
-        </a>
-      ) : (
-        <div title={title} className="flex min-h-9 min-w-0 items-center gap-sm text-label text-foreground">
-          {content}
-        </div>
-      )}
-    </ListItem>
-  );
 }
 
 function rows<T>(resource: ListResource<T>, toRows: (item: T) => Row[]): ListResource<Row> {

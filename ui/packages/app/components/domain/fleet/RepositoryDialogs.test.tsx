@@ -16,6 +16,24 @@ afterEach(() => {
 });
 
 describe("RepositoryDirectoryDialog", () => {
+  it("counts other providers toward the 50 checkouts and lets the user undo an excess selection", async () => {
+    const otherRepositories = Array.from({length: 49}, (_, index) => `team/repo-${index}`);
+    fetcher.mockResolvedValueOnce(response({connected: true, next_cursor: null,
+      items: ["alpha", "beta"].map(name => ({full_name: "org/" + name, default_branch: "main", private: false}))}));
+    const commit = vi.fn();
+    render(<RepositoryDirectoryDialog open onOpenChange={vi.fn()} workspace={WORKSPACE}
+      selected={[]} otherRepositories={otherRepositories} mode="existing" onCommit={commit} />);
+    fireEvent.click(await screen.findByLabelText("org/alpha"));
+    const done = screen.getByRole("button", {name: "Done"});
+    expect(done.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByLabelText("org/beta"));
+    expect(screen.getByRole("alert").textContent).toContain("50 repositories");
+    expect(done.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByLabelText("org/beta"));
+    fireEvent.click(done);
+    await waitFor(() => expect(commit).toHaveBeenCalledWith([{provider: "github", repository: "org/alpha", base_branch: null}]));
+  });
+
   it("filters repositories without losing checked selections, supports keyboard navigation, pagination, and commits", async () => {
     fetcher
       .mockResolvedValueOnce(

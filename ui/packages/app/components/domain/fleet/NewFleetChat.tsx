@@ -1,5 +1,6 @@
 "use client";
 
+import { splitRepository } from "@/lib/git-branch";
 import type { ThreadMessage } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
@@ -12,7 +13,7 @@ import {
 } from "@assistant-ui/react";
 import {
   CaretDownIcon,
-  CloudIcon,
+  FolderSimpleIcon,
   GitBranchIcon,
   GitPullRequestIcon,
   TerminalWindowIcon,
@@ -151,7 +152,7 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
             ) : null}
           </RouteLoading>
         ) : null}
-        <div data-fleet-workspace hidden={creation.creating} className="flex min-h-0 flex-1 flex-col">
+        <div data-fleet-workspace hidden={creation.creating} className="flex min-h-0 flex-1 flex-col [@media(max-height:480px)]:[--new-fleet-input-height:var(--chat-input-height)]">
           <ChatThread
             label="New fleet"
             centered
@@ -242,6 +243,7 @@ function DraftRepositoryBar({
   onConfigureBranches: () => void;
 }) {
   const first = repositories[0]?.repository;
+  const parts = first && splitRepository(first);
   const label = first ?? "Choose repositories";
   const names = repositories.map((repo) => repo.repository).join(", ");
   const extraCount = repositories.length > 1 ? repositories.length - 1 : 0;
@@ -249,7 +251,7 @@ function DraftRepositoryBar({
   return (
     <div
       data-composer-part="repositories"
-      className="-mb-[var(--radius-lg,22px)] flex min-w-0 items-center gap-xs rounded-t-lg border border-b-0 border-border bg-muted/60 px-sm pt-[3px] pb-[var(--radius-lg,22px)] text-muted-foreground max-summary:px-xs"
+      className="-mb-[var(--radius-lg,22px)] flex min-w-0 items-center gap-sm rounded-t-lg border border-b-0 border-border bg-muted/60 px-md pt-[3px] pb-[var(--radius-lg,22px)] text-muted-foreground max-summary:px-sm"
     >
       <Button
         type="button"
@@ -259,14 +261,16 @@ function DraftRepositoryBar({
         title={names || label}
         aria-label={`Choose repositories${names ? `, selected ${names}` : ""}`}
         onClick={onChooseRepos}
-        className="min-h-8.5 max-w-[58%] min-w-0 gap-1.5 rounded-sm px-sm text-label font-medium text-muted-foreground hover:bg-muted hover:text-foreground max-summary:min-h-11 max-summary:max-w-none max-summary:flex-1 max-summary:gap-xs max-summary:px-1.5 pointer-coarse:min-h-11"
+        className="min-h-9 max-w-[58%] min-w-0 gap-1.5 rounded-sm px-md text-label font-medium text-muted-foreground hover:bg-muted hover:text-foreground max-summary:min-h-11 max-summary:max-w-none max-summary:flex-1 max-summary:justify-start max-summary:gap-sm max-summary:px-1.5 pointer-coarse:min-h-11"
       >
-        <CloudIcon size={15} className="shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate">{label}</span>
+        <FolderSimpleIcon size={16} className="shrink-0" aria-hidden="true" />
+        <span className="min-w-0 truncate">
+          {parts ? <><span className="max-summary:hidden">{parts.owner}/</span>{parts.name}</> : label}
+        </span>
         {extraCount > 0 ? (
           <small className="shrink-0 text-eyebrow text-text-dim">+{extraCount}</small>
         ) : null}
-        <CaretDownIcon size={15} className="shrink-0" aria-hidden="true" />
+        <CaretDownIcon size={16} className="shrink-0" aria-hidden="true" />
       </Button>
       {repositories.length > 0 ? (
         <Button
@@ -276,9 +280,9 @@ function DraftRepositoryBar({
           aria-haspopup="dialog"
           aria-label="Configure branches"
           onClick={onConfigureBranches}
-          className="min-h-8.5 shrink-0 gap-1.5 rounded-sm px-sm text-label font-medium text-muted-foreground hover:bg-muted hover:text-foreground max-summary:min-h-11 max-summary:gap-xs max-summary:px-1.5 pointer-coarse:min-h-11"
+          className="min-h-9 shrink-0 gap-1.5 rounded-sm px-md text-label font-medium text-muted-foreground hover:bg-muted hover:text-foreground max-summary:min-h-11 max-summary:gap-sm max-summary:px-1.5 pointer-coarse:min-h-11"
         >
-          <GitBranchIcon size={15} className="shrink-0" aria-hidden="true" />
+          <GitBranchIcon size={16} className="shrink-0" aria-hidden="true" />
           <span className="max-summary:hidden">Configure branches</span>
           <span className="hidden max-summary:inline">Branches</span>
         </Button>

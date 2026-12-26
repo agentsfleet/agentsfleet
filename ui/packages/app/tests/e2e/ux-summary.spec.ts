@@ -5,10 +5,11 @@ const review = (view: string) => new URL(`../../../../../docs/human_app.html#${v
 test("Release watch aligns the webhook with its source rows", async ({page}) => {
   await page.goto(review("conversation"));
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
+  await page.getByText("Fleet settings", {exact: true}).click();
   await expect(summary.getByRole("heading", {level: 2})).toHaveText([
-    /^Needs a response\s*1$/u, "Durable tasks", "Changes", "Sources", "Wakes on", "Repositories", "Can access", "Remembers", "Network",
+    /^Needs a response\s*1$/u, "Current work", "Results", "Changes", "Sources", "Wakes on", "Can access", "Remembers", "Network",
   ]);
-  const source = summary.getByRole("region", {name: "Sources"}).locator("summary .overflow-label");
+  const source = summary.getByRole("region", {name: "Sources"}).locator(".repo-row .overflow-label").first();
   const webhook = summary.getByRole("region", {name: "Wakes on"}).locator(".summary-resource");
   const row = webhook.locator("summary");
   const label = row.locator(".overflow-label");
@@ -45,6 +46,7 @@ test("long summary labels stay still at rest and support reduced-motion and touc
   if (!isMobile) await page.setViewportSize({width: 768, height: 900});
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.goto(review("conversation"));
+  await page.getByText("Fleet settings", {exact: true}).click();
   const memories = page.getByRole("region", {name: "Remembers"});
   const row = memories.locator("summary");
   const viewport = row.locator(".overflow-label");
@@ -79,8 +81,9 @@ test("handoff receipts stay in their conversations and failed connections keep t
   for (const [view, reply] of [["chief", "Bob confirmed receipt of the morning handoff."], ["bob", "I sent the receipt to @chief-of-staff."]] as const) {
     await page.goto(review(view));
     const card = page.getByRole("complementary", {name: "Fleet summary"});
-    await expect(card.getByRole("heading", {level: 2})).toHaveText(["Sources", "Wakes on", "Repositories", "Can access", "Remembers", "Network"]);
-    await expect(card.getByText("No sources configured.")).toBeVisible();
+    await page.getByText("Fleet settings", {exact: true}).click();
+    await expect(card.getByRole("heading", {level: 2})).toHaveText(["Sources", "Wakes on", "Can access", "Remembers", "Network"]);
+    await expect(card.getByRole("region", {name: "Sources"}).getByRole("link").first()).toBeVisible();
     await expect(page.getByRole("region", {name: "Fleet conversation"}).getByText(reply, {exact: true})).toBeVisible();
   }
   await page.goto(review("failure"));
@@ -110,6 +113,7 @@ test("the reference shows access restore details and lets the user restrict acce
   await expect(page.getByRole("region", {name: "Durable tasks"}).locator(".summary-task > summary")).toContainText("Done");
   await outcome.getByRole("button", {name: "Check remaining requests"}).click();
   await expect(outcome).toHaveCount(0);
+  await page.getByText("Fleet settings", {exact: true}).click();
   const access = page.getByRole("region", {name: "Can access"});
   await access.locator("summary").filter({hasText: "GitHub"}).click();
   await expect(access.getByText("Organization app · Connected in Apps & tools")).toBeVisible();
@@ -186,14 +190,12 @@ test("the reference edits completion checks in place with the fleet title shortc
 test("Merge watch shows compact controls and discloses its goal and full checks on demand", async ({page}) => {
   await page.goto(review("scheduled"));
   const card = page.getByRole("complementary", {name: "Fleet summary"});
-  await expect(card.getByRole("heading", {level: 2})).toHaveText(["Durable tasks", "Sources", "Wakes on", "Repositories", "Can access", "Remembers", "Network"]);
+  await page.getByText("Fleet settings", {exact: true}).click();
+  await expect(card.getByRole("heading", {level: 2})).toHaveText(["Current work", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
   const sources = card.getByRole("region", {name: "Sources"});
-  await sources.locator("summary").click();
-  const repository = sources.getByRole("link", {name: "Open agentsfleet/platform-images on GitHub"});
-  await expect(repository).toHaveText("Open on GitHub");
+  const repository = sources.getByRole("link", {name: /agentsfleet\/platform-images/});
   await expect(repository).toHaveAttribute("href", "https://github.com/agentsfleet/platform-images");
-  await expect(sources.getByText("Set up for write access.")).toBeVisible();
-  await sources.locator("summary").click();
+  await expect(repository).toContainText("Write");
   const tasks = page.getByRole("region", {name: "Durable tasks"});
   await expect(tasks.getByText("Watch PR #58", {exact: true})).toBeVisible();
   await expect(tasks.getByText("Waiting", {exact: true})).toBeVisible();

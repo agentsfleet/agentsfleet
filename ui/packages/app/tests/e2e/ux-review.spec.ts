@@ -337,8 +337,9 @@ test("Linkwarden shows its sections immediately and opens task details in the co
   const chat = page.getByRole("region", {name: "Fleet conversation"});
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
   expect(await summary.locator(":scope > section").evaluateAll(sections => sections.map(section => section.getAttribute("aria-label"))))
-    .toEqual(["Durable tasks", "Changes", "Pull requests", "Subagents", "Background processes", "Wakes on", "Repositories", "Can access", "Output", "Sources"]);
+    .toEqual(["Durable tasks", "Results", "Sources"]);
   await expect(summary.getByText("Fleet details", {exact: true})).toHaveCount(0);
+  await summary.getByText("Run activity", {exact: true}).click();
   await expect(summary.getByRole("region", {name: "Subagents"}).locator("summary")).toHaveText("Subagent 1Done");
   await expect(summary.getByRole("region", {name: "Pull requests"}).getByRole("link")).toBeVisible();
   await summary.getByRole("button", {name: /Fix the title check on PR #11/}).click();
