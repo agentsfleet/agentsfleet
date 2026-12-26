@@ -61,7 +61,7 @@ They reject invalid values at startup, so a typo cannot silently change a limit.
 | 🔒 | It is fixed in the code. Changing it needs a new build. |
 | 🌐 | A provider or a host outside `agentsfleet` imposes it. |
 
-- **Row** names one limit. A row that starts with `EX` or `DP` holds a limit the check cannot read, because an outside company, the model library or a deployment file sets it.
+- **Row** names one limit. The check cannot read a row that starts with `EX` or `DP`. An outside company, the model library or a deployment file sets that limit.
 - **Value** is the default in code. Where a deployment sets another number, the cell says so.
 - **Set with** says "1 up" when a key accepts any whole number from 1.
 - **What forces it** names the outside cause, or Indy and the date of the decision. The word "nothing" opens every row that no cause forces, followed by why the limit is kept.
@@ -203,10 +203,10 @@ An edit may touch any number of files.
 | ME06 | Memory loaded into a new run | 256 KiB of the fleet's own entries, then 64 KiB of entries the workspace shares | 🔒 | the provider: it must fit the model's window beside the chat | The rest stays saved and a lookup finds it; the run is not told it holds a part | `LOAD_WINDOW_BYTES` = `256 * 1024`, `LOAD_SHARED_BYTES` = `LOAD_WINDOW_BYTES.div_euclid(4)` in `af_wire/src/memory.rs` |
 | ME07 | Key or category of one memory | 2,668 bytes | 🔒 | Postgres: an index entry holds 2,704 bytes | Refused with the number | `INDEXED_TEXT_MAX_BYTES` = `2704 - 8 - 16 - 8 - 4` in `af_wire/src/memory.rs` |
 | EX02 | Distinct words in one memory | 1 MiB, positions included | 🌐 | Postgres: the size of a full-text index entry | The save fails | the `tsvector` column of `memory.entries` |
-| EX03 | Numbers in one memory's embedding | 1,536 | 🌐 | Postgres: the width of the column | An `embed_model` of another width boots, and then every turn's memories are given up | `EMBEDDING_DIM`, `afd_memory/src/backend/hybrid/openai.rs` |
+| EX03 | Numbers in one memory's embedding | 1,536 | 🌐 | Postgres: the width of the column | An `embed_model` of another width boots, but no new memory is saved. Each turn waits and is tried again until you correct the model | `EMBEDDING_DIM`, `afd_memory/src/backend/hybrid/openai.rs` |
 
 A run may look up memory as often as it needs.
-The model that draws memories is offered every fact the fleet holds, related ones first, until its own window is full.
+The model that draws memories is offered every fact the fleet holds, related ones first, until the request holds 272,000 bytes (ME05).
 
 Other settings:
 
