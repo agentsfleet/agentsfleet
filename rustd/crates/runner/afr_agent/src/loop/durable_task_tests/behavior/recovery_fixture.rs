@@ -18,6 +18,8 @@ pub(super) struct Receipts {
     pub(super) wrong_receipt: bool,
     /// Every effects page names a later one, past the walk's page bound.
     pub(super) endless: bool,
+    /// The first read of the task's inputs that finds `inputs`, counted from 0.
+    pub(super) inputs_from: usize,
     /// Where the task's pull request is from the second read of its inputs.
     pub(super) moved_after_first_read: Option<DurableTaskTarget>,
     pub(super) input_reads: AtomicUsize,
@@ -43,8 +45,13 @@ impl RunVerbs for Receipts {
     ) -> Result<DurableTaskInputsResponse<'static>, Unanswered> {
         assert!(query.starting_after.is_none());
         let mut input = self.goals.inputs.clone();
-        input.accepted_inputs = self
-            .inputs
+        let earlier_reads = self.input_reads.fetch_add(1, Ordering::SeqCst);
+        let sent = if earlier_reads < self.inputs_from {
+            &[]
+        } else {
+            self.inputs.as_slice()
+        };
+        input.accepted_inputs = sent
             .iter()
             .filter(|item| item.sequence > query.after_input_sequence.unwrap_or(0))
             .take(1)
@@ -58,7 +65,6 @@ impl RunVerbs for Receipts {
             .filter(|receipt| receipt.mode == DurableTaskInputMode::ApplyHere)
             .count();
         let covered = u64::try_from(applied).expect("a receipt count fits a u64");
-        let earlier_reads = self.input_reads.fetch_add(1, Ordering::SeqCst);
         if self.hangs_from.is_some_and(|first| earlier_reads >= first) {
             return std::future::pending().await;
         }
@@ -73,7 +79,7 @@ impl RunVerbs for Receipts {
             if let Some(moved) = self.moved_after_first_read.as_ref().filter(|_| reread) {
                 task.target = moved.clone();
             }
-            task.input_sequence = self.inputs.last().map_or(0, |item| item.sequence);
+            task.input_sequence = sent.last().map_or(0, |item| item.sequence);
             task.covered_input_sequence = self
                 .inputs
                 .iter()
@@ -167,6 +173,7 @@ pub(super) fn receipts() -> Receipts {
         reads: Mutex::new(vec![]),
         wrong_receipt: false,
         endless: false,
+        inputs_from: 0,
         moved_after_first_read: None,
         input_reads: AtomicUsize::new(0),
         hangs_from: None,

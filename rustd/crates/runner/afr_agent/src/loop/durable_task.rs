@@ -127,10 +127,15 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
 }
 
 impl Harness<'_, '_> {
-    /// Takes the task's new inputs, then its confirmed effects.
+    /// Takes the task's new inputs, then its confirmed effects, until neither
+    /// read finds an input the run has not taken.
     async fn take_task_state(&mut self) -> crate::Result<()> {
-        self.incorporate_durable_task_inputs().await?;
-        self.reconcile_durable_task_effects().await
+        loop {
+            self.incorporate_durable_task_inputs().await?;
+            if !self.reconcile_durable_task_effects().await? {
+                return Ok(());
+            }
+        }
     }
 
     /// True when the action group just completed invoked an explicit repair

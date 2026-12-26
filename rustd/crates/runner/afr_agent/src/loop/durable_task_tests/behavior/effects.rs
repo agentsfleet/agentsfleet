@@ -107,3 +107,34 @@ async fn a_head_the_page_did_not_confirm_stops_the_run_and_saves_nothing() -> cr
     }
     Ok(())
 }
+
+// Value: protects=a message a person sends while the run reads its task reaches
+// the model instead of blocking the task; fails_when=a newer input between the
+// two reads counts as a disagreement, or the second walk takes the run's own
+// commit for another writer's; seam=the read after the publication page, with
+// and without a publication it confirms.
+#[tokio::test]
+async fn an_input_sent_between_two_reads_is_taken_before_the_next_action() -> crate::Result<()> {
+    for effects in [vec![], vec![publication_fixture::Publisher::receipt()]] {
+        let mut native = receipts();
+        if let Some(task) = native.goals.inputs.current_durable_task.as_mut() {
+            task.target = pull_request("a", "b");
+        }
+        native.moved_after_first_read = (!effects.is_empty()).then(|| pull_request("c", "d"));
+        native.effects = effects;
+        native.inputs = vec![accepted(ITEM, 1)];
+        native.inputs_from = 1;
+        let script = Script::new([vec![say("Awaiting checks."), ended(false)]]);
+
+        let output = execute(&script, &native, None).await?;
+
+        let sent = recovery::first_messages(&script)?;
+        assert_eq!(
+            recovery::user_text_count(&sent, "Preserve the existing tests"),
+            1
+        );
+        let report = output.task.ok_or_else(crate::decision::unavailable)?;
+        assert_eq!(report.covered_input_sequence, 1);
+    }
+    Ok(())
+}

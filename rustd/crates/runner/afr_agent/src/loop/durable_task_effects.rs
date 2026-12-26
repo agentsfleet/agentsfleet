@@ -7,9 +7,12 @@ use af_wire::durable_task::{
 };
 
 impl Harness<'_, '_> {
-    pub(super) async fn reconcile_durable_task_effects(&mut self) -> Result<()> {
+    /// Reads what became of every publication the run has not settled yet,
+    /// then the task again. Answers whether the task has an input, sent
+    /// meanwhile, that the run has not taken yet.
+    pub(super) async fn reconcile_durable_task_effects(&mut self) -> Result<bool> {
         let Some(prepared) = self.task.as_mut() else {
-            return Ok(());
+            return Ok(false);
         };
         let durable_task_id = prepared
             .inputs
@@ -82,12 +85,13 @@ impl Harness<'_, '_> {
 
     /// Reads the task again after the walk and keeps the read only when its
     /// cursors are the ones the walk reached. `own_head` is the commit of the
-    /// last publication the walk saw confirmed.
+    /// last publication the walk saw confirmed. A newer input is no
+    /// disagreement: a person may send one between any two reads.
     async fn read_reconciled(
         &mut self,
         durable_task_id: &str,
         own_head: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let prepared = self.task.as_mut().ok_or_else(unavailable)?;
         let mut inputs = self
             .shared
@@ -109,10 +113,11 @@ impl Harness<'_, '_> {
             || current.confirmed_effect_watermark != self.confirmed_effect_watermark
             || current.effect_cursor != self.reconciled_effect_ordinal
             || current.covered_input_sequence != self.incorporated_input_sequence
-            || current.input_sequence != self.incorporated_input_sequence
+            || current.input_sequence < self.incorporated_input_sequence
         {
             return Err(unavailable());
         }
+        let newer_input = current.input_sequence > self.incorporated_input_sequence;
         // A head this walk did not confirm is another writer's: a refusal
         // moved the task to it after the read before this one.
         let off_head = super::durable_task::changed_head(
@@ -130,7 +135,7 @@ impl Harness<'_, '_> {
             self.off_head = true;
             return Err(unavailable());
         }
-        Ok(())
+        Ok(newer_input)
     }
 }
 
