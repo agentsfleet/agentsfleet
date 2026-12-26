@@ -33,6 +33,7 @@ export const NOT_KEPT_NOTE = "Full output wasn't kept for this call.";
 export const READ_FAILED_NOTE = "Couldn't read the full output; this is what the thread kept.";
 export const OUTPUT_CUT_NOTE = "The output was cut short.";
 export const ARGS_NOT_KEPT_NOTE = "The arguments were too large to keep.";
+// not a limit: the rest opens on a click
 const INLINE_OUTPUT_ROWS = 200;
 const OUTPUT_TITLE = "Output";
 const COPY_OUTPUT_LABEL = "Copy output";

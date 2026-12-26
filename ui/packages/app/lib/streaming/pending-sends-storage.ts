@@ -74,6 +74,7 @@ const MS_PER_HOUR = 3_600_000;
 const HOURS_PER_DAY = 24;
 /** How long a dismissal is remembered: long enough for every open tab to hear
  * of it, and then gone, or the tombstones would fill the browser's storage. */
+// limit: AP07
 export const DISMISSAL_TTL_MS = HOURS_PER_DAY * MS_PER_HOUR;
 
 /** What a ledger still holds. A person's unsent words stay until they send or

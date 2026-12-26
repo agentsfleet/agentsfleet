@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+// not a limit: the widest number the database holds
 export const MAX_NANOS = 9_223_372_036_854_775_807n;
 const MIN_NANOS = -MAX_NANOS - 1n;
 export const nanosSchema = z.string().refine(

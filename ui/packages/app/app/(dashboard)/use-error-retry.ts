@@ -40,9 +40,11 @@ import { usePathname } from "next/navigation";
 // is one problem, and backing off is the right response to it.
 
 /** Delay before each of the first automatic attempts. */
+// limit: AP04
 export const RETRY_DELAYS_MS: readonly number[] = [3_000, 6_000, 12_000];
 
 /** Delay before every attempt after those. There is no last one. */
+// limit: AP04
 export const STEADY_RETRY_MS = 30_000;
 
 /** How often the countdown label re-renders. One second, so it reads as seconds. */
@@ -51,6 +53,7 @@ const TICK_MS = 1_000;
 const MS_PER_SECOND = 1_000;
 
 /** How long after a retry starts a failure still belongs to it. A page that breaks later is a new incident. */
+// not a limit: it only chooses which failure a retry counts for
 export const INCIDENT_WINDOW_MS = 30_000;
 
 // Survive the boundary remount that a failed retry causes.

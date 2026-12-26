@@ -33,6 +33,7 @@ const SPAN_ID_LEN = 16;
 const NS_PER_MS = 1_000_000n;
 // OpenTelemetry's own default for one export (`OTEL_EXPORTER_OTLP_TIMEOUT`).
 // Only a trace is lost past it, never a person's work.
+// limit: TE05
 const EXPORT_TIMEOUT_MS = 10_000;
 const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
 const ZERO_TRACE_ID = "00000000000000000000000000000000";

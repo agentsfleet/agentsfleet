@@ -26,6 +26,7 @@ import {
 } from "../../errors/index.ts";
 
 const TURNS_LISTED = "Fleet turns" as const;
+// not a limit: it shortens a table cell; the full text has its own command
 const PREVIEW_MAX = 80;
 
 

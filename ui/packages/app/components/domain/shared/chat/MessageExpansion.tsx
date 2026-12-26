@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { CaretDownIcon, CaretUpIcon } from "@phosphor-icons/react/ssr";
 import { Button } from "@agentsfleet/design-system";
 
+// not a limit: the rest opens on a click
 const LONG_MESSAGE_CHARACTERS = 1000;
 const MESSAGE_PREVIEW_CHARACTERS = 600;
 const fullText = (text: string) => text;

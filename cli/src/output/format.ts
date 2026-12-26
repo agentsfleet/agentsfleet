@@ -99,6 +99,7 @@ export interface EntityTableSpec {
   readonly ageKey?: string | null;
 }
 
+// not a limit: it only chooses a table layout
 const NARROW_THRESHOLD = 80;
 const HORIZONTAL_RULE = "─";
 const TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/gu;

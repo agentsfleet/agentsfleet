@@ -5,6 +5,7 @@ import { detectColorMode } from "./capability.ts";
 import { REDUCED_MOTION_ENV } from "../constants/env.ts";
 import { visibleLength } from "./text.ts";
 
+// not a limit: it only paces an animation
 const FRAME_MS = 110;
 const FRAMES = "⠃⠉⠘⠰⢠⣀⡄⠆";
 const activeStreams = new WeakMap<WritableStreamLike, (() => void) | null>();

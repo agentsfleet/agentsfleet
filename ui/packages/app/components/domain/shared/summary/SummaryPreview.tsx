@@ -7,6 +7,7 @@ import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 
 export type SummaryPreviewKind = keyof typeof LIST_LABEL;
 
+// not a limit: the rest opens on a click
 export const SUMMARY_PREVIEW_ROWS = 3;
 const LIST_LABEL = {
   files: "Changed file paths",

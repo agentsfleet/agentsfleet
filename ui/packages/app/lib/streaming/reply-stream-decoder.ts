@@ -1,10 +1,13 @@
 import type { StreamTextKind } from "@/lib/api/turns";
 
+// not a limit: it only paces drawing
 const RENDER_INTERVAL_MS = 50;
 // Aim to spend a quarter of the interval rendering. At the browser's 50 ms
 // long-task threshold this reaches the previous 200 ms burst cadence.
 const RENDER_SHARE = 0.25;
+// not a limit: it only paces drawing
 const MAX_RENDER_INTERVAL_MS = 200;
+// not a limit: past it the page draws at once
 export const MAX_PENDING_CHARS = 64 * 1024;
 
 export type ReplyDelta = {

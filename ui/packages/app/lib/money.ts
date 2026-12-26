@@ -4,6 +4,7 @@ const NANO_DIGITS = 9;
 const MIN_DECIMALS = 2;
 const HALF = 2n;
 const INTEGER_FORMATTER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+// not a limit: it only chooses how an amount is written
 export const MIN_VISIBLE_NANOS = 50_000n;
 export const SUBVISIBLE_AMOUNT_LABEL = "<$0.0001";
 const SUBVISIBLE_DEBT_LABEL = ">-$0.0001";

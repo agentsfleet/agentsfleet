@@ -40,8 +40,10 @@ export interface OAuthTokens {
 export const OAUTH_SCOPE = "openid profile email offline_access" as const;
 export const RETRY_LOGIN = "retry `agentsfleet login`";
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+// limit: CL03
 export const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
 /** The body bound the server reads its own identity replies under. */
+// limit: CL03
 export const MAX_OAUTH_RESPONSE_BYTES = 1024 * 1024;
 const ERR_OAUTH_EXCHANGE = "UZ-AUTH-025" as const;
 

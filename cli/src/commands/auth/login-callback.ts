@@ -18,6 +18,7 @@ export type CallbackDecision =
   | { readonly status: typeof CALLBACK_STATUS.canceled };
 
 const STAGE = { waiting: "waiting", finalizing: "finalizing", closed: "closed" } as const;
+// limit: CL03
 const IDLE_TIMEOUT_SECONDS = 30;
 const REFUSAL = "This terminal cannot accept that authorization. Start a new sign-in.";
 

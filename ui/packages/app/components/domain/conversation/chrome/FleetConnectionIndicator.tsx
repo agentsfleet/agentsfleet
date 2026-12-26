@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Spinner } from "@agentsfleet/design-system";
 import { CONNECTION_STATUS, type ConnectionStatus } from "../stream/useFleetTurnStream";
 
+// not a limit: it only delays a label
 const CONNECTING_DELAY_MS = 300;
 
 /** A slow, empty chat has one centered wait state. Arrival clears it silently. */

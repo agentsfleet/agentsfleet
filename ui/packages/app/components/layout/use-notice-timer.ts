@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
 
 /** Long enough to read a sentence, an error included. */
+// limit: AP06
 export const NOTICE_MS = 8_000;
 
 /**

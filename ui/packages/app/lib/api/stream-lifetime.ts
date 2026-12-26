@@ -3,6 +3,7 @@
 // browser leaves or gives up on its silence, or at the same renewal.
 
 /** Vercel ends a function's response, streamed or not, at 300 seconds. */
+// limit: AP02
 export const STREAM_ROTATION_MS = 240_000;
 
 type Failure = {error: unknown};

@@ -8,10 +8,13 @@ export const TurnUploadSchema = z.object({
 });
 export type TurnUpload = z.infer<typeof TurnUploadSchema>;
 
+const BYTES_PER_KIB = 1024;
+const BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB;
+
 export function formatUploadSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Number((bytes / 1024).toFixed(1))} KiB`;
-  return `${Number((bytes / (1024 * 1024)).toFixed(1))} MiB`;
+  if (bytes < BYTES_PER_KIB) return `${bytes} B`;
+  if (bytes < BYTES_PER_MIB) return `${Number((bytes / BYTES_PER_KIB).toFixed(1))} KiB`;
+  return `${Number((bytes / BYTES_PER_MIB).toFixed(1))} MiB`;
 }
 
 export function buildMultipartRequest(request: object, files: readonly File[]): FormData {

@@ -30,7 +30,9 @@ export interface DeviceAuthorizationResponse {
 export type SleepFn = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
+// limit: CL03
 const DEFAULT_POLL_INTERVAL_SECONDS = 5;
+// limit: CL03
 const SLOW_DOWN_INCREMENT_SECONDS = 5;
 const ERR_DEVICE_CODE_EXPIRED = "UZ-AUTH-003" as const;
 const DETAIL_DEVICE_CODE_EXPIRED = "device code expired before authorization completed" as const;

@@ -18,6 +18,7 @@ import { turnSaveNotices } from "./turn-save-notices";
  * The smallest run that earns collapsing. Two identical deliveries already
  * read as a stuck record; one is just a turn.
  */
+// not a limit: it only groups rows
 export const MIN_GROUP_RUN = 2;
 
 export const ENTRY_KIND = {

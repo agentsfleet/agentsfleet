@@ -8,6 +8,7 @@ import { determineAgent } from "@vercel/detect-agent";
 import { Effect, Layer, Option } from "effect";
 import { AiTool } from "./ai-tool.service.ts";
 
+// limit: TE05
 const DETECT_TIMEOUT_MS = 250;
 
 function normalizeToolName(name: string): string {

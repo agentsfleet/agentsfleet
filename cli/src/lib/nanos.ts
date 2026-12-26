@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+// not a limit: the widest number the database holds
 const MAX_NANOS = 9_223_372_036_854_775_807n;
 const MIN_NANOS = -MAX_NANOS - 1n;
 const DECIMAL = /^(?:0|[1-9][0-9]*)$/;

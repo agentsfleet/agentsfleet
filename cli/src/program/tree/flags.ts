@@ -56,6 +56,7 @@ const PAGE_SIZE = "How many to show" as const;
 // The floor is a shape check: a count of zero or less is not a page size. No
 // ceiling sits beside it; the server bounds its own `limit` and its refusal
 // names the number, so a copy here would only drift from it.
+// limit: DM05
 const LIST_LIMIT_MIN = 1;
 
 // The placeholder a flag advertises in help: `--limit <n>`, `--cursor <token>`.

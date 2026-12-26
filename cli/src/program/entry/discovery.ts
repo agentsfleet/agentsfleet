@@ -49,6 +49,7 @@ interface DiscoveryInput {
 // Help and completions answer without the caller's scopes too, only listing
 // more than the caller may use. So a slow server delays them this long and no
 // longer; no request a person asked for is on a clock.
+// not a limit: past it, help lists every command
 const SCOPES_MAX_WAIT_MS = 10_000;
 
 const END_OF_FLAGS = "--" as const;

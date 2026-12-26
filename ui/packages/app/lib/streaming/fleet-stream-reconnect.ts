@@ -7,14 +7,19 @@
 
 // How many fast attempts run before the person is told, and the pace slows.
 // The client keeps trying.
+// limit: AP04
 export const FAST_RECONNECT_ATTEMPTS = 5;
 // The unhurried cadence a not-live connection keeps trying on. An outage that
 // outlasts the fast attempts is usually minutes long, not seconds, and the
 // operator should not have to press a button to come back from it.
+// limit: AP04
 export const OFFLINE_RETRY_MS = 30_000;
 
+// limit: AP04
 const RECONNECT_BACKOFF_BASE_MS = 1_000;
+// limit: AP04
 const RECONNECT_BACKOFF_CAP_MS = 15_000;
+// limit: AP04
 const RECONNECT_MAX_BACKOFF_ATTEMPTS = 5;
 
 // Equal jitter: scale a computed delay by a random factor in [0.5, 1.0). Many

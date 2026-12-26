@@ -6,6 +6,7 @@ const activitySchema = z.object({browser_name: z.string().nullish(), device_type
   city: z.string().nullish(), country: z.string().nullish(), is_mobile: z.boolean().nullish()});
 const sessionSchema = z.object({id: z.string().min(1), user_id: z.string().min(1), status: z.string(),
   last_active_at: z.number().nullish(), latest_activity: activitySchema.nullish()});
+// limit: AP08
 const pageSchema = z.object({data: z.array(sessionSchema).max(50), total_count: z.number().int().nonnegative()});
 export type IdentitySession = z.infer<typeof sessionSchema>;
 

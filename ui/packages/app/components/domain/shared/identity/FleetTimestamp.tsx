@@ -6,6 +6,7 @@ import { Time, cn, formatTimeAbsolute, formatTimeRelative, sameCalendarDay, useC
 // When a row happened, relative to one clock every row shares. Split out of
 // `FleetMessageRow` at its length cap.
 
+// not a limit: it only redraws a time
 const RELATIVE_TIME_REFRESH_MS = 30_000;
 const RelativeNowContext = createContext<Date | null>(null);
 

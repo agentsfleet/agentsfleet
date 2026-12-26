@@ -7,6 +7,7 @@ import {SCHEDULE_RUN_STATE} from "@/lib/api/schedule-types";
 import {scheduleStateText} from "@/lib/api/schedule-status";
 
 // setTimeout holds its delay in a signed 32-bit integer; a longer one fires at once.
+// not a limit: the longest wait a browser timer holds; a longer one is set again
 const MAX_TIMER_MS = 2_147_483_647;
 const WAKEUP_PREFIX = "text-foreground @max-[8.75rem]:sr-only";
 

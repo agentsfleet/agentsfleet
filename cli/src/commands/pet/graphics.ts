@@ -11,6 +11,7 @@ const ATTRIBUTES = `${ESC}[?`;
 const QUERY = `${GRAPHICS}i=${QUERY_ID},s=1,v=1,a=q,t=d,f=24;AAAA${END}${ESC}[c`;
 const OK = `${GRAPHICS}i=${QUERY_ID};OK${END}`;
 // Some terminal emulators never reply to device attributes queries.
+// not a limit: a terminal that says nothing only gets the plain picture
 const REPLY_TIMEOUT_MS = 250;
 
 export function orbitGraphicsProbe(screen: WritableStreamLike, style?: StyleOpts) {
