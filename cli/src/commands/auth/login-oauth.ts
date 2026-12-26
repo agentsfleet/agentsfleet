@@ -17,6 +17,7 @@ import { AUTH_CLI_CONFIG_PATH } from "../../lib/api-paths.ts";
 import { isRecord, isString } from "../../lib/guards.ts";
 import { decodeTokenPayload } from "../../program/auth-token.ts";
 import { HttpClient } from "../../services/http-client.ts";
+import { isSafeEndpointUrl, isSafeSameOrigin } from "./login-oauth-endpoint.ts";
 
 export interface CliOAuthConfig {
   readonly issuer: string;
@@ -299,25 +300,8 @@ export const revokeRefreshToken = (
   );
 };
 
-export const isSafeEndpointUrl = (raw: string): boolean => {
-  try {
-    const parsed = new URL(raw);
-    if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
-    if (parsed.protocol === "https:") return true;
-    return parsed.protocol === "http:" && isLoopbackHost(parsed.hostname);
-  } catch {
-    return false;
-  }
-};
-
-const isSafeSameOrigin = (candidate: string, issuer: string): boolean =>
-  isSafeEndpointUrl(candidate) && new URL(candidate).origin === new URL(issuer).origin;
-
 const base64Url = (bytes: Uint8Array): string =>
   Buffer.from(bytes).toString("base64url");
-
-const isLoopbackHost = (hostname: string): boolean =>
-  hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 
 export const readBoundedText = async (response: Response, maxBytes: number): Promise<string> => {
   const declared = Number(response.headers?.get("content-length"));

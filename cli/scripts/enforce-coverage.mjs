@@ -52,8 +52,8 @@ function runTests() {
   // under parallel test-lane load; give the built-binary spawns realistic time.
   const result = spawnSync("bun", ["test", "--coverage", "--timeout", "30000"], {
     cwd: CLI_DIR,
-    // Straight through: a pipe held here is cut when this script exits, which
-    // once hid the one failing test from a CI log.
+    // Inherited, because a pipe held here is cut when this script exits and the
+    // failing test's output is lost.
     stdio: ["ignore", "inherit", "inherit"],
   });
   if (result.status !== 0) {

@@ -160,12 +160,12 @@ describe("status", () => {
 
   test("reads every page, as text and as JSON", async () => {
     const row = (id: string, name: string) => ({ id, name, status: "active", events_processed: "1", budget_used_nanos: "0", created_at: "2026-11-01T00:00:00Z", note: name });
-    const pages = new Map([[null, { items: [row(FLEET_ID, "first-page")], next_cursor: "a" }],
-      ["a", { items: [row(IDLE_ID, "second-page")], next_cursor: "b" }], ["b", { items: [row(FLEET_ID, "last-page")], next_cursor: null }]] as const);
+    const pages = new Map<string | null, object>([[null, { items: [row(FLEET_ID, "first-page")], next_cursor: "a" }],
+      ["a", { items: [row(IDLE_ID, "second-page")], next_cursor: "b" }], ["b", { items: [row(FLEET_ID, "last-page")], next_cursor: null }]]);
     await authedScope(async () => {
       const routes: MockRoutes = {
         [`GET /v1/workspaces/${WS_ID}/fleets`]: (_req, url) =>
-          jsonResponse(200, { ...pages.get(url.searchParams.get("starting_after") as null), total: null }),
+          jsonResponse(200, { ...pages.get(url.searchParams.get("starting_after")), total: null }),
       };
       await withMockApi(routes, async (apiUrl, calls) => {
         const run = async (args: string[]) => {

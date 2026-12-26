@@ -6,8 +6,6 @@ import { ServerError, type CliError } from "../errors/index.ts";
 import { HttpClient } from "../services/http-client.ts";
 import { QUERY_STARTING_AFTER } from "./api-paths.ts";
 
-const BAD_GATEWAY = 502;
-
 interface Page<Row> {
   readonly items: ReadonlyArray<Row>;
   readonly next_cursor?: string | null;
@@ -19,13 +17,20 @@ interface EveryPage<Row> {
   readonly items: ReadonlyArray<Row>;
 }
 
+const BAD_GATEWAY = 502;
+const CURSOR_REPEATED = Object.freeze({
+  fleet: "FLEET_LIST_CURSOR_REPEATED",
+  schedule: "SCHEDULE_LIST_CURSOR_REPEATED",
+  subagent: "SUBAGENT_LIST_CURSOR_REPEATED",
+});
+
 /**
  * Every row of the list at `path`, following `next_cursor` until the server
  * reports no next page. A cursor already followed fails the walk, because
  * following it again would replay the same pages forever.
  */
 export const readEveryPage = <Row>(
-  what: "fleet" | "schedule" | "subagent",
+  what: keyof typeof CURSOR_REPEATED,
   path: string,
   token: Redacted<string>,
   decode: (body: unknown) => Effect.Effect<Page<Row>, ServerError>,
@@ -47,7 +52,7 @@ export const readEveryPage = <Row>(
       return yield* Effect.fail(new ServerError({
         detail: `the ${what} list repeated a page cursor`,
         suggestion: "retry; if it persists, report the server's repeating next_cursor",
-        code: `${what.toUpperCase()}_LIST_CURSOR_REPEATED`, status: BAD_GATEWAY, requestId: null,
+        code: CURSOR_REPEATED[what], status: BAD_GATEWAY, requestId: null,
       }));
     }
     followed.add(next);
