@@ -35,7 +35,7 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe("connector recovery through the dashboard proxy", () => {
-  // Pin the provider grammar, including its upper bound and separators.
+  // Pin the provider grammar: its separators, and that a name has no length limit.
   it.each(["github", "slack", "jira", "linear", "zoho", "a".repeat(65), "custom_provider-1"])("lets an expired %s session reach recovery without exchanging a code", async provider => {
     const { request } = await visit(`/api/connectors/${provider}/callback${CALLBACK_QUERY}`);
     expect(protect).not.toHaveBeenCalled();

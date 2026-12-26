@@ -278,7 +278,7 @@ export type ActivityLiveFrame = (
       pending_approvals: number;
     } & FleetCountersSnapshot)
 
-  // A human answered, or the window closed with no answer. The turn is null
+  // A person answered, or the fleet was archived. The turn is null
   // for a gate raised outside a run (a standing grant).
   | ({
       kind: typeof FRAME_KIND.GATE_RESOLVED;

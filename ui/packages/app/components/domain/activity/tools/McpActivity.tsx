@@ -4,12 +4,15 @@ import { MCP_NAME } from "./presentation/mcp-label";
 import { keptRows, linesLeftOut } from "./presentation/kept-output";
 import { ToolDisclosure } from "./ToolDisclosure";
 import { useState } from "react";
+import { List, ListItem } from "@agentsfleet/design-system";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { useFleetScope, type FleetScope } from "@/components/domain/conversation/stream/FleetScope";
 import { TOOL_CALL_READ } from "@/lib/streaming/fleet-tool-call-reader";
 import { useToolCallRead } from "./use-tool-call-read";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import type { ToolResult } from "../replies/fleetReplyMessage";
+
+type ResultProps = {outcome: ToolResult; turnId?: string; settled?: boolean};
 
 const sensitive = /headers?|authorization|cookies?|tokens?|secrets?|password|api[-_]?key|bearer\s/i;
 // What stands where text was kept back, so a reader knows something was there.
@@ -37,8 +40,8 @@ function SearchResults({outcome}: {outcome?: ToolResult}) {
   // A tool described over several lines makes a line count a guess, so it is not given.
   const each = kept.length > 0 && tools.length + 1 >= kept.filter(Boolean).length;
   return <>
-    {tools.length > 0 && <ul aria-label="Discovered tools" className="flex flex-wrap gap-sm">{tools.map(line =>
-      <li className="rounded-sm bg-muted px-sm font-mono text-label" key={line}>{safeLine(line)}</li>)}</ul>}
+    {tools.length > 0 && <List variant="plain" aria-label="Discovered tools" className="flex flex-wrap gap-sm space-y-0">{tools.map(line =>
+      <ListItem className="rounded-sm bg-muted px-sm font-mono text-label" key={line}>{safeLine(line)}</ListItem>)}</List>}
     {missing > 0 && <p>{each ? `${missing} more ${missing === 1 ? "tool" : "tools"}` : "More was found than is shown here."}</p>}
   </>;
 }
@@ -51,8 +54,6 @@ function FullResult({scope, turnId, callId}: {scope: FleetScope; turnId: string;
   if (read.kind !== TOOL_CALL_READ.FULL) return <p>Full output is unavailable.</p>;
   return <><pre className={code}>{resultText(read.call.output)}</pre>{read.call.outputTruncated && <p>The output was cut short.</p>}</>;
 }
-
-type ResultProps = {outcome: ToolResult; turnId?: string; settled?: boolean};
 
 /** The whole recorded output, read when it is asked for. */
 function ReadFullResult({outcome: {callId}, turnId, settled}: ResultProps) {

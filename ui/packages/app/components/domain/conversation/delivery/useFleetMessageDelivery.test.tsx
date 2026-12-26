@@ -36,7 +36,7 @@ const REPLAYED = { ok: true, data: { status: "accepted", turn_id: TURN_ID, repla
 const RUN_TURN_ID = "0190d5c2-7e1a-7000-8000-00000000e00f";
 const FOLDED = { ok: true, data: { status: "accepted", turn_id: TURN_ID, replayed: false, disposition: "folded", folded_into_turn_id: RUN_TURN_ID } };
 const OPERATION_CONFLICT = { ok: false, error: "conflict", status: 409, errorCode: ERROR_CODE.AGENTSFLEET_OPERATION_CONFLICT };
-// Twenty times what a send was once given.
+// Ten minutes: far longer than any send takes, to show that no clock ends it.
 const LONG_MS = 600_000;
 const never = () => new Promise<never>(() => undefined);
 

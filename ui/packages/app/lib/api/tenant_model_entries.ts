@@ -16,16 +16,8 @@ export type TenantModelEntryPageResult = TenantModelEntryList & {
   total: number | null;
 };
 
-// ONE page per call, as long as the server makes it. This replaced a walk that followed
-// `next_cursor` to exhaustion on every ordinary visit to the Models page.
-//
-// That walk existed for a real reason — reading a single page would drop every
-// entry past the server's page size *silently*, with nothing to tell the user
-// the rest existed. Paging reintroduces exactly that hazard, so the protection
-// is REPLACED rather than removed: `next_cursor` and `total` come back with the
-// page, and Invariant 5 requires the caller to render what it has not loaded
-// instead of leaving it to be inferred from a button. Dropping the walk without
-// that disclosure would be a regression wearing a performance costume.
+// One page per call, as long as the server makes it. The caller must show
+// `next_cursor` and `total`, so entries it has not read are never hidden.
 export async function listTenantModelEntries(
   token: string,
   startingAfter: string | null = null,
