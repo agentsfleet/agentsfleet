@@ -858,6 +858,12 @@ API keys, dashboard tokens and CLI tokens are refused on `/mcp`. Boot refuses a 
 
 **What an app may do.** An app holds the person's live scopes, narrowed by the token's `scope` claim. It never holds more than `fleet:read` and `fleet:write` (`rustd/crates/daemon/afd_auth/src/scope_grant.rs`). A `403` asks for more scope only when the grant is short, because asking again cannot help a person who lacks the scope.
 
+**What ends an app's access.** The daemon checks a token by itself, so it cannot see that the identity provider revoked one. Clerk's access tokens last one day.
+
+Removing a person's fleet scopes at the provider works sooner, because the daemon reads live scopes again after one minute (`DEFAULT_TTL`, `rustd/crates/daemon/afd_identity/src/capability.rs`). While the provider does not answer, the last read can serve for up to 15 minutes. Remove `fleet:admin` too: an account owner holds only that one, and it includes the other two.
+
+The [MCP server playbook](../playbooks/operations/mcp_server/001_playbook.md#cut-off-one-app-or-one-person) has the steps, and what else they stop.
+
 **Tools.** Each tool is an API route marked `x-mcp-tool`, and a call runs through that route's own scope and ownership checks. A tool stops when its app disconnects, as a route does. After changing a marked route, regenerate the tools with the command in `public/AGENTS.md`.
 
 **What a message may be.** `rustd/crates/daemon/afd_api/src/mcp/message.rs` reads each message before the MCP library does, up to the size of the longest text. It refuses one that holds more small values than that text would cost, because the library copies every value several times.
