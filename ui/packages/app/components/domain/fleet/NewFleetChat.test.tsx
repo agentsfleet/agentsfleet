@@ -7,6 +7,7 @@ import { FLEET_DETAIL, FLEET_ID, MODEL, TURN_ID, WORKSPACE, response } from "@/t
 import { SEND_LABEL, UUID_V7 } from "@/tests/fleet-thread/steer-copy";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
 import { DIRECT_FILES_UNAVAILABLE } from "@/lib/api/message-files";
+import { registerBrowserTokenSource, reloadBrowserApiConfig } from "@/lib/auth/browser-api";
 import * as fleetClient from "@/lib/api/fleet-client";
 import { NewFleetChat } from "./NewFleetChat";
 import { useFleetCreation } from "./useFleetCreation";
@@ -31,22 +32,24 @@ let modelReads: string[];
 let modelAnswers: (() => Response | Promise<Response>)[];
 let answers: (() => Response | Promise<Response>)[];
 let posts: {message: string; operation_id: string; model_ref?: string}[];
+let uploads: FormData[];
 
 beforeEach(() => {
   models = [MODEL, DEFAULT_MODEL]; modelReads = []; modelAnswers = [];
-  answers = []; posts = []; mint.fail = false; navigation.replace.mockReset();
+  answers = []; posts = []; uploads = []; mint.fail = false; navigation.replace.mockReset();
   vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
     if (path === MODEL_LIST && init.method === "GET") {
       modelReads.push(path);
       return modelAnswers.shift()?.() ?? response({items: models, next_cursor: null}, 200);
     }
+    if (init.body instanceof FormData) {uploads.push(init.body); throw new TypeError("Failed to fetch");}
     if (path !== CREATE || init.method !== "POST") return response({}, 599);
     if (typeof init.body === "string") posts.push(JSON.parse(init.body));
     const next = answers.shift();
     return next ? next() : CREATED();
   }));
 });
-afterEach(() => {cleanup(); vi.unstubAllGlobals();});
+afterEach(() => {cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); registerBrowserTokenSource(null); reloadBrowserApiConfig();});
 
 function mount() {
   return render(<TooltipProvider><NewFleetChat workspace={WORKSPACE} /></TooltipProvider>);
@@ -227,8 +230,9 @@ describe("the creation owner", () => {
   });
 
   it("says plainly that sending broke off when the connection resets during an upload, and keeps the file", async () => {
-    const api = await import("@/lib/auth/browser-api");
-    using direct = vi.spyOn(api, "directFilesFetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
+    reloadBrowserApiConfig();
+    registerBrowserTokenSource(async () => "browser-session");
     mount();
     fireEvent.click(screen.getByRole("button", {name: "Attach files"}));
     const file = new File(["hello"], "recording.mov", {type: "video/quicktime"});
@@ -241,9 +245,7 @@ describe("the creation owner", () => {
     expect(composer().value).toBe(MESSAGE);
     expect(screen.getAllByTitle(file.name).length).toBeGreaterThan(0);
     await act(async () => {fireEvent.click(screen.getByRole("button", {name: "Resend"}));});
-    expect(direct).toHaveBeenCalledTimes(2);
-    const bodies = direct.mock.calls.map(([, init]) => init.body as FormData);
-    expect(bodies.map(body => (body.get("file") as File).name)).toEqual([file.name, file.name]);
+    expect(uploads.map(body => (body.get("file") as File).name)).toEqual([file.name, file.name]);
   });
 
   it("sends nothing for an empty message, and ignores a Resend or Dismiss for another operation", async () => {
