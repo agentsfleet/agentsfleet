@@ -20,7 +20,8 @@ use tokio::task::JoinSet;
 
 use self::http::{
     BranchRow, CachedRepos, DEFAULT_API_BASE, InstallationRepositoriesBody, REPOS_PER_PAGE,
-    api_url, build_cache, build_cached, fetch_json, push_active_repos, repo_page_url,
+    api_url, build_cache, build_cached, collect_page_result, fetch_json, push_active_repos,
+    repo_page_url,
 };
 
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -226,22 +227,6 @@ impl LiveGithubDirectory {
         }
         Ok(())
     }
-}
-
-fn collect_page_result(
-    joined: Result<
-        Result<Option<InstallationRepositoriesBody>, GithubDiscoveryError>,
-        tokio::task::JoinError,
-    >,
-    collected: &mut Vec<GithubRepository>,
-) -> Result<(), GithubDiscoveryError> {
-    let page_res = joined.map_err(|_join| {
-        GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
-    })??;
-    if let Some(body) = page_res {
-        push_active_repos(collected, body.repositories);
-    }
-    Ok(())
 }
 
 impl GithubDirectory for LiveGithubDirectory {

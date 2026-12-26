@@ -189,6 +189,22 @@ pub(super) fn push_active_repos(
     }
 }
 
+pub(super) fn collect_page_result(
+    joined: Result<
+        Result<Option<InstallationRepositoriesBody>, GithubDiscoveryError>,
+        tokio::task::JoinError,
+    >,
+    collected: &mut Vec<GithubRepository>,
+) -> Result<(), GithubDiscoveryError> {
+    let page_res = joined.map_err(|_join| {
+        GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
+    })??;
+    if let Some(body) = page_res {
+        push_active_repos(collected, body.repositories);
+    }
+    Ok(())
+}
+
 pub(super) fn build_cached(mut repos: Vec<GithubRepository>) -> CachedRepos {
     repos.sort_by(|a, b| {
         a.full_name
