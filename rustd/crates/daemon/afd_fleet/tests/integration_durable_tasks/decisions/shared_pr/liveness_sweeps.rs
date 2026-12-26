@@ -311,16 +311,16 @@ async fn verify_backoff_and_immediate_cancel(case: &Case) {
 
 async fn age_head_refresh_retry_timer(db: &afd_db::Db, pr_task_id: &af_core::id::Uuid7) {
     let mut conn = db.acquire().await.expect("conn");
-    sqlx::query(
+    let aged = sqlx::query(
         "UPDATE loops.timers SET fire_at = $1 \
-         WHERE durable_task_id = $2 AND timer_type = 'head_refresh_retry' \
-           AND fired_at IS NULL AND cancelled_at IS NULL",
+         WHERE durable_task_id = $2 AND timer_type = 'head_refresh_retry'",
     )
     .bind(clock::before(clock::now(), Duration::from_secs(1)).to_sqlx())
     .bind(pr_task_id)
     .execute(&mut *conn)
     .await
     .expect("age retry timer");
+    assert_eq!(aged.rows_affected(), 1, "every retry arms the same row");
 }
 
 async fn verify_immediate_pause_and_cancel(

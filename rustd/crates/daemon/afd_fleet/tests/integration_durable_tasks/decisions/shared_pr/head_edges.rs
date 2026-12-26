@@ -3,8 +3,12 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
+use af_wire::durable_task::DurableTaskState;
 use afd_db::test_util::mint_id;
-use afd_fleet::durable_task::{DurableTaskReportOwner as _, HeadRefresh};
+use afd_fleet::durable_task::{
+    DurableTaskLifecycle as _, DurableTaskReportOwner as _, HeadRefresh, HeadRefreshRetryOutcome,
+};
+use serde_json::json;
 use sqlx::Connection as _;
 
 use super::{
@@ -17,6 +21,61 @@ use afd_fleet::test_util::github::{Server, script_head_moved};
 #[tokio::test]
 async fn integration_head_refresh_edges() {
     exercise(head_refresh_edges).await;
+}
+
+// Value: protects=a task whose repository or pull request GitHub no longer shows
+// stops asking for it and tells its person what to check; fails_when=the task
+// stays ready and is asked for every minute without end, or it blocks without a
+// word; seam=the head read before a run, the task's own row and the report turn
+// of the conversation that started it.
+#[tokio::test]
+async fn integration_a_task_whose_pull_request_is_gone_is_blocked_and_says_why() {
+    for status in [404, 410, 451] {
+        exercise(async |case: &Case| Box::pin(gone(case, status)).await).await;
+    }
+}
+
+async fn gone(case: &Case, status: u16) {
+    let fixture = Decisions::create(case).await;
+    let [task_id] = bind_shared_pr_tasks(&fixture, &["gone-pull-request"])
+        .await
+        .try_into()
+        .expect("one PR task");
+    let server = Server::start(vec![json!({
+        "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/pulls/101"},
+        "response": {"fixture_http_status": status, "fixture_http_body": {"message": "gone"}}
+    })])
+    .await;
+    let tasks = github_authority::tasks(&fixture, &server).await;
+
+    let refreshed = tasks.refresh_head(case.scope.clone(), task_id.clone());
+    assert_eq!(refreshed.await.expect("head"), HeadRefresh::Blocked);
+
+    let blocked = tasks.read(&case.scope, &task_id).await.expect("the task");
+    assert_eq!(blocked.context.state, DurableTaskState::Blocked, "{status}");
+    let actor = format!("durable_task_report:{}", task_id.as_str());
+    let told: String = sqlx::query_scalar(
+        "SELECT request_json::jsonb->>'summary' FROM loops.active_turns WHERE actor = $1",
+    )
+    .bind(&actor)
+    .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
+    .await
+    .expect("one report turn");
+    assert_eq!(
+        told,
+        "Work is blocked because GitHub no longer shows this repository or pull request. Check that both still exist and that the agentsfleet GitHub App can read the repository, then resume the task."
+    );
+    let now = af_core::clock::now();
+    let retried = tasks.schedule_head_refresh_retry(case.scope.clone(), task_id.clone(), now);
+    assert_eq!(
+        retried.await.expect("no retry"),
+        HeadRefreshRetryOutcome::Skipped
+    );
+    // GitHub is not asked again: the server holds no second reply.
+    let again = tasks.refresh_head(case.scope.clone(), task_id.clone());
+    assert_eq!(again.await.expect("not ready"), HeadRefresh::Proceed);
+    server.finish().await;
+    fixture.model.finish().await.expect("cleanup");
 }
 
 pub(super) async fn wait_for_blocked_waiter(db: &afd_db::Db, blocker_pid: i32) {

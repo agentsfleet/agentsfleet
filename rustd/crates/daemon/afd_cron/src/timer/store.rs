@@ -15,7 +15,6 @@ use crate::error::{Result, query};
 use crate::store::Refused;
 
 const CONTEXT_INSERT: &str = "insert timer";
-const CONTEXT_COUNT: &str = "count task timers";
 const CONTEXT_CANCEL: &str = "cancel fleet timer";
 const CONTEXT_CANCEL_SCHEDULE: &str = "cancel schedule timers";
 const CONTEXT_CANCEL_TASK: &str = "cancel task-scoped timers";
@@ -252,29 +251,6 @@ impl TimerStore {
             .await
             .map_err(query(CONTEXT_CANCEL_TASK))?;
         Ok(done.rows_affected())
-    }
-
-    /// Returns `(total, active)` counts of timers matching `(durable_task_id, timer_type, prompt)`.
-    ///
-    /// # Errors
-    /// Propagates datastore failures.
-    pub async fn count_for_task_prompt(
-        conn: &mut PgConnection,
-        durable_task_id: &Uuid7,
-        timer_type: TimerType,
-        prompt: &str,
-    ) -> Result<(u32, u32)> {
-        let (total, active): (i64, i64) = sqlx::query_as(queries::COUNT_TASK_TIMERS_BY_TYPE_PROMPT)
-            .bind(durable_task_id)
-            .bind(timer_type.as_str())
-            .bind(prompt)
-            .fetch_one(conn)
-            .await
-            .map_err(query(CONTEXT_COUNT))?;
-        Ok((
-            u32::try_from(total).unwrap_or(u32::MAX),
-            u32::try_from(active).unwrap_or(u32::MAX),
-        ))
     }
 
     /// Cancels a single active timer by id on the caller's connection.

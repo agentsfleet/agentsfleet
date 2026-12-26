@@ -4,11 +4,10 @@
 use std::time::Duration;
 
 use af_core::{clock, id::Uuid7};
-use af_wire::durable_task::DurableTaskState;
 use afd_cron::{CancelCondition, ClaimedTimer, NewTimer, TimerOutcome, TimerStore, TimerType};
 use jiff::Timestamp;
 
-use super::{DurableTaskScope, DurableTasks, head, sql, transaction};
+use super::{DurableTaskScope, DurableTasks, head, transaction};
 use crate::{Result, error::query};
 
 /// Initial backoff delay after transient `HeadRefresh::Unavailable`.
@@ -49,15 +48,10 @@ pub enum HeadRefreshRetryOutcome {
     Skipped,
 }
 
-#[derive(sqlx::FromRow)]
-struct LockedReady {
-    state: String,
-    generation: i64,
-}
-
 /// Schedules the next retry via `loops.timers` after `HeadRefresh::Unavailable`:
 /// the wait doubles from `2s` to `60s` and stays there for as long as GitHub
-/// cannot be read.
+/// cannot be read. One row per generation is armed again each time, and how
+/// often it fired is the attempt.
 pub(super) async fn schedule_retry(
     tasks: &DurableTasks,
     scope: &DurableTaskScope,
@@ -67,65 +61,37 @@ pub(super) async fn schedule_retry(
     const CONTEXT: &str = "schedule head refresh retry";
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
-    let Some(generation) = lock_ready_generation(&mut tx, scope, durable_task_id, CONTEXT).await?
-    else {
+    let Some(ready) = head::lock_ready(&mut tx, scope, durable_task_id, CONTEXT).await? else {
         tx.commit().await.map_err(query(CONTEXT))?;
         transaction::recycle(connection);
         return Ok(HeadRefreshRetryOutcome::Skipped);
     };
-    let prompt = format!("head_refresh_retry:{generation}");
-    let (total, active) = TimerStore::count_for_task_prompt(
-        &mut tx,
-        durable_task_id,
-        TimerType::HeadRefreshRetry,
-        &prompt,
-    )
-    .await?;
-    if active > 0 {
+    let prompt = format!("head_refresh_retry:{}", ready.generation);
+    let timer_type = TimerType::HeadRefreshRetry;
+    let saved =
+        TimerStore::find_for_task_prompt(&mut tx, durable_task_id, timer_type, &prompt).await?;
+    if saved.as_ref().is_some_and(|timer| timer.fired_at.is_none()) {
         tx.commit().await.map_err(query(CONTEXT))?;
         transaction::recycle(connection);
         return Ok(HeadRefreshRetryOutcome::AlreadyScheduled);
     }
-    let fire_at = clock::after(now, head_refresh_retry_delay(total));
-    insert_retry_timer(&mut tx, tasks, scope, durable_task_id, &prompt, fire_at).await?;
+    let fired = saved.as_ref().map_or(0, |timer| timer.fired_count);
+    let fire_at = clock::after(now, head_refresh_retry_delay(fired));
+    match saved {
+        Some(timer) => TimerStore::rearm_on(&mut tx, &timer.id, fire_at).await?,
+        None => {
+            insert_retry_timer(&mut tx, tasks, scope, durable_task_id, &prompt, fire_at).await?;
+        }
+    }
     tx.commit().await.map_err(query(CONTEXT))?;
     transaction::recycle(connection);
     let subject = afd_bus::Subject::TimersWake;
     let publication = tasks.runs.streams().publish(&subject, "").await;
     afd_bus::observe_notification(&subject, publication);
     Ok(HeadRefreshRetryOutcome::Scheduled {
-        attempt: total.saturating_add(1),
+        attempt: fired.saturating_add(1),
         fire_at,
     })
-}
-
-async fn lock_ready_generation(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    scope: &DurableTaskScope,
-    durable_task_id: &Uuid7,
-    context: &'static str,
-) -> Result<Option<i64>> {
-    let _parent: Option<Uuid7> = sqlx::query_scalar(sql::LOCK_SCOPE)
-        .bind(&scope.fleet_id)
-        .bind(&scope.workspace_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(query(context))?;
-    sqlx::query(sql::LOCK_SCOPE_THREAD)
-        .bind(&scope.fleet_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(query(context))?;
-    let locked: Option<LockedReady> = sqlx::query_as(sql::LOCK_DURABLE_TASK)
-        .bind(durable_task_id)
-        .bind(&scope.fleet_id)
-        .bind(&scope.workspace_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(query(context))?;
-    Ok(locked
-        .filter(|row| row.state == DurableTaskState::Ready.as_str())
-        .map(|row| row.generation))
 }
 
 async fn insert_retry_timer(
