@@ -118,12 +118,10 @@ pub(crate) enum ErrorKind {
     },
 
     /// The policy names a `custom:` model endpoint at a private, loopback or
-    /// reserved address, which this runner never dials.
-    #[error("the policy names a model endpoint at a private or reserved address: {provider}")]
-    BlockedEndpoint {
-        /// The provider, as the policy spells it.
-        provider: String,
-    },
+    /// reserved address, which this runner never dials. The address is logged
+    /// and never told: this sentence can reach a pull request or a chat.
+    #[error("the model's address is private or reserved, so no request was sent to it")]
+    BlockedEndpoint,
 
     /// The conversation cannot be sent as it stands: a result answers no
     /// call, a call names no tool, or a turn's record will not read. The

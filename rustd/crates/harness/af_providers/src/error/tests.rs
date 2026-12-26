@@ -4,7 +4,6 @@
 )]
 
 use af_core::error_code;
-use af_wire::policy::CUSTOM_PROVIDER_PREFIX;
 use af_wire::report::FailureClass;
 use guffbolt_ai::testing::failure;
 use http::StatusCode;
@@ -222,18 +221,17 @@ async fn should_name_a_reply_past_the_cap_the_fleets_error_and_never_reopen_it()
     );
 }
 
-/// The URL of a self-hosted endpoint at a loopback literal.
-const PRIVATE_URL: &str = "https://127.0.0.1/v1";
-
 #[test]
 fn should_name_a_blocked_endpoint_as_the_fleets_configuration_and_never_as_unhosted() {
-    let endpoint = format!("{CUSTOM_PROVIDER_PREFIX}{PRIVATE_URL}");
-    let blocked = raise::blocked_endpoint(&endpoint);
+    let blocked = raise::blocked_endpoint();
 
     assert_eq!(blocked.code(), error_code::AGENTSFLEET_INVALID_CONFIG);
     assert_eq!(blocked.failure_class(), None);
     assert_eq!(blocked.unhosted_provider(), None);
-    assert!(blocked.detail().contains(&endpoint));
+    assert_eq!(
+        blocked.detail(),
+        "the model's address is private or reserved, so no request was sent to it"
+    );
 }
 
 // Value: protects=client construction failures keep their typed cause and internal-failure classification;

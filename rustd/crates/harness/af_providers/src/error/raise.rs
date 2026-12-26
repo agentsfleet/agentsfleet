@@ -39,12 +39,9 @@ pub(crate) fn unhosted(provider: &str) -> Error {
     })
 }
 
-/// A policy naming `provider`, a `custom:` endpoint at an address this runner
-/// never dials.
-pub(crate) fn blocked_endpoint(provider: &str) -> Error {
-    Error::from(ErrorKind::BlockedEndpoint {
-        provider: provider.to_owned(),
-    })
+/// A policy naming a `custom:` endpoint at an address this runner never dials.
+pub(crate) fn blocked_endpoint() -> Error {
+    Error::from(ErrorKind::BlockedEndpoint)
 }
 
 /// The HTTP client could not be built, for `source`.

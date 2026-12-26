@@ -62,7 +62,10 @@ async fn should_refuse_a_custom_endpoint_whose_name_resolves_to_loopback() {
         panic!("an endpoint the resolver refuses is no answer");
     };
     assert_eq!(failure.class, None, "{}", failure.detail);
-    assert!(failure.detail.contains("localhost"), "{}", failure.detail);
+    assert_eq!(
+        failure.detail, "the model's address is private or reserved, so no request was sent to it",
+        "the sentence can reach a pull request, so it names no address"
+    );
     assert_eq!(fake.connections(), 0, "refused before anything connected");
     assert!(fake.seen().is_empty());
     let asked_again = (capture.events().into_iter())
