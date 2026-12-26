@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
 use afd_connector::Provider;
@@ -42,6 +44,7 @@ struct StubProto {
 impl CommentProtocol for StubProto {
     const PROVIDER: Provider = Provider::GitHub;
     type Destination = String;
+    type Page = usize;
 
     fn validate_destination(dest: &Self::Destination) -> bool {
         !dest.is_empty()
@@ -52,7 +55,7 @@ impl CommentProtocol for StubProto {
         http: &reqwest::Client,
         _: &String,
         _: &OutboundAuth,
-        _: usize,
+        _: &usize,
     ) -> Result<reqwest::RequestBuilder, &'static str> {
         if self.fail_check_build {
             Err("bad_check")
@@ -61,8 +64,13 @@ impl CommentProtocol for StubProto {
         }
     }
 
-    fn scan_check_page(&self, _: Option<&serde_json::Value>, _: &Uuid7, offset: usize) -> PageScan {
-        PageScan::Next(offset + 1)
+    fn scan_check_page(
+        &self,
+        _: Option<&serde_json::Value>,
+        _: &Uuid7,
+        page: &usize,
+    ) -> PageScan<usize> {
+        PageScan::Next(page + 1)
     }
 
     fn build_post(
@@ -109,7 +117,7 @@ async fn serve_http() -> Option<(std::net::SocketAddr, tokio::task::JoinHandle<(
 }
 
 #[tokio::test]
-async fn comment_poster_handles_retryable_tokens_truncation_and_post_errors() {
+async fn comment_poster_handles_retryable_tokens_endless_history_and_post_errors() {
     let Some((addr, server)) = serve_http().await else {
         return;
     };
@@ -129,8 +137,10 @@ async fn comment_poster_handles_retryable_tokens_truncation_and_post_errors() {
         answer: "hi".into(),
     };
     let url = format!("http://{addr}/ok");
-    let mk = |fc, fp, u: &str, r| {
-        CommentPoster::with_protocol(
+    // History that never ends is read until the deadline, then tried again.
+    let mk = |fc, fp, u: &str, r| CommentPoster {
+        check_deadline: Duration::from_millis(50),
+        ..CommentPoster::with_protocol(
             StubProto {
                 fail_check_build: fc,
                 fail_post_build: fp,

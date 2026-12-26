@@ -24,11 +24,14 @@ pub const LINEAR_API_BASE: &str = "https://api.linear.app";
 
 const ACCEPT_GITHUB: &str = "application/vnd.github+json";
 const USER_AGENT_VALUE: &str = "agentsfleet";
-const GITHUB_PAGE_SIZE: usize = 100;
+/// The most comments one page carries, at each of the four vendors.
+// limit: CN05
+const PAGE_SIZE: usize = 100;
 const MUTATION_COMMENT_CREATE: &str = "mutation CommentCreate($issueId: String!, $body: String!) { \
        commentCreate(input: { issueId: $issueId, body: $body }) { success } }";
-const QUERY_ISSUE_COMMENTS: &str = "query IssueComments($issueId: String!) { \
-       issue(id: $issueId) { comments(last: 25) { nodes { body } } } }";
+const QUERY_ISSUE_COMMENTS: &str = "query IssueComments($issueId: String!, $first: Int!, $after: String) { \
+       issue(id: $issueId) { comments(first: $first, after: $after) { \
+       nodes { body } pageInfo { hasNextPage endCursor } } } }";
 
 /// Outbound GitHub issue/pull-request comment poster.
 pub type GitHubPoster<T = Grants> = CommentPoster<GitHubProtocol, T>;
@@ -51,6 +54,8 @@ pub struct GitHubDestination {
 impl CommentProtocol for GitHubProtocol {
     const PROVIDER: Provider = Provider::GitHub;
     type Destination = GitHubDestination;
+    /// How many full pages came before.
+    type Page = usize;
 
     fn validate_destination(dest: &Self::Destination) -> bool {
         let Some((owner, repo)) = dest.repository.split_once('/') else {
@@ -64,11 +69,11 @@ impl CommentProtocol for GitHubProtocol {
         http: &reqwest::Client,
         dest: &Self::Destination,
         auth: &OutboundAuth,
-        offset: usize,
+        page: &usize,
     ) -> Result<reqwest::RequestBuilder, &'static str> {
-        let page = offset.saturating_add(1);
+        let page = page.saturating_add(1);
         let url = format!(
-            "{}/repos/{}/issues/{}/comments?per_page={GITHUB_PAGE_SIZE}&page={page}",
+            "{}/repos/{}/issues/{}/comments?per_page={PAGE_SIZE}&page={page}",
             self.api_base, dest.repository, dest.number
         );
         Ok(http
@@ -78,7 +83,12 @@ impl CommentProtocol for GitHubProtocol {
             .header(http::header::USER_AGENT, USER_AGENT_VALUE))
     }
 
-    fn scan_check_page(&self, body: Option<&Value>, turn_id: &Uuid7, offset: usize) -> PageScan {
+    fn scan_check_page(
+        &self,
+        body: Option<&Value>,
+        turn_id: &Uuid7,
+        page: &usize,
+    ) -> PageScan<usize> {
         let Some(items) = body.and_then(Value::as_array) else {
             return PageScan::Failed("github_check_unreadable", Verdict::Retryable);
         };
@@ -89,10 +99,10 @@ impl CommentProtocol for GitHubProtocol {
         }) {
             return PageScan::Found;
         }
-        if items.len() < GITHUB_PAGE_SIZE {
+        if items.len() < PAGE_SIZE {
             PageScan::Absent
         } else {
-            PageScan::Next(offset.saturating_add(1))
+            PageScan::Next(page.saturating_add(1))
         }
     }
 
@@ -147,6 +157,8 @@ pub struct LinearDestination {
 impl CommentProtocol for LinearProtocol {
     const PROVIDER: Provider = Provider::Linear;
     type Destination = LinearDestination;
+    /// The cursor the page before ended with.
+    type Page = Option<String>;
 
     fn validate_destination(dest: &Self::Destination) -> bool {
         !dest.issue_id.trim().is_empty()
@@ -157,11 +169,11 @@ impl CommentProtocol for LinearProtocol {
         http: &reqwest::Client,
         dest: &Self::Destination,
         auth: &OutboundAuth,
-        _offset: usize,
+        page: &Self::Page,
     ) -> Result<reqwest::RequestBuilder, &'static str> {
         let payload = serde_json::to_vec(&json!({
             "query": QUERY_ISSUE_COMMENTS,
-            "variables": { "issueId": dest.issue_id },
+            "variables": { "issueId": dest.issue_id, "first": PAGE_SIZE, "after": page },
         }))
         .unwrap_or_default();
         Ok(http
@@ -171,7 +183,12 @@ impl CommentProtocol for LinearProtocol {
             .body(payload))
     }
 
-    fn scan_check_page(&self, body: Option<&Value>, turn_id: &Uuid7, _offset: usize) -> PageScan {
+    fn scan_check_page(
+        &self,
+        body: Option<&Value>,
+        turn_id: &Uuid7,
+        _page: &Self::Page,
+    ) -> PageScan<Self::Page> {
         let Some(root) = body else {
             return PageScan::Failed("linear_check_unreadable", Verdict::Retryable);
         };
@@ -193,9 +210,15 @@ impl CommentProtocol for LinearProtocol {
                 .and_then(Value::as_str)
                 .is_some_and(|text| contains_turn_marker(text, turn_id))
         }) {
-            PageScan::Found
-        } else {
-            PageScan::Absent
+            return PageScan::Found;
+        }
+        let info = |field| root.pointer(&format!("/data/issue/comments/pageInfo/{field}"));
+        match (info("hasNextPage"), info("endCursor")) {
+            (Some(Value::Bool(false)), _) => PageScan::Absent,
+            (Some(Value::Bool(true)), Some(Value::String(end))) => {
+                PageScan::Next(Some(end.clone()))
+            }
+            _ => PageScan::Failed("linear_check_unreadable", Verdict::Retryable),
         }
     }
 
@@ -282,11 +305,11 @@ mod tests {
             api_base: GITHUB_API_BASE.into(),
         };
         assert!(matches!(
-            gh.scan_check_page(None, &turn, 1),
+            gh.scan_check_page(None, &turn, &1),
             PageScan::Failed("github_check_unreadable", Verdict::Retryable)
         ));
         assert!(matches!(
-            gh.scan_check_page(Some(&json!([])), &turn, 1),
+            gh.scan_check_page(Some(&json!([])), &turn, &1),
             PageScan::Absent
         ));
 
@@ -294,11 +317,17 @@ mod tests {
             api_base: LINEAR_API_BASE.into(),
         };
         assert!(matches!(
-            lin.scan_check_page(None, &turn, 0),
+            lin.scan_check_page(None, &turn, &None),
             PageScan::Failed("linear_check_unreadable", Verdict::Retryable)
         ));
         assert!(matches!(
-            lin.scan_check_page(Some(&json!({"data":{}})), &turn, 0),
+            lin.scan_check_page(Some(&json!({"data":{}})), &turn, &None),
+            PageScan::Failed("linear_check_unreadable", Verdict::Retryable)
+        ));
+        // A page that does not say whether another follows proves nothing.
+        let unended = json!({"data":{"issue":{"comments":{"nodes":[]}}}});
+        assert!(matches!(
+            lin.scan_check_page(Some(&unended), &turn, &None),
             PageScan::Failed("linear_check_unreadable", Verdict::Retryable)
         ));
         assert_eq!(
@@ -331,15 +360,15 @@ mod tests {
         let turn = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01")?;
         let jira = JiraProtocol::for_test(JIRA_API_BASE);
         assert!(matches!(
-            jira.scan_check_page(None, &turn, 0),
+            jira.scan_check_page(None, &turn, &0),
             PageScan::Failed("jira_check_unreadable", Verdict::Retryable)
         ));
         assert!(matches!(
-            jira.scan_check_page(Some(&json!({"comments":[]})), &turn, 0),
+            jira.scan_check_page(Some(&json!({"comments":[]})), &turn, &0),
             PageScan::Failed("jira_check_unreadable", Verdict::Retryable)
         ));
         assert!(matches!(
-            jira.scan_check_page(Some(&json!({"comments":[],"total":0})), &turn, 0),
+            jira.scan_check_page(Some(&json!({"comments":[],"total":0})), &turn, &0),
             PageScan::Absent
         ));
 
@@ -366,12 +395,12 @@ mod tests {
         )]
         let client = reqwest::Client::new();
         assert!(
-            zoho.build_check_page(&client, &dest, &auth, 0)
+            zoho.build_check_page(&client, &dest, &auth, &0)
                 .err()
                 .is_none()
         );
         assert!(matches!(
-            zoho.scan_check_page(Some(&json!({"data":[{"content":"other"}]})), &turn, 0),
+            zoho.scan_check_page(Some(&json!({"data":[{"content":"other"}]})), &turn, &0),
             PageScan::Absent
         ));
         let make_auth =
@@ -383,12 +412,12 @@ mod tests {
             };
         let evil_auth = make_auth(Some("https://evil.example"), None, None);
         assert_eq!(
-            zoho.build_check_page(&client, &dest, &evil_auth, 0).err(),
+            zoho.build_check_page(&client, &dest, &evil_auth, &0).err(),
             Some("zoho_api_base_untrusted")
         );
         let trusted_auth = make_auth(Some("https://desk.zoho.com/"), Some("bad org"), None);
         assert_eq!(
-            zoho.build_check_page(&client, &dest, &trusted_auth, 0)
+            zoho.build_check_page(&client, &dest, &trusted_auth, &0)
                 .err(),
             Some("zoho_org_id_invalid")
         );
@@ -396,23 +425,23 @@ mod tests {
             serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "cid-a"}))?;
         let mismatch = make_auth(None, None, Some("cid-b"));
         assert_eq!(
-            jira.build_check_page(&client, &jdest, &mismatch, 0).err(),
+            jira.build_check_page(&client, &jdest, &mismatch, &0).err(),
             Some("jira_cloud_id_mismatch")
         );
         assert!(
-            jira.build_check_page(&client, &jdest, &auth, 0)
+            jira.build_check_page(&client, &jdest, &auth, &0)
                 .err()
                 .is_none()
         );
         let no_cid: JiraDestination = serde_json::from_value(json!({"issue_key": "ENG-1"}))?;
         assert_eq!(
-            jira.build_check_page(&client, &no_cid, &auth, 0).err(),
+            jira.build_check_page(&client, &no_cid, &auth, &0).err(),
             Some("jira_cloud_id_missing")
         );
         let bad_cid: JiraDestination =
             serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "../bad"}))?;
         assert_eq!(
-            jira.build_check_page(&client, &bad_cid, &auth, 0).err(),
+            jira.build_check_page(&client, &bad_cid, &auth, &0).err(),
             Some("jira_cloud_id_invalid")
         );
         Ok(())

@@ -38,9 +38,9 @@ const _: () = assert!(
         && JWKS_REFRESH_MIN_INTERVAL.as_secs() < JWKS_TTL.as_secs()
 );
 
-/// Maximum JWKS body accepted (256 KiB), matching `API_KEY_MAX_RESPONSE_BYTES`
-/// in `afd_identity/src/api_keys/mod.rs`.
-const MAX_JWKS_BYTES: usize = 256 * 1024;
+/// The most read of one JWKS body: the size of one small request.
+// limit: AU05
+const MAX_JWKS_BYTES: usize = 1024 * 1024;
 
 /// Typed failure class returned when a webhook JWKS origin cannot be fetched or parsed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

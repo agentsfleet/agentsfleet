@@ -5,7 +5,7 @@ use afd_connector::{Grants, Provider, webhook_reg};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::is_safe_segment;
+use super::{PAGE_SIZE, is_safe_segment};
 use crate::comment::{CommentPoster, CommentProtocol, PageScan};
 use crate::marker::contains_turn_marker;
 use crate::poster::Verdict;
@@ -15,8 +15,6 @@ use crate::token::{OutboundAuth, TokenSource};
 pub const JIRA_API_BASE: &str = "https://api.atlassian.com";
 /// Default Zoho Desk API base.
 pub const ZOHO_API_BASE: &str = webhook_reg::ZOHO_DEFAULT_API_BASE;
-
-const JIRA_PAGE_SIZE: usize = 100;
 
 /// Outbound Jira Cloud issue comment poster.
 pub type JiraPoster<T = Grants> = CommentPoster<JiraProtocol, T>;
@@ -62,6 +60,8 @@ impl JiraProtocol {
 impl CommentProtocol for JiraProtocol {
     const PROVIDER: Provider = Provider::Jira;
     type Destination = JiraDestination;
+    /// How many comments came before.
+    type Page = usize;
 
     fn validate_destination(dest: &Self::Destination) -> bool {
         is_valid_jira_issue_key(&dest.issue_key)
@@ -73,10 +73,10 @@ impl CommentProtocol for JiraProtocol {
         http: &reqwest::Client,
         dest: &Self::Destination,
         auth: &OutboundAuth,
-        offset: usize,
+        page: &usize,
     ) -> Result<reqwest::RequestBuilder, &'static str> {
         let url = format!(
-            "{}?orderBy=-created&maxResults={JIRA_PAGE_SIZE}&startAt={offset}",
+            "{}?orderBy=-created&maxResults={PAGE_SIZE}&startAt={page}",
             self.comment_url(dest, auth)?
         );
         Ok(http
@@ -85,7 +85,12 @@ impl CommentProtocol for JiraProtocol {
             .header(http::header::ACCEPT, "application/json"))
     }
 
-    fn scan_check_page(&self, body: Option<&Value>, turn_id: &Uuid7, offset: usize) -> PageScan {
+    fn scan_check_page(
+        &self,
+        body: Option<&Value>,
+        turn_id: &Uuid7,
+        page: &usize,
+    ) -> PageScan<usize> {
         let Some(root) = body else {
             return PageScan::Failed("jira_check_unreadable", Verdict::Retryable);
         };
@@ -105,7 +110,7 @@ impl CommentProtocol for JiraProtocol {
         else {
             return PageScan::Failed("jira_check_unreadable", Verdict::Retryable);
         };
-        let next = offset.saturating_add(comments.len());
+        let next = page.saturating_add(comments.len());
         if comments.is_empty() || next >= total {
             PageScan::Absent
         } else {
@@ -223,6 +228,8 @@ impl ZohoProtocol {
 impl CommentProtocol for ZohoProtocol {
     const PROVIDER: Provider = Provider::Zoho;
     type Destination = ZohoDestination;
+    /// How many comments came before.
+    type Page = usize;
 
     fn validate_destination(dest: &Self::Destination) -> bool {
         is_safe_segment(&dest.ticket_id) && dest.org_id.as_deref().is_none_or(is_safe_org_id)
@@ -233,10 +240,10 @@ impl CommentProtocol for ZohoProtocol {
         http: &reqwest::Client,
         dest: &Self::Destination,
         auth: &OutboundAuth,
-        _offset: usize,
+        page: &usize,
     ) -> Result<reqwest::RequestBuilder, &'static str> {
         let url = format!(
-            "{}?sortBy=-commentedTime&limit=25",
+            "{}?sortBy=-commentedTime&limit={PAGE_SIZE}&from={page}",
             self.comments_url(auth, &dest.ticket_id)?
         );
         Self::with_headers(
@@ -247,7 +254,12 @@ impl CommentProtocol for ZohoProtocol {
         )
     }
 
-    fn scan_check_page(&self, body: Option<&Value>, turn_id: &Uuid7, _offset: usize) -> PageScan {
+    fn scan_check_page(
+        &self,
+        body: Option<&Value>,
+        turn_id: &Uuid7,
+        page: &usize,
+    ) -> PageScan<usize> {
         let Some(root) = body else {
             // HTTP 204 No Content acknowledges an empty Zoho Desk comment thread.
             return PageScan::Absent;
@@ -261,8 +273,10 @@ impl CommentProtocol for ZohoProtocol {
                 .is_some_and(|text| contains_turn_marker(text, turn_id))
         }) {
             PageScan::Found
-        } else {
+        } else if items.len() < PAGE_SIZE {
             PageScan::Absent
+        } else {
+            PageScan::Next(page.saturating_add(items.len()))
         }
     }
 

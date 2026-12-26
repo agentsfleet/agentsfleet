@@ -6,10 +6,9 @@ use serde_json::{Value, json};
 use crate::handler::events::REASON_UNREADABLE;
 use crate::handler::webhook;
 
-use super::parse::{MAX_ZOHO_BATCH_ITEMS, ParsedInbound, accept, contains_self_marker, first_str};
+use super::parse::{ParsedInbound, accept, contains_self_marker, first_str};
 
 pub(super) fn parse_batch(
-    provider_id: &'static str,
     items: &[Value],
     raw: &[u8],
     fallback_account_id: Option<&str>,
@@ -17,21 +16,10 @@ pub(super) fn parse_batch(
     if items.is_empty() {
         return vec![ParsedInbound::Drop(REASON_UNREADABLE)];
     }
-    let total_items = items.len();
-    if total_items > MAX_ZOHO_BATCH_ITEMS {
-        let (provider, processed_items, dropped_items, event) = (
-            provider_id,
-            MAX_ZOHO_BATCH_ITEMS,
-            total_items.saturating_sub(MAX_ZOHO_BATCH_ITEMS),
-            &"webhook_batch_truncated",
-        );
-        tracing::warn!(provider, total_items, processed_items, dropped_items, event);
-    }
     let base_id = afd_ingress::replay_id(raw);
-    let single = total_items == 1;
+    let single = items.len() == 1;
     items
         .iter()
-        .take(MAX_ZOHO_BATCH_ITEMS)
         .enumerate()
         .map(|(index, item)| {
             let event_id = if single {
@@ -116,23 +104,4 @@ pub(super) fn org_id(env: &Value) -> Option<String> {
                 .and_then(Value::as_i64)
                 .map(|id| id.to_string())
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{MAX_ZOHO_BATCH_ITEMS, parse_batch};
-
-    #[test]
-    fn zoho_batch_past_ceiling_truncates_and_warns() {
-        let capture = af_core::test_util::trace::Capture::install();
-        let items = vec![serde_json::json!({}); MAX_ZOHO_BATCH_ITEMS + 2];
-        let parsed = parse_batch("zoho", &items, b"[]", None);
-        assert_eq!(parsed.len(), MAX_ZOHO_BATCH_ITEMS);
-        assert_eq!(
-            capture
-                .only("webhook_batch_truncated")
-                .field("dropped_items"),
-            Some("2")
-        );
-    }
 }

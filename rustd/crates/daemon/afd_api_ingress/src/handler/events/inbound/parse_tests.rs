@@ -3,7 +3,7 @@
 use afd_connector::Provider;
 use serde_json::{Value, json};
 
-use super::parse::{MAX_ZOHO_BATCH_ITEMS, ParsedInbound, REASON_SELF_LOOP, parse, parse_many};
+use super::parse::{ParsedInbound, REASON_SELF_LOOP, parse, parse_many};
 use crate::handler::events::REASON_UNREADABLE;
 use crate::handler::webhook::github::{self, Ingest, Policy};
 
@@ -178,15 +178,27 @@ fn zoho_multi_event_batch_parses_every_item_and_caps_amplification()
         return Err("expected single-item Zoho batch to produce one accepted event".into());
     };
     assert_eq!(only.event_id, afd_ingress::replay_id(&raw_single));
-    let oversized = Value::Array(vec![
-        json!({"orgId": 42, "eventType": "Ticket_Add", "payload": {"id": "1"}});
-        MAX_ZOHO_BATCH_ITEMS + 5
-    ]);
-    assert_eq!(
-        parse_many(Provider::Zoho, &oversized, b"[]", None).len(),
-        MAX_ZOHO_BATCH_ITEMS
-    );
     Ok(())
+}
+
+/// A busy desk's batch: every ticket becomes an event, the last one too.
+#[test]
+fn a_large_zoho_batch_yields_every_event() {
+    let tickets: Vec<Value> = (1..=500)
+        .map(
+            |id| json!({"orgId": 42, "eventType": "Ticket_Add", "payload": {"id": id.to_string()}}),
+        )
+        .collect();
+
+    let parsed = parse_many(Provider::Zoho, &Value::Array(tickets), b"[]", None);
+
+    assert_eq!(parsed.len(), 500);
+    assert!(
+        matches!(parsed.last(), Some(ParsedInbound::Accept(event))
+            if event.reply_address.contains("500")),
+        "{:?}",
+        parsed.last()
+    );
 }
 
 #[test]

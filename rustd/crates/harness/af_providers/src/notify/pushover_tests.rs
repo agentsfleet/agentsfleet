@@ -120,9 +120,17 @@ fn masked_error_detail_scrubs_fallbacks_and_caps_length() {
     let empty = masked_error_detail(b"   ", &token, &user);
     assert_eq!(empty, "request refused by Pushover");
 
-    let long_body = "x".repeat(MAX_DETAIL_BYTES + 80);
-    let capped = masked_error_detail(long_body.as_bytes(), &token, &user);
-    assert_eq!(capped.len(), MAX_DETAIL_BYTES);
+    let whole = "x".repeat(MAX_DETAIL_BYTES);
+    assert_eq!(
+        masked_error_detail(whole.as_bytes(), &token, &user),
+        whole,
+        "a text that fits carries no cut mark"
+    );
+    let longer = format!("{whole}y");
+    assert_eq!(
+        masked_error_detail(longer.as_bytes(), &token, &user),
+        format!("{whole}…")
+    );
 }
 
 #[tokio::test]

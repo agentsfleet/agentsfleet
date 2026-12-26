@@ -26,7 +26,7 @@ use tracing::Instrument as _;
 use crate::capped::{CapBreak, read_capped};
 pub use crate::error::ApiKeyStoreError;
 use crate::error::Result;
-use crate::provider::{JSON_MEDIA_TYPE, ProviderSecret};
+use crate::provider::{JSON_MEDIA_TYPE, ProviderSecret, USER_MAX_RESPONSE_BYTES};
 use crate::transport::Transport;
 
 use self::wire::{classify_verify_failure, decode_verified, verify_api_key_body};
@@ -37,8 +37,6 @@ pub const DEFAULT_VERIFY_TTL: Duration = Duration::from_secs(60);
 /// Maximum distinct live API keys cached in process memory.
 pub const MAX_CACHED_KEYS: u64 = 10_000;
 
-/// Response cap for Clerk API-key payloads (256 KiB covers a 100-item page).
-const API_KEY_MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const INITIAL_BODY_BYTES: usize = 4 * 1024;
 
 /// Metadata for a provider-owned API key (never carries the secret).
@@ -222,7 +220,7 @@ impl ClerkApiKeys {
                 ApiKeyStoreError::Unavailable
             })?;
         let status = response.status().as_u16();
-        let body = read_capped(response, API_KEY_MAX_RESPONSE_BYTES, INITIAL_BODY_BYTES)
+        let body = read_capped(response, USER_MAX_RESPONSE_BYTES, INITIAL_BODY_BYTES)
             .await
             .inspect_err(|broke| {
                 let reason = match broke {
