@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-26
 executable: false
 ---
 
@@ -63,10 +63,11 @@ After compaction, the planner measures the shorter request again.
 
 The planner reads history from oldest to newest in pages of 64 groups.
 It selects at least one complete group for the summary and keeps the most recent groups in full, up to 20,000 estimated tokens.
+
 A small window keeps less: half of the room its fixed prompt, memory and current request leave.
 The newest group stays even when it is larger, unless it alone would not fit the window.
 
-If the summary request passes 90 percent of the longest prompt the model takes, the planner halves the number of selected groups until it does not.
+If the summary request passes 90 percent of the longest prompt the model takes, the planner halves the selected groups until it fits.
 It leaves the rest intact for later compaction.
 If no complete group fits, the planner returns a window error without sending a request.
 
@@ -86,8 +87,9 @@ It cannot tell whether the summary left out a detail like the failing test's exa
 
 A provider may still refuse a request as longer than its model reads.
 If no part of the reply was shown, the runner takes the whole window as that request's size, compacts, and sends the call once more.
+
 A summary request refused for its length is planned once more over fewer groups.
-A second refusal ends the turn and names the provider's status.
+Either way, a second refusal ends the turn and names the provider's status.
 
 ### When compaction fails
 
@@ -106,6 +108,7 @@ The runner does this locally for all models without running a tokenizer or askin
 
 Four bytes a token runs low on JSON and on most scripts but Latin, and it counts nothing for an image.
 So after each model call the runner takes the input the provider reported in place of its own estimate of that call (`Load` in `afr_agent/src/loop/context/load.rs`).
+
 Text the next request adds counts as estimated.
 A shorter request, such as one for a summary, is measured in the same proportion.
 A corrected estimate is never below the plain one.

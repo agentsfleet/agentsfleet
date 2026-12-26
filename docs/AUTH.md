@@ -460,9 +460,10 @@ It falls back to the account in its claim and reaches only that one
 **Open streams re-check.** Fleet event streams and the workspace wall
 re-check access when a notice says the account's members changed, or a gap
 may have hidden one. No timer asks. A removed member's streams send
-`event: access_revoked` and close. A re-check that gets no answer closes the
-stream without that frame, and reconnecting re-authorises at open. The
-dashboard's stream proxy turns a 403 `UZ-AUTH-001` at open into the same `access_revoked` frame, so a member removed while a tab slept stops
+`event: access_revoked` and close.
+
+A re-check that gets no answer closes the stream without that frame, and
+reconnecting re-authorises at open. The dashboard's stream proxy turns a 403 `UZ-AUTH-001` at open into the same `access_revoked` frame, so a member removed while a tab slept stops
 too.
 
 ### One person, two credential classes

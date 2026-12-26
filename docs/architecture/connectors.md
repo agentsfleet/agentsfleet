@@ -56,8 +56,8 @@ Choose a lowercase name (slug) unique in the workspace and provide a public `htt
 The daemon validates the URL.
 Use `enabled` to turn the server on or off.
 
-A server has 30 seconds to start and list its tools, when you test it and at the start of each run.
-A test reads every page of the tool list, up to the 32 MiB of one runner message.
+A server has a [limited time](config_reference.md#tools-web-and-mcp-servers) to start and list its tools, when you test it and at the start of each run.
+A test reads every page of the tool list, up to the reply size that the same table gives.
 When a test fails, `last_probe_error` says what the daemon met.
 
 Choose `none` for a public server or `bearer_secret` or `header_secret` for a server that needs a credential.

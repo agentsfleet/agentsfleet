@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
+verified: 2026-12-26
 executable: false
 ---
 
@@ -28,7 +28,7 @@ You can ask for an update in chat while the repair runs in its own queue, or lan
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
 | Runs per fleet at once | One chat run beside one active run per durable task; each owns a `loops.threads` row | [`data_flow.md`](./data_flow.md) |
-| Time per run | At most 10 minutes of work, then up to 5 minutes for the goal check and 2 for the hand-off | `durable_task/run.rs`, `af_wire::durable_task` |
+| Time per run | Time for work, then time kept for the goal check and the hand-off ([row DT05](./config_reference.md#durable-tasks-and-the-goal-check)) | `durable_task/run.rs`, `af_wire::durable_task` |
 | Example fleet | [`release-scout`](../../tests/fixtures/fleets/release-scout.json) | prime fixture set |
 
 ```text
@@ -125,10 +125,10 @@ A stale tag returns HTTP 412 `UZ-DT-013` and a missing tag returns HTTP 428 `UZ-
 ### How a task runs
 
 The runner receives a `TurnKind::Continuation` turn from `DurableTaskContinuation` with actor `durable_task:<id>`.
-Each attempt gets up to ten minutes of work, and seven more for its goal check and hand-off, regardless of how long earlier attempts took.
-After the ten minutes, the runner stops starting new work.
+Each attempt gets the same time ([row DT05](./config_reference.md#durable-tasks-and-the-goal-check)), regardless of how long earlier attempts took.
+When its time for work ends, the runner stops starting new work.
 
-It then has five minutes to check the goal and two minutes to save progress and report the result.
+It then checks the goal, saves progress and reports the result in the time kept for them.
 The decision model evaluates the statements and picks a next action.
 The daemon uses those answers to update the task.
 
@@ -211,9 +211,9 @@ The runner then sends one summary of that group.
 The summary may use the model's whole output limit and the run's remaining time.
 If that time ends first, the task's message says the summary was not ready in time.
 If the summary is cut off, the runner asks for it once more.
-If it is cut off again, empty or still too large, no goal check runs.
 
-The task then blocks, and its message says the summary was cut off or that the work could not be summarised.
+If the summary is cut off again, empty or still too large, no goal check runs.
+The task then blocks, and its message says the summary was cut off or that the work could not be summarized.
 
 If the workspace's wallet cannot cover the goal check, the daemon refuses it with `UZ-RUN-012`.
 The task blocks, and its message says the workspace is out of credit.
@@ -242,7 +242,8 @@ It rejects the stop if the call belongs to another run, satisfies every statemen
 A decision profile specifies the provider, model, endpoint, reference to a vault key, rates, thresholds and input limit.
 The model catalogue stores reviewed versions in `model.decision_revisions`.
 An operator sets `decision_model_id` in each runner's assigned policy.
-Each call asks for the model identifier of that catalogue entry, and the answer counts whatever model name it came under.
+
+Each call asks for the model identifier of the assigned catalogue entry, and the answer counts whatever model name it came under.
 The call's receipt keeps the name the provider reported.
 
 ```text
@@ -276,9 +277,10 @@ Before a goal call, `Accounts::estimate_on` prices the headroom and `LedgerBille
 Each provider call creates one `decision` usage line under the issuing run's work ID at the decision model's rates.
 A receipt can arrive directly or in the final report, and the daemon charges it only once.
 
-The [provider settings](./config_reference.md) under `[provider]` allow three seconds to connect and five minutes for each request.
-A goal check has five minutes in total (`DECISION_TIME`).
-It is sent up to five times (`DECISION_SENDS`), again only after HTTP 429 or 529, and the runner and the daemon read both numbers from `af_wire::durable_task`.
+[Rows DT01 to DT03](./config_reference.md#durable-tasks-and-the-goal-check) give the time for one call, how often one goal check is sent, and its total time.
+A check is sent again only after HTTP 429 or 529.
+The runner and the daemon read `DECISION_SENDS` and `DECISION_TIME` from `af_wire::durable_task`.
+
 The reply can be up to 32 MiB.
 
 The daemon skips retries if it cannot tell whether the provider received the request.
@@ -334,6 +336,7 @@ Its files travel in one runner message of at most 32 MiB, and encoding makes the
 
 The runner reads the change with the sandbox's own `git`, once before the validation command and once after it.
 Both readings must match.
+
 The fleet controls everything in its checkout, so `git` opens a scratch repository beside it instead.
 No setting, hook or filter from the checkout runs.
 The files and trees it writes stay in the checkout's own objects, so the next publication has the last one to compare with.
@@ -343,7 +346,7 @@ The files and trees it writes stay in the checkout's own objects, so the next pu
 - A sparse checkout is refused, because its missing files would read as deletions.
 
 The validation command may run for the working time its run has left.
-After that, the run keeps five minutes for the goal check and two for the hand-off.
+After that, the run still has the time kept for its goal check and its hand-off.
 A failed command returns the start and the end of its output, up to 40,000 bytes, with the cut marked.
 
 The daemon records the planned write, called an effect, before contacting GitHub.
@@ -357,11 +360,13 @@ A task can have only one unresolved publication at a time.
 - A lost acknowledgement, timeout or HTTP 5xx response leaves the effect `unknown` (`UZ-DT-010`).
   So does GitHub's "Something went wrong", which says that GitHub does not know either.
   The daemon must read the branch to find out what happened before it can safely retry.
-  It reads back to the commit the change was written on, however many commits followed.
+
+To settle an `unknown` effect, the daemon reads the branch back to the commit the change was written on, however many commits followed.
 
 The daemon has 90 seconds to rebuild a change and 90 more to write it (`PUBLICATION_TIME`).
 A write may outlast the runner heartbeat it started under, but not the task's own end.
-It reads each folder the change touches once and sends text files in one request.
+
+The daemon reads each folder the change touches once and sends text files in one request.
 GitHub allows 80 requests a minute that create content, and each file that is not text needs one.
 
 When the runner offers `propose_change`, its instructions tell the model to use that tool for publication.
@@ -372,6 +377,7 @@ If the tool is unavailable, `withheld_by` identifies the reason as `no_shell` or
 
 Several tasks can work on one pull request.
 When a person or another task advances the branch, the daemon updates the stored head and file tree without changing the checkpoint.
+
 If GitHub is unreachable during this refresh, the task stays `ready` and keeps the stored head.
 The daemon asks again after two seconds, doubling the wait to a minute, until GitHub answers.
 
@@ -422,8 +428,7 @@ The runner uses `L/durable_tasks/` for bindings, inputs, input receipts, decisio
 
 ## Limits
 
-Each attempt works for up to ten minutes.
-It then keeps five minutes for its goal check and two for its hand-off, so a run can last 17 minutes.
+[Row DT05](./config_reference.md#durable-tasks-and-the-goal-check) limits the time of each attempt.
 A task has no deadline or limit on total running time, runs, publications or decision calls.
 The fleet has no separate budget, so the payer's balance is the only spending limit.
 

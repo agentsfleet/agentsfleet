@@ -62,7 +62,8 @@ Person           Slack                 agentsfleetd                         Post
   |               |<-------- 200 -----------|                                   |
 ```
 
-A thread longer than that read allows is cut: the fleet gets the pages that arrived, and a line saying its newest messages were not read.
+A thread longer than that read allows is cut.
+The fleet gets the pages that arrived and a line saying its newest messages were not read.
 
 The daemon ignores posts with a Slack `subtype`, including edits, joins, classic bot posts and webhook posts.
 It also skips mentions without a user and replies from its own bot.

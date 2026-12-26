@@ -1245,7 +1245,7 @@ The header shortcut starts a new fleet through the shared navigation intent on r
 
 Align section headings and the leading edge of 16px icons. Start row text 8px after each icon. Use the same text column for Changes, Output and Sources.
 
-Public internet access has Allow all and Packages. Keep the package label on one line and align the switches to the same right edge as the Summary values. When Allow all is enabled, disable the package option while preserving its selection.
+Network access has two switches, Public internet and Packages. Keep the package label on one line and align the switches to the same right edge as the Summary values. When Public internet is on, disable the package option while preserving its selection.
 
 The composer flap owns Next wake-up and its edit, pause and removal controls. Display recorded instants in the viewer's timezone. Registration, pause and removal failures stay explicit with native retry.
 

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-13
+verified: 2026-12-26
 executable: false
 ---
 
@@ -107,6 +107,7 @@ The runner's supervisor handles all four tools outside the sandbox.
 If the release branch is missing from the loaded notes, `memory_recall` can still find it.
 When local search returns fewer matches than requested, the runner can ask the daemon to search beyond the window.
 It calls `POST /v1/runners/me/runs/{run_id}/memory/recall` once for each such lookup, as often as the run needs.
+
 If the daemon does not answer, the fleet reads the local matches and that the search could not be completed.
 
 Use `memory_forget` to hide a key for this run only.
@@ -179,8 +180,12 @@ With extraction enabled, the daemon queues a turn only after it records a `proce
 The queue ignores duplicate entries for the same fleet and turn.
 
 By default, `IngestWorker` asks `gpt-5.4-nano` through `/chat/completions` which facts to add, update or delete.
-The model reads every fact the fleet holds, the ones related to the turn first, until its 272,000 input tokens are full.
-The related facts are found from the first 8,192 bytes of the turn, which is what the embedding model reads.
+The model reads the whole turn.
+The facts the fleet holds fill the rest of the request, related ones first, up to 272,000 bytes (`LLM_INPUT_MAX_BYTES`).
+
+The daemon finds the related facts from the first 8,192 bytes of the turn.
+The provider counts both limits in tokens, and a token is at least one byte ([row ME05](./config_reference.md#memory)).
+
 For new or changed facts, the worker calls `/embeddings` with `text-embedding-3-small`.
 
 One turn makes at most three provider calls, each with `ingest_timeout_ms` to answer.
@@ -190,9 +195,14 @@ Before recording the outcome, the worker checks `claimed_at` to confirm it still
 A failed job stays in the queue, and each wait before the next try is twice the last, starting at two seconds.
 There is no limit on tries, so a long outage delays a turn's memory instead of losing it.
 
-The worker gives up on a turn in three cases only.
-The provider refused the turn's own content or sent a reply nothing can read, or Postgres refused the turn's own data.
-It also gives up when the queued turn itself cannot be read; any other failure, a database failover included, is tried again.
+The worker gives up on a turn in four cases only.
+
+- The provider refused the turn's own content.
+- The provider sent a reply nothing can read.
+- Postgres refused the turn's own data.
+- The queued turn itself cannot be read.
+
+Any other failure, a database failover included, is tried again.
 
 A wrong embedding model is the setup's fault, not the turn's, so its turns wait too.
 The log line `memory_backend_degraded` then says how many numbers came back (`vector_length`) and how many memory needs (`vector_needed`).

@@ -122,7 +122,8 @@ Each entry carries `id`, `reference`, `size_bytes`, `sha256` `available` and tra
 
 Use `GET F/turns/{turn_id}/artifacts/{artifact_id}/download` with current `fleet:read` access.
 The reference matches a link in the answer. It is never a download parameter.
-It holds at most 2,668 bytes, what one Postgres index entry has room for.
+
+The reference holds at most 2,668 bytes, what one Postgres index entry has room for.
 The answer names each linked file whose path is longer, and says that it was not delivered.
 
 Both endpoints accept a single byte range, returning 206 or 416.
