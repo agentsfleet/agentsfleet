@@ -30,8 +30,11 @@ use route::RunnerRoute;
 use services::RunnerPlane;
 
 /// Selects the handler for a runner speaking for itself.
+///
+/// Each reads a body of at most one runner message, unless its own arm names
+/// the smaller limit its one text needs.
 pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
-    match verb {
+    let handler = match verb {
         RunnerRoute::SelfRecord => get(handler::runner::self_record::handle::<D>),
         RunnerRoute::Stream => post(handler::runner::stream::handle::<D>),
         RunnerRoute::DurableTaskCheckpoints => post(checkpoints::plan::handle::<D>),
@@ -52,10 +55,8 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
             post(handler::runner::durable_task_input_receipts::handle::<D>)
         }
         RunnerRoute::DurableTaskInputs => get(handler::runner::durable_task_inputs::read::<D>),
-        // Task binding text is bounded by the run frame alone, past axum's 2 MiB default.
         RunnerRoute::DurableTaskBindings => {
             post(handler::runner::durable_task_bindings::accept::<D>)
-                .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX))
         }
         RunnerRoute::DurableTaskControl => post(handler::runner::durable_task_control::handle::<D>),
         RunnerRoute::DurableTaskEffects => get(handler::runner::durable_task_effects::list::<D>)
@@ -64,17 +65,10 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         RunnerRoute::DurableTaskDecisions => post(handler::runner::decisions::reserve::<D>),
         RunnerRoute::DurableTaskDecision => patch(handler::runner::decisions::record::<D>),
         RunnerRoute::MemoryLoad => get(handler::runner::memory::load::<D>),
-        // A push carries every entry a run stored, each at the text ceiling,
-        // so it is bounded by the runner frame alone.
-        RunnerRoute::MemoryCapture => post(handler::runner::memory::capture::<D>)
-            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
+        RunnerRoute::MemoryCapture => post(handler::runner::memory::capture::<D>),
         RunnerRoute::MemoryRecall => post(handler::runner::memory::recall::<D>),
-        RunnerRoute::Artifacts => post(handler::runner::artifact::handle::<D>)
-            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
-        // A post of full tool records is bounded by the runner frame alone,
-        // past axum's 2 MiB default: no field, event or post cap applies.
-        RunnerRoute::Items => post(handler::runner::tool_call::handle::<D>)
-            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
+        RunnerRoute::Artifacts => post(handler::runner::artifact::handle::<D>),
+        RunnerRoute::Items => post(handler::runner::tool_call::handle::<D>),
         RunnerRoute::CredentialsMint => post(handler::runner::credential::handle::<D>),
         RunnerRoute::Schedules => get(handler::runner::schedule::list::<D>)
             .post(handler::runner::schedule::create::<D>)
@@ -97,22 +91,19 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         RunnerRoute::Access => post(handler::runner::access::request::<D>),
         RunnerRoute::Messages => post(handler::runner::message::handle::<D>),
         RunnerRoute::Notifications => post(handler::runner::notify::handle::<D>),
-        // A fleet's message to another carries text up to the one ceiling,
-        // past axum's 2 MiB default once escaped.
+        // A fleet's message to another carries one text at the one ceiling.
         RunnerRoute::Steers => post(handler::runner::fleet_steer::handle::<D>)
             .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
         RunnerRoute::Fleets => get(handler::runner::fleets::list::<D>),
         RunnerRoute::FleetTurns => get(handler::runner::fleets::events::<D>),
-        // A role and an invocation each carry several texts at the one ceiling,
-        // so they are bounded by the runner frame alone.
-        RunnerRoute::SubagentRoles => post(handler::runner::subagents::define::handle::<D>)
-            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
+        RunnerRoute::SubagentRoles => post(handler::runner::subagents::define::handle::<D>),
         RunnerRoute::Subagents => get(handler::runner::subagents::manage::list::<D>)
             .post(handler::runner::subagents::invoke::handle::<D>)
-            .delete(handler::runner::subagents::manage::kill_all::<D>)
-            .layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX)),
+            .delete(handler::runner::subagents::manage::kill_all::<D>),
         RunnerRoute::Subagent => delete(handler::runner::subagents::manage::kill_one::<D>),
         RunnerRoute::SubagentMessages => post(handler::runner::subagents::message::handle::<D>)
             .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
-    }
+    };
+    // limit: DM03
+    handler.layer(DefaultBodyLimit::max(MESSAGE_BYTES_MAX))
 }
