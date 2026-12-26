@@ -59,7 +59,9 @@ test.beforeEach(async () => {
       res.end(JSON.stringify({ items: [], next_cursor: null }));
     } else if (req.url === "/probe.js") {
       res.writeHead(200, { "content-type": "text/javascript" });
-      createReadStream(bundlePath).on("error", error => res.destroy(error)).pipe(res);
+      const source = createReadStream(bundlePath);
+      res.once("close", () => source.destroy());
+      source.on("error", error => res.destroy(error)).pipe(res);
     } else {
       res.writeHead(200, { "content-type": "text/html" });
       res.end(`<html data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><button id="start">Start</button><button id="stop">Stop</button><output id="transport-status"></output><pre></pre><div id="reply-root"></div><script type="module" src="/probe.js"></script></body></html>`);
