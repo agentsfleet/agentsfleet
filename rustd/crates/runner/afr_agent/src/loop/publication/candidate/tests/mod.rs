@@ -12,7 +12,7 @@ use base64::{Engine as _, prelude::BASE64_STANDARD};
 use guffbolt::ToolOutput;
 use tokio_util::sync::CancellationToken;
 
-use super::{Candidate, candidate};
+use super::{CHANGES, Candidate, FOLDERS, candidate};
 use crate::fixture::Checkout;
 use crate::fixture::checkout::REPOSITORY;
 
@@ -222,4 +222,18 @@ async fn a_file_staged_for_deletion_but_still_there_is_no_change() {
 
     std::fs::remove_file(checkout.root.join("ordinary.txt")).expect("the deletion");
     assert_eq!(files(&published(&checkout).await), [("ordinary.txt", None)]);
+}
+
+// Value: a list too long to read is told as what it means for the fleet: a
+// change no message carries, or a repository too wide to search.
+#[test]
+fn a_list_past_its_bound_says_what_is_too_large() {
+    assert_eq!(
+        (CHANGES.past)(400 * 1024 * 1024).to_string(),
+        "the change is 100 MiB once encoded, and one publication carries at most 32 MiB."
+    );
+    assert_eq!(
+        (FOLDERS.past)(CHANGES.bytes + 1).to_string(),
+        "the repository has too many folders to search them all for submodules."
+    );
 }

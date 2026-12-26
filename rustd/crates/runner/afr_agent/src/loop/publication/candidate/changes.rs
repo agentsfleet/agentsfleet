@@ -186,6 +186,29 @@ fn ordinary(change: &Change) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// The sizes a `cat-file --batch-check` answered for `objects`, in their order:
+/// `object blob size` on a line for each.
+pub(super) fn sizes(answer: &[u8], objects: &[&str]) -> Result<Vec<usize>, Refusal> {
+    let answer = std::str::from_utf8(answer).map_err(|_not_text| Refusal::Incomplete)?;
+    let sizes: Option<Vec<usize>> = answer
+        .lines()
+        .zip(objects)
+        .map(|(line, object)| blob(line, object))
+        .collect();
+    sizes
+        .filter(|sizes| sizes.len() == objects.len() && answer.lines().count() == objects.len())
+        .ok_or(Refusal::Incomplete)
+}
+
+/// The size `about` gives for the blob `object`.
+fn blob(about: &str, object: &str) -> Option<usize> {
+    about
+        .strip_prefix(object)?
+        .strip_prefix(" blob ")?
+        .parse()
+        .ok()
+}
+
 /// The contents a `cat-file --batch` answered for `objects`, in their order:
 /// `object blob size`, a line end, the bytes and a line end, for each.
 pub(super) fn contents<'a>(answer: &'a [u8], objects: &[&str]) -> Result<Vec<&'a [u8]>, Refusal> {
@@ -199,9 +222,7 @@ pub(super) fn contents<'a>(answer: &'a [u8], objects: &[&str]) -> Result<Vec<&'a
         let (about, body) = rest.split_at(end);
         let bytes = std::str::from_utf8(about)
             .ok()
-            .and_then(|about| about.strip_prefix(*object))
-            .and_then(|about| about.strip_prefix(" blob "))
-            .and_then(|size| size.parse::<usize>().ok())
+            .and_then(|about| blob(about, object))
             .ok_or(Refusal::Incomplete)?;
         let body = body.get(1..).unwrap_or_default();
         let (content, after) = body.split_at_checked(bytes).ok_or(Refusal::Incomplete)?;

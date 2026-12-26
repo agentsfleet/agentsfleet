@@ -250,7 +250,7 @@ async fn a_change_no_message_carries_is_refused_with_its_size() {
 
     assert_eq!(
         refusal(&checkout).await,
-        "the change is 34 MiB once encoded, and one publication carries at most 32 MiB."
+        "the change is 34 MiB once encoded, and one publication carries at most 32 MiB; its largest file is \"large.bin\", 25 MiB."
     );
 }
 

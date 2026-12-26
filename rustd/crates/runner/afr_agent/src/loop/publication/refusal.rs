@@ -8,8 +8,15 @@ use af_wire::protocol::MESSAGE_BYTES_MAX;
 use afr_tools::ToolErrorCode;
 use guffbolt::ToolOutput;
 
-/// One mebibyte, the unit a size is told in.
-const MIB: usize = 1024 * 1024;
+/// A size as it is told, rounded up so a change past the most never reads as
+/// one that fits.
+struct Mebibytes(usize);
+
+impl fmt::Display for Mebibytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} MiB", self.0.div_ceil(1024 * 1024))
+    }
+}
 
 /// What stands between a workspace and its publication.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,8 +35,12 @@ pub(super) enum Refusal {
     FileAndFolder(String),
     /// The path is missing only because the checkout leaves it out.
     LeftOut(String),
-    /// The change takes this many bytes, more than one publication carries.
-    TooLarge(usize),
+    /// The change takes `bytes`, more than one publication carries; its largest
+    /// file and that file's size, once the files were measured.
+    TooLarge {
+        bytes: usize,
+        largest: Option<(String, usize)>,
+    },
     /// The repository has more folders than can be searched for submodules.
     TooManyFolders,
     /// The repository reads its objects from another folder.
@@ -73,12 +84,20 @@ impl fmt::Display for Refusal {
                 f,
                 "{path:?} is in the repository but was left out of this checkout, so publishing would delete it; run `git sparse-checkout disable`, or restore the file."
             ),
-            Self::TooLarge(bytes) => write!(
-                f,
-                "the change is {} MiB once encoded, and one publication carries at most {} MiB.",
-                bytes.div_ceil(MIB),
-                MESSAGE_BYTES_MAX / MIB
-            ),
+            Self::TooLarge { bytes, largest } => {
+                write!(
+                    f,
+                    "the change is {} once encoded, and one publication carries at most {}",
+                    Mebibytes(*bytes),
+                    Mebibytes(MESSAGE_BYTES_MAX)
+                )?;
+                match largest {
+                    Some((path, size)) => {
+                        write!(f, "; its largest file is {path:?}, {}.", Mebibytes(*size))
+                    }
+                    None => f.write_str("."),
+                }
+            }
             Self::TooManyFolders => f.write_str(
                 "the repository has too many folders to search them all for submodules.",
             ),

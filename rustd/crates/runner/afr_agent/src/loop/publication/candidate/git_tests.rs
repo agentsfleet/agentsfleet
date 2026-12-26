@@ -50,6 +50,11 @@ async fn a_command_that_did_not_finish_says_what_ended_it() {
             format!("{REFUSED}part of Git's answer was lost on the way out of the sandbox; ask for the publication again."),
         ),
         (
+            // Longer than a reader that waits for the end can hold.
+            ScriptedProcess::exits(&"x".repeat(2 * 1024 * 1024), 0),
+            format!("{REFUSED}part of Git's answer was lost on the way out of the sandbox; ask for the publication again."),
+        ),
+        (
             ScriptedProcess::vanishes(""),
             "[interrupted] The task's workspace went away before its change was read and validated, so nothing was published.".to_owned(),
         ),
@@ -177,9 +182,13 @@ fn packed(kind: tar::EntryType, body: &[u8]) -> Vec<u8> {
 // after it, a stream holding no file, and one past the bound.
 #[test]
 fn an_answer_is_read_whole_or_refused() {
+    let past = |bytes| Refusal::TooLarge {
+        bytes,
+        largest: None,
+    };
     let bound = Bound {
         bytes: 200_000,
-        past: Refusal::TooLarge,
+        past,
     };
     let mut body = b"head".to_vec();
     body.resize(150_000, 0);
@@ -188,12 +197,12 @@ fn an_answer_is_read_whole_or_refused() {
 
     assert_eq!(unpacked(&whole, bound), Ok(body.clone()));
     for cut in [0, 100, 512, 100_000] {
-        let part = whole.get(..cut).expect("a shorter stream");
-        assert_eq!(unpacked(part, bound), Err(Refusal::Incomplete), "{cut}");
+        let shorter = whole.get(..cut).expect("a shorter stream");
+        assert_eq!(unpacked(shorter, bound), Err(Refusal::Incomplete), "{cut}");
     }
     let folder = packed(tar::EntryType::Directory, &[]);
     assert_eq!(unpacked(&folder, bound), Err(Refusal::Incomplete));
     body.resize(200_001, 1);
     let long = packed(tar::EntryType::Regular, &body);
-    assert_eq!(unpacked(&long, bound), Err(Refusal::TooLarge(200_001)));
+    assert_eq!(unpacked(&long, bound), Err(past(200_001)));
 }

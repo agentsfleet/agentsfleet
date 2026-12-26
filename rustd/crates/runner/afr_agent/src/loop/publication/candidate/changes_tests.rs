@@ -5,7 +5,7 @@
     reason = "test module: a failed precondition should fail the test loudly"
 )]
 
-use super::{Change, Kind, changes, contents, paths, publishable, submodules};
+use super::{Change, Kind, changes, contents, paths, publishable, sizes, submodules};
 use crate::harness::publication::refusal::Refusal;
 
 const OLD: &str = "5626abf0f72e58d7a153368ba57db4c673c0e171";
@@ -143,6 +143,23 @@ fn contents_missing_misplaced_or_left_over_are_refused_whole() {
             Err(Refusal::Incomplete),
             "{answer:?}"
         );
+    }
+}
+
+#[test]
+fn sizes_are_paired_with_the_objects_asked_for_or_refused_whole() {
+    let two = format!("{OLD} blob 5\n{NEW} blob 0\n");
+    assert_eq!(sizes(two.as_bytes(), &[OLD, NEW]), Ok(vec![5, 0]));
+    assert_eq!(sizes(b"", &[]), Ok(Vec::new()));
+    let missing = format!("{OLD} missing\n");
+    for (answer, objects) in [
+        (two.as_bytes(), &[OLD][..]),
+        (two.as_bytes(), &[NEW, OLD]),
+        (two.as_bytes(), &[OLD, NEW, NEW]),
+        (missing.as_bytes(), &[OLD]),
+        (b"\xff\n", &[OLD]),
+    ] {
+        assert_eq!(sizes(answer, objects), Err(Refusal::Incomplete));
     }
 }
 

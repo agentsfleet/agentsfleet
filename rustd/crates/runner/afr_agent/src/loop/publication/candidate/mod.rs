@@ -33,16 +33,14 @@ use super::refusal::Refusal;
 /// The empty tree, whose identifier every Git knows without holding it: read
 /// for attributes, it has none.
 const NO_ATTRIBUTES: &str = "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-/// The files' contents travel in one runner message, a third longer as base64.
-const CONTENTS: Bound = Bound {
-    bytes: MESSAGE_BYTES_MAX / 4 * 3,
-    past: |bytes| Refusal::TooLarge(bytes / 3 * 4),
-};
 /// A changed file takes at most four times the bytes in Git's list that it
 /// takes in the message, so a longer list is a change no message carries.
 const CHANGES: Bound = Bound {
     bytes: MESSAGE_BYTES_MAX * 4,
-    past: |bytes| Refusal::TooLarge(bytes / 4),
+    past: |bytes| Refusal::TooLarge {
+        bytes: bytes / 4,
+        largest: None,
+    },
 };
 /// The list of folders is held in the runner's memory while it is read.
 const FOLDERS: Bound = Bound {
@@ -227,6 +225,29 @@ impl Checkout<'_> {
         hidden.map_or(Ok(()), |path| Err(Refusal::LeftOut(path.to_owned()).into()))
     }
 
+    /// Refuses files longer than one runner message once encoded, a third longer
+    /// as base64, before any of their bytes are read.
+    async fn fits(&self, changes: &[Change], objects: &[&str]) -> Result<(), ToolOutput> {
+        let list = objects.join("\n").into_bytes();
+        let args = ["cat-file", "--batch-check"];
+        let answer = self.ask(Index::Ours, &args, list, CHANGES).await?;
+        let sizes = changes::sizes(&answer, objects)?;
+        let bytes = sizes
+            .iter()
+            .fold(0_usize, |sum, size| sum.saturating_add(*size))
+            .div_ceil(3)
+            .saturating_mul(4);
+        if bytes <= MESSAGE_BYTES_MAX {
+            return Ok(());
+        }
+        let kept = changes.iter().filter(|change| change.after != Kind::Absent);
+        let largest = kept
+            .zip(sizes)
+            .max_by_key(|(_change, size)| *size)
+            .map(|(change, size)| (change.path.clone(), size));
+        Err(Refusal::TooLarge { bytes, largest }.into())
+    }
+
     /// Each change with its new contents, read from the tree just made.
     async fn with_contents(
         &self,
@@ -237,9 +258,10 @@ impl Checkout<'_> {
             .filter(|change| change.after != Kind::Absent)
             .map(|change| change.object.as_str())
             .collect();
+        self.fits(&changes, &kept).await?;
         let list = kept.join("\n").into_bytes();
         let answer = self
-            .ask(Index::Ours, &["cat-file", "--batch"], list, CONTENTS)
+            .ask(Index::Ours, &["cat-file", "--batch"], list, CHANGES)
             .await?;
         let mut contents = changes::contents(&answer, &kept)?.into_iter();
         Ok(changes

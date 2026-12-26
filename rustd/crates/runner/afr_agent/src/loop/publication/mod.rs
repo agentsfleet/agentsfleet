@@ -263,9 +263,11 @@ impl Harness<'_, '_> {
             tested_tree: before.tested_tree,
             changes: before.changes,
         };
+        // The files fit; their names, and the quotes around them, may not.
         let bytes = encoded_len(&request);
         if bytes > MESSAGE_BYTES_MAX {
-            return Err(Refusal::TooLarge(bytes).into());
+            let largest = None;
+            return Err(Refusal::TooLarge { bytes, largest }.into());
         }
         self.shared
             .run

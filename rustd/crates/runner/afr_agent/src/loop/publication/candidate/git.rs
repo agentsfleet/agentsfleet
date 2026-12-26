@@ -33,7 +33,7 @@ const ALTERNATES: &str = ".git/objects/info/alternates";
 /// What every call is told before its own arguments: take no lock it can do
 /// without, run no hook and no monitor, and read modes, links and line ends
 /// from the files and the repository's attributes alone.
-const ALWAYS: [&str; 17] = [
+const ALWAYS: [&str; 19] = [
     "--no-optional-locks",
     "-c",
     "core.hooksPath=/dev/null",
@@ -51,6 +51,9 @@ const ALWAYS: [&str; 17] = [
     "core.safecrlf=false",
     "-c",
     "core.excludesFile=.git/info/exclude",
+    // The objects written here are deleted with the scratch folder.
+    "-c",
+    "core.compression=0",
 ];
 /// A list goes in and an answer comes out through files, so neither is cut by
 /// what a process's reader holds. The script is fixed; `"$@"` is only Git's
