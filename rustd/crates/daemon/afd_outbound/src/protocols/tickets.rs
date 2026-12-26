@@ -242,8 +242,14 @@ impl CommentProtocol for ZohoProtocol {
         auth: &OutboundAuth,
         page: &usize,
     ) -> Result<reqwest::RequestBuilder, &'static str> {
+        // The first page, where a reply just posted is, needs no offset.
+        let from = if *page == 0 {
+            String::new()
+        } else {
+            format!("&from={page}")
+        };
         let url = format!(
-            "{}?sortBy=-commentedTime&limit={PAGE_SIZE}&from={page}",
+            "{}?sortBy=-commentedTime&limit={PAGE_SIZE}{from}",
             self.comments_url(auth, &dest.ticket_id)?
         );
         Self::with_headers(
