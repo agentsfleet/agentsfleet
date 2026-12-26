@@ -63,6 +63,8 @@ describe("dashboard error boundary — automatic recovery", () => {
       vi.advanceTimersByTime(FIRST_DELAY_MS);
     });
     expect(reset).toHaveBeenCalledOnce();
+    expect(screen.getByRole("status").textContent).toBe("Checking now…");
+    expect(screen.getByRole("button", { name: "Retry now" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("backs off instead of hammering a route that stays broken", () => {
@@ -144,9 +146,13 @@ describe("dashboard error boundary — automatic recovery", () => {
     });
     expect(reset).toHaveBeenCalledOnce();
 
+    expect(screen.getByRole("status").textContent).toBe("Checking now…");
+    const retry = screen.getByRole("button", { name: "Retry now" });
+    expect(retry.hasAttribute("disabled")).toBe(true);
     // Next's retry refreshes the route and resets this boundary together.
-    // The pending countdown must not start another refresh while it stays mounted.
+    // Neither another click nor the countdown may start another refresh.
     act(() => {
+      retry.click();
       vi.advanceTimersByTime(FIRST_DELAY_MS * 2);
     });
     expect(reset).toHaveBeenCalledOnce();

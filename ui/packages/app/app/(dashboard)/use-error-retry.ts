@@ -63,6 +63,7 @@ export function useErrorRetry(retry: () => void, error: unknown): ErrorRetry {
     // Next keeps this boundary mounted while retry() refreshes the route.
     // Cancel the pending countdown before it can start another refresh.
     clearRetryTimers(timersRef.current);
+    setRemainingMs(0);
     attemptsUsed = 0;
     lastFailureAt = 0;
     lastFailurePath = null;
@@ -76,7 +77,8 @@ export function useErrorRetry(retry: () => void, error: unknown): ErrorRetry {
       setRemainingMs(Math.max(0, delay - (performance.now() - startedAt)));
     }, TICK_MS);
     timers.fire = setTimeout(() => {
-      timers.fire = null;
+      clearRetryTimers(timers);
+      setRemainingMs(0);
       // Spend the attempt before retrying so a remount advances the ladder.
       attemptsUsed = attemptIndex + 1;
       lastFailureAt = Date.now();
