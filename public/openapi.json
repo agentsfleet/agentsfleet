@@ -1404,7 +1404,7 @@
           "Runners"
         ],
         "summary": "Delete a revoked platform runner",
-        "description": "Permanently deletes a revoked runner, its runs, and runner events. Revoke it first with a PATCH request setting `action` to `revoke`. Active runs must finish or expire before deletion. Fleets previously assigned to this runner can then use another runner.",
+        "description": "Permanently deletes a revoked runner and its events. Its past runs stay in the history and name no runner. Revoke it first with a PATCH request setting `action` to `revoke`. Active runs must finish or expire before deletion. Fleets previously assigned to this runner can then use another runner.",
         "operationId": "delete_platform_runner",
         "parameters": [
           {
@@ -7039,7 +7039,7 @@
           "Runners"
         ],
         "summary": "List one fleet's recent turns",
-        "description": "Lists one fleet's events in the running fleet's workspace, newest first. Each row carries at most 1024 bytes of what was asked and what was answered. Waiting messages read `queued`. A fleet outside the workspace returns 404 `UZ-AGT-009`.",
+        "description": "Lists one fleet's events in the running fleet's workspace, newest first. Each row carries the whole text of what was asked and what was answered. Waiting messages read `queued`. A fleet outside the workspace returns 404 `UZ-AGT-009`.",
         "operationId": "runner_list_fleet_turns",
         "parameters": [
           {
@@ -7083,7 +7083,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Page size, 1 to 25. Defaults to 20.",
+            "description": "Page size, 1 to 100. Defaults to 25.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -11132,7 +11132,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Number of records to return. The default is 50. Valid values are 1 through 200.",
+            "description": "Number of records to return. The default is 50. Valid values are 1 through 100.",
             "required": false,
             "schema": {
               "type": "string"
@@ -16170,7 +16170,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Page size; defaults to 20.",
+            "description": "Page size; defaults to 50.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -17029,7 +17029,7 @@
           "Fleets"
         ],
         "summary": "List a fleet's chat thread with bodies",
-        "description": "Lists chat events newest first with request bodies and full replies. Pages hold at most `limit` items and 512 KiB; the newest item is always included. Follow `next_cursor` for more. Older waiting messages may also appear with status `queued` and no reply.",
+        "description": "Lists chat events newest first with request bodies and full replies. A page holds at most `limit` items. Follow `next_cursor` for more. Older waiting messages may also appear with status `queued` and no reply.",
         "operationId": "list_fleet_messages",
         "parameters": [
           {
@@ -21065,7 +21065,7 @@
           "Secrets"
         ],
         "summary": "Store a workspace secret",
-        "description": "Creates an encrypted secret with an explicit `kind`; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. Several secrets may sign in to one host; a fleet names the one a request uses. The name `encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
+        "description": "Creates an encrypted secret with an explicit `kind`; values are never returned. Send a nonempty JSON object in `data`, up to 1 MiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. Several secrets may sign in to one host; a fleet names the one a request uses. The name `encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
         "operationId": "store_workspace_secret",
         "parameters": [
           {
@@ -29695,6 +29695,15 @@
             },
             "description": "Input kinds this model reads directly; absent means text and image."
           },
+          "max_input_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Longest prompt the provider takes, where it refuses one before the\ncontext window is full. Absent means the window alone bounds a prompt.",
+            "minimum": 0
+          },
           "max_output_tokens": {
             "type": "integer",
             "format": "int32",
@@ -29753,7 +29762,7 @@
       },
       "NetworkPolicy": {
         "type": "object",
-        "description": "Outbound HTTP egress posture (`Allow all`, `Packages`, or `Restrict`).\n\nRestricted mode blocks public HTTPS requests unless `package_manager_domains`\nadmits curated package registries. Sandbox network access also depends on\nthe runner's network policy and registry allowlist.",
+        "description": "Outbound HTTP egress posture (`Public internet`, `Packages`, or neither).\n\nRestricted mode blocks public HTTPS requests unless `package_manager_domains`\nadmits curated package registries. Sandbox network access also depends on\nthe runner's network policy and registry allowlist.",
         "properties": {
           "http_egress": {
             "oneOf": [
@@ -32755,7 +32764,7 @@
         "properties": {
           "data": {
             "type": "object",
-            "description": "The JSON object to seal (at most 4 KiB canonical)."
+            "description": "The JSON object to seal (at most 1 MiB canonical)."
           },
           "kind": {
             "type": "string",

@@ -20,7 +20,7 @@ pub(crate) enum ErrorKind {
         #[source]
         source: reqwest::Error,
     },
-    #[error("the decision response exceeds its 64 KiB byte bound")]
+    #[error("the decision response is larger than 32 MiB")]
     DecisionOversize,
     #[error("the decision provider refused the physical call with status {status}")]
     DecisionStatus {

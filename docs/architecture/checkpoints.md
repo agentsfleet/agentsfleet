@@ -15,8 +15,8 @@ executable: false
 A checkpoint saves the conversation and, when the run uses a sandbox, its workspace files.
 The runner can restore the files on a new host, but it cannot resume a running test process.
 
-Development and production save checkpoints with `resume_from_checkpoint` off.
-While it stays off, the daemon skips interrupted chat turns that have a committed checkpoint.
+Development and production save checkpoints with `resume_from_checkpoint` on.
+With it off, the default, the daemon skips interrupted chat turns that have a committed checkpoint.
 [Durable tasks](durable_tasks.md#recovery-after-worker-loss) restore the latest compatible checkpoint in a fresh sandbox.
 
 | Question | Answer |
@@ -27,7 +27,7 @@ While it stays off, the daemon skips interrupted chat turns that have a committe
 | Where files live | Sealed objects in Cloudflare R2 object storage, configured by `[checkpoint.storage]` |
 | What seals them | Each workspace keeps one checkpoint key in its vault. `[checkpoint] cipher` selects the cipher. |
 | Who moves the bytes | The runner's supervisor, through short-lived signed links the daemon issues |
-| What turns resume on | `[runner.recovery] resume_from_checkpoint`, `false` in both deployments |
+| What turns resume on | `[runner.recovery] resume_from_checkpoint`: `false` by default, `true` in both deployments |
 
 ## Why it exists
 

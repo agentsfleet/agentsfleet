@@ -117,8 +117,8 @@ pub struct ToolCallCompleted<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[garde(skip)]
     pub exit_code: Option<i32>,
-    /// For an edit: each file it changed and the lines it added and removed,
-    /// at most 64. Absent for any other call, and for an edit that failed.
+    /// For an edit: each file it changed and the lines it added and removed.
+    /// Absent for any other call, and for an edit that failed.
     // Judged by `ActivityFrame::outcome_usable`, beside the edges.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
     #[garde(skip)]
