@@ -23,7 +23,6 @@ export function PreviewOutputs({links}: {links: readonly string[]}) {
 
 /** Only web links without embedded credentials become navigable. */
 export function WebSources({pages}: {pages: readonly WebSource[]}) {
-  if (!pages.length) return null;
   return <List variant="plain" className="web-sources">{pages.map(({url, title}) => {
     const location = URL.parse(url);
     const web = location && (location.protocol === "https:" || location.protocol === "http:");

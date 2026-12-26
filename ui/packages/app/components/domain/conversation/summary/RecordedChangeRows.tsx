@@ -2,7 +2,6 @@ import type { ChangeTotals, RecordedChange } from "./recorded-changes";
 import { Fragment, use, useState } from "react";
 import { CurrentWorkSummaryContext } from "@/components/domain/shared/summary/FleetWorkSidebar";
 import { Button, List, ListItem } from "@agentsfleet/design-system";
-import { FileTextIcon } from "@phosphor-icons/react/ssr";
 
 export function RecordedChangeRows({changes, preview}: {changes: readonly RecordedChange[]; preview?: boolean}) {
   const compact = use(CurrentWorkSummaryContext) && preview;
@@ -10,9 +9,8 @@ export function RecordedChangeRows({changes, preview}: {changes: readonly Record
   return <>
     {allUnknown ? <p className="py-xs text-eyebrow text-muted-foreground">Line totals unavailable</p> : null}
     <List variant="plain" aria-label="Changed files" className="space-y-0">
-      {changes.map(change => <ListItem key={change.path} className="flex items-baseline gap-md border-border-subtle py-1 text-label leading-label not-first:border-t">
-        <FileTextIcon size={16} className="mt-0.5 shrink-0 self-start text-muted-foreground" aria-hidden="true" />
-        {compact && !change.running && change.path.includes("/") ? <PreviewPath path={change.path} /> : <span className="min-w-0 flex-1 font-mono text-eyebrow font-semibold leading-label"><span className="wrap-anywhere">{change.path.split("/").map((segment, index) =>
+      {changes.map(change => <ListItem key={change.path} className="flex items-baseline gap-md py-1 pl-6 text-label leading-label">
+        {compact && !change.running ? <PreviewPath path={change.path} /> : <span className="min-w-0 flex-1 font-mono text-eyebrow font-semibold leading-label"><span className="wrap-anywhere">{change.path.split("/").map((segment, index) =>
             <Fragment key={index}>{index > 0 && <>/<wbr /></>}{segment}</Fragment>)}</span>
           {change.running ? <span className="block font-sans text-eyebrow text-muted-foreground" data-chat-loading="true">Write in progress</span> : null}
         </span>}

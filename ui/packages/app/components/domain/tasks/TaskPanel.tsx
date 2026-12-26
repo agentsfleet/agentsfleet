@@ -145,7 +145,7 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
       const detail = confirmed(resource);
       const active = !readOnly && view?.read?.resource.kind === "ready" && (task.status === "running" || trackingChecks(task, resource));
       const location = locations?.get(task.id)?.[0];
-      const title = <SummaryRowContent icon={StackIcon} title={task.title} labelClassName="font-[650] leading-normal" trailing={
+      const title = <SummaryRowContent icon={StackIcon} title={task.title} labelClassName="task-label font-[650] leading-label" trailing={
         <span data-chat-loading={active} className={cn(showStatus ? "shrink-0 text-eyebrow font-normal leading-eyebrow" : "sr-only", status.attention ? "text-attention" : "text-muted-foreground")}>{status.label}</span>
       }>{task.title}</SummaryRowContent>;
       if (location) return <button type="button" key={task.id} title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}

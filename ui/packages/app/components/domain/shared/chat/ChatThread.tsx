@@ -111,6 +111,8 @@ function useSummaryNavigation(summary: ReactNode) {
     flushSync(() => setHidden(false));
     const panel = document.getElementById(panelId);
     const target = changes ? panel?.querySelector<HTMLElement>("[data-change-paths]") ?? panel : panel;
+    const disclosure = changes && target?.closest("details");
+    if (disclosure) disclosure.open = true;
     target?.focus({preventScroll: true});
     target?.scrollIntoView({block: "start"});
   }

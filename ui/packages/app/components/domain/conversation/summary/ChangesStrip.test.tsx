@@ -97,7 +97,7 @@ it("shows the confirmed native patch destination and totals in Summary", () => {
   render(<><ChangesStrip /><WorkOutputs details={new Map()} hideEmpty turns={turns} /></>);
   const summary = within(screen.getByRole("region", {name: "Changes"}));
   expect(summary.getByText("src/moved.ts")).toBeTruthy();
-  expect(summary.getByText("+248")).toBeTruthy();
+  expect(summary.getAllByText("+248")).toHaveLength(2);
   expect(screen.queryByText("src/old.ts")).toBeNull();
 });
 

@@ -34,6 +34,28 @@ describe("RepositoryDirectoryDialog", () => {
     await waitFor(() => expect(commit).toHaveBeenCalledWith([{provider: "github", repository: "org/alpha", base_branch: null}]));
   });
 
+  it("pages a search, keeps its picks and rejects duplicate folders across providers", async () => {
+    const directory = (name: string, cursor: string | null) => response({connected: true, next_cursor: cursor,
+      items: [{full_name: name, default_branch: "main", private: true}]});
+    fetcher.mockResolvedValueOnce(directory("org/core", "1"))
+      .mockResolvedValueOnce(directory("org/api", "2"))
+      .mockResolvedValueOnce(directory("org/api-docs", null));
+    render(<RepositoryDirectoryDialog open onOpenChange={vi.fn()} workspace={WORKSPACE}
+      selected={[]} otherRepositories={["team/API"]} mode="existing" onCommit={vi.fn()} />);
+    const input = await screen.findByRole("searchbox");
+    fireEvent.change(input, {target: {value: "api"}});
+    const api = await screen.findByLabelText("org/api");
+    fireEvent.click(api);
+    expect(screen.getByRole("alert").textContent).toContain("folder");
+    fireEvent.click(api);
+    fireEvent.click(screen.getByRole("button", {name: "Load more repositories"}));
+    fireEvent.click(await screen.findByLabelText("org/api-docs"));
+    expect(fetcher.mock.calls[2]?.[0]).toContain("q=api");
+    expect(fetcher.mock.calls[2]?.[0]).toContain("cursor=2");
+    fireEvent.change(input, {target: {value: ""}});
+    expect(screen.getByLabelText("org/api-docs").getAttribute("aria-checked")).toBe("true");
+  });
+
   it("filters repositories without losing checked selections, supports keyboard navigation, pagination, and commits", async () => {
     fetcher
       .mockResolvedValueOnce(
@@ -77,9 +99,12 @@ describe("RepositoryDirectoryDialog", () => {
     await screen.findByLabelText("acme/gamma");
 
     // Keyboard: Enter / Down from search moves to first checkbox; Up returns to search.
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByLabelText("acme/gamma"));
     fireEvent.keyDown(search, { key: "ArrowDown" });
     const alphaBox = screen.getByLabelText("acme/alpha");
     expect(document.activeElement).toBe(alphaBox);
+    expect(fireEvent.keyDown(alphaBox, {key: " "})).toBe(true);
     fireEvent.keyDown(alphaBox, { key: "ArrowDown" });
     expect(document.activeElement).toBe(screen.getByLabelText("acme/beta"));
     fireEvent.keyDown(screen.getByLabelText("acme/beta"), { key: "ArrowUp" });
@@ -92,6 +117,7 @@ describe("RepositoryDirectoryDialog", () => {
     expect(screen.queryByLabelText("acme/alpha")).toBeNull();
     fireEvent.click(screen.getByLabelText("acme/gamma"));
     fireEvent.change(search, { target: { value: "nonexistent" } });
+    fireEvent.keyDown(search, {key: "ArrowDown"});
     expect(screen.getByRole("status").textContent).toContain("No matching repositories.");
     fireEvent.change(search, { target: { value: "" } });
     expect(screen.getByLabelText("acme/alpha").getAttribute("aria-checked")).toBe("true");
@@ -301,6 +327,10 @@ describe("ConfigureBranchesDialog", () => {
     // Wait for branch fetch to settle (bare-repo is skipped because splitRepository returns null).
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
 
+    const match = window.matchMedia.bind(window);
+    const compact = match("(max-height: 32rem)");
+    Object.defineProperty(compact, "matches", {value: true});
+    vi.spyOn(window, "matchMedia").mockImplementation(query => query.includes("max-height") ? compact : match(query));
     // Open dropdown for acme/alpha and select an existing branch first, then Other branch…
     const triggerAlpha = screen.getByRole("combobox", { name: "Base branch for acme/alpha" });
     fireEvent.click(triggerAlpha);

@@ -113,7 +113,7 @@ test("Merge watch folds the reference repository section into Sources", async ({
   const headings = await design.getByRole("heading", {level: 2}).allTextContents();
   await expect(app.getByRole("heading", {level: 2})).toHaveText(headings);
   for (const panel of [app, design]) {
-    await panel.getByText("Fleet settings", {exact: true}).click();
+    await panel.getByText("Environment", {exact: true}).click();
     await expect(panel.getByText("Every 30 minutes", {exact: true})).toBeVisible();
   }
   await expect(app.getByRole("heading", {level: 2})).toHaveText(await design.getByRole("heading", {level: 2}).allTextContents());
@@ -158,7 +158,7 @@ test("work stays in a sidebar while the ordinary chat composer preserves its dra
     await expect(page.getByRole("region", {name: "Pull requests"}).getByRole("link", {name: /^Pull request #123 ·/})).toHaveAttribute("href", "https://github.com/linkwarden/linkwarden/pull/123");
     const panel = page.getByRole("region", {name: "Current work"});
     await expect(panel.getByRole("heading", {name: "Current work", exact: true})).toBeVisible();
-    for (const section of ["Pull requests", "Sources"]) await expect(panel.getByRole("heading", {name: section, exact: true})).toBeAttached();
+    for (const section of ["Results", "Sources"]) await expect(panel.getByRole("heading", {name: section, exact: true})).toBeAttached();
     await expect(panel.getByRole("heading", {name: "Output", exact: true})).toHaveCount(0);
     await expect(panel.getByRole("heading", {name: "Changes", exact: true})).toHaveCount(0);
     await expect(panel.getByRole("region", {name: "Pull requests", exact: true})).toBeAttached();
@@ -315,7 +315,7 @@ test("Review focuses the exact restore request and both decision targets remain 
   await page.goto(chatProbe + "?visual=1&state=completed&approvalRoute=1&approvalsInChat=1");
   const card = page.getByRole("log").locator("[data-approval-gate]");
   await expect(card).toContainText("Restore GitHub access?");
-  await page.getByText("Fleet settings", {exact: true}).click();
+  await page.getByText("Environment", {exact: true}).click();
   const review = page.getByRole("button", {name: "Review access: GitHub"});
   for (const width of isMobile ? [390, 320] : [1440]) {
     await page.setViewportSize({width, height: isMobile ? 844 : 900});
@@ -358,7 +358,7 @@ test("Sources keeps settings and policy together, returns focus and preserves th
   const message = page.getByRole("textbox");
   await message.fill("Keep this draft");
   const sources = page.getByRole("region", {name: "Sources", exact: true});
-  const manage = sources.getByRole("button", {name: "Manage repositories"});
+  const manage = sources.getByRole("button", {name: "Manage repositories and branches"});
   await expect(sources.getByText("agentsfleet/docs", {exact: true})).toBeVisible();
   await sources.evaluate(node => node.scrollIntoView({block: "center"}));
   await expect(manage).toBeInViewport({ratio: 1});
@@ -367,12 +367,36 @@ test("Sources keeps settings and policy together, returns focus and preserves th
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     await page.screenshot({path: info.outputPath(`sources-${theme}.png`), scale: "css", animations: "disabled"});
   }
+  const task = page.getByRole("button", {name: /Validate the Linkwarden repair/});
+  const text = task.locator(".task-label > span");
+  await expect(text).toHaveCSS("white-space", "nowrap");
+  await expect(task).toHaveCSS("height", isMobile ? "44px" : "36px");
+  if (!isMobile) {
+    await page.emulateMedia({reducedMotion: "no-preference"});
+    await page.mouse.move(0, 0);
+    await expect(text).toHaveCSS("text-overflow", "ellipsis");
+    const icon = task.locator("svg").first();
+    const caret = task.locator("svg").last();
+    const before = [await icon.boundingBox(), await caret.boundingBox()];
+    await task.hover();
+    await expect(text).toHaveCSS("transition-duration", "4s");
+    await expect.poll(() => text.evaluate(el => el.getBoundingClientRect().left - el.parentElement!.getBoundingClientRect().left)).toBeLessThan(-2);
+    expect([await icon.boundingBox(), await caret.boundingBox()]).toEqual(before);
+    await page.emulateMedia({reducedMotion: "reduce"});
+  }
   await manage.press("Enter");
   await expect(page.getByRole("searchbox")).toBeFocused();
   await expect(page.getByRole("checkbox", {name: "agentsfleet/linkwarden"})).toBeChecked();
+  await page.getByRole("button", {name: "Configure branches"}).click();
+  await expect(page.getByRole("combobox", {name: "Base branch for agentsfleet/linkwarden"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", {name: "Configure branches"})).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(manage).toBeFocused();
-  await sources.locator("summary").press("Enter");
+  await sources.locator("summary").filter({hasText: "agentsfleet/linkwarden"}).press("Enter");
+  await expect(sources.getByText("main", {exact: true})).toBeVisible();
+  await expect(sources.getByRole("link", {name: /Open agentsfleet\/linkwarden/})).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
+  await sources.locator("summary").filter({hasText: "agentsfleet/docs"}).press("Enter");
   await expect(sources.getByText("Set up for write access.")).toBeVisible();
   await expect(message).toHaveValue("Keep this draft");
 });
@@ -402,4 +426,144 @@ test("recorded file changes and source settings stay distinct in Summary", async
     await page.evaluate(async value => {document.documentElement.dataset.theme = value; await document.fonts.ready;}, theme);
     await page.screenshot({path: info.outputPath(`changes-${theme}.png`), scale: "css", animations: "disabled"});
   }
+});
+
+test("compact results and sources keep filenames, status and actions on one line", async ({page, chatProbe, isMobile}, info) => {
+  const task = {...summary(), title: "Validate the Linkwarden repair"};
+  const saved = detail(task);
+  const target = {kind: "existing_pr", repository: "agentsfleet/linkwarden", number: 58, branch: "restore",
+    head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/agentsfleet/linkwarden/pull/58"};
+  await page.route("**/durable_tasks**", route => route.fulfill({headers: {etag: `"${"a".repeat(64)}"`},
+    json: new URL(route.request().url()).pathname.endsWith(task.id) ? {...saved, context: {...saved.context, target}} : {items: [task], next_cursor: null}}));
+  await page.setViewportSize(isMobile ? {width: 375, height: 844} : {width: 1440, height: 1000});
+  await page.goto(chatProbe + "?alignment=1&geometry=1&compactSummary=1");
+  const panel = page.getByRole("complementary", {name: "Summary"});
+  const results = panel.getByRole("region", {name: "Results", exact: true});
+  const sources = panel.getByRole("region", {name: "Sources", exact: true});
+  await expect(results.locator("summary")).toContainText(/Changes\s*2 files\s*\+18\s*−4/);
+  await expect(results.getByRole("link", {name: /^Pull request #58/})).toContainText("Related");
+  await expect(sources.locator("summary")).toHaveText(["agentsfleet/linkwarden", "agentsfleet/platform-observability-dashboard"]);
+  await expect(sources.getByRole("button")).toHaveAccessibleName("Manage repositories and branches");
+  await page.mouse.move(0, 0);
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(async value => {document.documentElement.dataset.theme = value; await document.fonts.ready;}, theme);
+    for (const row of await sources.locator("summary, button").all()) {
+      await expect(row).toHaveCSS("height", isMobile ? "44px" : "36px");
+      const label = row.locator(":scope > span").first();
+      await expect(label).toHaveCSS("height", "20px");
+      expect(await row.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
+    const geometry = await panel.evaluate(node => {
+      const results = node.querySelector('[aria-label="Results"]')!;
+      const sources = node.querySelector('[aria-label="Sources"]')!;
+      const {left, right} = results.getBoundingClientRect();
+      const offsets = (element: Element) => {
+        const {x, width} = element.getBoundingClientRect();
+        return [Math.round(x - left), Math.round(right - x - width)];
+      };
+      const rows = [...results.querySelectorAll("summary, a"), ...sources.querySelectorAll("summary, button")];
+      return {
+        headings: [results, sources].map(section => offsets(section.querySelector("h2")!)[0]),
+        rows: rows.map(row => {
+          const icon = row.firstElementChild!;
+          const caret = row.lastElementChild!;
+          return [offsets(icon)[0], icon.getBoundingClientRect().width, offsets(icon.nextElementSibling!)[0],
+            caret.getBoundingClientRect().width, offsets(caret)[1]];
+        }),
+        files: [...results.querySelectorAll("[data-change-paths] li")].map(file =>
+          [offsets(file.firstElementChild!)[0], offsets(file.lastElementChild!)[1]]),
+      };
+    });
+    expect(geometry.headings).toEqual([0, 0]);
+    expect(geometry.rows).toEqual(Array(5).fill([0, 16, 24, 16, 0]));
+    expect(geometry.files).toEqual([[24, 0], [24, 0]]);
+    await results.scrollIntoViewIfNeeded();
+    const clip = await panel.evaluate(node => {
+      const start = node.querySelector('[aria-label="Results"]')!.getBoundingClientRect();
+      const end = node.querySelector('[aria-label="Sources"]')!.getBoundingClientRect();
+      return {x: start.x - 12, y: start.y + 1, width: start.width + 24, height: end.bottom - start.y - 1};
+    });
+    await page.screenshot({clip, path: info.outputPath(`compact-${theme}.png`), animations: "disabled", scale: "css"});
+  }
+});
+
+test("long Summary names roll without moving controls and pan with reduced motion", async ({page, chatProbe, isMobile}, info) => {
+  const content = "Include the deployment region and the last successful build in every release report.";
+  await page.route(`**/fleets/${FLEET_ID}/memories?*`, route => route.fulfill({json: {
+    items: [{key: "release-report", content, category: "core", updated_at: "2026-11-24T10:00:00Z", visibility: "fleet", writer_fleet_id: FLEET_ID}],
+    total: 1, next_cursor: null,
+  }}));
+  await page.setViewportSize(isMobile ? {width: 375, height: 844} : {width: 720, height: 450});
+  await page.clock.setFixedTime(new Date("2026-12-08T12:00:00Z"));
+  await page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=restore&longLabels=1");
+  const panel = page.getByRole("complementary", {name: "Summary"});
+  await panel.getByText("Run activity", {exact: true}).click();
+  await panel.getByText("Environment", {exact: true}).click();
+  await page.evaluate(() => document.fonts.ready);
+  const disclosure = (name: string) => panel.getByRole("region", {name, exact: true}).locator("summary").first();
+  const rows = [
+    panel.locator(".summary-plan"), disclosure("Subagents"), disclosure("Background processes"),
+    disclosure("Wakes on"), disclosure("Can access"), disclosure("Remembers"),
+  ];
+  const path = panel.getByRole("button", {name: "workspace-restoration-verification-report.md"});
+  const filename = path.locator("span");
+  await expect(filename).toHaveCSS("white-space", "nowrap");
+  await expect.poll(() => filename.evaluate(el => el.clientWidth - el.parentElement!.clientWidth)).toBeGreaterThan(0);
+  if (!isMobile) {
+    await path.hover();
+    await expect(filename).toHaveCSS("transition-duration", "4s");
+    await expect.poll(() => filename.evaluate(el => el.getBoundingClientRect().left - el.parentElement!.getBoundingClientRect().left),
+      {timeout: 8000}).toBeGreaterThan(-1);
+  }
+  await page.emulateMedia({reducedMotion: "reduce"});
+  if (isMobile) await path.tap();
+  else await path.press("Enter");
+  await expect(filename).toHaveCSS("white-space", "normal");
+  expect(await path.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await path.click();
+  const grant = panel.locator(".access-name");
+  for (const row of [...rows, grant]) {
+    const label = row === grant ? grant : row.locator(".overflow-label");
+    const text = label.locator(":scope > span");
+    await row.scrollIntoViewIfNeeded();
+    await page.mouse.move(0, 0);
+    await page.emulateMedia({reducedMotion: "no-preference"});
+    await expect(text).toHaveCSS("white-space", "nowrap");
+    await expect(text).toHaveCSS("transform", "none");
+    expect(await text.evaluate(el => el.scrollWidth > el.parentElement!.clientWidth)).toBe(true);
+    const position = () => label.evaluate(el => {
+      const {x, width, height} = el.getBoundingClientRect();
+      return {x, width, height};
+    });
+    const before = await position();
+    if (!isMobile) {
+      await expect(text).toHaveCSS("text-overflow", "ellipsis");
+      await row.hover();
+      await expect(text).toHaveCSS("transition-duration", "4s");
+      await expect.poll(() => text.evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41)).toBeLessThan(0);
+      await text.evaluate(el => el.getAnimations().forEach(animation => animation.finish()));
+      expect(await text.evaluate(el => Math.abs(el.getBoundingClientRect().right - el.parentElement!.getBoundingClientRect().right))).toBeLessThan(1);
+      expect(await position()).toEqual(before);
+    }
+    await page.emulateMedia({reducedMotion: "reduce"});
+    await expect(text).toHaveCSS("transform", "none");
+    if (row === grant) {
+      await expect(label).toHaveCSS("overflow-x", "auto");
+    } else {
+      await row.focus();
+      await row.press("ArrowRight");
+      expect(await label.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+      await row.press("ArrowLeft");
+      expect(await label.evaluate(el => el.scrollLeft)).toBe(0);
+      await row.blur();
+    }
+    expect(await position()).toEqual(before);
+  }
+  // The landscape bleeds 1px into the border. Each content row must fit its own box.
+  expect(await panel.locator("summary, .summary-plan, li").evaluateAll(rows =>
+    rows.filter(el => el.scrollWidth > el.clientWidth).map(el => el.textContent))).toEqual([]);
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await page.mouse.move(0, 0);
+  await expect(grant.locator("span")).toHaveCSS("white-space", "nowrap");
+  await panel.screenshot({path: info.outputPath("long-environment.png"), scale: "css", animations: "disabled"});
 });

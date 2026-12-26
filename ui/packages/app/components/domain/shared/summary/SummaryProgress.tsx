@@ -12,6 +12,7 @@ import { readRunProgress } from "@/components/domain/activity/tools/presentation
 import { useFleetLiveUpdates } from "@/components/domain/conversation/chrome/FleetLiveUpdates";
 import { REPLY_ID_SUFFIX } from "@/components/domain/conversation/thread/useFleetThreadEntries";
 import { OUTCOME, TURN_STATUS, failureSentenceFor } from "@/lib/turns/turn-summary";
+import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SummaryDisclosure } from "./SummaryDisclosure";
 
 export const FailureInSummary = createContext<string | null>(null);
@@ -53,13 +54,13 @@ export function SummaryProgress({question, children}: {question: boolean; childr
     {plan && <WorkSection title="Plan">
       {held && <p className="text-eyebrow text-text-dim">Last confirmed progress</p>}
       <Button type="button" variant="ghost" aria-label={current ? `${current.step} ${count} · Show plan` : `Show plan ${count}`}
-        className="summary-plan grid h-auto w-full justify-stretch gap-xs rounded-sm border-0 px-0 text-label leading-label font-semibold text-muted-foreground" onClick={event => {
+        onKeyDown={panOverflowLabel} className="summary-plan grid h-auto w-full justify-stretch gap-xs rounded-sm border-0 px-0 text-label leading-label font-semibold text-muted-foreground" onClick={event => {
           const plans = event.currentTarget.closest(".fleet-thread-viewport")?.querySelectorAll<HTMLDetailsElement>(".fleet-thread-log [data-run-plan]");
           const details = plans?.[plans.length - 1];
           if (details) { details.open = true; details.querySelector("summary")?.focus(); }
         }}>
-        <span className="flex items-baseline justify-between gap-md">
-          <span className="min-w-0 truncate text-left">{stopped ? "Run stopped" : current?.step ?? "Show plan"}</span>
+        <span className="flex min-w-0 items-center justify-between gap-md">
+          <OverflowLabel className="flex-1 text-left">{stopped ? "Run stopped" : current?.step ?? "Show plan"}</OverflowLabel>
           <span className="shrink-0 text-[var(--aurora)] tabular-nums">{count}</span>
         </span>
         <span aria-hidden="true" className="flex h-sm gap-1 overflow-hidden">

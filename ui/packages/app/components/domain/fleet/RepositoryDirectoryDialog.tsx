@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfigureBranchesDialog } from "./ConfigureBranchesDialog";
 import type { DraftRepository } from "./new-fleet-drafts";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -59,6 +60,8 @@ function RepositoryDirectoryBody({
   const [searchResults, setSearchResults] = useState<GithubRepositoriesPage | null>(null);
   const [searchPicks, setSearchPicks] = useState<readonly string[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [configuring, setConfiguring] = useState(false);
+  const [branches, setBranches] = useState(selected);
   const [confirmedRemoval, setConfirmedRemoval] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -102,7 +105,8 @@ function RepositoryDirectoryBody({
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(DIRECTORY_TIMEOUT_MS)]);
       void listGithubRepositories(workspace, { query: trimmed }, signal)
         .then((page) => {
-          if (!controller.signal.aborted) setSearchResults(page);
+          controller.signal.throwIfAborted();
+          setSearchResults(page);
         })
         .catch((cause: unknown) => {
           if (!controller.signal.aborted) setSaveError(requestErrorMessage(cause));
@@ -142,9 +146,7 @@ function RepositoryDirectoryBody({
     );
   };
 
-  const loadMore = (source: GithubRepositoriesPage) => {
-    const cursor = source.next_cursor;
-    if (!cursor) return;
+  const loadMore = (source: GithubRepositoriesPage, cursor: string) => {
     loadMoreController.current?.abort();
     const controller = new AbortController();
     loadMoreController.current = controller;
@@ -152,7 +154,7 @@ function RepositoryDirectoryBody({
     setLoadingMore(true);
     void listGithubRepositories(workspace, { cursor, query: query.trim() }, signal)
       .then((page) => {
-        if (controller.signal.aborted) return;
+        controller.signal.throwIfAborted();
         const next = {...page, items: [...source.items, ...page.items]};
         if (query.trim()) setSearchResults(next);
         else setDirectory({ kind: "ready", ...next });
@@ -170,6 +172,10 @@ function RepositoryDirectoryBody({
   };
 
   const problem = selectionProblem([...otherRepositories, ...checked]);
+  const selection = checked.map((name): DraftRepository =>
+    branches.find(repo => isSameRepository(repo.repository, name))
+      ?? selected.find(repo => isSameRepository(repo.repository, name))
+      ?? {provider: "github", repository: name, base_branch: null});
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving || problem) return;
@@ -177,14 +183,10 @@ function RepositoryDirectoryBody({
       setConfirmedRemoval(true);
       return;
     }
-    const next: DraftRepository[] = checked.map((name) => {
-      const existing = selected.find((repo) => isSameRepository(repo.repository, name));
-      return existing ?? { provider: "github", repository: name, base_branch: null };
-    });
     setSaving(true);
     setSaveError(null);
     try {
-      const refusal = await onCommit(next);
+      const refusal = await onCommit(selection);
       if (refusal) { setSaveError(refusal); return; }
       close();
     } catch (cause) {
@@ -201,7 +203,9 @@ function RepositoryDirectoryBody({
   const hasAnyRepositories = options.length > 0 || (connected && directory.items.length > 0);
   const page = needle ? searchResults : directory.kind === "ready" ? directory : null;
 
+  const cursor = page?.next_cursor;
   return (
+    <>
     <form className="flex flex-col" onSubmit={(event) => { void submit(event); }}>
       {disconnected ? (
         <div className="mb-md space-y-sm text-label text-muted-foreground">
@@ -221,8 +225,8 @@ function RepositoryDirectoryBody({
           aria-label="Search GitHub repositories"
           placeholder="Search GitHub repositories"
           value={query}
+          onKeyDown={event => navigateDirectory(event, searchRef.current, null)}
           onChange={(event) => { setSearchResults(null); setSaveError(null); setQuery(event.target.value); }}
-          onKeyDown={onSearchKeyDown}
         />
       ) : null}
 
@@ -249,10 +253,10 @@ function RepositoryDirectoryBody({
                 <Checkbox
                   id={itemId}
                   data-repo-checkbox="true"
+                  onKeyDown={event => navigateDirectory(event, searchRef.current, index)}
                   checked={isChecked}
                   disabled={saving}
                   onCheckedChange={() => toggle(name)}
-                  onKeyDown={(event) => onCheckboxKeyDown(event, searchRef.current)}
                   className="absolute left-lg size-4 rounded-xs data-[state=unchecked]:border-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0"
                 />
                 <label htmlFor={itemId} className={cn(SWITCHER_ROW_CLASS,
@@ -278,9 +282,9 @@ function RepositoryDirectoryBody({
         <output className="mt-md block text-label text-muted-foreground">No matching repositories.</output>
       ) : null}
 
-      {page?.next_cursor && !searching ? (
+      {page && cursor && !searching ? (
         <Button type="button" variant="ghost" size="compact" disabled={loadingMore} className="mt-sm self-start"
-          onClick={() => loadMore(page)}>
+          onClick={() => loadMore(page, cursor)}>
           {loadingMore ? "Loading more…" : "Load more repositories"}
         </Button>
       ) : null}
@@ -296,6 +300,8 @@ function RepositoryDirectoryBody({
       {hasAnyRepositories ? (
         <DialogFooter className="items-center pt-lg">
           <span aria-live="polite" className="mr-auto text-label tabular-nums text-muted-foreground">{checked.length} selected</span>
+          {mode === "existing" && checked.length > 0 && <Button type="button" variant="ghost"
+            disabled={saving || !!problem} aria-haspopup="dialog" onClick={() => setConfiguring(true)}>Configure branches</Button>}
           <Button type="submit" disabled={saving || !!problem} aria-busy={saving || undefined}>
             {saving ? <Spinner size="sm" aria-hidden="true" /> : null}
             {confirmedRemoval ? "Confirm removal" : "Done"}
@@ -303,6 +309,9 @@ function RepositoryDirectoryBody({
         </DialogFooter>
       ) : null}
     </form>
+    {configuring && <ConfigureBranchesDialog open onOpenChange={setConfiguring} workspace={workspace}
+      repositories={selection} onCommit={setBranches} />}
+    </>
   );
 }
 
@@ -334,19 +343,12 @@ function selectionProblem(names: readonly string[]): string | null {
   return null;
 }
 
-function onSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+function navigateDirectory(event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>, search: HTMLInputElement | null, index: number | null) {
   if (event.nativeEvent.isComposing) return;
-  if (!["Enter", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && !(index === null && event.key === "Enter")) return;
   event.preventDefault();
   const boxes = event.currentTarget.form?.querySelectorAll<HTMLElement>('[data-repo-checkbox="true"]');
-  if (boxes?.length) boxes[event.key === "ArrowUp" ? boxes.length - 1 : 0]?.focus();
-}
-
-function onCheckboxKeyDown(event: KeyboardEvent<HTMLButtonElement>, searchInput: HTMLInputElement | null) {
-  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-  const boxes = Array.from(event.currentTarget.form?.querySelectorAll<HTMLElement>('[data-repo-checkbox="true"]') ?? []);
-  const index = boxes.indexOf(event.currentTarget);
-  event.preventDefault();
-  const down = event.key === "ArrowDown";
-  (boxes[index + (down ? 1 : -1)] ?? searchInput ?? boxes[down ? 0 : boxes.length - 1])?.focus();
+  const down = event.key !== "ArrowUp";
+  const next = index === null ? boxes?.[down ? 0 : boxes.length - 1] : boxes?.[index + (down ? 1 : -1)];
+  (next ?? search)?.focus();
 }

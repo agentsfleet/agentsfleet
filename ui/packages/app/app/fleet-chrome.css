@@ -91,19 +91,45 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-/* Keep checkout metadata on one line. Only the text pans, with the same
-   manual scrolling fallback as other overflow labels. */
-.fleet-summary .work-section a[target="_blank"] > .source-label { text-decoration: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .fleet-summary .source-label > span { transition-duration: 4s; transition-delay: .5s; }
-}
-.fleet-summary .web-sources > li { margin-block-end: 0; }
-.fleet-summary [aria-label="Can access"] .overflow-label > span {
+/* Pin row icons while repository names pan. */
+.fleet-summary :is([aria-label="Sources"], .summary-results) .summary-leading { color: var(--aurora); }
+.fleet-summary .summary-results a[target="_blank"] > .result-label { text-decoration: none; }
+.summary-sources { container: sources / inline-size; }
+.summary-sources details[open] > summary .source-label > span {
   width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
   transform: none;
-  transition: none;
+}
+@container sources (width < 268px) {
+  .manage-long { display: none; }
+}
+@container sources (width < 230px) {
+  .manage-prefix { display: none; }
+  .summary-sources button[aria-haspopup="dialog"] > span::first-letter { text-transform: uppercase; }
+}
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  .fleet-summary :is(button, summary):not(:focus) .overflow-label > span {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fleet-summary .change-path[aria-expanded=false]:is(:hover, :focus-visible) > span,
+  .fleet-summary .overflow-label > span { transition-duration: 4s; transition-delay: .5s; }
+}
+.fleet-summary .web-sources > li { margin-block-end: 0; }
+/* A grant without a host has a sibling action instead of a disclosure. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .fleet-summary li:not(:hover, :focus-within) .access-name > span {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fleet-summary li:is(:hover, :focus-within) .access-name > span {
+    transform: translateX(min(0px, calc(100cqw - 100%)));
+  }
 }
 /* A tap follows the link, so touch readers need its complete title before activation. */
 @media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
@@ -127,13 +153,7 @@
 .fleet-summary .summary-task-row:is(:hover, :focus-within, :has([aria-expanded=true])) {
   background: var(--glow);
 }
-/* An inline task can wrap. A jump link to a task in chat keeps its panning label. */
 .fleet-summary .summary-task-row [data-task-heading] { background: transparent; padding-block: 0; }
-.fleet-summary [data-task-heading] .overflow-label > span {
-  width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 @media (pointer: fine) {
   .summary-task-row:has([aria-expanded=false]):not(:focus-within) fieldset[data-pausable=true] {
     position: absolute;

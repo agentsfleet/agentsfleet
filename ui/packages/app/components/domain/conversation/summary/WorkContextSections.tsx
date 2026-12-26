@@ -9,9 +9,10 @@ import type { ChangeGroup, RecordedChange, RecordedChangeRepository } from "./re
 import { type ReactNode, useMemo } from "react";
 import Link from "next/link";
 import { Button, List, ListItem, Spinner, cn } from "@agentsfleet/design-system";
-import { CaretDownIcon, FolderSimpleIcon, PaperclipIcon, ShieldIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
-import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
-import { SummaryLink, SummaryTrigger, SummaryValue } from "@/components/domain/shared/summary/SummaryRow";
+import { CaretDownIcon, CaretRightIcon, FileTextIcon, FolderSimpleIcon, PaperclipIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
+import { panOverflowLabel } from "@/components/shared/OverflowLabel";
+import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
+import { SummaryRowContent, SummaryTrigger, SummaryValue } from "@/components/domain/shared/summary/SummaryRow";
 import { confirmed } from "@/components/domain/tasks/use-task-read";
 import { FleetApprovalSummary } from "@/components/domain/approvals/FleetApprovalSummary";
 import { useFleetListCommands, useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
@@ -19,7 +20,7 @@ import { AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
 import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
 import { SUMMARY_PREVIEW_ROWS, SummaryPreview } from "@/components/domain/shared/summary/SummaryPreview";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
-import { groupRecordedChanges, recordedChanges } from "./recorded-changes";
+import { groupRecordedChanges, recordedChanges, recordedChangeTotals } from "./recorded-changes";
 
 type PullRequestRecord = {target: {url: string; number: number; repository: string}; published: boolean; stale: boolean};
 
@@ -51,7 +52,7 @@ export function WorkOutputs({turns, repositories, details, expectedDetails = det
   if (!showOutput && !related.size && !changes.length) return null;
   return <WorkSection title="Results" className="summary-results">
     <ChangesSummary changes={changes} />
-    {related.size > 0 && <WorkSection title="Pull requests"><PullRequestRows records={[...related.values()]} /></WorkSection>}
+    {related.size > 0 && <section aria-label="Pull requests"><PullRequestRows records={[...related.values()]} /></section>}
     {showOutput && <WorkSection title="Output">
       {hasOutput ? <><PreviewOutputs links={previews} /><PullRequestRows records={[...published.values()]} /></> :
         <SummaryValue loading={loading}>{loading ? "Loading outputs…" : unavailable ? "Outputs unavailable." : "No outputs yet."}</SummaryValue>}
@@ -63,15 +64,25 @@ export function WorkOutputs({turns, repositories, details, expectedDetails = det
 export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) {
   if (!changes.length) return null;
   const groups = groupRecordedChanges(changes);
-  return <WorkSection title="Changes">
-    <SummaryPreview kind="files" count={changes.length}>
-      {preview => <ChangeGroups groups={groups} preview={preview} />}
-    </SummaryPreview>
-  </WorkSection>;
+  const totals = recordedChangeTotals(changes);
+  return <section aria-label="Changes">
+    <details open className="group/changes">
+      <SummaryTrigger icon={FileTextIcon} trailing={<>
+        <span className="flex shrink-0 items-baseline gap-sm text-eyebrow font-normal text-text-dim">
+          {changes.length} {changes.length === 1 ? "file" : "files"}
+          {totals.kind !== "unknown" && !changes.some(change => change.running) && <RecordedChangeCounts lines={totals} />}
+        </span>
+        <CaretRightIcon className={`${SUMMARY_ICON} group-open/changes:rotate-90`} aria-hidden="true" />
+      </>}>Changes</SummaryTrigger>
+      <SummaryPreview kind="files" count={changes.length}>
+        {preview => <ChangeGroups groups={groups} preview={preview} />}
+      </SummaryPreview>
+    </details>
+  </section>;
 }
 
-export function WorkSources({sources, files, turns = [], action, children}: {
-  action?: ReactNode; children?: ReactNode; turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {
+export function WorkSources({sources, files, turns = [], children}: {
+  children?: ReactNode; turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {
   const lists = useFleetLists();
   const configured = lists?.repositories;
   const items = configured?.kind === "ready" ? configured.items : [];
@@ -87,7 +98,7 @@ export function WorkSources({sources, files, turns = [], action, children}: {
   }, [turns]);
   const fileCount = files?.length ?? 0;
   const empty = !items.length && !repositories.length && !links.length && !files?.length;
-  return <WorkSection title="Sources" action={action}>
+  return <WorkSection title="Sources" className="summary-sources">
     {configured?.kind === "loading" ? (
       <Spinner size="sm" label="Loading…" data-chat-loading="true" className="text-eyebrow leading-eyebrow" />
     ) : configured?.kind === "failed" ? (
@@ -103,13 +114,12 @@ export function WorkSources({sources, files, turns = [], action, children}: {
             access={repo.provider === "github" && policy.has(repo.repository.toLowerCase()) ? sources?.access : undefined} />)}
       </List>}
     </SummaryPreview>}
-    {children}
     {sources && repositories.length > 0 && <RepositorySources sources={{...sources, repositories}} />}
     {links.length > 0 ? <details className="group/evidence">
       <SummaryTrigger icon={PaperclipIcon} trailing={<>
         <span className="shrink-0 text-eyebrow text-text-dim">{[
           fileCount ? `${fileCount} file${fileCount === 1 ? "" : "s"}` : "",
-          links.length ? `${links.length} link${links.length === 1 ? "" : "s"}` : "",
+          `${links.length} link${links.length === 1 ? "" : "s"}`,
         ].filter(Boolean).join(" · ")}</span>
         <CaretDownIcon className={`${SUMMARY_ICON} group-open/evidence:rotate-180`} aria-hidden="true" />
       </>}>Files and links</SummaryTrigger>
@@ -118,25 +128,25 @@ export function WorkSources({sources, files, turns = [], action, children}: {
         {preview => <WebSources pages={preview ? links.slice(0, SUMMARY_PREVIEW_ROWS) : links} />}
       </SummaryPreview>
     </details> : files?.length ? <AttachedSources files={files} /> : null}
+    {children}
   </WorkSection>;
 }
 
 function SummaryRepositoryRow({repo, access}: {repo: FleetRepository; access?: FleetSources["access"]}) {
   const href = repositoryHref(repo.provider, repo.repository);
-  const base = repo.base_branch ?? "Repo default";
-  const permission = access === "read" ? "Read-only" : access === "write" ? "Write access" : null;
-  const title = [repo.repository, base, permission].filter(Boolean).join(" · ");
-  const nameStart = repo.repository.lastIndexOf("/") + 1;
-  const label = <>
-    <span><span className="max-summary:hidden">{repo.repository.slice(0, nameStart)}</span>{repo.repository.slice(nameStart)}</span>
-    <span className="text-eyebrow font-normal text-text-dim"> · <span>{base}</span>{access && (access === "read" ? " · Read" : " · Write")}</span>
-  </>;
+  const provider = repo.provider === "github" ? "GitHub" : "GitLab";
   return <ListItem className="py-0">
-    {href ? <SummaryLink href={href} icon={FolderSimpleIcon} title={title} labelClassName="source-label"
-      accessibleName={`${title}, opens in a new tab`}>{label}</SummaryLink>
-      : <div className="summary-row wrap-anywhere"><FolderSimpleIcon className={SUMMARY_ICON} aria-hidden="true" />
-        <span className="min-w-0"><span>{repo.repository}</span> · {base}</span>
-      </div>}
+    <details className="group/checkout min-w-0 flex-1">
+      <SummaryTrigger icon={FolderSimpleIcon} title={repo.repository} labelClassName="source-label" trailing={
+        <CaretRightIcon className={`${SUMMARY_ICON} group-open/checkout:rotate-90`} aria-hidden="true" />
+      }>{repo.repository}</SummaryTrigger>
+      <div className="pb-md pl-6 text-eyebrow leading-eyebrow text-text-dim wrap-anywhere">
+        <p>Base branch · <span>{repo.base_branch ?? "Repo default"}</span></p>
+        {access && <p>{access === "read" ? "Read-only access" : "Write access"}</p>}
+        {href && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${repo.repository} on ${provider}`}
+          className="inline-flex min-h-9 items-center text-label text-pulse hover:underline pointer-coarse:min-h-11">Open on {provider}</a>}
+      </div>
+    </details>
   </ListItem>;
 }
 
@@ -153,12 +163,15 @@ export function WorkApprovals({approvals, scope, inline, bindQuestion}: {inline?
 
 function PullRequestRows({records}: {records: PullRequestRecord[]}) {
   return <List variant="plain" className="space-y-sm text-label leading-label">{records.map(({target, published, stale}) => <ListItem key={target.url}>
-    <SummaryLink href={target.url} icon={GitPullRequestIcon} title={target.repository}
-      accessibleName={`Pull request #${target.number} · ${published ? "Changes published" : target.repository}${stale ? " Last confirmed" : ""}`}
-      trailing={stale ? <span className="shrink-0 whitespace-nowrap text-eyebrow font-normal text-text-dim">Last confirmed</span> : null}>
-      {published ? <>Pull request #{target.number} · <span className="font-normal text-text-dim">Changes published</span></>
-        : `${target.repository.split("/").at(-1)} PR #${target.number}`}
-    </SummaryLink>
+    <a href={target.url} onKeyDown={panOverflowLabel} target="_blank" rel="noopener noreferrer"
+      title={published ? "The fleet published changes to this pull request. Opens on GitHub in a new tab." : "This task targets an existing pull request. Publication is unconfirmed. Opens on GitHub in a new tab."}
+      aria-label={`Pull request #${target.number} · ${published ? "Changes published" : target.repository}${stale ? " Last confirmed" : ""}`}
+      className={cn(SUMMARY_ROW, "w-full rounded-chip font-medium focus-visible:outline-2 focus-visible:outline-ring")}>
+      <SummaryRowContent icon={GitPullRequestIcon} title={target.repository} labelClassName="result-label" trailing={<>
+        <span className="shrink-0 text-eyebrow font-normal text-text-dim">{stale ? "Last confirmed" : published ? "Published" : "Related"}</span>
+        <CaretRightIcon className={SUMMARY_ICON} aria-hidden="true" />
+      </>}>Pull request #{target.number}</SummaryRowContent>
+    </a>
   </ListItem>)}</List>;
 }
 
@@ -185,8 +198,8 @@ function RepositorySources({sources}: {sources: FleetSources}) {
   const single = repositories.length === 1;
   const label = single ? repositories[0] : `${repositories.length} repositories`;
   return <details className="group">
-    <SummaryTrigger icon={ShieldIcon} title={label} labelClassName="source-label" trailing={
-      <CaretDownIcon className={cn(SUMMARY_ICON, "transition-transform group-open:rotate-180 motion-reduce:transition-none")} aria-hidden="true" />
+    <SummaryTrigger icon={FolderSimpleIcon} title={label} labelClassName="source-label" trailing={
+      <CaretRightIcon className={cn(SUMMARY_ICON, "transition-transform group-open:rotate-90 motion-reduce:transition-none")} aria-hidden="true" />
     }>{single ? label : <>Policy · <span>{label}</span></>}</SummaryTrigger>
     <p className="mt-sm pl-6 text-eyebrow leading-eyebrow text-text-dim">{repositoryAccessDescription(sources)}</p>
     <List variant="plain" className="mt-sm space-y-sm pl-6 text-label leading-label">{repositories.map(repository => <ListItem key={repository} className="break-words">

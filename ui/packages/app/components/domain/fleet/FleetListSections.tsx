@@ -11,11 +11,11 @@ import {
   BrainIcon,
   CaretRightIcon,
   ClockIcon,
-  GearSixIcon,
   GitBranchIcon,
   KeyIcon,
   LightningIcon,
   PlugsConnectedIcon,
+  SlidersHorizontalIcon,
   TrashIcon,
   XIcon,
 } from "@phosphor-icons/react/ssr";
@@ -41,7 +41,7 @@ import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { AccessReview } from "../approvals/ApprovalActions";
 import { useFleetLists } from "./FleetListsProvider";
 import type { DraftRepository } from "./new-fleet-drafts";
-import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./RepositoryDialogs";
+import { RepositoryDirectoryDialog } from "./RepositoryDialogs";
 
 const RecordedWakeups = dynamic(
   () => import("../schedules/RecordedWakeups").then(module => module.RecordedWakeups),
@@ -74,7 +74,6 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
   const [accessPending, setAccessPending] = useState<AccessToggle | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [repoDialogOpen, setRepoDialogOpen] = useState(false);
-  const [branchDialogOpen, setBranchDialogOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const repositoriesResource = lists?.repositories;
   const repoItems = useMemo(
@@ -152,35 +151,8 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
   );
   const githubRestricted = githubEntry?.status === ACCESS_STATUS.restricted;
   const githubMissing = lists.access.kind === "ready" && !githubEntry && githubRepos.length > 0;
-  const repoActionLabel = githubRepos.length ? "Manage" : "Add";
-  const repoHeaderAction = lists.repositories.kind === "ready" ? (
-    <Button
-      type="button"
-      variant="ghost"
-      size="compact"
-      aria-haspopup="dialog"
-      aria-label={`${repoActionLabel} repositories`}
-      onClick={() => setRepoDialogOpen(true)}
-      className="min-h-9 px-sm text-label font-medium text-pulse hover:bg-muted hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-    >
-      <span>{repoActionLabel}<span className="max-[361px]:hidden"> repositories</span></span>
-    </Button>
-  ) : null;
   return <>
-    <FleetSources action={repoHeaderAction}>
-      {githubRepos.length > 0 && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="compact"
-          aria-haspopup="dialog"
-          onClick={() => setBranchDialogOpen(true)}
-          className="min-h-9 w-fit gap-md px-0 text-label font-medium text-pulse hover:bg-muted hover:text-foreground pointer-coarse:min-h-11"
-        >
-          <GitBranchIcon size={16} aria-hidden="true" />
-          Configure branches
-        </Button>
-      )}
+    <FleetSources>
       {githubRestricted ? (
         <p className="mt-xs text-eyebrow text-muted-foreground">GitHub is restricted for this fleet.</p>
       ) : githubMissing ? (
@@ -188,11 +160,19 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
           Connect GitHub in <Link href={appsSettingsHref(lists.workspace, "app-github")} className="text-pulse hover:underline">Apps &amp; tools</Link> to use these repositories.
         </p>
       ) : null}
+      {lists.repositories.kind === "ready" && <button type="button" aria-haspopup="dialog" aria-label={githubRepos.length ? "Manage repositories and branches" : "Add repositories"} onClick={() => setRepoDialogOpen(true)}
+        className={cn(SUMMARY_ROW, "w-full cursor-pointer rounded-sm text-left font-medium text-pulse hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring")}>
+        <GitBranchIcon className="size-4 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1 whitespace-nowrap">{githubRepos.length
+          ? <><span className="manage-prefix">Manage </span>repos<span className="manage-long">itories</span> and branches</>
+          : "Add repositories"}</span>
+        <CaretRightIcon className={SUMMARY_ICON} aria-hidden="true" />
+      </button>}
     </FleetSources>
-    <details className="group/settings border-t border-[var(--horizon-line)] pt-sm">
+    <details className="group/environment border-t border-[var(--horizon-line)] pt-sm">
       <summary className={`${SUMMARY_ROW} cursor-pointer list-none rounded-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden`}>
-        <GearSixIcon className={SUMMARY_ICON} aria-hidden="true" />Fleet settings
-        <CaretRightIcon className={`${SUMMARY_ICON} ml-auto group-open/settings:rotate-90`} aria-hidden="true" />
+        <SlidersHorizontalIcon className={SUMMARY_ICON} aria-hidden="true" />Environment
+        <CaretRightIcon className={`${SUMMARY_ICON} ml-auto group-open/environment:rotate-90`} aria-hidden="true" />
       </summary>
       <ListSection title="Wakes on" footer={schedules} empty={schedules ? "" : "Messages only"} unavailable="Wake-ups unavailable" retry={lists.reload} onAction={ask} resource={wakeRows} />
       <ListSection title="Can access" footer={<>
@@ -214,19 +194,8 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
       otherRepositories={repoDialogOpen ? repoItems.filter(repo => repo.provider !== "github").map(repo => repo.repository) : undefined}
       mode="existing"
       onCommit={async next => {
-        const refusal = await lists.syncRepositories(next);
+        const refusal = await lists.syncRepositories(next) ?? await lists.updateBranches(next);
         if (!refusal) setAnnouncement("Repository selection updated.");
-        return refusal;
-      }}
-    />
-    <ConfigureBranchesDialog
-      open={branchDialogOpen}
-      onOpenChange={setBranchDialogOpen}
-      workspace={lists.workspace}
-      repositories={draftRepos}
-      onCommit={async next => {
-        const refusal = await lists.updateBranches(next);
-        if (!refusal) setAnnouncement("Base branches updated.");
         return refusal;
       }}
     />
@@ -240,10 +209,10 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
 
 // Keep repository settings available while the task page loads. Only expose
 // files and recorded links once the same read as CurrentWork is confirmed.
-function FleetSources({action, children}: {action: ReactNode; children: ReactNode}) {
+function FleetSources({children}: {children: ReactNode}) {
   const view = useFleetDurableTaskView();
   const evidence = view?.read && confirmed(view.read.resource) ? view : null;
-  return <WorkSources action={action} sources={evidence?.sources} files={evidence?.files} turns={evidence?.turns}>
+  return <WorkSources sources={evidence?.sources} files={evidence?.files} turns={evidence?.turns}>
     {children}
   </WorkSources>;
 }
@@ -377,8 +346,8 @@ function accessRow(entry: FleetAccessEntry, access: readonly FleetAccessEntry[])
     key: accessKey(entry),
     icon,
     label: entry.label,
-    inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-xs max-summary:min-h-11 pointer-coarse:min-h-11">
-      <span className={cn("min-w-0 wrap-anywhere font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</span>
+    inlineLabel: <span className="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-sm max-summary:min-h-11 pointer-coarse:min-h-11">
+      <OverflowLabel className={cn("access-name flex-1 font-medium", isRestricted && "text-muted-foreground")} title={entry.label}>{entry.label}</OverflowLabel>
       {badge ? <small className="shrink-0 rounded-sm border border-border px-sm py-px text-center text-eyebrow font-bold leading-eyebrow tracking-label text-muted-foreground">{badge}</small> : null}
       {accessStatus ? <span className="basis-full text-eyebrow leading-eyebrow text-muted-foreground">{accessStatus}</span> : null}
     </span>,
