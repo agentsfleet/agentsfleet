@@ -17,6 +17,10 @@ use crate::{
     tls::Identity,
 };
 
+/// The wait after a connection the host could not take: it has no file left for
+/// one, or the peer left first. Others close meanwhile, and the listener goes on.
+const ACCEPT_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
+
 struct Session<S> {
     service: S,
     stop: CancellationToken,
@@ -143,18 +147,22 @@ where
 {
     let tls = std::sync::Arc::new(identity.h2()?);
     let mut workers = JoinSet::new();
-    let result = loop {
+    loop {
         tokio::select! {
             biased;
-            () = accepting.cancelled() => break Ok(()),
-            () = abort.cancelled() => break Ok(()),
+            () = accepting.cancelled() => break,
+            () = abort.cancelled() => break,
             result = workers.join_next(), if !workers.is_empty() => {
                 if let Some(Err(source)) = result { crate::server::observe(Err(source.into()), Transport::H2); }
             }
             accepted = listener.accept() => {
                 let (socket, peer) = match accepted {
                     Ok(accepted) => accepted,
-                    Err(source) => break Err(source.into()),
+                    Err(source) => {
+                        crate::server::observe(Err(source.into()), Transport::H2);
+                        tokio::time::sleep(ACCEPT_PAUSE).await;
+                        continue;
+                    }
                 };
                 let driver_abort = abort.child_token();
                 let child = driver_abort.child_token();
@@ -167,10 +175,7 @@ where
                 });
             }
         }
-    };
-    if result.is_err() {
-        abort.cancel();
     }
     crate::server::finish(&mut workers, &abort, Transport::H2).await;
-    result
+    Ok(())
 }
