@@ -85,3 +85,24 @@ fn an_unknown_field_or_a_body_that_is_not_an_object_is_malformed() {
         assert_eq!(parsed(json).err(), Some(BagFault::Malformed), "{json:?}");
     }
 }
+
+/// A private store may sit under a long host name, over 200 characters here; what
+/// is not an address of a host over HTTPS is still refused.
+#[test]
+fn a_storage_address_may_be_long_and_must_be_an_https_origin() {
+    let label = "storage".repeat(7);
+    let long = format!("https://{label}.{label}.{label}.{label}.example.test");
+    for (endpoint, taken) in [
+        (long.as_str(), true),
+        ("http://storage.example.test", false),
+        ("https://storage.example.test/bucket", false),
+    ] {
+        let config = super::super::CheckpointStorageConfig {
+            endpoint: endpoint.to_owned(),
+            bucket: "test-bucket".to_owned(),
+            credential_name: "r2".to_owned(),
+        };
+        let checked = garde::Unvalidated::new(config).validate();
+        assert_eq!(checked.is_ok(), taken, "{endpoint}");
+    }
+}
