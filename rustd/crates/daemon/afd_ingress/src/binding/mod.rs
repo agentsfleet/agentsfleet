@@ -18,7 +18,7 @@
 //!
 //! # Where the URL names the source
 //!
-//! `/v1/webhooks/{fleet_id}/{source}` and `/v1/ingress/{provider}` carry it,
+//! `/v1/webhooks/{fleet_id}/{source}` and `/v1/apps/{provider}/events` carry it,
 //! and the statement selects the row for that source. `fleet.triggers` holds
 //! one row per (fleet, `trigger_type`, source), so the match is unambiguous.
 

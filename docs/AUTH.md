@@ -43,7 +43,7 @@ Find the question, jump to the one §-section that answers it, and do not read t
 | How is an operator's cross-tenant access recorded? | §Platform crossing |
 | How is a manual fleet webhook authenticated? | §"Manual fleet-webhook auth (separate surface)" |
 | How does an OAuth app mint and refresh? | §"OAuth apps: a separate surface (M106, generalized by the M108 registry)" |
-| Which inbound surfaces are signature-verified? | §The three signed inbound surfaces |
+| Which inbound surfaces are signature-verified? | §The two signed inbound surfaces |
 
 ## The three flows at a glance
 
@@ -1399,7 +1399,7 @@ The `UZ-WH-020` vs `UZ-WH-010` split matters: the first is a recoverable misconf
 
 ### What does NOT auth a webhook
 
-- **Bearer tokens.** Sending `Authorization: Bearer …` to `/v1/webhooks/...`, `/v1/ingress/...`, or a provider App-events route contributes nothing. The header is not consulted. Generic Bearer auth applies only to the normal API surface listed above.
+- **Bearer tokens.** Sending `Authorization: Bearer …` to `/v1/webhooks/...` or `/v1/apps/{provider}/events` contributes nothing. The header is not consulted. Generic Bearer auth applies only to the normal API surface listed above.
 - **Session cookies.** Webhook URLs are not session-authed; cookies are ignored.
 - **URL-embedded secrets** (legacy `/v1/webhooks/{fleet_id}/{secret}` form). Removed in M43. The two-segment form is now `/v1/webhooks/{fleet_id}/{source}`.
 
@@ -1573,15 +1573,15 @@ A revoked token (`invalid_grant`) degrades to `reconnect_required`. It never cau
 
 The exchange is **deadline-armed** (`afd_credential`'s broker exchange, a per-call deadline watchdog), so a hung vendor endpoint fails closed rather than stalling the broker. The runner-facing mint response carries only the access token and its expiry.
 
-### GitHub App events ingress (`POST /v1/ingress/github`)
+### GitHub App events ingress (`POST /v1/apps/github/events`)
 
-GitHub posts App-level events here after the platform operator activates the one webhook on the shared App. The route template is `/v1/ingress/{provider}` with `Guard::PayloadSigned`, and only `github` is served (`rustd/crates/daemon/afd_api_ingress/src/handler/webhook/app_route.rs`). This is not the manual fleet-trigger route.
+GitHub posts App-level events here after the platform operator activates the one webhook on the shared App. The route template is `/v1/apps/{provider}/events` with `Guard::WebhookSignature`, dispatching `Provider::GitHub` (`EventProducer::GitHubApp`) to `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/github_app.rs`. This is not the manual fleet-trigger route.
 
 The trust anchor is the platform `app-github.webhook_secret`. The App private key has no role in inbound verification.
 
 Order is load-bearing:
 
-1. Refuse any provider but `github` (404 `UZ-APP-004`), and hold the body to the size cap. Require the `x-github-event` header (400 `UZ-WH-002`). Then read the system workspace's `app-github` webhook secret (missing → 401 `UZ-WH-020`).
+1. Resolve `{provider}` to a shipped app with an `event_ingress` (else 404 `UZ-APP-004`), and hold the body to the size cap. Require the `x-github-event` header (400 `UZ-WH-002`). Then read the system workspace's `app-github` webhook secret (missing → 401 `UZ-WH-020`).
 2. Verify `x-hub-signature-256` over the untouched request body in constant time. A missing or bad signature returns the typed webhook refusal before any payload field or routing table is read.
 3. Return `{"status":"pong"}` for a signed GitHub `ping`. Otherwise read the body once through the route's own `serde` types (`rustd/crates/daemon/afd_api_ingress/src/handler/webhook/github/payload/mod.rs`) and take `installation.id` and `repository.full_name`. A delivery missing either is acknowledged as `unsupported_event`.
 
@@ -1597,7 +1597,7 @@ Pull Request events and completed failed `workflow_run` events are normalized in
 Terminal `deployment_status` deliveries are acknowledged and dropped as unsupported, recording nothing.
 Repair evidence has neither a reader nor writer in this daemon.
 
-The route documents the omission in `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/app_route.rs`.
+The route documents the omission in `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/github_app.rs`.
 The dropped-delivery check is `a_deployment_status_delivery_is_acknowledged_and_records_nothing` in `rustd/crates/daemon/afd_api/tests/app_ingress_route_dropped.rs`.
 
 ### Signed events ingress (`POST /v1/apps/slack/events`)
@@ -1611,16 +1611,16 @@ The route verifies **in the handler** (`verified_app_events`, `rustd/crates/daem
 3. **Verify**: a missing `x-slack-signature` → 401 `UZ-WH-010`. A missing or stale `x-slack-request-timestamp` (5-min drift) → 401 `UZ-WH-011`. Then a constant-time `v0=` HMAC over `v0:{ts}:{body}` (mismatch → 401 `UZ-WH-010`).
 4. Resolve `team_id → tenant_id` via `app.connections`. An **unknown team is acknowledged with 200 and dropped**, and the body says so (`{"ignored":"team_not_mapped"}`). Slack therefore never enters a retry loop against an uninstalled organization.
 
-### The three signed inbound surfaces
+### The two signed inbound surfaces
 
 Keep the credential owner and routing key straight:
 
-| | Manual fleet trigger | GitHub App events | App events (`/v1/apps/{provider}/events`) |
-| --- | --- | --- | --- |
-| Route | `/v1/webhooks/{fleet_id}/{source}` (`…/{fleet_id}/github` for GitHub; every declared recipe uses its source URL) | `/v1/ingress/github` | `/v1/apps/{provider}/events` (`POST` delivery; `GET` liveness validation probe for Zoho Desk only) |
-| Secret / Key | workspace `<source>.webhook_secret` | system `app-github.webhook_secret` | Slack & Linear: system `app-<provider>.signing_secret` (`HMAC`); Jira OAuth 2.0: system `app-jira.client_secret` (`Authorization: Bearer <HS256 JWT>`, optional manual `jira-webhook-secret` HMAC fallback); Zoho Desk: regional `https://desk.zoho.<tld>/.well-known/jwks.json` (`X-ZDesk-JWT` `RS256` + `iss`/`aud`/ms `exp`) |
-| Scope | one workspace/fleet URL | one platform App, every tenant | Slack/Linear/Jira: platform App across tenants; Zoho Desk: per-organization `app.connections` (`org_id`, `webhook_id`, `api_domain`) |
-| Routing | fleet identifier in URL | installation → workspace → unrestricted matching fleets | account/team → workspace → channel-resident, active-fallback, or `app_event`-subscribed fleets |
+| | Manual fleet trigger | App events (`/v1/apps/{provider}/events`) |
+| --- | --- | --- |
+| Route | `/v1/webhooks/{fleet_id}/{source}` (`…/{fleet_id}/github` for GitHub; every declared recipe uses its source URL) | `/v1/apps/{provider}/events` (`POST` delivery for `github`, `slack`, `linear`, `jira`, and `zoho`; `GET` liveness validation probe for Zoho Desk only) |
+| Secret / Key | workspace `<source>.webhook_secret` | GitHub: system `app-github.webhook_secret` (`HMAC`); Slack & Linear: system `app-<provider>.signing_secret` (`HMAC`); Jira OAuth 2.0: system `app-jira.client_secret` (`Authorization: Bearer <HS256 JWT>`, optional manual `jira-webhook-secret` HMAC fallback); Zoho Desk: regional `https://desk.zoho.<tld>/.well-known/jwks.json` (`X-ZDesk-JWT` `RS256` + `iss`/`aud`/ms `exp`) |
+| Scope | one workspace/fleet URL | GitHub/Slack/Linear/Jira: platform App across tenants; Zoho Desk: per-organization `app.connections` (`org_id`, `webhook_id`, `api_domain`) |
+| Routing | fleet identifier in URL | installation/account/team → workspace → unrestricted matching, channel-resident, active-fallback, or `app_event`-subscribed fleets |
 
 A workspace that connected the `@agentsfleet` Slack app stores a `slack` handle carrying `bot_token`, **not** a `webhook_secret`. Inbound verification is implemented via composable `InboundWebhookVerifier` traits (`PlatformHmacVerifier`, `BearerHs256JwtVerifier`, `RegionalJwksJwtVerifier`) in `afd_api_ingress/src/handler/webhook/verifier.rs`.
 

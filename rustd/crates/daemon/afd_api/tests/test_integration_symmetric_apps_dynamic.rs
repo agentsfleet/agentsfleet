@@ -84,7 +84,7 @@ async fn assert_get_validation_probes(router: &axum::Router) {
     )
     .await;
     assert_eq!(ok.status(), StatusCode::OK);
-    for denied in ["slack", "jira", "linear", "unknown"] {
+    for denied in ["slack", "github", "jira", "linear", "unknown"] {
         let res = send_with_headers(
             router,
             Method::GET,

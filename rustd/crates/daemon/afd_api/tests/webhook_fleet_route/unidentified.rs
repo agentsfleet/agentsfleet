@@ -59,7 +59,7 @@ async fn a_delivery_with_no_identifier_still_gets_a_claim_key() {
 /// running. A fleet would go quiet and nothing would say why.
 ///
 /// The digest is the answer because it is inside what the signature covers, so
-/// it is both attributable and distinct per payload. `app_route` keys on the
+/// it is both attributable and distinct per payload. `github_app` keys on the
 /// same digest for the same reason.
 #[tokio::test]
 async fn unidentified_deliveries_are_told_apart_by_the_body_the_signature_covered() {

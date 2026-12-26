@@ -24,7 +24,7 @@ A tripped gate archives the fleet.
 - download_fleet_turn_upload: GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/uploads/{upload_id}/download
 - download_fleet_turn_artifact: GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/{turn_id}/artifacts/{artifact_id}/download
 - stream_fleet_turns:  GET    /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream
-- ingest_connector_webhook: POST /v1/ingress/{provider}
+- receive_app_events: POST /v1/apps/{provider}/events
 - receive_source_webhook: POST /v1/webhooks/{fleet_id}/{source}   # the URL a webhook trigger lists
 - get_tenant_billing:         GET /v1/tenants/me/billing
 - get_tenant_billing_charges: GET /v1/tenants/me/billing/charges
