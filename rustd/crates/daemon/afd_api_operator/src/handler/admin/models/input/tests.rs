@@ -203,9 +203,10 @@ fn inference_validation_names_the_field_in_create_and_patch() {
 
 #[test]
 fn a_models_longest_prompt_is_kept() {
-    let mut body = body_with_inputs(&serde_json::json!(["text"]));
-    body["inference"]["max_input_tokens"] = 922_000.into();
-    let body = body.to_string();
+    let inference = serde_json::json!({"api":"responses","base_url":"https://models.example/v1",
+        "max_output_tokens":128_000,"max_input_tokens":922_000});
+    let body = body_with_inputs(&serde_json::json!(["text"]));
+    let body = with(body, "/inference", inference).to_string();
     let taken = create_request(body.as_bytes()).expect("a complete body");
     let inference = taken.inference.as_ref().expect("a connection");
     assert_eq!(inference.max_input_tokens, Some(922_000));
