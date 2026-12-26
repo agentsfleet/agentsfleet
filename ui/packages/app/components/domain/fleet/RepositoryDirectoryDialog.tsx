@@ -9,10 +9,12 @@ import {
 } from "@agentsfleet/design-system";
 import { listGithubRepositories, type GithubRepository } from "@/lib/api/fleet-client";
 import { requestErrorMessage } from "@/lib/api/live-request";
+import { appsSettingsHref } from "@/lib/connectors/completion";
 import { isSameRepository } from "@/lib/git-branch";
 import { SWITCHER_DIALOG_TITLE_CLASS, SWITCHER_ROW_CLASS } from "@/components/shared/switcher-styles";
 
 const DIRECTORY_TIMEOUT_MS = 15_000;
+const SEARCH_DEBOUNCE_MS = 200;
 
 export type RepositoryDirectoryProps = {
   open: boolean;
@@ -61,6 +63,9 @@ function RepositoryDirectoryBody({
   const [query, setQuery] = useState("");
   const [checked, setChecked] = useState<readonly string[]>(() => selected.map((r) => r.repository));
   const [directory, setDirectory] = useState<DirectoryState>({ kind: "loading" });
+  const [serverHasMore, setServerHasMore] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<readonly GithubRepository[] | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [confirmedRemoval, setConfirmedRemoval] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -74,9 +79,12 @@ function RepositoryDirectoryBody({
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(DIRECTORY_TIMEOUT_MS)]);
     setDirectory({ kind: "loading" });
+    setServerHasMore(false);
+    setSearchResults(null);
     void listGithubRepositories(workspace, {}, signal)
       .then((page) => {
         onConnectionStatus?.(page.connected);
+        setServerHasMore(page.next_cursor !== null);
         setDirectory({ kind: "ready", connected: page.connected, items: page.items, nextCursor: page.next_cursor });
       })
       .catch((cause: unknown) => {
@@ -90,7 +98,38 @@ function RepositoryDirectoryBody({
     };
   }, [workspace, reloadNonce, onConnectionStatus]);
 
-  const options = useMemo(() => mergeRepositoryOptions(selected, directory), [selected, directory]);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!serverHasMore || !trimmed) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
+    }
+    const controller = new AbortController();
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(DIRECTORY_TIMEOUT_MS)]);
+      void listGithubRepositories(workspace, { query: trimmed }, signal)
+        .then((page) => {
+          setSearchResults(page.items);
+        })
+        .catch((cause: unknown) => {
+          if (!controller.signal.aborted) setSaveError(requestErrorMessage(cause));
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearching(false);
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [workspace, query, serverHasMore]);
+
+  const options = useMemo(
+    () => mergeRepositoryOptions(selected, directory, searchResults),
+    [selected, directory, searchResults],
+  );
   const needle = query.trim().toLowerCase();
   const visible = useMemo(
     () => (needle ? options.filter((name) => name.toLowerCase().includes(needle)) : options),
@@ -119,6 +158,7 @@ function RepositoryDirectoryBody({
     setLoadingMore(true);
     void listGithubRepositories(workspace, { cursor }, signal)
       .then((page) => {
+        setServerHasMore(page.next_cursor !== null);
         setDirectory({ kind: "ready", connected: page.connected, items: [...existing, ...page.items], nextCursor: page.next_cursor });
       })
       .catch((cause: unknown) => {
@@ -159,7 +199,7 @@ function RepositoryDirectoryBody({
 
   const disconnected = directory.kind === "ready" && !directory.connected;
   const showSearch = directory.kind === "ready" && directory.connected;
-  const nextPage = directory.kind === "ready" && directory.nextCursor
+  const nextPage = !needle && directory.kind === "ready" && directory.nextCursor
     ? { cursor: directory.nextCursor, items: directory.items }
     : null;
 
@@ -169,7 +209,7 @@ function RepositoryDirectoryBody({
         <div className="mb-md space-y-sm text-label text-muted-foreground">
           <p>Connect GitHub to choose repositories.</p>
           <Button asChild variant="link" size="sm" className="h-auto px-0 text-pulse">
-            <Link href="/settings/apps#app-github" onClick={close}>Open Apps &amp; tools</Link>
+            <Link href={appsSettingsHref(workspace, "app-github")} onClick={close}>Open Apps &amp; tools</Link>
           </Button>
         </div>
       ) : null}
@@ -231,7 +271,11 @@ function RepositoryDirectoryBody({
         </output>
       ) : null}
 
-      {showSearch && options.length > 0 && visible.length === 0 ? (
+      {searching ? (
+        <div className="mt-sm"><Spinner size="sm" label="Searching repositories…" /></div>
+      ) : null}
+
+      {showSearch && !searching && options.length > 0 && visible.length === 0 ? (
         <output className="mt-md block text-label text-muted-foreground">No matching repositories.</output>
       ) : null}
 
@@ -262,7 +306,11 @@ function RepositoryDirectoryBody({
   );
 }
 
-function mergeRepositoryOptions(selected: readonly DraftRepository[], directory: DirectoryState): readonly string[] {
+function mergeRepositoryOptions(
+  selected: readonly DraftRepository[],
+  directory: DirectoryState,
+  searchResults: readonly GithubRepository[] | null,
+): readonly string[] {
   const seen = new Set<string>();
   const merged: string[] = [];
   const push = (fullName: string) => {
@@ -272,8 +320,9 @@ function mergeRepositoryOptions(selected: readonly DraftRepository[], directory:
     merged.push(fullName);
   };
   for (const repo of selected) push(repo.repository);
-  if (directory.kind === "ready" && directory.connected) {
-    for (const item of directory.items) push(item.full_name);
+  const source = searchResults ?? (directory.kind === "ready" && directory.connected ? directory.items : null);
+  if (source) {
+    for (const item of source) push(item.full_name);
   }
   return merged;
 }

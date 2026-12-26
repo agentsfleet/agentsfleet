@@ -10,12 +10,15 @@
 use crate::harness;
 use crate::harness::field_of;
 
+use std::collections::BTreeMap;
+
 use af_core::error_code;
+use afd_api_tenant::services::GithubRepository;
 use afd_auth::scope::{Scope, ScopeSet};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
-use self::harness::{Fleet, OWNED_WORKSPACE};
+use self::harness::{Fleet, GithubState, OWNED_WORKSPACE};
 
 const SESSION: &str = "fixture.header.payload";
 const SUBJECT: &str = "user_2access";
@@ -64,6 +67,14 @@ async fn send(
 ) -> axum::response::Response {
     let router = Fleet::new()
         .with_dashboard_holding(SUBJECT, scopes)
+        .with_github(GithubState::Connected {
+            repos: vec![GithubRepository {
+                full_name: "acme/widget".to_owned(),
+                default_branch: "main".to_owned(),
+                private: true,
+            }],
+            branches: BTreeMap::new(),
+        })
         .router();
     harness::send(&router, method, path, Some(SESSION), body).await
 }

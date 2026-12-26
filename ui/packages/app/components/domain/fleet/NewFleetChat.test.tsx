@@ -326,7 +326,9 @@ describe("the creation owner", () => {
     fireEvent.click(screen.getByRole("button", {name: "Done"}));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    // Switch workspace: draft is isolated per workspace and restores text + files + repos on return.
+    // Switch workspace with an existing saved draft in the target workspace:
+    // the previous workspace's prompt must never overwrite the target workspace's draft.
+    newFleetDrafts.setText(OTHER_WORKSPACE, "Existing target prompt");
     fireEvent.click(screen.getByRole("button", {name: "Attach files"}));
     const savedFile = new File(["notes"], "brief.txt", {type: "text/plain"});
     const fileInput = document.querySelector('input[type="file"]');
@@ -335,12 +337,15 @@ describe("the creation owner", () => {
     expect(screen.getByTitle("brief.txt")).toBeTruthy();
     fireEvent.change(composer(), {target: {value: "Deploy acme"}});
     view.rerender(<TooltipProvider><NewFleetChat workspace={OTHER_WORKSPACE} /></TooltipProvider>);
-    await waitFor(() => expect(composer().value).toBe(""));
+    await waitFor(() => expect(composer().value).toBe("Existing target prompt"));
+    expect(newFleetDrafts.read(OTHER_WORKSPACE).text).toBe("Existing target prompt");
+    expect(newFleetDrafts.read(WORKSPACE).text).toBe("Deploy acme");
     await waitFor(() => expect(screen.queryByTitle("brief.txt")).toBeNull());
     expect(screen.getByRole("button", {name: "Choose repositories"}).textContent).toContain("Choose repositories");
 
     view.rerender(<TooltipProvider><NewFleetChat workspace={WORKSPACE} /></TooltipProvider>);
     await waitFor(() => expect(composer().value).toBe("Deploy acme"));
+    expect(newFleetDrafts.read(OTHER_WORKSPACE).text).toBe("Existing target prompt");
     await waitFor(() => expect(screen.getByTitle("brief.txt")).toBeTruthy());
     // Remove the file so the create submits over the JSON proxy path and includes repositories.
     fireEvent.click(screen.getByRole("button", {name: "Remove attachment"}));
@@ -366,7 +371,7 @@ describe("the creation owner", () => {
 
     await send("Start with repos");
     expect(await screen.findByText("Reconnect GitHub to start a fleet with these repositories.")).toBeTruthy();
-    expect(screen.getByRole("link", {name: "Open Apps & tools"}).getAttribute("href")).toBe("/settings/apps#app-github");
+    expect(screen.getByRole("link", {name: "Open Apps & tools"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#app-github`);
     expect(posts).toEqual([]);
 
     // Also cover hook-level resend refusal when GitHub disconnects after an initial refusal
@@ -472,6 +477,37 @@ describe("New fleet model catalogue", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.pending).toEqual([]);
     expect(result.current.creating).toBe(false);
+
+    // If createFleet already resolved on the same tick a workspace switch/unmount aborts it,
+    // clear the draft via onCreated without navigating away from the active page.
+    const onCreated = vi.fn();
+    const createSpy = vi
+      .spyOn(fleetClient, "createFleet")
+      .mockResolvedValueOnce({ fleetId: FLEET_ID, turnId: TURN_ID, replayed: false });
+    try {
+      const { result: raced, unmount: unmountRaced } = renderHook(() =>
+        useFleetCreation(WORKSPACE, null, { onCreated }),
+      );
+      let racedPromise: Promise<void> | undefined;
+      act(() => {
+        racedPromise = raced.current.onNew({
+          createdAt: new Date("2026-11-25T10:00:00Z"),
+          role: "user",
+          parentId: null,
+          sourceId: null,
+          content: [{ type: "text", text: MESSAGE }],
+          attachments: [],
+          runConfig: {},
+          metadata: { custom: {} },
+        });
+        unmountRaced();
+      });
+      await expect(racedPromise).rejects.toThrow();
+      expect(onCreated).toHaveBeenCalledWith(WORKSPACE);
+      expect(navigation.replace).not.toHaveBeenCalled();
+    } finally {
+      createSpy.mockRestore();
+    }
 
     // Swallowed attachment restore error does not break NewFleetChat.
     const badFile = new File(["x"], "bad.txt", { type: "text/plain" });

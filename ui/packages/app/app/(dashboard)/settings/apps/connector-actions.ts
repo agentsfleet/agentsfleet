@@ -28,13 +28,13 @@ export async function disconnectConnectorAction(
   if (!providerIsValid(provider)) {
     return { ok: false, error: UNKNOWN_PROVIDER };
   }
-  const safeWorkspace = workspaceId && z.uuid().safeParse(workspaceId).success ? workspaceId : undefined;
+  const safeWorkspace = workspaceId && z.uuidv7().safeParse(workspaceId).success ? workspaceId : undefined;
   return withToken((t) => disconnectConnector(provider, t, safeWorkspace));
 }
 
 // Return navigation labels only. Never put connection identities, endpoints or secrets in search.
 export async function serviceDestinations(workspace?: string | null) {
-  if (workspace && !z.uuid().safeParse(workspace).success) return [];
+  if (workspace && !z.uuidv7().safeParse(workspace).success) return [];
   const safeWorkspace = workspace || undefined;
   const result = await withToken(async token => {
     const [catalog, servers] = await Promise.all([

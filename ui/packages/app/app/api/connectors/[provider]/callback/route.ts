@@ -110,9 +110,13 @@ async function completed(req: Request, provider: string, location: string | null
       || !connectorReturnPath(destination.pathname)) {
     return failed(req, provider, "unavailable");
   }
-  destination.search = "";
+  const jar = await cookies();
+  const name = `${CONNECTOR_RETURN_COOKIE}${provider}`;
+  const savedReturn = connectorReturnPath(jar.get(name)?.value);
+  jar.delete(name);
+  const landing = savedReturn ? new URL(savedReturn, req.url) : destination;
+  if (!savedReturn) landing.search = "";
   // Point to the confirmed provider, discarding all upstream query and fragment data.
-  destination.hash = `app-${provider}`;
-  (await cookies()).delete(`${CONNECTOR_RETURN_COOKIE}${provider}`);
-  return Response.redirect(destination, REDIRECT_STATUS);
+  landing.hash = `app-${provider}`;
+  return Response.redirect(landing, REDIRECT_STATUS);
 }

@@ -15,6 +15,8 @@ const CONTEXT_UPDATE: &str = "fleet_repository.update";
 const CONTEXT_REMOVE: &str = "fleet_repository.remove";
 
 const ACTIVE_STATUS: &str = "active";
+/// Bounded by Postgres insert budget and Firecracker checkout disk/startup budgets.
+const MAX_FLEET_REPOSITORIES: usize = 50;
 
 /// Returns the final checkout directory name (`name` in `owner/name` or
 /// `group/subgroup/name`) used when cloning a repository into the sandbox.
@@ -50,6 +52,8 @@ pub enum AddRepositoryOutcome {
     FleetArchived,
     /// Another configured repository already uses the same checkout folder basename.
     BasenameConflict,
+    /// The fleet already holds the maximum number of checkout repositories.
+    LimitReached,
 }
 
 /// Outcome of updating a configured checkout repository's base branch.
@@ -133,7 +137,7 @@ impl FleetRepositories {
         repository: &str,
         base_branch: Option<&str>,
     ) -> Result<Option<RepositoryRow>> {
-        let inserted = sqlx::query_as::<_, InsertedRepository>(repository_sql::INSERT_REPOSITORY)
+        let inserted = sqlx::query_as::<_, StoredRepository>(repository_sql::INSERT_REPOSITORY)
             .bind(id)
             .bind(fleet)
             .bind(workspace)
@@ -178,22 +182,29 @@ impl FleetRepositories {
             }
             Some(_) => {}
         }
-        let existing =
+        let existing_rows: Vec<RepositoryRow> =
             sqlx::query_as::<_, StoredRepository>(repository_sql::SELECT_FLEET_REPOSITORIES)
                 .bind(fleet)
                 .bind(workspace)
                 .fetch_all(&mut *tx)
                 .await
-                .map_err(error::query(CONTEXT_ADD))?;
+                .map_err(error::query(CONTEXT_ADD))?
+                .into_iter()
+                .filter_map(StoredRepository::into_row)
+                .collect();
         let target_base = repository_basename(repository);
-        let collides = existing
-            .into_iter()
-            .filter_map(StoredRepository::into_row)
-            .any(|row| {
-                let same_repo = row.provider.eq_ignore_ascii_case(provider)
-                    && row.repository.eq_ignore_ascii_case(repository);
-                !same_repo && repository_basename(&row.repository).eq_ignore_ascii_case(target_base)
-            });
+        let already_present = existing_rows.iter().any(|row| {
+            row.provider.eq_ignore_ascii_case(provider)
+                && row.repository.eq_ignore_ascii_case(repository)
+        });
+        if !already_present && existing_rows.len() >= MAX_FLEET_REPOSITORIES {
+            return Ok(AddRepositoryOutcome::LimitReached);
+        }
+        let collides = existing_rows.iter().any(|row| {
+            let same_repo = row.provider.eq_ignore_ascii_case(provider)
+                && row.repository.eq_ignore_ascii_case(repository);
+            !same_repo && repository_basename(&row.repository).eq_ignore_ascii_case(target_base)
+        });
         if collides {
             return Ok(AddRepositoryOutcome::BasenameConflict);
         }
@@ -250,7 +261,7 @@ impl FleetRepositories {
             }
             Some(_) => {}
         }
-        let updated = sqlx::query_as::<_, InsertedRepository>(repository_sql::UPDATE_REPOSITORY)
+        let updated = sqlx::query_as::<_, StoredRepository>(repository_sql::UPDATE_REPOSITORY)
             .bind(repository_id)
             .bind(fleet)
             .bind(base_branch)
@@ -258,7 +269,7 @@ impl FleetRepositories {
             .await
             .map_err(error::query(CONTEXT_UPDATE))?;
         tx.commit().await.map_err(error::query(CONTEXT_UPDATE))?;
-        Ok(updated.and_then(InsertedRepository::into_row).map_or(
+        Ok(updated.and_then(StoredRepository::into_row).map_or(
             UpdateRepositoryOutcome::RepositoryAbsent,
             UpdateRepositoryOutcome::Updated,
         ))
@@ -319,27 +330,6 @@ struct StoredRepository {
 }
 
 impl StoredRepository {
-    fn into_row(self) -> Option<RepositoryRow> {
-        Some(RepositoryRow {
-            id: self.id?.into(),
-            provider: self.provider?,
-            repository: self.repository?,
-            base_branch: self.base_branch,
-            created_at: self.created_at?.to_jiff(),
-        })
-    }
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct InsertedRepository {
-    id: Option<Uuid7>,
-    provider: Option<String>,
-    repository: Option<String>,
-    base_branch: Option<String>,
-    created_at: Option<jiff_sqlx::Timestamp>,
-}
-
-impl InsertedRepository {
     fn into_row(self) -> Option<RepositoryRow> {
         Some(RepositoryRow {
             id: self.id?.into(),

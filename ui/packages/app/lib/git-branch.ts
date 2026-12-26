@@ -2,14 +2,15 @@
 // authoritative `afd_api_wire::valid_base_branch` rules.
 
 const MAX_BRANCH_LENGTH = 255;
-const FORBIDDEN_BRANCH_CHARS = /[\x00-\x20\x7f~^:?*\\[]/;
+const BRANCH_ENCODER = new TextEncoder();
+const FORBIDDEN_BRANCH_CHARS = /[\p{White_Space}\p{Cc}~^:?*\\[]/u;
 const INVALID_BRANCH_MESSAGE = "Enter a Git branch name such as main or feature/login.";
 
 /** Returns an error sentence when `raw` is not a valid Git branch name, or `null` if valid. */
 export function validateBranchName(raw: string): string | null {
   const name = raw.trim();
   if (name.length === 0) return INVALID_BRANCH_MESSAGE;
-  if (name.length > MAX_BRANCH_LENGTH) return INVALID_BRANCH_MESSAGE;
+  if (BRANCH_ENCODER.encode(name).length > MAX_BRANCH_LENGTH) return INVALID_BRANCH_MESSAGE;
   if (
     name === "HEAD" ||
     name === "@" ||

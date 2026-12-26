@@ -60,7 +60,7 @@ export { sameMcpDestination } from "./mcp-destination";
 
 function withWorkspaceQuery(path: string, workspace?: string | null): string {
   if (!workspace) return path;
-  return `${path}?workspace_id=${encodeURIComponent(z.uuid().parse(workspace))}`;
+  return `${path}?workspace_id=${encodeURIComponent(z.uuidv7().parse(workspace))}`;
 }
 
 function collection(workspace?: string | null) {
@@ -68,7 +68,7 @@ function collection(workspace?: string | null) {
 }
 
 function item(id: string, workspace?: string | null) {
-  return withWorkspaceQuery(`/v1/tenants/me/mcp-servers/${z.uuid().parse(id)}`, workspace);
+  return withWorkspaceQuery(`/v1/tenants/me/mcp-servers/${z.uuidv7().parse(id)}`, workspace);
 }
 
 export async function listMcpServers(token: string, workspace?: string | null) {
@@ -107,7 +107,7 @@ export async function deleteMcpServer(id: string, token: string, workspace?: str
 
 export async function probeMcpServer(id: string, token: string, workspace?: string | null) {
   const result = await request<{ ok: boolean }>(
-    withWorkspaceQuery(`/v1/tenants/me/mcp-servers/${z.uuid().parse(id)}/probe`, workspace),
+    withWorkspaceQuery(`/v1/tenants/me/mcp-servers/${z.uuidv7().parse(id)}/probe`, workspace),
     { method: "POST" },
     token,
   );

@@ -28,6 +28,7 @@ import {
   type FleetTrigger,
 } from "@/lib/api/fleet-detail";
 import { repositoryHref } from "@/lib/fleet-sources";
+import { appsSettingsHref } from "@/lib/connectors/completion";
 import { splitRepository } from "@/lib/git-branch";
 import { requestErrorMessage } from "@/lib/api/live-request";
 import { scheduleStateText } from "@/lib/api/schedule-status";
@@ -144,7 +145,7 @@ export function FleetListSections({workspace}: {workspace?: string}) {
   const hasMcp = access.some(item => item.resource_type === ACCESS_RESOURCE_TYPE.mcp);
   const manageAppsLink = hasMcp
     ? <Link className="flex w-fit min-h-9 items-center gap-1.5 text-eyebrow leading-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
-        href="/settings/apps">Manage in Apps &amp; tools<ArrowUpRightIcon size={14} aria-hidden="true" /></Link>
+        href={appsSettingsHref(lists.workspace)}>Manage in Apps &amp; tools<ArrowUpRightIcon size={14} aria-hidden="true" /></Link>
     : null;
   const githubEntry = access.find(
     entry => entry.resource_type === ACCESS_RESOURCE_TYPE.app && entry.name === "github",
@@ -201,7 +202,7 @@ export function FleetListSections({workspace}: {workspace?: string}) {
         <p className="mt-xs text-eyebrow text-muted-foreground">GitHub is restricted for this fleet.</p>
       ) : githubMissing ? (
         <p className="mt-xs text-eyebrow text-muted-foreground">
-          Connect GitHub in <Link href="/settings/apps#app-github" className="text-pulse hover:underline">Apps &amp; tools</Link> to use these repositories.
+          Connect GitHub in <Link href={appsSettingsHref(lists.workspace, "app-github")} className="text-pulse hover:underline">Apps &amp; tools</Link> to use these repositories.
         </p>
       ) : null}
     </WorkSection>

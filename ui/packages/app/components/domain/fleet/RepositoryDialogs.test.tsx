@@ -106,7 +106,7 @@ describe("RepositoryDirectoryDialog", () => {
       />,
     );
     expect(await screen.findByText("Connect GitHub to choose repositories.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Apps & tools" }).getAttribute("href")).toBe("/settings/apps#app-github");
+    expect(screen.getByRole("link", { name: "Open Apps & tools" }).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#app-github`);
 
     view.rerender(
       <RepositoryDirectoryDialog
@@ -401,6 +401,80 @@ describe("ConfigureBranchesDialog", () => {
       }
       await Promise.resolve();
       await Promise.resolve();
+    }
+  });
+
+  it("queries the server with debounced ?q= when more pages exist, surfaces errors, and aborts cleanly", async () => {
+    vi.useFakeTimers();
+    try {
+      const abortedResolve = Promise.withResolvers<Response>();
+      const abortedReject = Promise.withResolvers<Response>();
+      fetcher
+        .mockResolvedValueOnce(
+          response({
+            connected: true,
+            items: [{ full_name: "acme/alpha", default_branch: "main", private: false }],
+            next_cursor: "100",
+          }),
+        )
+        .mockResolvedValueOnce(
+          response({
+            connected: true,
+            items: [{ full_name: "acme/zeta", default_branch: "main", private: false }],
+            next_cursor: null,
+          }),
+        )
+        .mockRejectedValueOnce(new Error("search offline"))
+        .mockReturnValueOnce(abortedResolve.promise)
+        .mockReturnValueOnce(abortedReject.promise);
+
+      const view = render(
+        <RepositoryDirectoryDialog
+          open
+          onOpenChange={vi.fn()}
+          workspace={WORKSPACE}
+          selected={[]}
+          mode="draft"
+          onCommit={vi.fn()}
+        />,
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const search = screen.getByRole("searchbox", { name: "Search GitHub repositories" });
+      fireEvent.change(search, { target: { value: "zeta" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(screen.getByLabelText("acme/zeta")).toBeTruthy();
+      expect(fetcher.mock.calls[1]?.[0]).toEqual(expect.stringContaining("q=zeta"));
+
+      // Server search failure surfaces error.
+      fireEvent.change(search, { target: { value: "fail" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(screen.getByRole("alert").textContent).toContain("could not be confirmed");
+
+      // Aborted in-flight search resolving late ignores stale response.
+      fireEvent.change(search, { target: { value: "slow1" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      fireEvent.change(search, { target: { value: "slow2" } });
+      abortedResolve.resolve(response({ connected: true, items: [], next_cursor: null }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      view.unmount();
+      abortedReject.reject(new DOMException("Aborted", "AbortError"));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

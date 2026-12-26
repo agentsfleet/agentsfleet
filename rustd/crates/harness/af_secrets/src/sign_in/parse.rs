@@ -13,8 +13,6 @@ use crate::credentials::{FIELD_HOST, FIELD_TOKEN};
 
 use super::{FIELD_HEADERS, FIELD_PASSWORD, FIELD_USERNAME, Refusal, SignInKind};
 
-/// What an entry naming its scheme carries; one without is read as a host.
-const SCHEME_SEPARATOR: &str = "://";
 /// The scheme a bare entry is read under, to extract its host.
 const ASSUMED_SCHEME: &str = "https://";
 
@@ -38,7 +36,23 @@ pub fn canonical_host(entry: &str) -> Option<String> {
     if let Ok(ip) = entry.parse::<Ipv6Addr>() {
         return Some(ip.to_string());
     }
-    let has_scheme = entry.contains(SCHEME_SEPARATOR);
+    let (has_scheme, authority_source) =
+        strip_http_scheme(entry).map_or((false, entry), |rest| (true, rest));
+    if authority_source.starts_with('/') || authority_source.starts_with('\\') {
+        return None;
+    }
+    let authority = authority_source
+        .split(['/', '\\', '?', '#'])
+        .next()
+        .unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    // Without an anchored `http://` or `https://` prefix, refuse scheme-like
+    // colons (such as `https:\@host`, `https:/host`, `ftp://host`, `https:@host`).
+    if !has_scheme && !authority.starts_with('[') && has_non_port_colon(authority) {
+        return None;
+    }
     let url = if has_scheme {
         Url::parse(entry)
     } else {
@@ -49,22 +63,6 @@ pub fn canonical_host(entry: &str) -> Option<String> {
         return None;
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return None;
-    }
-    // Reject bare leading slashes/backslashes (e.g. `/@host`, `///@host`),
-    // triple-slash / backslash authorities (e.g. `https:///@host`,
-    // `https://\/@host`), and bare `@` inside the authority.
-    let authority_source = entry
-        .split_once(SCHEME_SEPARATOR)
-        .map_or(entry, |(_, rest)| rest);
-    if authority_source.starts_with('/') || authority_source.starts_with('\\') {
-        return None;
-    }
-    let authority = authority_source
-        .split(['/', '\\', '?', '#'])
-        .next()
-        .unwrap_or("");
-    if authority.contains('@') {
         return None;
     }
     let stripped_domain = parsed.domain().map(|domain| {
@@ -88,6 +86,26 @@ pub fn canonical_host(entry: &str) -> Option<String> {
         Host::Ipv4(address) => address.to_string(),
         Host::Ipv6(address) => address.to_string(),
     })
+}
+
+fn strip_http_scheme(entry: &str) -> Option<&str> {
+    for prefix in ["https://", "http://"] {
+        if entry.len() >= prefix.len()
+            && entry
+                .get(..prefix.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+        {
+            return entry.get(prefix.len()..);
+        }
+    }
+    None
+}
+
+fn has_non_port_colon(authority: &str) -> bool {
+    let Some((_, rest)) = authority.split_once(':') else {
+        return false;
+    };
+    rest.is_empty() || rest.len() > 5 || !rest.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Encodes `username:password` as standard base64 for HTTP Basic auth.

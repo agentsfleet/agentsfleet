@@ -52,7 +52,7 @@ describe("the fleet page's lists", () => {
     expect(access.getByText("MCP")).toBeTruthy();
     expect(access.getByRole("button", {name: "Restrict access: Notion"})).toBeTruthy();
     expect(access.queryByRole("button", {name: /^View all/})).toBeNull();
-    expect(access.getByRole("link", {name: "Manage in Apps & tools"}).getAttribute("href")).toBe("/settings/apps");
+    expect(access.getByRole("link", {name: "Manage in Apps & tools"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}`);
     await screen.findByText(PIN.content, rowLabel);
   });
 
@@ -433,7 +433,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   // Missing GitHub access while repos exist shows connect link.
   lists({access: [SENTRY_ACCESS], repositories: [REPO]});
   const missingView = page(<FleetListSections />);
-  expect(within(section("Repositories")).getByRole("link", {name: "Apps & tools"}).getAttribute("href")).toBe("/settings/apps#app-github");
+  expect(within(section("Repositories")).getByRole("link", {name: "Apps & tools"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#app-github`);
   missingView.unmount();
 
   // Loading & failed repository states (unseeded FleetListsProvider) + unready commands.

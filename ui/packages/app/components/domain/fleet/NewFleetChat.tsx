@@ -28,6 +28,7 @@ import { FleetModelContext, type FleetModelChoice } from "../models/FleetModelCo
 import { useNewFleetModels } from "./use-new-fleet-models";
 import { useFleetCreation } from "./useFleetCreation";
 import { FileAttachmentAdapter, messageFiles } from "@/lib/api/message-files";
+import { appsSettingsHref } from "@/lib/connectors/completion";
 import { EMPTY_DRAFT, newFleetDrafts, type DraftRepository } from "./new-fleet-drafts";
 import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./RepositoryDialogs";
 
@@ -72,6 +73,7 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
   });
   const [recoveryHref, setRecoveryHref] = useState<string | null>(null);
   const { destination } = creation;
+  const visibleRecoveryHref = destination && recoveryHref === destination ? recoveryHref : null;
   useEffect(() => {
     if (!destination) return;
     const timer = window.setTimeout(() => setRecoveryHref(destination), NAVIGATION_RECOVERY_MS);
@@ -142,9 +144,9 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
         <NewFleetDraftSync workspace={workspace} creating={creation.creating} />
         {creation.creating ? (
           <RouteLoading label="Starting your fleet…">
-            {recoveryHref ? (
+            {visibleRecoveryHref ? (
               <Button asChild variant="outline">
-                <a href={recoveryHref}>Open fleet conversation</a>
+                <a href={visibleRecoveryHref}>Open fleet conversation</a>
               </Button>
             ) : null}
           </RouteLoading>
@@ -160,7 +162,7 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
                     <span>{creation.error}</span>
                     {githubConnected === false && draft.repositories.length > 0 ? (
                       <Button asChild variant="link" size="sm" className="h-auto px-0 text-pulse">
-                        <Link href="/settings/apps#app-github">Open Apps &amp; tools</Link>
+                        <Link href={appsSettingsHref(workspace, "app-github")}>Open Apps &amp; tools</Link>
                       </Button>
                     ) : null}
                   </Alert>
@@ -292,7 +294,7 @@ function NewFleetDraftSync({ workspace, creating }: { workspace: string; creatin
   auiRef.current = aui;
   const text = useAuiState((state) => state.composer.text);
   const attachments = useAuiState((state) => state.composer.attachments);
-  const restoredTextFor = useRef<string | null>(null);
+  const pendingTextRestore = useRef<string | null>(null);
   const restoringAttachments = useRef(false);
   const lastWorkspace = useRef<string | null>(null);
   const attachmentQueue = useRef<Promise<void>>(Promise.resolve());
@@ -303,9 +305,8 @@ function NewFleetDraftSync({ workspace, creating }: { workspace: string; creatin
     const composer = auiRef.current.composer();
     const switchedWorkspace = lastWorkspace.current !== null && lastWorkspace.current !== workspace;
     lastWorkspace.current = workspace;
-    restoredTextFor.current = null;
+    pendingTextRestore.current = saved.text;
     composer.setText(saved.text);
-    restoredTextFor.current = workspace;
     if (!switchedWorkspace && saved.files.length === 0) {
       restoringAttachments.current = false;
       return () => controller.abort();
@@ -332,7 +333,11 @@ function NewFleetDraftSync({ workspace, creating }: { workspace: string; creatin
   }, [workspace]);
 
   useEffect(() => {
-    if (restoredTextFor.current !== workspace || creating) return;
+    if (creating) return;
+    if (pendingTextRestore.current !== null) {
+      if (text === pendingTextRestore.current) pendingTextRestore.current = null;
+      return;
+    }
     newFleetDrafts.setText(workspace, text);
   }, [workspace, text, creating]);
 

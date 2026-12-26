@@ -80,7 +80,7 @@ it("opens the matching app or server in this workspace, with access status", asy
     fireEvent.change(field, {target: {value: query}});
     const link = await screen.findByRole("link", {name});
     expect(document.activeElement).toBe(field);
-  expect(link.getAttribute("href")).toBe(`/settings/apps#${id}`);
+  expect(link.getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#${id}`);
     expect(screen.queryByText(/No matches/)).toBeNull();
   }
   fireEvent.keyDown(field, {key: "Enter"});

@@ -41,6 +41,7 @@ describe("GET /api/connectors/[provider]/start", () => {
   it("rejects invalid provider or malformed workspace_id with 400", async () => {
     expect((await invoke("BadProvider", "?workspace_id=ws_1")).status).toBe(400);
     expect((await invoke("jira", "?workspace_id=../evil")).status).toBe(400);
+    expect((await invoke("jira", "?workspace_id=550e8400-e29b-41d4-a716-446655440000")).status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -74,7 +75,7 @@ describe("GET /api/connectors/[provider]/start", () => {
     expect(headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
     expect(cookieSetMock).toHaveBeenCalledWith(
       "connector_return_jira",
-      "/settings/apps",
+      `/settings/apps?workspace_id=${WORKSPACE_UUID}`,
       expect.objectContaining({ httpOnly: true, sameSite: "lax", path: "/" }),
     );
   });
@@ -88,6 +89,11 @@ describe("GET /api/connectors/[provider]/start", () => {
     expect(res.status).toBe(302);
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${API_ORIGIN}/v1/tenants/me/connectors/github/connect`);
+    expect(cookieSetMock).toHaveBeenCalledWith(
+      "connector_return_github",
+      "/settings/apps",
+      expect.objectContaining({ httpOnly: true, sameSite: "lax", path: "/" }),
+    );
   });
 
   it("redirects to /connectors/complete?reason=unavailable on daemon errors", async () => {

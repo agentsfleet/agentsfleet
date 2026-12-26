@@ -3,7 +3,6 @@
 
 mod http;
 
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,23 +16,21 @@ use afd_connector::{Connectors, Provider};
 use afd_credential::credential::{Ask, Broker, GithubAccess, Outcome};
 use afd_vault::{Kind, Vault};
 use moka::future::Cache;
-use serde::Deserialize;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
-use self::http::{DEFAULT_API_BASE, api_url, fetch_json};
+use self::http::{
+    BranchRow, CachedRepos, DEFAULT_API_BASE, InstallationRepositoriesBody, REPOS_PER_PAGE,
+    api_url, build_cache, build_cached, fetch_json, push_active_repos, repo_page_url,
+};
 
-const CACHE_TTL: Duration = Duration::from_secs(60);
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_CACHE_ENTRIES: u64 = 512;
-const REPOS_PER_PAGE: usize = 100;
 /// Bounded at 50 pages (5,000 repositories) per installation refresh to protect
 /// GitHub API installation rate limits while avoiding 500-repo truncation.
 const MAX_REPO_PAGES: usize = 50;
+const MAX_CONCURRENT_REPO_PAGES: usize = 8;
 const BRANCHES_PER_PAGE: usize = 100;
-
-#[derive(Debug, Clone)]
-struct CachedRepos {
-    repos: Vec<GithubRepository>,
-    names_lower: HashSet<String>,
-}
 
 /// Production [`GithubDirectory`] calling GitHub's installation APIs with
 /// short-lived read-only installation tokens minted by [`Broker`].
@@ -142,10 +139,28 @@ impl LiveGithubDirectory {
     ) -> Result<(Arc<CachedRepos>, u64, serde_json::Value), GithubDiscoveryError> {
         let (installation_id, handle) = self.read_installation(tenant).await?;
         let key = (tenant.clone(), installation_id);
+        let dir = self.clone();
+        let tenant_owned = tenant.clone();
+        let handle_owned = handle.clone();
         let fetched = self
             .repos_cache
-            .try_get_with(key, async {
-                self.fetch_installation_repositories(tenant, &handle).await
+            .try_get_with(key, async move {
+                // Spawn the bounded refresh so a single client disconnect cannot
+                // abort cache fill and livelock waiting or retrying callers.
+                tokio::spawn(async move {
+                    tokio::time::timeout(
+                        REFRESH_TIMEOUT,
+                        dir.fetch_installation_repositories(&tenant_owned, &handle_owned),
+                    )
+                    .await
+                    .map_err(|_elapsed| {
+                        GithubDiscoveryError::Unavailable("github_refresh_timeout".to_owned())
+                    })?
+                })
+                .await
+                .map_err(|_join| {
+                    GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
+                })?
             })
             .await
             .map_err(|err| (*err).clone())?;
@@ -157,50 +172,71 @@ impl LiveGithubDirectory {
         tenant: &Uuid7,
         handle: &serde_json::Value,
     ) -> Result<Arc<CachedRepos>, GithubDiscoveryError> {
-        let token = self.mint_read_only(tenant, handle).await?;
+        let token = Arc::new(self.mint_read_only(tenant, handle).await?);
+        let first_url = repo_page_url(&self.api_base, 1)?;
+        let Some(first) =
+            fetch_json::<InstallationRepositoriesBody>(&self.client, first_url, &token, false)
+                .await?
+        else {
+            return Ok(Arc::new(build_cached(Vec::new())));
+        };
+        let first_len = first.repositories.len();
+        let total_count = first.total_count;
         let mut collected = Vec::new();
-        for page in 1..=MAX_REPO_PAGES {
-            let mut url = api_url(&self.api_base, &["installation", "repositories"])?;
-            url.query_pairs_mut()
-                .append_pair("per_page", &REPOS_PER_PAGE.to_string())
-                .append_pair("page", &page.to_string());
-            let Some(payload) =
-                fetch_json::<InstallationRepositoriesBody>(&self.client, url, &token, false)
-                    .await?
-            else {
-                break;
-            };
-            let page_len = payload.repositories.len();
-            let total_count = payload.total_count;
-            for repo in payload.repositories {
-                if repo.archived {
-                    continue;
-                }
-                collected.push(GithubRepository {
-                    full_name: repo.full_name,
-                    default_branch: repo.default_branch.unwrap_or_else(|| "main".to_owned()),
-                    private: repo.private,
-                });
+        push_active_repos(&mut collected, first.repositories);
+
+        if first_len >= REPOS_PER_PAGE {
+            let max_items = MAX_REPO_PAGES.saturating_mul(REPOS_PER_PAGE);
+            if let Some(total) = total_count
+                && total > max_items
+            {
+                let (event, cap) = (&"github_repositories_truncated", max_items);
+                tracing::warn!(event, total_count = total, cap);
             }
-            let reached_total =
-                total_count.is_some_and(|total| page.saturating_mul(REPOS_PER_PAGE) >= total);
-            if page_len < REPOS_PER_PAGE || reached_total {
-                break;
+            let last_page = total_count.map_or(MAX_REPO_PAGES, |total| {
+                total.div_ceil(REPOS_PER_PAGE).min(MAX_REPO_PAGES)
+            });
+            if last_page >= 2 {
+                self.fetch_remaining_pages(&token, 2, last_page, &mut collected)
+                    .await?;
             }
         }
-        collected.sort_by(|a, b| {
-            a.full_name
-                .to_ascii_lowercase()
-                .cmp(&b.full_name.to_ascii_lowercase())
-        });
-        let names_lower = collected
-            .iter()
-            .map(|r| r.full_name.to_ascii_lowercase())
-            .collect();
-        Ok(Arc::new(CachedRepos {
-            repos: collected,
-            names_lower,
-        }))
+        Ok(Arc::new(build_cached(collected)))
+    }
+
+    async fn fetch_remaining_pages(
+        &self,
+        token: &Arc<SecretString>,
+        start_page: usize,
+        last_page: usize,
+        collected: &mut Vec<GithubRepository>,
+    ) -> Result<(), GithubDiscoveryError> {
+        let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_REPO_PAGES));
+        let mut set = JoinSet::new();
+        for page in start_page..=last_page {
+            let permit = Arc::clone(&semaphore)
+                .acquire_owned()
+                .await
+                .map_err(|_closed| {
+                    GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
+                })?;
+            let client = self.client.clone();
+            let url = repo_page_url(&self.api_base, page)?;
+            let tok = Arc::clone(token);
+            set.spawn(async move {
+                let _permit = permit;
+                fetch_json::<InstallationRepositoriesBody>(&client, url, &tok, false).await
+            });
+        }
+        while let Some(joined) = set.join_next().await {
+            let page_res = joined.map_err(|_join| {
+                GithubDiscoveryError::Unavailable("github_refresh_aborted".to_owned())
+            })??;
+            if let Some(body) = page_res {
+                push_active_repos(collected, body.repositories);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -307,41 +343,6 @@ impl GithubDirectory for LiveGithubDirectory {
         }
         Ok(())
     }
-}
-
-fn build_cache<K, V>(cap: u64) -> Cache<K, V>
-where
-    K: Eq + std::hash::Hash + Send + Sync + 'static,
-    V: Clone + Send + Sync + 'static,
-{
-    Cache::builder()
-        .max_capacity(cap)
-        .time_to_live(CACHE_TTL)
-        .build()
-}
-
-#[derive(Debug, Deserialize)]
-struct InstallationRepositoriesBody {
-    #[serde(default)]
-    total_count: Option<usize>,
-    #[serde(default)]
-    repositories: Vec<InstallationRepoRow>,
-}
-
-#[derive(Debug, Deserialize)]
-struct InstallationRepoRow {
-    full_name: String,
-    #[serde(default)]
-    default_branch: Option<String>,
-    #[serde(default)]
-    private: bool,
-    #[serde(default)]
-    archived: bool,
-}
-
-#[derive(Debug, Deserialize)]
-struct BranchRow {
-    name: String,
 }
 
 #[cfg(all(test, feature = "test-util"))]

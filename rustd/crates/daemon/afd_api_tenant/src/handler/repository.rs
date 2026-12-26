@@ -8,7 +8,7 @@ use af_core::error_code;
 use af_core::id::Uuid7;
 use af_validate::Sentences;
 use afd_api_wire::access::{
-    CreateFleetRepositoryRequest, FleetRepositoriesResponse, FleetRepository,
+    CreateFleetRepositoryRequest, FleetRepositoriesResponse, FleetRepository, GitProvider,
     UpdateFleetRepositoryRequest,
 };
 use afd_approval::{
@@ -25,8 +25,9 @@ use serde::Deserialize;
 
 use crate::auth::WorkspaceContext;
 use crate::handler::Refusal;
+use crate::handler::connector::github::github_discovery_refusal;
 use crate::handler::fleet::detail::{FleetPath, parse_fleet_id};
-use crate::services::{FleetRepositories as _, TenantPlane};
+use crate::services::{FleetRepositories as _, GithubDirectory as _, TenantPlane};
 
 const EVENT_LIST: &str = "fleet_repositories_list_failed";
 const EVENT_ADD: &str = "fleet_repository_add_failed";
@@ -38,6 +39,7 @@ const DETAIL_FLEET_ARCHIVED: &str = "Archived fleets cannot edit checkout reposi
 const DETAIL_REPOSITORY_NOT_FOUND: &str = "Repository not found";
 const DETAIL_BASENAME_CONFLICT: &str =
     "Another repository with the same folder name is already attached to this fleet";
+const DETAIL_REPOSITORY_LIMIT: &str = "A fleet can attach at most 50 repositories";
 const DETAIL_REPOSITORY_ID_INVALID: &str = "repository_id must be a valid UUIDv7";
 const DETAIL_MALFORMED_BODY: &str =
     "Request body must be valid JSON with provider (github or gitlab) and repository";
@@ -120,6 +122,7 @@ pub(crate) async fn list<D: TenantPlane>(
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
+        (status = 502, description = "GitHub repository verification failed (`UZ-CONN-003`)"),
         afd_http::openapi::GuardedFailures,
     ),
 ))]
@@ -142,6 +145,14 @@ pub(crate) async fn add<D: TenantPlane>(
         .map(str::trim)
         .filter(|b| !b.is_empty());
 
+    if request.provider == GitProvider::Github {
+        services
+            .github()
+            .verify_repositories(&owned.tenant, &[repo.to_owned()])
+            .await
+            .map_err(github_discovery_refusal)?;
+    }
+
     let outcome = services
         .repositories()
         .add_repository(
@@ -162,6 +173,7 @@ pub(crate) async fn add<D: TenantPlane>(
         AddRepositoryOutcome::FleetAbsent => Err(fleet_not_found()),
         AddRepositoryOutcome::FleetArchived => Err(fleet_archived()),
         AddRepositoryOutcome::BasenameConflict => Err(basename_conflict()),
+        AddRepositoryOutcome::LimitReached => Err(Refusal::malformed(DETAIL_REPOSITORY_LIMIT)),
     }
 }
 
@@ -185,6 +197,7 @@ pub(crate) async fn add<D: TenantPlane>(
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
+        (status = 502, description = "GitHub repository verification failed (`UZ-CONN-003`)"),
         afd_http::openapi::GuardedFailures,
     ),
 ))]

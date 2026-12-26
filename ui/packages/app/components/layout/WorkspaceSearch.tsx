@@ -10,6 +10,7 @@ import { fleetsPath } from "@/lib/api/fleet-paths";
 import { useRecentPage } from "@/lib/api/use-recent-page";
 import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail";
 import { workspacePath } from "@/lib/workspace-routes";
+import { appsSettingsHref } from "@/lib/connectors/completion";
 import { serviceDestinations } from "@/app/(dashboard)/settings/apps/connector-actions";
 import { SWITCHER_DIALOG_TITLE_CLASS, SWITCHER_ROW_CLASS } from "@/components/shared/switcher-styles";
 import { SearchIcon } from "./RailIcons";
@@ -78,7 +79,7 @@ function Results({workspace, close}: {workspace: string; close: () => void}) {
     <div className="mt-md max-h-[50dvh] overflow-auto p-xs">
       {fleets && <Matches collection={fleets} workspace={workspace} query={query} close={close} hasPages={pages.length + destinations.length > 0} />}
       {destinations.map(service => <Link key={service.id} className={ROW} prefetch={false}
-        href={"/settings/apps#" + encodeURIComponent(service.id)} onClick={close}>
+        href={appsSettingsHref(workspace, service.id)} onClick={close}>
         <AppsIcon size={18} aria-hidden="true" /><span className="truncate">{service.name}</span>
         <span className="ml-auto shrink-0 text-eyebrow text-text-dim">{service.detail}</span>
       </Link>)}

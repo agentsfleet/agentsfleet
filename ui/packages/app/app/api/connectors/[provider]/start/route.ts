@@ -4,7 +4,7 @@ import { credential } from "@/lib/auth/credential";
 import { startConnect } from "@/lib/api/connectors";
 import { proxyWriteTimeoutMs } from "@/lib/api/timeouts";
 import {
-  APPS_SETTINGS_PATH,
+  appsSettingsHref,
   CONNECTOR_COMPLETION_PATH,
   CONNECTOR_RETURN_COOKIE,
 } from "@/lib/connectors/completion";
@@ -38,12 +38,12 @@ export async function GET(req: Request, { params }: Params): Promise<Response> {
   const rawWorkspace = url.searchParams.get("workspace_id")?.trim() ?? "";
   let workspaceId: string | undefined;
   if (rawWorkspace) {
-    if (!z.uuid().safeParse(rawWorkspace).success) {
+    if (!z.uuidv7().safeParse(rawWorkspace).success) {
       return Response.json({ error: "Invalid workspace" }, { status: INVALID_REQUEST_STATUS });
     }
     workspaceId = rawWorkspace;
   }
-  const returnPath = APPS_SETTINGS_PATH;
+  const returnPath = appsSettingsHref(workspaceId);
   const token = await credential();
   if (!token) {
     return failureRedirect(req.url, "session", returnPath);

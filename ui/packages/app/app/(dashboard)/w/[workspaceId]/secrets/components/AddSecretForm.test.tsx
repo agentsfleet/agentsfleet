@@ -252,6 +252,21 @@ it("requires a destination host and refuses URL credentials, non-HTTP(S) schemes
 it("canonicalizes hosts including bare IPv6 and omits invalid host in buildPayload", () => {
   expect(canonicalizeHost("   ")).toBeNull();
   expect(canonicalizeHost("2001:db8::1")).toBe("2001:db8::1");
+  expect(canonicalizeHost("api.example.com:8080")).toBe("api.example.com");
+  for (const malformed of [
+    "https:/@api.example.com?://x",
+    "https:\\@api.example.com?://x",
+    "https:@api.example.com?://x",
+    "https:\\@api.example.com",
+    "https:///api.example.com?://x",
+    "\\evil.example.com",
+    "https://",
+    "https://.",
+    "ftp://api.example.com",
+    "api.example.com:8080:9090",
+  ]) {
+    expect(canonicalizeHost(malformed), malformed).toBeNull();
+  }
   expect(buildPayload({
     name: "x",
     shape: "token",

@@ -141,6 +141,7 @@ function useCreateRequest(workspace: string, onCreated?: (createdWorkspace: stri
         ...(files.length ? {files} : {}),
       }, requestController.signal);
       onCreatedRef.current?.(workspace);
+      if (requestController.signal.aborted) return false;
       remember(null);
       // Keep creation pending until navigation replaces this composer.
       const href = workspacePath(workspace, `fleets/${encodeURIComponent(created.fleetId)}`);

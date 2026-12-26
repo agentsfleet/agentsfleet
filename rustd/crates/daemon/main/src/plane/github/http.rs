@@ -4,11 +4,16 @@
 use std::time::Duration;
 
 use af_crypto::secret::SecretString;
-use afd_api_tenant::services::GithubDiscoveryError;
+use afd_api_tenant::services::{GithubDiscoveryError, GithubRepository};
+use moka::future::Cache;
 use reqwest::StatusCode;
 use reqwest::header::{ACCEPT, RETRY_AFTER, USER_AGENT as HEADER_USER_AGENT};
+use serde::Deserialize;
+use std::collections::HashSet;
 
 pub(super) const DEFAULT_API_BASE: &str = "https://api.github.com";
+pub(super) const REPOS_PER_PAGE: usize = 100;
+const CACHE_TTL: Duration = Duration::from_secs(60);
 const USER_AGENT: &str = "agentsfleetd";
 const ACCEPT_GITHUB: &str = "application/vnd.github+json";
 const GITHUB_API_VERSION: &str = "2022-11-28";
@@ -125,4 +130,85 @@ fn is_rate_limited_header(headers: &reqwest::header::HeaderMap) -> bool {
 fn is_rate_limited_body(body: &[u8]) -> bool {
     let text = String::from_utf8_lossy(body).to_ascii_lowercase();
     text.contains("rate limit")
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct CachedRepos {
+    pub(super) repos: Vec<GithubRepository>,
+    pub(super) names_lower: HashSet<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct InstallationRepositoriesBody {
+    #[serde(default)]
+    pub(super) total_count: Option<usize>,
+    #[serde(default)]
+    pub(super) repositories: Vec<InstallationRepoRow>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct InstallationRepoRow {
+    pub(super) full_name: String,
+    #[serde(default)]
+    pub(super) default_branch: Option<String>,
+    #[serde(default)]
+    pub(super) private: bool,
+    #[serde(default)]
+    pub(super) archived: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct BranchRow {
+    pub(super) name: String,
+}
+
+pub(super) fn repo_page_url(
+    api_base: &str,
+    page: usize,
+) -> Result<reqwest::Url, GithubDiscoveryError> {
+    let mut url = api_url(api_base, &["installation", "repositories"])?;
+    url.query_pairs_mut()
+        .append_pair("per_page", &REPOS_PER_PAGE.to_string())
+        .append_pair("page", &page.to_string());
+    Ok(url)
+}
+
+pub(super) fn push_active_repos(
+    target: &mut Vec<GithubRepository>,
+    rows: Vec<InstallationRepoRow>,
+) {
+    for repo in rows {
+        if repo.archived {
+            continue;
+        }
+        target.push(GithubRepository {
+            full_name: repo.full_name,
+            default_branch: repo.default_branch.unwrap_or_else(|| "main".to_owned()),
+            private: repo.private,
+        });
+    }
+}
+
+pub(super) fn build_cached(mut repos: Vec<GithubRepository>) -> CachedRepos {
+    repos.sort_by(|a, b| {
+        a.full_name
+            .to_ascii_lowercase()
+            .cmp(&b.full_name.to_ascii_lowercase())
+    });
+    let names_lower = repos
+        .iter()
+        .map(|r| r.full_name.to_ascii_lowercase())
+        .collect();
+    CachedRepos { repos, names_lower }
+}
+
+pub(super) fn build_cache<K, V>(cap: u64) -> Cache<K, V>
+where
+    K: Eq + std::hash::Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+{
+    Cache::builder()
+        .max_capacity(cap)
+        .time_to_live(CACHE_TTL)
+        .build()
 }

@@ -173,6 +173,12 @@ fn should_refuse_triple_slash_userinfo_host() {
         "/@api.example.com",
         "///@api.example.com",
         r"https://\/@api.example.com",
+        "https:/@api.example.com?://x",
+        r"https:\@api.example.com?://x",
+        "https:@api.example.com?://x",
+        r"https:\@api.example.com",
+        "https:///api.example.com?://x",
+        "ftp://api.example.com",
     ] {
         assert_eq!(canonical_host(bad), None, "raw {bad}");
         let err = SignIn::parse(&obj(&json!({"token": "t", "host": bad})))

@@ -16,17 +16,25 @@ const headerEntrySchema = z.object({ key: z.string(), value: z.string() });
 
 export type FormValues = z.infer<ReturnType<typeof buildFormSchema>>;
 
+const HTTP_SCHEME_PREFIX = /^https?:\/\//i;
+const PORT_DIGITS = /^\d{1,5}$/;
+
 export function canonicalizeHost(raw: string): string | null {
   const trimmed = raw.trim();
   if (trimmed.length === 0) return null;
   if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return null;
-  const schemeIndex = trimmed.indexOf("://");
-  const hasScheme = schemeIndex !== -1;
-  const authorityRest = hasScheme ? trimmed.slice(schemeIndex + 3) : trimmed;
-  const authority = authorityRest.replace(/[/?#].*$/, "");
-  if (authority.includes("@")) return null;
+  const schemeMatch = HTTP_SCHEME_PREFIX.exec(trimmed);
+  const hasScheme = schemeMatch !== null;
+  const authorityRest = hasScheme ? trimmed.slice(schemeMatch[0].length) : trimmed;
+  if (authorityRest.startsWith("/") || authorityRest.startsWith("\\")) return null;
+  const authority = authorityRest.replace(/[/\\?#].*$/, "");
+  if (authority.length === 0 || authority.includes("@")) return null;
   const isBareIpv6 =
-    !hasScheme && !trimmed.startsWith("[") && trimmed.split(":").length > 2;
+    !hasScheme && !authority.startsWith("[") && authority.split(":").length > 2;
+  if (!hasScheme && !authority.startsWith("[") && !isBareIpv6) {
+    const colon = authority.indexOf(":");
+    if (colon !== -1 && !PORT_DIGITS.test(authority.slice(colon + 1))) return null;
+  }
   const candidate = hasScheme
     ? trimmed
     : isBareIpv6
@@ -34,7 +42,6 @@ export function canonicalizeHost(raw: string): string | null {
       : `https://${trimmed}`;
   try {
     const parsed = new URL(candidate);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     const host = parsed.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
     if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) return null;
     return host;

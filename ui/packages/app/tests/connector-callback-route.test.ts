@@ -106,6 +106,23 @@ describe("connector callback recovery", () => {
     expectFailure(await complete(), "unavailable");
   });
 
+  it("preserves a validated workspace_id return cookie on success and strips upstream query when absent", async () => {
+    const workspaceId = "0195b4ba-8d3a-7f13-8abc-b00000000001";
+    cookieGet.mockReturnValueOnce({ value: `${REDIRECT_PATH}?workspace_id=${workspaceId}` });
+    fetchMock.mockResolvedValueOnce(new Response(null, {
+      headers: { location: `${APP_ORIGIN}${REDIRECT_PATH}?code=untrusted#fragment` }, status: 302,
+    }));
+    const scoped = await complete("github");
+    expect(landing(scoped).href).toBe(`${APP_ORIGIN}${REDIRECT_PATH}?workspace_id=${workspaceId}#app-github`);
+
+    cookieGet.mockReturnValueOnce(undefined);
+    fetchMock.mockResolvedValueOnce(new Response(null, {
+      headers: { location: `${APP_ORIGIN}${REDIRECT_PATH}?code=untrusted#fragment` }, status: 302,
+    }));
+    const bare = await complete("jira");
+    expect(landing(bare).href).toBe(`${APP_ORIGIN}${REDIRECT_PATH}#app-jira`);
+  });
+
   it("discards an untrusted return cookie", async () => {
     cookieGet.mockReturnValue({ value: "//evil.example" });
     fetchMock.mockRejectedValueOnce(new Error("unavailable"));

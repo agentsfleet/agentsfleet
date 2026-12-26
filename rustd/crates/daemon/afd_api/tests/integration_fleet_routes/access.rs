@@ -237,13 +237,15 @@ async fn assert_restriction_edge_cases(
 #[tokio::test]
 async fn checkout_repositories_configure_cleanly_on_the_fleet() {
     let f = Fixture::create().await;
-    let router = f.router();
+    let disconnected_router = f.router();
+    let router = connected_github_router(&f);
     let created = f.create_fleet(&router, &f.token).await;
     let fleet = created
         .pointer("/fleet/id")
         .and_then(Value::as_str)
         .expect("fleet id");
     let repos = format!("{}/repositories", f.fleet(fleet));
+    assert_repository_auth_and_limit(&f, &disconnected_router, &router, fleet, &repos).await;
 
     let added = send(
         &router,
@@ -333,6 +335,94 @@ async fn checkout_repositories_configure_cleanly_on_the_fleet() {
     );
     assert_repository_absent_and_archived(&f, &router, fleet, &repos, repo_id).await;
     f.cleanup().await;
+}
+
+fn connected_github_router(f: &Fixture) -> Router {
+    f.services(&Scope::ALL)
+        .with_github(GithubState::Connected {
+            repos: ["acme/widget", "other/widget", "acme/other"]
+                .into_iter()
+                .map(|full_name| GithubRepository {
+                    full_name: full_name.to_owned(),
+                    default_branch: "main".to_owned(),
+                    private: true,
+                })
+                .collect(),
+            branches: BTreeMap::new(),
+        })
+        .router()
+}
+
+async fn assert_repository_auth_and_limit(
+    f: &Fixture,
+    disconnected_router: &Router,
+    router: &Router,
+    fleet: &str,
+    repos: &str,
+) {
+    // Disconnected GitHub org refuses POST /repositories with 409 UZ-AGT-023 + current_state.
+    let disc_add = send(
+        disconnected_router,
+        Method::POST,
+        repos,
+        Some(&f.token),
+        r#"{"provider":"github","repository":"acme/widget"}"#,
+    )
+    .await;
+    assert_eq!(disc_add.status(), StatusCode::CONFLICT);
+    let disc_add_doc = json_body(disc_add).await;
+    assert_eq!(disc_add_doc["error_code"], "UZ-AGT-023");
+    assert_eq!(disc_add_doc["current_state"], "not_connected");
+
+    // Unauthorized GitHub repository refuses POST /repositories with 403.
+    let unauth_add = send(
+        router,
+        Method::POST,
+        repos,
+        Some(&f.token),
+        r#"{"provider":"github","repository":"torvalds/linux"}"#,
+    )
+    .await;
+    assert_eq!(unauth_add.status(), StatusCode::FORBIDDEN);
+
+    // Enforces the 50-repository per-fleet ceiling while allowing updates to existing rows.
+    let fleet_uuid = Uuid7::parse(fleet).expect("fleet uuid");
+    for idx in 0..50 {
+        sqlx::query(
+            "INSERT INTO fleet.repositories (id, fleet_id, provider, repository, created_at, updated_at) \
+             VALUES ($1, $2, 'gitlab', $3, NOW(), NOW())",
+        )
+        .bind(mint())
+        .bind(&fleet_uuid)
+        .bind(format!("group/repo-{idx}"))
+        .execute(&mut *f.db.acquire().await.expect("conn"))
+        .await
+        .expect("seed 50 repos");
+    }
+    let over_cap = send(
+        router,
+        Method::POST,
+        repos,
+        Some(&f.token),
+        r#"{"provider":"github","repository":"acme/other"}"#,
+    )
+    .await;
+    assert_eq!(over_cap.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(json_body(over_cap).await["error_code"], "UZ-REQ-001");
+    let update_at_cap = send(
+        router,
+        Method::POST,
+        repos,
+        Some(&f.token),
+        r#"{"provider":"gitlab","repository":"group/repo-0","base_branch":"main"}"#,
+    )
+    .await;
+    assert_eq!(update_at_cap.status(), StatusCode::CREATED);
+    sqlx::query("DELETE FROM fleet.repositories WHERE fleet_id = $1")
+        .bind(&fleet_uuid)
+        .execute(&mut *f.db.acquire().await.expect("conn"))
+        .await
+        .expect("clear seeded repos");
 }
 
 async fn assert_repository_absent_and_archived(
