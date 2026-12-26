@@ -61,6 +61,14 @@ it.each([["server", "server"], [null, "recovered"]])("loads history using the pa
 
 it("leaves the reader in Summary when its focus scrolls the viewport to the start", async () => {
   const browser = stubBrowserLayout();
+  let visibility!: (visible: boolean) => void;
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: (entries: {isIntersecting: boolean}[]) => void) {
+      visibility = visible => callback([{isIntersecting: visible}]);
+    }
+    observe() {}
+    disconnect() {}
+  });
   const turns = [evt({role: "user", actor: `steer:${shell.user}`, status: "processed", reply: "Ready."})];
   shell.stream.mockReturnValue({...stream, turns, workTurns: turns});
   const request = vi.fn(async () => Response.json({items: [], next_cursor: null}));
@@ -70,6 +78,8 @@ it("leaves the reader in Summary when its focus scrolls the viewport to the star
   const frame = browser.frameOf(view);
   browser.layout(frame.log);
   const panel = screen.getByRole("complementary", {name: "Summary"});
+  visibility(false);
+  expect(frame.viewport.hasAttribute("data-log-offscreen")).toBe(true);
   panel.focus();
   frame.viewport.scrollTop = 0;
   fireEvent.scroll(frame.viewport);
@@ -83,6 +93,8 @@ it("leaves the reader in Summary when its focus scrolls the viewport to the star
   browser.layout(frame.log);
   expect(request).not.toHaveBeenCalledWith(expect.stringContaining("starting_after="), expect.anything());
   expect(frame.viewport.scrollTop).toBe(0);
+  visibility(true);
+  expect(frame.viewport.hasAttribute("data-log-offscreen")).toBe(false);
   fireEvent.wheel(frame.viewport, {deltaY: -20});
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("starting_after=earlier"), expect.anything()));
 });

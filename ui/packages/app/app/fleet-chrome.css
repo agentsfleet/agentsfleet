@@ -218,6 +218,7 @@
   .fleet-summary-banner .watch-title { padding-inline: 12px; }
 }
 @media (max-width: 42.5rem) {
+  .fleet-thread-viewport[data-log-offscreen] .chat-jump { visibility: hidden; }
   .fleet-summary { border-color: var(--horizon-line); }
   .fleet-summary:has(> [data-has-tasks]) { --summary-surface: var(--surface-deep); }
   .fleet-summary-banner { border-radius: var(--r-lg) var(--r-lg) 0 0; overflow: clip; }

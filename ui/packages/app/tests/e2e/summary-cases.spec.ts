@@ -67,6 +67,9 @@ for (const state of ["0", "1", "3", "4", "10", "error", "archive"]) {
       await page.mouse.move(0, 0);
       if (isMobile) {
         await page.getByRole("button", {name:"Summary", exact:true}).click();
+        if (count >= 1 && !failed) {
+          await expect(page.locator(".chat-jump")).toHaveCSS("visibility", "hidden");
+        }
         await page.screenshot({path: info.outputPath("screen-" + state + ".png"), animations:"disabled", scale:"css"});
       }
       const height = await panel.evaluate(node => {
@@ -126,6 +129,18 @@ for (const state of ["0", "1", "3", "4", "10", "error", "archive"]) {
     }
     await expect(panel.getByRole("progressbar", {name:"Plan completion"})).toHaveAttribute("max", String(count));
     await capture();
+    if (isMobile && count === 10) {
+      const draft = page.getByRole("textbox");
+      await draft.fill("Verify the migration before publishing.");
+      await page.getByRole("button", {name: "Summary", exact: true}).click();
+      await expect(page.locator(".fleet-thread-viewport")).toHaveAttribute("data-log-offscreen", "");
+      await panel.getByRole("button", {name: "Back to chat"}).click();
+      await expect(page.locator(".fleet-thread-log")).toBeFocused();
+      await expect(page.locator(".fleet-thread-viewport")).not.toHaveAttribute("data-log-offscreen", "");
+      await expect(draft).toHaveValue("Verify the migration before publishing.");
+      await page.screenshot({path: info.outputPath("back-in-chat.png"), scale: "css", animations: "disabled"});
+      await page.getByRole("button", {name: "Summary", exact: true}).click();
+    }
     const verifyInsets = () => panel.evaluate(root => {
       const x = root.querySelector('[aria-label="Sources"] > h2')!.getBoundingClientRect().x;
       const errors: string[] = [];
@@ -197,6 +212,7 @@ test("Restore and verify switches Summary examples in place", async ({page, isMo
     if (value === "0") await expect(rail.getByText("No sources configured.")).toBeVisible();
     if (["1", "3", "4", "10", "long"].includes(value)) {
       const count = value === "long" ? 1 : Number(value);
+      if (isMobile) await expect(page.locator("#restore-jump")).toBeHidden();
       const heading = await rail.getByText("Plan", {exact: true}).boundingBox();
       for (const selector of [".example-plan .overflow-label", ".example-plan + div", ".summary-approval a"]) {
         expect((await rail.locator(selector).boundingBox())?.x, selector).toBe(heading?.x);

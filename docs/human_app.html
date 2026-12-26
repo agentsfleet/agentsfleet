@@ -3725,7 +3725,8 @@ function syncRestoreJump() {
   const button = $('#restore-jump');
   if (!button) return;
   const scrollPort = restoreScrollPort();
-  button.hidden = scrollPort.scrollHeight - scrollPort.clientHeight - scrollPort.scrollTop < 72;
+  const readingSummary = phoneLayout.matches && $('#transcript').getBoundingClientRect().top >= scrollPort.getBoundingClientRect().bottom;
+  button.hidden = readingSummary || scrollPort.scrollHeight - scrollPort.clientHeight - scrollPort.scrollTop < 72;
 }
 
 function restoreScrollPort() {
@@ -4263,6 +4264,7 @@ function showSummaryExample(value) {
   syncSummaryToggle();
   if (phoneLayout.matches) toggleSummary();
   panel.scrollTop = 0;
+  syncRestoreJump();
   $('.summary-banner', panel).focus({preventScroll:true});
 }
 function sampleSummaryContents(value) {
