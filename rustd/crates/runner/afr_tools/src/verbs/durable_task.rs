@@ -21,6 +21,7 @@ impl std::fmt::Debug for DecisionEvaluation {
             .field("call_id", &self.call_id)
             .field("state", &self.state)
             .field("recorded", &self.recorded.is_some())
+            .field("failure", &self.failure)
             .finish()
     }
 }

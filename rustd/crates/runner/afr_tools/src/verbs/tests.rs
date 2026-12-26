@@ -206,7 +206,9 @@ fn a_decision_evaluation_debug_view_omits_the_recorded_receipt() {
     };
     assert_eq!(
         format!("{evaluation:?}"),
-        format!("DecisionEvaluation {{ call_id: {ID:?}, state: Unknown, recorded: false }}")
+        format!(
+            "DecisionEvaluation {{ call_id: {ID:?}, state: Unknown, recorded: false, failure: None }}"
+        )
     );
 }
 
