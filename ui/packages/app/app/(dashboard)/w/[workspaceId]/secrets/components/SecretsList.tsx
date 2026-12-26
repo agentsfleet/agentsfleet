@@ -3,7 +3,7 @@
 import { useOptimistic, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { DataTable, type DataTableColumn } from "@agentsfleet/design-system";
+import { EmptyState, Section } from "@agentsfleet/design-system";
 import { deleteSecretAction } from "../actions";
 import { directVoidOrAction } from "@/lib/auth/browser-api";
 import type { Secret } from "@/lib/api/secrets";
@@ -24,27 +24,9 @@ type Props = {
   connections?: Readonly<Record<string, string>>;
 };
 
-function buildColumns({
-  pending,
-  protectedSecretName,
-  onEdit,
-  onDelete,
-}: {
-  pending: boolean;
-  protectedSecretName: string | null;
-  onEdit: (name: string) => void;
-  onDelete: (name: string) => void;
-}): DataTableColumn<Secret>[] {
-  return [
-    {key: "name", primary: true, header: "Name", cell: secret => <SecretNameCell secret={secret} />},
-    {key: "type", header: "Type", hideOnMobile: true, cell: secret => secretType(secret)},
-    {key: "host", header: "Sends to", hideOnMobile: true, cell: secret => <SecretHostCell secret={secret} />},
-    {key: "value", header: "Value", hideOnMobile: true, cell: () => <span className="text-text-dim">Hidden</span>},
-    {key: "scope", header: "Available to", hideOnMobile: true, cell: secret => <SecretAccessCell secret={secret} />},
-    {key: "actions", header: <span className="sr-only">Actions</span>, numeric: true, cell: secret => <SecretActions secret={secret} pending={pending}
-      protectedFromDelete={protectedSecretName === secret.name} onEdit={onEdit} onDelete={onDelete} />},
-  ];
-}
+// This list has no sorting, filtering or pagination. Keep the table tokens and
+// responsive container without building a client-side table model.
+const RESPONSIVE = "hidden @min-[40rem]/data-table:table-cell";
 
 function SecretTable({
   secrets,
@@ -59,9 +41,36 @@ function SecretTable({
   onEdit: (name: string) => void;
   onDelete: (name: string) => void;
 }) {
-  return <DataTable columns={buildColumns({pending, protectedSecretName, onEdit, onDelete})}
-    rows={secrets} isLoading={pending} rowKey={secret => secret.name} caption="Stored secrets"
-    pagination={false} />;
+  if (!secrets.length && !pending) return <EmptyState title="Nothing to show yet" />;
+  return <div data-slot="data-table" data-testid="data-table" data-surface="panel"
+    className="@container/data-table flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-md border border-border bg-table-row">
+    <Section tabIndex={0} aria-label="Stored secrets, scrollable"
+      className="block min-h-0 flex-1 overflow-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pulse @max-[16rem]/data-table:[--table-cell-inline:var(--sp-md)]">
+      <table aria-busy={pending} className="w-full min-w-full border-collapse font-sans text-body-sm">
+        <caption className="sr-only">Stored secrets</caption>
+        <thead className="bg-table-header">
+          <tr className="text-left text-eyebrow text-text-dim [&>th]:h-11 [&>th]:border-b [&>th]:border-border-subtle [&>th]:px-table-inline [&>th]:py-lg [&>th]:font-semibold">
+            <th scope="col">Name</th>
+            <th scope="col" className={RESPONSIVE}>Type</th>
+            <th scope="col" className={RESPONSIVE}>Sends to</th>
+            <th scope="col" className={RESPONSIVE}>Value</th>
+            <th scope="col" className={RESPONSIVE}>Available to</th>
+            <th scope="col" className="text-right"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>{secrets.map(secret => <tr key={secret.name}
+          className="border-b border-table-divider bg-table-row leading-label text-foreground last:border-b-0 even:bg-table-row-alternate focus-within:bg-table-row-hover hover:bg-table-row-hover [&>td]:h-12 [&>td]:px-table-inline [&>td]:py-table-block [&>td]:align-middle">
+          <td className="font-medium"><SecretNameCell secret={secret} /></td>
+          <td className={RESPONSIVE}>{secretType(secret)}</td>
+          <td className={RESPONSIVE}><SecretHostCell secret={secret} /></td>
+          <td className={RESPONSIVE}><span className="text-text-dim">Hidden</span></td>
+          <td className={RESPONSIVE}><SecretAccessCell secret={secret} /></td>
+          <td className="text-right"><SecretActions secret={secret} pending={pending}
+            protectedFromDelete={protectedSecretName === secret.name} onEdit={onEdit} onDelete={onDelete} /></td>
+        </tr>)}</tbody>
+      </table>
+    </Section>
+  </div>;
 }
 
 export default function SecretsList({
@@ -135,7 +144,7 @@ export default function SecretsList({
           setTarget(name);
         }}
       />
-      <SecretDialogs
+      {(target !== null || editTarget !== null) && <SecretDialogs
         workspaceId={workspaceId}
         editTarget={secrets.find((s) => s.name === editTarget) ?? null}
         target={target}
@@ -147,7 +156,7 @@ export default function SecretsList({
           setError(null);
         }}
         onConfirmDelete={onConfirmDelete}
-      />
+      />}
     </div>
   );
 }

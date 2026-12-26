@@ -39,6 +39,11 @@ describe("GET /api/connectors/[provider]/start", () => {
   });
 
   it("rejects invalid provider or malformed workspace_id with 400", async () => {
+    for (const query of ["?workspace_id=", "?workspace_id=%20", `?workspace_id=${WORKSPACE_UUID}&workspace_id=${WORKSPACE_UUID}`]) {
+      expect((await invoke("github", query)).status).toBe(400);
+    }
+    expect(credentialMock).not.toHaveBeenCalled();
+    expect(cookieSetMock).not.toHaveBeenCalled();
     expect((await invoke("BadProvider", "?workspace_id=ws_1")).status).toBe(400);
     expect((await invoke("jira", "?workspace_id=../evil")).status).toBe(400);
     expect((await invoke("jira", "?workspace_id=550e8400-e29b-41d4-a716-446655440000")).status).toBe(400);

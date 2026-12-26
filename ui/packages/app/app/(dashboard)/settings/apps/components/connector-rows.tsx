@@ -1,5 +1,7 @@
 "use client";
 
+import { workspaceScope } from "@/lib/connectors/workspace";
+import type { ActionResult } from "@/lib/actions/with-token";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -117,15 +119,17 @@ export function useConnectorRedirect(provider: string, workspaceId?: string) {
 
   function connect() {
     setConnecting(true);
-    const suffix = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : "";
+    const suffix = workspaceId === undefined ? "" : `?workspace_id=${encodeURIComponent(workspaceId)}`;
     window.location.assign(`/api/connectors/${encodeURIComponent(provider)}/start${suffix}`);
   }
   return {connecting, connect};
 }
 
 /** Drops one organization app's grant, native or hosted. */
-export function disconnectApp(provider: string, workspaceId?: string) {
-  const suffix = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : "";
+export function disconnectApp(provider: string, workspaceId?: string): Promise<ActionResult<void>> {
+  const scope = workspaceScope(workspaceId);
+  if (!scope.ok) return Promise.resolve(scope);
+  const suffix = scope.query;
   return directVoidOrAction(
     `/v1/tenants/me/connectors/${encodeURIComponent(provider)}${suffix}`,
     { method: "DELETE" },

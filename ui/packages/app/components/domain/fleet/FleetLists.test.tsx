@@ -413,6 +413,8 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   fireEvent.click(within(section("Sources")).getByText("org/web"));
   expect(within(section("Sources")).getByRole("link", {name: /org\/web/})).toBeTruthy();
 
+  const saved = {...REPO, id: ADDED_ID, repository: "org/web", base_branch: null as string | null};
+  serve("GET", BASE + "/repositories", () => response({items: [saved]}));
   // Trigger a dialog-level commit refusal for Manage repositories.
   serve("POST", `${BASE}/repositories`, () => response({user_message: "Repo refused"}, 422));
   fireEvent.click(within(section("Sources")).getByRole("button", {name: "Manage repositories and branches"}));
@@ -441,13 +443,12 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(within(section("Sources")).getByText("develop")).toBeTruthy();
 
-  // Cover unchanged branch, unknown repo, and error paths on syncRepositories & updateBranches.
-  expect(await getCommands()?.updateBranches([
+  saved.base_branch = "develop";
+  expect(await getCommands()?.syncRepositories([
     {provider: "github", repository: "org/web", base_branch: "develop"},
-    {provider: "github", repository: "org/missing", base_branch: "main"},
   ])).toBeNull();
   serve("PATCH", `${BASE}/repositories/${ADDED_ID}`, () => response({user_message: "Invalid branch"}, 422));
-  expect(await getCommands()?.updateBranches([
+  expect(await getCommands()?.syncRepositories([
     {provider: "github", repository: "org/web", base_branch: null},
   ])).toBe("Invalid branch");
 
@@ -482,11 +483,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   await act(async () => {heldRepos.resolve(response({user_message: "Repos unavailable now"}, 503));});
   const reposFail = await within(section("Sources")).findByText("Repositories unavailable");
   fireEvent.click(reposFail.closest("summary")!);
-  serve("POST", `${BASE}/repositories`, () =>
-    response({id: ADDED_ID, provider: "github", repository: "org/web", base_branch: null, created_at: "2026-11-24T10:00:00Z"}, 201),
-  );
-  await act(async () => {
-    expect(await getUnready()?.syncRepositories([{provider: "github", repository: "org/web", base_branch: null}])).toBeNull();
-    expect(await getUnready()?.updateBranches([{provider: "github", repository: "org/web", base_branch: "main"}])).toBeNull();
-  });
+  expect(await getUnready()?.syncRepositories([{provider: "github", repository: "org/web", base_branch: null}]))
+    .toBe("Reload repositories before saving.");
+
 });

@@ -65,7 +65,7 @@ export function ResourcePagesFixture() {
 }
 
 function ResourcePage({kind}: {kind: typeof PAGES[number]["key"]}) {
-  if (kind === "new") return <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat workspace={WORKSPACE} /></PageLayout>;
+  if (kind === "new") return <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat account="fixture-account" workspace={WORKSPACE} /></PageLayout>;
   if (kind === "usage") return <ModelLabelsProvider labels={{[BILLING_MODEL]: BILLING_MODEL_NAME}}><UsageLayout>
     <BillingReportView report={billingReport({from_at: "2026-11-01T00:00:00Z", through_at: "2026-11-12T11:44:00Z"})} />
   </UsageLayout></ModelLabelsProvider>;

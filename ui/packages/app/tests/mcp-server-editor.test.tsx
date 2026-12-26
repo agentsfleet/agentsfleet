@@ -24,6 +24,7 @@ it("suggests a unique normalized slug and submits inline write-only credentials"
   await submit();
   expect(screen.getByRole("alert").textContent).toContain("Enter the header name");
   change("Header name", " X-API-Key ");
+  change("Header value", "hdr-secret-val");
   await click(screen.getByRole("checkbox"));
   await submit();
   expect(actions.add).toHaveBeenLastCalledWith({
@@ -242,4 +243,43 @@ it("ignores invalid auth kinds and rejects prototype keys in mcp error lookup", 
   expect(select.value).toBe("none");
   expect(failure({ ok: false, error: "", errorCode: "constructor" })).toBe("Couldn’t complete the request. Try again.");
   expect(failure({ ok: false, error: "", errorCode: "toString" })).toBe("Couldn’t complete the request. Try again.");
+});
+
+it.each([
+  "https://other.example.test/tools",
+  "https://calendar.example.test/other",
+  "https://calendar.example.test/tools?tenant=another",
+  "https://calendar.example.test:9443/tools",
+  "https://",
+])("discards the typed bearer credential when the URL changes to %s", async next => {
+  render(<McpServerEditor {...editor()} />);
+  change("Display name", "Calendar");
+  change("Endpoint URL", "https://calendar.example.test/tools");
+  change("Authentication", "bearer_secret");
+  change("Token or API key", "calendar-fixture");
+  change("Endpoint URL", next);
+  expect(screen.getByLabelText("Token or API key")).toHaveProperty("value", "");
+  expect(button("Add MCP server")).toHaveProperty("disabled", true);
+  await submit();
+  expect(actions.add).not.toHaveBeenCalled();
+  change("Endpoint URL", "https://calendar.example.test/tools");
+  expect(screen.getByLabelText("Token or API key")).toHaveProperty("value", "");
+});
+
+it("preserves a rotation for equivalent destinations but requires re-entry after a header change", async () => {
+  const existing = {...server, auth_kind: "header_secret" as const, auth_header: "X-Api-Key",
+    endpoint_url: "https://calendar.example.test/tools", has_token: true};
+  render(<McpServerEditor {...editor()} server={existing} />);
+  change("Header value", "calendar-fixture");
+  change("Display name", "My calendar");
+  change("Endpoint URL", "https://CALENDAR.example.test:443/tools");
+  change("Header name", "x-api-key");
+  expect(screen.getByLabelText("Header value")).toHaveProperty("value", "calendar-fixture");
+  change("Header name", "X-Other");
+  expect(screen.getByLabelText("Header value")).toHaveProperty("value", "");
+  await submit();
+  expect(actions.edit).not.toHaveBeenCalled();
+  change("Header value", "other-fixture");
+  await submit();
+  expect(actions.edit.mock.lastCall?.[2]).toMatchObject({credential: "other-fixture", auth_header: "X-Other"});
 });

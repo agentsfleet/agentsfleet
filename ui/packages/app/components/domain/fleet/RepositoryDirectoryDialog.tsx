@@ -1,6 +1,6 @@
 "use client";
 
-import { ConfigureBranchesDialog } from "./ConfigureBranchesDialog";
+import { ConfigureBranchesDialog } from "./RepositoryDialogs";
 import type { DraftRepository } from "./new-fleet-drafts";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -11,7 +11,7 @@ import {
 import { listGithubRepositories, type GithubRepositoriesPage } from "@/lib/api/fleet-client";
 import { requestErrorMessage } from "@/lib/api/live-request";
 import { appsSettingsHref } from "@/lib/connectors/completion";
-import { isSameRepository } from "@/lib/git-branch";
+import { isSameRepository, repositorySelectionProblem } from "@/lib/git-branch";
 import { SWITCHER_DIALOG_CLASS, SWITCHER_DIALOG_TITLE_CLASS, SWITCHER_ROW_CLASS } from "@/components/shared/switcher-styles";
 
 const DIRECTORY_TIMEOUT_MS = 15_000;
@@ -62,7 +62,12 @@ function RepositoryDirectoryBody({
   const [loadingMore, setLoadingMore] = useState(false);
   const [configuring, setConfiguring] = useState(false);
   const [branches, setBranches] = useState(selected);
-  const [confirmedRemoval, setConfirmedRemoval] = useState(false);
+  // Keep the opened selection separate from edits. A stream refresh or a
+  // partially accepted save must not turn a new row into an unchecked removal.
+  const [opened, setOpened] = useState(selected);
+  const stale = mode === "existing" && (opened.length !== selected.length || opened.some(row =>
+    !selected.some(item => isSameRepository(row.repository, item.repository) && row.base_branch === item.base_branch)));
+  const [confirmed, setConfirmed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -136,7 +141,7 @@ function RepositoryDirectoryBody({
   );
 
   const toggle = (name: string) => {
-    setConfirmedRemoval(false);
+    setConfirmed(null);
     setSaveError(null);
     if (searchResults && !searchPicks.includes(name)) setSearchPicks([...searchPicks, name]);
     setChecked((current) =>
@@ -171,18 +176,20 @@ function RepositoryDirectoryBody({
       });
   };
 
-  const problem = selectionProblem([...otherRepositories, ...checked]);
+  const problem = repositorySelectionProblem([...otherRepositories, ...checked]);
   const selection = checked.map((name): DraftRepository =>
     branches.find(repo => isSameRepository(repo.repository, name))
       ?? selected.find(repo => isSameRepository(repo.repository, name))
       ?? {provider: "github", repository: name, base_branch: null});
+  const confirmedRemoval = confirmed === JSON.stringify(removed);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saving || problem) return;
+    if (saving || stale || problem) return;
     if (mode === "existing" && removed.length > 0 && !confirmedRemoval) {
-      setConfirmedRemoval(true);
+      setConfirmed(JSON.stringify(removed));
       return;
     }
+    setConfirmed(null);
     setSaving(true);
     setSaveError(null);
     try {
@@ -255,7 +262,7 @@ function RepositoryDirectoryBody({
                   data-repo-checkbox="true"
                   onKeyDown={event => navigateDirectory(event, searchRef.current, index)}
                   checked={isChecked}
-                  disabled={saving}
+                  disabled={saving || stale}
                   onCheckedChange={() => toggle(name)}
                   className="absolute left-lg size-4 rounded-xs data-[state=unchecked]:border-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0"
                 />
@@ -297,7 +304,18 @@ function RepositoryDirectoryBody({
 
       {(problem || saveError) && <Alert variant="destructive" className="mt-md wrap-anywhere text-label">{problem ?? saveError}</Alert>}
 
-      {hasAnyRepositories ? (
+      {stale && !saving ? (
+        <DialogFooter className="items-center pt-lg">
+          <output className="text-label">Saved checkouts changed.</output>
+          <Button type="button" onClick={() => {
+            setOpened(selected);
+            setChecked(selected.map(repo => repo.repository));
+            setBranches(selected);
+            setConfirmed(null);
+            setSaveError(null);
+          }}>Review saved repositories</Button>
+        </DialogFooter>
+      ) : hasAnyRepositories ? (
         <DialogFooter className="items-center pt-lg">
           <span aria-live="polite" className="mr-auto text-label tabular-nums text-muted-foreground">{checked.length} selected</span>
           {mode === "existing" && checked.length > 0 && <Button type="button" variant="ghost"
@@ -329,18 +347,6 @@ function mergeRepositoryOptions(
   if (page?.connected) for (const item of page.items) push(item.full_name);
   for (const name of searchPicks) push(name);
   return [...names.values()];
-}
-
-// The daemon checks all providers against one fleet limit and checkout folder namespace.
-function selectionProblem(names: readonly string[]): string | null {
-  if (names.length > 50) return "Choose up to 50 repositories per fleet.";
-  const folders = new Set<string>();
-  for (const name of names) {
-    const folder = name.slice(name.lastIndexOf("/") + 1).toLowerCase();
-    if (folders.has(folder)) return `Two repositories use the folder “${folder}”. Choose only one.`;
-    folders.add(folder);
-  }
-  return null;
 }
 
 function navigateDirectory(event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>, search: HTMLInputElement | null, index: number | null) {

@@ -4,6 +4,8 @@
 // `window` is always defined, which defeats that assertion.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENTS } from "../lib/analytics/events";
+// The browser extension bundle reads location on import. The bootstrap suite exercises it in a DOM.
+vi.mock("posthog-js/dist/extension-bundles", () => ({ AnalyticsExtensions: {autocapture: class {}} }));
 
 type MockClient = {
   init: ReturnType<typeof vi.fn>;
@@ -63,7 +65,7 @@ async function loadModule(options: LoadModuleOptions = {}) {
     identify: vi.fn(),
   };
 
-  vi.doMock("posthog-js", () => ({
+  vi.doMock("posthog-js/dist/module.slim", () => ({
     default: client,
   }));
 
@@ -115,7 +117,7 @@ async function loadDeferredModule(options: {
     resolveImport = resolve;
   });
   vi.resetModules();
-  vi.doMock("posthog-js", () => importGate);
+  vi.doMock("posthog-js/dist/module.slim", () => importGate);
   vi.stubGlobal("window", options.windowObj ?? createWindow(options.pathname));
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
   const mod = await import("../lib/analytics/posthog");
@@ -218,7 +220,7 @@ describe("app analytics", () => {
     let runWhenIdle!: () => void;
 
     vi.resetModules();
-    vi.doMock("posthog-js", importClient);
+    vi.doMock("posthog-js/dist/module.slim", importClient);
     vi.stubGlobal("window", createWindow("/fleets/zom_1"));
     vi.stubGlobal(
       "requestIdleCallback",
@@ -501,7 +503,7 @@ describe("app analytics", () => {
   it("the identified marker persists across module reloads (hard-navigation sweep)", async () => {
     const sharedWindow = createWindow("/workspaces");
     vi.resetModules();
-    vi.doMock("posthog-js", () => ({
+    vi.doMock("posthog-js/dist/module.slim", () => ({
       default: { init: vi.fn(), capture: vi.fn(), identify: vi.fn(), reset: vi.fn() },
     }));
     vi.stubGlobal("window", sharedWindow);
@@ -512,7 +514,7 @@ describe("app analytics", () => {
 
     // Simulate the hard navigation: fresh module state, same localStorage.
     vi.resetModules();
-    vi.doMock("posthog-js", () => ({
+    vi.doMock("posthog-js/dist/module.slim", () => ({
       default: { init: vi.fn(), capture: vi.fn(), identify: vi.fn(), reset: vi.fn() },
     }));
     mod = await import("../lib/analytics/posthog");
@@ -539,7 +541,7 @@ describe("app analytics", () => {
       },
     };
     vi.resetModules();
-    vi.doMock("posthog-js", () => ({
+    vi.doMock("posthog-js/dist/module.slim", () => ({
       default: { init: vi.fn(), capture: vi.fn(), identify: vi.fn() },
     }));
     vi.stubGlobal("window", windowWithLockedStorage);
@@ -564,7 +566,7 @@ describe("app analytics", () => {
       removeEventListener: vi.fn(),
     };
     vi.resetModules();
-    vi.doMock("posthog-js", () => ({
+    vi.doMock("posthog-js/dist/module.slim", () => ({
       default: { init: vi.fn(), capture: vi.fn(), identify: vi.fn() },
     }));
     vi.stubGlobal("window", bareWindow);
@@ -575,7 +577,7 @@ describe("app analytics", () => {
 
     // No window at all (server): same answer, no throw.
     vi.resetModules();
-    vi.doMock("posthog-js", () => ({
+    vi.doMock("posthog-js/dist/module.slim", () => ({
       default: { init: vi.fn(), capture: vi.fn(), identify: vi.fn() },
     }));
     vi.unstubAllGlobals();
@@ -638,7 +640,7 @@ describe("app analytics", () => {
     }
 
     vi.resetModules();
-    vi.doMock("posthog-js", () => {
+    vi.doMock("posthog-js/dist/module.slim", () => {
       throw new Error("chunk blocked");
     });
     vi.stubGlobal("window", sharedWindow);

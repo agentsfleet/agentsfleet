@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { workspaceScope } from "@/lib/connectors/workspace";
 import { cookies } from "next/headers";
 import { credential } from "@/lib/auth/credential";
 import { startConnect } from "@/lib/api/connectors";
@@ -35,14 +35,12 @@ export async function GET(req: Request, { params }: Params): Promise<Response> {
     return Response.json({ error: "Invalid connector provider" }, { status: INVALID_REQUEST_STATUS });
   }
   const url = new URL(req.url);
-  const rawWorkspace = url.searchParams.get("workspace_id")?.trim() ?? "";
-  let workspaceId: string | undefined;
-  if (rawWorkspace) {
-    if (!z.uuidv7().safeParse(rawWorkspace).success) {
-      return Response.json({ error: "Invalid workspace" }, { status: INVALID_REQUEST_STATUS });
-    }
-    workspaceId = rawWorkspace;
+  const ids = url.searchParams.getAll("workspace_id");
+  const scope = workspaceScope(ids.length > 1 ? ids : ids[0]);
+  if (!scope.ok) {
+    return Response.json({error: scope.error}, {status: INVALID_REQUEST_STATUS});
   }
+  const workspaceId = scope.data;
   const returnPath = appsSettingsHref(workspaceId);
   const token = await credential();
   if (!token) {

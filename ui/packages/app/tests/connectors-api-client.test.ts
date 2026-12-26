@@ -26,9 +26,9 @@ describe("lib/api/connectors", () => {
       json: async () => ({ install_url }),
     });
     const mod = await import("../lib/api/connectors");
-    const res = await mod.startConnect("github", "tkn", { workspaceId: "ws_1" });
+    const res = await mod.startConnect("github", "tkn", { workspaceId: "0199a801-1000-7000-8000-000000000001" });
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/v1/tenants/me/connectors/github/connect?workspace_id=ws_1"),
+      expect.stringContaining("/v1/tenants/me/connectors/github/connect?workspace_id=0199a801-1000-7000-8000-000000000001"),
       expect.objectContaining({
         method: "POST",
         headers: expect.objectContaining({ Authorization: "Bearer tkn" }),
@@ -61,10 +61,10 @@ describe("lib/api/connectors", () => {
     fetchMock.mockResolvedValue({ ok: true, status: 204 });
     const mod = await import("../lib/api/connectors");
 
-    await mod.disconnectConnector("github", "tkn", "ws_1");
+    await mod.disconnectConnector("github", "tkn", "0199a801-1000-7000-8000-000000000001");
 
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/v1/tenants/me/connectors/github?workspace_id=ws_1"),
+      expect.stringContaining("/v1/tenants/me/connectors/github?workspace_id=0199a801-1000-7000-8000-000000000001"),
       expect.objectContaining({
         method: "DELETE",
         headers: expect.objectContaining({ Authorization: "Bearer tkn" }),
@@ -79,9 +79,9 @@ describe("lib/api/connectors", () => {
     ];
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => entries });
     const mod = await import("../lib/api/connectors");
-    const res = await mod.getConnectorCatalog("tkn", "ws_1");
+    const res = await mod.getConnectorCatalog("tkn", "0199a801-1000-7000-8000-000000000001");
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/v1/tenants/me/connectors?workspace_id=ws_1"),
+      expect.stringContaining("/v1/tenants/me/connectors?workspace_id=0199a801-1000-7000-8000-000000000001"),
       expect.objectContaining({
         method: "GET",
         headers: expect.objectContaining({ Authorization: "Bearer tkn" }),
@@ -116,4 +116,12 @@ describe("lib/api/connectors", () => {
     const {getConnectorCatalog} = await import("../lib/api/connectors");
     await expect(getConnectorCatalog("tkn")).rejects.toMatchObject({issues: [{path: [0, field]}]});
   });
+});
+
+it("rejects malformed workspace hints before any API request", async () => {
+  const mod = await import("../lib/api/connectors");
+  await expect(mod.disconnectConnector("github", "session", " ")).rejects.toThrow("Invalid workspace");
+  await expect(mod.getConnectorCatalog("session", "bad")).rejects.toThrow("Invalid workspace");
+  await expect(mod.startConnect("github", "session", {workspaceId: ""})).rejects.toThrow("Invalid workspace");
+  expect(fetchMock).not.toHaveBeenCalled();
 });

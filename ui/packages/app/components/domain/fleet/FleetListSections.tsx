@@ -194,7 +194,7 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
       otherRepositories={repoDialogOpen ? repoItems.filter(repo => repo.provider !== "github").map(repo => repo.repository) : undefined}
       mode="existing"
       onCommit={async next => {
-        const refusal = await lists.syncRepositories(next) ?? await lists.updateBranches(next);
+        const refusal = await lists.syncRepositories(next);
         if (!refusal) setAnnouncement("Repository selection updated.");
         return refusal;
       }}

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within, act } from "@testing-library/react";
 import { WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
-import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./RepositoryDialogs";
+import { ConfigureBranchesDialog } from "./ConfigureBranchesDialog";
+import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 
 const fetcher = vi.fn<typeof fetch>();
 
@@ -16,6 +17,25 @@ afterEach(() => {
 });
 
 describe("RepositoryDirectoryDialog", () => {
+  it("requires a fresh review if a checkout arrives while confirming removal", async () => {
+    fetcher.mockResolvedValueOnce(response({connected: true, next_cursor: null, items: []}));
+    const commit = vi.fn();
+    const saved = [{provider: "github" as const, repository: "org/app", base_branch: "main"}];
+    const props = {open: true, onOpenChange: vi.fn(), workspace: WORKSPACE, mode: "existing" as const, onCommit: commit};
+    const view = render(<RepositoryDirectoryDialog {...props} selected={saved} />);
+    fireEvent.click(await screen.findByLabelText("org/app"));
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
+    const confirm = screen.getByRole("button", {name: "Confirm removal"});
+    const updated = [...saved, {provider: "github" as const, repository: "org/web", base_branch: "next"}];
+    view.rerender(<RepositoryDirectoryDialog {...props} selected={updated} />);
+    expect(confirm.isConnected).toBe(false);
+    fireEvent.submit(screen.getByLabelText("org/app").closest("form")!);
+    expect(commit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name: "Review saved repositories"}));
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
+    await waitFor(() => expect(commit).toHaveBeenCalledWith(updated));
+  });
+
   it("counts other providers toward the 50 checkouts and lets the user undo an excess selection", async () => {
     const otherRepositories = Array.from({length: 49}, (_, index) => `team/repo-${index}`);
     fetcher.mockResolvedValueOnce(response({connected: true, next_cursor: null,
@@ -210,9 +230,11 @@ describe("RepositoryDirectoryDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
     expect(await screen.findByText("GitHub repository removal failed")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
     expect(await screen.findByText("We couldn’t confirm this request. Please try again.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
     await waitFor(() => expect(onCommit).toHaveBeenCalledTimes(3));
@@ -299,6 +321,13 @@ describe("RepositoryDirectoryDialog", () => {
 });
 
 describe("ConfigureBranchesDialog", () => {
+  it("never requests branches for a closed dialog", () => {
+    render(<ConfigureBranchesDialog open={false} workspace={WORKSPACE} onOpenChange={vi.fn()}
+      repositories={[{provider: "github", repository: "org/app", base_branch: "main"}]} onCommit={vi.fn()} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("loads branches, supports Repo default, existing branches, validated custom branch entry, and server refusal", async () => {
     fetcher
       .mockResolvedValueOnce(response({ items: [{ name: "main" }, { name: "develop" }], default_branch: "main", next_cursor: null }))

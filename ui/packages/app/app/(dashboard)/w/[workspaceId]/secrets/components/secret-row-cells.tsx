@@ -5,7 +5,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 import { SecretValueMask } from "@/components/domain/shared/secrets/SecretValueMask";
 import type { Secret } from "@/lib/api/secrets";
 import { restrictedFleetsOf, SECRET_KIND } from "@/lib/api/secrets-types";
-import { providerLabel } from "@/lib/api/model-library-types";
+import { providerLabel } from "@/lib/api/provider-label";
 
 type Props = {secret: Secret; pending: boolean; protectedFromDelete: boolean; onEdit: (name: string) => void; onDelete: (name: string) => void};
 

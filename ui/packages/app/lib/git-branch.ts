@@ -42,3 +42,15 @@ export function splitRepository(fullName: string): { readonly owner: string; rea
 export function isSameRepository(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
+
+// The daemon checks all providers against one fleet limit and checkout folder namespace.
+export function repositorySelectionProblem(names: readonly string[]): string | null {
+  if (names.length > 50) return "Choose up to 50 repositories per fleet.";
+  const folders = new Set<string>();
+  for (const name of names) {
+    const folder = name.slice(name.lastIndexOf("/") + 1).toLowerCase();
+    if (folders.has(folder)) return `Two repositories use the folder “${folder}”. Choose only one.`;
+    folders.add(folder);
+  }
+  return null;
+}

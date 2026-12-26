@@ -1,3 +1,4 @@
+import { invalidWorkspace } from "@/lib/connectors/workspace";
 import type { ActionResult } from "@/lib/actions/with-token";
 
 type Failure = Extract<ActionResult<unknown>, {ok: false}>;
@@ -10,6 +11,7 @@ const ERRORS = new Map<string, string>([
   ["UZ-AUTH-026", "Only organization owners can change Apps & tools."],
 ]);
 export function failure(result: Failure) {
+  if (result.error === invalidWorkspace.error) return invalidWorkspace.error;
   if (result.status === 412 || result.status === 428) return "This server changed elsewhere. Review its current settings before trying again.";
   const known = result.errorCode ? ERRORS.get(result.errorCode) : undefined;
   return known ? `${known} (${result.errorCode})` : "Couldn’t complete the request. Try again.";
