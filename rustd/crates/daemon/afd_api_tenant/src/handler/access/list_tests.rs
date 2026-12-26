@@ -1,6 +1,7 @@
 use af_core::id::Uuid7;
 use afd_api_wire::access::{namespace, resource_type, status};
 use afd_approval::RestrictionRow;
+use afd_connector::Catalogued;
 use afd_connector::mcp::{AuthKind, McpServerRecord};
 use afd_connector::registry::test_apps::{app_entry, native_app, read};
 use afd_vault::{Classified, SecretSummary};
@@ -34,7 +35,7 @@ fn restriction(ns: &str, name: &str, gate: Option<&str>) -> RestrictionRow {
 fn mcp(n: u8, slug: &str, display_name: &str, enabled: bool) -> McpServerRecord {
     McpServerRecord {
         id: id(n),
-        workspace_id: id(9),
+        tenant_id: id(9),
         slug: slug.to_owned(),
         display_name: display_name.to_owned(),
         endpoint_url: "https://mcp.example.test".to_owned(),
@@ -51,13 +52,35 @@ fn mcp(n: u8, slug: &str, display_name: &str, enabled: bool) -> McpServerRecord 
     }
 }
 
+fn catalogued(app: &'static afd_connector::App, connected: bool) -> Catalogued {
+    Catalogued {
+        app,
+        configured: true,
+        connected,
+        label: None,
+    }
+}
+
+fn extract_summary_rows<'a>(
+    items: &'a [afd_api_wire::access::AccessEntry<'static>],
+) -> Vec<(&'a str, &'a str, &'a str, &'a str, Option<&'a str>)> {
+    items
+        .iter()
+        .map(|e| {
+            (
+                e.resource_type.as_ref(),
+                e.name.as_ref(),
+                e.label.as_ref(),
+                e.status.as_ref(),
+                e.pending_gate_id.as_deref(),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn merge_entries_combines_apps_secrets_mcp_and_unmatched_restrictions() {
     let vault = [
-        summary("github", Classified::Connection),
-        summary("zoho", Classified::Connection),
-        summary("notion-mcp", Classified::Connection),
-        summary("unknown-provider", Classified::Connection),
         summary(
             "stripe",
             Classified::CustomSecret {
@@ -90,22 +113,16 @@ fn merge_entries_combines_apps_secrets_mcp_and_unmatched_restrictions() {
     ];
 
     // Jira has no row, so it is still an app and goes by its id.
-    let mut apps = vec![native_app(Provider::GitHub), native_app(Provider::Zoho)];
-    apps.extend(read(app_entry("attio-mcp")));
+    let mut catalogue = vec![
+        catalogued(native_app(Provider::GitHub), true),
+        catalogued(native_app(Provider::Zoho), true),
+    ];
+    if let Some(app) = read(app_entry("attio-mcp")) {
+        catalogue.push(catalogued(app, false));
+    }
 
-    let items = merge_entries(&vault, &mcps, &restrictions, &apps);
-    let summary_rows: Vec<(&str, &str, &str, &str, Option<&str>)> = items
-        .iter()
-        .map(|e| {
-            (
-                e.resource_type.as_ref(),
-                e.name.as_ref(),
-                e.label.as_ref(),
-                e.status.as_ref(),
-                e.pending_gate_id.as_deref(),
-            )
-        })
-        .collect();
+    let items = merge_entries(&vault, &catalogue, &mcps, &restrictions);
+    let summary_rows = extract_summary_rows(&items);
     assert_eq!(
         summary_rows,
         vec![
@@ -164,9 +181,9 @@ fn mcp_entry_reflects_vault_restriction_on_backing_secret() {
     keyed_mcp.secret_name = Some("kb-secret".to_owned());
     let items = merge_entries(
         &[],
+        &[],
         &[keyed_mcp],
         &[restriction(namespace::VAULT, "kb-secret", None)],
-        &[],
     );
     let summary: Vec<(&str, &str)> = items
         .iter()
@@ -181,12 +198,12 @@ fn dual_mcp_and_backing_secret_restrictions_both_remain_visible() {
     keyed_mcp.secret_name = Some("kb-secret".to_owned());
     let items = merge_entries(
         &[],
+        &[],
         &[keyed_mcp],
         &[
             restriction(namespace::MCP, "kb", None),
             restriction(namespace::VAULT, "kb-secret", None),
         ],
-        &[],
     );
     let summary: Vec<(&str, &str, &str)> = items
         .iter()
@@ -215,9 +232,9 @@ fn shared_backing_secret_restriction_marks_all_dependent_mcp_servers_restricted(
     second.secret_name = Some("shared-kb".to_owned());
     let items = merge_entries(
         &[],
+        &[],
         &[first, second],
         &[restriction(namespace::VAULT, "shared-kb", None)],
-        &[],
     );
     let summary: Vec<(&str, &str, Option<&str>)> = items
         .iter()

@@ -64,7 +64,7 @@ for (const theme of ["dark", "light"] as const) {
     const current = page.getByRole("menuitem", {name: "Apps & tools", exact: true});
     await expect(nav.getByRole("link", {name: "agentsfleet home"}).locator("svg")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(current).toHaveAttribute("aria-current", "page");
-    await expect(current).toHaveAttribute("href", `/w/${WORKSPACE}/integrations`);
+    await expect(current).toHaveAttribute("href", "/settings/apps");
     await expect(current).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(nav.getByTestId("workspace-switcher")).toBeFocused();
@@ -119,7 +119,10 @@ test("a workspace member can add, test, edit, toggle and delete an MCP server", 
       rows = [];
       return route.fulfill({json: {ok: true}});
     }
-    rows = [{...(rows[0] ?? sampleMcpServer), ...body, etag: `"${version++}"`}];
+    const {token: suppliedToken, ...rest} = body ?? {};
+    const prev = rows[0] ?? sampleMcpServer;
+    const has_token = rest.auth_kind === "none" ? false : typeof suppliedToken === "string" && suppliedToken.length > 0 ? true : prev.has_token;
+    rows = [{...prev, ...rest, has_token, etag: `"${version++}"`}];
     return route.fulfill({json: {ok: true, data: rows[0]}});
   });
   await page.goto(chatProbe + path + "&mcp=empty&mcpTransport");
@@ -131,16 +134,16 @@ test("a workspace member can add, test, edit, toggle and delete an MCP server", 
   await dialog.getByLabel("Endpoint URL").fill("https://mcp.example.test/support");
   await dialog.getByLabel("Authentication").selectOption("header_secret");
   await dialog.getByLabel("Header name").fill("X-API-Key");
-  await dialog.getByLabel("Workspace secret").selectOption("SUPPORT_API_KEY");
+  await dialog.getByLabel("Header value").fill("fixture-header-token");
   await dialog.getByRole("button", {name: "Add MCP server", exact: true}).click();
   const row = section.getByRole("listitem");
   const probe = row.getByRole("button", {name: "Test connection"});
   await expect(probe).toBeFocused();
   expect(writes[0]?.body).toEqual({display_name: "Support tools", slug: "support-tools", endpoint_url: "https://mcp.example.test/support",
-    auth_kind: "header_secret", auth_header: "X-API-Key", secret_name: "SUPPORT_API_KEY", enabled: true});
+    auth_kind: "header_secret", auth_header: "X-API-Key", token: "fixture-header-token", enabled: true});
   await row.getByRole("button", {name:"Edit Support tools"}).click();
   const settings = page.getByRole("dialog", {name:"Edit MCP server"});
-  await settings.getByLabel("Enable for all fleets").uncheck();
+  await settings.getByLabel("Enable for fleets in all workspaces").uncheck();
   await settings.getByRole("button", {name:"Save changes"}).click();
   await probe.click();
   await expect(row.getByText("Connected", {exact: true})).toBeVisible();
@@ -186,7 +189,7 @@ test("fleet access changes require the current version after a conflicting edit"
   const row = page.getByRole("region", {name: "MCP servers"}).getByRole("listitem");
   await row.getByRole("button", {name:"Edit Support tools"}).click();
   const dialog = page.getByRole("dialog", {name:"Edit MCP server"});
-  const enable = dialog.getByRole("checkbox", {name:"Enable for all fleets"});
+  const enable = dialog.getByRole("checkbox", {name:"Enable for fleets in all workspaces"});
   const save = dialog.getByRole("button", {name:"Save changes"});
   await enable.check();
   await save.click();
@@ -236,22 +239,16 @@ test("an unavailable server list can recover independently of the built-in conne
   await expect(section.getByRole("listitem", {name: "Support tools"})).toBeVisible();
 });
 
-test("an empty vault can add a secret in-place without losing the draft at 320px", async ({page, chatProbe}) => {
+test("inline credential input keeps draft intact and fits at 320px", async ({page, chatProbe}) => {
   await page.setViewportSize({width: 320, height: 640});
-  await page.goto(chatProbe + path + "&mcp=empty&vault=empty");
+  await page.goto(chatProbe + path + "&mcp=empty");
   await page.getByRole("button", {name: "Add MCP server"}).click();
   const dialog = page.getByRole("dialog", {name: "Add MCP server"});
   await dialog.getByLabel("Authentication").selectOption("bearer_secret");
   await dialog.getByLabel("Display name").fill("Example");
-  await dialog.getByRole("button", {name: "Add a workspace secret"}).click();
-  const secret = page.getByRole("dialog", {name: "Add secret"});
-  await expect(secret.getByLabel("Token", {exact:true})).toBeVisible();
-  await expect(secret.getByLabel("Sends to", {exact:true})).toHaveCount(0);
-  await expect(secret.getByRole("radiogroup")).toHaveCount(0);
-  await fits(secret);
-  await page.keyboard.press("Escape");
-  await expect(dialog.getByLabel("Workspace secret")).toBeFocused();
-  await expect(dialog.getByLabel("Display name")).toHaveValue("Example");
+  await expect(dialog.getByLabel("Token or API key")).toHaveAttribute("type", "password");
+  await expect(dialog.getByLabel("Workspace secret")).toHaveCount(0);
+  await expect(dialog.getByRole("button", {name: "Add a workspace secret"})).toHaveCount(0);
   await expect(dialog.getByRole("button", {name: "Add MCP server", exact: true})).toBeDisabled();
   await fits(dialog);
   await expect(dialog.getByRole("textbox", {name: "Header name"})).toHaveCount(0);
@@ -337,7 +334,7 @@ for (const label of ["Notion", "Sentry", "HubSpot", "Apollo", "Clay", "Attio", "
 
 test("a canonical hosted server appears once, open to every fleet until someone switches it off", async ({page, chatProbe}, info) => {
   let server: McpServer = {...sampleMcpServer, id: "0199a801-1000-7000-8000-000000000016",
-    slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp", enabled: true};
+    slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", has_token: true, enabled: true};
   let patch: unknown;
   let probes = 0;
   await page.route("**" + fixture + "**", async route => {
@@ -370,7 +367,7 @@ test("a canonical hosted server appears once, open to every fleet until someone 
   await expect(icon).toHaveCSS("color", initial);
   await row.getByRole("button", {name:"Manage Notion"}).click();
   const dialog = page.getByRole("dialog");
-  const enable = dialog.getByRole("checkbox", {name:"Enable for all fleets"});
+  const enable = dialog.getByRole("checkbox", {name:"Enable for fleets in all workspaces"});
   await expect(dialog.getByRole("button", {name: "Sign in again"})).toBeVisible();
   await expect(enable).toBeVisible();
   await shot(page, info, "edit-hosted-mcp");
@@ -445,8 +442,8 @@ test("finds Buffer through its channels and reviews the destination before savin
   const dialog = page.getByRole("dialog", {name: "Add MCP server"});
   await expect(dialog.getByLabel("Quick setup")).toHaveValue("Buffer");
   await expect(dialog.getByText("https://mcp.buffer.com/mcp")).toBeVisible();
-  await expect(dialog.getByLabel("Enable for all fleets")).toBeChecked();
-  await dialog.getByLabel("Workspace secret").selectOption("SUPPORT_API_KEY");
+  await expect(dialog.getByLabel("Enable for fleets in all workspaces")).toBeChecked();
+  await dialog.getByLabel("Token or API key").fill("buffer-fixture-token");
   for (const width of isMobile ? [390,320] : [1440]) {
     await page.setViewportSize({width, height: isMobile ? 844 : 900});
     for (const theme of ["dark", "light"]) {
@@ -457,7 +454,7 @@ test("finds Buffer through its channels and reviews the destination before savin
   }
   await dialog.getByLabel("Quick setup").selectOption("Apollo");
   await expect(dialog.getByText(/master key/)).toBeVisible();
-  await expect(dialog.getByLabel("Workspace secret")).toHaveValue("");
+  await expect(dialog.getByLabel("Header value")).toHaveValue("");
   await expect(dialog.getByRole("button", {name: "Add MCP server", exact: true})).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(add).toBeFocused();
@@ -468,27 +465,23 @@ test("finds Buffer through its channels and reviews the destination before savin
   await expect(dialog.getByText(/app-only bearer/)).toBeVisible();
 });
 
-test("a new MCP-only token returns to the same draft and only its name goes to the server record", async ({page, chatProbe}, info) => {
+test("saves an inline write-only token directly on the MCP server without creating a workspace secret", async ({page, chatProbe}, info) => {
   const writes: unknown[] = [];
   const rows: McpServer[] = [];
   await page.route("**" + fixture + "**", async route => {
     if (route.request().method() === "GET") return route.fulfill({json: rows});
     const body = route.request().postDataJSON();
     writes.push(body);
-    rows.push({...sampleMcpServer, ...body});
+    const {token: supplied, ...rest} = body;
+    rows.push({...sampleMcpServer, ...rest, has_token: typeof supplied === "string" && supplied.length > 0});
     return route.fulfill({json:{ok:true, data:rows[0]}});
   });
-  await page.goto(chatProbe + path + "&vault=empty&mockMcpToken&mcp=empty&mcpTransport");
+  await page.goto(chatProbe + path + "&hosted=available&mcp=empty&mcpTransport");
   await page.getByRole("button", {name:"Add MCP server"}).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Quick setup").selectOption("Buffer");
-  await dialog.getByRole("button", {name: "Add a workspace secret"}).click();
-  await expect(dialog.getByLabel("Name", {exact: true})).toHaveValue("buffer-mcp-token");
   await shot(page, info, "inline-token");
-  await dialog.getByLabel("Token", {exact:true}).fill("fixture-only");
-  await dialog.getByRole("button", {name:"Add secret", exact:true}).click();
-  await expect(dialog.getByLabel("Workspace secret")).toHaveValue("buffer-mcp-token");
-  await expect(dialog.getByLabel("Token", {exact:true})).toHaveCount(0);
+  await dialog.getByLabel("Token or API key").fill("fixture-only");
   await shot(page, info, "buffer-ready");
   expect(writes).toHaveLength(0);
   await dialog.getByRole("button", {name:"Add MCP server", exact:true}).click();
@@ -497,7 +490,7 @@ test("a new MCP-only token returns to the same draft and only its name goes to t
   await expect(page.getByRole("listitem", {name:"Buffer"})).toContainText("Not tested");
   await expect(page.getByRole("button", {name:"Use Buffer API key"})).toHaveCount(0);
   expect(writes).toEqual([{display_name:"Buffer", slug:"buffer", endpoint_url:"https://mcp.buffer.com/mcp",
-    auth_kind:"bearer_secret", auth_header:null, secret_name:"buffer-mcp-token", enabled:true}]);
+    auth_kind:"bearer_secret", auth_header:null, token:"fixture-only", enabled:true}]);
 });
 
 for (const theme of ["light", "dark"] as const) {

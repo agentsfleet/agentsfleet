@@ -21,6 +21,13 @@ macro_rules! workspace_path {
     };
 }
 
+/// A path scoped to the caller's current organization.
+macro_rules! tenant_path {
+    ($suffix:literal) => {
+        concat!("/v1/tenants/me", $suffix)
+    };
+}
+
 /// A path under one fleet inside one workspace.
 macro_rules! fleet_path {
     ($suffix:literal) => {
@@ -35,11 +42,11 @@ macro_rules! admin_runner_path {
     };
 }
 
-pub(super) use {admin_runner_path, fleet_path, workspace_path};
+pub(super) use {admin_runner_path, fleet_path, tenant_path, workspace_path};
 
 #[cfg(test)]
 mod tests {
-    use crate::route::WORKSPACE_PARAMETER;
+    use crate::route::{Ownership, WORKSPACE_PARAMETER};
 
     /// Both macros carry the parameter the ownership derivation looks for.
     ///
@@ -52,5 +59,13 @@ mod tests {
     fn the_workspace_macros_carry_the_parameter_ownership_reads() {
         assert!(workspace_path!("/secrets").contains(WORKSPACE_PARAMETER));
         assert!(fleet_path!("/messages").contains(WORKSPACE_PARAMETER));
+        assert_eq!(
+            Ownership::of(tenant_path!("/connectors")),
+            Ownership::CurrentTenant
+        );
+        assert_eq!(
+            Ownership::of(tenant_path!("/mcp-servers")),
+            Ownership::CurrentTenant
+        );
     }
 }

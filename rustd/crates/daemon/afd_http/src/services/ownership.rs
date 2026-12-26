@@ -38,6 +38,27 @@ pub trait WorkspaceOwnership: Send + Sync + std::fmt::Debug + 'static {
         &self,
         principal: &Principal,
     ) -> impl Future<Output = afd_tenant::Result<Option<Uuid7>>> + Send;
+
+    /// Resolves the caller's organization membership and role (owner or member)
+    /// for organization-scoped routes (`/v1/tenants/me/connectors*`, `/mcp-servers*`).
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer.
+    fn resolve_tenant(
+        &self,
+        principal: &Principal,
+    ) -> impl Future<Output = afd_tenant::Result<Option<Access>>> + Send;
+
+    /// Authorizes `principal` against an explicit organization `tenant` (such as
+    /// a signed OAuth callback state).
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer.
+    fn authorize_tenant(
+        &self,
+        principal: &Principal,
+        tenant: &Uuid7,
+    ) -> impl Future<Output = afd_tenant::Result<Option<Access>>> + Send;
 }
 
 /// The production resolver answers it directly.
@@ -55,5 +76,20 @@ impl WorkspaceOwnership for afd_tenant::workspace::Workspaces {
         principal: &Principal,
     ) -> impl Future<Output = afd_tenant::Result<Option<Uuid7>>> + Send {
         Self::tenant_of(self, principal)
+    }
+
+    fn resolve_tenant(
+        &self,
+        principal: &Principal,
+    ) -> impl Future<Output = afd_tenant::Result<Option<Access>>> + Send {
+        Self::resolve_tenant(self, principal)
+    }
+
+    fn authorize_tenant(
+        &self,
+        principal: &Principal,
+        tenant: &Uuid7,
+    ) -> impl Future<Output = afd_tenant::Result<Option<Access>>> + Send {
+        Self::authorize_tenant(self, principal, tenant)
     }
 }

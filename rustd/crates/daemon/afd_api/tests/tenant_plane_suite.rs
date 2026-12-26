@@ -47,6 +47,8 @@ mod fleet_streams;
 #[path = "fleet_tool_calls.rs"]
 mod fleet_tool_calls;
 mod fleets;
+#[path = "github_directory.rs"]
+mod github_directory;
 #[path = "input_bounds.rs"]
 mod input_bounds;
 #[path = "integration_api_key_metadata.rs"]

@@ -65,7 +65,7 @@ fn from_configured_builds_deduplicated_binding_and_preserves_providers_and_bases
 }
 
 #[test]
-fn from_configured_drops_bases_for_read_only_mode() {
+fn from_configured_preserves_bases_for_read_only_mode() {
     let read = RepositoryBinding::from_configured(
         [(
             "gitlab".to_owned(),
@@ -76,7 +76,7 @@ fn from_configured_drops_bases_for_read_only_mode() {
     )
     .expect("read binding");
     assert_eq!(read.access(), Access::Read);
-    assert!(read.bases().is_empty());
+    assert_eq!(read.base_for("acme/app"), Some("main"));
     assert_eq!(read.provider_for("acme/app"), "gitlab");
 }
 

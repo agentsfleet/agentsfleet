@@ -28,22 +28,26 @@ async fn integration_a_subagent_is_offered_the_workspaces_mcp_servers() {
         .expect("standing");
     let guard = WriteFence::new(live.ready.runner.clone(), live.run_id(), fence);
 
+    let mcp_id = mint_id();
+    let token_key = afd_vault::tenant::mcp_token_key(&mcp_id);
     fixtures
         .store_secret_kind(
             &live.workspace,
-            "docs-mcp-secret",
-            Kind::CustomSecret,
+            &token_key,
+            Kind::McpToken,
             &json!({"token": "docs-mcp-token-fixture"}),
         )
         .await;
+    let tenant = fixtures.tenant_of(&live.workspace).await;
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
         "INSERT INTO connector.mcp_servers
-           (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at)
-         VALUES ($1, $2, 'docs', 'Docs MCP', 'https://docs.example.test/mcp', 'bearer_secret', 'docs-mcp-secret', true, '{}'::jsonb, 1, now(), now())",
+           (id, tenant_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at)
+         VALUES ($1, $2, 'docs', 'Docs MCP', 'https://docs.example.test/mcp', 'bearer_secret', $3, true, '{}'::jsonb, 1, now(), now())",
     )
-    .bind(mint_id())
-    .bind(&live.workspace)
+    .bind(&mcp_id)
+    .bind(&tenant)
+    .bind(&token_key)
     .execute(&mut *conn)
     .await
     .expect("seed mcp server");

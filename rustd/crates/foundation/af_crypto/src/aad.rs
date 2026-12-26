@@ -54,6 +54,28 @@ impl Aad {
         Self(bytes)
     }
 
+    /// Builds domain-separated associated data binding an organization-scoped
+    /// secret in `vault.tenant_secrets` to its tenant, key name, and KEK version.
+    ///
+    /// For custom MCP server tokens `key_name` is `mcp:<server_id>`, binding
+    /// the ciphertext strictly to `(tenant_id, server_id, kek_version)`.
+    #[must_use]
+    pub fn tenant_secret(tenant_id: &str, key_name: &str, kek_version: i32) -> Self {
+        let mut bytes = b"\0agentsfleet.tenant-secret.v1\0".to_vec();
+        bytes.extend_from_slice(tenant_id.to_ascii_lowercase().as_bytes());
+        bytes.push(SEPARATOR);
+        bytes.extend_from_slice(key_name.as_bytes());
+        bytes.push(SEPARATOR);
+        bytes.extend_from_slice(kek_version.to_string().as_bytes());
+        Self(bytes)
+    }
+
+    /// Builds associated data for an organization-scoped secret under the current KEK version.
+    #[must_use]
+    pub fn tenant_secret_current(tenant_id: &str, key_name: &str) -> Self {
+        Self::tenant_secret(tenant_id, key_name, KEK_VERSION)
+    }
+
     /// Builds associated data for the current KEK version.
     #[must_use]
     pub fn new(workspace_id: &str, key_name: &str) -> Self {

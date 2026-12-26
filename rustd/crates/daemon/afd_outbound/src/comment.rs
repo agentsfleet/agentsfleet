@@ -132,7 +132,7 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
         let provider = P::PROVIDER.id();
         match self
             .tokens
-            .resolve(&job.workspace_id, Some(&job.fleet_id), P::PROVIDER)
+            .resolve(&job.tenant_id, Some(&job.fleet_id), P::PROVIDER)
             .await
         {
             TokenLookup::Ready(auth) => Ok(auth),

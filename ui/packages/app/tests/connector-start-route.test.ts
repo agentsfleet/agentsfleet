@@ -12,6 +12,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ set: cookieSetMock }) }
 
 const APP_ORIGIN = "https://app-dev.agentsfleet.net";
 const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL ?? "";
+const WORKSPACE_UUID = "0195b4ba-8d3a-7f13-8abc-b00000000001";
 
 async function invoke(provider: string, query: string, headers?: Record<string, string>): Promise<Response> {
   const { GET } = await import("../app/api/connectors/[provider]/start/route");
@@ -37,23 +38,22 @@ describe("GET /api/connectors/[provider]/start", () => {
     expect(cookieSetMock).not.toHaveBeenCalled();
   });
 
-  it("rejects invalid provider or workspace_id with 400", async () => {
+  it("rejects invalid provider or malformed workspace_id with 400", async () => {
     expect((await invoke("BadProvider", "?workspace_id=ws_1")).status).toBe(400);
-    expect((await invoke("jira", "")).status).toBe(400);
     expect((await invoke("jira", "?workspace_id=../evil")).status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("redirects to /connectors/complete?reason=session when unauthenticated", async () => {
     credentialMock.mockResolvedValueOnce(null);
-    const res = await invoke("jira", "?workspace_id=ws_1", { "sec-fetch-site": "same-origin" });
+    const res = await invoke("jira", "", { "sec-fetch-site": "same-origin" });
     expect(res.status).toBe(302);
     const location = res.headers.get("location");
     expect(location).toBeTruthy();
     const loc = new URL(location ?? "");
     expect(loc.pathname).toBe("/connectors/complete");
     expect(loc.searchParams.get("reason")).toBe("session");
-    expect(loc.searchParams.get("return_to")).toBe("/w/ws_1/integrations");
+    expect(loc.searchParams.get("return_to")).toBe("/settings/apps");
   });
 
   it("posts directly to daemon with Bearer, W3C traceparent, and AbortSignal, sets return cookie, and redirects 302", async () => {
@@ -61,12 +61,12 @@ describe("GET /api/connectors/[provider]/start", () => {
     fetchMock.mockResolvedValueOnce(
       Response.json({ install_url: "https://auth.atlassian.com/authorize?state=s1" }, { status: 200 }),
     );
-    const res = await invoke("jira", "?workspace_id=ws_1", { "sec-fetch-site": "same-origin" });
+    const res = await invoke("jira", `?workspace_id=${WORKSPACE_UUID}`, { "sec-fetch-site": "same-origin" });
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://auth.atlassian.com/authorize?state=s1");
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${API_ORIGIN}/v1/workspaces/ws_1/connectors/jira/connect`);
+    expect(url).toBe(`${API_ORIGIN}/v1/tenants/me/connectors/jira/connect?workspace_id=${WORKSPACE_UUID}`);
     expect(init.method).toBe("POST");
     expect(init.signal).toBeInstanceOf(AbortSignal);
     const headers = init.headers as Record<string, string>;
@@ -74,15 +74,26 @@ describe("GET /api/connectors/[provider]/start", () => {
     expect(headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
     expect(cookieSetMock).toHaveBeenCalledWith(
       "connector_return_jira",
-      "/w/ws_1/integrations",
+      "/settings/apps",
       expect.objectContaining({ httpOnly: true, sameSite: "lax", path: "/" }),
     );
+  });
+
+  it("allows omitting workspace_id for organization-level connect", async () => {
+    credentialMock.mockResolvedValueOnce("tok_1");
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ install_url: "https://github.com/apps/af/installations/new?state=s2" }, { status: 200 }),
+    );
+    const res = await invoke("github", "", { "sec-fetch-site": "same-origin" });
+    expect(res.status).toBe(302);
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_ORIGIN}/v1/tenants/me/connectors/github/connect`);
   });
 
   it("redirects to /connectors/complete?reason=unavailable on daemon errors", async () => {
     credentialMock.mockResolvedValueOnce("tok_1");
     fetchMock.mockResolvedValueOnce(Response.json({ detail: "down" }, { status: 503 }));
-    const res = await invoke("zoho", "?workspace_id=ws_1");
+    const res = await invoke("zoho", `?workspace_id=${WORKSPACE_UUID}`);
     expect(res.status).toBe(302);
     const location = res.headers.get("location");
     expect(location).toBeTruthy();

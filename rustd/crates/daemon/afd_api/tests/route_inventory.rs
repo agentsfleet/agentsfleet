@@ -97,10 +97,12 @@ const INVENTORY: &[&str] = &[
     "/v1/workspaces/{workspace_id}/onboarding",
     // The workspace's model choices, which a fleet's `model_ref` copies.
     "/v1/workspaces/{workspace_id}/models",
-    // Workspace remote HTTP MCP servers (M268_002).
-    "/v1/workspaces/{workspace_id}/mcp-servers",
-    "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}",
-    "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}/probe",
+    // Organization remote HTTPS MCP servers & GitHub repository/branch discovery.
+    "/v1/tenants/me/mcp-servers",
+    "/v1/tenants/me/mcp-servers/{server_id}",
+    "/v1/tenants/me/mcp-servers/{server_id}/probe",
+    "/v1/tenants/me/connectors/github/repositories",
+    "/v1/tenants/me/connectors/github/repositories/{owner}/{name}/branches",
 ];
 
 /// The path segments of the setup surface a fleet no longer has: a draft, a
@@ -116,9 +118,9 @@ const SETUP_SEGMENTS: [&str; 3] = ["/drafts", "/revisions", "/setup-context"];
 const DEFERRED_TO_M180: &[&str] = &[
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules/{schedule_id}",
-    "/v1/workspaces/{workspace_id}/connectors",
-    "/v1/workspaces/{workspace_id}/connectors/{provider}",
-    "/v1/workspaces/{workspace_id}/connectors/{provider}/connect",
+    "/v1/tenants/me/connectors",
+    "/v1/tenants/me/connectors/{provider}",
+    "/v1/tenants/me/connectors/{provider}/connect",
     // The dashboard's completion of a connect, which carries no workspace in
     // its path — the workspace is inside the signed state.
     "/v1/connectors/{provider}/callback",
@@ -209,12 +211,20 @@ fn test_every_workspace_scoped_inventory_path_is_owned() {
             continue;
         }
         let under_workspace = meta.template.starts_with("/v1/workspaces/");
+        let under_tenant_owned = afd_http::route::TENANT_OWNED_PREFIXES
+            .iter()
+            .any(|prefix| meta.template.starts_with(prefix));
+        let expected = if under_workspace {
+            Ownership::Workspace
+        } else if under_tenant_owned {
+            Ownership::CurrentTenant
+        } else {
+            Ownership::None
+        };
         assert_eq!(
-            meta.ownership.is_checked(),
-            under_workspace,
-            "{}: sits under a workspace = {under_workspace}, ownership checked = {}",
-            meta.template,
-            meta.ownership.is_checked()
+            meta.ownership, expected,
+            "{}: expected ownership {expected:?}, got {:?}",
+            meta.template, meta.ownership
         );
     }
 }

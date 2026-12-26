@@ -4,7 +4,6 @@
 use af_core::error_code;
 use afd_credential::credential::platform::Platform;
 use afd_credential::secrets::{Rotated, rotate_refresh_token};
-use afd_vault::SecretName;
 use serde_json::Value;
 
 use super::{Fixture, KEY_NAME};
@@ -13,30 +12,21 @@ use super::{Fixture, KEY_NAME};
 async fn stored_handle(fixture: &Fixture, name: &str) -> Value {
     let opened = fixture
         .vault
-        .load(
-            &fixture.workspace,
-            &SecretName::parse(name).expect("a valid name"),
-        )
+        .tenant_load_with_kind(&fixture.tenant, name)
         .await
         .expect("the envelope opens")
         .expect("the row exists");
-    serde_json::from_slice(opened.expose()).expect("the handle is JSON")
+    serde_json::from_slice(opened.bytes.expose()).expect("the handle is JSON")
 }
 
 #[tokio::test]
 async fn refresh_rotation_persists_only_the_handle_that_was_redeemed() {
     let fixture = Fixture::create().await;
     fixture
-        .seed(KEY_NAME, br#"{"refresh_token":"old","account":"kept"}"#)
+        .seed_tenant(KEY_NAME, br#"{"refresh_token":"old","account":"kept"}"#)
         .await;
     let rotate = |name: &'static str, posted: &'static str, replacement: &'static str| {
-        rotate_refresh_token(
-            &fixture.vault,
-            &fixture.workspace,
-            name,
-            posted,
-            replacement,
-        )
+        rotate_refresh_token(&fixture.vault, &fixture.tenant, name, posted, replacement)
     };
 
     assert_eq!(
@@ -65,7 +55,7 @@ async fn refresh_rotation_persists_only_the_handle_that_was_redeemed() {
         Rotated::SkippedStale
     );
 
-    fixture.seed("malformed", b"[]").await;
+    fixture.seed_tenant("malformed", b"[]").await;
     let invalid = rotate("malformed", "old", "new")
         .await
         .expect_err("a stored handle must be a JSON object");

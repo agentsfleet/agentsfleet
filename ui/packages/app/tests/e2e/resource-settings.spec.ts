@@ -194,7 +194,8 @@ test("the Secrets prototype lists sample secrets and adds a new entry", async ({
   await expect(row).toBeVisible();
   await expect(row).toContainText("api.example.com");
   await expect(row).not.toContainText(/preview-only|https:|\/v1/);
-  await expect(secrets.getByRole("row").filter({hasText: "incident-key"})).toContainText("MCP servers only");
+  await expect(secrets.getByRole("row").filter({hasText: "REGISTRY_TOKEN"})).toContainText("registry.example.com");
+  await expect(secrets.getByRole("row").filter({hasText: "incident-key"})).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -252,7 +253,7 @@ test("the Apps & tools prototype switches between Connect and Disconnect on the 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("group", {name: "Slack"})).toBeFocused();
-  await expect(page.getByText("Connected · agentsfleet", {exact: true})).toBeVisible();
+  await expect(page.getByRole("group", {name: "Slack"}).getByText("Connected · agentsfleet", {exact: true})).toBeVisible();
 });
 
 function textLineCount(el: Element) {

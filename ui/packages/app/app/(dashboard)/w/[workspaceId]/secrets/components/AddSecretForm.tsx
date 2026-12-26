@@ -22,7 +22,6 @@ import {
 export { SECRET_FORM_MODE };
 
 type Props = {
-  mcpOnly?: boolean;
   showValueNotice?: boolean;
   workspaceId: string;
   initialName?: string;
@@ -43,10 +42,11 @@ export default function AddSecretForm(props: Props) {
   const submitLabel = props.mode === SECRET_FORM_MODE.REPLACE ? "Replace value" : ADD_SECRET_LABEL;
   return (
     <Form {...form}>
-      <form className="ph-no-capture ph-no-record" onSubmit={(e) => { void form.handleSubmit(onSubmit)(e); }}>
+      <form noValidate className="ph-no-capture ph-no-record" onSubmit={(e) => { void form.handleSubmit(onSubmit)(e); }}>
         <div className="space-y-xl">
-          <SecretNameField form={form} readOnly={props.mode === SECRET_FORM_MODE.REPLACE} mcpOnly={props.mcpOnly} />
-          {!props.mcpOnly && <><ShapePicker form={form} disabled={pending} /><HostField form={form} /></>}
+          <SecretNameField form={form} readOnly={props.mode === SECRET_FORM_MODE.REPLACE} />
+          <ShapePicker form={form} disabled={pending} />
+          <HostField form={form} />
           {shape === SIGN_IN_SHAPE.token ? <TokenField form={form} /> : null}
           {shape === SIGN_IN_SHAPE.basic ? <BasicFields form={form} /> : null}
           {shape === SIGN_IN_SHAPE.headers ? <HeaderFields form={form} /> : null}
@@ -66,12 +66,12 @@ export default function AddSecretForm(props: Props) {
 
 type SecretForm = ReturnType<typeof useSecretForm>["form"];
 
-function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_SHAPE.token, initialHost = "", mcpOnly, onDone, onPendingChange, mode = SECRET_FORM_MODE.CREATE }: Props) {
+function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_SHAPE.token, initialHost = "", onDone, onPendingChange, mode = SECRET_FORM_MODE.CREATE }: Props) {
   const router = useRouter();
   const [apiError, setApiError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const defaults: FormValues = {
-    name: initialName, shape: mcpOnly ? SIGN_IN_SHAPE.token : initialShape, host: mcpOnly ? "" : initialHost,
+    name: initialName, shape: initialShape, host: initialHost,
     secretValue: "", username: "", password: "", headers: [{ key: "", value: "" }],
   };
   const form = useForm<FormValues>({ resolver: zodResolver(buildFormSchema(mode)), defaultValues: defaults });
@@ -90,7 +90,7 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
         if (mode === SECRET_FORM_MODE.CREATE) captureProductEvent(EVENTS.secret_added, { secret_name: name });
         form.reset({ ...defaults, name: mode === SECRET_FORM_MODE.REPLACE ? initialName : "" });
         onDone?.(name);
-        if (!mcpOnly) router.refresh();
+        router.refresh();
       } catch {
         setApiError("The secret save could not be confirmed. Check Manage secrets before trying again.");
       } finally {
@@ -117,13 +117,13 @@ function saveSecret(
     : createSecretAction(workspaceId, { name, kind: SECRET_KIND.custom_secret, data });
 }
 
-function SecretNameField({ form, readOnly, mcpOnly }: { form: SecretForm; readOnly: boolean; mcpOnly?: boolean }) {
+function SecretNameField({ form, readOnly }: { form: SecretForm; readOnly: boolean }) {
   return (
     <FormField control={form.control} name="name" render={({ field }) => (
       <FormItem>
         <FormLabel>Name</FormLabel>
         <FormControl><Input placeholder="grafana" className="font-mono" spellCheck={false} readOnly={readOnly} {...field} /></FormControl>
-        <p className="text-eyebrow leading-eyebrow text-text-dim">Lowercase letters, numbers, and dashes.{!mcpOnly && " Requests to its host authenticate automatically."}</p>
+        <p className="text-eyebrow leading-eyebrow text-text-dim">Lowercase letters, numbers, and dashes. Requests to its host authenticate automatically.</p>
         <FormMessage />
       </FormItem>
     )} />
@@ -165,9 +165,9 @@ function HostField({ form }: { form: SecretForm }) {
         <FormLabel>Sends to</FormLabel>
         <FormControl>
           <Input placeholder="api.example.com" className="font-mono" spellCheck={false} autoComplete="off"
-            {...field} />
+            aria-required="true" {...field} />
         </FormControl>
-        <p className="text-eyebrow leading-eyebrow text-text-dim">Leave blank if this secret is only used by an MCP server.</p>
+        <p className="text-eyebrow leading-eyebrow text-text-dim">Required host. A pasted HTTP or HTTPS URL is saved as its hostname.</p>
         <FormMessage />
       </FormItem>
     )} />

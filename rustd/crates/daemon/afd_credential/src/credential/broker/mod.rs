@@ -69,11 +69,11 @@ const ROTATING_FIELDS: [&str; 3] = [
     "expires_at_ms",
 ];
 
-/// What one runner is asking for.
+/// What one caller is asking the broker to mint.
 #[derive(Debug, Clone, Copy)]
 pub struct Ask<'a> {
-    /// The workspace the run resolved to. Never taken from the wire.
-    pub workspace_id: &'a Uuid7,
+    /// The organization (tenant) the grant belongs to. Never taken from the wire.
+    pub tenant_id: &'a Uuid7,
     /// The stored handle, as the vault holds it.
     pub handle: &'a Value,
     /// Run-mode GitHub permission ceiling (`Full` for normal runs, `ReadOnly`
@@ -85,12 +85,12 @@ pub struct Ask<'a> {
 
 /// What makes two asks the same cache entry.
 ///
-/// `Debug` is derived and safe: the digest is a digest, and a workspace id and
+/// `Debug` is derived and safe: the digest is a digest, and a tenant id and
 /// a connector name are not secrets. Nothing here is the credential.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Key {
     /// Invariant 2: no entry is reachable from another tenant's ask.
-    workspace_id: Uuid7,
+    tenant_id: Uuid7,
     /// Which connector minted it.
     connector: Box<str>,
     /// The handle identity and the binding, digested together.
@@ -272,7 +272,7 @@ impl Key {
         };
         let canonical = serde_json::to_vec(&scope).ok()?;
         Some(Self {
-            workspace_id: ask.workspace_id.clone(),
+            tenant_id: ask.tenant_id.clone(),
             connector: connector.name().into(),
             scope: af_crypto::digest::sha256(&canonical),
         })

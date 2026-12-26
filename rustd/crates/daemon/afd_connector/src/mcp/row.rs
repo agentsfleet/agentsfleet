@@ -10,7 +10,7 @@ use crate::registry::catalogue::App;
 #[derive(sqlx::FromRow)]
 pub(super) struct ServerRow {
     id: Uuid7,
-    workspace_id: Uuid7,
+    tenant_id: Uuid7,
     slug: String,
     display_name: String,
     endpoint_url: String,
@@ -44,7 +44,7 @@ impl ServerRow {
     pub(super) fn into_record(self) -> McpServerRecord {
         McpServerRecord {
             id: self.id,
-            workspace_id: self.workspace_id,
+            tenant_id: self.tenant_id,
             slug: self.slug,
             display_name: self.display_name,
             endpoint_url: self.endpoint_url,

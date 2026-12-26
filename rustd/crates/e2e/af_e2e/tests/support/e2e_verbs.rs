@@ -53,17 +53,23 @@ pub(crate) async fn seal_slack_grant(scene: &Scenario) {
         .acquire()
         .await
         .expect("a database connection");
+    let tenant_id: Uuid7 =
+        sqlx::query_scalar("SELECT tenant_id FROM identity.workspaces WHERE id = $1")
+            .bind(&scene.workspace)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("workspace tenant");
     sqlx::query(
         "INSERT INTO connector.installs \
-         (id, provider, external_account_id, workspace_id, metadata, created_at, updated_at) \
+         (id, provider, external_account_id, tenant_id, metadata, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, now(), now()) \
          ON CONFLICT (provider, external_account_id) \
-         DO UPDATE SET workspace_id = EXCLUDED.workspace_id, metadata = EXCLUDED.metadata, updated_at = now()",
+         DO UPDATE SET tenant_id = EXCLUDED.tenant_id, metadata = EXCLUDED.metadata, updated_at = now()",
     )
     .bind(&install_id)
     .bind(Provider::Slack.id())
     .bind(format!("T0FIXTURE-{}", scene.workspace))
-    .bind(&scene.workspace)
+    .bind(&tenant_id)
     .bind(json!({"bot_user_id": BOT_USER}))
     .execute(&mut *connection)
     .await

@@ -17,7 +17,7 @@ pub struct RepositoryBinding {
     /// How far the run's credentials reach.
     access: Access,
     /// Optional base branch per repository, keyed by its stored spelling.
-    /// Always empty for [`Access::Read`].
+    /// Honored on both [`Access::Read`] and [`Access::Write`] runs.
     bases: BTreeMap<Box<str>, Box<str>>,
     /// Git hosting provider (`github`, `gitlab`, ...) per repository.
     providers: BTreeMap<Box<str>, Box<str>>,
@@ -142,11 +142,10 @@ impl RepositoryBinding {
             if provider_changed {
                 bases.remove(&key);
             }
-            if access == Access::Write
-                && let Some(branch) = base_branch
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|b| !b.is_empty())
+            if let Some(branch) = base_branch
+                .as_deref()
+                .map(str::trim)
+                .filter(|b| !b.is_empty())
             {
                 bases.insert(key, Box::from(branch));
             }

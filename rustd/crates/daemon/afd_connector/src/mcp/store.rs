@@ -1,17 +1,18 @@
-//! Postgres CRUD service for workspace remote MCP servers.
+//! Postgres CRUD service for organization remote MCP servers.
 
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_db::Db;
-use afd_vault::{SecretName, Vault};
+use afd_vault::Vault;
+use afd_vault::tenant::{MCP_TOKEN_KEY_PREFIX, mcp_token_key};
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 
 use super::model::{
-    EnabledMcpServer, McpServerPatch, McpServerRecord, NewMcpServer, validate_auth_parts,
-    validate_display_name,
+    AuthKind, EnabledMcpServer, McpEndpointUrl, McpServerPatch, McpServerRecord, NewMcpServer,
+    validate_auth_header, validate_create_auth, validate_display_name, validate_inline_token,
 };
 use super::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe};
 use super::row::{EnabledRow, ServerRow};
@@ -28,7 +29,7 @@ const DELETE_SERVER: &str = include_str!("sql/delete_server.sql");
 /// Postgres SQLSTATE `23505` (`unique_violation`).
 const SQLSTATE_UNIQUE_VIOLATION: &str = "23505";
 
-/// Workspace MCP server directory, CRUD writer, and live prober.
+/// Organization MCP server directory, CRUD writer, and live prober.
 #[derive(Debug, Clone)]
 pub struct McpServers {
     pub(crate) database: Db,
@@ -68,17 +69,17 @@ impl McpServers {
         }
     }
 
-    /// Lists all MCP servers configured in `workspace`.
+    /// Lists all MCP servers configured for `tenant`.
     ///
     /// # Errors
     /// Reports datastore unavailability or query failure.
-    pub async fn list(&self, workspace: &Uuid7) -> Result<Vec<McpServerRecord>> {
+    pub async fn list(&self, tenant: &Uuid7) -> Result<Vec<McpServerRecord>> {
         let mut conn = self.database.acquire().await?;
         let rows: Vec<ServerRow> = sqlx::query_as(LIST_SERVERS)
-            .bind(workspace)
+            .bind(tenant)
             .fetch_all(conn.as_mut())
             .await
-            .map_err(query("list workspace mcp servers"))?;
+            .map_err(query("list organization mcp servers"))?;
         Ok(rows.into_iter().map(ServerRow::into_record).collect())
     }
 
@@ -102,26 +103,27 @@ impl McpServers {
     ///
     /// # Errors
     /// Reports datastore unavailability or query failure.
-    pub async fn list_enabled(&self, workspace: &Uuid7) -> Result<Vec<EnabledMcpServer>> {
+    pub async fn list_enabled(&self, tenant: &Uuid7) -> Result<Vec<EnabledMcpServer>> {
         let servers = {
             let mut conn = self.database.acquire().await?;
-            Self::list_enabled_on(conn.as_mut(), workspace)
+            Self::list_enabled_on(conn.as_mut(), tenant)
                 .await
-                .map_err(query("list enabled workspace mcp servers"))?
+                .map_err(query("list enabled organization mcp servers"))?
         };
-        Ok(self.prepare_enabled(workspace, servers).await)
+        Ok(self.prepare_enabled(tenant, servers).await)
     }
 
     /// Check bound destinations and refresh hosted credentials after releasing the DB connection.
     pub async fn prepare_enabled(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         servers: Vec<EnabledMcpServer>,
     ) -> Vec<EnabledMcpServer> {
         let mut ready = Vec::with_capacity(servers.len());
         let now = af_core::clock::now();
         for server in servers {
             if let Some(name) = server.secret_name.as_deref()
+                && !name.starts_with(MCP_TOKEN_KEY_PREFIX)
                 && super::hosted::check_destination(
                     server.provider,
                     name,
@@ -133,7 +135,7 @@ impl McpServers {
                 continue;
             }
             if let Some(provider) = server.provider
-                && let Err(failure) = self.refresh_hosted(workspace, provider, now).await
+                && let Err(failure) = self.refresh_hosted(tenant, provider, now).await
             {
                 let (error_code, slug, event) = (
                     failure.code().as_str(),
@@ -154,11 +156,11 @@ impl McpServers {
     /// Propagates the underlying `sqlx::Error`.
     pub async fn list_enabled_on(
         conn: &mut sqlx::PgConnection,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
     ) -> std::result::Result<Vec<EnabledMcpServer>, sqlx::Error> {
         let rows: Vec<EnabledRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
-            .bind(workspace)
-            .bind(afd_vault::Kind::CustomSecret.as_str())
+            .bind(tenant)
+            .bind(afd_vault::Kind::McpToken.as_str())
             .bind(afd_vault::Kind::Connection.as_str())
             .fetch_all(conn)
             .await?;
@@ -168,81 +170,102 @@ impl McpServers {
             .collect())
     }
 
-    /// Reads one MCP server in `workspace`, returning `UZ-MCP-001` if absent.
+    /// Reads one MCP server in `tenant`, returning `UZ-MCP-001` if absent.
     ///
     /// # Errors
     /// Returns `UZ-MCP-001` when missing, or datastore/query failure.
-    pub async fn get(&self, workspace: &Uuid7, id: &Uuid7) -> Result<McpServerRecord> {
+    pub async fn get(&self, tenant: &Uuid7, id: &Uuid7) -> Result<McpServerRecord> {
         let mut conn = self.database.acquire().await?;
         let row: Option<ServerRow> = sqlx::query_as(GET_SERVER)
             .bind(id)
-            .bind(workspace)
+            .bind(tenant)
             .fetch_optional(conn.as_mut())
             .await
-            .map_err(query("read workspace mcp server"))?;
+            .map_err(query("read organization mcp server"))?;
         row.map(ServerRow::into_record)
             .ok_or_else(raise::mcp_server_not_found)
     }
 
-    /// Registers a new remote HTTPS MCP server in `workspace`.
+    /// Registers a new remote HTTPS MCP server for `tenant`.
     ///
-    /// Verifies any referenced vault secret exists before inserting.
+    /// Any write-only inline token is sealed to `(tenant, server_id)` inside the
+    /// same transaction as the server row.
     ///
     /// # Errors
-    /// Returns `UZ-MCP-004` if `secret_name` does not exist, `UZ-MCP-002` on
-    /// a slug already taken or held for a published app, or datastore/query
-    /// errors.
+    /// Returns `UZ-MCP-004` if a required token is absent, `UZ-MCP-002` on a
+    /// slug already taken or held for a published app, or datastore/query errors.
     pub async fn create(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         new: NewMcpServer,
         now: Timestamp,
     ) -> Result<McpServerRecord> {
-        // Signing in to a hosted app writes a server under the app's id, so one
-        // already there would make that sign-in fail after the person consented.
         let app = self.resolve(new.slug.as_str()).await?;
         if app.and_then(Provider::mcp_resource).is_some() {
             return Err(raise::mcp_slug_taken());
         }
-        if let Some(secret) = new.secret_name.as_ref() {
-            self.ensure_secret_exists(workspace, secret, new.endpoint_url.as_str(), new.auth_kind)
-                .await?;
-        }
+        let (token_body, auth_header) = validate_create_auth(
+            new.auth_kind,
+            new.token.as_ref(),
+            new.auth_header.as_deref(),
+        )?;
         let id = self.entropy.uuid7(now)?;
-        let mut conn = self.database.acquire().await?;
-        let inserted: Result<ServerRow, sqlx::Error> = sqlx::query_as(INSERT_SERVER)
+        let secret_key = token_body.as_ref().map(|_| mcp_token_key(&id));
+        let mut tx = sqlx::Transaction::begin(self.database.acquire().await?, None)
+            .await
+            .map_err(query("begin organization mcp server create"))?;
+        let announcement =
+            if let (Some(key), Some(body)) = (secret_key.as_deref(), token_body.as_ref()) {
+                self.vault
+                    .tenant_upsert_in(&mut tx, tenant, key, body, now)
+                    .await?
+            } else {
+                afd_turns::view::activity::Announcement::default()
+            };
+        let inserted: core::result::Result<ServerRow, sqlx::Error> = sqlx::query_as(INSERT_SERVER)
             .bind(&id)
-            .bind(workspace)
+            .bind(tenant)
             .bind(new.slug.as_str())
             .bind(&new.display_name)
             .bind(new.endpoint_url.as_str())
             .bind(new.auth_kind.as_str())
-            .bind(new.secret_name.as_ref().map(SecretName::as_str))
-            .bind(new.auth_header.as_deref())
+            .bind(secret_key.as_deref())
+            .bind(auth_header.as_deref())
             .bind(new.enabled)
             .bind(now.to_sqlx())
-            .fetch_one(conn.as_mut())
+            .fetch_one(&mut *tx)
             .await;
         match inserted {
-            Ok(row) => Ok(row.into_record()),
+            Ok(row) => {
+                self.vault
+                    .commit_activity(tx, announcement)
+                    .await
+                    .map_err(query("commit organization mcp server create"))?;
+                Ok(row.into_record())
+            }
             Err(err) if is_unique_violation(&err) => Err(raise::mcp_slug_taken()),
-            Err(err) => Err(query("insert workspace mcp server")(err)),
+            Err(err) => Err(query("insert organization mcp server")(err)),
         }
     }
 
     /// Updates an existing MCP server with optional optimistic concurrency (`If-Match`).
     ///
+    /// A blank/omitted `token` keeps the existing sealed token **only** when
+    /// normalized HTTPS endpoint, `auth_kind`, and case-insensitive `auth_header`
+    /// all match. Any routing change requires providing a replacement token.
+    /// Saving with `AuthKind::None` removes any stored token for this server.
+    ///
     /// # Errors
     /// Returns `UZ-MCP-001` if absent, `UZ-FLEET-003` (412) if `expected_version`
-    /// is stale, `UZ-MCP-004` if a newly referenced secret is absent, or validation errors.
+    /// is stale, `UZ-MCP-004` if a token is required, or validation errors.
     pub async fn update(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         id: &Uuid7,
         patch: McpServerPatch,
         now: Timestamp,
     ) -> Result<McpServerRecord> {
-        let current = self.get(workspace, id).await?;
+        let current = self.get(tenant, id).await?;
         if patch
             .expected_version
             .is_some_and(|expected| expected != current.resource_version)
@@ -255,48 +278,133 @@ impl McpServers {
                 .await?
                 .and_then(Provider::mcp_resource)
                 == Some(current.endpoint_url.as_str());
-        let display_name = match patch.display_name {
-            Some(name) => validate_display_name(&name)?,
-            None => current.display_name,
+        let display_name = match patch.display_name.as_deref() {
+            Some(name) => validate_display_name(name)?,
+            None => current.display_name.clone(),
         };
-        let endpoint_url = match patch.endpoint_url {
-            Some(url) => url.as_str().to_owned(),
-            None => current.endpoint_url,
-        };
-        let auth_kind = patch.auth_kind.unwrap_or(current.auth_kind);
-        let raw_secret = match patch.secret_name {
-            Some(value) => value,
-            None => current.secret_name,
-        };
-        let raw_header = match patch.auth_header {
-            Some(value) => value,
-            None => current.auth_header,
-        };
-        let (secret_name, auth_header) =
-            validate_auth_parts(auth_kind, raw_secret.as_deref(), raw_header.as_deref())?;
-        if let Some(secret) = secret_name.as_ref() {
-            self.ensure_secret_exists(workspace, secret, &endpoint_url, auth_kind)
-                .await?;
+        let supplied_token = patch
+            .token
+            .as_ref()
+            .map(|secret| secret.expose().trim())
+            .filter(|value| !value.is_empty());
+        if managed {
+            return self
+                .update_managed(
+                    tenant,
+                    id,
+                    &current,
+                    &display_name,
+                    supplied_token,
+                    &patch,
+                    now,
+                )
+                .await;
         }
-        if managed && secret_name.as_ref().map(SecretName::as_str) != Some(current.slug.as_str()) {
+
+        let plan = plan_custom_update(&current, &patch, supplied_token)?;
+        let enabled = patch.enabled.unwrap_or(current.enabled);
+        let key_name = mcp_token_key(id);
+        let (next_secret_name, credential_changed) = match &plan.token_action {
+            TokenAction::Keep => (current.secret_name.clone(), false),
+            TokenAction::Write(_) => (Some(key_name.clone()), true),
+            TokenAction::Clear => (None, current.secret_name.is_some()),
+        };
+
+        let mut tx = sqlx::Transaction::begin(self.database.acquire().await?, None)
+            .await
+            .map_err(query("begin organization mcp server update"))?;
+        let announcement = match plan.token_action {
+            TokenAction::Keep => afd_turns::view::activity::Announcement::default(),
+            TokenAction::Write(body) => {
+                self.vault
+                    .tenant_upsert_in(&mut tx, tenant, &key_name, &body, now)
+                    .await?
+            }
+            TokenAction::Clear => {
+                if let Some(existing) = current
+                    .secret_name
+                    .as_deref()
+                    .filter(|name| name.starts_with(MCP_TOKEN_KEY_PREFIX))
+                {
+                    let _ = self
+                        .vault
+                        .tenant_delete_in(&mut tx, tenant, existing)
+                        .await?;
+                }
+                afd_turns::view::activity::Announcement::default()
+            }
+        };
+        let updated: Option<ServerRow> = sqlx::query_as(UPDATE_SERVER)
+            .bind(id)
+            .bind(tenant)
+            .bind(&display_name)
+            .bind(&plan.endpoint_url)
+            .bind(plan.auth_kind.as_str())
+            .bind(next_secret_name.as_deref())
+            .bind(plan.auth_header.as_deref())
+            .bind(enabled)
+            .bind(now.to_sqlx())
+            .bind(patch.expected_version)
+            .bind(credential_changed)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(query("update organization mcp server"))?;
+        match updated {
+            Some(row) => {
+                self.vault
+                    .commit_activity(tx, announcement)
+                    .await
+                    .map_err(query("commit organization mcp server update"))?;
+                Ok(row.into_record())
+            }
+            None if patch.expected_version.is_some() => Err(raise::mcp_version_conflict()),
+            None => Err(raise::mcp_server_not_found()),
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal helper splitting managed hosted-MCP patch path out of update"
+    )]
+    async fn update_managed(
+        &self,
+        tenant: &Uuid7,
+        id: &Uuid7,
+        current: &McpServerRecord,
+        display_name: &str,
+        supplied_token: Option<&str>,
+        patch: &McpServerPatch,
+        now: Timestamp,
+    ) -> Result<McpServerRecord> {
+        if supplied_token.is_some()
+            || patch
+                .endpoint_url
+                .as_ref()
+                .is_some_and(|url| url.as_str() != current.endpoint_url)
+            || patch
+                .auth_kind
+                .is_some_and(|kind| kind != current.auth_kind)
+            || patch.auth_header.is_some()
+        {
             return Err(super::hosted::managed_error());
         }
         let enabled = patch.enabled.unwrap_or(current.enabled);
         let mut conn = self.database.acquire().await?;
         let updated: Option<ServerRow> = sqlx::query_as(UPDATE_SERVER)
             .bind(id)
-            .bind(workspace)
-            .bind(&display_name)
-            .bind(&endpoint_url)
-            .bind(auth_kind.as_str())
-            .bind(secret_name.as_ref().map(SecretName::as_str))
-            .bind(auth_header.as_deref())
+            .bind(tenant)
+            .bind(display_name)
+            .bind(&current.endpoint_url)
+            .bind(current.auth_kind.as_str())
+            .bind(current.secret_name.as_deref())
+            .bind(current.auth_header.as_deref())
             .bind(enabled)
             .bind(now.to_sqlx())
             .bind(patch.expected_version)
+            .bind(false)
             .fetch_optional(conn.as_mut())
             .await
-            .map_err(query("update workspace mcp server"))?;
+            .map_err(query("update hosted mcp server"))?;
         match updated {
             Some(row) => Ok(row.into_record()),
             None if patch.expected_version.is_some() => Err(raise::mcp_version_conflict()),
@@ -304,33 +412,139 @@ impl McpServers {
         }
     }
 
-    /// Deletes an MCP server by id. Returns `true` if a row was removed.
+    /// Deletes an MCP server by id and removes its inline organization credential.
+    /// Returns `true` if a row was removed.
     ///
     /// # Errors
     /// Reports datastore unavailability or query failure.
-    pub async fn delete(&self, workspace: &Uuid7, id: &Uuid7) -> Result<bool> {
+    pub async fn delete(&self, tenant: &Uuid7, id: &Uuid7) -> Result<bool> {
         let mut tx = sqlx::Transaction::begin(self.database.acquire().await?, None)
             .await
             .map_err(query("begin MCP removal"))?;
         let removed: Option<(String, Option<String>, String)> = sqlx::query_as(DELETE_SERVER)
             .bind(id)
-            .bind(workspace)
+            .bind(tenant)
             .fetch_optional(&mut *tx)
             .await
-            .map_err(query("delete workspace mcp server"))?;
-        if let Some((slug, secret, endpoint)) = &removed
-            && secret.as_ref() == Some(slug)
-            && Provider::resolve_on(&mut tx, slug)
-                .await
-                .map_err(query("read the app behind an MCP server"))?
-                .and_then(Provider::mcp_resource)
-                == Some(endpoint.as_str())
-        {
-            return Err(super::hosted::managed_error());
+            .map_err(query("delete organization mcp server"))?;
+        if let Some((slug, secret, endpoint)) = &removed {
+            if secret.as_ref() == Some(slug)
+                && Provider::resolve_on(&mut tx, slug)
+                    .await
+                    .map_err(query("read the app behind an MCP server"))?
+                    .and_then(Provider::mcp_resource)
+                    == Some(endpoint.as_str())
+            {
+                return Err(super::hosted::managed_error());
+            }
+            if let Some(key) = secret
+                .as_deref()
+                .filter(|name| name.starts_with(MCP_TOKEN_KEY_PREFIX))
+            {
+                let _ = self.vault.tenant_delete_in(&mut tx, tenant, key).await?;
+            }
         }
         tx.commit().await.map_err(query("commit MCP removal"))?;
         Ok(removed.is_some())
     }
+}
+
+struct CustomUpdatePlan {
+    endpoint_url: String,
+    auth_kind: AuthKind,
+    auth_header: Option<String>,
+    token_action: TokenAction,
+}
+
+fn plan_custom_update(
+    current: &McpServerRecord,
+    patch: &McpServerPatch,
+    supplied_token: Option<&str>,
+) -> Result<CustomUpdatePlan> {
+    let current_endpoint_norm = McpEndpointUrl::parse(&current.endpoint_url)
+        .map_or_else(|_| current.endpoint_url.clone(), |u| u.as_str().to_owned());
+    let endpoint_url = patch.endpoint_url.as_ref().map_or_else(
+        || current_endpoint_norm.clone(),
+        |url| url.as_str().to_owned(),
+    );
+    let auth_kind = patch.auth_kind.unwrap_or(current.auth_kind);
+    let raw_header = match &patch.auth_header {
+        Some(value) => value.as_deref(),
+        None if auth_kind == AuthKind::HeaderSecret => current.auth_header.as_deref(),
+        None => None,
+    };
+    let (auth_header, token_action) = match auth_kind {
+        AuthKind::None => {
+            if supplied_token.is_some() || raw_header.is_some_and(|h| !h.trim().is_empty()) {
+                return Err(raise::mcp_invalid_input(
+                    "auth_kind=none accepts neither token nor auth_header",
+                ));
+            }
+            (None, TokenAction::Clear)
+        }
+        AuthKind::BearerSecret => {
+            if raw_header.is_some_and(|h| !h.trim().is_empty()) {
+                return Err(raise::mcp_invalid_input(
+                    "auth_kind=bearer_secret does not accept auth_header",
+                ));
+            }
+            let routing_changed =
+                current_endpoint_norm != endpoint_url || current.auth_kind != auth_kind;
+            let action = resolve_token_action(
+                supplied_token,
+                current.secret_name.is_some(),
+                routing_changed,
+            )?;
+            (None, action)
+        }
+        AuthKind::HeaderSecret => {
+            let header = raw_header
+                .map(validate_auth_header)
+                .transpose()?
+                .ok_or_else(|| {
+                    raise::mcp_invalid_input("auth_kind=header_secret requires auth_header")
+                })?;
+            let same_header = current
+                .auth_header
+                .as_deref()
+                .is_some_and(|existing| existing.eq_ignore_ascii_case(&header));
+            let routing_changed = current_endpoint_norm != endpoint_url
+                || current.auth_kind != auth_kind
+                || !same_header;
+            let action = resolve_token_action(
+                supplied_token,
+                current.secret_name.is_some(),
+                routing_changed,
+            )?;
+            (Some(header), action)
+        }
+    };
+    Ok(CustomUpdatePlan {
+        endpoint_url,
+        auth_kind,
+        auth_header,
+        token_action,
+    })
+}
+
+enum TokenAction {
+    Keep,
+    Write(afd_vault::SecretBody),
+    Clear,
+}
+
+fn resolve_token_action(
+    supplied: Option<&str>,
+    has_existing: bool,
+    routing_changed: bool,
+) -> Result<TokenAction> {
+    if let Some(raw) = supplied {
+        return Ok(TokenAction::Write(validate_inline_token(raw)?));
+    }
+    if has_existing && !routing_changed {
+        return Ok(TokenAction::Keep);
+    }
+    Err(raise::mcp_secret_not_found())
 }
 
 fn is_unique_violation(err: &sqlx::Error) -> bool {

@@ -15,7 +15,7 @@ async fn a_disconnect_whose_routing_delete_fails_keeps_its_handle() {
     round
         .grants()
         .land(
-            &round.workspace,
+            &round.tenant,
             PROVIDER,
             &grant(&account(&round, ACCOUNT_A)),
             now,
@@ -26,7 +26,7 @@ async fn a_disconnect_whose_routing_delete_fails_keeps_its_handle() {
 
     let refused = round
         .grants()
-        .forget(&round.workspace, PROVIDER)
+        .forget(&round.tenant, PROVIDER)
         .await
         .expect_err("the routing delete is refused");
 

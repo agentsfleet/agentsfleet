@@ -137,20 +137,20 @@ impl Connectors {
             )
             .instrument(tracing::info_span!("oauth.discover", provider))
             .await?;
-        let workspace = finishing.spent.workspace();
+        let tenant = finishing.spent.tenant();
         let subject = Some(finishing.spent.authenticated_subject.as_str());
         self.grants
-            .land_for(workspace, finishing.provider, &grant, now, subject)
+            .land_for(tenant, finishing.provider, &grant, now, subject)
             .instrument(tracing::info_span!("vault.land", provider))
             .await?;
         if let Some(registrar) = pending_webhook {
             let connectors = self.clone();
-            let workspace = workspace.clone();
+            let tenant = tenant.clone();
             let span = tracing::info_span!("webhook.register", provider);
             self.webhook_tasks.spawn(
                 async move {
                     connectors
-                        .finish_pending_webhook(&workspace, registrar.as_ref())
+                        .finish_pending_webhook(&tenant, registrar.as_ref())
                         .await;
                 }
                 .instrument(span),
@@ -165,9 +165,9 @@ impl Connectors {
         finishing: Finishing<'_>,
         now: Timestamp,
     ) -> Result<Landed> {
-        let workspace = finishing.spent.workspace();
+        let tenant = finishing.spent.tenant();
         if finishing.unsubscribed {
-            let _forgotten = self.grants.forget(workspace, finishing.provider).await?;
+            let _forgotten = self.grants.forget(tenant, finishing.provider).await?;
             return Ok(Landed::Disconnected);
         }
         let Some(user_key) = crate::subscription::usable_user_key(finishing.user_key) else {
@@ -195,14 +195,14 @@ impl Connectors {
         let grant = parse::pushover(&user_key, connected_at);
         let subject = Some(finishing.spent.authenticated_subject.as_str());
         self.grants
-            .land_for(workspace, finishing.provider, &grant, now, subject)
+            .land_for(tenant, finishing.provider, &grant, now, subject)
             .await?;
         Ok(Landed::Connected)
     }
 
     async fn finish_pending_webhook(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         registrar: &dyn crate::WebhookRegistrar,
     ) {
         let pinned = self.exchange.pinned_endpoint();
@@ -214,7 +214,7 @@ impl Connectors {
         let provider_id = provider.id();
         match self
             .grants
-            .set_install_webhook_id(workspace, provider, account_id, &webhook_id)
+            .set_install_webhook_id(tenant, provider, account_id, &webhook_id)
             .await
         {
             Ok(0) => {

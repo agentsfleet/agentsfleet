@@ -3,7 +3,7 @@
 
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::test_util::{InstallSeed, mint_id};
-use afd_vault::{Kind, SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -86,16 +86,16 @@ async fn integration_a_secret_beside_a_connected_app_and_unplaceable_rows() {
     )
     .expect("raw");
     harness::vault(f.database.clone())
-        .create(
-            &f.tenant_ws,
-            &SecretName::parse("linear").expect("name"),
+        .tenant_upsert(
+            &f.tenant,
+            "linear",
             &SecretBody::parse(&raw, Kind::Connection).expect("body"),
             afd_db::test_util::SEEDED_AT,
         )
         .await
         .expect("linear handle");
     let mut conn = f.database.acquire().await.expect("conn");
-    InstallSeed::new("linear", &format!("L{}", mint_id()), &f.tenant_ws)
+    InstallSeed::new("linear", &format!("L{}", mint_id()), &f.tenant)
         .insert(&mut *conn)
         .await
         .expect("linear install");

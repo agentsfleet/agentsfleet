@@ -122,7 +122,7 @@ async fn the_person_who_started_the_round_trip_may_finish_it() {
         .verify(Provider::Slack, &secret(), &presented, STARTER, NOW)
         .expect("the starter's own state verifies for them");
 
-    assert_eq!(verified.workspace(), WORKSPACE);
+    assert_eq!(verified.tenant(), WORKSPACE);
     assert_eq!(
         verified.nonce(),
         NONCE,

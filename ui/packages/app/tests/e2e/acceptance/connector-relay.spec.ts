@@ -2,7 +2,7 @@
  * connector-relay.spec.ts — every provider's connect mints the callback the
  * dashboard actually serves, spelled the way a provider registration holds it.
  *
- * Wire: fixture-user Bearer → POST /v1/workspaces/{ws}/connectors/{provider}/connect
+ * Wire: fixture-user Bearer → POST /v1/tenants/me/connectors/{provider}/connect?workspace_id={ws}
  * → read `redirect_uri` out of the URL the daemon minted → compare against the
  * route this dashboard mounts. No browser, because the assertion is about a
  * string the daemon composes, not about a page.
@@ -86,7 +86,7 @@ test.describe("connector relay", () => {
     const tenant = clientFor(FIXTURE_KEY.regular);
 
     const catalogue = await tenant.get<CatalogueEntry[]>(
-      `/v1/workspaces/${workspaceId}/connectors`,
+      `/v1/tenants/me/connectors?workspace_id=${workspaceId}`,
     );
     const shipped = catalogue.map((entry) => entry.id);
     // The floor, not the subject: a catalogue that lost a provider would leave
@@ -105,7 +105,7 @@ test.describe("connector relay", () => {
     const minted: string[] = [];
     for (const provider of connectable) {
       const started = await tenant.post<ConnectStarted>(
-        `/v1/workspaces/${workspaceId}/connectors/${provider}/connect`,
+        `/v1/tenants/me/connectors/${provider}/connect?workspace_id=${workspaceId}`,
         {},
       );
 

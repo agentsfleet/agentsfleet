@@ -145,9 +145,9 @@ fn zoho_handle() -> Value {
 }
 
 /// The ask `handle` makes in `workspace`, under `github_access`.
-fn ask<'a>(workspace_id: &'a Uuid7, handle: &'a Value, github_access: GithubAccess) -> Ask<'a> {
+fn ask<'a>(tenant_id: &'a Uuid7, handle: &'a Value, github_access: GithubAccess) -> Ask<'a> {
     Ask {
-        workspace_id,
+        tenant_id,
         handle,
         github_access,
         now: NOW,

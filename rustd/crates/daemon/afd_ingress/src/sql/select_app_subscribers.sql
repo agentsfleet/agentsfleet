@@ -1,7 +1,7 @@
--- The active fleets of one workspace subscribed to a provider's App events,
+-- The active fleets of one organization subscribed to a provider's App events,
 -- excluding fleets with an active access restriction on that provider.
 --
--- $1 workspace · $2 the status a fleet must hold · $3 the App event trigger type
+-- $1 tenant · $2 the status a fleet must hold · $3 the App event trigger type
 -- $4 provider · $5 vault namespace
 SELECT f.id AS fleet_id,
        f.workspace_id AS workspace_id,
@@ -14,7 +14,7 @@ SELECT f.id AS fleet_id,
        t.secret_name
 FROM fleet.triggers t
 JOIN fleet.fleets f ON f.id = t.fleet_id AND f.workspace_id = t.workspace_id
-WHERE t.workspace_id = $1
+WHERE f.tenant_id = $1
   AND f.status = $2
   AND t.trigger_type = $3
   AND t.source = $4

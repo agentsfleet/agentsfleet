@@ -86,10 +86,17 @@ async fn connect_github(held: &Assigned) {
         af_core::clock::now(),
     )
     .await;
-    let seed = InstallSeed::new(Provider::GitHub.id(), &installation, &held.scene.workspace);
-    seed.insert(&mut *held.connection().await)
+    let mut conn = held.connection().await;
+    let tenant: af_core::id::Uuid7 =
+        sqlx::query_scalar("SELECT tenant_id FROM identity.workspaces WHERE id = $1")
+            .bind(&held.scene.workspace)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("workspace tenant");
+    let seed = InstallSeed::new(Provider::GitHub.id(), &installation, &tenant);
+    seed.insert(&mut *conn)
         .await
-        .expect("the installation maps to the workspace");
+        .expect("the installation maps to the organization");
 }
 
 /// The held fleet's access restrictions and its restore cards.

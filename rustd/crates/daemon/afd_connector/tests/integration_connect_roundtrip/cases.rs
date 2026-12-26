@@ -25,7 +25,7 @@ async fn a_jira_connect_lands_a_grant_naming_the_site_it_was_scoped_to() {
     assert_eq!(field_of(&grant, "label"), None);
     let handle = round
         .grants()
-        .grant_handle(&round.workspace, Provider::Jira)
+        .grant_handle(&round.tenant, Provider::Jira)
         .await
         .expect("grant handle reads")
         .expect("Jira handle exists");
@@ -34,7 +34,7 @@ async fn a_jira_connect_lands_a_grant_naming_the_site_it_was_scoped_to() {
     assert_eq!(handle.field("label"), Some(vendor::SITE_NAME));
     let conn = round
         .grants()
-        .connection(&round.workspace, Provider::Jira)
+        .connection(&round.tenant, Provider::Jira)
         .await
         .expect("connection reads")
         .expect("Jira is connected");
@@ -113,7 +113,7 @@ async fn an_unsubscribe_lands_after_its_app_is_retired() {
     let pushover = publish_app(&round.lane, entry.clone()).await;
     round.configure(pushover).await;
     round
-        .seal_into(&round.workspace, pushover.grant_key(), b"{}")
+        .seal_tenant(&round.tenant, pushover.grant_key(), b"{}")
         .await;
     let (_consent, spent) = begin(&round, pushover).await;
     let retired = serde_json::json!({"retired": true});
@@ -134,7 +134,9 @@ async fn an_unsubscribe_lands_after_its_app_is_retired() {
     };
     let landed = round.connectors.finish(returned, NOW).await;
     assert_eq!(landed.expect("a disconnect"), Landed::Disconnected);
-    let held = round.vault.find(&round.workspace, pushover.grant_key());
+    let held = round
+        .vault
+        .tenant_load_with_kind(&round.tenant, pushover.grant_key());
     assert!(held.await.expect("the vault read runs").is_none());
     round.drop_private().await;
 }
@@ -157,7 +159,7 @@ pub(super) fn field_of<'g>(grant: &'g serde_json::Value, name: &str) -> Option<&
 pub(super) async fn start(round: &Round, provider: Provider) -> Started {
     let starting = Starting {
         admin: &round.admin,
-        workspace: &round.workspace,
+        tenant: &round.tenant,
         provider,
         subject: SUBJECT,
         redirect_uri: REDIRECT_URI,

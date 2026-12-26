@@ -126,29 +126,29 @@ impl<'a> FleetRepositorySeed<'a> {
     }
 }
 
-/// One outside account's install, mapped to a workspace, stamped by the
-/// database's `now()` unless the suite says so.
+/// One outside account's install, mapped to an organization (tenant), stamped
+/// by the database's `now()` unless the suite says so.
 #[derive(Debug, Clone, Copy)]
 #[must_use = "a seed writes nothing until `insert` runs"]
 pub struct InstallSeed<'a> {
     provider: &'a str,
     external_account_id: &'a str,
-    workspace_id: &'a Uuid7,
+    tenant_id: &'a Uuid7,
     metadata_json: Option<&'a str>,
     created_at: Option<Timestamp>,
 }
 
 impl<'a> InstallSeed<'a> {
-    /// `provider`'s account `external_account_id`, routed to `workspace_id`.
+    /// `provider`'s account `external_account_id`, routed to `tenant_id`.
     pub const fn new(
         provider: &'a str,
         external_account_id: &'a str,
-        workspace_id: &'a Uuid7,
+        tenant_id: &'a Uuid7,
     ) -> Self {
         Self {
             provider,
             external_account_id,
-            workspace_id,
+            tenant_id,
             metadata_json: None,
             created_at: None,
         }
@@ -169,7 +169,7 @@ impl<'a> InstallSeed<'a> {
     /// Writes the row, answering the install's minted id.
     ///
     /// # Errors
-    /// [`crate::Error`] when the insert fails: a missing workspace, or the
+    /// [`crate::Error`] when the insert fails: a missing tenant, or the
     /// account already installed.
     pub async fn insert<'e>(self, executor: impl PgExecutor<'e>) -> Result<Uuid7> {
         let id = super::mint_id();
@@ -177,7 +177,7 @@ impl<'a> InstallSeed<'a> {
             .bind(&id)
             .bind(self.provider)
             .bind(self.external_account_id)
-            .bind(self.workspace_id)
+            .bind(self.tenant_id)
             .bind(self.created_at.map(Timestamp::to_sqlx))
             .bind(self.metadata_json)
             .execute(executor)

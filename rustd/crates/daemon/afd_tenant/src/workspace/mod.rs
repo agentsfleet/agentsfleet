@@ -176,6 +176,89 @@ impl Workspaces {
         Ok(tenant)
     }
 
+    /// Resolves the caller's organization membership and role (owner or invited member)
+    /// for organization-scoped `/v1/tenants/me/*` routes.
+    ///
+    /// A credential pinned to one workspace (`workspace_scope`) resolves strictly
+    /// through that workspace so it can never escape into another organization.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer or an unrecognized role spelling.
+    pub async fn resolve_tenant(&self, principal: &Principal) -> Result<Option<Access>> {
+        let Some(person) = principal.person() else {
+            return Ok(None);
+        };
+        if let Some(ceiling) = person.workspace_scope() {
+            return self.authorize(principal, ceiling).await;
+        }
+        let mut connection = self.database.acquire().await?;
+        let row: Option<HeldRow> = sqlx::query_as(sql::SELECT_USER_TENANT_ACCESS)
+            .bind(person.subject().as_str())
+            .fetch_optional(connection.as_mut())
+            .await
+            .map_err(error::query("resolve tenant access"))?;
+        row.map(|row| {
+            let (tenant, user, role) = row.parse()?;
+            Ok(Access {
+                tenant,
+                user: Some(user),
+                grant: Grant::Membership(role),
+            })
+        })
+        .transpose()
+    }
+
+    /// Verifies that `principal` holds a membership in `tenant` (or platform-wide override).
+    ///
+    /// A credential pinned to one workspace (`workspace_scope`) is authorized only
+    /// when that workspace belongs to `tenant`. The platform-wide override verifies
+    /// both that `tenant` exists and that the operator still holds a local user row.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer or an unrecognized role spelling.
+    pub async fn authorize_tenant(
+        &self,
+        principal: &Principal,
+        tenant: &Uuid7,
+    ) -> Result<Option<Access>> {
+        let Some(person) = principal.person() else {
+            return Ok(None);
+        };
+        if let Some(ceiling) = person.workspace_scope() {
+            let access = self.authorize(principal, ceiling).await?;
+            return Ok(access.filter(|resolved| resolved.tenant == *tenant));
+        }
+        let mut connection = self.database.acquire().await?;
+        let row: Option<HeldRow> = sqlx::query_as(sql::AUTHORIZE_TENANT)
+            .bind(tenant)
+            .bind(person.subject().as_str())
+            .fetch_optional(connection.as_mut())
+            .await
+            .map_err(error::query("authorize tenant"))?;
+        if let Some(row) = row {
+            let (tenant, user, role) = row.parse()?;
+            return Ok(Some(Access {
+                tenant,
+                user: Some(user),
+                grant: Grant::Membership(role),
+            }));
+        }
+        if person.scopes().contains(Scope::WorkspaceAny) {
+            let verified: Option<Uuid7> = sqlx::query_scalar(sql::SELECT_TENANT_OVERRIDE)
+                .bind(tenant)
+                .bind(person.subject().as_str())
+                .fetch_optional(connection.as_mut())
+                .await
+                .map_err(error::query("resolve tenant override"))?;
+            return Ok(verified.map(|tenant| Access {
+                tenant,
+                user: None,
+                grant: Grant::Platform,
+            }));
+        }
+        Ok(None)
+    }
+
     /// Reads the profile row for an authenticated provider `subject`.
     ///
     /// # Errors

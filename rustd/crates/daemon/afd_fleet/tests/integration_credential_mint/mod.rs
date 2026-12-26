@@ -194,9 +194,14 @@ async fn supersede(fixtures: &Fixtures, fleet: &Uuid7) {
 /// a test that wrote unsealed bytes would prove the mint works against rows
 /// production could never produce.
 async fn seed_handle(fixtures: &Fixtures, workspace: &Uuid7, name: &str, handle: &str) {
+    let tenant = fixtures.tenant_of(workspace).await;
     let kek = Kek::from_hex(FIXTURE_KEK_HEX).expect("the fixture key is well formed");
     let sealed = Sealer::new()
-        .seal(&kek, &Aad::new(workspace.as_str(), name), handle.as_bytes())
+        .seal(
+            &kek,
+            &Aad::tenant_secret_current(tenant.as_str(), name),
+            handle.as_bytes(),
+        )
         .expect("the fixture handle seals");
 
     let mut connection = fixtures
@@ -205,14 +210,14 @@ async fn seed_handle(fixtures: &Fixtures, workspace: &Uuid7, name: &str, handle:
         .await
         .expect("a pooled connection");
     sqlx::query(
-        "INSERT INTO vault.secrets
-           (id, workspace_id, key_name, dek_ciphertext, dek_nonce, dek_tag,
+        "INSERT INTO vault.tenant_secrets
+           (id, tenant_id, key_name, dek_ciphertext, dek_nonce, dek_tag,
             secret_nonce, secret_ciphertext, secret_tag, kek_version, meta_kind, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'connection', now(), now())
-         ON CONFLICT (workspace_id, key_name) DO NOTHING",
+         ON CONFLICT (tenant_id, key_name) DO NOTHING",
     )
     .bind(mint_id())
-    .bind(workspace)
+    .bind(&tenant)
     .bind(name)
     .bind(sealed.wrapped_dek())
     .bind(sealed.dek_nonce().as_slice())
@@ -223,7 +228,7 @@ async fn seed_handle(fixtures: &Fixtures, workspace: &Uuid7, name: &str, handle:
     .bind(sealed.kek_version())
     .execute(&mut *connection)
     .await
-    .expect("the vault row must insert");
+    .expect("the tenant vault row must insert");
 }
 
 /// Explicitly blocks `service` on `fleet` via `fleet.access_restrictions`.

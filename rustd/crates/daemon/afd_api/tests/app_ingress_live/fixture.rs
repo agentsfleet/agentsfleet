@@ -24,7 +24,7 @@ use af_core::id::Uuid7;
 use af_wire::trigger_verb::TriggerKind;
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{FleetSeed, InstallSeed, TestDatabase, WorkspaceSeed, mint_id};
+use afd_db::test_util::{FleetSeed, InstallSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
 use afd_tenant::test_util::{Signup, sign_up};
 use afd_vault::{Kind, SecretBody, SecretName};
 
@@ -82,6 +82,7 @@ pub(super) struct Fixture {
     bus: afd_bus::Handle,
     subject: String,
     tenant: Uuid7,
+    other_tenant: Uuid7,
     /// Where the App's own signing secret lives.
     admin: Uuid7,
     /// Where the fleets an installation wakes live.
@@ -101,6 +102,7 @@ impl Fixture {
             bus: harness::bus().await,
             subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
             tenant: mint_id(),
+            other_tenant: mint_id(),
             admin: mint_id(),
             workspace: mint_id(),
             user: mint_id(),
@@ -126,8 +128,8 @@ impl Fixture {
     pub(super) async fn seed(&self, mapped: Mapped) {
         self.seed_rows().await;
         match mapped {
-            Mapped::ToWorkspace => self.map_installation(&self.workspace).await,
-            Mapped::ToOtherWorkspace => self.map_installation(&self.admin).await,
+            Mapped::ToWorkspace => self.map_installation(&self.tenant).await,
+            Mapped::ToOtherWorkspace => self.map_installation(&self.other_tenant).await,
             Mapped::Nowhere => {}
         }
         let text = str::from_utf8(APP_SECRET).expect("the fixture secret is text");
@@ -160,6 +162,11 @@ impl Fixture {
         )
         .await;
         let mut connection = self.database.acquire().await.expect("an API connection");
+        TenantSeed::new(&self.other_tenant)
+            .name("app-ingress-other")
+            .insert(&mut *connection)
+            .await
+            .expect("the other tenant seeds");
         WorkspaceSeed::new(&self.admin, &self.tenant)
             .name("platform-admin")
             .insert(&mut *connection)
@@ -191,13 +198,13 @@ impl Fixture {
         .await;
     }
 
-    /// Maps the delivery's installation to `workspace`.
-    async fn map_installation(&self, workspace: &Uuid7) {
+    /// Maps the delivery's installation to `tenant`.
+    async fn map_installation(&self, tenant: &Uuid7) {
         let mut connection = self.database.acquire().await.expect("an API connection");
-        InstallSeed::new(PROVIDER, &self.installation, workspace)
+        InstallSeed::new(PROVIDER, &self.installation, tenant)
             .insert(&mut *connection)
             .await
-            .expect("the installation maps to a workspace");
+            .expect("the installation maps to a tenant");
     }
 
     /// The captured delivery, addressed to THIS fixture's installation.
@@ -272,11 +279,12 @@ impl Fixture {
             .execute(&mut *transaction)
             .await
             .expect("the sealed App secret cleans up");
-        sqlx::query("DELETE FROM identity.tenants WHERE id = $1")
+        sqlx::query("DELETE FROM identity.tenants WHERE id IN ($1, $2)")
             .bind(&self.tenant)
+            .bind(&self.other_tenant)
             .execute(&mut *transaction)
             .await
-            .expect("the tenant cascades away");
+            .expect("the tenants cascade away");
         transaction.commit().await.expect("the cleanup commits");
         drop(connection);
         drop(self.database);

@@ -109,13 +109,11 @@ async fn integration_notify_vendor_refusal_preserves_connection_and_maps_deadlin
             .contains("HTTP 400")
     );
     // Connection is NOT auto-forgotten on 4xx send failure.
+    let tenant = fixtures.tenant_of(&scenario.live.workspace).await;
     let still_present = scenario
         .plane
         .vault
-        .load(
-            &scenario.live.workspace,
-            &afd_vault::SecretName::parse("pushover").expect("name"),
-        )
+        .tenant_load_with_kind(&tenant, "pushover")
         .await
         .expect("vault read");
     assert!(
@@ -185,7 +183,7 @@ async fn integration_notify_handles_corrupt_bags_missing_admin_invalid_credentia
             &scenario.admin,
             "app-pushover",
             Kind::CustomSecret,
-            &json!({"token": "demo-tok"}),
+            &json!({"token": "demo-tok", "host": "api.pushover.net"}),
         )
         .await;
     assert_eq!(

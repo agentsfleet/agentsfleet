@@ -84,7 +84,7 @@ async fn an_unconfigured_platform_degrades_only_the_connectors_it_cannot_serve()
             .exchange(
                 static_connector,
                 Ask {
-                    workspace_id: &workspace,
+                    tenant_id: &workspace,
                     handle: &static_handle,
                     github_access: GithubAccess::Full,
                     now: NOW,

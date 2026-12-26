@@ -53,12 +53,13 @@ async fn revoked(case: &Case) {
         .shared_lane()
         .open(afd_db::config::DbRole::Migrator, &[])
         .await;
-    let removed =
-        sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1 AND key_name = 'github'")
-            .bind(&case.scope.workspace_id)
-            .execute(&mut *owner.acquire().await.expect("the owner's connection"))
-            .await
-            .expect("the installation handle is removed");
+    let removed = sqlx::query(
+        "DELETE FROM vault.tenant_secrets WHERE tenant_id = $1 AND key_name = 'github'",
+    )
+    .bind(&case.held.acquired.opened.tenant_id)
+    .execute(&mut *owner.acquire().await.expect("the owner's connection"))
+    .await
+    .expect("the installation handle is removed");
     owner.close().await;
     assert_eq!(removed.rows_affected(), 1, "the workspace held its handle");
     let capture = Capture::install();

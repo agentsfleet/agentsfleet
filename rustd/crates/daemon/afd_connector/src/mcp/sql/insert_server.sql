@@ -1,6 +1,6 @@
 INSERT INTO connector.mcp_servers (
     id,
-    workspace_id,
+    tenant_id,
     name,
     display_name,
     endpoint_url,
@@ -17,7 +17,7 @@ INSERT INTO connector.mcp_servers (
 )
 RETURNING
     id,
-    workspace_id,
+    tenant_id,
     name AS slug,
     display_name,
     endpoint_url,

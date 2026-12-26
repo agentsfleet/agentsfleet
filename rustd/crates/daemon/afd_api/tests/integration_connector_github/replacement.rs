@@ -31,8 +31,8 @@ async fn a_reconnect_of_the_same_installation_refreshes_rather_than_refuses() {
     assert_eq!(provider.exchanges(), 2);
     assert_eq!(
         fixture.routed_to(PROVIDER, &installation).await,
-        vec![fixture.workspace.as_str().to_owned()],
-        "one row, still this workspace's"
+        vec![fixture.tenant.as_str().to_owned()],
+        "one row, still this organization's"
     );
     assert_eq!(
         fixture.stored_secret_names().await,
@@ -81,8 +81,8 @@ async fn a_second_installation_replaces_the_first_rather_than_joining_it() {
     );
     assert_eq!(
         fixture.routed_to(PROVIDER, &second).await,
-        vec![fixture.workspace.as_str().to_owned()],
-        "the second installation is the one this workspace routes"
+        vec![fixture.tenant.as_str().to_owned()],
+        "the second installation is the one this organization routes"
     );
     assert_eq!(
         fixture.stored_secret_names().await,

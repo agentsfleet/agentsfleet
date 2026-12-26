@@ -2,7 +2,7 @@
 WITH locked AS MATERIALIZED (
     SELECT id, refresh_expires_at
     FROM connector.mcp_servers
-    WHERE workspace_id = $1 AND name = $2 AND secret_name = name
+    WHERE tenant_id = $1 AND name = $2 AND secret_name = name
     FOR UPDATE
 ), observed AS MATERIALIZED (
     SELECT id, refresh_expires_at, clock_timestamp() AS acquired_at FROM locked

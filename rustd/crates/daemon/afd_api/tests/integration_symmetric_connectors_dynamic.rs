@@ -172,8 +172,8 @@ async fn integration_jira_inbound_bearer_and_hmac_events() {
         )
         .await;
     fixture
-        .seal(
-            &fixture.workspace,
+        .seal_tenant(
+            &fixture.tenant,
             "jira-webhook-secret",
             afd_vault::Kind::WebhookSecret,
             r#"{"webhook_secret":"jira-manual-admin-secret"}"#,

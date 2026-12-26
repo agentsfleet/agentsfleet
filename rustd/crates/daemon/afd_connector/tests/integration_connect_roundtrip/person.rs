@@ -30,7 +30,7 @@ async fn slack_person_authority_is_scoped_revocable_and_does_not_follow_a_reinst
     let grant = super::disconnect::grant(&team);
     round
         .grants()
-        .land(&round.workspace, Provider::Slack, &grant, NOW)
+        .land(&round.tenant, Provider::Slack, &grant, NOW)
         .await
         .expect("bot installation");
     assert!(
@@ -77,13 +77,13 @@ async fn slack_person_authority_is_scoped_revocable_and_does_not_follow_a_reinst
     assert!(!allowed(&round, &actor).await);
     round
         .grants()
-        .forget(&round.workspace, Provider::Slack)
+        .forget(&round.tenant, Provider::Slack)
         .await
         .expect("disconnect installation");
     let mut connection = round.database.acquire().await.expect("read cascaded links");
     let remaining: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM connector.person_links WHERE workspace_id = $1")
-            .bind(&round.workspace)
+        sqlx::query_scalar("SELECT count(*) FROM connector.person_links WHERE tenant_id = $1")
+            .bind(&round.tenant)
             .fetch_one(&mut *connection)
             .await
             .expect("links count");
@@ -91,7 +91,7 @@ async fn slack_person_authority_is_scoped_revocable_and_does_not_follow_a_reinst
     drop(connection);
     round
         .grants()
-        .land(&round.workspace, Provider::Slack, &grant, NOW)
+        .land(&round.tenant, Provider::Slack, &grant, NOW)
         .await
         .expect("new bot installation");
     assert!(
@@ -123,7 +123,7 @@ async fn allowed(round: &Round, actor: &str) -> bool {
 async fn link(round: &Round, team: &str, person: &str, subject: &str) -> u64 {
     afd_connector::grant::link_person(
         &mut round.database.acquire().await.expect("proof connection"),
-        &round.workspace,
+        &round.tenant,
         team,
         person,
         subject,

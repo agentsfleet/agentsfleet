@@ -224,7 +224,7 @@ impl Connectors {
                     return Ok(Started::NotConfigured);
                 };
                 let (state, _nonce) = self.issue_state(&starting, now).await?;
-                Self::log_connect_initiated(starting.workspace, starting.provider);
+                Self::log_connect_initiated(starting.tenant, starting.provider);
                 Ok(crate::subscription::subscribe_url(
                     flow,
                     &creds.subscription_code,
@@ -253,7 +253,7 @@ impl Connectors {
             return Ok(Started::NotConfigured);
         };
         let (state, nonce) = self.issue_state(&starting, now).await?;
-        Self::log_connect_initiated(starting.workspace, starting.provider);
+        Self::log_connect_initiated(starting.tenant, starting.provider);
         Ok(
             oauth::authorize_url(flow, &credentials.client_id, starting.redirect_uri, &state)
                 .and_then(|url| {
@@ -274,7 +274,7 @@ impl Connectors {
         let state = state::sign(
             binding,
             starting.secret,
-            starting.workspace.as_str(),
+            starting.tenant.as_str(),
             starting.subject,
             &nonce,
             now,
@@ -284,14 +284,14 @@ impl Connectors {
         Ok((state, nonce))
     }
 
-    fn log_connect_initiated(workspace: &Uuid7, provider: Provider) {
+    fn log_connect_initiated(tenant: &Uuid7, provider: Provider) {
         // Hoisted: the `log` bridge duplicates field expressions and llvm-cov
         // scores the dead copy.
-        let workspace_id = workspace.as_str();
+        let tenant_id = tenant.as_str();
         let provider_id = provider.id();
         {
             let event = &"connector_connect_initiated";
-            tracing::debug!(workspace_id, provider = provider_id, event);
+            tracing::debug!(tenant_id, provider = provider_id, event);
         };
     }
 
@@ -336,13 +336,29 @@ impl Connectors {
         let Some(subject) = verified.authenticated_subject.as_ref() else {
             return Ok(None);
         };
-        let workspace = Uuid7::parse(verified.workspace())?;
+        let tenant = Uuid7::parse(verified.tenant())?;
         Ok(nonce::consume(&self.database, provider, verified.nonce())
             .await?
             .then_some(Spent {
-                workspace,
+                tenant,
                 authenticated_subject: subject.clone(),
                 nonce: verified.nonce().to_owned(),
             }))
+    }
+
+    /// Reports whether `tenant` currently holds the `connector.installs` row
+    /// for `(provider, external_account_id)`.
+    ///
+    /// # Errors
+    /// Reports a database failure.
+    pub async fn install_held(
+        &self,
+        tenant: &Uuid7,
+        provider: Provider,
+        external_account_id: &str,
+    ) -> Result<bool> {
+        self.grants
+            .install_held(tenant, provider, external_account_id)
+            .await
     }
 }

@@ -20,27 +20,62 @@ const ASSUMED_SCHEME: &str = "https://";
 
 /// The canonical host `entry` names, or `None` when no host can be read from it.
 ///
-/// Drops scheme, port, path, userinfo, and trailing DNS root dot; lowercases
-/// domains; spells address literals without brackets. Idempotent: calling
-/// `canonical_host` on its own output (including bare IPv6 literals such as
-/// `::1`) returns the exact same host.
+/// Accepts a bare hostname/IP (with optional port) or an `http://` / `https://`
+/// URL and returns its canonical lowercase hostname (dropping scheme, port,
+/// path, and trailing DNS root dot; spelling IPv6 literals without brackets).
+/// Refuses non-HTTP(S) schemes, supplied URL credentials (userinfo), and
+/// malformed hosts. Idempotent: calling `canonical_host` on its own output
+/// (including bare IPv6 literals such as `::1`) returns the exact same host.
 #[must_use]
 pub fn canonical_host(entry: &str) -> Option<String> {
+    if entry.is_empty()
+        || entry
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return None;
+    }
     if let Ok(ip) = entry.parse::<Ipv6Addr>() {
         return Some(ip.to_string());
     }
-    let url = if entry.contains(SCHEME_SEPARATOR) {
+    let has_scheme = entry.contains(SCHEME_SEPARATOR);
+    let url = if has_scheme {
         Url::parse(entry)
     } else {
         Url::parse(&format!("{ASSUMED_SCHEME}{entry}"))
     };
     let mut parsed = url.ok()?;
-    if let Some(domain) = parsed.domain().and_then(|host| host.strip_suffix('.')) {
-        if domain.is_empty() || domain.ends_with('.') {
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    // Reject bare `@` inside the authority (e.g. `https://@api.example.com` or `@host`).
+    let authority = entry
+        .split_once(SCHEME_SEPARATOR)
+        .map_or(entry, |(_, rest)| rest)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("");
+    if authority.contains('@') {
+        return None;
+    }
+    let stripped_domain = parsed.domain().map(|domain| {
+        let stripped = domain.strip_suffix('.').unwrap_or(domain);
+        (stripped.len() != domain.len(), stripped.to_owned())
+    });
+    if let Some((had_trailing_dot, stripped)) = stripped_domain {
+        if stripped.is_empty()
+            || stripped.starts_with('.')
+            || stripped.ends_with('.')
+            || stripped.contains("..")
+        {
             return None;
         }
-        let stripped = domain.to_owned();
-        parsed.set_host(Some(&stripped)).ok()?;
+        if had_trailing_dot {
+            parsed.set_host(Some(&stripped)).ok()?;
+        }
     }
     parsed.host().map(|host| match host {
         Host::Domain(domain) => domain.to_ascii_lowercase(),

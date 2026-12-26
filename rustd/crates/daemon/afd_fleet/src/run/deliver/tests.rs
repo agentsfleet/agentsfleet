@@ -135,13 +135,7 @@ fn should_never_deliver_a_platform_key() {
         ),
     ];
     assert_eq!(
-        super::collect_credential_names(
-            &Restrictions::none(),
-            &[],
-            &BTreeSet::new(),
-            &entries,
-            &Registry::SHIPPED,
-        ),
+        super::collect_workspace_secret_names(&Restrictions::none(), &entries),
         ["manual-token"]
     );
 }
@@ -163,33 +157,41 @@ fn should_deliver_all_unrestricted_workspace_apps_including_github_and_host_boun
                 shape: Some(Shape::Token),
             },
         ),
-        summary("slack", Classified::Connection),
-        summary("pushover", Classified::Connection),
-        summary("linear", Classified::Connection),
-        summary("github", Classified::Connection),
     ];
+    let org_connections: Vec<String> = ["slack", "pushover", "linear", "github"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     assert_eq!(
-        super::collect_credential_names(
+        super::collect_workspace_secret_names(&Restrictions::none(), &entries),
+        ["stripe"]
+    );
+    assert_eq!(
+        super::collect_tenant_secret_names(
             &Restrictions::none(),
             &[],
             &BTreeSet::new(),
-            &entries,
+            &org_connections,
             &Registry::SHIPPED,
         ),
-        ["stripe", "linear", "github"]
+        ["linear", "github"]
     );
 
     // Restricting `github` or `stripe` removes only that resource on that fleet.
     let restricted = Restrictions::from_parts(["github"], std::iter::empty::<&str>());
     assert_eq!(
-        super::collect_credential_names(
+        super::collect_workspace_secret_names(&restricted, &entries),
+        ["stripe"]
+    );
+    assert_eq!(
+        super::collect_tenant_secret_names(
             &restricted,
             &[],
             &BTreeSet::new(),
-            &entries,
+            &org_connections,
             &Registry::SHIPPED,
         ),
-        ["stripe", "linear"]
+        ["linear"]
     );
 }
 
@@ -238,11 +240,15 @@ fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
     ];
     let hosted_mcp = super::hosted_mcp_allowed(&enabled);
     assert_eq!(
-        super::collect_credential_names(
+        super::collect_workspace_secret_names(&restrictions, &entries),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        super::collect_tenant_secret_names(
             &restrictions,
             &enabled,
             &hosted_mcp,
-            &entries,
+            &["notion-mcp".to_owned()],
             &Registry::SHIPPED,
         ),
         ["docs-token", "notion-mcp"]
@@ -324,14 +330,17 @@ fn should_not_deliver_the_pushover_connection() {
             },
         ),
     ];
-    let names = super::collect_credential_names(
+    let names = super::collect_workspace_secret_names(&Restrictions::none(), &entries);
+    let pushover = ["pushover".to_owned()];
+    let org_names = super::collect_tenant_secret_names(
         &Restrictions::none(),
         &[],
         &BTreeSet::new(),
-        &entries,
+        &pushover,
         &Registry::SHIPPED,
     );
     assert_eq!(names, ["api-token"]);
+    assert_eq!(org_names, Vec::<&str>::new());
     assert!(!names.contains(&"pushover"));
     assert!(!names.contains(&"app-pushover"));
 }

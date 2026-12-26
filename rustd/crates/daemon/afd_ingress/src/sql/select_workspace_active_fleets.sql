@@ -1,12 +1,13 @@
--- Active fleets in a workspace eligible to answer Slack mentions and DMs,
+-- Active fleets in an organization eligible to answer Slack mentions and DMs,
 -- excluding any fleet with an active access restriction on Slack (`vault`, 'slack').
 --
--- $1 workspace · $2 active fleet status · $3 vault namespace · $4 provider
+-- $1 tenant · $2 active fleet status · $3 vault namespace · $4 provider
 SELECT f.id AS fleet_id,
+       f.workspace_id AS workspace_id,
        f.name,
        f.status
 FROM fleet.fleets f
-WHERE f.workspace_id = $1
+WHERE f.tenant_id = $1
   AND f.status = $2
   AND NOT EXISTS (
       SELECT 1 FROM fleet.access_restrictions r

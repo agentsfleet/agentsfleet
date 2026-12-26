@@ -18,7 +18,7 @@ use afd_connector::Provider;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{
-    AccessRestrictionSeed, FleetSeed, InstallSeed, TestDatabase, WorkspaceSeed, mint_id,
+    AccessRestrictionSeed, FleetSeed, InstallSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id,
 };
 use afd_tenant::test_util::{Signup, sign_up};
 use afd_turns::Producer;
@@ -56,6 +56,8 @@ pub(super) struct Fixture {
     database: Db,
     subject: String,
     tenant: Uuid7,
+    other_tenant: Uuid7,
+    other_workspace: Uuid7,
     admin: Uuid7,
     pub(super) workspace: Uuid7,
     user: Uuid7,
@@ -82,6 +84,8 @@ impl Fixture {
             subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
             team: format!("T{}", tenant.as_str().replace('-', "").to_ascii_uppercase()),
             tenant,
+            other_tenant: mint_id(),
+            other_workspace: mint_id(),
             admin: mint_id(),
             workspace: mint_id(),
             user: mint_id(),
@@ -92,6 +96,11 @@ impl Fixture {
     /// The pool this fixture's rows live in.
     pub(super) fn database(&self) -> Db {
         self.database.clone()
+    }
+
+    /// The organization (`tenant_id`) the team resolves to.
+    pub(super) const fn tenant(&self) -> &Uuid7 {
+        &self.tenant
     }
 
     /// The workspace the team resolves to.
@@ -149,7 +158,7 @@ impl Fixture {
             .await
             .expect("the admin workspace seeds");
         let metadata = serde_json::json!({"bot_user_id": BOT_USER}).to_string();
-        InstallSeed::new(Provider::Slack.id(), &self.team, &self.workspace)
+        InstallSeed::new(Provider::Slack.id(), &self.team, &self.tenant)
             .metadata_json(&metadata)
             .insert(&mut *connection)
             .await
@@ -164,13 +173,18 @@ impl Fixture {
             &format!(r#"{{"client_id":"fixture","{SIGNING_FIELD}":"{secret}"}}"#),
         )
         .await;
-        self.seal(
-            &self.workspace,
-            Provider::Slack.grant_key(),
-            Kind::Connection,
-            r#"{"bot_token":"xoxb-fixture"}"#,
-        )
-        .await;
+        let raw =
+            serde_json::value::RawValue::from_string(r#"{"bot_token":"xoxb-fixture"}"#.to_owned())
+                .expect("json");
+        let sealed = harness::vault(self.database.clone())
+            .tenant_upsert(
+                &self.tenant,
+                Provider::Slack.grant_key(),
+                &SecretBody::parse(&raw, Kind::Connection).expect("connection body"),
+                afd_db::test_util::SEEDED_AT,
+            )
+            .await;
+        assert!(sealed.is_ok(), "the fixture Slack grant seals: {sealed:?}");
     }
 
     /// A fleet in the team's workspace, stored from the native `config` a
@@ -191,10 +205,29 @@ impl Fixture {
             .await
     }
 
-    /// The same fleet in the tenant's other workspace: the one a Slack team
-    /// that moved has left behind.
+    /// A fleet in another organization: the one a Slack team that moved has
+    /// left behind.
     pub(super) async fn fleet_elsewhere(&self, config: &Subscribed, status: &str) -> Uuid7 {
-        self.fleet_in(&self.admin, config, status, None).await
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        TenantSeed::new(&self.other_tenant)
+            .name("other-org")
+            .insert(&mut *connection)
+            .await
+            .expect("the other organization seeds");
+        WorkspaceSeed::new(&self.other_workspace, &self.other_tenant)
+            .name("other-workspace")
+            .insert(&mut *connection)
+            .await
+            .expect("the other workspace seeds");
+        drop(connection);
+        self.fleet_in_tenant(
+            &self.other_tenant,
+            &self.other_workspace,
+            config,
+            status,
+            None,
+        )
+        .await
     }
 
     /// A fleet in the workspace with no channel mention trigger pinned.
@@ -227,9 +260,21 @@ impl Fixture {
         status: &str,
         saved: Option<&str>,
     ) -> Uuid7 {
+        self.fleet_in_tenant(&self.tenant, workspace, config, status, saved)
+            .await
+    }
+
+    async fn fleet_in_tenant(
+        &self,
+        tenant: &Uuid7,
+        workspace: &Uuid7,
+        config: &Subscribed,
+        status: &str,
+        saved: Option<&str>,
+    ) -> Uuid7 {
         let fleet = mint_id();
         let mut connection = self.database.acquire().await.expect("an API connection");
-        FleetSeed::new(&fleet, workspace, &self.tenant, status)
+        FleetSeed::new(&fleet, workspace, tenant, status)
             .name(saved.unwrap_or(&config.name))
             .at(afd_db::test_util::SEEDED_AT)
             .insert(&mut *connection)
@@ -328,8 +373,8 @@ impl Fixture {
             .execute(&mut *transaction)
             .await
             .expect("the sealed bags clean up");
-        sqlx::query("DELETE FROM identity.tenants WHERE id = $1")
-            .bind(&self.tenant)
+        sqlx::query("DELETE FROM identity.tenants WHERE id = ANY($1)")
+            .bind(vec![&self.tenant, &self.other_tenant])
             .execute(&mut *transaction)
             .await
             .expect("the scoped fixture cleans up");

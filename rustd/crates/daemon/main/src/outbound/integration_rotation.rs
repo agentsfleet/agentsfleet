@@ -5,7 +5,7 @@ use afd_credential::credential::{Exchanger, Minted, NEVER_EXPIRES};
 use afd_credential::secrets::connector::{Connector, Registry};
 use afd_db::config::DbRole;
 use afd_db::test_util::{OwnedRows, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::SecretBody;
 use std::pin::Pin;
 
 #[derive(Debug)]
@@ -46,7 +46,7 @@ pub(super) async fn workspace_source()
         vault,
         broker: None,
     };
-    Ok((workspace, source, cleanup))
+    Ok((tenant, source, cleanup))
 }
 
 pub(super) fn broker(answer: Outcome) -> Arc<Broker> {
@@ -58,16 +58,16 @@ pub(super) fn broker(answer: Outcome) -> Arc<Broker> {
 
 async fn grant(
     source: &BrokerTokens,
-    workspace: &Uuid7,
+    tenant: &Uuid7,
     provider: Provider,
     raw: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let body = serde_json::value::RawValue::from_string(raw.to_owned())?;
     source
         .vault
-        .create(
-            workspace,
-            &SecretName::parse(provider.grant_key())?,
+        .tenant_upsert(
+            tenant,
+            provider.grant_key(),
             &SecretBody::parse(&body, afd_vault::Kind::Connection)?,
             af_core::clock::now(),
         )

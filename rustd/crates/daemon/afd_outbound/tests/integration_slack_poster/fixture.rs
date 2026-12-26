@@ -13,7 +13,7 @@ use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
 use afd_outbound::Outgoing;
-use afd_vault::{Kind, SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, Vault};
 
 use super::{ANSWER, BOT_USER, CHANNEL, THREAD};
 
@@ -78,6 +78,10 @@ impl Fixture {
         Grants::new(self.vault(), self.database.clone(), Entropy::new())
     }
 
+    pub(super) const fn tenant(&self) -> &Uuid7 {
+        &self.tenant
+    }
+
     pub(super) const fn workspace(&self) -> &Uuid7 {
         &self.workspace
     }
@@ -95,9 +99,9 @@ impl Fixture {
             .expect("the fixture handle is an object");
         let sealed = self
             .vault()
-            .create(
-                &self.workspace,
-                &SecretName::parse(provider.grant_key()).expect("a provider key is storable"),
+            .tenant_upsert(
+                &self.tenant,
+                provider.grant_key(),
                 &SecretBody::parse(&raw, Kind::Connection)
                     .expect("the fixture handle is a storable body"),
                 jiff::Timestamp::now(),
@@ -138,6 +142,7 @@ impl Fixture {
         Outgoing {
             provider: Provider::Slack.id().to_owned(),
             destination: format!(r#"{{"channel_id":"{CHANNEL}","thread_ts":"{THREAD}"}}"#),
+            tenant_id: self.tenant.clone(),
             workspace_id: self.workspace.clone(),
             fleet_id: self.fleet.clone(),
             turn_id: self.event.clone(),
@@ -202,17 +207,17 @@ impl Fixture {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
             "INSERT INTO connector.installs \
-               (id, provider, external_account_id, workspace_id, metadata, created_at, updated_at) \
+               (id, provider, external_account_id, tenant_id, metadata, created_at, updated_at) \
              VALUES ($1, $2, $3, $4, $5, now(), now()) \
              ON CONFLICT (provider, external_account_id) DO UPDATE \
-                SET workspace_id = EXCLUDED.workspace_id, \
+                SET tenant_id = EXCLUDED.tenant_id, \
                     metadata = EXCLUDED.metadata, \
                     updated_at = now()",
         )
         .bind(mint_id())
         .bind(Provider::Slack.id())
-        .bind(format!("T-{}", self.workspace))
-        .bind(&self.workspace)
+        .bind(format!("T-{}", self.tenant))
+        .bind(&self.tenant)
         .bind(metadata)
         .execute(&mut *connection)
         .await
@@ -220,20 +225,7 @@ impl Fixture {
     }
 
     async fn seal(&self, body: String) {
-        let raw = serde_json::value::RawValue::from_string(body)
-            .expect("the fixture handle is an object");
-        let sealed = self
-            .vault()
-            .create(
-                &self.workspace,
-                &SecretName::parse(Provider::Slack.grant_key())
-                    .expect("a provider key is storable"),
-                &SecretBody::parse(&raw, Kind::Connection)
-                    .expect("the fixture handle is a storable body"),
-                jiff::Timestamp::now(),
-            )
-            .await;
-        assert!(sealed.is_ok(), "the fixture grant seals: {sealed:?}");
+        self.seal_provider_grant(Provider::Slack, body).await;
     }
 
     pub(super) async fn cleanup(self) {
@@ -241,11 +233,16 @@ impl Fixture {
         let mut transaction = sqlx::Acquire::begin(&mut *connection)
             .await
             .expect("the cleanup transaction opens");
+        sqlx::query("DELETE FROM vault.tenant_secrets WHERE tenant_id = $1")
+            .bind(&self.tenant)
+            .execute(&mut *transaction)
+            .await
+            .expect("the sealed grant cleans up");
         sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1")
             .bind(&self.workspace)
             .execute(&mut *transaction)
             .await
-            .expect("the sealed grant cleans up");
+            .expect("the workspace vault cleans up");
         sqlx::query("DELETE FROM identity.tenants WHERE id = $1")
             .bind(&self.tenant)
             .execute(&mut *transaction)

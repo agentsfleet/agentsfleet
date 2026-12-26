@@ -24,7 +24,7 @@ describe("secret commands", () => {
         const out = bufferStream();
         const err = bufferStream();
         const code = await runCli(
-          ["secrets", "create", "github", `--data={"token":"ghp_test_value"}`],
+          ["secrets", "create", "github", "--host", "api.github.com", `--data={"token":"ghp_test_value"}`],
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(code).toBe(0);
@@ -40,7 +40,7 @@ describe("secret commands", () => {
           data?: Record<string, unknown>;
         };
         expect(parsed.name).toBe("github");
-        expect(parsed.data).toEqual({ token: "ghp_test_value" });
+        expect(parsed.data).toEqual({ token: "ghp_test_value", host: "api.github.com" });
       });
     });
   });
@@ -60,7 +60,7 @@ describe("secret commands", () => {
         const out = bufferStream();
         const err = bufferStream();
         const code = await runCli(
-          ["secrets", "update", "github", `--data={"token":"ghp_replaced_value"}`],
+          ["secrets", "update", "github", "--host", "api.github.com", `--data={"token":"ghp_replaced_value"}`],
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(code).toBe(0);
@@ -69,7 +69,7 @@ describe("secret commands", () => {
           `PUT /v1/workspaces/${WS_ID}/secrets/github`,
         ]);
         const parsed = JSON.parse(putBody ?? "{}") as { data?: Record<string, unknown> };
-        expect(parsed.data).toEqual({ token: "ghp_replaced_value" });
+        expect(parsed.data).toEqual({ token: "ghp_replaced_value", host: "api.github.com" });
       });
     });
   });
@@ -86,7 +86,7 @@ describe("secret commands", () => {
         const out = bufferStream();
         const err = bufferStream();
         const code = await runCli(
-          ["secrets", "update", "ghost", `--data={"token":"x"}`],
+          ["secrets", "update", "ghost", "--host", "api.example.com", `--data={"token":"x"}`],
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(code).not.toBe(0);
@@ -107,7 +107,7 @@ describe("secret commands", () => {
         const out = bufferStream();
         const err = bufferStream();
         const code = await runCli(
-          ["secrets", "create", "github", `--data={"token":"ghp_second_attempt"}`],
+          ["secrets", "create", "github", "--host", "api.github.com", `--data={"token":"ghp_second_attempt"}`],
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         // Exit 0: re-running a provisioning script over names it already
@@ -137,7 +137,7 @@ describe("secret commands", () => {
         const out = bufferStream();
         const err = bufferStream();
         const code = await runCli(
-          ["secrets", "create", "github", `--data={"token":"ghp_x"}`],
+          ["secrets", "create", "github", "--host", "api.github.com", `--data={"token":"ghp_x"}`],
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(code).not.toBe(0);

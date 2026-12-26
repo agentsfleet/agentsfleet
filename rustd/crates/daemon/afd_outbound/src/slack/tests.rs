@@ -11,6 +11,7 @@ fn job(address: &str) -> Outgoing {
     Outgoing {
         provider: Provider::Slack.id().to_owned(),
         destination: address.to_owned(),
+        tenant_id: mint_id(),
         workspace_id: mint_id(),
         fleet_id: mint_id(),
         turn_id: mint_id(),

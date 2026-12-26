@@ -65,7 +65,7 @@ Setup is complete when step 09 and its operational gates pass.
 
 ## Prime a clean database
 
-Use the `setup-environment` skill (`.agents/skills/setup-environment/SKILL.md`) or run these steps in order after migrations finish, with `ENV`, `VAULT` and `AGENTSFLEET_API_URL` set for the environment.
+Use the `aft-env` skill (`.agents/skills/aft-env/SKILL.md`) or run these steps in order after migrations finish, with `ENV`, `VAULT` and `AGENTSFLEET_API_URL` set for the environment.
 Every value comes from 1Password at runtime through `playbooks/lib/platform_secret_sync.sh`; nothing is pasted.
 
 1. [Deploy](../founding/04_deploy_dev/001_playbook.md) with the runner disabled (`DEV_RUNNER_READY=false`).
@@ -124,22 +124,22 @@ The suites stay strict on purpose, because a test cannot run without the connect
 | `acceptance-e2e` | `No workspace of the fixture person has connected Slack.` (and the same for GitHub) |
 | `acceptance-cli` | `no workspace of the fixture person has connected slack (<workspace id>: not_connected; ...)` (and the same for github) |
 
-The fixture person can read connections from any workspace they belong to, including the owner's personal workspace.
+The fixture person can read organization app connections from any organization they belong to, including the owner's organization (every workspace in that organization inherits the connection).
 After a wipe, choose either route:
 
-**Owner workspace + autonomous invite accept (preferred; no Clerk password reset):**
+**Owner organization + autonomous invite accept (preferred; no Clerk password reset):**
 
 1. Ensure the fixture person's database row exists (either from a `user.created` replay or the first acceptance run).
 2. Invite the fixture person with `agentsfleet members invite "$FIXTURE_EMAIL" --json`.
    Accept the returned invite ID as `$FIXTURE_EMAIL` through a short-lived Clerk session (`POST /v1/users/me/invites/<INVITE_ID>/accept`), then revoke the session immediately.
-3. Open **Apps & tools** in the owner's personal workspace, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
-4. Confirm both apps show `connected: true` for `$FIXTURE_EMAIL`, then run `deploy-dev.yml` (or rerun failed acceptance jobs).
+3. Open **Apps & tools** (`$APP_URL/settings/apps`) in the owner's organization, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
+4. Confirm both apps show `connected: true` for `$FIXTURE_EMAIL` via `GET /v1/tenants/me/connectors?workspace_id=<WORKSPACE_ID>`, then run `deploy-dev.yml` (or rerun failed acceptance jobs).
 
 **Direct fixture sign-in (fallback):**
 
 1. Wait for the first acceptance run to create the fixture person's tenant.
    Set a password for that user in the Clerk dashboard, then sign in to the dashboard as the fixture person.
-2. Open **Apps & tools** in any workspace the fixture person belongs to, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
+2. Open **Apps & tools** (`$APP_URL/settings/apps`), press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
 3. Rerun the failed acceptance jobs.
    The two lanes pass once each app shows **Connected**.
 

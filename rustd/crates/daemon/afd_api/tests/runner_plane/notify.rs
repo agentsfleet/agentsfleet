@@ -267,9 +267,9 @@ async fn integration_notify_route_delivers_and_replays_once_per_turn()
     )?;
     service
         .vault
-        .create(
-            &seeded.workspace,
-            &SecretName::parse("pushover")?,
+        .tenant_upsert(
+            &seeded.tenant,
+            "pushover",
             &SecretBody::parse(&conn_raw, Kind::Connection)?,
             now,
         )

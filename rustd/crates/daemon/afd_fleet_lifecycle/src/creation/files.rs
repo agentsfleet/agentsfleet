@@ -13,7 +13,7 @@ use afd_turns::{IncomingTurn, Key, Producer, Reply};
 use jiff::Timestamp;
 use sqlx::Connection as _;
 
-use super::create::{derived_name, gone_when_missing, insert, turn_key};
+use super::create::{canonical_repositories, derived_name, gone_when_missing, insert, turn_key};
 use super::{CONTEXT, Creations, model};
 use crate::{
     Access, Result,
@@ -46,7 +46,14 @@ impl Creations {
             FleetName::parse(name)?;
         }
         let operation = Uuid7::parse(&request.operation_id)?;
-        let digest = replay::digest(&(&request.message, &request.model_ref, &request.name, true))?;
+        let canonical_repos = canonical_repositories(&request.repositories);
+        let digest = replay::digest(&(
+            &request.message,
+            &request.model_ref,
+            &request.name,
+            true,
+            &canonical_repos,
+        ))?;
         match self
             .try_ensure_shell(access, request, &operation, &digest, now)
             .await?
@@ -178,6 +185,9 @@ impl Creations {
                 None => Ok(ShellAttempt::DerivedNameTaken),
             };
         }
+        let _ = self
+            .insert_initial_repositories(&mut tx, access.workspace, &id, &request.repositories, now)
+            .await?;
         tx.commit().await.map_err(query(CONTEXT))?;
         Ok(ShellAttempt::Done(id, false))
     }

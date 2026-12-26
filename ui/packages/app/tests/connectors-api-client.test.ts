@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // a stubbed fetch (no module mocks), so the provider path builder and both
 // provider-parameterised calls are covered end to end. The action wrapper and the
 // connect UI are proven in connector-actions / integrations-connectors; here we
-// pin the wire: method, bearer, and the exact /v1/workspaces/{id}/connectors/{provider}
+// pin the wire: method, bearer, and the exact /v1/tenants/me/connectors/{provider}
 // route for each provider.
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -26,9 +26,9 @@ describe("lib/api/connectors", () => {
       json: async () => ({ install_url }),
     });
     const mod = await import("../lib/api/connectors");
-    const res = await mod.startConnect("github", "ws_1", "tkn");
+    const res = await mod.startConnect("github", "tkn", { workspaceId: "ws_1" });
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/v1/workspaces/ws_1/connectors/github/connect"),
+      expect.stringContaining("/v1/tenants/me/connectors/github/connect?workspace_id=ws_1"),
       expect.objectContaining({
         method: "POST",
         headers: expect.objectContaining({ Authorization: "Bearer tkn" }),
@@ -38,7 +38,7 @@ describe("lib/api/connectors", () => {
   });
 
 
-  it("startConnect('slack', …) POSTs to the /connect sub-path and returns the authorize URL", async () => {
+  it("startConnect('slack', …) POSTs to the /connect sub-path without workspace_id when omitted", async () => {
     const install_url = "https://slack.com/oauth/v2/authorize?state=signed";
     fetchMock.mockResolvedValue({
       ok: true,
@@ -46,9 +46,9 @@ describe("lib/api/connectors", () => {
       json: async () => ({ install_url }),
     });
     const mod = await import("../lib/api/connectors");
-    const res = await mod.startConnect("slack", "ws_1", "tkn");
+    const res = await mod.startConnect("slack", "tkn");
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/v1/workspaces/ws_1/connectors/slack/connect"),
+      expect.stringContaining("/v1/tenants/me/connectors/slack/connect"),
       expect.objectContaining({
         method: "POST",
         headers: expect.objectContaining({ Authorization: "Bearer tkn" }),
@@ -61,10 +61,10 @@ describe("lib/api/connectors", () => {
     fetchMock.mockResolvedValue({ ok: true, status: 204 });
     const mod = await import("../lib/api/connectors");
 
-    await mod.disconnectConnector("github", "ws_1", "tkn");
+    await mod.disconnectConnector("github", "tkn", "ws_1");
 
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/v1/workspaces/ws_1/connectors/github"),
+      expect.stringContaining("/v1/tenants/me/connectors/github?workspace_id=ws_1"),
       expect.objectContaining({
         method: "DELETE",
         headers: expect.objectContaining({ Authorization: "Bearer tkn" }),
@@ -72,16 +72,16 @@ describe("lib/api/connectors", () => {
     );
   });
 
-  it("getConnectorCatalog(…) GETs the workspace-nested /connectors collection and returns the entries", async () => {
+  it("getConnectorCatalog(…) GETs the organization /connectors collection and returns the entries", async () => {
     const entries = [
       { id: "slack", display_name: "Slack", description: "Answer messages", keywords: ["chat"], retired: false, configured: true, connected: true, label: "Support" },
       { id: "github", display_name: "GitHub", description: "Review code", keywords: [], retired: false, configured: true, connected: false, label: null },
     ];
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => entries });
     const mod = await import("../lib/api/connectors");
-    const res = await mod.getConnectorCatalog("ws_1", "tkn");
+    const res = await mod.getConnectorCatalog("tkn", "ws_1");
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/v1/workspaces/ws_1/connectors"),
+      expect.stringContaining("/v1/tenants/me/connectors?workspace_id=ws_1"),
       expect.objectContaining({
         method: "GET",
         headers: expect.objectContaining({ Authorization: "Bearer tkn" }),
@@ -102,7 +102,7 @@ describe("lib/api/connectors", () => {
     };
     fetchMock.mockResolvedValue({ok: true, status: 200, json: async () => [entry]});
     const {getConnectorCatalog} = await import("../lib/api/connectors");
-    const result = getConnectorCatalog("ws_1", "tkn");
+    const result = getConnectorCatalog("tkn");
     if (valid) await expect(result).resolves.toEqual([entry]);
     else await expect(result).rejects.toThrow();
   });
@@ -114,6 +114,6 @@ describe("lib/api/connectors", () => {
     } as Record<string, unknown>;
     fetchMock.mockResolvedValue({ok: true, status: 200, json: async () => [{...entry, mcp: {resource: "https://mcp.notion.com/mcp", [field]: moved}}]});
     const {getConnectorCatalog} = await import("../lib/api/connectors");
-    await expect(getConnectorCatalog("ws_1", "tkn")).rejects.toMatchObject({issues: [{path: [0, field]}]});
+    await expect(getConnectorCatalog("tkn")).rejects.toMatchObject({issues: [{path: [0, field]}]});
   });
 });

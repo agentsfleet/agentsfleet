@@ -20,6 +20,7 @@ fn interim(fixture: &Fixture, part: u64) -> Interim {
     Interim {
         provider: Provider::Slack,
         destination: job.destination,
+        tenant_id: job.tenant_id,
         workspace_id: job.workspace_id,
         fleet_id: job.fleet_id,
         turn_id: job.turn_id,

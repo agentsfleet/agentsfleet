@@ -12,7 +12,7 @@ const APP_ORIGIN = "https://app-dev.agentsfleet.net";
 const API_ORIGIN = "https://api-dev.agentsfleet.net";
 const TOKEN = "callback-test-token";
 const QUERY = "?code=provider-code&state=signed-state";
-const REDIRECT_PATH = "/w/ws_1/integrations";
+const REDIRECT_PATH = "/settings/apps";
 
 async function complete(provider = "jira", query = QUERY): Promise<Response> {
   const { GET } = await import("../app/api/connectors/[provider]/callback/route");
@@ -96,7 +96,7 @@ describe("connector callback recovery", () => {
     expect(cookieDelete).toHaveBeenCalledWith("connector_return_jira");
   });
 
-  it.each(["https://evil.example/w/ws_1/integrations", "http://[", "/settings/billing", "/w/ws_1/integrations/evil", null])("recovers an unsafe or missing success location: %s", async (location) => {
+  it.each(["https://evil.example/settings/apps", "http://[", "/settings/billing", "/w/ws_1/integrations", "/settings/apps/evil", null])("recovers an unsafe or missing success location: %s", async (location) => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 302, headers: location ? { location } : {} }));
     expectFailure(await complete(), "unavailable");
   });

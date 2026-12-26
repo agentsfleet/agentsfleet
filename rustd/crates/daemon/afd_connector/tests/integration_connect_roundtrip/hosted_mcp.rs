@@ -106,13 +106,13 @@ async fn verify_hosted_lifecycle(
     assert!(row.configured && row.connected);
     let servers = round.connectors.mcp();
     let rows = servers
-        .list(&round.workspace)
+        .list(&round.tenant)
         .await
         .expect("read MCP connections");
     assert_eq!(rows.len(), 1);
     let server = rows.first().expect("hosted server");
     assert!(server.enabled, "a new connection is open to fleets at once");
-    assert_hosted_mutations_refused(&servers, &round.workspace, server).await;
+    assert_hosted_mutations_refused(&servers, &round.tenant, server).await;
     assert_eq!(
         server.endpoint_url.as_str(),
         provider.mcp_resource().expect("hosted endpoint")
@@ -127,21 +127,21 @@ async fn verify_hosted_disconnect(round: &Round, vendor: &FakeAtlassian, provide
     let refreshes_before_disconnect = vendor.refreshes();
     round
         .connectors
-        .forget(&round.workspace, provider)
+        .forget(&round.tenant, provider)
         .await
         .expect("disconnect");
     let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
     let missing = servers
-        .refresh_hosted(&round.workspace, provider, later)
+        .refresh_hosted(&round.tenant, provider, later)
         .await
         .expect_err("a disconnected grant cannot refresh");
     assert_eq!(missing.code(), af_core::error_code::MCP_SECRET_NOT_FOUND);
     assert_eq!(vendor.refreshes(), refreshes_before_disconnect);
-    assert_eq!(servers.list(&round.workspace).await.expect("list").len(), 0);
+    assert_eq!(servers.list(&round.tenant).await.expect("list").len(), 0);
     assert!(
         round
             .vault
-            .find(&round.workspace, provider.grant_key())
+            .tenant_load_with_kind(&round.tenant, provider.grant_key())
             .await
             .expect("check vault")
             .is_none()
@@ -190,7 +190,7 @@ async fn verify_hosted_toggle_and_reconnect(
     let servers = round.connectors.mcp();
     let disabled = set_hosted_enabled(
         &servers,
-        &round.workspace,
+        &round.tenant,
         &server.id,
         false,
         server.resource_version,
@@ -199,7 +199,7 @@ async fn verify_hosted_toggle_and_reconnect(
     assert!(!disabled.enabled);
     assert_eq!(
         servers
-            .list_enabled(&round.workspace)
+            .list_enabled(&round.tenant)
             .await
             .expect("list enabled after disable")
             .len(),
@@ -207,14 +207,14 @@ async fn verify_hosted_toggle_and_reconnect(
     );
     reconnect_provider(round, provider, None).await;
     let reconnected = servers
-        .get(&round.workspace, &server.id)
+        .get(&round.tenant, &server.id)
         .await
         .expect("read hosted server after reconnect");
     assert!(!reconnected.enabled);
     assert!(reconnected.resource_version > disabled.resource_version);
     let reenabled = set_hosted_enabled(
         &servers,
-        &round.workspace,
+        &round.tenant,
         &server.id,
         true,
         reconnected.resource_version,
@@ -223,7 +223,7 @@ async fn verify_hosted_toggle_and_reconnect(
     assert!(reenabled.enabled);
     assert_eq!(
         servers
-            .list_enabled(&round.workspace)
+            .list_enabled(&round.tenant)
             .await
             .expect("list enabled after re-enable")
             .len(),
@@ -238,7 +238,6 @@ async fn assert_hosted_mutations_refused(
 ) {
     let detach = McpServerPatch {
         auth_kind: Some(AuthKind::None),
-        secret_name: Some(None),
         expected_version: Some(server.resource_version),
         ..McpServerPatch::default()
     };
@@ -265,31 +264,31 @@ async fn verify_hosted_refresh(round: &Round, vendor: &FakeAtlassian, provider: 
     let servers = round.connectors.mcp();
     let count = vendor.refreshes();
     servers
-        .refresh_hosted(&round.workspace, provider, NOW)
+        .refresh_hosted(&round.tenant, provider, NOW)
         .await
         .expect("fresh token");
     assert_eq!(vendor.refreshes(), count);
     let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
-    let refresh = || servers.refresh_hosted(&round.workspace, provider, later);
+    let refresh = || servers.refresh_hosted(&round.tenant, provider, later);
     let other = round.connectors.mcp();
     let (first, second) = tokio::join!(
         refresh(),
-        other.refresh_hosted(&round.workspace, provider, later)
+        other.refresh_hosted(&round.tenant, provider, later)
     );
     first.expect("first caller resumes");
     second.expect("second caller resumes");
     assert_eq!(
         vendor.refreshes(),
         count + 1,
-        "one exchange for the expired workspace grant"
+        "one exchange for the expired organization grant"
     );
-    let bytes = round
+    let stored = round
         .vault
-        .find(&round.workspace, provider.grant_key())
+        .tenant_load_with_kind(&round.tenant, provider.grant_key())
         .await
         .expect("read vault")
         .expect("sealed grant");
-    let grant: Value = serde_json::from_slice(bytes.expose()).expect("grant");
+    let grant: Value = serde_json::from_slice(stored.bytes.expose()).expect("grant");
     assert_hosted_vault_clean(round, provider, &grant, later).await;
 }
 
@@ -306,7 +305,7 @@ async fn assert_hosted_vault_clean(
     assert!(
         round
             .grants()
-            .connection(&round.workspace, provider)
+            .connection(&round.tenant, provider)
             .await
             .expect("hosted MCP connection reads")
             .is_some()

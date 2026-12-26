@@ -31,6 +31,11 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("the tenant seeds");
+        TenantSeed::new(&self.other_tenant)
+            .name("Connector callback other org")
+            .insert(&mut *connection)
+            .await
+            .expect("the other tenant seeds");
         for (workspace, name) in [
             (&self.workspace, "connected"),
             (&self.admin, "platform-admin"),
@@ -118,19 +123,14 @@ impl Fixture {
             .expect("the app credentials are withdrawn");
     }
 
-    /// The grant this workspace holds for `provider`, opened.
-    ///
-    /// Read through the vault rather than off the row, because the row holds
-    /// ciphertext: what the assertion is about is the HANDLE a runner will open
-    /// when a fleet declares this integration.
+    /// The grant this organization holds for `provider`, opened.
     pub(crate) async fn grant(&self, provider: Provider) -> Option<serde_json::Value> {
-        let name = SecretName::parse(provider.grant_key()).expect("a provider key is storable");
         let opened = harness::vault(self.database.clone())
-            .load(&self.workspace, &name)
+            .tenant_load_with_kind(&self.tenant, provider.grant_key())
             .await
             .expect("the vault answers");
-        opened.map(|bytes| {
-            serde_json::from_slice(bytes.expose()).expect("a sealed grant is a JSON object")
+        opened.map(|stored| {
+            serde_json::from_slice(stored.bytes.expose()).expect("a sealed grant is a JSON object")
         })
     }
 
@@ -144,20 +144,16 @@ impl Fixture {
             .expect("the lane publishes every app with code of its own")
     }
 
-    /// How many secrets this workspace holds, by name.
-    ///
-    /// A count as well as a read: a second connect that sealed under a second
-    /// name would leave the first grant intact and pass a read-only assertion
-    /// while a runner opened the wrong one.
+    /// How many organization secrets this tenant holds, by name.
     pub(crate) async fn stored_secret_names(&self) -> Vec<String> {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
-            "SELECT key_name FROM vault.secrets WHERE workspace_id = $1 ORDER BY key_name",
+            "SELECT key_name FROM vault.tenant_secrets WHERE tenant_id = $1 ORDER BY key_name",
         )
-        .bind(&self.workspace)
+        .bind(&self.tenant)
         .fetch_all(&mut *connection)
         .await
-        .expect("the workspace's secret names read")
+        .expect("the tenant's secret names read")
     }
 
     pub(crate) async fn cleanup(self) {
@@ -171,18 +167,16 @@ impl Fixture {
                 .execute(&mut *transaction)
                 .await
                 .expect("the fixture's sealed secrets clean up");
-            // The routing rows too. They are keyed on the provider account
-            // rather than on this fixture, so a row left behind is one the
-            // next test on this shared lane meets as "held elsewhere" — which
-            // is the product working and the fixture leaking.
-            sqlx::query("DELETE FROM connector.installs WHERE workspace_id = $1")
-                .bind(workspace)
-                .execute(&mut *transaction)
-                .await
-                .expect("the fixture's routing rows clean up");
         }
-        sqlx::query("DELETE FROM identity.tenants WHERE id IN ($1, $2)")
+        sqlx::query("DELETE FROM connector.installs WHERE tenant_id IN ($1, $2)")
             .bind(&self.tenant)
+            .bind(&self.other_tenant)
+            .execute(&mut *transaction)
+            .await
+            .expect("the fixture's routing rows clean up");
+        sqlx::query("DELETE FROM identity.tenants WHERE id IN ($1, $2, $3)")
+            .bind(&self.tenant)
+            .bind(&self.other_tenant)
             .bind(&self.bystander_tenant)
             .execute(&mut *transaction)
             .await

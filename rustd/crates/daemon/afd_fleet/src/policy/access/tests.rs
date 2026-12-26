@@ -53,7 +53,8 @@ fn binding_projects_only_connected_available_providers_and_connector_origins() {
         unreachable!("read binding");
     };
     assert_eq!(read.access(), Access::Read);
-    assert_eq!(read.bases(), &BTreeMap::new());
+    assert_eq!(read.base_for("acme/api"), Some("main"));
+    assert_eq!(read.base_for("acme/other"), Some("trunk"));
     assert_eq!(read.provider_for("acme/api"), "github");
     assert_eq!(read.provider_for("acme/other"), "gitlab");
     assert_eq!(

@@ -35,6 +35,7 @@ import {
   reposAddEffectFromArgs,
   reposListEffectFromArgs,
   reposRemoveEffectFromArgs,
+  reposUpdateEffectFromArgs,
 } from "../../commands/access/repos.ts";
 import {
   apiKeyIdArgument,
@@ -51,6 +52,7 @@ import {
   accessNamespaceFlag,
   accessResourceNameArgument,
   repositoryBaseFlag,
+  repositoryClearBaseFlag,
   repositoryIdArgument,
   repositoryPathArgument,
   repositoryProviderFlag,
@@ -200,6 +202,18 @@ const reposAddCommand = Command.make("add", {
   ),
 );
 
+const reposUpdateCommand = Command.make("update", {
+  repositoryId: repositoryIdArgument,
+  fleet: fleetFlag,
+  base: repositoryBaseFlag,
+  clearBase: repositoryClearBaseFlag,
+}).pipe(
+  Command.withDescription("Update the base branch of a checkout repository on a fleet"),
+  guardedHandler(({ repositoryId, fleet, base, clearBase }) =>
+    reposUpdateEffectFromArgs(opt(fleet), repositoryId, opt(base), clearBase),
+  ),
+);
+
 const reposRemoveCommand = Command.make("remove", {
   repositoryId: repositoryIdArgument,
   fleet: fleetFlag,
@@ -210,5 +224,10 @@ const reposRemoveCommand = Command.make("remove", {
 
 export const reposCommand = () => Command.make("repos").pipe(
   Command.withDescription("Configure checkout repositories for a fleet"),
-  Command.withSubcommands([reposListCommand, reposAddCommand, reposRemoveCommand]),
+  Command.withSubcommands([
+    reposListCommand,
+    reposAddCommand,
+    reposUpdateCommand,
+    reposRemoveCommand,
+  ]),
 );

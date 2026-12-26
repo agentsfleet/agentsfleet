@@ -336,7 +336,7 @@ async fn integration_checkpoint_key_preserves_masked_turn_ingest() {
         (
             "incident",
             afd_vault::Kind::CustomSecret,
-            serde_json::json!({"token": token}),
+            serde_json::json!({"token": token, "host": "api.fixture.test"}),
         ),
     ] {
         held.fixtures

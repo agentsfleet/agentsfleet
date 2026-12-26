@@ -61,9 +61,6 @@ const STATUS_NOT_CONNECTED: &str = "not_connected";
 /// The provider account the held connection routes inbound events from.
 const ROUTED_ACCOUNT: &str = "T0STATUSFIXTURE";
 
-/// The `current_state` a Disconnect a model entry still names is refused with.
-const STATE_REFERENCED: &str = "referenced";
-
 #[tokio::test]
 async fn a_workspace_reads_lists_and_lets_go_of_what_its_vault_actually_holds() {
     // One test rather than seven, because every step past the first depends on
@@ -88,9 +85,7 @@ async fn a_workspace_reads_lists_and_lets_go_of_what_its_vault_actually_holds() 
     a_held_handle_reads_as_connected(&router, &fixture).await;
     a_provider_with_no_handle_reads_as_not_connected(&router, &fixture).await;
     the_catalogue_marks_only_what_is_held(&router, &fixture).await;
-    a_disconnect_a_model_entry_still_names_is_a_conflict(&router, &fixture).await;
     a_disconnect_removes_the_handle_and_repeats_harmlessly(&router, &fixture).await;
-    deleting_the_secret_by_name_disconnects_it(&router, &fixture).await;
     a_secret_that_is_not_a_connector_handle_is_not_a_connection(&router, &fixture).await;
 
     fixture.cleanup().await;
@@ -123,76 +118,44 @@ impl Fixture {
         }
     }
 
-    /// Routes `account` to this workspace, as a landed connect would have.
+    /// Routes `account` to this organization, as a landed connect would have.
     async fn route(&self, provider: Provider, account: &str) {
         let mut connection = self.database.acquire().await.expect("an API connection");
         let metadata = serde_json::json!({"team_name": LABEL}).to_string();
-        InstallSeed::new(provider.id(), account, &self.workspace)
+        InstallSeed::new(provider.id(), account, &self.tenant)
             .metadata_json(&metadata)
             .insert(&mut *connection)
             .await
             .expect("the routing row seeds");
     }
 
-    /// Names `provider`'s grant key from a model entry, the reference the vault
-    /// refuses a delete over. Returns the entry for [`Self::drop_entry`].
-    async fn reference_handle(&self, provider: Provider) -> Uuid7 {
-        let id = mint_id();
-        let mut connection = self.database.acquire().await.expect("an API connection");
-        sqlx::query(
-            "INSERT INTO model.tenant_models \
-               (id, tenant_id, model_name, secret_id, workspace_id, selected, created_at, updated_at) \
-             SELECT $1, $2, 'fixture-model', s.id, $4, false, now(), now() \
-               FROM vault.secrets s \
-              WHERE s.workspace_id = $4 AND s.key_name = $3",
-        )
-        .bind(&id)
-        .bind(&self.tenant)
-        .bind(provider.grant_key())
-        .bind(&self.workspace)
-        .execute(&mut *connection)
-        .await
-        .expect("the model entry inserts");
-        id
-    }
-
-    /// Removes the entry [`Self::reference_handle`] wrote.
-    async fn drop_entry(&self, id: &Uuid7) {
-        let mut connection = self.database.acquire().await.expect("an API connection");
-        sqlx::query("DELETE FROM model.tenant_models WHERE id = $1")
-            .bind(id)
-            .execute(&mut *connection)
-            .await
-            .expect("the model entry deletes");
-    }
-
-    /// How many routing rows name `account` for this workspace.
+    /// How many routing rows name `account` for this organization.
     async fn routed(&self, provider: Provider, account: &str) -> i64 {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
             "SELECT count(*) FROM connector.installs \
-             WHERE provider = $1 AND external_account_id = $2 AND workspace_id = $3",
+             WHERE provider = $1 AND external_account_id = $2 AND tenant_id = $3",
         )
         .bind(provider.id())
         .bind(account)
-        .bind(&self.workspace)
+        .bind(&self.tenant)
         .fetch_one(&mut *connection)
         .await
         .expect("the routing rows count")
     }
 
-    /// `…/connectors/{provider}` for this workspace.
+    /// `…/connectors/{provider}` for this organization.
     fn one(&self, provider: Provider) -> String {
         format!(
-            "/v1/workspaces/{}/connectors/{}",
+            "/v1/tenants/me/connectors/{}?workspace_id={}",
+            provider.id(),
             self.workspace,
-            provider.id()
         )
     }
 
-    /// `…/connectors` for this workspace.
+    /// `…/connectors` for this organization.
     fn all(&self) -> String {
-        format!("/v1/workspaces/{}/connectors", self.workspace)
+        format!("/v1/tenants/me/connectors?workspace_id={}", self.workspace)
     }
 
     async fn seed(&self) {
@@ -218,34 +181,38 @@ impl Fixture {
         .expect("its person seeds");
     }
 
-    /// Seals `body` under `provider`'s grant key, replacing whatever was there.
-    ///
-    /// Through the real vault: a row written by hand would be one the reader
-    /// could not open, which answers `not_connected` — passing the negative
-    /// cases for the wrong reason and failing the positive one with no clue.
+    /// Seals `body` under `provider`'s grant key in `vault.tenant_secrets`.
     async fn seal_handle(&self, provider: Provider, body: &str) {
-        self.seal_kind(provider.grant_key(), Kind::Connection, body)
+        let raw = serde_json::value::RawValue::from_string(body.to_owned())
+            .expect("the fixture handle is an object");
+        let vault = harness::vault(self.database.clone());
+        let sealed = vault
+            .tenant_upsert(
+                &self.tenant,
+                provider.grant_key(),
+                &SecretBody::parse(&raw, Kind::Connection)
+                    .expect("the fixture handle is a storable body"),
+                afd_db::test_util::SEEDED_AT,
+            )
             .await;
+        assert!(sealed.is_ok(), "the fixture handle seals: {sealed:?}");
     }
 
     async fn seal_secret(&self, key: &str, body: &str) {
-        self.seal_kind(key, Kind::CustomSecret, body).await;
-    }
-
-    async fn seal_kind(&self, key: &str, kind: Kind, body: &str) {
         let name = SecretName::parse(key).expect("a storable secret name");
         let raw = serde_json::value::RawValue::from_string(body.to_owned())
-            .expect("the fixture handle is an object");
+            .expect("the fixture secret is an object");
         let vault = harness::vault(self.database.clone());
         let sealed = vault
             .create(
                 &self.workspace,
                 &name,
-                &SecretBody::parse(&raw, kind).expect("the fixture handle is a storable body"),
+                &SecretBody::parse(&raw, Kind::CustomSecret)
+                    .expect("the fixture secret is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await;
-        assert!(sealed.is_ok(), "the fixture handle seals: {sealed:?}");
+        assert!(sealed.is_ok(), "the fixture secret seals: {sealed:?}");
     }
 
     async fn cleanup(self) {

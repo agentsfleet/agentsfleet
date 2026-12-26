@@ -17,7 +17,7 @@ import { expect, test } from "@playwright/test";
 import { signInAs } from "./fixtures/auth";
 import { FIXTURE_KEY, SECOND_WORKSPACE_NAME } from "./fixtures/constants";
 import { getDefaultWorkspaceId, ensureSecondWorkspace } from "./fixtures/seed";
-import { expectSelectedWorkspace, expectWorkspaceEntry, gotoWorkspace, openWorkspaceMenu, workspaceUrlPattern } from "./fixtures/nav";
+import { expectSelectedWorkspace, expectWorkspaceEntry, gotoWorkspace, openWorkspaceMenu } from "./fixtures/nav";
 
 const SWITCH_TIMEOUT_MS = 10_000;
 
@@ -36,11 +36,11 @@ test.describe("workspace in the URL", () => {
     await expect(page.getByTestId("workspace-switcher")).toBeVisible();
   });
 
-  test("deep-linking an owned workspace's Integrations loads its connectors", async ({ page }) => {
+  test("deep-linking organization Apps & tools loads its connectors", async ({ page }) => {
     await signInAs(page, FIXTURE_KEY.regular);
-    await gotoWorkspace(page, FIXTURE_KEY.regular, "integrations");
+    await page.goto("/settings/apps");
 
-    await expect(page).toHaveURL(workspaceUrlPattern("integrations"));
+    await expect(page).toHaveURL(/\/settings\/apps$/);
     await expect(page.getByRole("heading", { name: /^apps & tools$/i })).toBeVisible();
     // The original bug: the connectors region failed to load ("Couldn't load
     // connectors"). It must render, with no load-failure banner.

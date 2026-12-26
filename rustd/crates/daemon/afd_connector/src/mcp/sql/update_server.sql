@@ -1,7 +1,7 @@
 UPDATE connector.mcp_servers
 SET
     probe_status = CASE
-        WHEN (endpoint_url, auth_kind, secret_name, auth_header) IS DISTINCT FROM ($4, $5, $6, $7)
+        WHEN $11::BOOLEAN OR (endpoint_url, auth_kind, secret_name, auth_header) IS DISTINCT FROM ($4, $5, $6, $7)
         THEN '{"tool_count":0}'::jsonb
         ELSE probe_status
     END,
@@ -14,11 +14,11 @@ SET
     resource_version = resource_version + 1,
     updated_at   = $9
 WHERE id = $1
-  AND workspace_id = $2
+  AND tenant_id = $2
   AND ($10::BIGINT IS NULL OR resource_version = $10)
 RETURNING
     id,
-    workspace_id,
+    tenant_id,
     name AS slug,
     display_name,
     endpoint_url,

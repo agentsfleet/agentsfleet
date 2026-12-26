@@ -110,7 +110,7 @@ async fn seed_pushover_app(fixture: &Fixture) {
 
 async fn start_pushover_url(router: &Router, fixture: &Fixture) -> String {
     let path = format!(
-        "/v1/workspaces/{}/connectors/pushover/connect",
+        "/v1/tenants/me/connectors/pushover/connect?workspace_id={}",
         fixture.workspace.as_str()
     );
     let reply = send(router, Method::POST, &path, Some(&fixture.token), "").await;
@@ -137,7 +137,10 @@ fn state_from_subscribe_url(install_url: &str) -> String {
 }
 
 async fn catalogue_entry(router: &Router, fixture: &Fixture) -> Value {
-    let path = format!("/v1/workspaces/{}/connectors", fixture.workspace.as_str());
+    let path = format!(
+        "/v1/tenants/me/connectors?workspace_id={}",
+        fixture.workspace.as_str()
+    );
     let reply = send(router, Method::GET, &path, Some(&fixture.token), "").await;
     assert_eq!(reply.status(), StatusCode::OK);
     json_body(reply)

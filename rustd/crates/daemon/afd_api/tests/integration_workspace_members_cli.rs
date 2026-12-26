@@ -74,23 +74,24 @@ async fn assert_reads_as_a_member(router: &Router, owner: &Person, class: &str, 
 }
 
 async fn assert_withheld_owner_routes(router: &Router, owner: &Person, class: &str, token: &str) {
-    for (method, rest, body) in [
-        (Method::PUT, "/secrets/FIXTURE", r#"{"value":"x"}"#),
-        (Method::POST, "/connectors/github/connect", "{}"),
+    let connect = format!(
+        "/v1/tenants/me/connectors/github/connect?workspace_id={}",
+        owner.workspace
+    );
+    for (method, path, body) in [
+        (
+            Method::PUT,
+            workspace_path(owner, "/secrets/FIXTURE"),
+            r#"{"value":"x"}"#,
+        ),
+        (Method::POST, connect, "{}"),
     ] {
-        let (status, refused) = exchange(
-            router,
-            method,
-            &workspace_path(owner, rest),
-            Some(token),
-            body,
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{class} {rest}: {refused}");
+        let (status, refused) = exchange(router, method, &path, Some(token), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{class} {path}: {refused}");
         assert_eq!(
             harness::error_code(&refused),
             Some(error_code::AUTH_OWNER_ONLY.as_str()),
-            "{class} {rest}"
+            "{class} {path}"
         );
     }
 }

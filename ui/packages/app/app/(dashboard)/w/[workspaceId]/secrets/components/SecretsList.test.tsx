@@ -283,10 +283,10 @@ describe("SecretsList — deleting a connection's secret", () => {
     expect(deleteSecretActionMock).not.toHaveBeenCalled();
   });
 
-  it("shows Sends to, MCP servers only, and every stored kind label", () => {
+  it("shows Sends to, Legacy (no host), and every stored kind label", () => {
     renderList([
       { kind: SECRET_KIND.custom_secret, name: "grafana", host: "randy.grafana.net", shape: "token", created_at: CREATED_AT },
-      { kind: SECRET_KIND.custom_secret, name: "mcp-key", shape: "token", created_at: CREATED_AT },
+      { kind: SECRET_KIND.custom_secret, name: "legacy-key", shape: "token", created_at: CREATED_AT },
       { kind: SECRET_KIND.platform_key, name: "mail-smtp", created_at: CREATED_AT },
       { kind: SECRET_KIND.webhook_secret, name: "hook", created_at: CREATED_AT },
       { kind: SECRET_KIND.connection, name: "github", created_at: CREATED_AT },
@@ -295,11 +295,12 @@ describe("SecretsList — deleting a connection's secret", () => {
     ]);
     expect(screen.getByText("Sends to")).toBeTruthy();
     expect(within(screen.getByText("grafana").closest("tr") as HTMLElement).getByText("randy.grafana.net")).toBeTruthy();
-    expect(within(screen.getByText("mcp-key").closest("tr") as HTMLElement).getByText("MCP servers only")).toBeTruthy();
+    const legacyRow = within(screen.getByText("legacy-key").closest("tr") as HTMLElement);
+    expect(legacyRow.getByText("Legacy (no host)")).toBeTruthy();
+    expect(legacyRow.getByText("Needs destination host")).toBeTruthy();
     expect(screen.getByText("Sends to randy.grafana.net")).toBeTruthy();
-    const mcp = within(screen.getByText("mcp-key").closest("tr") as HTMLElement);
-    expect(mcp.getByText("For MCP servers only")).toBeTruthy();
-    expect(mcp.queryByText("Access details unavailable")).toBeNull();
+    expect(legacyRow.getByText("Legacy (no host) — replace or delete")).toBeTruthy();
+    expect(legacyRow.queryByText("Access details unavailable")).toBeNull();
     expect(screen.getByText("Platform key")).toBeTruthy();
     expect(screen.getByText("Webhook secret")).toBeTruthy();
     expect(screen.getByText("Connected app")).toBeTruthy();

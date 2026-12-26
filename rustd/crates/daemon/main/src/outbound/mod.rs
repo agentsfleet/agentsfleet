@@ -62,7 +62,7 @@ impl BrokerTokens {
 
     async fn rotate_refresh_if_returned(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
         posted: Option<&str>,
         replacement: Option<&str>,
@@ -72,7 +72,7 @@ impl BrokerTokens {
         };
         if let Err(error) = afd_credential::secrets::rotate_refresh_token(
             &self.vault,
-            workspace,
+            tenant,
             provider.grant_key(),
             posted,
             replacement,
@@ -80,12 +80,12 @@ impl BrokerTokens {
         .await
         {
             let Logged { error_code, reason } = error.logged();
-            let (workspace_id, provider, event) = (
-                workspace.as_str(),
+            let (tenant_id, provider, event) = (
+                tenant.as_str(),
                 provider.id(),
                 "outbound_refresh_rotation_failed",
             );
-            tracing::warn!(event, workspace_id, error_code, reason, provider);
+            tracing::warn!(event, tenant_id, error_code, reason, provider);
         }
     }
 }
@@ -97,11 +97,12 @@ impl TokenSource for BrokerTokens {
         fleet: Option<&Uuid7>,
         provider: Provider,
     ) -> TokenLookup {
+        let tenant = workspace;
         if let Some(refused) = self.check_restriction(fleet, provider).await {
             return refused;
         }
 
-        let handle = match self.grants.grant_handle(workspace, provider).await {
+        let handle = match self.grants.grant_handle(tenant, provider).await {
             Ok(Some(handle)) => handle,
             Ok(None) => return TokenLookup::Permanent("connector_grant_missing"),
             Err(_store) => return TokenLookup::Retryable("connector_grant_load_failed"),
@@ -126,7 +127,7 @@ impl TokenSource for BrokerTokens {
         };
         match broker
             .mint(Ask {
-                workspace_id: workspace,
+                tenant_id: tenant,
                 handle: handle.raw(),
                 github_access: GithubAccess::Full,
                 now: af_core::clock::now(),
@@ -135,7 +136,7 @@ impl TokenSource for BrokerTokens {
         {
             Outcome::Ok(minted) => {
                 self.rotate_refresh_if_returned(
-                    workspace,
+                    tenant,
                     provider,
                     handle.field(af_core::credential::FIELD_REFRESH_TOKEN),
                     minted.rotated_refresh_token.as_deref().map(String::as_str),

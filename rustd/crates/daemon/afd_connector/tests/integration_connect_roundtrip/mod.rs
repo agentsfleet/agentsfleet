@@ -107,7 +107,7 @@ pub(crate) struct Round {
     pub(crate) admin: Uuid7,
     pub(crate) workspace: Uuid7,
     /// The tenant both workspaces belong to.
-    tenant: Uuid7,
+    pub(crate) tenant: Uuid7,
     vault: Vault,
     database: Db,
     lane: TestDatabase,
@@ -193,6 +193,66 @@ impl Round {
         insert_secret(&self.database, workspace, name, kind, &sealed).await;
     }
 
+    /// Seals `body` under `name` in `tenant` (`vault.tenant_secrets`), bypassing JSON validation
+    /// when a test intentionally seeds a malformed payload.
+    pub(crate) async fn seal_tenant_raw(
+        &self,
+        tenant: &Uuid7,
+        name: &str,
+        meta_kind: &str,
+        body: &[u8],
+    ) {
+        let kek = Kek::from_hex(FIXTURE_KEK_HEX).expect("the fixture key is well formed");
+        let sealed = Sealer::new()
+            .seal(
+                &kek,
+                &Aad::tenant_secret_current(tenant.as_str(), name),
+                body,
+            )
+            .expect("the fixture body seals");
+        let mut connection = self.database.acquire().await.expect("a pooled connection");
+        sqlx::query(
+            "INSERT INTO vault.tenant_secrets \
+               (id, tenant_id, key_name, dek_ciphertext, dek_nonce, dek_tag, \
+                secret_nonce, secret_ciphertext, secret_tag, kek_version, meta_kind, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now()) \
+             ON CONFLICT (tenant_id, key_name) DO UPDATE SET \
+               dek_ciphertext = EXCLUDED.dek_ciphertext, \
+               dek_nonce = EXCLUDED.dek_nonce, \
+               dek_tag = EXCLUDED.dek_tag, \
+               secret_nonce = EXCLUDED.secret_nonce, \
+               secret_ciphertext = EXCLUDED.secret_ciphertext, \
+               secret_tag = EXCLUDED.secret_tag, \
+               kek_version = EXCLUDED.kek_version, \
+               meta_kind = EXCLUDED.meta_kind, \
+               updated_at = now()",
+        )
+        .bind(mint_id())
+        .bind(tenant)
+        .bind(name)
+        .bind(sealed.wrapped_dek())
+        .bind(sealed.dek_nonce().as_slice())
+        .bind(sealed.dek_tag().as_slice())
+        .bind(sealed.payload_nonce().as_slice())
+        .bind(sealed.payload_ciphertext())
+        .bind(sealed.payload_tag().as_slice())
+        .bind(sealed.kek_version())
+        .bind(meta_kind)
+        .execute(&mut *connection)
+        .await
+        .expect("the sealed tenant row must insert");
+    }
+
+    /// Seals `body` under `name` in `tenant` (`vault.tenant_secrets`).
+    pub(crate) async fn seal_tenant(&self, tenant: &Uuid7, name: &str, body: &[u8]) {
+        let meta_kind = if name.ends_with("-webhook-secret") {
+            "webhook_secret"
+        } else {
+            "connection"
+        };
+        self.seal_tenant_raw(tenant, name, meta_kind, body).await;
+    }
+
     /// The grant store the connectors write through, for verbs a round trip
     /// does not drive: a direct land, and Disconnect.
     pub(crate) fn grants(&self) -> Grants {
@@ -201,26 +261,23 @@ impl Round {
 
     /// The grant this connect landed, opened back out of the vault.
     pub(crate) async fn landed_grant(&self) -> serde_json::Value {
-        let name = SecretName::parse(Provider::Jira.grant_key()).expect("the grant key parses");
         let stored = self
             .vault
-            .load(&self.workspace, &name)
+            .tenant_load_with_kind(&self.tenant, Provider::Jira.grant_key())
             .await
             .expect("the vault read runs")
             .expect("a completed connect sealed a grant");
-        serde_json::from_slice(stored.expose()).expect("the handle is a JSON object")
+        serde_json::from_slice(stored.bytes.expose()).expect("the handle is a JSON object")
     }
 
-    /// Drops this fixture's rows; the workspace cascade takes the secrets.
+    /// Drops this fixture's rows; the tenant cascade takes workspaces and secrets.
     pub(crate) async fn cleanup(self) {
         let mut connection = self.database.acquire().await.expect("a pooled connection");
-        for workspace in [&self.admin, &self.workspace] {
-            sqlx::query("DELETE FROM identity.workspaces WHERE id = $1")
-                .bind(workspace)
-                .execute(&mut *connection)
-                .await
-                .expect("the fixture workspace must delete");
-        }
+        sqlx::query("DELETE FROM identity.tenants WHERE id = $1")
+            .bind(&self.tenant)
+            .execute(&mut *connection)
+            .await
+            .expect("the fixture tenant must delete");
     }
 
     /// Drops the database [`Round::create_private`] made, and everything in it.

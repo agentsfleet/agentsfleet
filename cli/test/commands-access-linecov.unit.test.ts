@@ -9,6 +9,7 @@ import {
   reposAddEffectFromArgs,
   reposListEffectFromArgs,
   reposRemoveEffectFromArgs,
+  reposUpdateEffectFromArgs,
 } from "../src/commands/access/repos.ts";
 import {
   httpLayerReturning,
@@ -29,6 +30,7 @@ const runEffect = (
     | ReturnType<typeof accessAllowEffectFromArgs>
     | ReturnType<typeof reposListEffectFromArgs>
     | ReturnType<typeof reposAddEffectFromArgs>
+    | ReturnType<typeof reposUpdateEffectFromArgs>
     | ReturnType<typeof reposRemoveEffectFromArgs>,
   payload: unknown = {},
   jsonMode = false,
@@ -138,5 +140,26 @@ describe("repos effects json + empty + validation branches", () => {
     const removed = await runEffect(reposRemoveEffectFromArgs(FLEET_ID, FLEET_ID), {}, true);
     expect(Exit.isSuccess(removed.exit)).toBe(true);
     expect(removed.cap.jsons).toEqual([{ deleted: true, id: FLEET_ID }]);
+
+    const badBoth = await runEffect(reposUpdateEffectFromArgs(FLEET_ID, FLEET_ID, "main", true));
+    expect(Exit.isFailure(badBoth.exit)).toBe(true);
+    const badNeither = await runEffect(reposUpdateEffectFromArgs(FLEET_ID, FLEET_ID, undefined, false));
+    expect(Exit.isFailure(badNeither.exit)).toBe(true);
+
+    const updated = await runEffect(
+      reposUpdateEffectFromArgs(FLEET_ID, FLEET_ID, "release/v2", false),
+      { id: FLEET_ID, provider: "github", repository: "acme/widget", base_branch: "release/v2" },
+      false,
+    );
+    expect(Exit.isSuccess(updated.exit)).toBe(true);
+    expect(updated.cap.successes[0]).toContain("release/v2");
+
+    const cleared = await runEffect(
+      reposUpdateEffectFromArgs(FLEET_ID, FLEET_ID, undefined, true),
+      { id: FLEET_ID, provider: "github", repository: "acme/widget", base_branch: null },
+      false,
+    );
+    expect(Exit.isSuccess(cleared.exit)).toBe(true);
+    expect(cleared.cap.successes[0]).toContain("repository default");
   });
 });

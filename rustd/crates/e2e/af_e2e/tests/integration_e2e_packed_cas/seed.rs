@@ -46,8 +46,10 @@ pub(crate) async fn seed_s3_custody(scene: &Scenario, admin: &Uuid7) {
 pub(super) async fn installation_id(scene: &Scenario) -> u64 {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     let raw: String = sqlx::query_scalar(
-        "SELECT external_account_id FROM connector.installs \
-          WHERE workspace_id = $1 AND provider = $2",
+        "SELECT i.external_account_id \
+          FROM connector.installs i \
+          JOIN identity.workspaces w ON w.tenant_id = i.tenant_id \
+          WHERE w.id = $1 AND i.provider = $2",
     )
     .bind(&scene.workspace)
     .bind(afd_connector::Provider::GitHub.id())

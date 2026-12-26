@@ -5,29 +5,28 @@ import { renderToStaticMarkup } from "react-dom/server";
 const { auth, getCatalog, listMcpServers, listSecrets } = vi.hoisted(() => ({auth: vi.fn(), getCatalog: vi.fn(), listMcpServers: vi.fn(), listSecrets: vi.fn()}));
 vi.mock("@/lib/api/mcp-servers", () => ({listMcpServers}));
 vi.mock("@/lib/api/secrets", () => ({listSecrets}));
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection", () => ({
+vi.mock("@/app/(dashboard)/settings/apps/components/McpServersSection", () => ({
   McpServersSection: (props: unknown) => React.createElement("output", null, JSON.stringify(props)),
 }));
 vi.mock("@clerk/nextjs/server", () => ({ auth }));
 vi.mock("next/navigation", () => ({ redirect: (path: string) => { throw new Error(`redirect:${path}`); } }));
 vi.mock("@/lib/api/connectors", () => ({ getConnectorCatalog: getCatalog }));
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors", () => ({
+vi.mock("@/app/(dashboard)/settings/apps/components/IntegrationsConnectors", () => ({
   RetryConnectors: () => React.createElement("button", null, "Retry"),
-  default: ({ catalog, workspaceId, unavailable }: {
+  default: ({ catalog, unavailable }: {
     catalog: ReadonlyArray<{ id: string; connected: boolean; label: string | null }>;
-    workspaceId: string; unavailable?: React.ReactNode;
+    unavailable?: React.ReactNode;
   }) => React.createElement("div", {
-    "data-workspace": workspaceId, "data-catalog": JSON.stringify(catalog),
+    "data-catalog": JSON.stringify(catalog),
   }, unavailable),
 }));
-import Page from "@/app/(dashboard)/w/[workspaceId]/integrations/page";
-import { serverRows } from "@/app/(dashboard)/w/[workspaceId]/integrations/server-rows";
+import Page from "@/app/(dashboard)/settings/apps/page";
+import { serverRows } from "@/app/(dashboard)/settings/apps/server-rows";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 import type { McpServer } from "@/lib/api/mcp-servers";
 import { ApiError } from "@/lib/api/errors";
 
-const WORKSPACE = "ws_1";
-const load = () => Page({params: Promise.resolve({workspaceId: WORKSPACE})});
+const load = () => Page();
 const CATALOG = [{ id: "jira", connected: true, label: "Support Jira" }, { id: "slack", connected: false, label: null }];
 beforeEach(() => {
   vi.resetAllMocks();
@@ -36,13 +35,12 @@ beforeEach(() => {
   listMcpServers.mockResolvedValue({items: []});
 });
 
-describe("workspace connector loading", () => {
-  it("uses one workspace request for every card, status and label", async () => {
+describe("organization apps loading", () => {
+  it("uses one organization request for every card, status and label", async () => {
     const markup = renderToStaticMarkup((await load()).props.children[0]);
-    expect(getCatalog).toHaveBeenCalledExactlyOnceWith(WORKSPACE, "session-token");
+    expect(getCatalog).toHaveBeenCalledExactlyOnceWith("session-token");
     expect(markup).toContain("Support Jira");
     expect(markup).toContain("slack");
-    expect(markup).toContain('data-workspace="ws_1"');
     expect(markup).not.toContain("load connectors");
   });
 
@@ -60,7 +58,7 @@ describe("workspace connector loading", () => {
     expect(getCatalog).toHaveBeenCalledOnce();
   });
 
-  it("does not request workspace data without a session", async () => {
+  it("does not request organization data without a session", async () => {
     auth.mockResolvedValue({ getToken: vi.fn().mockResolvedValue(null) });
     await expect(load()).rejects.toThrow("redirect:/sign-in");
     expect(getCatalog).not.toHaveBeenCalled();
@@ -75,21 +73,21 @@ describe("workspace connector loading", () => {
       listMcpServers.mockRejectedValue(new Error("list unavailable"));
     }
     const shell = await load();
-    expect(getCatalog).toHaveBeenCalledExactlyOnceWith(WORKSPACE, "session-token");
+    expect(getCatalog).toHaveBeenCalledExactlyOnceWith("session-token");
     const [apps, boundary] = shell.props.children;
     const tools = boundary.props.children;
     const markup = renderToStaticMarkup(apps) + renderToStaticMarkup(await tools.type(tools.props));
     expect(getCatalog).toHaveBeenCalledTimes(1);
     const wrapper = document.createElement("div");
     wrapper.innerHTML = markup;
-    expect(JSON.parse(wrapper.querySelector("output")!.textContent!)).toEqual({workspace: WORKSPACE, hosted: [hosted],
+    expect(JSON.parse(wrapper.querySelector("output")!.textContent!)).toEqual({hosted: [hosted],
       servers: available ? [{slug: "support"}] : null});
     expect(listSecrets).not.toHaveBeenCalled();
     expect(wrapper.querySelector("[data-catalog]")?.getAttribute("data-catalog")).toBe(JSON.stringify(CATALOG));
   });
 
   it.each(["jira", "linear", "zoho"])("shows %s while MCP servers are still loading", async provider => {
-    getCatalog.mockResolvedValueOnce([{id:provider, connected:true, label:"Connected"}]);
+    getCatalog.mockResolvedValueOnce([{id: provider, connected: true, label: "Connected"}]);
     const delayed = Promise.withResolvers<never>();
     listMcpServers.mockReturnValueOnce(delayed.promise);
     try {
@@ -112,7 +110,7 @@ it("lists an app reached with a saved key once, and separately when the app take
   };
   const manual: McpServer = {
     id: "manual", slug: "x", display_name: "X", endpoint_url: resource, etag: "1",
-    enabled: false, auth_kind: "bearer_secret", secret_name: "x-token", auth_header: null,
+    enabled: false, auth_kind: "bearer_secret", has_token: true, auth_header: null,
     last_probed_at: null, last_probe_error: null,
   };
   expect(serverRows([x], [manual])).toEqual([{server: manual, app: x}]);

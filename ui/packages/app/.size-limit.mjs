@@ -54,12 +54,12 @@ const ENTRY_ROUTE_LIMITS = new Map([
 // Production gzip increments, with a small allowance for chunk emission changes.
 // The 100 KiB dashboard ceiling still guards newly introduced routes.
 const DASHBOARD_ROUTE_LIMITS = new Map([
+  ["/settings/apps", "12.5 KiB"],
   ["/settings/billing", "36 KiB"],
   ["/settings/members", "23 KiB"],
   ["/settings/security", "42 KiB"],
   ["/w/[workspaceId]/fleets/[id]", "98 KiB"],
   ["/w/[workspaceId]/fleets/new", "1 KiB"],
-  ["/w/[workspaceId]/integrations", "12.5 KiB"],
   ["/w/[workspaceId]/secrets", "66 KiB"],
   ["/w/[workspaceId]/settings/models", "77 KiB"],
   ["/w/[workspaceId]/turns", "74 KiB"],

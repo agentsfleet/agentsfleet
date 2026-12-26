@@ -42,8 +42,8 @@ describe("shared page loading", () => {
 
   it("renders the apps & tools header and one loading region on first navigation", async () => {
     const [{ default: Layout }, { default: Loading }] = await Promise.all([
-      import("../app/(dashboard)/w/[workspaceId]/integrations/layout"),
-      import("../app/(dashboard)/w/[workspaceId]/integrations/loading"),
+      import("../app/(dashboard)/settings/apps/layout"),
+      import("../app/(dashboard)/settings/apps/loading"),
     ]);
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(React.createElement(Layout, null, React.createElement(Loading)));

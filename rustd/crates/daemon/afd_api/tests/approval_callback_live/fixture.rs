@@ -69,7 +69,7 @@ pub(super) struct Fixture {
     /// tests in this file seed their rows in parallel. A shared spelling makes
     /// the first fixture to commit win and every other one fail its seed.
     pub(super) subject: String,
-    tenant: Uuid7,
+    pub(super) tenant: Uuid7,
     pub(super) workspace: Uuid7,
     pub(super) other_workspace: Uuid7,
     admin: Uuid7,

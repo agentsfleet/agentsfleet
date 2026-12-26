@@ -232,17 +232,17 @@ async fn assert_restored_github_grant(
     );
     assert_eq!(
         fixture.routed_to(PROVIDER, installation).await,
-        vec![fixture.workspace.as_str().to_owned()],
-        "the App ingress resolves this installation to the workspace"
+        vec![fixture.tenant.as_str().to_owned()],
+        "the App ingress resolves this installation to the organization"
     );
     assert_github_status_label(router, fixture).await;
 }
 
 async fn assert_github_status_label(router: &axum::Router, fixture: &Fixture) {
     let status_path = format!(
-        "/v1/workspaces/{}/connectors/{}",
+        "/v1/tenants/me/connectors/{}?workspace_id={}",
+        PROVIDER.id(),
         fixture.workspace,
-        PROVIDER.id()
     );
     let status_res = crate::harness::send(
         router,

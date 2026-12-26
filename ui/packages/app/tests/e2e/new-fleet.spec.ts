@@ -21,7 +21,7 @@ test("a first message opens the fleet's chat", async ({page, chatProbe, isMobile
   page.on("request", request => {if (/\/(?:drafts|setup-context|revisions)\b/.test(request.url())) forbidden.push(request.url());});
   await page.goto(`${chatProbe}?newFleet=1`);
   const composer = page.getByRole("form", {name: "New fleet composer"});
-  await expect(composer.getByRole("combobox", {name: "Fleet model"})).toHaveText("Workspace default");
+  await expect(composer.getByRole("combobox", {name: "Fleet model"})).toHaveText("Default model");
   const input = composer.getByRole("textbox", {name: "What would you like your fleet to do?"});
   await input.fill(MESSAGE);
   await expect(composer).toHaveCSS("box-shadow", /0px 0px 0px 4px/);
@@ -98,20 +98,20 @@ test("New fleet loads the default and picker options before the picker opens", a
   await page.goto(`${chatProbe}?newFleet=1`);
   const picker = page.getByRole("form", {name: "New fleet composer"}).getByRole("combobox", {name: "Fleet model"});
   try {
-    await expect(picker).toHaveText("Workspace default");
+    await expect(picker).toHaveText("Default model");
     await expect.poll(() => modelReads).toEqual(["GET"]);
     await expect(page.getByRole("textbox", {name: "What would you like your fleet to do?"})).toBeEditable();
   } finally {
     reply.resolve();
   }
   await picker.click();
-  const workspaceDefault = page.getByRole("option", {name: `Workspace default · ${MODEL.label}`, exact: true});
+  const workspaceDefault = page.getByRole("option", {name: `Default model · ${MODEL.label}`, exact: true});
   await expect(workspaceDefault).toHaveAttribute("aria-selected", "true");
   await page.getByRole("option", {name: other.label}).click();
   await expect(picker).toHaveText(other.label);
   await picker.click();
   await workspaceDefault.click();
-  await expect(picker).toHaveText("Workspace default");
+  await expect(picker).toHaveText("Default model");
   expect(modelReads).toEqual(["GET"]);
 });
 
@@ -267,4 +267,111 @@ test("an answer saves only the verified generated file from its recorded turn", 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
   expect(readFileSync(await image.path())).toEqual(png);
   expect(readFileSync(await saved.path(), "utf8")).toBe("Domain,Reserved\nexample.com,true\n");
+});
+
+test("chooses repositories, configures branches, isolates cross-workspace drafts, and blocks disconnected GitHub sends", async ({page, chatProbe, isMobile}) => {
+  const creates: unknown[] = [];
+  let githubConnected = true;
+  await page.route("**/live/v1/tenants/me/connectors/github/repositories?*", route =>
+    route.fulfill({
+      json: githubConnected
+        ? {
+            connected: true,
+            items: [
+              {full_name: "agentsfleet/linkwarden", default_branch: "main", private: false},
+              {full_name: "agentsfleet/platform-images", default_branch: "main", private: true},
+              {full_name: "agentsfleet/very-long-service-name-with-branches", default_branch: "main", private: true},
+            ],
+            next_cursor: null,
+          }
+        : {connected: false, items: [], next_cursor: null},
+    }),
+  );
+  await page.route("**/live/v1/tenants/me/connectors/github/repositories/*/*/branches?*", route =>
+    route.fulfill({
+      json: {
+        default_branch: "main",
+        items: ["main", "release/2026-q4-production-hardening-branch"],
+        next_cursor: null,
+      },
+    }),
+  );
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === CREATE_PATH) {
+      creates.push(request.postDataJSON());
+    }
+  });
+
+  await page.goto(`${chatProbe}?newFleet=1&multiWorkspace=1`);
+  const repoTrigger = page.getByRole("button", {name: /^Choose repositories/});
+  await expect(repoTrigger).toBeVisible();
+  await expect(page.getByRole("button", {name: "Configure branches"})).toHaveCount(0);
+
+  // Open picker, filter without losing checked items, keyboard navigate, and commit.
+  await repoTrigger.click();
+  const picker = page.getByRole("dialog", {name: "Choose repositories"});
+  const search = picker.getByRole("searchbox", {name: "Search GitHub repositories"});
+  await expect(search).toBeVisible();
+  await search.press("ArrowDown");
+  await expect(picker.getByLabel("agentsfleet/linkwarden")).toBeFocused();
+  await page.keyboard.press("Space");
+  await search.fill("platform");
+  await picker.getByLabel("agentsfleet/platform-images").check();
+  await search.fill("");
+  await expect(picker.getByLabel("agentsfleet/linkwarden")).toBeChecked();
+  await expect(picker.getByLabel("agentsfleet/platform-images")).toBeChecked();
+  await picker.getByRole("button", {name: "Done"}).click();
+  await expect(picker).toBeHidden();
+  await expect(repoTrigger).toContainText("agentsfleet/linkwarden");
+  await expect(repoTrigger).toContainText("+1");
+
+  const branchBtn = page.getByRole("button", {name: "Configure branches"});
+  await expect(branchBtn).toBeVisible();
+  await expect(branchBtn).toContainText(isMobile ? "Branches" : "Configure branches");
+  await branchBtn.click();
+  const branchDialog = page.getByRole("dialog", {name: "Configure branches"});
+  await branchDialog.getByRole("combobox", {name: "Base branch for agentsfleet/linkwarden"}).click();
+  await page.getByRole("option", {name: "release/2026-q4-production-hardening-branch"}).click();
+  await branchDialog.getByRole("button", {name: "Done"}).click();
+  await expect(branchDialog).toBeHidden();
+
+  // Type a draft message, switch to Engineering workspace (isolated empty draft), switch back.
+  const input = page.getByRole("textbox", {name: "What would you like your fleet to do?"});
+  await input.fill("Check Linkwarden build");
+  await page.getByTestId("workspace-switcher").click();
+  await page.getByRole("menuitem", {name: /Switch workspace/}).click();
+  await page.getByRole("menuitem", {name: "Engineering workspace", exact: true}).click();
+  await expect(input).toHaveValue("");
+  await expect(page.getByRole("button", {name: "Configure branches"})).toHaveCount(0);
+
+  await page.getByTestId("workspace-switcher").click();
+  await page.getByRole("menuitem", {name: /Switch workspace/}).click();
+  await page.getByRole("menuitem", {name: "Release workspace", exact: true}).click();
+  await expect(input).toHaveValue("Check Linkwarden build");
+  await expect(page.getByRole("button", {name: "Configure branches"})).toBeVisible();
+
+  // Disconnected GitHub blocks creating a fleet with selected repositories.
+  githubConnected = false;
+  await repoTrigger.click();
+  await expect(page.getByText("Connect GitHub to choose repositories.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name: "Send", exact: true}).click();
+  await expect(page.getByText("Reconnect GitHub to start a fleet with these repositories.")).toBeVisible();
+  expect(creates).toHaveLength(0);
+
+  // Reconnect GitHub and send -> carries exact repo and base choices into POST /fleets.
+  githubConnected = true;
+  await repoTrigger.click();
+  await expect(page.getByRole("searchbox", {name: "Search GitHub repositories"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name: "Send", exact: true}).click();
+  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/fleets/${NEW_FLEET.id}`));
+  expect(creates).toHaveLength(1);
+  expect(creates[0]).toMatchObject({
+    message: "Check Linkwarden build",
+    repositories: [
+      {provider: "github", repository: "agentsfleet/linkwarden", base_branch: "release/2026-q4-production-hardening-branch"},
+      {provider: "github", repository: "agentsfleet/platform-images"},
+    ],
+  });
 });

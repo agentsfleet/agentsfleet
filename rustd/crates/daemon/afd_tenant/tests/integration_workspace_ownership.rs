@@ -28,8 +28,160 @@ async fn ownership_preserves_credential_authority_and_platform_override() {
     verify_machine_and_terminal_credentials(&workspaces, &fixture).await;
     verify_session_authority(&workspaces, &fixture).await;
     verify_platform_override(&workspaces, &fixture).await;
+    verify_tenant_resolution(&workspaces, &fixture).await;
+    verify_tenant_override(&workspaces, &fixture).await;
 
     fixture.cleanup().await;
+}
+
+async fn verify_tenant_resolution(workspaces: &Workspaces, fixture: &Fixture) {
+    let runner = Principal::Runner(Runner::new(mint_id(), false));
+    assert_eq!(
+        workspaces
+            .resolve_tenant(&runner)
+            .await
+            .expect("runner resolve_tenant answers"),
+        None
+    );
+    assert_eq!(
+        workspaces
+            .authorize_tenant(&runner, &fixture.own_tenant)
+            .await
+            .expect("runner authorize_tenant answers"),
+        None
+    );
+
+    let owner = person(
+        PersonCredential::SessionToken {
+            workspace_scope: None,
+        },
+        &fixture.own_tenant,
+        SUBJECT,
+        ScopeSet::EMPTY,
+    );
+    assert_eq!(
+        workspaces
+            .resolve_tenant(&owner)
+            .await
+            .expect("owner resolve_tenant answers"),
+        Some(held(&fixture.own_tenant, &fixture.own_user, Role::Owner))
+    );
+    assert_eq!(
+        workspaces
+            .authorize_tenant(&owner, &fixture.own_tenant)
+            .await
+            .expect("owner authorize_tenant own"),
+        Some(held(&fixture.own_tenant, &fixture.own_user, Role::Owner))
+    );
+    assert_eq!(
+        workspaces
+            .authorize_tenant(&owner, &fixture.other_tenant)
+            .await
+            .expect("owner authorize_tenant foreign"),
+        None
+    );
+
+    // A workspace-scoped session resolves strictly through its pinned workspace.
+    let scoped_own = person(
+        PersonCredential::SessionToken {
+            workspace_scope: Some(fixture.own_workspace.clone()),
+        },
+        &fixture.own_tenant,
+        SUBJECT,
+        ScopeSet::EMPTY,
+    );
+    assert_eq!(
+        workspaces
+            .resolve_tenant(&scoped_own)
+            .await
+            .expect("scoped own resolve_tenant"),
+        Some(held(&fixture.own_tenant, &fixture.own_user, Role::Owner))
+    );
+    assert_eq!(
+        workspaces
+            .authorize_tenant(&scoped_own, &fixture.own_tenant)
+            .await
+            .expect("scoped own authorize_tenant own"),
+        Some(held(&fixture.own_tenant, &fixture.own_user, Role::Owner))
+    );
+    assert_eq!(
+        workspaces
+            .authorize_tenant(&scoped_own, &fixture.other_tenant)
+            .await
+            .expect("scoped own cannot cross into other tenant"),
+        None
+    );
+
+    let scoped_foreign = person(
+        PersonCredential::SessionToken {
+            workspace_scope: Some(fixture.other_workspace.clone()),
+        },
+        &fixture.own_tenant,
+        SUBJECT,
+        ScopeSet::EMPTY,
+    );
+    assert_eq!(
+        workspaces
+            .resolve_tenant(&scoped_foreign)
+            .await
+            .expect("scoped foreign resolve_tenant refuses"),
+        None
+    );
+}
+
+async fn verify_tenant_override(workspaces: &Workspaces, fixture: &Fixture) {
+    // Unknown subject returns None for both resolve_tenant and authorize_tenant (even with WorkspaceAny).
+    let platform = ScopeSet::from_scopes(&[Scope::WorkspaceAny]);
+    let stale = person(
+        PersonCredential::SessionToken {
+            workspace_scope: None,
+        },
+        &fixture.own_tenant,
+        UNKNOWN_SUBJECT,
+        platform,
+    );
+    assert_eq!(
+        workspaces
+            .resolve_tenant(&stale)
+            .await
+            .expect("unknown subject resolve_tenant"),
+        None
+    );
+    assert_eq!(
+        workspaces
+            .authorize_tenant(&stale, &fixture.other_tenant)
+            .await
+            .expect("deleted operator cannot cross into another tenant"),
+        None
+    );
+
+    // Valid platform operator can cross into an existing tenant, never a phantom tenant.
+    let operator = person(
+        PersonCredential::SessionToken {
+            workspace_scope: None,
+        },
+        &fixture.own_tenant,
+        SUBJECT,
+        platform,
+    );
+    assert_eq!(
+        workspaces
+            .authorize_tenant(&operator, &fixture.other_tenant)
+            .await
+            .expect("operator authorize_tenant other"),
+        Some(Access {
+            tenant: fixture.other_tenant.clone(),
+            user: None,
+            grant: Grant::Platform,
+        })
+    );
+    assert_eq!(
+        workspaces
+            .authorize_tenant(&operator, &mint_id())
+            .await
+            .expect("operator authorize_tenant phantom"),
+        None
+    );
 }
 
 async fn verify_machine_and_terminal_credentials(workspaces: &Workspaces, fixture: &Fixture) {

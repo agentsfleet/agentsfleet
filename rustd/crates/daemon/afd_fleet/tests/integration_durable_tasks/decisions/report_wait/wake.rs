@@ -29,7 +29,7 @@ struct Armed {
 impl Armed {
     fn check<'a>(&'a self, case: &'a Case, delivery: &'a str) -> DurableTaskCheck<'a> {
         DurableTaskCheck {
-            workspace_id: &case.scope.workspace_id,
+            workspace_id: &case.held.acquired.opened.tenant_id,
             installation_id: self.installation,
             repository_id: self.repository,
             head: &self.head,

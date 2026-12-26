@@ -36,9 +36,37 @@ async fn integration_request_access_refuses_invalid_targets_without_writes() {
         Some(error_code::FLEET_PROVIDER_NOT_CONNECTED)
     );
 
-    // 3. Secret stored without a readable host.
-    let body = json!({"token": "fixture"});
-    fixtures.store_secret(&live.workspace, SENTRY, &body).await;
+    // 3. Legacy hostless secret stored directly without a readable host.
+    let kek =
+        af_crypto::secret::Kek::from_hex(crate::report_seed::FIXTURE_KEK_HEX).expect("lane kek");
+    let envelope = af_crypto::envelope::Sealer::new()
+        .seal(
+            &kek,
+            &af_crypto::aad::Aad::new(live.workspace.as_str(), SENTRY),
+            br#"{"token":"fixture"}"#,
+        )
+        .expect("seal legacy hostless");
+    let mut conn = fixtures.database.acquire().await.expect("conn");
+    sqlx::query(
+        "INSERT INTO vault.secrets \
+           (id, workspace_id, key_name, dek_ciphertext, dek_nonce, dek_tag, \
+            secret_nonce, secret_ciphertext, secret_tag, kek_version, meta_kind, meta_shape, meta_host, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'custom_secret', 'token', NULL, now(), now())",
+    )
+    .bind(afd_db::test_util::mint_id())
+    .bind(&live.workspace)
+    .bind(SENTRY)
+    .bind(envelope.wrapped_dek())
+    .bind(envelope.dek_nonce().as_slice())
+    .bind(envelope.dek_tag().as_slice())
+    .bind(envelope.payload_nonce().as_slice())
+    .bind(envelope.payload_ciphertext())
+    .bind(envelope.payload_tag().as_slice())
+    .bind(envelope.kek_version())
+    .execute(&mut *conn)
+    .await
+    .expect("seed legacy hostless secret");
+    drop(conn);
     let hostless = live.ask(&fixtures, SENTRY).await;
     assert_eq!(refused(hostless), Some(error_code::INVALID_REQUEST));
 
@@ -113,15 +141,16 @@ async fn connected_apps_are_covered_by_default_and_restorable_when_restricted() 
 async fn enabled_mcp_server_resolves_to_mcp_restore_card_and_handles_vault_overlap() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
+    let tenant = fixtures.tenant_of(&live.workspace).await;
     let mcp_id = afd_db::test_util::mint_id();
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
         "INSERT INTO connector.mcp_servers \
-         (id, workspace_id, name, display_name, endpoint_url, auth_kind, enabled, probe_status, resource_version, created_at, updated_at) \
+         (id, tenant_id, name, display_name, endpoint_url, auth_kind, enabled, probe_status, resource_version, created_at, updated_at) \
          VALUES ($1, $2, 'docs-mcp', 'Docs MCP', 'https://mcp.example.test', 'none', true, '{}'::jsonb, 1, now(), now())",
     )
     .bind(&mcp_id)
-    .bind(&live.workspace)
+    .bind(&tenant)
     .execute(&mut *conn)
     .await
     .expect("insert mcp server");
@@ -194,29 +223,31 @@ async fn enabled_mcp_server_resolves_to_mcp_restore_card_and_handles_vault_overl
 async fn restricted_mcp_secret_and_app_event_trigger_enforce_restrictions() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
+    let keyed_mcp = afd_db::test_util::mint_id();
+    let token_key = afd_vault::tenant::mcp_token_key(&keyed_mcp);
     fixtures
-        .store_secret(
+        .store_secret_kind(
             &live.workspace,
-            "kb-api-key",
+            &token_key,
+            afd_vault::Kind::McpToken,
             &json!({"token": "kb-fixture-key"}),
         )
         .await;
-    let keyed_mcp = afd_db::test_util::mint_id();
+    let tenant = fixtures.tenant_of(&live.workspace).await;
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
         "INSERT INTO connector.mcp_servers \
-         (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at) \
-         VALUES ($1, $2, 'kb-mcp', 'KB MCP', 'https://kb.example.test', 'bearer_secret', 'kb-api-key', true, '{}'::jsonb, 1, now(), now())",
+         (id, tenant_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at) \
+         VALUES ($1, $2, 'kb-mcp', 'KB MCP', 'https://kb.example.test', 'bearer_secret', $3, true, '{}'::jsonb, 1, now(), now())",
     )
     .bind(&keyed_mcp)
-    .bind(&live.workspace)
+    .bind(&tenant)
+    .bind(&token_key)
     .execute(&mut *conn)
     .await
     .expect("insert keyed mcp server");
     drop(conn);
-    fixtures
-        .restrict_vault(&live.ready.fleet, "kb-api-key")
-        .await;
+    fixtures.restrict_vault(&live.ready.fleet, &token_key).await;
     let raised_secret = live
         .ask(&fixtures, "kb-mcp")
         .await

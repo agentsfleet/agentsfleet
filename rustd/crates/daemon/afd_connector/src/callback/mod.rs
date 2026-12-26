@@ -7,7 +7,6 @@
 //! `redirect_uri_mismatch`, which reads to an operator like a rotated client
 //! secret. The path is named once, in `RELAY_PATH` and `RELAY_LEAF`.
 
-use af_core::id::Uuid7;
 use url::Url;
 
 use crate::provider::Provider;
@@ -28,11 +27,8 @@ const RELAY_PATH: [&str; 2] = ["api", "connectors"];
 /// The trailing segment of the relay path — see [`RELAY_PATH`].
 const RELAY_LEAF: &str = "callback";
 
-/// Where the dashboard shows a workspace's connections.
-const INTEGRATIONS_PATH: &str = "w";
-
-/// See [`INTEGRATIONS_PATH`].
-const INTEGRATIONS_LEAF: &str = "integrations";
+/// Where the dashboard shows an organization's Apps & tools.
+const APPS_PATH: [&str; 2] = ["settings", "apps"];
 
 /// The schemes a browser follows a dashboard link over.
 const SCHEMES: [&str; 2] = ["http", "https"];
@@ -107,10 +103,10 @@ pub fn relay_uri(dashboard: &Dashboard, provider: Provider) -> String {
 
 /// Where a person lands once the connect has finished.
 #[must_use]
-pub fn connected_url(dashboard: &Dashboard, workspace: &Uuid7) -> String {
-    dashboard
-        .page([INTEGRATIONS_PATH, workspace.as_str(), INTEGRATIONS_LEAF])
-        .into()
+pub fn connected_url(dashboard: &Dashboard, provider: Provider) -> String {
+    let mut url = dashboard.page(APPS_PATH);
+    url.set_fragment(Some(&format!("app-{}", provider.id())));
+    url.into()
 }
 
 #[cfg(test)]

@@ -1,20 +1,22 @@
-//! Persisted record, mutation input, and probe output types for workspace MCP servers.
+//! Persisted record, mutation input, and probe output types for organization MCP servers.
+
+use std::fmt;
 
 use af_core::id::Uuid7;
-use afd_vault::SecretName;
+use af_crypto::secret::SecretString;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::model::{AuthKind, McpEndpointUrl, McpSlug};
 
-/// Persisted workspace MCP server row.
+/// Persisted organization MCP server row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpServerRecord {
     /// Server primary key (`UUIDv7`).
     pub id: Uuid7,
-    /// Owning workspace identifier.
-    pub workspace_id: Uuid7,
-    /// Workspace-unique lowercase slug.
+    /// Owning organization (tenant) identifier.
+    pub tenant_id: Uuid7,
+    /// Organization-unique lowercase slug.
     pub slug: String,
     /// Human-readable display label.
     pub display_name: String,
@@ -22,11 +24,11 @@ pub struct McpServerRecord {
     pub endpoint_url: String,
     /// Authentication mode (`none`, `bearer_secret`, `header_secret`).
     pub auth_kind: AuthKind,
-    /// Vault secret name holding the auth token (when authenticated).
+    /// Internal `vault.tenant_secrets` key holding the auth credential (never returned on wire).
     pub secret_name: Option<String>,
     /// Custom HTTP header name (only when `auth_kind` is `header_secret`).
     pub auth_header: Option<String>,
-    /// Whether this server is offered to workspace fleets.
+    /// Whether this server is offered to fleets across the organization.
     pub enabled: bool,
     /// Number of tools observed by the latest successful probe.
     pub cached_tool_count: i32,
@@ -42,12 +44,20 @@ pub struct McpServerRecord {
     pub updated_at: Timestamp,
 }
 
+impl McpServerRecord {
+    /// Whether this server currently holds a sealed organization credential.
+    #[must_use]
+    pub const fn has_token(&self) -> bool {
+        self.secret_name.is_some()
+    }
+}
+
 /// Minimal enabled-server projection used when building `ExecutionPolicy`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnabledMcpServer {
     /// The published app `secret_name` belongs to, read with the server.
     pub provider: Option<crate::Provider>,
-    /// Workspace-unique lowercase slug.
+    /// Organization-unique lowercase slug.
     pub slug: String,
     /// Human-readable display label.
     pub display_name: String,
@@ -55,16 +65,15 @@ pub struct EnabledMcpServer {
     pub endpoint_url: String,
     /// Authentication mode (`none`, `bearer_secret`, `header_secret`).
     pub auth_kind: AuthKind,
-    /// Vault secret name holding the auth token (when authenticated).
+    /// Internal `vault.tenant_secrets` key holding the auth credential.
     pub secret_name: Option<String>,
     /// Custom HTTP header name (only when `auth_kind` is `header_secret`).
     pub auth_header: Option<String>,
 }
 
-/// Validated input for creating a workspace MCP server.
-#[derive(Debug, Clone)]
+/// Validated input for creating an organization MCP server.
 pub struct NewMcpServer {
-    /// Workspace-unique lowercase slug.
+    /// Organization-unique lowercase slug.
     pub slug: McpSlug,
     /// Human-readable display label.
     pub display_name: String,
@@ -72,16 +81,30 @@ pub struct NewMcpServer {
     pub endpoint_url: McpEndpointUrl,
     /// Authentication mode.
     pub auth_kind: AuthKind,
-    /// Vault secret name (required for bearer/header auth).
-    pub secret_name: Option<SecretName>,
+    /// Write-only inline token or header value (required for bearer/header auth).
+    pub token: Option<SecretString>,
     /// Custom HTTP header name (required for `header_secret`).
     pub auth_header: Option<String>,
     /// Whether this server starts enabled.
     pub enabled: bool,
 }
 
-/// Partial update for an existing workspace MCP server.
-#[derive(Debug, Clone, Default)]
+impl fmt::Debug for NewMcpServer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewMcpServer")
+            .field("slug", &self.slug)
+            .field("display_name", &self.display_name)
+            .field("endpoint_url", &self.endpoint_url)
+            .field("auth_kind", &self.auth_kind)
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .field("auth_header", &self.auth_header)
+            .field("enabled", &self.enabled)
+            .finish()
+    }
+}
+
+/// Partial update for an existing organization MCP server.
+#[derive(Default)]
 pub struct McpServerPatch {
     /// Replacement display name when present.
     pub display_name: Option<String>,
@@ -89,14 +112,28 @@ pub struct McpServerPatch {
     pub endpoint_url: Option<McpEndpointUrl>,
     /// Replacement authentication mode when present.
     pub auth_kind: Option<AuthKind>,
-    /// Replacement or cleared (`Some(None)`) vault secret name.
-    pub secret_name: Option<Option<String>>,
+    /// Optional replacement inline token (omitted/blank keeps saved token only when routing matches).
+    pub token: Option<SecretString>,
     /// Replacement or cleared (`Some(None)`) custom auth header name.
     pub auth_header: Option<Option<String>>,
     /// Replacement enabled toggle when present.
     pub enabled: Option<bool>,
     /// Expected `resource_version` parsed from `If-Match`.
     pub expected_version: Option<i64>,
+}
+
+impl fmt::Debug for McpServerPatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("McpServerPatch")
+            .field("display_name", &self.display_name)
+            .field("endpoint_url", &self.endpoint_url)
+            .field("auth_kind", &self.auth_kind)
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .field("auth_header", &self.auth_header)
+            .field("enabled", &self.enabled)
+            .field("expected_version", &self.expected_version)
+            .finish()
+    }
 }
 
 /// One tool discovered by probing a remote MCP server.
@@ -108,7 +145,7 @@ pub struct ProbedTool {
     pub description: String,
 }
 
-/// Result returned by probing a workspace MCP server.
+/// Result returned by probing an organization MCP server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProbeOutcome {
     /// Number of tools returned by `tools/list`.

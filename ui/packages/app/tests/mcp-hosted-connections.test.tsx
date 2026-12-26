@@ -1,8 +1,8 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { actions, button, click, notion, server, workspace } from "./helpers/mcp-management";
-import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
-import { HostedMcpConnection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/HostedMcpConnection";
+import { McpServersSection } from "@/app/(dashboard)/settings/apps/components/McpServersSection";
+import { HostedMcpConnection } from "@/app/(dashboard)/settings/apps/components/HostedMcpConnection";
 
 it("requires configuration, shows immediate Redirecting state, and navigates directly to the start route", async () => {
   const view = render(<HostedMcpConnection entry={{...notion, configured: false}} workspace={workspace} />);
@@ -29,7 +29,7 @@ it("requires configuration, shows immediate Redirecting state, and navigates dir
 
 it("keeps provider failures recoverable and keeps fleet access independent of testing", async () => {
   const entry = {...notion, connected: true};
-  const managed = {...server, auth_kind: "bearer_secret" as const, display_name: "Notion", slug: notion.id, secret_name: notion.id};
+  const managed = {...server, auth_kind: "bearer_secret" as const, display_name: "Notion", slug: notion.id, has_token: true};
   render(<McpServersSection hosted={[entry]} workspace={workspace} servers={[managed]} />);
   const row = within(screen.getByRole("listitem", {name: "Notion"}));
   const pending = Promise.withResolvers<unknown>();
@@ -44,7 +44,6 @@ it("keeps provider failures recoverable and keeps fleet access independent of te
   await screen.findByRole("dialog");
   const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
   await click(button("Sign in again"));
-  expect(actions.names).not.toHaveBeenCalled();
   expect(assign).toHaveBeenCalledWith(`/api/connectors/${notion.id}/start?workspace_id=${workspace}`);
   assign.mockRestore();
   expect(actions.remove).not.toHaveBeenCalled();
@@ -56,10 +55,10 @@ it("keeps provider failures recoverable and keeps fleet access independent of te
   await click(button("Manage Notion"));
   await screen.findByRole("dialog");
   expect(screen.getByLabelText("Endpoint URL").hasAttribute("readonly")).toBe(true);
-  await click(screen.getByRole("checkbox", {name:"Enable for all fleets"}));
+  await click(screen.getByRole("checkbox", {name:"Enable for fleets in all workspaces"}));
   actions.edit.mockResolvedValueOnce({ok: true, data:{...managed, enabled:true}});
   await click(button("Save changes"));
-  expect(actions.edit).toHaveBeenCalledWith(workspace, managed.id, managed.etag, {display_name:"Notion", enabled:true});
+  expect(actions.edit).toHaveBeenCalledWith(managed.id, managed.etag, {display_name:"Notion", enabled:true}, workspace);
   await click(button("Disconnect Notion"));
   await click(button("Cancel"));
   expect(actions.disconnect).not.toHaveBeenCalled();

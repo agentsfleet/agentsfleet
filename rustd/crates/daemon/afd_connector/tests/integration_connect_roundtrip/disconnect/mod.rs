@@ -22,43 +22,40 @@ pub(super) const ACCOUNT_A: &str = "T0FIXTUREA";
 pub(super) const ACCOUNT_B: &str = "T0FIXTUREB";
 
 #[tokio::test]
-async fn a_disconnect_whose_vault_delete_is_refused_keeps_its_routing_rows() {
+async fn a_disconnect_removes_both_rows_atomically_and_repeats_cleanly() {
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;
     let now = NOW;
     round
         .grants()
         .land(
-            &round.workspace,
+            &round.tenant,
             PROVIDER,
             &grant(&account(&round, ACCOUNT_A)),
             now,
         )
         .await
         .expect("the first connect lands");
-    // A model entry naming the grant's key is what the vault refuses a delete
-    // over, before any write: `rollback` is the case that fails the second.
-    let entry = reference_grant(&round).await;
+    assert_eq!(routing_rows(&round).await, 1);
+    assert!(handle_held(&round).await);
 
-    let refused = round
+    let first = round
         .grants()
-        .forget(&round.workspace, PROVIDER)
+        .forget(&round.tenant, PROVIDER)
         .await
-        .expect_err("the vault refuses a credential the registry still names");
+        .expect("disconnect commits");
+    assert_eq!(first, afd_connector::grant::Forgotten::Disconnected);
+    assert_eq!(routing_rows(&round).await, 0);
+    assert!(!handle_held(&round).await);
 
-    assert_eq!(
-        refused.code(),
-        af_core::error_code::SECRET_REFERENCED_BY_MODEL_ENTRIES,
-        "the refusal is the vault's conflict, not an operation failure: {refused}"
-    );
-    assert_eq!(
-        routing_rows(&round).await,
-        1,
-        "a refused Disconnect removed the routing row and left its handle"
-    );
-    assert!(handle_held(&round).await, "and the handle is still there");
+    let second = round
+        .grants()
+        .forget(&round.tenant, PROVIDER)
+        .await
+        .expect("repeat disconnect is idempotent");
+    assert_eq!(second, afd_connector::grant::Forgotten::AlreadyAbsent);
+    assert_both_or_neither(&round).await;
 
-    drop_entry(&round, &entry).await;
     round.cleanup().await;
 }
 
@@ -73,14 +70,14 @@ async fn assert_both_or_neither(round: &Round) {
     );
 }
 
-/// `label` scoped to this round's workspace. Routing rows are unique by
-/// provider and account across every workspace, so two cases sharing an
+/// `label` scoped to this round's organization. Routing rows are unique by
+/// provider and account across every organization, so two cases sharing an
 /// account would repoint each other's rows when the lane runs them together.
 pub(super) fn account(round: &Round, label: &str) -> String {
-    format!("{label}-{}", round.workspace.as_str())
+    format!("{label}-{}", round.tenant.as_str())
 }
 
-/// A Slack grant routing `account` to whichever workspace lands it.
+/// A Slack grant routing `account` to whichever organization lands it.
 pub(super) fn grant(account: &str) -> Grant {
     let mut handle = Map::new();
     handle.insert(
@@ -98,58 +95,26 @@ pub(super) fn grant(account: &str) -> Grant {
     }
 }
 
-/// How many routing rows send this provider's events to the round's workspace.
+/// How many routing rows send this provider's events to the round's organization.
 async fn routing_rows(round: &Round) -> i64 {
     let mut connection = round.database.acquire().await.expect("a pooled connection");
     sqlx::query_scalar(
         "SELECT count(*) FROM connector.installs \
-         WHERE provider = $1 AND workspace_id = $2",
+         WHERE provider = $1 AND tenant_id = $2",
     )
     .bind(PROVIDER.id())
-    .bind(&round.workspace)
+    .bind(&round.tenant)
     .fetch_one(&mut *connection)
     .await
     .expect("the routing read runs")
 }
 
-/// Whether the round's workspace still holds this provider's handle.
+/// Whether the round's organization still holds this provider's handle.
 async fn handle_held(round: &Round) -> bool {
-    let name = SecretName::parse(PROVIDER.grant_key()).expect("the grant key parses");
     round
         .vault
-        .load(&round.workspace, &name)
+        .tenant_load_with_kind(&round.tenant, PROVIDER.grant_key())
         .await
         .expect("the vault read runs")
         .is_some()
-}
-
-/// Names the grant's key from the tenant's model registry.
-async fn reference_grant(round: &Round) -> Uuid7 {
-    let id = mint_id();
-    let mut connection = round.database.acquire().await.expect("a pooled connection");
-    sqlx::query(
-        "INSERT INTO model.tenant_models \
-           (id, tenant_id, model_name, secret_id, workspace_id, selected, created_at, updated_at) \
-         SELECT $1, $2, 'fixture-model', s.id, $4, false, now(), now() \
-           FROM vault.secrets s \
-          WHERE s.workspace_id = $4 AND s.key_name = $3",
-    )
-    .bind(&id)
-    .bind(&round.tenant)
-    .bind(PROVIDER.grant_key())
-    .bind(&round.workspace)
-    .execute(&mut *connection)
-    .await
-    .expect("the model entry inserts");
-    id
-}
-
-/// Removes the entry [`reference_grant`] wrote.
-async fn drop_entry(round: &Round, id: &Uuid7) {
-    let mut connection = round.database.acquire().await.expect("a pooled connection");
-    sqlx::query("DELETE FROM model.tenant_models WHERE id = $1")
-        .bind(id)
-        .execute(&mut *connection)
-        .await
-        .expect("the model entry deletes");
 }

@@ -76,6 +76,7 @@ impl TenantPlane for ServingPlane {
     type Schedules = SchedulePlane;
     type Ingress = afd_ingress::Ingress;
     type Connectors = afd_connector::Connectors;
+    type Github = super::github::LiveGithubDirectory;
     type Steering = afd_turns::view::Steer;
     type Events = History;
     type Onboarding = Onboarding;
@@ -155,6 +156,10 @@ impl TenantPlane for ServingPlane {
 
     fn connectors(&self) -> &Self::Connectors {
         &self.outbound.connectors
+    }
+
+    fn github(&self) -> &Self::Github {
+        &self.github
     }
 
     fn steering(&self) -> &Self::Steering {

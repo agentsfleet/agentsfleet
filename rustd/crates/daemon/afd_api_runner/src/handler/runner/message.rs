@@ -154,7 +154,7 @@ async fn deliver_message<D: RunnerPlane>(
         .await
         .map_err(refused)?;
     let resolved_channel =
-        resolve_destination(services, &standing.workspace_id, target, deadline).await?;
+        resolve_destination(services, &standing.tenant_id, target, deadline).await?;
     let claimed = match effect::claimed(services, standing, item, StatusCode::OK).await? {
         Ok(claimed) => claimed,
         Err(replayed) => return Ok(replayed),

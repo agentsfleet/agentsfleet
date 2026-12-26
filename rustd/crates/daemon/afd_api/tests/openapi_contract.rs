@@ -53,7 +53,7 @@ const BODILESS_WRITES: [(&str, &str, &str); 6] = [
     ),
     (
         "post",
-        "/v1/workspaces/{workspace_id}/connectors/{provider}/connect",
+        "/v1/tenants/me/connectors/{provider}/connect",
         "the route starts a round-trip and takes nothing",
     ),
     (
@@ -73,7 +73,7 @@ const BODILESS_WRITES: [(&str, &str, &str); 6] = [
     ),
     (
         "post",
-        "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}/probe",
+        "/v1/tenants/me/mcp-servers/{server_id}/probe",
         "the server in the path is the whole probe request",
     ),
 ];

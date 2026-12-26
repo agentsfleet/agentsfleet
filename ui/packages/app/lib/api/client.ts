@@ -51,6 +51,7 @@ const HEADER_TRACEPARENT = "traceparent";
 const HEX_ALPHABET = "0123456789abcdef";
 const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PARAMETERIZED_PARENTS = new Set([
+  "tenants",
   "workspaces",
   "fleets",
   "secrets",
@@ -66,7 +67,7 @@ const PARAMETERIZED_PARENTS = new Set([
   "invites",
   "models",
 ]);
-const FIXED_CHILD_SEGMENTS = new Set(["connect", "callback", "events", "default", "stream"]);
+const FIXED_CHILD_SEGMENTS = new Set(["connect", "callback", "events", "default", "stream", "me"]);
 
 function randomHex(length: number): string {
   const bytes = new Uint8Array(length);
@@ -90,6 +91,9 @@ export function templatizeApiRoute(path: string): string {
       if (!segment) return segment;
       if (UUID_SEGMENT.test(segment)) return "{id}";
       const prev = parts[index - 1];
+      if (prev === "repositories" || parts[index - 2] === "repositories") {
+        return "{param}";
+      }
       if (prev && PARAMETERIZED_PARENTS.has(prev) && !FIXED_CHILD_SEGMENTS.has(segment)) {
         return "{param}";
       }

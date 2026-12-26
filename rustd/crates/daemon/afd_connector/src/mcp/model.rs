@@ -1,11 +1,12 @@
-//! Validated domain types for workspace remote HTTP MCP servers.
+//! Validated domain types for organization remote HTTP MCP servers.
 
 use std::net::IpAddr;
 
 use af_core::net::is_blocked;
-use af_crypto::secret::SecretString;
-use afd_vault::SecretName;
+use af_crypto::secret::{SecretObject, SecretString};
+use afd_vault::{Kind, SecretBody};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use url::{Host, Url};
 
 pub use super::record::{
@@ -30,9 +31,9 @@ pub const MAX_PROBE_ERROR_LEN: usize = 512;
 pub enum AuthKind {
     /// No authentication header is attached.
     None,
-    /// Attaches `Authorization: Bearer <secret>` resolved from the workspace vault.
+    /// Attaches `Authorization: Bearer <token>` resolved from the organization credential.
     BearerSecret,
-    /// Attaches `<auth_header>: <secret>` resolved from the workspace vault.
+    /// Attaches `<auth_header>: <token>` resolved from the organization credential.
     HeaderSecret,
 }
 
@@ -105,6 +106,7 @@ impl McpEndpointUrl {
     ///
     /// Rejects non-HTTPS schemes, embedded userinfo, loopback/private/metadata
     /// IP literals, and `localhost` / `.localhost` / `.internal` / `.local` hosts.
+    /// Normalizes host case and trailing DNS dot so routing comparisons agree.
     ///
     /// # Errors
     /// Returns `UZ-MCP-003` when the URL is malformed, not HTTPS, or targets a
@@ -114,14 +116,14 @@ impl McpEndpointUrl {
         if trimmed.is_empty() || trimmed.len() > MAX_ENDPOINT_URL_LEN {
             return Err(raise::mcp_url_invalid());
         }
-        let parsed = Url::parse(trimmed).map_err(|_parse| raise::mcp_url_invalid())?;
+        let mut parsed = Url::parse(trimmed).map_err(|_parse| raise::mcp_url_invalid())?;
         if parsed.scheme() != "https"
             || !parsed.username().is_empty()
             || parsed.password().is_some()
         {
             return Err(raise::mcp_url_invalid());
         }
-        let host = match parsed.host() {
+        let (host, normalized_domain) = match parsed.host() {
             Some(Host::Ipv4(ip)) if is_blocked(IpAddr::V4(ip)) => {
                 return Err(raise::mcp_url_invalid());
             }
@@ -131,11 +133,20 @@ impl McpEndpointUrl {
             Some(Host::Domain(domain)) if is_blocked_domain(domain) => {
                 return Err(raise::mcp_url_invalid());
             }
-            Some(Host::Domain(domain)) => domain.trim_end_matches('.').to_ascii_lowercase(),
-            Some(Host::Ipv4(ip)) => ip.to_string(),
-            Some(Host::Ipv6(ip)) => format!("[{ip}]"),
+            Some(Host::Domain(domain)) => {
+                let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+                let changed = normalized != domain;
+                (normalized.clone(), changed.then_some(normalized))
+            }
+            Some(Host::Ipv4(ip)) => (ip.to_string(), None),
+            Some(Host::Ipv6(ip)) => (format!("[{ip}]"), None),
             None => return Err(raise::mcp_url_invalid()),
         };
+        if let Some(domain) = normalized_domain {
+            parsed
+                .set_host(Some(&domain))
+                .map_err(|_invalid| raise::mcp_url_invalid())?;
+        }
         Ok(Self {
             raw: parsed.to_string(),
             host,
@@ -206,64 +217,79 @@ pub fn validate_display_name(raw: &str) -> Result<String> {
     Ok(trimmed.to_owned())
 }
 
-/// Validates `auth_kind`, `secret_name`, and `auth_header` together.
+/// Validates a write-only inline MCP token/header value and seals it into a
+/// [`SecretBody`] of [`Kind::McpToken`].
 ///
 /// # Errors
-/// Returns `UZ-REQ-001` on invalid combinations.
-pub fn validate_auth_parts(
+/// Returns `UZ-MCP-004` if blank or `UZ-REQ-001` if the value cannot fit in an
+/// HTTP header or exceeds vault size bounds.
+pub fn validate_inline_token(raw: &str) -> Result<SecretBody> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(raise::mcp_secret_not_found());
+    }
+    let mut fields = Map::new();
+    fields.insert("token".to_owned(), Value::String(trimmed.to_owned()));
+    let encoded = serde_json::to_vec(&fields)?;
+    let object = SecretObject::parse(&encoded)
+        .map_err(|_invalid| raise::mcp_invalid_input("MCP token must be a valid header value"))?;
+    SecretBody::from_object(&object, Kind::McpToken)
+        .map_err(|_invalid| raise::mcp_invalid_input("MCP token must be a valid HTTP header value"))
+}
+
+/// Validates `auth_kind`, inline `token`, and `auth_header` for server creation.
+///
+/// # Errors
+/// Returns `UZ-MCP-004` when a required token is absent, or `UZ-REQ-001` on
+/// invalid auth combinations or header names.
+pub fn validate_create_auth(
     auth_kind: AuthKind,
-    secret_name: Option<&str>,
+    token: Option<&SecretString>,
     auth_header: Option<&str>,
-) -> Result<(Option<SecretName>, Option<String>)> {
+) -> Result<(Option<SecretBody>, Option<String>)> {
+    let supplied_token = token
+        .map(|secret| secret.expose().trim())
+        .filter(|value| !value.is_empty());
     match auth_kind {
         AuthKind::None => {
-            if secret_name.is_some_and(|s| !s.trim().is_empty())
-                || auth_header.is_some_and(|s| !s.trim().is_empty())
+            if supplied_token.is_some()
+                || auth_header.is_some_and(|header| !header.trim().is_empty())
             {
                 return Err(raise::mcp_invalid_input(
-                    "auth_kind=none accepts neither secret_name nor auth_header",
+                    "auth_kind=none accepts neither token nor auth_header",
                 ));
             }
             Ok((None, None))
         }
         AuthKind::BearerSecret => {
-            let name = parse_required_secret(secret_name)?;
-            if auth_header.is_some_and(|s| !s.trim().is_empty()) {
+            let raw = supplied_token.ok_or_else(raise::mcp_secret_not_found)?;
+            if auth_header.is_some_and(|header| !header.trim().is_empty()) {
                 return Err(raise::mcp_invalid_input(
                     "auth_kind=bearer_secret does not accept auth_header",
                 ));
             }
-            Ok((Some(name), None))
+            Ok((Some(validate_inline_token(raw)?), None))
         }
         AuthKind::HeaderSecret => {
-            let name = parse_required_secret(secret_name)?;
+            let raw = supplied_token.ok_or_else(raise::mcp_secret_not_found)?;
             let header = auth_header
                 .map(validate_auth_header)
                 .transpose()?
                 .ok_or_else(|| {
                     raise::mcp_invalid_input("auth_kind=header_secret requires auth_header")
                 })?;
-            Ok((Some(name), Some(header)))
+            Ok((Some(validate_inline_token(raw)?), Some(header)))
         }
     }
 }
 
-fn parse_required_secret(secret_name: Option<&str>) -> Result<SecretName> {
-    let raw = secret_name
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| raise::mcp_invalid_input("auth_kind requires secret_name"))?;
-    SecretName::parse(raw)
-        .map_err(|_invalid| raise::mcp_invalid_input("secret_name is not a valid vault name"))
-}
-
-/// Extracts the bearer/header token from a sealed workspace vault JSON object.
+/// Extracts the bearer/header token from a sealed organization credential JSON object.
 ///
-/// Accepts a valid `custom_secret` `{token}` sign-in shape or a hosted MCP
-/// OAuth `connection` carrying `access_token`. Never guesses arbitrary field names.
+/// Accepts a valid `mcp_token` `{token}` object or a hosted MCP OAuth
+/// `connection` carrying `access_token`. Never guesses arbitrary field names.
 #[must_use]
 pub fn extract_secret_token(plaintext: &[u8]) -> Option<SecretString> {
-    let value: serde_json::Value = serde_json::from_slice(plaintext).ok()?;
+    let value: Value = serde_json::from_slice(plaintext).ok()?;
     let object = value.as_object()?;
     if let Ok(sign_in) = af_secrets::SignIn::parse(object) {
         return sign_in
@@ -275,7 +301,7 @@ pub fn extract_secret_token(plaintext: &[u8]) -> Option<SecretString> {
     }
     object
         .get("access_token")
-        .and_then(serde_json::Value::as_str)
+        .and_then(Value::as_str)
         .filter(|token| !token.is_empty())
         .map(|token| SecretString::new(token.to_owned()))
 }

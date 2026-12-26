@@ -23,12 +23,12 @@ async fn read_back(
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;
     let name = SecretName::parse(PROVIDER.grant_key()).expect("the grant key parses");
-    round.seal_into(&round.workspace, name.as_str(), body).await;
+    round.seal_tenant(&round.tenant, name.as_str(), body).await;
     if let Some(metadata) = install_metadata {
         let mut conn = round.database.acquire().await.expect("pooled connection");
-        let team_id = format!("T-{}", round.workspace);
+        let team_id = format!("T-{}", round.tenant);
         let metadata_json = metadata.to_string();
-        afd_db::test_util::InstallSeed::new(PROVIDER.id(), &team_id, &round.workspace)
+        afd_db::test_util::InstallSeed::new(PROVIDER.id(), &team_id, &round.tenant)
             .metadata_json(&metadata_json)
             .insert(&mut *conn)
             .await
@@ -36,12 +36,12 @@ async fn read_back(
     }
     let grants = round.grants();
     let connected = grants
-        .connection(&round.workspace, PROVIDER)
+        .connection(&round.tenant, PROVIDER)
         .await
         .expect("the connection read runs")
         .map(|conn| conn.label);
     let bot = grants
-        .bot_identity(&round.workspace, PROVIDER)
+        .bot_identity(&round.tenant, PROVIDER)
         .await
         .expect("the bot read runs")
         .map(|bot| (bot.token.expose().to_owned(), bot.user_id));
@@ -94,23 +94,23 @@ async fn landed_slack_grant_keeps_public_metadata_out_of_vault_and_scrubber() {
         external_person_id: None,
         handle,
         install: Some(Install {
-            external_account_id: format!("T-{}", round.workspace),
+            external_account_id: format!("T-{}", round.tenant),
             claim: InstallClaim::Repoint,
             metadata,
         }),
     };
     round
         .grants()
-        .land(&round.workspace, PROVIDER, &grant, NOW)
+        .land(&round.tenant, PROVIDER, &grant, NOW)
         .await
         .expect("Slack grant lands");
     let raw = round
         .vault
-        .find(&round.workspace, PROVIDER.grant_key())
+        .tenant_load_with_kind(&round.tenant, PROVIDER.grant_key())
         .await
         .expect("vault reads")
         .expect("vault holds Slack secret");
-    let stored: Value = serde_json::from_slice(raw.expose()).expect("JSON object");
+    let stored: Value = serde_json::from_slice(raw.bytes.expose()).expect("JSON object");
     assert_eq!(stored, json!({"bot_token": "xoxb-secret-token-999"}));
 
     let mut map = Map::new();
@@ -123,7 +123,7 @@ async fn landed_slack_grant_keeps_public_metadata_out_of_vault_and_scrubber() {
     );
     let conn = round
         .grants()
-        .connection(&round.workspace, PROVIDER)
+        .connection(&round.tenant, PROVIDER)
         .await
         .expect("connection reads")
         .expect("Slack is connected");
@@ -132,57 +132,57 @@ async fn landed_slack_grant_keeps_public_metadata_out_of_vault_and_scrubber() {
 }
 
 #[tokio::test]
-async fn the_landed_webhook_key_takes_precedence_over_the_workspace_fallback() {
+async fn the_landed_webhook_key_takes_precedence_over_the_tenant_fallback() {
     let vendor = FakeAtlassian::serving().await;
     let round = Round::create(&vendor).await;
     let grants = round.grants();
-    let workspace = &round.workspace;
+    let tenant = &round.tenant;
     let provider = Provider::Jira;
     assert!(
         grants
-            .workspace_webhook_secret(workspace, provider)
+            .tenant_webhook_secret(tenant, provider)
             .await
-            .expect("empty workspace")
+            .expect("empty tenant")
             .is_none()
     );
     round
-        .seal_into(
-            workspace,
+        .seal_tenant(
+            tenant,
             "jira-webhook-secret",
             br#"{"webhook_secret":"fallback"}"#,
         )
         .await;
     let fallback = grants
-        .workspace_webhook_secret(workspace, provider)
+        .tenant_webhook_secret(tenant, provider)
         .await
         .expect("read fallback")
         .expect("fallback key");
     assert_eq!(fallback.expose(), b"fallback");
     sqlx::query(
-        "UPDATE vault.secrets SET meta_kind = 'custom_secret' \
-         WHERE workspace_id = $1 AND key_name = 'jira-webhook-secret'",
+        "UPDATE vault.tenant_secrets SET meta_kind = 'mcp_token' \
+         WHERE tenant_id = $1 AND key_name = 'jira-webhook-secret'",
     )
-    .bind(workspace)
+    .bind(tenant)
     .execute(&mut *round.database.acquire().await.expect("conn"))
     .await
     .expect("reclassify kind");
     assert!(
         grants
-            .workspace_webhook_secret(workspace, provider)
+            .tenant_webhook_secret(tenant, provider)
             .await
             .expect("wrong kind ignored")
             .is_none()
     );
     assert!(
         grants
-            .workspace_webhook_secret(workspace, Provider::Zoho)
+            .tenant_webhook_secret(tenant, Provider::Zoho)
             .await
             .expect("zoho uses JWKS not shared secret")
             .is_none()
     );
     assert!(
         grants
-            .workspace_webhook_secret(workspace, hosted_app("notion-mcp"))
+            .tenant_webhook_secret(tenant, hosted_app("notion-mcp"))
             .await
             .expect("no webhook fallback")
             .is_none()
@@ -200,7 +200,7 @@ async fn reconnecting_without_an_install_row_clears_stale_install_metadata() {
         handle: serde_json::from_value(json!({"integration": "zoho", "refresh_token": "rt-1"}))
             .expect("object"),
         install: Some(Install {
-            external_account_id: format!("org-{}", round.workspace),
+            external_account_id: format!("org-{}", round.tenant),
             claim: InstallClaim::Repoint,
             metadata: serde_json::from_value(
                 json!({"label": "Old DC", "api_domain": "https://desk.zoho.eu"}),
@@ -209,7 +209,7 @@ async fn reconnecting_without_an_install_row_clears_stale_install_metadata() {
         }),
     };
     grants
-        .land(&round.workspace, Provider::Zoho, &initial, NOW)
+        .land(&round.tenant, Provider::Zoho, &initial, NOW)
         .await
         .expect("initial Zoho grant lands");
 
@@ -225,12 +225,12 @@ async fn reconnecting_without_an_install_row_clears_stale_install_metadata() {
         install: None,
     };
     grants
-        .land(&round.workspace, Provider::Zoho, &reconnect, NOW)
+        .land(&round.tenant, Provider::Zoho, &reconnect, NOW)
         .await
         .expect("reconnect without install clears stale row");
 
     let handle = grants
-        .grant_handle(&round.workspace, Provider::Zoho)
+        .grant_handle(&round.tenant, Provider::Zoho)
         .await
         .expect("grant handle reads")
         .expect("Zoho handle exists");

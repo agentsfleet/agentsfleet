@@ -91,6 +91,7 @@ impl Fixture {
             operation_id: operation.to_string(),
             model_ref: Some(self.model.to_string()),
             name: None,
+            repositories: Vec::new(),
         }
     }
 

@@ -1,6 +1,6 @@
 SELECT
     id,
-    workspace_id,
+    tenant_id,
     name AS slug,
     display_name,
     endpoint_url,
@@ -15,5 +15,5 @@ SELECT
     created_at,
     updated_at
 FROM connector.mcp_servers
-WHERE workspace_id = $1
+WHERE tenant_id = $1
 ORDER BY created_at ASC, id ASC

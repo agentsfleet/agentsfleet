@@ -13,8 +13,8 @@ use afd_http::services::{
 use afd_sse::Live;
 
 use super::{
-    FleetAccess, FleetMemories, FleetRepositories, InviteMail, ModelCatalogue, TenantBilling,
-    TenantKeys, TenantModelEntries, TenantProviders, TenantTeam, TenantWorkspaces,
+    FleetAccess, FleetMemories, FleetRepositories, GithubDirectory, InviteMail, ModelCatalogue,
+    TenantBilling, TenantKeys, TenantModelEntries, TenantProviders, TenantTeam, TenantWorkspaces,
     WorkspaceOnboarding, WorkspaceSecrets,
 };
 
@@ -195,6 +195,11 @@ pub trait TenantPlane: Shared {
     type Connectors: WorkspaceConnectors;
     /// What a connect is started, finished, read and forgotten through.
     fn connectors(&self) -> &Self::Connectors;
+
+    /// Organization-scoped GitHub App repository and branch discovery.
+    type Github: GithubDirectory;
+    /// Authorized GitHub repository and branch directory for the organization.
+    fn github(&self) -> &Self::Github;
 
     /// What the steer verb acts through.
     type Steering: FleetSteering;

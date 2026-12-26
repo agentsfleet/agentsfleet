@@ -264,8 +264,8 @@ async fn commit_time_github_evidence_edges(case: &Case) {
         &plane,
         &task_b,
         &run_b,
-        "DELETE FROM connector.installs WHERE workspace_id = $1",
-        &case.scope.workspace_id,
+        "DELETE FROM connector.installs WHERE tenant_id = $1",
+        &case.held.acquired.opened.tenant_id,
     ))
     .await;
     assert_eq!(

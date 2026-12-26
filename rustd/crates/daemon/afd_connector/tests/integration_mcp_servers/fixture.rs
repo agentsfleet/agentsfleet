@@ -13,7 +13,7 @@ use afd_connector::mcp::{
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
-use afd_vault::{Kind, SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, Vault};
 use jiff::Timestamp;
 
 const FIXTURE_KEK_HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -70,7 +70,7 @@ impl McpProbe for StubProbe {
 pub(crate) struct Fixture {
     pub(crate) database: Db,
     pub(crate) vault: Vault,
-    pub(crate) workspace: Uuid7,
+    pub(crate) tenant: Uuid7,
     pub(crate) probe: Arc<StubProbe>,
     pub(crate) servers: McpServers,
 }
@@ -104,43 +104,42 @@ impl Fixture {
         Self {
             database,
             vault,
-            workspace,
+            tenant,
             probe,
             servers,
         }
     }
 
-    pub(crate) async fn seed_secret(&self, name: &str, kind: Kind, json_body: &str) {
-        let key = SecretName::parse(name).expect("secret name");
+    pub(crate) async fn seed_tenant_secret(&self, name: &str, kind: Kind, json_body: &str) {
         let raw = serde_json::value::RawValue::from_string(json_body.to_owned()).expect("json");
         let body = SecretBody::parse(&raw, kind).expect("body");
         self.vault
-            .create(&self.workspace, &key, &body, NOW)
+            .tenant_upsert(&self.tenant, name, &body, NOW)
             .await
-            .expect("vault create");
+            .expect("tenant vault create");
     }
 
     pub(crate) async fn cleanup(self) {
         let mut conn = self.database.acquire().await.expect("pooled conn");
-        sqlx::query("DELETE FROM identity.workspaces WHERE id = $1")
-            .bind(self.workspace)
+        sqlx::query("DELETE FROM identity.tenants WHERE id = $1")
+            .bind(self.tenant)
             .execute(&mut *conn)
             .await
-            .expect("cleanup workspace");
+            .expect("cleanup tenant");
     }
 }
 
-pub(crate) fn sample_server(slug: &str, secret: Option<&str>) -> NewMcpServer {
+pub(crate) fn sample_server(slug: &str, token: Option<&str>) -> NewMcpServer {
     NewMcpServer {
         slug: McpSlug::parse(slug).expect("slug"),
         display_name: "Sentry".to_owned(),
         endpoint_url: McpEndpointUrl::parse("https://mcp.sentry.dev/mcp").expect("url"),
-        auth_kind: if secret.is_some() {
+        auth_kind: if token.is_some() {
             AuthKind::BearerSecret
         } else {
             AuthKind::None
         },
-        secret_name: secret.map(|s| SecretName::parse(s).expect("secret")),
+        token: token.map(|s| SecretString::new(s.to_owned())),
         auth_header: None,
         enabled: true,
     }

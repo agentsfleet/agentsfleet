@@ -272,17 +272,17 @@ async fn an_inspection_of_an_envelope_that_will_not_open_fails() {
     let envelope = af_crypto::envelope::Sealer::new()
         .seal(
             &foreign,
-            &af_crypto::aad::Aad::new(fixture.workspace.as_str(), CREDENTIAL),
+            &af_crypto::aad::Aad::tenant_secret_current(fixture.tenant.as_str(), CREDENTIAL),
             BODY,
         )
         .expect("the foreign envelope seals");
-    fixture.insert(CREDENTIAL, &envelope).await;
+    fixture.insert_tenant(CREDENTIAL, &envelope).await;
     let mut connection = fixture.database.acquire().await.expect("an API connection");
 
     let refused = afd_credential::secrets::inspect_on(
         &fixture.vault,
         &mut connection,
-        &fixture.workspace,
+        &fixture.tenant,
         &[CREDENTIAL.to_owned()],
         &afd_credential::secrets::Registry::SHIPPED,
     )

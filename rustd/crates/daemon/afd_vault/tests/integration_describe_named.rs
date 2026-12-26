@@ -37,7 +37,7 @@ const CUSTOM_ENDPOINT: &str =
     r#"{"provider":"openai-compatible","base_url":"https://gw.example.com/v1","api_key":"sk"}"#;
 
 /// A custom sign-in holding no `api_key`.
-const KEYLESS: &str = r#"{"token":"tok-live"}"#;
+const KEYLESS: &str = r#"{"host":"api.example.test","token":"tok-live"}"#;
 
 /// Each named credential comes back with the projection the write path stored,
 /// and `has_key` reports key PRESENCE without the key.

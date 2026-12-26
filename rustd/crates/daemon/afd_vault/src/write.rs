@@ -298,7 +298,11 @@ async fn record_access_activity(
         Kind::Connection => true,
         Kind::CustomSecret => projection.host.is_some(),
         Kind::WebhookSecret => false,
-        Kind::ProviderKey | Kind::CustomEndpoint | Kind::PlatformKey | Kind::EncryptionKey => {
+        Kind::ProviderKey
+        | Kind::CustomEndpoint
+        | Kind::PlatformKey
+        | Kind::EncryptionKey
+        | Kind::McpToken => {
             return Ok(afd_turns::view::activity::Announcement::default());
         }
     };

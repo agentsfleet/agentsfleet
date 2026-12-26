@@ -12,9 +12,9 @@ For other examples, see [how fleets request access](user_flow.md) and [how Slack
 
 ## What it is
 
-A connector lets a workspace sign in to an outside provider.
+A connector lets an organization sign in to an outside provider.
 It manages the routes to connect, complete sign-in, check status and disconnect.
-It also manages the saved credential reference and the platform's app secrets.
+It also manages the saved organization credential reference (`vault.tenant_secrets`) and the platform's app secrets.
 
 An integration uses that credential to do work, such as reading a repository or answering a mention.
 
@@ -23,11 +23,11 @@ An integration uses that credential to do work, such as reading a repository or 
 | Where is the list of apps? | One row per app in `connector.apps`, published from `apps.json` by [the apps playbook](../../playbooks/operations/apps/001_playbook.md) |
 | When does a change to the list show? | On the next request, because the daemon reads the row each time |
 | Which providers accept events? | `slack`, `github`, `zoho` (Zoho Desk), `jira` and `linear`. An app reached over a Model Context Protocol (MCP) server, such as Notion, sends none; see [hosted MCP sign-in](#hosted-mcp-sign-in). |
-| How does a workspace connect one? | A workspace administrator selects **Connect** once. The callback saves a credential reference in the workspace vault. |
+| How does an organization connect one? | An organization owner selects **Connect** once in `/settings/apps`. The callback saves a credential reference in `vault.tenant_secrets`. |
 | Where do the platform's app secrets live? | In the system workspace vault (`PLATFORM_ADMIN_WORKSPACE_ID`), one `app-<provider>` entry (`kind = platform_key`) per provider |
 | Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
 | Which URL receives connector events? | `POST /v1/connectors/{provider}/events` for `slack`, `linear`, `jira`, or `zoho` ([Slack mentions](slack_mentions.md)). `GET /v1/connectors/zoho/events` answers Zoho Desk URL validation probes with `200 OK`. GitHub uses `POST /v1/ingress/github`. |
-| What does a fleet need to call a provider? | Nothing more. It inherits every connection in its workspace, unless someone [restricts](user_flow.md#access) it. |
+| What does a fleet need to call a provider? | Nothing more. It inherits every connection in its organization, unless someone [restricts](user_flow.md#access) it. |
 
 For example, **Connected** tells you that the workspace saved a Slack credential.
 If a fleet misses a mention, check its channel subscription too.
@@ -48,17 +48,17 @@ The egress guard attaches those headers automatically when a fleet sends a plain
 
 This is a fleet calling other servers. For AI apps calling `agentsfleet`, see “AI apps over MCP” in `docs/AUTH.md`.
 
-To make remote tools available to a workspace, register an MCP server that supports Streamable HTTP.
-Use `agentsfleet mcp add` or the `/v1/workspaces/{workspace_id}/mcp-servers*` routes.
+To make remote tools available across an organization, register an MCP server that supports Streamable HTTP.
+Use `agentsfleet mcp add` or the `/v1/tenants/me/mcp-servers*` routes (optional `?workspace_id=<uuidv7>` for multi-org users).
 The daemon saves the settings in `connector.mcp_servers`.
 
-Choose a lowercase name (slug) unique in the workspace and provide a public `https://` URL.
+Choose a lowercase name (slug) unique in the organization and provide a public `https://` URL.
 The daemon validates the URL.
 Use `enabled` to turn the server on or off.
 
 Choose `none` for a public server or `bearer_secret` or `header_secret` for a server that needs a credential.
-Reference a workspace vault secret by name.
-The server record never stores plaintext tokens.
+Supply the credential inline on create/edit; the daemon seals it into `vault.tenant_secrets` under an internal `mcp:<server_id>` key and returns only `credential_configured: true`.
+The server record never stores plaintext tokens, and workspace secrets are never attached to MCP servers.
 
 Remote hosts follow the same three network settings as other destinations and require **Allow all**.
 Enabling a server does not bypass **Restrict** or **Packages** egress rules.
@@ -129,7 +129,7 @@ Codes, state and vendor response bodies never appear there.
 For Jira, Linear and Zoho, the vault keeps the refresh token and account details.
 The credential broker uses them to request fresh access tokens, so the vault skips the first access token.
 
-`GET /v1/workspaces/{workspace_id}/connectors` lists every app with its name, description, search words and whether it is retired.
+`GET /v1/tenants/me/connectors` (optional `?workspace_id=<uuidv7>`) lists every app with its name, description, search words and whether it is retired.
 Each entry also carries the sign-in type, the configuration and connection status, and the public account label.
 
 An app reached over an MCP server adds `mcp`, with the server's address and how people can use their own key.
@@ -183,8 +183,8 @@ A successful callback saves both records on one database connection.
 
 | Record | Holds | Used for |
 |---|---|---|
-| Workspace vault entry `github` | The installation ID | Creating tokens for GitHub calls |
-| `connector.installs` row | The workspace for `installation_id` and public `metadata` (display labels, routing fields), with no secret | Routing incoming events and rendering connector cards without placing public strings in `vault.secrets` |
+| Organization vault entry `github` (`vault.tenant_secrets`) | The installation ID | Creating tokens for GitHub calls |
+| `connector.installs` row | The organization (`tenant_id`) for `installation_id` and public `metadata` (display labels, routing fields), with no secret | Routing incoming events and rendering connector cards without placing public strings in `vault.tenant_secrets` |
 
 **Disconnect** leaves the App and its repository permissions in place on GitHub.
 After a database rebuild, select **Connect** to restore the workspace link.
@@ -273,24 +273,24 @@ A provider that sends events, needs an installation or takes replies needs the s
 
 The existing `{provider}` routes handle the new ID without changes to routes, OpenAPI or permissions.
 
-### Workspace MCP credentials
+### Organization MCP credentials
 
-To create, edit or test an authenticated connection, you need both `connector:write` and `secret:write`.
+To create, edit or test an authenticated connection, you need organization owner access (`connector:write` and `secret:write`; members may read the list).
 For a server without authentication, `connector:write` is enough.
 
-A custom server can use a custom workspace secret.
-It cannot use platform keys, model credentials or other connector grants.
+A custom server stores its write-only inline token in `vault.tenant_secrets` under `mcp:<server_id>`.
+Blank edits preserve an existing token only when the normalized HTTPS endpoint, `auth_kind`, and case-insensitive `auth_header` match; routing changes require a fresh token, and saving with `auth_kind: "none"` deletes the saved token.
 Hosted OAuth grants work only with the HTTPS resource registered for that provider.
 
 ### Hosted MCP sign-in
 
-In **Apps & tools → MCP servers**, select **Sign in** beside an app. The app's vendor hosts the MCP server.
+In **Apps & tools** (`/settings/apps`), select **Sign in** beside an app. The app's vendor hosts the MCP server.
 
 | Question | Answer |
 |---|---|
 | Where are our client credentials? | `app-<id>` in the system workspace vault, read on each sign-in and token renewal. Without them the app reads **Requires platform setup**. |
-| Where is a workspace's token? | In the workspace vault under the app's ID. `connector.mcp_servers` names that entry and stores the server's address. |
-| Which fleets can use a new connection? | Every fleet in the workspace, at once, unless [restricted](user_flow.md#access). Reconnecting keeps the workspace's own **Enable for all fleets** choice. |
+| Where is an organization's token? | In `vault.tenant_secrets` under the app's ID. `connector.mcp_servers` names that entry and stores the server's address. |
+| Which fleets can use a new connection? | Every fleet across every workspace in the organization, at once, unless [restricted](user_flow.md#access). Reconnecting keeps the organization's own **Enable for all fleets** choice. |
 | Which changes to a row are refused? | A new `resource`, because every connection is stored with it. Any other change is allowed, and people sign in again to get a new permission. |
 
 ```text

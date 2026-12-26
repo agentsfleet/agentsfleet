@@ -15,6 +15,8 @@ const CONTEXT_BIND: &str = "bind channel notice owner";
 pub struct NoticeOwner {
     /// The notice owner fleet.
     pub fleet: Uuid7,
+    /// The workspace that owns this fleet.
+    pub workspace: Uuid7,
     /// Lifecycle status; an archived owner cannot acquire new notice deliveries.
     pub status: FleetStatus,
     /// Whether this fleet currently has an active restriction blocking `provider`.
@@ -93,6 +95,7 @@ impl Ingress {
 #[derive(Debug, sqlx::FromRow)]
 struct OwnerRow {
     fleet_id: Uuid7,
+    workspace_id: Uuid7,
     status: String,
     restricted: bool,
 }
@@ -100,6 +103,7 @@ impl OwnerRow {
     fn bound(self) -> Result<NoticeOwner> {
         Ok(NoticeOwner {
             fleet: self.fleet_id.clone(),
+            workspace: self.workspace_id.clone(),
             status: stored_status(&self.status)?,
             restricted: self.restricted,
         })

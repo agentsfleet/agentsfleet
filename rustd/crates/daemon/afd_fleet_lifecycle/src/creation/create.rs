@@ -70,7 +70,14 @@ impl Creations {
         if let Some(name) = &request.name {
             FleetName::parse(name)?;
         }
-        let digest = replay::digest(&(&request.message, &request.model_ref, &request.name, false))?;
+        let canonical_repos = canonical_repositories(&request.repositories);
+        let digest = replay::digest(&(
+            &request.message,
+            &request.model_ref,
+            &request.name,
+            false,
+            &canonical_repos,
+        ))?;
         let create = Create {
             access,
             request,
@@ -172,12 +179,21 @@ impl Creations {
                 None => Ok(Attempt::DerivedNameTaken),
             };
         }
+        let repositories = self
+            .insert_initial_repositories(
+                &mut tx,
+                create.access.workspace,
+                &id,
+                &create.request.repositories,
+                create.now,
+            )
+            .await?;
         let admitted = self.turns.stage(&mut tx, prepared).await?;
         let row = read::stored(&mut tx, create.access.workspace, &id).await?;
         tx.commit().await.map_err(query(CONTEXT))?;
         self.announce_created(create.access.workspace, &id).await;
         Ok(Attempt::Done(Box::new(CreatedFleet {
-            fleet: read::project(row, Vec::new(), Vec::new(), Vec::new())?,
+            fleet: read::project(row, Vec::new(), Vec::new(), repositories)?,
             turn_id: admitted.stored.id,
             replayed: false,
         })))
@@ -233,6 +249,65 @@ impl Creations {
         let (event, fleet_id) = (EVENT_CREATED, fleet.as_str());
         tracing::info!(event, fleet_id);
     }
+
+    /// Inserts initial checkout repositories inside the fleet-creation
+    /// transaction before Turn 1 is staged.
+    pub(super) async fn insert_initial_repositories(
+        &self,
+        tx: &mut PgConnection,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        repositories: &[afd_api_wire::access::InitialFleetRepository],
+        now: Timestamp,
+    ) -> Result<Vec<afd_approval::RepositoryRow>> {
+        let mut inserted = Vec::with_capacity(repositories.len());
+        for entry in repositories {
+            let repo_id = self.mint(now)?;
+            let repo_name = entry.repository.trim();
+            let base_branch = entry
+                .base_branch
+                .as_deref()
+                .map(str::trim)
+                .filter(|branch| !branch.is_empty());
+            if let Some(row) = afd_approval::FleetRepositories::insert_in(
+                tx,
+                &repo_id,
+                workspace,
+                fleet,
+                entry.provider.as_str(),
+                repo_name,
+                base_branch,
+            )
+            .await?
+            {
+                inserted.push(row);
+            }
+        }
+        Ok(inserted)
+    }
+}
+
+/// Canonicalizes initial repositories for idempotent replay digest comparison.
+pub(super) fn canonical_repositories(
+    repositories: &[afd_api_wire::access::InitialFleetRepository],
+) -> Vec<(String, String, Option<String>)> {
+    let mut rows: Vec<(String, String, Option<String>)> = repositories
+        .iter()
+        .map(|entry| {
+            (
+                entry.provider.as_str().to_owned(),
+                entry.repository.trim().to_ascii_lowercase(),
+                entry
+                    .base_branch
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|branch| !branch.is_empty())
+                    .map(str::to_owned),
+            )
+        })
+        .collect();
+    rows.sort();
+    rows
 }
 
 /// The name a fleet gets when the person names none.

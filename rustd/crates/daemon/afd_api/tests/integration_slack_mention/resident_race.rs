@@ -94,13 +94,13 @@ fn spawn_latecomer_bind(
     loser: Uuid7,
 ) -> tokio::task::JoinHandle<afd_ingress::Result<Uuid7>> {
     let ingress = fixture.ingress();
-    let workspace = fixture.workspace().clone();
+    let tenant = fixture.tenant().clone();
     let team = fixture.team.clone();
     let channel: af_fleet_runtime::config::ChannelId = CHANNEL.parse().expect("a channel id");
     tokio::spawn(async move {
         ingress
             .bind_notice_owner(
-                &workspace,
+                &tenant,
                 PROVIDER.id(),
                 &team,
                 &channel,

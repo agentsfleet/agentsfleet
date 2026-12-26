@@ -153,12 +153,12 @@ async fn a_mapped_team_with_no_bot_grant_is_dropped_as_unmapped() {
         )
         .await;
     let mut connection = fixture.database().acquire().await.expect("a connection");
-    sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1 AND key_name = $2")
-        .bind(fixture.workspace())
+    sqlx::query("DELETE FROM vault.tenant_secrets WHERE tenant_id = $1 AND key_name = $2")
+        .bind(fixture.tenant())
         .bind(PROVIDER.grant_key())
         .execute(&mut *connection)
         .await
-        .expect("the workspace grant is removed");
+        .expect("the organization grant is removed");
     drop(connection);
     let router = fixture.router();
 

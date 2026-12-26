@@ -54,7 +54,9 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await access.getByRole("button", {name: "Restrict access: GitHub"}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(access.getByRole("button", {name: "Allow access: GitHub"})).toBeVisible();
-  await expect(summary.getByRole("region", {name: "Repositories"}).getByRole("link")).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
+  const repositories = summary.getByRole("region", {name: "Repositories"});
+  await expect(repositories.getByRole("link", {name: /agentsfleet\/linkwarden/})).toHaveAttribute("href", "https://github.com/agentsfleet/linkwarden");
+  await expect(repositories.getByRole("link", {name: /agentsfleet\/platform-images/})).toHaveAttribute("href", "https://github.com/agentsfleet/platform-images");
   await page.getByText("Searched and browsed the web", {exact: true}).click();
   await page.locator("#watch-capture > summary").click();
   const capture = page.getByRole("region", {name: "Browser screenshot"});
@@ -247,7 +249,10 @@ test("the reference opens a fleet chat from its first message", async ({page}) =
   await expect(page.locator("#page-title")).toHaveText("Fleet 1");
   await expect(page.getByRole("region", {name: "Fleet conversation"}).getByText("Check the latest deploy.", {exact: true})).toBeInViewport();
   await expect(page.getByRole("region", {name: "Wakes on"})).toContainText("Messages only");
-  await expect(page.getByRole("region", {name: "Can access"})).toContainText("No workspace access configured");
+  await expect(page.getByRole("region", {name: "Repositories"})).toContainText("agentsfleet/linkwarden");
+  await expect(page.getByRole("region", {name: "Repositories"})).toContainText("agentsfleet/platform-images");
+  await expect(page.getByRole("region", {name: "Can access"})).toContainText("GitHub");
+  await expect(page.getByRole("region", {name: "Can access"})).toContainText("REGISTRY_TOKEN");
   await expect(page.getByRole("region", {name: "Remembers"})).toContainText("No pinned memories");
   await expect(page.getByRole("switch", {name: "Allow all public internet access"})).not.toBeChecked();
   await expect(page.getByRole("switch", {name: "Packages"})).not.toBeChecked();

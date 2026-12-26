@@ -19,11 +19,11 @@ async fn another_replica_waits_for_the_refresh_owner_and_recovers_an_abandoned_c
     let later = af_core::clock::after(NOW, Duration::from_hours(24));
     let mut conn = migrator.acquire().await.expect("claimant");
     let lease = Duration::from_secs(30);
-    let current = claim(conn.as_mut(), &round.workspace, provider.id(), lease).await;
+    let current = claim(conn.as_mut(), &round.tenant, provider.id(), lease).await;
     assert_eq!(vendor.refreshes(), 0);
     let other = round.connectors.mcp();
     let recovery = {
-        let waiting = other.refresh_hosted(&round.workspace, provider, later);
+        let waiting = other.refresh_hosted(&round.tenant, provider, later);
         tokio::pin!(waiting);
         tokio::time::timeout(Duration::from_millis(100), &mut waiting)
             .await
@@ -33,18 +33,18 @@ async fn another_replica_waits_for_the_refresh_owner_and_recovers_an_abandoned_c
         // Advance the abandoned lease without waiting the full production interval.
         sqlx::query(
         "UPDATE connector.mcp_servers SET refresh_expires_at = clock_timestamp() - interval '1 second'
-         WHERE workspace_id = $1 AND name = $2 AND refresh_expires_at = $3",
+         WHERE tenant_id = $1 AND name = $2 AND refresh_expires_at = $3",
     )
-    .bind(&round.workspace).bind(provider.id()).bind(current)
+    .bind(&round.tenant).bind(provider.id()).bind(current)
     .execute(conn.as_mut()).await.expect("simulate elapsed lease");
-        assert_stale_release_refused(conn.as_mut(), &round.workspace, provider.id(), current).await;
+        assert_stale_release_refused(conn.as_mut(), &round.tenant, provider.id(), current).await;
         drop(conn);
         waiting.await
     };
     recovery.expect("the second worker recovers the abandoned claim");
     assert_eq!(vendor.refreshes(), 1);
     other
-        .refresh_hosted(&round.workspace, provider, later)
+        .refresh_hosted(&round.tenant, provider, later)
         .await
         .expect("the recovered token is fresh");
     assert_eq!(vendor.refreshes(), 1);
@@ -111,18 +111,18 @@ async fn failed_hosted_refresh_preserves_the_grant_and_success_can_reuse_the_ref
     let provider = publish_app(&round.lane, app_entry("notion-mcp")).await;
     connect_hosted(&round, provider, HOSTED_APP_BAG).await;
     let read_grant = async || {
-        let bytes = round
+        let stored = round
             .vault
-            .find(&round.workspace, provider.grant_key())
+            .tenant_load_with_kind(&round.tenant, provider.grant_key())
             .await
             .expect("read vault")
             .expect("sealed grant");
-        serde_json::from_slice::<serde_json::Value>(bytes.expose()).expect("grant JSON")
+        serde_json::from_slice::<serde_json::Value>(stored.bytes.expose()).expect("grant JSON")
     };
     let original = read_grant().await;
     let servers = round.connectors.mcp();
     let later = af_core::clock::after(NOW, Duration::from_hours(24));
-    let refresh = || servers.refresh_hosted(&round.workspace, provider, later);
+    let refresh = || servers.refresh_hosted(&round.tenant, provider, later);
     for _response in REPLIES.iter().take(3) {
         let error = refresh().await.expect_err("unusable exchange");
         assert_eq!(error.code(), af_core::error_code::MCP_PROBE_FAILED);
@@ -142,7 +142,7 @@ async fn failed_hosted_refresh_preserves_the_grant_and_success_can_reuse_the_ref
     drop(vendor);
     let much_later = af_core::clock::after(later, Duration::from_hours(24));
     let error = servers
-        .refresh_hosted(&round.workspace, provider, much_later)
+        .refresh_hosted(&round.tenant, provider, much_later)
         .await
         .expect_err("nobody answers");
     assert_eq!(error.code(), af_core::error_code::MCP_PROBE_FAILED);
@@ -171,11 +171,11 @@ async fn a_renewal_never_overwrites_what_the_person_did_meanwhile() {
         .expect("the newer sign-in is good");
     let kept = round
         .vault
-        .find(&round.workspace, provider.grant_key())
+        .tenant_load_with_kind(&round.tenant, provider.grant_key())
         .await
         .expect("read vault")
         .expect("the newer sign-in");
-    let kept: serde_json::Value = serde_json::from_slice(kept.expose()).expect("grant JSON");
+    let kept: serde_json::Value = serde_json::from_slice(kept.bytes.expose()).expect("grant JSON");
     assert_eq!(field_of(&kept, "access_token"), Some("newer-access"));
 
     seal_newer(&round, provider, expiry(NOW)).await;
@@ -184,7 +184,7 @@ async fn a_renewal_never_overwrites_what_the_person_did_meanwhile() {
         .expect_err("the person disconnected");
     let gone = round
         .vault
-        .find(&round.workspace, provider.grant_key())
+        .tenant_load_with_kind(&round.tenant, provider.grant_key())
         .await;
     assert!(gone.expect("read vault").is_none());
     round.drop_private().await;
@@ -213,10 +213,7 @@ async fn renew_during(
         }
         drop(answer);
     };
-    let (renewed, ()) = tokio::join!(
-        servers.refresh_hosted(&round.workspace, provider, now),
-        person
-    );
+    let (renewed, ()) = tokio::join!(servers.refresh_hosted(&round.tenant, provider, now), person);
     renewed
 }
 
@@ -230,14 +227,14 @@ async fn seal_newer(round: &Round, provider: Provider, expires_at: i64) {
     });
     let body = grant.to_string();
     round
-        .seal_into(&round.workspace, provider.grant_key(), body.as_bytes())
+        .seal_tenant(&round.tenant, provider.grant_key(), body.as_bytes())
         .await;
 }
 
 async fn forget(round: &Round, provider: Provider) {
     let deleted =
-        sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1 AND key_name = $2")
-            .bind(&round.workspace)
+        sqlx::query("DELETE FROM vault.tenant_secrets WHERE tenant_id = $1 AND key_name = $2")
+            .bind(&round.tenant)
             .bind(provider.grant_key())
             .execute(
                 round
@@ -266,7 +263,7 @@ async fn testing_a_connection_renews_its_token_first() {
     connect_hosted(&round, provider, HOSTED_APP_BAG).await;
     let probe = Arc::new(StubProbe::new("renewed-access"));
     let servers = round.connectors.clone().with_mcp_probe(probe).mcp();
-    let connected = servers.list(&round.workspace).await.expect("list");
+    let connected = servers.list(&round.tenant).await.expect("list");
     let later = af_core::clock::after(NOW, Duration::from_hours(24));
     let server = connected.first().expect("the connected app");
     servers
@@ -296,7 +293,7 @@ async fn a_hosted_refresh_failure_only_withholds_that_server_from_the_fleet() {
     let servers = round.connectors.mcp();
     let ready_slugs = async || {
         let ready = servers
-            .list_enabled(&round.workspace)
+            .list_enabled(&round.tenant)
             .await
             .expect("fleet policy inputs");
         let mut slugs: Vec<_> = ready.into_iter().map(|server| server.slug).collect();
@@ -314,14 +311,14 @@ async fn enable_hosted_and_docs(round: &Round) -> String {
     connect_hosted(round, provider, HOSTED_APP_BAG).await;
     let servers = round.connectors.mcp();
     let mut existing = servers
-        .list(&round.workspace)
+        .list(&round.tenant)
         .await
         .expect("list hosted connection");
     let notion = existing.pop().expect("new Notion server");
     assert!(notion.enabled, "a new connection is open to fleets at once");
     servers
         .create(
-            &round.workspace,
+            &round.tenant,
             NewMcpServer {
                 slug: McpSlug::parse("docs").expect("slug"),
                 display_name: "Docs".to_owned(),
@@ -329,7 +326,7 @@ async fn enable_hosted_and_docs(round: &Round) -> String {
                     .expect("endpoint"),
                 auth_kind: AuthKind::None,
                 auth_header: None,
-                secret_name: None,
+                token: None,
                 enabled: true,
             },
             NOW,

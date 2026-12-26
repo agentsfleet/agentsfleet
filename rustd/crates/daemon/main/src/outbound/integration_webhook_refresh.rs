@@ -306,7 +306,7 @@ async fn integration_jira_webhook_refresh_covers_stamp_fault_missing_refresher_a
     let client = reqwest::Client::builder().no_proxy().build()?;
     let dead_grants = unreachable_grants()?;
     let row = afd_connector::StaleWebhook {
-        workspace_id: ws_a,
+        tenant_id: ws_a,
         external_account_id: cloud_a,
         webhook_id: "42".into(),
     };

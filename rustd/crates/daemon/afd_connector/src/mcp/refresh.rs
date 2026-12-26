@@ -6,7 +6,7 @@ use tokio::time::{Instant, sleep, timeout_at};
 
 use af_core::id::Uuid7;
 use af_crypto::constant_time::eq_secret;
-use afd_vault::{Kind, OpenedSecret, SecretBody, SecretName, Vault};
+use afd_vault::{Kind, OpenedSecret, SecretBody, Vault};
 use jiff::Timestamp;
 use serde_json::Value;
 use sqlx::postgres::types::PgInterval;
@@ -43,18 +43,18 @@ impl HostedRefresh {
     pub(super) async fn ensure(
         &self,
         servers: &McpServers,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
         now: Timestamp,
     ) -> Result<()> {
-        let name = SecretName::parse(provider.grant_key())?;
+        let name = provider.grant_key();
         let lease = PgInterval::try_from(LEASE)
             .map_err(|_overflow| raise::mcp_probe_failed("Invalid refresh lease interval"))?;
         let deadline = Instant::now() + LEASE;
         let mut delay = POLL;
         loop {
             if !expired(
-                &read_grant(&load_connection_grant(&servers.vault, workspace, &name).await?)?,
+                &read_grant(&load_connection_grant(&servers.vault, tenant, name).await?)?,
                 now,
             ) {
                 return Ok(());
@@ -62,32 +62,28 @@ impl HostedRefresh {
             if Instant::now() >= deadline {
                 return Err(raise::mcp_probe_failed("Token refresh still in progress"));
             }
-            // Include database waits in the exchange budget so a delayed owner
-            // cannot start a new request after its claim has expired.
             let exchange_deadline = Instant::now() + DEFAULT_PROBE_TIMEOUT;
             let claim: Option<Claim> = sqlx::query_as(CLAIM_HOSTED_REFRESH)
-                .bind(workspace)
-                .bind(name.as_str())
+                .bind(tenant)
+                .bind(name)
                 .bind(lease)
                 .fetch_optional(servers.database.acquire().await?.as_mut())
                 .await
                 .map_err(query("claim hosted refresh"))?;
             if let Some(claim) = claim {
-                // Only the lease survives the HTTP call. Re-read after claiming
-                // in case a sibling renewed between our first read and UPDATE.
                 let result = self
                     .renew(
                         &servers.vault,
-                        workspace,
+                        tenant,
                         provider,
-                        &name,
+                        name,
                         now,
                         exchange_deadline,
                     )
                     .await;
                 sqlx::query(RELEASE_HOSTED_REFRESH)
-                    .bind(workspace)
-                    .bind(name.as_str())
+                    .bind(tenant)
+                    .bind(name)
                     .bind(claim.refresh_expires_at)
                     .execute(servers.database.acquire().await?.as_mut())
                     .await
@@ -102,13 +98,13 @@ impl HostedRefresh {
     async fn renew(
         &self,
         vault: &Vault,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
-        name: &SecretName,
+        name: &str,
         now: Timestamp,
         exchange_deadline: Instant,
     ) -> Result<()> {
-        let original = load_connection_grant(vault, workspace, name).await?;
+        let original = load_connection_grant(vault, tenant, name).await?;
         let latest = read_grant(&original)?;
         if !expired(&latest, now) {
             return Ok(());
@@ -129,7 +125,7 @@ impl HostedRefresh {
         let raw = serde_json::value::to_raw_value(&renewed)?;
         let body = SecretBody::parse(&raw, Kind::Connection)?;
         let outcome = vault
-            .rewrite(workspace, name, |locked_bytes| {
+            .tenant_rewrite(tenant, name, |locked_bytes| {
                 Ok::<_, crate::Error>(
                     eq_secret(locked_bytes.expose(), original.bytes.expose()).then_some(body),
                 )
@@ -139,7 +135,7 @@ impl HostedRefresh {
             afd_vault::Rewritten::Replaced => Ok(()),
             afd_vault::Rewritten::Absent => Err(raise::mcp_secret_not_found()),
             afd_vault::Rewritten::Kept => {
-                let current = load_connection_grant(vault, workspace, name).await?;
+                let current = load_connection_grant(vault, tenant, name).await?;
                 if expired(&read_grant(&current)?, now) {
                     return Err(reconnect());
                 }
@@ -183,13 +179,9 @@ impl HostedRefresh {
     }
 }
 
-async fn load_connection_grant(
-    vault: &Vault,
-    workspace: &Uuid7,
-    name: &SecretName,
-) -> Result<OpenedSecret> {
+async fn load_connection_grant(vault: &Vault, tenant: &Uuid7, name: &str) -> Result<OpenedSecret> {
     vault
-        .load_with_kind(workspace, name)
+        .tenant_load_with_kind(tenant, name)
         .await?
         .filter(|opened| opened.kind == Kind::Connection)
         .ok_or_else(raise::mcp_secret_not_found)

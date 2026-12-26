@@ -135,7 +135,10 @@ async fn assert_unplaceable_mutations_refused(lane: &Lane) {
     let replace_locked_unplaceable = lane
         .vault
         .replace_locked(&lane.workspace, &named("unplaceable"), |_| {
-            Ok::<_, Infallible>(body(Kind::CustomSecret, r#"{"token":"x"}"#))
+            Ok::<_, Infallible>(body(
+                Kind::CustomSecret,
+                r#"{"host":"api.acme.test","token":"x"}"#,
+            ))
         })
         .await
         .expect_err("replace_locked must refuse unplaceable row");
@@ -161,7 +164,10 @@ async fn assert_unplaceable_mutations_refused(lane: &Lane) {
         .replace(
             &lane.workspace,
             &named("unplaceable"),
-            &body(Kind::CustomSecret, r#"{"token":"x"}"#),
+            &body(
+                Kind::CustomSecret,
+                r#"{"host":"api.acme.test","token":"x"}"#,
+            ),
         )
         .await
         .expect_err("replace must refuse unplaceable row");

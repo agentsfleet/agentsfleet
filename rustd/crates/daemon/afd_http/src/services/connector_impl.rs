@@ -69,20 +69,20 @@ impl WorkspaceConnectors for Connectors {
         Self::app_client_secret(self, admin, provider)
     }
 
-    fn workspace_webhook_secret(
+    fn tenant_webhook_secret(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send {
-        Self::workspace_webhook_secret(self, workspace, provider)
+        Self::tenant_webhook_secret(self, tenant, provider)
     }
 
     fn install_webhook_context(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<InstallWebhookContext>>> + Send {
-        Self::install_webhook_context(self, workspace, provider)
+        Self::install_webhook_context(self, tenant, provider)
     }
 
     fn webhook_jwks(
@@ -95,34 +95,34 @@ impl WorkspaceConnectors for Connectors {
 
     fn connection(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<Connection>>> + Send {
-        Self::connection(self, workspace, provider)
+        Self::connection(self, tenant, provider)
     }
 
     fn catalogue(
         &self,
         admin: Option<&Uuid7>,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
     ) -> impl Future<Output = ConnectorResult<Vec<Catalogued>>> + Send {
-        Self::catalogue(self, admin, workspace)
+        Self::catalogue(self, admin, tenant)
     }
 
     fn forget(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Forgotten>> + Send {
-        Self::forget(self, workspace, provider)
+        Self::forget(self, tenant, provider)
     }
 
     fn bot_identity(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<BotIdentity>>> + Send {
-        Self::bot_identity(self, workspace, provider)
+        Self::bot_identity(self, tenant, provider)
     }
 
     fn thread(

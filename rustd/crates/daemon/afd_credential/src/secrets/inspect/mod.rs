@@ -47,16 +47,16 @@ pub struct CredentialInspection {
 pub async fn inspect_on(
     vault: &Vault,
     connection: &mut PgConnection,
-    workspace: &Uuid7,
+    tenant: &Uuid7,
     names: &[String],
     connectors: &dyn Connectors,
 ) -> Result<Vec<CredentialInspection>> {
-    // Acquire `FOR SHARE` on `vault.secrets` before reading `connector.installs`
-    // so lock ordering matches `Grants::land_for` and `Grants::forget`.
-    let opened = vault.open_shared_on(connection, workspace, names).await?;
+    let opened = vault
+        .tenant_open_shared_on(connection, tenant, names)
+        .await?;
     let slack_team_id: Option<String> = if opened.iter().any(|g| g.name == SLACK_INTEGRATION) {
         sqlx::query_scalar(SELECT_SLACK_INSTALL)
-            .bind(workspace)
+            .bind(tenant)
             .bind(SLACK_INTEGRATION)
             .fetch_optional(&mut *connection)
             .await

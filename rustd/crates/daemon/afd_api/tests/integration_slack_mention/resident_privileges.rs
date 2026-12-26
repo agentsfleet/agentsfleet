@@ -48,7 +48,7 @@ async fn a_moved_teams_binding_is_repointed_as_api_runtime() {
         .bind(&fixture.team)
         .bind(CHANNEL)
         .bind(&carrier)
-        .bind(fixture.workspace())
+        .bind(fixture.tenant())
         .fetch_optional(&mut *transaction)
         .await
         .expect("api_runtime runs the carrier bind, re-point included");

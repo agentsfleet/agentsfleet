@@ -29,7 +29,7 @@ use afd_vault::{Kind, SecretName};
 use sqlx::Acquire as _;
 
 use super::Grants;
-use super::install_rows::{InstallRow, hosted_mcp_slugs_on, workspace_install_on};
+use super::install_rows::{InstallRow, hosted_mcp_slugs_on, tenant_install_on};
 use super::parse::{HANDLE_BOT_TOKEN, HANDLE_BOT_USER_ID, HANDLE_INTEGRATION};
 use crate::error::{Result, query};
 use crate::provider::Provider;
@@ -95,14 +95,14 @@ impl Grants {
     /// open.
     pub async fn connection(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<Connection>> {
         let name = SecretName::parse(provider.grant_key())?;
         let mut connection = self.database.acquire().await?;
         let Some(opened) = self
             .vault
-            .load_on_with_kind(&mut connection, workspace, &name)
+            .tenant_load_on_with_kind(&mut connection, tenant, name.as_str())
             .await?
         else {
             return Ok(None);
@@ -112,8 +112,7 @@ impl Grants {
         }
         let stored = opened.bytes;
         if provider == Provider::Slack {
-            let Some(install) = workspace_install_on(&mut connection, workspace, provider).await?
-            else {
+            let Some(install) = tenant_install_on(&mut connection, tenant, provider).await? else {
                 return Ok(None);
             };
             return Ok(Connection::from_slack(stored.expose(), &install.metadata));
@@ -122,13 +121,13 @@ impl Grants {
             return Ok(Connection::from_pushover(stored.expose()));
         }
         if provider.mcp_resource().is_some() {
-            let hosted = hosted_mcp_slugs_on(&mut connection, workspace).await?;
+            let hosted = hosted_mcp_slugs_on(&mut connection, tenant).await?;
             return Ok(hosted
                 .contains(provider.id())
                 .then(|| Connection::from_hosted_mcp(stored.expose()))
                 .flatten());
         }
-        let install = workspace_install_on(&mut connection, workspace, provider).await?;
+        let install = tenant_install_on(&mut connection, tenant, provider).await?;
         let metadata = install.as_ref().map(|row| &row.metadata);
         Ok(Connection::from_bytes_with_metadata(
             provider,
@@ -164,19 +163,18 @@ impl Grants {
     /// no id rather than nothing.
     pub async fn bot_identity(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<BotIdentity>> {
         if provider == Provider::Slack {
             let name = SecretName::parse(provider.grant_key())?;
             let mut connection = self.database.acquire().await?;
-            let Some(install) = workspace_install_on(&mut connection, workspace, provider).await?
-            else {
+            let Some(install) = tenant_install_on(&mut connection, tenant, provider).await? else {
                 return Ok(None);
             };
             let Some(opened) = self
                 .vault
-                .load_on_with_kind(&mut connection, workspace, &name)
+                .tenant_load_on_with_kind(&mut connection, tenant, name.as_str())
                 .await?
             else {
                 return Ok(None);
@@ -197,7 +195,7 @@ impl Grants {
                 }),
             );
         }
-        let handle = self.landed_handle(workspace, provider).await?;
+        let handle = self.landed_handle(tenant, provider).await?;
         Ok(handle.and_then(|handle| {
             non_empty_str(&handle, HANDLE_BOT_TOKEN).map(|token| BotIdentity {
                 token: SecretString::new(token.to_owned()),
@@ -210,14 +208,14 @@ impl Grants {
     /// row on one pooled connection (`CNX`).
     pub(super) async fn landed_handle_with_install(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<(Value, Option<InstallRow>)>> {
         let name = SecretName::parse(provider.grant_key())?;
         let mut connection = self.database.acquire().await?;
         let Some(opened) = self
             .vault
-            .load_on_with_kind(&mut connection, workspace, &name)
+            .tenant_load_on_with_kind(&mut connection, tenant, name.as_str())
             .await?
         else {
             return Ok(None);
@@ -236,20 +234,19 @@ impl Grants {
             if non_empty_str(&handle, HANDLE_BOT_TOKEN).is_none() {
                 return Ok(None);
             }
-            let Some(install) = workspace_install_on(&mut connection, workspace, provider).await?
-            else {
+            let Some(install) = tenant_install_on(&mut connection, tenant, provider).await? else {
                 return Ok(None);
             };
             return Ok(Some((handle, Some(install))));
         }
         if provider.mcp_resource().is_some() {
-            let hosted = hosted_mcp_slugs_on(&mut connection, workspace).await?;
+            let hosted = hosted_mcp_slugs_on(&mut connection, tenant).await?;
             return Ok(hosted.contains(provider.id()).then_some((handle, None)));
         }
         if non_empty_str(&handle, HANDLE_INTEGRATION) != Some(provider.id()) {
             return Ok(None);
         }
-        let install = workspace_install_on(&mut connection, workspace, provider).await?;
+        let install = tenant_install_on(&mut connection, tenant, provider).await?;
         Ok(Some((handle, install)))
     }
 
@@ -258,82 +255,83 @@ impl Grants {
     /// without the [`HANDLE_INTEGRATION`] marker.
     pub(super) async fn landed_handle(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<Value>> {
         Ok(self
-            .landed_handle_with_install(workspace, provider)
+            .landed_handle_with_install(tenant, provider)
             .await?
             .map(|(handle, _)| handle))
     }
 
-    /// Forgets this workspace's connection to `provider`.
-    ///
-    /// One transaction over the sealed handle and the routing rows, because
-    /// both live in this Postgres and either alone is a state a reader cannot
-    /// detect: rows naming an account with no credential behind them, or a
-    /// credential a second workspace can claim the account away from while it
-    /// still mints. Unordered against a concurrent [`Grants::land`]; see the
-    /// module note.
+    /// Forgets this organization's connection to `provider`.
     ///
     /// # Errors
-    /// Reports a datastore that would not answer and a vault that refused the
-    /// delete; either rolls back both, so the connection is left as it was. A
-    /// workspace holding no handle is [`Forgotten::AlreadyAbsent`], not an
-    /// error — the caller wanted it gone and it is gone.
-    pub async fn forget(&self, workspace: &Uuid7, provider: Provider) -> Result<Forgotten> {
+    /// Reports a datastore or vault refusal; either rolls back the transaction.
+    pub async fn forget(&self, tenant: &Uuid7, provider: Provider) -> Result<Forgotten> {
         let name = SecretName::parse(provider.grant_key())?;
         let mut connection = self.database.acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_FORGET))?;
         let forgotten = if self
             .vault
-            .lock_kind_in(&mut transaction, workspace, &name)
+            .tenant_exists_with_kind_on(&mut transaction, tenant, name.as_str(), Kind::Connection)
             .await?
-            == Some(Some(Kind::Connection))
         {
-            self.vault
-                .directory()
-                .delete_in(&mut transaction, workspace, &name)
+            let _ = self
+                .vault
+                .tenant_delete_in(&mut transaction, tenant, name.as_str())
                 .await?;
             Forgotten::Disconnected
         } else {
             Forgotten::AlreadyAbsent
         };
         if let Some(secret_key) = crate::webhook_reg::webhook_secret_key(provider) {
-            let webhook_name = SecretName::parse(secret_key)?;
             let _deleted = self
                 .vault
-                .directory()
-                .delete_in(&mut transaction, workspace, &webhook_name)
+                .tenant_delete_in(&mut transaction, tenant, secret_key)
                 .await?;
         }
         if let Some(resource) = provider.mcp_resource() {
             sqlx::query(include_str!("../mcp/sql/disconnect_hosted.sql"))
-                .bind(workspace)
+                .bind(tenant)
                 .bind(provider.id())
                 .bind(resource)
                 .execute(&mut *transaction)
                 .await
                 .map_err(query(CONTEXT_FORGET))?;
         }
-        sqlx::query(sql::DELETE_WORKSPACE_INSTALLS)
+        sqlx::query(sql::DELETE_TENANT_INSTALLS)
             .bind(provider.id())
-            .bind(workspace)
+            .bind(tenant)
             .execute(&mut *transaction)
             .await
             .map_err(query(CONTEXT_FORGET))?;
         transaction.commit().await.map_err(query(CONTEXT_FORGET))?;
 
-        // `delete_in` leaves logging to its caller, so this line also says
-        // whether a credential went: the vault's own `secret_deleted` is not
-        // emitted on this path.
         let credential_removed = matches!(forgotten, Forgotten::Disconnected);
-        let (workspace_id, provider) = (workspace.as_str(), provider.id());
+        let (tenant_id, provider) = (tenant.as_str(), provider.id());
         {
             let event = &"connector_disconnected";
-            tracing::info!(workspace_id, provider, credential_removed, event);
+            // log-id-allowed: connector disconnect audit correlates organization lifecycle across logs
+            tracing::info!(tenant_id, provider, credential_removed, event);
         };
         Ok(forgotten)
+    }
+
+    /// Reports whether `tenant` currently holds the `connector.installs` row
+    /// for `(provider, external_account_id)`.
+    ///
+    /// # Errors
+    /// Reports a database failure.
+    pub async fn install_held(
+        &self,
+        tenant: &Uuid7,
+        provider: Provider,
+        external_account_id: &str,
+    ) -> Result<bool> {
+        let mut connection = self.database.acquire().await?;
+        let row = tenant_install_on(&mut connection, tenant, provider).await?;
+        Ok(row.is_some_and(|install| install.external_account_id == external_account_id))
     }
 }
 

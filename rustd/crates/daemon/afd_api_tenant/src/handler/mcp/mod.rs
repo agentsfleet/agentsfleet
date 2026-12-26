@@ -70,7 +70,7 @@ pub(crate) fn view_of(record: &McpServerRecord) -> McpServerView<'_> {
         display_name: Cow::Borrowed(&record.display_name),
         endpoint_url: Cow::Borrowed(&record.endpoint_url),
         auth_kind: Cow::Borrowed(record.auth_kind.as_str()),
-        secret_name: record.secret_name.as_deref().map(Cow::Borrowed),
+        has_token: record.has_token(),
         auth_header: record.auth_header.as_deref().map(Cow::Borrowed),
         enabled: record.enabled,
         cached_tool_count: record.cached_tool_count,

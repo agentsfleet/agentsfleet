@@ -88,64 +88,60 @@ impl Connectors {
             .and_then(|creds| creds.client_secret))
     }
 
-    /// Reads the per-workspace manual Admin UI webhook signing secret for `provider`.
+    /// Reads the per-organization manual Admin UI webhook signing secret for `provider`.
     ///
     /// # Errors
     /// Reports a datastore or vault error.
-    pub async fn workspace_webhook_secret(
+    pub async fn tenant_webhook_secret(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<SecretBytes>> {
-        self.grants
-            .workspace_webhook_secret(workspace, provider)
-            .await
+        self.grants.tenant_webhook_secret(tenant, provider).await
     }
 
     /// Reads public installation metadata (`external_account_id`, `webhook_id`,
-    /// `api_domain`) for `workspace` and `provider`.
+    /// `api_domain`) for `tenant` and `provider`.
     ///
     /// # Errors
     /// Reports a datastore failure while querying `connector.installs`.
     pub async fn install_webhook_context(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<crate::grant::InstallWebhookContext>> {
-        self.grants
-            .install_webhook_context(workspace, provider)
-            .await
+        self.grants.install_webhook_context(tenant, provider).await
     }
 
-    /// This workspace's connection to `provider`, or nothing.
+    /// This organization's connection to `provider`, or nothing.
     ///
     /// # Errors
     /// Reports a datastore that would not answer and an envelope that would not
     /// open — see [`crate::grant::Grants::connection`].
     pub async fn connection(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<Connection>> {
-        self.grants.connection(workspace, provider).await
+        self.grants.connection(tenant, provider).await
     }
 
-    /// The bot this workspace's grant for `provider` speaks as.
+    /// The bot this organization's grant for `provider` speaks as.
     ///
     /// # Errors
     /// As [`crate::grant::Grants::bot_identity`].
     pub async fn bot_identity(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<crate::grant::BotIdentity>> {
-        self.grants.bot_identity(workspace, provider).await
+        self.grants.bot_identity(tenant, provider).await
     }
 
-    /// Every published app by id, with what this deployment and this workspace
+    /// Every published app by id, with what this deployment and this organization
     /// hold.
     ///
-    /// A retired app is listed only where this workspace still holds a
+    /// A retired app is listed only where this organization still holds a
     /// connection to it, which it can use and let go of but not make again.
     ///
     /// # Errors
@@ -153,24 +149,24 @@ impl Connectors {
     pub async fn catalogue(
         &self,
         admin: Option<&Uuid7>,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
     ) -> Result<Vec<Catalogued>> {
         let apps = self.mcp().apps().await?;
         let providers: Vec<Provider> = apps.iter().map(|app| app.provider()).collect();
         let (configured, connected) = tokio::try_join!(
             self.app.provisioned(admin, &providers),
-            self.grants.connections(workspace, &providers)
+            self.grants.connections(tenant, &providers)
         )?;
         Ok(rows(&apps, &configured, &connected))
     }
 
-    /// Forgets this workspace's connection to `provider`.
+    /// Forgets this organization's connection to `provider`.
     ///
     /// # Errors
     /// Reports a datastore that would not answer and a vault that refused the
     /// delete — see [`crate::grant::Grants::forget`].
-    pub async fn forget(&self, workspace: &Uuid7, provider: Provider) -> Result<Forgotten> {
-        self.grants.forget(workspace, provider).await
+    pub async fn forget(&self, tenant: &Uuid7, provider: Provider) -> Result<Forgotten> {
+        self.grants.forget(tenant, provider).await
     }
 }
 

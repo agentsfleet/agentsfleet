@@ -1,11 +1,12 @@
+import { z } from "zod";
 import { cookies } from "next/headers";
 import { credential } from "@/lib/auth/credential";
 import { startConnect } from "@/lib/api/connectors";
 import { proxyWriteTimeoutMs } from "@/lib/api/timeouts";
 import {
+  APPS_SETTINGS_PATH,
   CONNECTOR_COMPLETION_PATH,
   CONNECTOR_RETURN_COOKIE,
-  connectorReturnPath,
 } from "@/lib/connectors/completion";
 import { withServerSpan } from "@/lib/telemetry/otlp";
 
@@ -34,11 +35,15 @@ export async function GET(req: Request, { params }: Params): Promise<Response> {
     return Response.json({ error: "Invalid connector provider" }, { status: INVALID_REQUEST_STATUS });
   }
   const url = new URL(req.url);
-  const workspaceId = url.searchParams.get("workspace_id")?.trim() ?? "";
-  const returnPath = connectorReturnPath(`/w/${workspaceId}/integrations`);
-  if (!workspaceId || !returnPath) {
-    return Response.json({ error: "Invalid workspace" }, { status: INVALID_REQUEST_STATUS });
+  const rawWorkspace = url.searchParams.get("workspace_id")?.trim() ?? "";
+  let workspaceId: string | undefined;
+  if (rawWorkspace) {
+    if (!z.uuid().safeParse(rawWorkspace).success) {
+      return Response.json({ error: "Invalid workspace" }, { status: INVALID_REQUEST_STATUS });
+    }
+    workspaceId = rawWorkspace;
   }
+  const returnPath = APPS_SETTINGS_PATH;
   const token = await credential();
   if (!token) {
     return failureRedirect(req.url, "session", returnPath);
@@ -48,7 +53,7 @@ export async function GET(req: Request, { params }: Params): Promise<Response> {
     const started = await withServerSpan(
       "connector.oauth.start",
       { "connector.provider": provider },
-      (traceparent) => startConnect(provider, workspaceId, token, { traceparent, signal }),
+      (traceparent) => startConnect(provider, token, { workspaceId, traceparent, signal }),
     );
     (await cookies()).set(`${CONNECTOR_RETURN_COOKIE}${provider}`, returnPath, {
       httpOnly: true,

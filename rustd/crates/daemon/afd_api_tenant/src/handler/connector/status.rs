@@ -1,4 +1,4 @@
-//! `GET|DELETE /v1/workspaces/{workspace_id}/connectors/{provider}` — what one
+//! `GET|DELETE /v1/tenants/me/connectors/{provider}` — what one
 //! connection is, and letting it go.
 //!
 //! Two methods on one template because they are two verbs on one resource: the
@@ -25,7 +25,7 @@ use axum::response::{IntoResponse as _, Response};
 use http::StatusCode;
 
 use super::{EVENT_READ, EVENT_WRITE, provider_of};
-use crate::auth::WorkspaceContext;
+use crate::auth::OrgContext;
 use crate::handler::Refusal;
 use crate::handler::secret::STATE_REFERENCED;
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
@@ -58,17 +58,17 @@ fn view(connection: Option<&Connection>) -> ConnectionView<'_> {
 /// would not answer.
 #[cfg_attr(feature = "openapi", utoipa::path(
     get,
-    path = "/v1/workspaces/{workspace_id}/connectors/{provider}",
+    path = "/v1/tenants/me/connectors/{provider}",
     tag = afd_http::openapi::tag::CONNECTORS,
     operation_id = "connector_status",
     summary = "Read a connector status",
     description = concat!(
-        "Returns `connected` or `not_connected` for one provider. Requires ",
+        "Returns `connected` or `not_connected` for one provider in the organization. Requires ",
         "the `connector:read` scope. An unknown provider returns 404 ",
         "`UZ-CONN-004`. ",
     ),
     params(
-        afd_http::openapi::path::WorkspaceProvider,
+        afd_http::openapi::path::Provider,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = ConnectionView<'_>),
@@ -79,13 +79,13 @@ fn view(connection: Option<&Connection>) -> ConnectionView<'_> {
 ))]
 pub(crate) async fn read<D: TenantPlane>(
     State(services): State<Arc<D>>,
-    WorkspaceContext(owned): WorkspaceContext,
-    Path((_workspace, provider_segment)): Path<(String, String)>,
+    OrgContext(owned): OrgContext,
+    Path(provider_segment): Path<String>,
 ) -> Result<Response, Refusal> {
     let provider = provider_of(services.as_ref(), &provider_segment).await?;
     let connection = services
         .connectors()
-        .connection(&owned.workspace, provider)
+        .connection(&owned.tenant, provider)
         .await
         .map_err(Refusal::at(EVENT_READ))?;
 
@@ -105,18 +105,18 @@ pub(crate) async fn read<D: TenantPlane>(
 /// The provider path and the datastore refuse as every connector route does.
 #[cfg_attr(feature = "openapi", utoipa::path(
     delete,
-    path = "/v1/workspaces/{workspace_id}/connectors/{provider}",
+    path = "/v1/tenants/me/connectors/{provider}",
     tag = afd_http::openapi::tag::CONNECTORS,
     operation_id = "connector_disconnect",
-    summary = "Disconnect a provider from a workspace",
+    summary = "Disconnect a provider from the organization",
     description = concat!(
-        "Disconnects the provider and removes event routing from this workspace. Repeating ",
+        "Disconnects the provider and removes event routing from this organization. Repeating ",
         "the request returns 204. Authorization at the provider remains active. Choose ",
         "Connect to reconnect. If a model still uses this credential, returns 409 ",
         "`UZ-VAULT-004` without disconnecting.",
     ),
     params(
-        afd_http::openapi::path::WorkspaceProvider,
+        afd_http::openapi::path::Provider,
     ),
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),
@@ -128,13 +128,13 @@ pub(crate) async fn read<D: TenantPlane>(
 ))]
 pub(crate) async fn disconnect<D: TenantPlane>(
     State(services): State<Arc<D>>,
-    WorkspaceContext(owned): WorkspaceContext,
-    Path((_workspace, provider_segment)): Path<(String, String)>,
+    OrgContext(owned): OrgContext,
+    Path(provider_segment): Path<String>,
 ) -> Result<Response, Refusal> {
     let provider = provider_of(services.as_ref(), &provider_segment).await?;
     let forgotten = services
         .connectors()
-        .forget(&owned.workspace, provider)
+        .forget(&owned.tenant, provider)
         .await
         // A credential a model entry still names is the caller's to resolve,
         // so it is a conflict naming its state, as the vault's own delete is.

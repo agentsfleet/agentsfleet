@@ -23,7 +23,7 @@ use crate::harness::{json_body, send_with_headers};
 pub(super) struct SymmetricFixture {
     lane: TestDatabase,
     database: Db,
-    tenant: Uuid7,
+    pub(super) tenant: Uuid7,
     pub(super) admin: Uuid7,
     pub(super) workspace: Uuid7,
     user: Uuid7,
@@ -88,6 +88,20 @@ impl SymmetricFixture {
             .expect("vault seals");
     }
 
+    pub(super) async fn seal_tenant(&self, tenant: &Uuid7, key: &str, kind: Kind, body: &str) {
+        let raw = serde_json::value::RawValue::from_string(body.to_owned()).expect("json body");
+        let vault = harness::vault(self.database.clone());
+        vault
+            .tenant_upsert(
+                tenant,
+                key,
+                &SecretBody::parse(&raw, kind).expect("secret body"),
+                jiff::Timestamp::from_second(harness::frozen_unix_seconds()).expect("frozen ts"),
+            )
+            .await
+            .expect("tenant vault seals");
+    }
+
     pub(super) async fn seed_install_and_trigger(
         &self,
         provider: Provider,
@@ -107,13 +121,13 @@ impl SymmetricFixture {
     ) {
         let mut conn = self.database.acquire().await.expect("db conn");
         sqlx::query(
-            "INSERT INTO connector.installs (id, provider, external_account_id, workspace_id, metadata, created_at, updated_at) \
+            "INSERT INTO connector.installs (id, provider, external_account_id, tenant_id, metadata, created_at, updated_at) \
              VALUES ($1, $2, $3, $4, $5, NOW(), NOW())",
         )
         .bind(mint_id())
         .bind(provider.id())
         .bind(account_id)
-        .bind(&self.workspace)
+        .bind(&self.tenant)
         .bind(metadata)
         .execute(&mut *conn)
         .await

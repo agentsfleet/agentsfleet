@@ -18,19 +18,25 @@ export type FormValues = z.infer<ReturnType<typeof buildFormSchema>>;
 
 export function canonicalizeHost(raw: string): string | null {
   const trimmed = raw.trim();
-  if (trimmed.length === 0) return "";
-  if (/\s/.test(trimmed)) return null;
+  if (trimmed.length === 0) return null;
+  if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  const schemeIndex = trimmed.indexOf("://");
+  const hasScheme = schemeIndex !== -1;
+  const authorityRest = hasScheme ? trimmed.slice(schemeIndex + 3) : trimmed;
+  const authority = authorityRest.replace(/[/?#].*$/, "");
+  if (authority.includes("@")) return null;
   const isBareIpv6 =
-    !trimmed.includes("://") && !trimmed.startsWith("[") && trimmed.split(":").length > 2;
-  const candidate = trimmed.includes("://")
+    !hasScheme && !trimmed.startsWith("[") && trimmed.split(":").length > 2;
+  const candidate = hasScheme
     ? trimmed
     : isBareIpv6
       ? `https://[${trimmed}]`
       : `https://${trimmed}`;
   try {
     const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     const host = parsed.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
-    if (!host || host.includes("..")) return null;
+    if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) return null;
     return host;
   } catch {
     return null;
@@ -53,8 +59,14 @@ export function buildFormSchema(mode: SecretFormMode | undefined) {
       headers: z.array(headerEntrySchema),
     })
     .superRefine((values, ctx) => {
-      if (values.host.trim().length > 0 && canonicalizeHost(values.host) === null) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["host"], message: "Enter a valid hostname (for example api.example.com)" });
+      if (values.host.trim().length === 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["host"], message: "Destination host is required" });
+      } else if (canonicalizeHost(values.host) === null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["host"],
+          message: "Enter a valid hostname or HTTP(S) URL without credentials (for example api.example.com)",
+        });
       }
       if (values.shape === SIGN_IN_SHAPE.token && values.secretValue.length === 0) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["secretValue"], message: "Token is required" });

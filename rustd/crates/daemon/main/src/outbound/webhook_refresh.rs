@@ -121,7 +121,7 @@ pub(super) async fn refresh_one_webhook<T: TokenSource>(
 ) -> bool {
     // Never cancel `tokens.resolve()` mid-flight: Atlassian single-use refresh
     // tokens must finish writing the rotated secret to `vault.secrets`.
-    let auth = match ctx.tokens.resolve(&row.workspace_id, None, provider).await {
+    let auth = match ctx.tokens.resolve(&row.tenant_id, None, provider).await {
         TokenLookup::Ready(auth) => auth,
         TokenLookup::Retryable(reason) | TokenLookup::Permanent(reason) => {
             let (provider, event) = (provider.id(), "connector_webhook_refresh_token_skipped");
@@ -142,7 +142,7 @@ pub(super) async fn refresh_one_webhook<T: TokenSource>(
     match ctx
         .grants
         .set_install_webhook_id(
-            &row.workspace_id,
+            &row.tenant_id,
             provider,
             &row.external_account_id,
             &row.webhook_id,

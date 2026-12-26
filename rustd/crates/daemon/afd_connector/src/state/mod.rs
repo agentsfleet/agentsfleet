@@ -119,8 +119,8 @@ impl Rejected {
 #[derive(Clone)]
 pub struct Verified {
     pub(crate) authenticated_subject: Option<String>,
-    /// The workspace the connect was started for.
-    workspace: String,
+    /// The organization (tenant) the connect was started for.
+    tenant: String,
     /// The keyed tag of the person who started it.
     subject_tag: String,
     /// What the single-use slot is remembered under.
@@ -130,16 +130,16 @@ pub struct Verified {
 impl std::fmt::Debug for Verified {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Verified")
-            .field("workspace", &self.workspace)
+            .field("tenant", &self.tenant)
             .finish_non_exhaustive()
     }
 }
 
 impl Verified {
-    /// The workspace this connect was started for.
+    /// The organization (tenant) this connect was started for.
     #[must_use]
-    pub fn workspace(&self) -> &str {
-        &self.workspace
+    pub fn tenant(&self) -> &str {
+        &self.tenant
     }
 
     /// What the single-use slot is remembered under.
@@ -238,7 +238,7 @@ pub fn verify(
 
     Ok(Verified {
         authenticated_subject: None,
-        workspace: workspace.to_owned(),
+        tenant: workspace.to_owned(),
         subject_tag: subject_tag.to_owned(),
         nonce: nonce.to_owned(),
     })

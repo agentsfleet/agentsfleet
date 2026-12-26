@@ -3,7 +3,7 @@
 import { sameFiles } from "@/lib/api/message-files";
 import type { TurnStop } from "./useTurnStop";
 import { FleetAddressInput } from "./FleetAddressInput";
-import { useEffect, useId, useMemo, useRef, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
@@ -57,11 +57,13 @@ export type SteerComposerProps = {
   turnStop?: TurnStop;
   /** The message creates the fleet: there is no fleet yet to upload to or address from. */
   creating?: boolean;
+  /** Flush narrow bar rendered directly above the composer frame (New fleet only). */
+  beforeComposer?: ReactNode;
   sendError?: string | null;
   answeringQuestion?: boolean;
 };
 
-export function SteerComposer({ pending, onResend, heldFilesFor, onDismiss, onRestored, onDraft, turnStop, modelLabel = "Saved model", creating = false, sendError, inputRef, answeringQuestion = false }: SteerComposerProps) {
+export function SteerComposer({ pending, onResend, heldFilesFor, onDismiss, onRestored, onDraft, turnStop, modelLabel = "Saved model", creating = false, beforeComposer, sendError, inputRef, answeringQuestion = false }: SteerComposerProps) {
   const modelChanging = useFleetModelChoice()?.changing ?? false;
   const unresolved = useMemo(
     () => pending.filter((entry) => !NOT_NOTICED.has(entry.state)),
@@ -72,17 +74,18 @@ export function SteerComposer({ pending, onResend, heldFilesFor, onDismiss, onRe
   // the draft rather than falling to the page.
   const localInput = useRef<HTMLTextAreaElement>(null);
   const draftRef = inputRef ?? localInput;
+  const attachmentTools = answeringQuestion ? null : (
+    <div className="flex shrink-0 items-center gap-sm">
+      <AddFiles />
+      <FleetMentionButton inline={creating} input={draftRef} disabled={modelChanging} />
+    </div>
+  );
   return (
     <>
+    {beforeComposer}
     <ChatComposerFrame id="fleet-steer-composer" label={creating ? NEW_FLEET_LABEL : COMPOSER_LABEL} inputRef={draftRef} disabled={modelChanging}
       input={<FleetAddressInput inline={creating} answeringQuestion={answeringQuestion} inputRef={draftRef} disabled={modelChanging} placeholder={answeringQuestion ? "Reply to the fleet’s question…" : creating ? NEW_FLEET_PLACEHOLDER : PLACEHOLDER} />}
-      toolbar={<>
-        {answeringQuestion ? null : <div className="flex shrink-0 items-center gap-sm">
-          <AddFiles />
-          <FleetMentionButton inline={creating} input={draftRef} disabled={modelChanging} />
-        </div>}
-        <FleetModelSelect label={modelLabel} />
-      </>}
+      toolbar={creating ? <><FleetModelSelect label={modelLabel} />{attachmentTools}</> : <>{attachmentTools}<FleetModelSelect label={modelLabel} /></>}
       actions={<ComposerActions turnStop={turnStop} draftRef={draftRef} />}>
         <PendingSendNotices entries={unresolved} onResend={onResend} onDismiss={onDismiss} draftRef={draftRef}
           retryLabel={creating ? "Resend" : RETRY_LABEL} sendError={sendError} heldFilesFor={heldFilesFor} />

@@ -63,7 +63,8 @@ pub(crate) struct Fixture {
     pub(crate) team: String,
     /// A second authenticated person, who did not start the connect.
     pub(crate) bystander: String,
-    tenant: Uuid7,
+    pub(crate) tenant: Uuid7,
+    other_tenant: Uuid7,
     pub(crate) workspace: Uuid7,
     admin: Uuid7,
     user: Uuid7,
@@ -103,6 +104,7 @@ impl Fixture {
             ),
             bystander: format!("{SUBJECT_PREFIX}bystander_{}", mint_id()),
             tenant: mint_id(),
+            other_tenant: mint_id(),
             workspace: mint_id(),
             admin: mint_id(),
             user: mint_id(),
@@ -159,13 +161,13 @@ impl Fixture {
         fleet.router()
     }
 
-    /// The workspaces `connector.installs` routes `account` to, for
+    /// The organizations `connector.installs` routes `account` to, for
     /// `provider` — empty when nothing routes it.
     pub(crate) async fn routed_to(&self, provider: Provider, account: &str) -> Vec<Uuid7> {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
-            "SELECT workspace_id FROM connector.installs \
-             WHERE provider = $1 AND external_account_id = $2 ORDER BY workspace_id",
+            "SELECT tenant_id FROM connector.installs \
+             WHERE provider = $1 AND external_account_id = $2 ORDER BY tenant_id",
         )
         .bind(provider.id())
         .bind(account)
@@ -174,38 +176,37 @@ impl Fixture {
         .expect("the routing rows read")
     }
 
-    /// The admin workspace's id — the "other workspace" of the exclusive
-    /// claim's refusal.
+    /// The admin workspace's id.
     pub(crate) fn admin_workspace(&self) -> &str {
         self.admin.as_str()
     }
 
-    /// Routes `account` to the ADMIN workspace — some other workspace, from the
-    /// tenant workspace's point of view — as an earlier connect would have.
+    /// The other organization's id — the "other tenant" of the exclusive
+    /// claim's refusal.
+    pub(crate) fn other_tenant(&self) -> &str {
+        self.other_tenant.as_str()
+    }
+
+    /// Routes `account` to another organization — as an earlier connect in
+    /// another org would have.
     pub(crate) async fn route_elsewhere(&self, provider: Provider, account: &str) {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
             "INSERT INTO connector.installs \
-               (id, provider, external_account_id, workspace_id, created_at, updated_at) \
+               (id, provider, external_account_id, tenant_id, created_at, updated_at) \
              VALUES ($1, $2, $3, $4, now(), now())",
         )
         .bind(mint_id())
         .bind(provider.id())
         .bind(account)
-        .bind(&self.admin)
+        .bind(&self.other_tenant)
         .execute(&mut *connection)
         .await
         .expect("the foreign routing row seeds");
     }
 
-    /// Makes the vault refuse every seal for THIS workspace, as a datastore
+    /// Makes the vault refuse every seal for THIS organization, as a datastore
     /// that fails mid-transaction would.
-    ///
-    /// A `BEFORE INSERT` trigger on `vault.secrets`, scoped to the fixture's
-    /// workspace so a sibling test's seals are untouched, installed under the
-    /// migrator role that owns the schema. Failure injection at the second
-    /// write of the landing transaction, which is the one place a stub cannot
-    /// reach: the property under test is that the FIRST write unwinds with it.
     pub(crate) async fn refuse_seals(&self) -> RefusedSeals {
         let name = format!(
             "fixture_refuse_seal_{}",
@@ -214,15 +215,15 @@ impl Fixture {
         let install = [
             format!(
                 "CREATE FUNCTION {name}() RETURNS trigger AS $$ BEGIN \
-                   IF NEW.workspace_id = '{}'::uuid THEN \
+                   IF NEW.tenant_id = '{}'::uuid THEN \
                      RAISE EXCEPTION 'fixture: the vault refuses this seal'; \
                    END IF; \
                    RETURN NEW; \
                  END $$ LANGUAGE plpgsql",
-                self.workspace.as_str()
+                self.tenant.as_str()
             ),
             format!(
-                "CREATE TRIGGER {name} BEFORE INSERT ON vault.secrets \
+                "CREATE TRIGGER {name} BEFORE INSERT ON vault.tenant_secrets \
                  FOR EACH ROW EXECUTE FUNCTION {name}()"
             ),
         ];
@@ -246,7 +247,7 @@ impl RefusedSeals {
     pub(crate) async fn lift(self) {
         let Self { url, name } = self;
         let lift = [
-            format!("DROP TRIGGER IF EXISTS {name} ON vault.secrets"),
+            format!("DROP TRIGGER IF EXISTS {name} ON vault.tenant_secrets"),
             format!("DROP FUNCTION IF EXISTS {name}()"),
         ];
         change(&url, &lift)

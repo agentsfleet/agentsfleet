@@ -136,8 +136,14 @@ async fn seed(scene: &Scenario, admin: &Uuid7, team: &str) {
         .insert(&mut *connection)
         .await
         .expect("the app workspace seeds");
+    let tenant_id: Uuid7 =
+        sqlx::query_scalar("SELECT tenant_id FROM identity.workspaces WHERE id = $1")
+            .bind(&scene.workspace)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("workspace tenant");
     let metadata = json!({"bot_user_id": BOT}).to_string();
-    InstallSeed::new(Provider::Slack.id(), team, &scene.workspace)
+    InstallSeed::new(Provider::Slack.id(), team, &tenant_id)
         .metadata_json(&metadata)
         .at(scene.seeded_at)
         .insert(&mut *connection)

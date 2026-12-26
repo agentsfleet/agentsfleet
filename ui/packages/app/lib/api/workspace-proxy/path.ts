@@ -17,6 +17,8 @@ const SUFFIX = {
 } as const;
 const PAGE = ["limit", "starting_after"] as const;
 const uuid = z.uuidv7();
+// GitHub owner/repository path segment: alphanumeric, dots, dashes, underscores, never dot-only.
+const GITHUB_SEGMENT = /^(?!\.+$)[A-Za-z0-9_.-]{1,100}$/;
 // A memory entry is named by its key, not an identifier. encodeURIComponent
 // leaves '.' intact, so an empty or dot-only key would dot-normalize inside
 // fetch and steer the minted token at another path.
@@ -26,6 +28,8 @@ type MatchedRoute = {readonly query: readonly string[]; readonly bodyless?: bool
 const ORDINARY: MatchedRoute = {query: []};
 const PAGED: MatchedRoute = {query: PAGE};
 const MODELS: MatchedRoute = {query: [...PAGE, "purpose"]};
+const GITHUB_REPOS: MatchedRoute = {query: ["workspace_id", "q", "cursor"]};
+const GITHUB_BRANCHES: MatchedRoute = {query: ["workspace_id", "cursor"]};
 // The fleet list alone also takes `name`: an addressed chat message finds the
 // fleet it names through it. Every other list keeps the shared page keys.
 const FLEET_LIST: MatchedRoute = {query: [...PAGE, "name"]};
@@ -66,6 +70,23 @@ function fleetMember(child: string | undefined, member: string | undefined, meth
   if (!uuid.safeParse(member).success) return undefined;
   // Stop: a turn's status PATCH (`FleetRoute::Turn`); a task's state or statements.
   if ((child === SUFFIX.turns || child === SUFFIX.durableTasks) && method === PROXY_METHOD.patch) return ORDINARY;
+  if (child === SUFFIX.repositories && (method === PROXY_METHOD.patch || method === PROXY_METHOD.delete)) return ORDINARY;
   if (child === SUFFIX.schedules && [PROXY_METHOD.get, PROXY_METHOD.patch, PROXY_METHOD.delete].some((allowed) => allowed === method)) return ORDINARY;
   return REMOVABLE.has(child) && method === PROXY_METHOD.delete ? ORDINARY : undefined;
+}
+
+/** Whitelist for org-scoped GitHub discovery reads through `/live/v1/tenants/me/connectors/github/*`. */
+export function matchTenantGithubRoute(parts: readonly string[], method: string): MatchedRoute | undefined {
+  if (method !== PROXY_METHOD.get) return undefined;
+  if (parts.length === 1 && parts[0] === SUFFIX.repositories) return GITHUB_REPOS;
+  if (
+    parts.length === 4 &&
+    parts[0] === SUFFIX.repositories &&
+    parts[3] === "branches" &&
+    GITHUB_SEGMENT.test(String(parts[1])) &&
+    GITHUB_SEGMENT.test(String(parts[2]))
+  ) {
+    return GITHUB_BRANCHES;
+  }
+  return undefined;
 }

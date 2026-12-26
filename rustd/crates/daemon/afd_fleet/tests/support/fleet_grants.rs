@@ -96,10 +96,18 @@ impl Fixtures {
 }
 
 impl Fixtures {
-    /// Connects GitHub to `workspace`, as the App install leaves it: the
-    /// on-demand handle in its vault and a fresh installation mapped to it.
-    /// An access request for GitHub is refused without both, so an approved
-    /// GitHub grant always has them.
+    /// Resolves the organization (`tenant_id`) owning `workspace`.
+    pub(crate) async fn tenant_of(&self, workspace: &Uuid7) -> Uuid7 {
+        sqlx::query_scalar::<_, Uuid7>("SELECT tenant_id FROM identity.workspaces WHERE id = $1")
+            .bind(workspace)
+            .fetch_one(&mut *self.database.acquire().await.expect("a connection"))
+            .await
+            .expect("workspace must belong to a tenant")
+    }
+
+    /// Connects GitHub to `workspace`'s organization, as the App install leaves
+    /// it: the on-demand handle in `vault.tenant_secrets` and a fresh
+    /// installation mapped to the organization.
     pub(crate) async fn connect_github(&self, workspace: &Uuid7) {
         let mut bytes = [0u8; 4];
         Entropy::new()
@@ -109,19 +117,29 @@ impl Fixtures {
         let handle = serde_json::json!({"integration": GITHUB, "installation_id": installation});
         self.store_secret_kind(workspace, GITHUB, Kind::Connection, &handle)
             .await;
-        InstallSeed::new(PROVIDER_GITHUB, &installation, workspace)
+        let tenant = self.tenant_of(workspace).await;
+        InstallSeed::new(PROVIDER_GITHUB, &installation, &tenant)
             .insert(&mut *self.database.acquire().await.expect("a connection"))
             .await
-            .expect("the installation maps to the workspace");
+            .expect("the installation maps to the organization");
     }
 
     /// Seals `body` as a `custom_secret` under `name` in `workspace`'s vault.
+    /// Automatically attaches a default fixture `"host"` when the test omitted one.
     pub(crate) async fn store_secret(&self, workspace: &Uuid7, name: &str, body: &Value) {
-        self.store_secret_kind(workspace, name, Kind::CustomSecret, body)
+        let mut with_host = body.clone();
+        if let Some(obj) = with_host.as_object_mut()
+            && !obj.contains_key("host")
+        {
+            obj.insert("host".to_owned(), serde_json::json!("api.fixture.test"));
+        }
+        self.store_secret_kind(workspace, name, Kind::CustomSecret, &with_host)
             .await;
     }
 
-    /// Seals `body` with an explicit [`Kind`] under `name` in `workspace`'s vault.
+    /// Seals `body` with an explicit [`Kind`] under `name`.
+    /// Organization-scoped kinds (`Connection`, `McpToken`) seal into `vault.tenant_secrets`;
+    /// workspace-scoped kinds seal into `vault.secrets`.
     pub(crate) async fn store_secret_kind(
         &self,
         workspace: &Uuid7,
@@ -130,18 +148,28 @@ impl Fixtures {
         body: &Value,
     ) {
         let raw = serde_json::value::RawValue::from_string(body.to_string()).expect("a JSON body");
-        Vault::new(
+        let vault = Vault::new(
             self.database.clone(),
             Arc::new(Kek::from_hex(crate::report_seed::FIXTURE_KEK_HEX).expect("the lane key")),
             Entropy::new(),
-        )
-        .create(
-            workspace,
-            &SecretName::parse(name).expect("a vault name"),
-            &SecretBody::parse(&raw, kind).expect("a secret object"),
-            self.enrolled_at(),
-        )
-        .await
-        .expect("the secret is stored");
+        );
+        let parsed = SecretBody::parse(&raw, kind).expect("a secret object");
+        if matches!(kind, Kind::Connection | Kind::McpToken) {
+            let tenant = self.tenant_of(workspace).await;
+            vault
+                .tenant_upsert(&tenant, name, &parsed, self.enrolled_at())
+                .await
+                .expect("the organization secret is stored");
+            return;
+        }
+        vault
+            .create(
+                workspace,
+                &SecretName::parse(name).expect("a vault name"),
+                &parsed,
+                self.enrolled_at(),
+            )
+            .await
+            .expect("the secret is stored");
     }
 }

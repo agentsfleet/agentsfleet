@@ -132,9 +132,13 @@ impl SecretBody {
                     return Err(ErrorKind::ProviderNotAllowed.into());
                 }
                 let sign_in = SignIn::parse(object.fields()).map_err(ErrorKind::SignInInvalid)?;
-                if let Some(canonical_host) = sign_in.host() {
-                    object.replace_string(FIELD_HOST, canonical_host);
-                }
+                let Some(canonical_host) = sign_in.host() else {
+                    return Err(ErrorKind::SignInInvalid(
+                        af_secrets::sign_in::Refusal::InvalidHost,
+                    )
+                    .into());
+                };
+                object.replace_string(FIELD_HOST, canonical_host);
                 Projection::for_custom_secret(&sign_in, object.fields())
             }
             Kind::ProviderKey => {
@@ -156,6 +160,16 @@ impl SecretBody {
                 Projection::for_non_custom(kind, object.fields())
             }
             Kind::Connection | Kind::EncryptionKey => {
+                Projection::for_non_custom(kind, object.fields())
+            }
+            Kind::McpToken => {
+                let sign_in = SignIn::parse(object.fields()).map_err(ErrorKind::SignInInvalid)?;
+                if sign_in.shape() != Shape::Token || sign_in.host().is_some() {
+                    return Err(ErrorKind::SignInInvalid(
+                        af_secrets::sign_in::Refusal::InvalidShape,
+                    )
+                    .into());
+                }
                 Projection::for_non_custom(kind, object.fields())
             }
         };

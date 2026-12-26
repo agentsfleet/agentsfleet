@@ -33,22 +33,23 @@ async fn seed_slack_person(case: &Case) {
     .insert(&mut *conn)
     .await
     .expect("workspace tenant user");
+    let tenant = &case.held.acquired.opened.tenant_id;
     sqlx::query(
         "INSERT INTO connector.installs \
-         (id, provider, external_account_id, workspace_id, created_at, updated_at) \
+         (id, provider, external_account_id, tenant_id, created_at, updated_at) \
          VALUES ($1, 'slack', 'T0001', $2, now(), now())",
     )
     .bind(&install_id)
-    .bind(&case.scope.workspace_id)
+    .bind(tenant)
     .execute(&mut *conn)
     .await
     .expect("slack install");
     sqlx::query(
         "INSERT INTO connector.person_links \
-         (workspace_id, install_id, team_id, external_user_id, user_id, created_at, updated_at) \
+         (tenant_id, install_id, team_id, external_user_id, user_id, created_at, updated_at) \
          VALUES ($1, $2, 'T0001', 'U0001', $3, now(), now())",
     )
-    .bind(&case.scope.workspace_id)
+    .bind(tenant)
     .bind(&install_id)
     .bind(&user_id)
     .execute(&mut *conn)
@@ -149,8 +150,8 @@ async fn integration_a_task_from_a_slack_person_who_lost_access_is_refused() {
         )
         .await;
 
-        sqlx::query("DELETE FROM connector.person_links WHERE workspace_id = $1")
-            .bind(&case.scope.workspace_id)
+        sqlx::query("DELETE FROM connector.person_links WHERE tenant_id = $1")
+            .bind(&case.held.acquired.opened.tenant_id)
             .execute(
                 &mut *case
                     .held

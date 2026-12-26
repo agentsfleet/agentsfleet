@@ -12,10 +12,10 @@ import { UsageLayout } from "@/app/(dashboard)/settings/billing/components/Usage
 import SecretsList from "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsList";
 import AddSecretDialog from "@/app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretDialog";
 import { SecretsDescription } from "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsDescription";
-import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
-import { ConnectorsUnavailable } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/ConnectorsUnavailable";
-import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
-import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
+import IntegrationsConnectors from "@/app/(dashboard)/settings/apps/components/IntegrationsConnectors";
+import { ConnectorsUnavailable } from "@/app/(dashboard)/settings/apps/components/ConnectorsUnavailable";
+import ConnectedAppsLayout from "@/app/(dashboard)/settings/apps/layout";
+import { McpServersSection } from "@/app/(dashboard)/settings/apps/components/McpServersSection";
 import type { McpServer } from "@/lib/api/mcp-servers";
 import { sampleMcpServer } from "./mcp-browser-actions";
 import { BillingReportView } from "@/app/(dashboard)/settings/billing/components/BillingReportView";
@@ -30,7 +30,7 @@ const router = {bfcacheId: "resource-pages-review", back() {}, forward() {}, ref
 const PAGES = [
   {key: "usage", path: "/settings/billing", label: "Usage"},
   {key: "secrets", path: `/w/${WORKSPACE}/secrets`, label: "Secrets"},
-  {key: "integrations", path: `/w/${WORKSPACE}/integrations`, label: "Apps & tools"},
+  {key: "integrations", path: "/settings/apps", label: "Apps & tools"},
   {key: "new", path: `/w/${WORKSPACE}/fleets/new`, label: "New fleet"},
 ] as const;
 const published = (id: string, state: Pick<ConnectorCatalogEntry, "connected" | "label">) =>
@@ -81,7 +81,7 @@ function ConnectedAppsFixture() {
   const [servers, setServers] = useState<McpServer[] | null>(() => {
     if (query.get("mcp") === "unavailable") return null;
     if (query.get("hosted") === "connected") return [sampleMcpServer, {...sampleMcpServer,
-      id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp", enabled: true}];
+      id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", has_token: true, enabled: true}];
     return query.get("mcp") === "empty" ? [] : [sampleMcpServer];
   });
   const hosted: ConnectorCatalogEntry[] = query.has("hosted") || query.has("mockMcpToken")

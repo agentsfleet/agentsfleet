@@ -1,7 +1,7 @@
 use af_core::error_code;
 use af_crypto::secret::SecretString;
 
-use super::{AuthKind, McpEndpointUrl, McpSlug, extract_secret_token, validate_auth_parts};
+use super::{AuthKind, McpEndpointUrl, McpSlug, extract_secret_token, validate_create_auth};
 
 #[test]
 fn should_reject_insecure_or_private_mcp_url() {
@@ -41,21 +41,23 @@ fn validates_slug_and_auth_combinations() -> crate::Result<()> {
     for bad in ["", "Upper", "-lead", "trail-", "has space", "a_b"] {
         assert!(McpSlug::parse(bad).err().is_some(), "{bad:?}");
     }
-    let _ = validate_auth_parts(AuthKind::None, None, None)?;
+    let tok = SecretString::new("tok".to_owned());
+    let sentry = SecretString::new("sentry".to_owned());
+    let _ = validate_create_auth(AuthKind::None, None, None)?;
     assert!(
-        validate_auth_parts(AuthKind::None, Some("tok"), None)
+        validate_create_auth(AuthKind::None, Some(&tok), None)
             .err()
             .is_some()
     );
-    let _ = validate_auth_parts(AuthKind::BearerSecret, Some("sentry"), None)?;
+    let _ = validate_create_auth(AuthKind::BearerSecret, Some(&sentry), None)?;
     assert!(
-        validate_auth_parts(AuthKind::BearerSecret, None, None)
+        validate_create_auth(AuthKind::BearerSecret, None, None)
             .err()
             .is_some()
     );
-    let _ = validate_auth_parts(AuthKind::HeaderSecret, Some("sentry"), Some("X-API-Key"))?;
+    let _ = validate_create_auth(AuthKind::HeaderSecret, Some(&sentry), Some("X-API-Key"))?;
     assert!(
-        validate_auth_parts(AuthKind::HeaderSecret, Some("sentry"), Some("Host"))
+        validate_create_auth(AuthKind::HeaderSecret, Some(&sentry), Some("Host"))
             .err()
             .is_some()
     );

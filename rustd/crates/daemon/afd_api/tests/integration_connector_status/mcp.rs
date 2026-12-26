@@ -1,4 +1,4 @@
-//! Remote-server HTTP lifecycle through the tenant router and a real workspace vault.
+//! Remote-server HTTP lifecycle through the tenant router and a real organization vault.
 
 use super::{Fixture, Fleet, Scope, ScopeSet, json_body, send};
 use crate::harness::send_with_headers;
@@ -6,7 +6,7 @@ use http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 #[tokio::test]
-async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
+async fn mcp_settings_round_trip_with_versioned_edits_and_inline_tokens() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
     let router = Fleet::live(
@@ -18,7 +18,8 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
     .with_owned_workspace(fixture.workspace.clone())
     .router();
     let token = Some(fixture.token.as_str());
-    let list = format!("/v1/workspaces/{}/mcp-servers", fixture.workspace);
+    let qs = format!("?workspace_id={}", fixture.workspace);
+    let list = format!("/v1/tenants/me/mcp-servers{qs}");
     let input = json!({"slug":"docs", "display_name":"Team docs", "auth_kind":"none",
         "endpoint_url":"https://docs.example.com/mcp", "enabled":true});
     let create = send(&router, Method::POST, &list, token, &input.to_string()).await;
@@ -29,23 +30,19 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
         .to_owned();
     let server = json_body(create).await;
     assert_eq!(server.get("etag"), Some(&json!(tag)));
-    let path = format!(
-        "{list}/{}",
-        server.get("id").and_then(Value::as_str).expect("server id")
-    );
+    assert_eq!(server.get("has_token"), Some(&json!(false)));
+    let id = server.get("id").and_then(Value::as_str).expect("server id");
+    let path = format!("/v1/tenants/me/mcp-servers/{id}{qs}");
     let one = json_body(send(&router, Method::GET, &path, token, "").await).await;
     assert_eq!(one, server);
     let all = json_body(send(&router, Method::GET, &list, token, "").await).await;
     assert_eq!(all.get("items"), Some(&json!([server])));
     let duplicate = send(&router, Method::POST, &list, token, &input.to_string()).await;
     assert_eq!(duplicate.status(), StatusCode::CONFLICT);
-    assert_missing_secret_refused(&router, &list, token).await;
+    assert_missing_token_refused(&router, &list, token).await;
 
-    fixture
-        .seal_secret("docs-key", r#"{"token":"test-only"}"#)
-        .await;
     let settings = json!({"display_name":"Private docs", "endpoint_url":"https://docs.example.com/v2/mcp",
-        "enabled":false, "auth_kind":"header_secret", "auth_header":"X-Docs-Key", "secret_name":"docs-key"}).to_string();
+        "enabled":false, "auth_kind":"header_secret", "auth_header":"X-Docs-Key", "token":"test-only"}).to_string();
     assert_version_required(&router, &path, token, &settings).await;
     let edited = send_with_headers(
         &router,
@@ -61,7 +58,7 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
     assert_eq!(edited.get("display_name"), Some(&json!("Private docs")));
     assert_eq!(edited.get("enabled"), Some(&json!(false)));
     assert_eq!(edited.get("auth_header"), Some(&json!("X-Docs-Key")));
-    assert_eq!(edited.get("secret_name"), Some(&json!("docs-key")));
+    assert_eq!(edited.get("has_token"), Some(&json!(true)));
     assert!(!edited.to_string().contains("test-only"));
     let stale = send_with_headers(
         &router,
@@ -77,31 +74,41 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
         .get("etag")
         .and_then(Value::as_str)
         .expect("updated tag");
-    let tag = assert_partial_patch_preserves_secret_and_header(&router, &path, token, tag).await;
+    let tag = assert_partial_patch_preserves_token_and_header(&router, &path, token, tag).await;
+    // Routing change without a replacement token is refused.
+    let route_change_without_token = send_with_headers(
+        &router,
+        Method::PATCH,
+        &path,
+        token,
+        r#"{"endpoint_url":"https://other.example.com/v2/mcp"}"#,
+        &[(header::IF_MATCH, tag.as_str())],
+    )
+    .await;
+    assert_eq!(route_change_without_token.status(), StatusCode::BAD_REQUEST);
     let cleared = send_with_headers(
         &router,
         Method::PATCH,
         &path,
         token,
-        r#"{"auth_kind":"none","auth_header":null,"secret_name":null}"#,
+        r#"{"auth_kind":"none","auth_header":null}"#,
         &[(header::IF_MATCH, tag.as_str())],
     )
     .await;
     assert_eq!(cleared.status(), StatusCode::OK);
     let cleared = json_body(cleared).await;
-    assert!(cleared.get("secret_name").is_none_or(Value::is_null));
+    assert_eq!(cleared.get("has_token"), Some(&json!(false)));
     assert!(cleared.get("auth_header").is_none_or(Value::is_null));
-    assert_delete_and_not_found(&router, &list, &path, token).await;
+    assert_delete_and_not_found(&router, &qs, id, token).await;
     fixture.cleanup().await;
 }
 
-async fn assert_missing_secret_refused(router: &axum::Router, list: &str, token: Option<&str>) {
+async fn assert_missing_token_refused(router: &axum::Router, list: &str, token: Option<&str>) {
     let credential = json!({
         "slug": "missing-docs",
         "display_name": "Docs",
         "endpoint_url": "https://docs.example.com/mcp",
         "auth_kind": "bearer_secret",
-        "secret_name": "missing-secret",
     });
     let missing = send(router, Method::POST, list, token, &credential.to_string()).await;
     assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
@@ -109,7 +116,7 @@ async fn assert_missing_secret_refused(router: &axum::Router, list: &str, token:
     assert!(body.to_string().contains("UZ-MCP-004"), "{body}");
 }
 
-async fn assert_partial_patch_preserves_secret_and_header(
+async fn assert_partial_patch_preserves_token_and_header(
     router: &axum::Router,
     path: &str,
     token: Option<&str>,
@@ -131,7 +138,7 @@ async fn assert_partial_patch_preserves_secret_and_header(
         Some(&json!("Private docs renamed"))
     );
     assert_eq!(renamed.get("auth_header"), Some(&json!("X-Docs-Key")));
-    assert_eq!(renamed.get("secret_name"), Some(&json!("docs-key")));
+    assert_eq!(renamed.get("has_token"), Some(&json!(true)));
     renamed
         .get("etag")
         .and_then(Value::as_str)
@@ -141,15 +148,16 @@ async fn assert_partial_patch_preserves_secret_and_header(
 
 async fn assert_delete_and_not_found(
     router: &axum::Router,
-    list: &str,
-    path: &str,
+    qs: &str,
+    id: &str,
     token: Option<&str>,
 ) {
+    let path = format!("/v1/tenants/me/mcp-servers/{id}{qs}");
     assert_eq!(
         send(
             router,
             Method::GET,
-            &format!("{list}/not-a-uuid"),
+            &format!("/v1/tenants/me/mcp-servers/not-a-uuid{qs}"),
             token,
             ""
         )
@@ -158,17 +166,25 @@ async fn assert_delete_and_not_found(
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
-        send(router, Method::DELETE, path, token, "").await.status(),
+        send(router, Method::DELETE, &path, token, "")
+            .await
+            .status(),
         StatusCode::NO_CONTENT
     );
     assert_eq!(
-        send(router, Method::GET, path, token, "").await.status(),
+        send(router, Method::GET, &path, token, "").await.status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        send(router, Method::POST, &format!("{path}/probe"), token, "")
-            .await
-            .status(),
+        send(
+            router,
+            Method::POST,
+            &format!("/v1/tenants/me/mcp-servers/{id}/probe{qs}"),
+            token,
+            ""
+        )
+        .await
+        .status(),
         StatusCode::NOT_FOUND
     );
 }

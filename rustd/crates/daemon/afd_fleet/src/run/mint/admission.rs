@@ -36,7 +36,7 @@ impl RunService {
         let outcome = self
             .broker
             .mint(Ask {
-                workspace_id: &scope.workspace_id,
+                tenant_id: &scope.tenant_id,
                 handle: &handle,
                 github_access,
                 now,
@@ -50,7 +50,7 @@ impl RunService {
     }
 
     /// Refuses any integration that has an active restriction on this fleet
-    /// before touching the workspace vault.
+    /// before touching the organization vault.
     fn admit_mint(scope: &MintScope, integration: &str) -> Result<()> {
         check_unrestricted(scope, integration)
     }
@@ -58,7 +58,7 @@ impl RunService {
     async fn handle(&self, scope: &MintScope, integration: &str) -> Result<Value> {
         let opened = self
             .vault
-            .find_with_kind(&scope.workspace_id, integration)
+            .tenant_load_with_kind(&scope.tenant_id, integration)
             .await?
             .ok_or_else(integration_not_connected)?;
         if opened.kind != afd_vault::Kind::Connection {
@@ -77,7 +77,7 @@ impl RunService {
             Ok(Claim::Unowned) => true,
             Ok(Claim::Installation { provider, id }) => {
                 self.runs
-                    .holds_install(&scope.workspace_id, provider.id(), &id.to_string())
+                    .holds_install(&scope.tenant_id, provider.id(), &id.to_string())
                     .await?
             }
             Err(refusal) => return Err(refused(scope, integration, refusal)),
@@ -109,7 +109,7 @@ impl RunService {
         let workspace_id = scope.workspace_id.as_str();
         match afd_credential::secrets::rotate_refresh_token(
             &self.vault,
-            &scope.workspace_id,
+            &scope.tenant_id,
             integration,
             posted,
             replacement,

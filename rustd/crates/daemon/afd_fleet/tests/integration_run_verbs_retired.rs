@@ -11,7 +11,7 @@ use af_wire::message_verb::MessageRequest;
 use afd_connector::Provider;
 use afd_connector::slack::ChannelTarget;
 use afd_turns::{Producer, Reply};
-use afd_vault::{Kind, SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody};
 
 use crate::integration_report_owes_destination::stage::stage;
 use crate::report_seed::held;
@@ -103,7 +103,7 @@ async fn test_proactive_slack_message_requires_connected_workspace_grant() {
         Some(af_core::error_code::FLEET_PROVIDER_NOT_CONNECTED)
     );
 
-    seed_slack_connection(&plane, &ws, silent.now).await;
+    seed_slack_connection(&silent.fixtures, &ws, silent.now).await;
 
     let prepared = plane
         .message(&silent.runner, run_id, &request, Some(&target))
@@ -283,17 +283,19 @@ async fn seed_second_run(
 }
 
 async fn seed_slack_connection(
-    plane: &afd_fleet::run::RunService,
+    fixtures: &crate::support::Fixtures,
     ws: &af_core::id::Uuid7,
     now: jiff::Timestamp,
 ) {
+    let tenant = fixtures.tenant_of(ws).await;
     let raw = serde_json::value::RawValue::from_string(r#"{"bot_token":"xoxb-test"}"#.to_owned())
         .expect("json object");
-    plane
+    fixtures
+        .plane()
         .vault
-        .create(
-            ws,
-            &SecretName::parse(Provider::Slack.grant_key()).expect("slack grant key"),
+        .tenant_upsert(
+            &tenant,
+            Provider::Slack.grant_key(),
             &SecretBody::parse(&raw, Kind::Connection).expect("connection secret body"),
             now,
         )

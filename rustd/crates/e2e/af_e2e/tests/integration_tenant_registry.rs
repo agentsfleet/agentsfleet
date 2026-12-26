@@ -466,7 +466,7 @@ async fn sweep_the_seams_the_registry_never_touches(
         http,
         token,
         &scene.base,
-        &format!("/v1/workspaces/{}/connectors", scene.workspace),
+        &format!("/v1/tenants/me/connectors?workspace_id={}", scene.workspace),
     )
     .await;
     assert!(

@@ -17,66 +17,66 @@ pub(super) struct InstallRow {
     pub metadata: Value,
 }
 
-/// Public installation metadata read across all providers for one workspace.
+/// Public installation metadata read across all providers for one organization.
 #[derive(Debug, sqlx::FromRow)]
-pub(super) struct WorkspaceInstallRow {
+pub(super) struct TenantInstallRow {
     pub provider: String,
     pub metadata: Value,
 }
 
-pub(super) async fn workspace_install_on(
+pub(super) async fn tenant_install_on(
     connection: &mut sqlx::PgConnection,
-    workspace: &Uuid7,
+    tenant: &Uuid7,
     provider: Provider,
 ) -> Result<Option<InstallRow>> {
-    sqlx::query_as::<_, InstallRow>(sql::SELECT_WORKSPACE_INSTALL)
-        .bind(workspace)
+    sqlx::query_as::<_, InstallRow>(sql::SELECT_TENANT_INSTALL)
+        .bind(tenant)
         .bind(provider.id())
         .fetch_optional(connection)
         .await
-        .map_err(query("read workspace connector install"))
+        .map_err(query("read organization connector install"))
 }
 
-pub(super) async fn workspace_installs_on(
+pub(super) async fn tenant_installs_on(
     connection: &mut sqlx::PgConnection,
-    workspace: &Uuid7,
-) -> Result<Vec<WorkspaceInstallRow>> {
-    sqlx::query_as::<_, WorkspaceInstallRow>(sql::SELECT_WORKSPACE_INSTALLS)
-        .bind(workspace)
+    tenant: &Uuid7,
+) -> Result<Vec<TenantInstallRow>> {
+    sqlx::query_as::<_, TenantInstallRow>(sql::SELECT_TENANT_INSTALLS)
+        .bind(tenant)
         .fetch_all(connection)
         .await
-        .map_err(query("list workspace connector installs"))
+        .map_err(query("list organization connector installs"))
 }
 
 pub(super) async fn hosted_mcp_slugs_on(
     connection: &mut sqlx::PgConnection,
-    workspace: &Uuid7,
+    tenant: &Uuid7,
 ) -> Result<BTreeSet<String>> {
     let names: Vec<String> = sqlx::query_scalar(sql::SELECT_HOSTED_MCP_SERVERS)
-        .bind(workspace)
+        .bind(tenant)
         .fetch_all(connection)
         .await
         .map_err(query("list hosted MCP servers"))?;
     Ok(names.into_iter().collect())
 }
 
-pub(super) async fn delete_workspace_installs_in(
+pub(super) async fn delete_tenant_installs_in(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     provider: Provider,
-    workspace: &Uuid7,
+    tenant: &Uuid7,
 ) -> Result<()> {
-    sqlx::query(sql::DELETE_WORKSPACE_INSTALLS)
+    sqlx::query(sql::DELETE_TENANT_INSTALLS)
         .bind(provider.id())
-        .bind(workspace)
+        .bind(tenant)
         .execute(&mut **transaction)
         .await
         .map(|_| ())
-        .map_err(query("clear workspace connector install"))
+        .map_err(query("clear organization connector install"))
 }
 
 pub(super) async fn link_slack_person_in(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    workspace: &Uuid7,
+    tenant: &Uuid7,
     provider: Provider,
     external_account_id: &str,
     external_person_id: Option<&str>,
@@ -87,7 +87,7 @@ pub(super) async fn link_slack_person_in(
     {
         let linked = link_person(
             &mut *transaction,
-            workspace,
+            tenant,
             external_account_id,
             person,
             subject,
@@ -100,20 +100,20 @@ pub(super) async fn link_slack_person_in(
     Ok(())
 }
 
-/// Link a verified provider person only while their workspace membership is current.
+/// Link a verified provider person only while their organization membership is current.
 ///
 /// # Errors
 /// Reports a database failure; an ineligible person returns zero affected rows.
 #[doc(hidden)]
 pub async fn link_person(
     connection: &mut sqlx::PgConnection,
-    workspace: &Uuid7,
+    tenant: &Uuid7,
     team: &str,
     person: &str,
     subject: &str,
 ) -> Result<u64> {
     sqlx::query(include_str!("sql/link_person.sql"))
-        .bind(workspace)
+        .bind(tenant)
         .bind(team)
         .bind(person)
         .bind(subject)
@@ -121,6 +121,6 @@ pub async fn link_person(
         .await
         .map(|result| result.rows_affected())
         .map_err(query(
-            "link verified Slack person to current workspace member",
+            "link verified Slack person to current organization member",
         ))
 }

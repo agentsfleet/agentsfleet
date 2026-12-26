@@ -25,6 +25,8 @@ const SECRET: &str = "anthropic-live";
 const KEY_SUBJECT: &str = "user_live_checkpoint_key";
 /// The person the published-app case signs in as.
 const APP_SUBJECT: &str = "user_live_app_name";
+/// The person the host-required & legacy hostless custom secret case signs in as.
+const HOST_SUBJECT: &str = "user_live_custom_host";
 
 #[tokio::test]
 async fn secrets_and_onboarding_round_trip_through_http() {
@@ -169,7 +171,8 @@ async fn a_published_app_reserves_its_name_and_frees_what_was_saved_under_it() {
 
     let vault = harness::vault(fixture.database.clone());
     let name = SecretName::parse(app.id()).expect("an app's id names a secret");
-    let data = serde_json::from_str(r#"{"token":"saved-earlier"}"#).expect("raw JSON");
+    let data = serde_json::from_str(r#"{"token":"saved-earlier","host":"api.example.test"}"#)
+        .expect("raw JSON");
     let saved = SecretBody::parse(data, Kind::CustomSecret).expect("a custom secret");
     let created = vault.create(&fixture.workspace, &name, &saved, af_core::clock::now());
     created.await.expect("a secret saved before the app was");
@@ -180,6 +183,133 @@ async fn a_published_app_reserves_its_name_and_frees_what_was_saved_under_it() {
     assert!(left.expect("the vault answers").is_none(), "it is gone");
 
     fixture.cleanup().await;
+}
+
+/// New and replaced `custom_secret` entries require a valid host without URL
+/// credentials; pre-existing legacy hostless rows remain readable and removable.
+#[tokio::test]
+async fn custom_secret_requires_host_while_legacy_hostless_rows_read_and_delete_cleanly() {
+    let fixture = Fixture::signed_in_as(HOST_SUBJECT, "host-secret-live@example.test").await;
+    fixture.seed().await;
+    let router = Fleet::live(
+        fixture.database.clone(),
+        HOST_SUBJECT,
+        ScopeSet::from_scopes(&Scope::ALL),
+    )
+    .with_live_api_key(&fixture.token, HOST_SUBJECT)
+    .with_owned_workspace(fixture.workspace.clone())
+    .router();
+    let collection = format!("/v1/workspaces/{}/secrets", fixture.workspace.as_str());
+
+    // Hostless custom_secret and URL-with-userinfo are refused on POST.
+    for body in [
+        r#"{"name":"no-host","kind":"custom_secret","data":{"token":"tok_1"}}"#,
+        r#"{"name":"cred-url","kind":"custom_secret","data":{"token":"tok_1","host":"https://user:pass@api.example.com"}}"#,
+    ] {
+        let resp = send(
+            &router,
+            Method::POST,
+            &collection,
+            Some(&fixture.token),
+            body,
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(
+            json_body(resp)
+                .await
+                .get("error_code")
+                .and_then(Value::as_str),
+            Some("UZ-VAULT-001")
+        );
+    }
+
+    // Valid URL host is normalized to canonical hostname on POST.
+    let created = send(
+        &router,
+        Method::POST,
+        &collection,
+        Some(&fixture.token),
+        r#"{"name":"scoped-api","kind":"custom_secret","data":{"token":"tok_1","host":"https://API.Example.com:8443/v1"}}"#,
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+
+    seed_legacy_hostless_secret(&fixture.database, &fixture.workspace).await;
+
+    // Listing returns both secrets cleanly: scoped-api with canonical host, legacy row with host: null.
+    let listed =
+        json_body(send(&router, Method::GET, &collection, Some(&fixture.token), "").await).await;
+    let items = listed
+        .get("secrets")
+        .and_then(Value::as_array)
+        .expect("secrets array");
+    let scoped = items
+        .iter()
+        .find(|s| s.get("name").and_then(Value::as_str) == Some("scoped-api"))
+        .expect("scoped-api listed");
+    assert_eq!(
+        scoped.get("host").and_then(Value::as_str),
+        Some("api.example.com")
+    );
+    let legacy = items
+        .iter()
+        .find(|s| s.get("name").and_then(Value::as_str) == Some("legacy-mcp-secret"))
+        .expect("legacy-mcp-secret listed");
+    assert!(legacy.get("host").is_none_or(Value::is_null));
+
+    // Replacing legacy row without host fails; deleting removes it.
+    let legacy_path = format!("{collection}/legacy-mcp-secret");
+    let bad_put = send(
+        &router,
+        Method::PUT,
+        &legacy_path,
+        Some(&fixture.token),
+        r#"{"data":{"token":"still_no_host"}}"#,
+    )
+    .await;
+    assert_eq!(bad_put.status(), StatusCode::BAD_REQUEST);
+
+    let deleted = send(
+        &router,
+        Method::DELETE,
+        &legacy_path,
+        Some(&fixture.token),
+        "",
+    )
+    .await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+
+    fixture.cleanup().await;
+}
+
+async fn seed_legacy_hostless_secret(database: &Db, workspace: &Uuid7) {
+    let mut conn = database.acquire().await.expect("db conn");
+    let envelope = af_crypto::envelope::Sealer::new()
+        .seal(
+            &af_crypto::secret::Kek::from_bytes([7; 32]),
+            &af_crypto::aad::Aad::new(workspace.as_str(), "legacy-mcp-secret"),
+            br#"{"token":"legacy_tok"}"#,
+        )
+        .expect("seal legacy");
+    sqlx::query(
+        "INSERT INTO vault.secrets \
+           (id, workspace_id, key_name, dek_ciphertext, dek_nonce, dek_tag, \
+            secret_nonce, secret_ciphertext, secret_tag, kek_version, meta_kind, meta_shape, meta_host, created_at, updated_at) \
+         VALUES ($1, $2, 'legacy-mcp-secret', $3, $4, $5, $6, $7, $8, $9, 'custom_secret', 'token', NULL, now(), now())",
+    )
+    .bind(mint_id())
+    .bind(workspace)
+    .bind(envelope.wrapped_dek())
+    .bind(envelope.dek_nonce().as_slice())
+    .bind(envelope.dek_tag().as_slice())
+    .bind(envelope.payload_nonce().as_slice())
+    .bind(envelope.payload_ciphertext())
+    .bind(envelope.payload_tag().as_slice())
+    .bind(envelope.kek_version())
+    .execute(&mut *conn)
+    .await
+    .expect("seed legacy hostless secret");
 }
 
 async fn exercise_secrets(router: &axum::Router, token: &str, workspace: &str) {

@@ -226,7 +226,7 @@ export async function probeConnectorRegistry(): Promise<void> {
   try {
     const workspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);
     const entries = await clientFor(FIXTURE_KEY.regular).get<ConnectorCatalogEntry[]>(
-      `/v1/workspaces/${workspaceId}/connectors`,
+      `/v1/tenants/me/connectors?workspace_id=${workspaceId}`,
     );
     assertConnectorConfigured(entries);
   } catch (error) {

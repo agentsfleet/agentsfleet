@@ -57,6 +57,12 @@ impl Fleet {
         self
     }
 
+    /// Configures the scriptable GitHub repository and branch directory state.
+    pub(crate) fn with_github(self, state: GithubState) -> Self {
+        self.github.set_state(state);
+        self
+    }
+
     fn stores(database: Db, api_keys: InMemoryApiKeys) -> Self {
         let Inputs {
             database,
@@ -118,6 +124,7 @@ impl Fleet {
             fleets: clients::fleets(&database),
             secrets: vault(database.clone()),
             connectors: connectors(&database),
+            github: HarnessGithub::default(),
             interjector: interjector(&database),
             signup_writeback: RecordingWriteback::accepting(),
             ingress: clients::ingress(&database, &ledger),

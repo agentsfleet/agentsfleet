@@ -6,13 +6,9 @@
 
 use super::{Dashboard, connected_url, relay_uri};
 use crate::provider::Provider;
-use af_core::id::Uuid7;
 
 /// The dashboard base a suite builds URLs under.
 const DASHBOARD: &str = "https://app.example.test";
-
-/// A workspace identifier the destination is built for.
-const WORKSPACE: &str = "01920000-0000-7000-8000-000000000001";
 
 /// The suite's dashboard, parsed as boot parses it.
 fn dashboard(base: &str) -> Dashboard {
@@ -100,13 +96,11 @@ fn a_base_reads_back_as_the_url_it_parsed_to() {
     );
 }
 
-/// The destination names the workspace the connect landed in.
+/// The destination names the organization Apps & tools page focused on the provider.
 #[test]
-fn a_finished_connect_lands_on_its_own_workspaces_page() {
-    let workspace = Uuid7::parse(WORKSPACE).expect("a canonical identifier");
-
+fn a_finished_connect_lands_on_org_apps_page() {
     assert_eq!(
-        connected_url(&dashboard(DASHBOARD), &workspace),
-        "https://app.example.test/w/01920000-0000-7000-8000-000000000001/integrations",
+        connected_url(&dashboard(DASHBOARD), Provider::GitHub),
+        "https://app.example.test/settings/apps#app-github",
     );
 }

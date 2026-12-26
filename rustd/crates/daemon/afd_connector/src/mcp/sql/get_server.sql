@@ -1,6 +1,6 @@
 SELECT
     id,
-    workspace_id,
+    tenant_id,
     name AS slug,
     display_name,
     endpoint_url,
@@ -16,4 +16,4 @@ SELECT
     updated_at
 FROM connector.mcp_servers
 WHERE id = $1
-  AND workspace_id = $2
+  AND tenant_id = $2

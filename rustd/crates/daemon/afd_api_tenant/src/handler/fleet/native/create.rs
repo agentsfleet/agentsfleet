@@ -3,11 +3,14 @@
 use super::{access, input, render};
 use crate::{
     auth::{PersonIdentity, WorkspaceContext},
-    services::TenantPlane,
+    handler::connector::github::github_discovery_refusal,
+    services::{GithubDirectory as _, TenantPlane},
 };
 use af_core::{error_code, id::Uuid7};
 use af_observability::{FleetOrigin, FleetStep, Telemetry};
+use afd_api_wire::access::{GitProvider, InitialFleetRepository};
 use afd_api_wire::fleet::CreateFleetRequest;
+use afd_approval::repository_basename;
 use afd_auth::principal::PersonCredential;
 use afd_fleet::upload::{StoreUploadInput, UploadConflictKind, Uploads};
 use afd_fleet_lifecycle::{Access, types::CreatedFleet};
@@ -73,6 +76,7 @@ pub(crate) async fn create<D: TenantPlane>(
             multipart::read_bounded_body(request.into_body(), af_wire::protocol::MESSAGE_BYTES_MAX)
                 .await?;
         let parsed = input::create(&body)?;
+        verify_initial_repositories(services.as_ref(), &owned.tenant, &parsed.repositories).await?;
         services
             .creations()
             .create(access(&owned, &person), &parsed, services.now())
@@ -114,6 +118,7 @@ async fn create_multipart<D: TenantPlane>(
 ) -> Result<CreatedFleet, Refusal> {
     let (parsed, mut form) =
         multipart::open_multipart(request, input::create_allowing_empty).await?;
+    verify_initial_repositories(services, &owned.tenant, &parsed.repositories).await?;
     let who = access(owned, person);
     let Some(first_part) = multipart::next_file_part(&mut form, || {
         ensure_storage_ready(services.uploads(), &owned.workspace, None)
@@ -220,6 +225,51 @@ async fn store_create_part(
                 Refusal::at(EVENT_UPLOAD_CREATE)(error)
             }
         })
+}
+
+/// Validates initial checkout repositories before creating the fleet or
+/// staging Turn 1: rejects duplicate entries, checkout folder basename
+/// collisions, disconnected GitHub, and unauthorized GitHub repositories.
+async fn verify_initial_repositories<D: TenantPlane>(
+    services: &D,
+    tenant: &Uuid7,
+    repositories: &[InitialFleetRepository],
+) -> Result<(), Refusal> {
+    if repositories.is_empty() {
+        return Ok(());
+    }
+    let mut seen_repos: std::collections::BTreeSet<(&'static str, String)> =
+        std::collections::BTreeSet::new();
+    let mut seen_basenames: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut github_repos = Vec::new();
+    for entry in repositories {
+        let trimmed = entry.repository.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if !seen_repos.insert((entry.provider.as_str(), lower)) {
+            return Err(Refusal::coded(
+                error_code::AGENTSFLEET_OPERATION_CONFLICT,
+                "Each repository may only be selected once.",
+            ));
+        }
+        let base = repository_basename(trimmed).to_ascii_lowercase();
+        if !seen_basenames.insert(base) {
+            return Err(Refusal::coded(
+                error_code::AGENTSFLEET_OPERATION_CONFLICT,
+                "Two selected repositories share the same folder name; choose repositories with distinct names.",
+            ));
+        }
+        if entry.provider == GitProvider::Github {
+            github_repos.push(trimmed.to_owned());
+        }
+    }
+    if !github_repos.is_empty() {
+        services
+            .github()
+            .verify_repositories(tenant, &github_repos)
+            .await
+            .map_err(github_discovery_refusal)?;
+    }
+    Ok(())
 }
 
 /// Where a first message came from, by the class of the credential that sent it.

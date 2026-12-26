@@ -1,0 +1,359 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within, act } from "@testing-library/react";
+import { WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./RepositoryDialogs";
+
+const fetcher = vi.fn<typeof fetch>();
+
+beforeEach(() => {
+  fetcher.mockReset();
+  vi.stubGlobal("fetch", fetcher);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("RepositoryDirectoryDialog", () => {
+  it("filters repositories without losing checked selections, supports keyboard navigation, pagination, and commits", async () => {
+    fetcher
+      .mockResolvedValueOnce(
+        response({
+          connected: true,
+          items: [
+            { full_name: "acme/alpha", default_branch: "main", private: false },
+            { full_name: "acme/beta", default_branch: "main", private: true },
+          ],
+          next_cursor: "page2",
+        }),
+      )
+      .mockResolvedValueOnce(
+        response({
+          connected: true,
+          items: [{ full_name: "acme/gamma", default_branch: "develop", private: false }],
+          next_cursor: null,
+        }),
+      );
+    const onCommit = vi.fn().mockResolvedValue(null);
+    const onOpenChange = vi.fn();
+    const onStatus = vi.fn();
+
+    render(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={onOpenChange}
+        workspace={WORKSPACE}
+        selected={[{ provider: "github", repository: "acme/alpha", base_branch: "release" }]}
+        mode="draft"
+        onCommit={onCommit}
+        onConnectionStatus={onStatus}
+      />,
+    );
+
+    const search = await screen.findByRole("searchbox", { name: "Search GitHub repositories" });
+    expect(onStatus).toHaveBeenCalledWith(true);
+
+    // Load page 2.
+    fireEvent.click(screen.getByRole("button", { name: "Load more repositories" }));
+    await screen.findByLabelText("acme/gamma");
+
+    // Keyboard: Enter / Down from search moves to first checkbox; Up returns to search.
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    const alphaBox = screen.getByLabelText("acme/alpha") as HTMLInputElement;
+    expect(document.activeElement).toBe(alphaBox);
+    fireEvent.keyDown(alphaBox, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByLabelText("acme/beta"));
+    fireEvent.keyDown(screen.getByLabelText("acme/beta"), { key: "ArrowUp" });
+    expect(document.activeElement).toBe(alphaBox);
+    fireEvent.keyDown(alphaBox, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(search);
+
+    // Filter to gamma, check it, verify alpha stays checked when clearing filter.
+    fireEvent.change(search, { target: { value: "gamma" } });
+    expect(screen.queryByLabelText("acme/alpha")).toBeNull();
+    fireEvent.click(screen.getByLabelText("acme/gamma"));
+    fireEvent.change(search, { target: { value: "nonexistent" } });
+    expect(screen.getByRole("status").textContent).toContain("No matching repositories.");
+    fireEvent.change(search, { target: { value: "" } });
+    expect((screen.getByLabelText("acme/alpha") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("acme/gamma") as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(onCommit).toHaveBeenCalledWith([
+        { provider: "github", repository: "acme/alpha", base_branch: "release" },
+        { provider: "github", repository: "acme/gamma", base_branch: null },
+      ]),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("shows disconnected GitHub CTA, retryable fetch failures, and empty installation copy", async () => {
+    fetcher
+      .mockResolvedValueOnce(response({ connected: false, items: [], next_cursor: null }))
+      .mockResolvedValueOnce(response({ user_message: "GitHub temporarily unavailable" }, 503))
+      .mockResolvedValueOnce(response({ connected: true, items: [], next_cursor: null }));
+
+    const view = render(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={[]}
+        mode="draft"
+        onCommit={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("Connect GitHub to choose repositories.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Apps & tools" }).getAttribute("href")).toBe("/settings/apps#app-github");
+
+    view.rerender(
+      <RepositoryDirectoryDialog
+        open={false}
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={[]}
+        mode="draft"
+        onCommit={vi.fn()}
+      />,
+    );
+    view.rerender(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={[]}
+        mode="draft"
+        onCommit={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("GitHub temporarily unavailable")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("No repositories available for this GitHub installation.")).toBeTruthy();
+  });
+
+  it("requires confirmation before removing repositories on an existing fleet and surfaces commit errors", async () => {
+    fetcher.mockResolvedValueOnce(
+      response({
+        connected: true,
+        items: [{ full_name: "acme/alpha", default_branch: "main", private: false }],
+        next_cursor: null,
+      }),
+    );
+    const onCommit = vi
+      .fn()
+      .mockResolvedValueOnce("GitHub repository removal failed")
+      .mockRejectedValueOnce(new Error("network offline"))
+      .mockResolvedValueOnce(null);
+
+    render(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={[{ provider: "github", repository: "acme/alpha", base_branch: null }]}
+        mode="existing"
+        onCommit={onCommit}
+      />,
+    );
+
+    const box = await screen.findByLabelText("acme/alpha");
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("alert").textContent).toContain("Future runs of this fleet will skip acme/alpha");
+    expect(onCommit).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+    expect(await screen.findByText("GitHub repository removal failed")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+    expect(await screen.findByText("We couldn’t confirm this request. Please try again.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+    await waitFor(() => expect(onCommit).toHaveBeenCalledTimes(3));
+  });
+
+  it("handles pagination errors, Enter/IME search navigation, and unmount aborts", async () => {
+    const held = Promise.withResolvers<Response>();
+    fetcher.mockReturnValueOnce(held.promise);
+    const pendingView = render(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={[]}
+        mode="draft"
+        onCommit={vi.fn()}
+      />,
+    );
+    pendingView.unmount();
+    held.resolve(response({ connected: true, items: [], next_cursor: null }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const rejected = Promise.withResolvers<Response>();
+    fetcher.mockReturnValueOnce(rejected.promise);
+    const failedAbortView = render(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={[]}
+        mode="draft"
+        onCommit={vi.fn()}
+      />,
+    );
+    failedAbortView.unmount();
+    rejected.reject(new Error("aborted"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    fetcher
+      .mockResolvedValueOnce(
+        response({
+          connected: true,
+          items: [{ full_name: "acme/alpha", default_branch: "main", private: false }],
+          next_cursor: "p2",
+        }),
+      )
+      .mockRejectedValueOnce(new Error("page2 failed"));
+
+    const pendingCommit = Promise.withResolvers<string | null>();
+    const onCommit = vi.fn().mockReturnValueOnce(pendingCommit.promise);
+    render(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={[]}
+        mode="draft"
+        onCommit={onCommit}
+      />,
+    );
+    const search = await screen.findByRole("searchbox", { name: "Search GitHub repositories" });
+    fireEvent.keyDown(search, { key: "a" });
+    fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(search, { key: "Enter" });
+    const box = screen.getByLabelText("acme/alpha");
+    expect(document.activeElement).toBe(box);
+    fireEvent.keyDown(box, { key: "Tab" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more repositories" }));
+    expect(await screen.findByText("The request could not be confirmed. Retry the same operation.")).toBeTruthy();
+
+    // Duplicate submits while save is in flight are ignored.
+    const form = screen.getByRole("dialog").querySelector("form");
+    if (!form) throw new Error("Expected form");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      pendingCommit.resolve(null);
+    });
+  });
+});
+
+describe("ConfigureBranchesDialog", () => {
+  it("loads branches, supports Repo default, existing branches, validated custom branch entry, and server refusal", async () => {
+    fetcher
+      .mockResolvedValueOnce(response({ items: ["main", "develop"], default_branch: "main", next_cursor: null }))
+      .mockRejectedValueOnce(new Error("branch read offline"));
+    const onCommit = vi
+      .fn()
+      .mockResolvedValueOnce("Branch rejected by server")
+      .mockRejectedValueOnce(new Error("save boom"))
+      .mockResolvedValueOnce(null);
+    const onOpenChange = vi.fn();
+
+    render(
+      <ConfigureBranchesDialog
+        open
+        onOpenChange={onOpenChange}
+        workspace={WORKSPACE}
+        repositories={[
+          { provider: "github", repository: "acme/alpha", base_branch: "release/v1" },
+          { provider: "github", repository: "acme/beta", base_branch: null },
+          { provider: "github", repository: "bare-repo", base_branch: null },
+        ]}
+        onCommit={onCommit}
+      />,
+    );
+
+    // Wait for branch fetch to settle (bare-repo is skipped because splitRepository returns null).
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+
+    // Open dropdown for acme/alpha and select an existing branch first, then Other branch…
+    const triggerAlpha = screen.getByRole("combobox", { name: "Base branch for acme/alpha" });
+    fireEvent.click(triggerAlpha);
+    fireEvent.click(await screen.findByRole("option", { name: "develop" }));
+    fireEvent.click(triggerAlpha);
+    fireEvent.click(await screen.findByRole("option", { name: "Other branch…" }));
+
+    const customInput = await screen.findByLabelText("Custom branch for acme/alpha");
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    fireEvent.change(customInput, { target: { value: "bad..branch" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("alert").textContent).toContain("Enter a Git branch name");
+    expect(onCommit).not.toHaveBeenCalled();
+
+    fireEvent.change(customInput, { target: { value: "" } });
+    fireEvent.change(customInput, { target: { value: "feat/custom-base" } });
+
+    // Open dropdown for acme/beta, select Other branch… (empty custom label), then switch back to Repo default.
+    const triggerBeta = screen.getByRole("combobox", { name: "Base branch for acme/beta" });
+    fireEvent.click(triggerBeta);
+    fireEvent.click(await screen.findByRole("option", { name: "Other branch…" }));
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    fireEvent.click(triggerBeta);
+    const menu = await screen.findByRole("listbox");
+    fireEvent.click(within(menu).getByRole("option", { name: "Repo default" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText("Branch rejected by server")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText("We couldn’t confirm this request. Please try again.")).toBeTruthy();
+
+    const pendingSave = Promise.withResolvers<string | null>();
+    onCommit.mockReturnValueOnce(pendingSave.promise);
+    const form = screen.getByRole("dialog").querySelector("form");
+    if (!form) throw new Error("Expected form");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(onCommit).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      pendingSave.resolve(null);
+    });
+    await waitFor(() =>
+      expect(onCommit).toHaveBeenLastCalledWith([
+        { provider: "github", repository: "acme/alpha", base_branch: "feat/custom-base" },
+        { provider: "github", repository: "acme/beta", base_branch: null },
+        { provider: "github", repository: "bare-repo", base_branch: null },
+      ]),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("aborts in-flight branch reads when unmounted", async () => {
+    const held = Promise.withResolvers<Response>();
+    fetcher.mockReturnValueOnce(held.promise);
+    const view = render(
+      <ConfigureBranchesDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        repositories={[{ provider: "github", repository: "acme/alpha", base_branch: null }]}
+        onCommit={vi.fn()}
+      />,
+    );
+    view.unmount();
+    held.resolve(response({ items: ["main"], default_branch: "main", next_cursor: null }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+});

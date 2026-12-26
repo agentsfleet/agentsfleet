@@ -33,8 +33,8 @@ async fn assert_ownership_refused(
         !fixture
             .routed_to(PROVIDER, account)
             .await
-            .contains(&fixture.workspace),
-        "a refused ownership routes nothing to the workspace"
+            .contains(&fixture.tenant),
+        "a refused ownership routes nothing to the organization"
     );
 }
 
@@ -139,8 +139,8 @@ async fn an_installation_another_workspace_routes_is_refused_and_stays_where_it_
     );
     assert_eq!(
         fixture.routed_to(PROVIDER, &installation).await,
-        vec![fixture.admin_workspace().to_owned()],
-        "the holding workspace keeps the installation"
+        vec![fixture.other_tenant().to_owned()],
+        "the holding organization keeps the installation"
     );
 
     provider.close();

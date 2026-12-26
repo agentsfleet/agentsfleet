@@ -181,6 +181,7 @@ impl Classified {
             (Kind::WebhookSecret, _) => Self::WebhookSecret,
             (Kind::Connection, _) => Self::Connection,
             (Kind::EncryptionKey, _) => Self::EncryptionKey,
+            (Kind::McpToken, _) => Self::Unplaceable,
             (Kind::ProviderKey | Kind::CustomEndpoint, None) => {
                 let (column, stored, event) =
                     (COLUMN_KIND, kind.as_str(), "secret_provider_missing");

@@ -212,7 +212,7 @@ async fn heard(
     .expect("the task's target");
     tasks
         .wake_on_check(&DurableTaskCheck {
-            workspace_id: &case.scope.workspace_id,
+            workspace_id: &case.held.acquired.opened.tenant_id,
             installation_id: u64::try_from(installation).expect("an installation identity"),
             repository_id: u64::try_from(repository).expect("a repository identity"),
             head,

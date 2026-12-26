@@ -147,23 +147,47 @@ pub enum Ownership {
     None,
     /// The path's `{workspace_id}` must belong to the caller's tenant.
     Workspace,
+    /// Organization-scoped connector and MCP routes under `/v1/tenants/me/*`,
+    /// resolved from optional `?workspace_id` or the caller's membership with
+    /// owner-only write enforcement.
+    CurrentTenant,
 }
 
+/// Route prefixes that enforce organization membership + owner-only write guards.
+pub const TENANT_OWNED_PREFIXES: &[&str] =
+    &["/v1/tenants/me/connectors", "/v1/tenants/me/mcp-servers"];
+
 impl Ownership {
-    /// What `template` names, from the parameters it carries.
+    /// What `template` names, from the parameters and prefixes it carries.
     #[must_use]
     pub const fn of(template: &'static str) -> Self {
         if contains(template.as_bytes(), WORKSPACE_PARAMETER.as_bytes()) {
             Self::Workspace
+        } else if starts_with_any(template.as_bytes(), TENANT_OWNED_PREFIXES) {
+            Self::CurrentTenant
         } else {
             Self::None
         }
     }
 
-    /// Whether a route of this kind needs the ownership layer mounted.
+    /// Whether a route of this kind needs an ownership layer mounted.
     #[must_use]
     pub const fn is_checked(self) -> bool {
-        matches!(self, Self::Workspace)
+        matches!(self, Self::Workspace | Self::CurrentTenant)
+    }
+}
+
+/// Whether `haystack` begins with any prefix in `prefixes`, in a `const` context.
+const fn starts_with_any(haystack: &[u8], prefixes: &[&str]) -> bool {
+    match prefixes {
+        [] => false,
+        [prefix, rest @ ..] => {
+            if starts_with(haystack, prefix.as_bytes()) {
+                true
+            } else {
+                starts_with_any(haystack, rest)
+            }
+        }
     }
 }
 

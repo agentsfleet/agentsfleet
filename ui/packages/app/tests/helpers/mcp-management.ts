@@ -7,14 +7,13 @@ export const server = sampleMcpServer;
 export const workspace = "review-workspace";
 export const notion: ConnectorCatalogEntry = {id: "notion-mcp", display_name: "Notion", description: "Search and edit pages", keywords: ["docs"],
   retired: false, connected: false, configured: true, label: null};
-const actionMocks = vi.hoisted(() => ({names: vi.fn(), refresh: vi.fn(), add: vi.fn(), edit: vi.fn(), remove: vi.fn(), probe: vi.fn(), disconnect: vi.fn()}));
+const actionMocks = vi.hoisted(() => ({refresh: vi.fn(), add: vi.fn(), edit: vi.fn(), remove: vi.fn(), probe: vi.fn(), disconnect: vi.fn()}));
 export const actions = actionMocks;
 vi.mock("next/navigation", () => ({useRouter: () => ({refresh: actions.refresh})}));
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/mcp-actions", () => ({mcpSecretNames: actions.names, addMcpServer: actions.add, editMcpServer: actions.edit, removeMcpServer: actions.remove, testMcpServer: actions.probe}));
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({disconnectConnectorAction: actions.disconnect}));
+vi.mock("@/app/(dashboard)/settings/apps/mcp-actions", () => ({addMcpServer: actions.add, editMcpServer: actions.edit, removeMcpServer: actions.remove, testMcpServer: actions.probe}));
+vi.mock("@/app/(dashboard)/settings/apps/connector-actions", () => ({disconnectConnectorAction: actions.disconnect}));
 beforeEach(() => {
   vi.resetAllMocks();
-  actions.names.mockResolvedValue([{name: "MY_TOKEN", host: null}]);
   actions.add.mockResolvedValue({ok: true, data: server});
   actions.edit.mockResolvedValue({ok: true, data: {...server, enabled: true}});
   actions.probe.mockResolvedValue({ok: true, data: {connected: true}});

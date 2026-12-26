@@ -39,31 +39,30 @@ async fn create_docs_mcp_server(
     router: &axum::Router,
     token: Option<&str>,
 ) -> String {
-    let list = format!("/v1/workspaces/{}/mcp-servers", fixture.workspace);
+    let qs = format!("?workspace_id={}", fixture.workspace);
+    let list = format!("/v1/tenants/me/mcp-servers{qs}");
     let settings = json!({
         "slug": "docs",
         "display_name": "Docs",
         "auth_kind": "bearer_secret",
-        "secret_name": "docs-key",
+        "token": "docs-fixture",
         "endpoint_url": "https://docs.example.com/mcp",
         "enabled": true,
     });
     let created = send(router, Method::POST, &list, token, &settings.to_string()).await;
     assert_eq!(created.status(), StatusCode::CREATED);
     let server = json_body(created).await;
-    format!(
-        "{list}/{}",
-        server.get("id").and_then(Value::as_str).expect("server id")
-    )
+    server
+        .get("id")
+        .and_then(Value::as_str)
+        .expect("server id")
+        .to_owned()
 }
 
 #[tokio::test]
 async fn successful_connection_test_returns_the_catalog_and_persists_probe_status() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
-    fixture
-        .seal_secret("docs-key", r#"{"token":"docs-fixture"}"#)
-        .await;
     let router = Fleet::live(
         fixture.database.clone(),
         &fixture.subject,
@@ -74,8 +73,11 @@ async fn successful_connection_test_returns_the_catalog_and_persists_probe_statu
     .with_mcp_probe(Arc::new(DocsProbe))
     .router();
     let token = Some(fixture.token.as_str());
-    let path = create_docs_mcp_server(&fixture, &router, token).await;
-    let tested = send(&router, Method::POST, &format!("{path}/probe"), token, "").await;
+    let id = create_docs_mcp_server(&fixture, &router, token).await;
+    let qs = format!("?workspace_id={}", fixture.workspace);
+    let path = format!("/v1/tenants/me/mcp-servers/{id}{qs}");
+    let probe_path = format!("/v1/tenants/me/mcp-servers/{id}/probe{qs}");
+    let tested = send(&router, Method::POST, &probe_path, token, "").await;
     assert_eq!(tested.status(), StatusCode::OK);
     let result = json_body(tested).await;
     assert_eq!(

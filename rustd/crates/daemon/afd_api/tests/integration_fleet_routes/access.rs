@@ -3,14 +3,20 @@
 //! `DELETE /access-restrictions/{id}` (which atomically resolves any open
 //! restore card). Checkout repositories are plain fleet configuration.
 
+use super::files::TINY_PNG;
 use super::fixture::{Fixture, SESSION};
-use super::{json_body, send};
+use super::seed::{BOUNDARY, build_multipart};
+use super::{json_body, mint, send};
+use crate::harness::GithubState;
 use af_core::id::Uuid7;
+use afd_api_tenant::services::GithubRepository;
 use afd_api_wire::access::namespace;
 use afd_approval::{AccessRestrictions, Requested, ResourceKind, Wanted};
+use afd_auth::scope::Scope;
 use axum::Router;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// The workspace secret the fleet restricts and asks to restore.
 const SENTRY: &str = "sentry";
@@ -258,6 +264,51 @@ async fn checkout_repositories_configure_cleanly_on_the_fleet() {
     let listed_doc = json_body(listed).await;
     assert_eq!(listed_doc["items"].as_array().expect("items").len(), 1);
 
+    // Basename collision on POST returns 409.
+    let collide = send(
+        &router,
+        Method::POST,
+        &repos,
+        Some(&f.token),
+        r#"{"provider":"github","repository":"other/widget"}"#,
+    )
+    .await;
+    assert_eq!(collide.status(), StatusCode::CONFLICT);
+
+    // PATCH updates base_branch in place, then clears it back to null.
+    let patched = send(
+        &router,
+        Method::PATCH,
+        &format!("{repos}/{repo_id}"),
+        Some(&f.token),
+        r#"{"base_branch":"release/v2"}"#,
+    )
+    .await;
+    assert_eq!(patched.status(), StatusCode::OK);
+    assert_eq!(json_body(patched).await["base_branch"], "release/v2");
+
+    let cleared = send(
+        &router,
+        Method::PATCH,
+        &format!("{repos}/{repo_id}"),
+        Some(&f.token),
+        r#"{"base_branch":null}"#,
+    )
+    .await;
+    assert_eq!(cleared.status(), StatusCode::OK);
+    assert!(json_body(cleared).await["base_branch"].is_null());
+
+    // PATCH absent repo -> 404.
+    let absent_repo = send(
+        &router,
+        Method::PATCH,
+        &format!("{repos}/{}", mint()),
+        Some(&f.token),
+        r#"{"base_branch":"main"}"#,
+    )
+    .await;
+    assert_eq!(absent_repo.status(), StatusCode::NOT_FOUND);
+
     let removed = send(
         &router,
         Method::DELETE,
@@ -280,11 +331,21 @@ async fn checkout_repositories_configure_cleanly_on_the_fleet() {
         .status(),
         StatusCode::NO_CONTENT
     );
-    // Invalid body -> 400 UZ-REQ-001; absent fleet -> 404 UZ-AGT-009 across GET/POST/DELETE.
+    assert_repository_absent_and_archived(&f, &router, fleet, &repos, repo_id).await;
+    f.cleanup().await;
+}
+
+async fn assert_repository_absent_and_archived(
+    f: &Fixture,
+    router: &Router,
+    fleet: &str,
+    repos: &str,
+    repo_id: &str,
+) {
     let bad_repo = send(
-        &router,
+        router,
         Method::POST,
-        &repos,
+        repos,
         Some(&f.token),
         r#"{"provider":"github","repository":"bad/path/extra"}"#,
     )
@@ -302,11 +363,269 @@ async fn checkout_repositories_configure_cleanly_on_the_fleet() {
             absent.as_str(),
             r#"{"provider":"github","repository":"acme/widget"}"#,
         ),
+        (
+            Method::PATCH,
+            &format!("{absent}/{repo_id}"),
+            r#"{"base_branch":"main"}"#,
+        ),
         (Method::DELETE, &format!("{absent}/{repo_id}"), ""),
     ] {
-        let resp = send(&router, method, path, Some(&f.token), body).await;
+        let resp = send(router, method, path, Some(&f.token), body).await;
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
         assert_eq!(json_body(resp).await["error_code"], "UZ-AGT-009");
     }
+
+    sqlx::query("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
+        .bind(Uuid7::parse(fleet).expect("fleet uuid"))
+        .execute(&mut *f.db.acquire().await.expect("conn"))
+        .await
+        .expect("archive fleet");
+    for (method, path, body) in [
+        (
+            Method::POST,
+            repos,
+            r#"{"provider":"github","repository":"acme/other"}"#,
+        ),
+        (
+            Method::PATCH,
+            &format!("{repos}/{repo_id}"),
+            r#"{"base_branch":"main"}"#,
+        ),
+        (Method::DELETE, &format!("{repos}/{repo_id}"), ""),
+    ] {
+        let resp = send(router, method, path, Some(&f.token), body).await;
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        assert_eq!(json_body(resp).await["error_code"], "UZ-AGT-020");
+    }
+}
+
+/// Creating a fleet with initial `repositories` validates authorization and
+/// binds every repository atomically before Turn 1 starts, on both JSON and
+/// multipart routes.
+#[tokio::test]
+async fn fleet_creation_binds_initial_repositories_atomically_and_refuses_invalid_or_unauthorised()
+{
+    let f = Fixture::create().await;
+    let collection = format!("/v1/workspaces/{}/fleets", f.workspace);
+
+    // 1. Disconnected GitHub refuses fleet creation with 409 without creating a fleet.
+    let disconnected = f
+        .services(&Scope::ALL)
+        .with_github(GithubState::Disconnected)
+        .router();
+    let disc_body = json!({
+        "operation_id": mint().as_str(),
+        "message": "Check repo",
+        "repositories": [{ "provider": "github", "repository": "acme/web", "base_branch": "main" }]
+    })
+    .to_string();
+    let disc_resp = send(
+        &disconnected,
+        Method::POST,
+        &collection,
+        Some(&f.token),
+        &disc_body,
+    )
+    .await;
+    assert_eq!(disc_resp.status(), StatusCode::CONFLICT);
+    assert_eq!(json_body(disc_resp).await["error_code"], "UZ-AGT-023");
+
+    // 2. Connected GitHub with acme/web and acme/api.
+    let connected = f
+        .services(&Scope::ALL)
+        .with_github(GithubState::Connected {
+            repos: vec![
+                GithubRepository {
+                    full_name: "acme/web".to_owned(),
+                    default_branch: "main".to_owned(),
+                    private: true,
+                },
+                GithubRepository {
+                    full_name: "acme/api".to_owned(),
+                    default_branch: "develop".to_owned(),
+                    private: true,
+                },
+            ],
+            branches: BTreeMap::new(),
+        })
+        .router();
+
+    // Unauthorized repository -> 403; duplicate repository -> 409; basename collision -> 409.
+    for (repos, expected) in [
+        (
+            json!([{ "provider": "github", "repository": "other/secret" }]),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            json!([
+                { "provider": "github", "repository": "acme/web" },
+                { "provider": "github", "repository": "ACME/WEB" }
+            ]),
+            StatusCode::CONFLICT,
+        ),
+        (
+            json!([
+                { "provider": "github", "repository": "acme/web" },
+                { "provider": "gitlab", "repository": "other/web" }
+            ]),
+            StatusCode::CONFLICT,
+        ),
+    ] {
+        let body = json!({
+            "operation_id": mint().as_str(),
+            "message": "Check repo",
+            "repositories": repos
+        })
+        .to_string();
+        let resp = send(&connected, Method::POST, &collection, Some(&f.token), &body).await;
+        assert_eq!(resp.status(), expected, "{body}");
+    }
+
+    // Zero fleets created so far!
+    let count_before: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM fleet.fleets WHERE workspace_id = $1")
+            .bind(&f.workspace)
+            .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+            .await
+            .expect("count");
+    assert_eq!(
+        count_before, 0,
+        "refused creates must never create a fleet row"
+    );
+
+    assert_initial_repo_json_and_multipart_creates(&f, &connected, &collection).await;
     f.cleanup().await;
+}
+
+async fn assert_initial_repo_json_and_multipart_creates(
+    f: &Fixture,
+    connected: &Router,
+    collection: &str,
+) {
+    let op = mint();
+    let create_body = json!({
+        "operation_id": op.as_str(),
+        "model_ref": f.model,
+        "message": "Audit checkout",
+        "repositories": [
+            { "provider": "github", "repository": "acme/web", "base_branch": "release/v1" },
+            { "provider": "github", "repository": "acme/api" }
+        ]
+    })
+    .to_string();
+    let created = send(
+        connected,
+        Method::POST,
+        collection,
+        Some(&f.token),
+        &create_body,
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created_doc = json_body(created).await;
+    assert_eq!(created_doc["replayed"], false);
+    assert_eq!(
+        created_doc["fleet"]["repositories"]
+            .as_array()
+            .expect("initial repos")
+            .len(),
+        2
+    );
+
+    let reordered = json!({
+        "operation_id": op.as_str(),
+        "model_ref": f.model,
+        "message": "Audit checkout",
+        "repositories": [
+            { "provider": "github", "repository": "acme/api" },
+            { "provider": "github", "repository": "ACME/WEB", "base_branch": "release/v1" }
+        ]
+    })
+    .to_string();
+    let replayed = send(
+        connected,
+        Method::POST,
+        collection,
+        Some(&f.token),
+        &reordered,
+    )
+    .await;
+    assert_eq!(replayed.status(), StatusCode::OK);
+    assert_eq!(json_body(replayed).await["replayed"], true);
+
+    let mutated = json!({
+        "operation_id": op.as_str(),
+        "model_ref": f.model,
+        "message": "Audit checkout",
+        "repositories": [
+            { "provider": "github", "repository": "acme/web", "base_branch": "main" }
+        ]
+    })
+    .to_string();
+    let conflict = send(
+        connected,
+        Method::POST,
+        collection,
+        Some(&f.token),
+        &mutated,
+    )
+    .await;
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+
+    assert_initial_repo_multipart_create(f, collection).await;
+}
+
+async fn assert_initial_repo_multipart_create(f: &Fixture, collection: &str) {
+    let (mp_router, _objs) = f
+        .router_with_uploads_and_github(GithubState::Connected {
+            repos: vec![GithubRepository {
+                full_name: "acme/web".to_owned(),
+                default_branch: "main".to_owned(),
+                private: true,
+            }],
+            branches: BTreeMap::new(),
+        })
+        .await;
+    let mp_unauth_req = json!({
+        "operation_id": mint().as_str(),
+        "model_ref": f.model,
+        "message": "Inspect screenshot",
+        "repositories": [{ "provider": "github", "repository": "other/secret" }]
+    })
+    .to_string();
+    let mp_unauth_body = build_multipart(&[
+        (
+            "request",
+            None,
+            Some("application/json"),
+            mp_unauth_req.as_bytes(),
+        ),
+        ("file", Some("shot.png"), Some("image/png"), TINY_PNG),
+    ]);
+    let mp_refused =
+        Fixture::send_multipart(&mp_router, collection, &f.token, BOUNDARY, mp_unauth_body).await;
+    assert_eq!(mp_refused.status(), StatusCode::FORBIDDEN);
+
+    let mp_req = json!({
+        "operation_id": mint().as_str(),
+        "model_ref": f.model,
+        "message": "Inspect screenshot",
+        "repositories": [{ "provider": "github", "repository": "acme/web" }]
+    })
+    .to_string();
+    let mp_body = build_multipart(&[
+        ("request", None, Some("application/json"), mp_req.as_bytes()),
+        ("file", Some("shot.png"), Some("image/png"), TINY_PNG),
+    ]);
+    let mp_created =
+        Fixture::send_multipart(&mp_router, collection, &f.token, BOUNDARY, mp_body).await;
+    assert_eq!(mp_created.status(), StatusCode::CREATED);
+    let mp_doc = json_body(mp_created).await;
+    assert_eq!(
+        mp_doc["fleet"]["repositories"]
+            .as_array()
+            .expect("multipart initial repos")
+            .len(),
+        1
+    );
 }

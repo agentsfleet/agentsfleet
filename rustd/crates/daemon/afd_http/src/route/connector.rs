@@ -1,14 +1,14 @@
-//! Third-party connector authorization flows.
+//! Third-party connector authorization flows and organization MCP servers.
 
 use afd_auth::Scope;
 
-use super::path::workspace_path;
+use super::path::tenant_path;
 use super::{Guard, NONE, RouteClass, RouteMeta, Scopes, Verb};
 
 const CONNECTOR_READ: &[Scope] = &[Scope::ConnectorRead];
 const CONNECTOR_WRITE: &[Scope] = &[Scope::ConnectorWrite];
 
-/// Connecting a workspace to something outside it.
+/// Connecting an organization to something outside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConnectorRoute {
     /// Start a connect flow for one provider.
@@ -18,8 +18,12 @@ pub enum ConnectorRoute {
     /// Completing that flow from the dashboard, once the provider has returned
     /// the browser to it.
     Complete,
-    /// Everything connectable from this workspace.
+    /// Everything connectable from this organization.
     Catalog,
+    /// Repositories authorized for the organization's connected GitHub App.
+    GithubRepositories,
+    /// Branches for one authorized GitHub repository.
+    GithubRepositoryBranches,
     /// A connector's inbound event delivery.
     ///
     /// Proven by a signature over the body against this deployment's own app
@@ -28,9 +32,9 @@ pub enum ConnectorRoute {
     /// [`afd_connector::Provider::event_ingress`]'s to say; Slack is the only
     /// one today.
     Events,
-    /// Workspace remote HTTP MCP server collection (`GET`, `POST`).
+    /// Organization remote HTTPS MCP server collection (`GET`, `POST`).
     McpServers,
-    /// One workspace remote HTTP MCP server (`GET`, `PATCH`, `DELETE`).
+    /// One organization remote HTTPS MCP server (`GET`, `PATCH`, `DELETE`).
     McpServer,
     /// Live handshake and tool-discovery probe for one MCP server (`POST`).
     McpServerProbe,
@@ -43,6 +47,8 @@ impl ConnectorRoute {
         Self::Status,
         Self::Complete,
         Self::Catalog,
+        Self::GithubRepositories,
+        Self::GithubRepositoryBranches,
         Self::Events,
         Self::McpServers,
         Self::McpServer,
@@ -59,7 +65,9 @@ impl ConnectorRoute {
             Self::Connect | Self::Complete | Self::McpServerProbe => &[Verb::Post],
             Self::Events | Self::McpServers => &[Verb::Get, Verb::Post],
             Self::Status => &[Verb::Get, Verb::Delete],
-            Self::Catalog => &[Verb::Get],
+            Self::Catalog | Self::GithubRepositories | Self::GithubRepositoryBranches => {
+                &[Verb::Get]
+            }
             Self::McpServer => &[Verb::Get, Verb::Patch, Verb::Delete],
         }
     }
@@ -70,17 +78,27 @@ impl ConnectorRoute {
         let (guard, template, scopes) = match self {
             Self::Connect => (
                 Guard::Bearer,
-                workspace_path!("/connectors/{provider}/connect"),
+                tenant_path!("/connectors/{provider}/connect"),
                 Scopes::Always(CONNECTOR_WRITE),
             ),
             Self::Status => (
                 Guard::Bearer,
-                workspace_path!("/connectors/{provider}"),
+                tenant_path!("/connectors/{provider}"),
                 Scopes::rw(CONNECTOR_READ, CONNECTOR_WRITE),
             ),
             Self::Catalog => (
                 Guard::Bearer,
-                workspace_path!("/connectors"),
+                tenant_path!("/connectors"),
+                Scopes::Always(CONNECTOR_READ),
+            ),
+            Self::GithubRepositories => (
+                Guard::Bearer,
+                tenant_path!("/connectors/github/repositories"),
+                Scopes::Always(CONNECTOR_READ),
+            ),
+            Self::GithubRepositoryBranches => (
+                Guard::Bearer,
+                tenant_path!("/connectors/github/repositories/{owner}/{name}/branches"),
                 Scopes::Always(CONNECTOR_READ),
             ),
             Self::Complete => (
@@ -102,17 +120,17 @@ impl ConnectorRoute {
             ),
             Self::McpServers => (
                 Guard::Bearer,
-                workspace_path!("/mcp-servers"),
+                tenant_path!("/mcp-servers"),
                 Scopes::rw(CONNECTOR_READ, CONNECTOR_WRITE),
             ),
             Self::McpServer => (
                 Guard::Bearer,
-                workspace_path!("/mcp-servers/{server_id}"),
+                tenant_path!("/mcp-servers/{server_id}"),
                 Scopes::rw(CONNECTOR_READ, CONNECTOR_WRITE),
             ),
             Self::McpServerProbe => (
                 Guard::Bearer,
-                workspace_path!("/mcp-servers/{server_id}/probe"),
+                tenant_path!("/mcp-servers/{server_id}/probe"),
                 Scopes::Always(CONNECTOR_WRITE),
             ),
         };

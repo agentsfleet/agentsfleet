@@ -126,13 +126,13 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
 
-    /// Reads a per-workspace manual Admin UI webhook signing secret.
+    /// Reads a per-organization manual Admin UI webhook signing secret.
     ///
     /// # Errors
     /// Reports a datastore or vault error.
-    fn workspace_webhook_secret(
+    fn tenant_webhook_secret(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
 
@@ -143,7 +143,7 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
     /// Reports a datastore error while reading `connector.installs`.
     fn install_webhook_context(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<InstallWebhookContext>>> + Send;
 
@@ -154,39 +154,39 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
         force_refresh: bool,
     ) -> impl Future<Output = Result<Arc<JwkKeySet>, JwksFetchError>> + Send;
 
-    /// This workspace's connection to `provider`, or nothing.
+    /// This organization's connection to `provider`, or nothing.
     ///
     /// # Errors
     /// Reports a datastore that would not answer and an envelope that would not
     /// open. Every shape that is not a landed grant is `Ok(None)`.
     fn connection(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<Connection>>> + Send;
 
-    /// Every published app, with what this deployment and this workspace hold.
+    /// Every published app, with what this deployment and this organization hold.
     ///
     /// # Errors
     /// Reports a datastore that would not answer.
     fn catalogue(
         &self,
         admin: Option<&Uuid7>,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
     ) -> impl Future<Output = ConnectorResult<Vec<Catalogued>>> + Send;
 
-    /// Forgets this workspace's connection to `provider`.
+    /// Forgets this organization's connection to `provider`.
     ///
     /// # Errors
     /// Reports a datastore that would not answer and a vault that refused the
-    /// delete. A workspace holding no handle is [`Forgotten::AlreadyAbsent`].
+    /// delete. A tenant holding no handle is [`Forgotten::AlreadyAbsent`].
     fn forget(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Forgotten>> + Send;
 
-    /// The bot this workspace's grant for `provider` speaks as: its token and
+    /// The bot this organization's grant for `provider` speaks as: its token and
     /// the user id the provider knows it by.
     ///
     /// # Errors
@@ -195,7 +195,7 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
     /// `Ok(None)`.
     fn bot_identity(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<BotIdentity>>> + Send;
 

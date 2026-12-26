@@ -103,18 +103,18 @@ async fn seed_mint_fence_scope(
     let sealed = Sealer::new()
         .seal(
             kek,
-            &Aad::new(workspace.as_str(), "github"),
+            &Aad::tenant_secret_current(tenant.as_str(), "github"),
             handle_json.as_bytes(),
         )
         .expect("seal handle");
     sqlx::query(
-        "INSERT INTO vault.secrets \
-         (id, workspace_id, key_name, meta_kind, dek_ciphertext, dek_nonce, dek_tag, \
+        "INSERT INTO vault.tenant_secrets \
+         (id, tenant_id, key_name, meta_kind, dek_ciphertext, dek_nonce, dek_tag, \
           secret_nonce, secret_ciphertext, secret_tag, kek_version, created_at, updated_at) \
          VALUES ($1, $2, 'github', 'connection', $3, $4, $5, $6, $7, $8, $9, now(), now())",
     )
     .bind(mint_id())
-    .bind(&workspace)
+    .bind(&tenant)
     .bind(sealed.wrapped_dek())
     .bind(sealed.dek_nonce().as_slice())
     .bind(sealed.dek_tag().as_slice())
@@ -128,14 +128,14 @@ async fn seed_mint_fence_scope(
 
     sqlx::query(
         "INSERT INTO connector.installs \
-         (id, provider, external_account_id, workspace_id, created_at, updated_at) \
+         (id, provider, external_account_id, tenant_id, created_at, updated_at) \
          VALUES ($1, 'github', $2, $3, now(), now()) \
          ON CONFLICT (provider, external_account_id) DO UPDATE \
-         SET workspace_id = EXCLUDED.workspace_id",
+         SET tenant_id = EXCLUDED.tenant_id",
     )
     .bind(mint_id())
     .bind(&external_account_id)
-    .bind(&workspace)
+    .bind(&tenant)
     .execute(&mut *conn)
     .await
     .expect("seed connector install");

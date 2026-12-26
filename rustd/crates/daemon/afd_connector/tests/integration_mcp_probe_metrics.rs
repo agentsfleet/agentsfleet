@@ -70,23 +70,23 @@ async fn setup_servers(probe: Arc<ToggleProbe>) -> (afd_db::Db, Uuid7, McpServer
         Entropy::new(),
     );
     let servers = McpServers::with_probe(database.clone(), vault, Entropy::new(), probe);
-    (database, workspace, servers)
+    (database, tenant, servers)
 }
 
 #[tokio::test]
 async fn integration_mcp_probe_emits_latency_histogram() {
     let capture = Capture::install();
     let probe = Arc::new(ToggleProbe::default());
-    let (database, workspace, servers) = setup_servers(Arc::clone(&probe)).await;
+    let (database, tenant, servers) = setup_servers(Arc::clone(&probe)).await;
     let created = servers
         .create(
-            &workspace,
+            &tenant,
             NewMcpServer {
                 slug: McpSlug::parse("probe-metrics").expect("slug"),
                 display_name: "Probe Metrics".to_owned(),
                 endpoint_url: McpEndpointUrl::parse("https://mcp.example.com/rpc").expect("url"),
                 auth_kind: AuthKind::None,
-                secret_name: None,
+                token: None,
                 auth_header: None,
                 enabled: true,
             },
@@ -101,7 +101,7 @@ async fn integration_mcp_probe_emits_latency_histogram() {
     let fail_before = capture.histogram_count(declared_mcp::MCP_PROBE_MS.wire_name(), &fail_labels);
 
     servers.probe_record(&created, NOW).await.expect("ok probe");
-    let updated = servers.get(&workspace, &created.id).await.expect("reload");
+    let updated = servers.get(&tenant, &created.id).await.expect("reload");
     probe.fail.store(true, Ordering::SeqCst);
     let failed_err = servers
         .probe_record(&updated, NOW)
@@ -118,7 +118,7 @@ async fn integration_mcp_probe_emits_latency_histogram() {
         fail_before + 1
     );
     servers
-        .delete(&workspace, &created.id)
+        .delete(&tenant, &created.id)
         .await
         .expect("cleanup server");
     drop(database);

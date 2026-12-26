@@ -42,7 +42,7 @@ async fn resolve_slack_channel_reports_not_connected_without_grant() {
     let target = ChannelTarget::parse("#ops").expect("valid target");
 
     let res = interjector
-        .resolve_slack_channel(fixture.workspace(), &target, Duration::from_secs(2))
+        .resolve_slack_channel(fixture.tenant(), &target, Duration::from_secs(2))
         .await;
     assert_eq!(res, Err(ChannelResolveFailure::NotConnected));
     fixture.cleanup().await;
@@ -62,7 +62,7 @@ async fn resolve_slack_channel_resolves_name_and_reports_not_in_channel() {
     let ops = ChannelTarget::parse("#ops").expect("valid");
     assert_eq!(
         Interjector::new(fixture.poster(&ok_base))
-            .resolve_slack_channel(fixture.workspace(), &ops, Duration::from_secs(2))
+            .resolve_slack_channel(fixture.tenant(), &ops, Duration::from_secs(2))
             .await,
         Ok("C0123456789".to_owned())
     );
@@ -75,7 +75,7 @@ async fn resolve_slack_channel_resolves_name_and_reports_not_in_channel() {
     let other = ChannelTarget::parse("#secret-room").expect("valid");
     assert_eq!(
         Interjector::new(fixture.poster(&miss_base))
-            .resolve_slack_channel(fixture.workspace(), &other, Duration::from_secs(2))
+            .resolve_slack_channel(fixture.tenant(), &other, Duration::from_secs(2))
             .await,
         Err(ChannelResolveFailure::NotInChannel)
     );
@@ -96,7 +96,7 @@ async fn resolve_slack_channel_handles_missing_scope_and_unavailable() {
     let id_target = ChannelTarget::parse("C0123456789").expect("valid id");
     assert_eq!(
         Interjector::new(fixture.poster(&scope_base_id))
-            .resolve_slack_channel(fixture.workspace(), &id_target, Duration::from_secs(2))
+            .resolve_slack_channel(fixture.tenant(), &id_target, Duration::from_secs(2))
             .await,
         Ok("C0123456789".to_owned())
     );
@@ -109,7 +109,7 @@ async fn resolve_slack_channel_handles_missing_scope_and_unavailable() {
     let name_target = ChannelTarget::parse("#ops").expect("valid name");
     assert_eq!(
         Interjector::new(fixture.poster(&scope_base_name))
-            .resolve_slack_channel(fixture.workspace(), &name_target, Duration::from_secs(2))
+            .resolve_slack_channel(fixture.tenant(), &name_target, Duration::from_secs(2))
             .await,
         Err(ChannelResolveFailure::ReconnectRequired)
     );
@@ -117,7 +117,7 @@ async fn resolve_slack_channel_handles_missing_scope_and_unavailable() {
     let err_base = serve_slack("500 Internal Server Error", "boom".to_owned()).await;
     assert_eq!(
         Interjector::new(fixture.poster(&err_base))
-            .resolve_slack_channel(fixture.workspace(), &name_target, Duration::from_secs(2))
+            .resolve_slack_channel(fixture.tenant(), &name_target, Duration::from_secs(2))
             .await,
         Err(ChannelResolveFailure::Unavailable)
     );

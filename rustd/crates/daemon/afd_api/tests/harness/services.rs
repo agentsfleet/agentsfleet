@@ -70,6 +70,7 @@ impl TenantPlane for Fleet {
     type Schedules = SchedulePlane;
     type Ingress = HarnessIngress;
     type Connectors = Connectors;
+    type Github = super::HarnessGithub;
     type Steering = Steer;
     type Events = History;
     type Onboarding = Onboarding;
@@ -145,6 +146,10 @@ impl TenantPlane for Fleet {
 
     fn connectors(&self) -> &Self::Connectors {
         &self.connectors
+    }
+
+    fn github(&self) -> &Self::Github {
+        &self.github
     }
 
     fn steering(&self) -> &Self::Steering {

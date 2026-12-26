@@ -26,18 +26,18 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookieGet, delete:
 vi.mock("@/lib/api/client", () => ({ requireApiOrigin: requireApiOriginMock }));
 vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: captureProductEventMock }));
 vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks")).nextNavigationMock());
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({
+vi.mock("@/app/(dashboard)/settings/apps/connector-actions", () => ({
   disconnectConnectorAction: disconnectConnectorActionMock,
 }));
 
-import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
+import IntegrationsConnectors from "@/app/(dashboard)/settings/apps/components/IntegrationsConnectors";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 
 const WS = "ws_pushover";
 const APP_ORIGIN = "https://app-dev.agentsfleet.net";
 const API_ORIGIN = "https://api-dev.agentsfleet.net";
 const SESSION_TOKEN = "pushover-session-token";
-const RETURN_PATH = `/w/${WS}/integrations`;
+const RETURN_PATH = "/settings/apps";
 
 const PUSHOVER: ConnectorCatalogEntry = {
   id: "pushover",

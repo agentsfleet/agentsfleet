@@ -1,5 +1,5 @@
 WITH heads AS (
-    SELECT o.id
+    SELECT o.id, o.fleet_id
       FROM loops.done_connector_turns o
       -- Only the lanes this transaction locked.
       JOIN unnest($4::text[], $5::uuid[]) AS lane (provider, workspace_id)
@@ -26,5 +26,6 @@ UPDATE loops.done_connector_turns o
        claim_expires_at = clock_timestamp() + $3::interval,
        updated_at       = now()
   FROM heads
+  JOIN fleet.fleets f ON f.id = heads.fleet_id
  WHERE o.id = heads.id
-RETURNING o.id, o.fleet_id, o.workspace_id, o.provider, o.destination, o.turn_id, o.answer
+RETURNING o.id, o.fleet_id, o.workspace_id, f.tenant_id, o.provider, o.destination, o.turn_id, o.answer

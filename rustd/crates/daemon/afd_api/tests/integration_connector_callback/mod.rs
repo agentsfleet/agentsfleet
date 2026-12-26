@@ -88,9 +88,9 @@ pub(crate) async fn start_connect(
     provider: Provider,
 ) -> String {
     let path = format!(
-        "/v1/workspaces/{}/connectors/{}/connect",
+        "/v1/tenants/me/connectors/{}/connect?workspace_id={}",
+        provider.id(),
         fixture.workspace.as_str(),
-        provider.id()
     );
     let started = send(router, Method::POST, &path, Some(&fixture.token), "").await;
     let status = started.status();
@@ -316,7 +316,7 @@ async fn test_callback_records_platform_crossing() {
     let recorded = capture.only(EVENT_CROSSING);
     assert_eq!(
         recorded.field("target_workspace"),
-        Some(fixture.workspace.as_str()),
+        Some(fixture.tenant.as_str()),
         "{recorded:?}"
     );
     assert_eq!(recorded.field("method"), Some("POST"));

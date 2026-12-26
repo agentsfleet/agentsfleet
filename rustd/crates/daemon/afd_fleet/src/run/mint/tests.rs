@@ -172,6 +172,7 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
 
     let log = af_core::test_util::trace::Capture::install();
     let scope = MintScope {
+        tenant_id: test_dead::id(3),
         workspace_id: test_dead::id(2),
         fleet_id: test_dead::id(1),
         read_only: false,
@@ -210,6 +211,7 @@ fn restricted_integration_is_refused_by_admit_mint() {
     use crate::run::test_dead;
 
     let scope = MintScope {
+        tenant_id: test_dead::id(3),
         workspace_id: test_dead::id(2),
         fleet_id: test_dead::id(1),
         read_only: false,

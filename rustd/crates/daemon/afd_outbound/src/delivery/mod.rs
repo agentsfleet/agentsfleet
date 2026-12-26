@@ -83,8 +83,10 @@ pub struct Delivery<'a> {
 pub struct Outgoing {
     /// The fleet that produced the answer.
     pub fleet_id: Uuid7,
-    /// The workspace whose grant pays for the delivery.
+    /// The workspace that owns the fleet.
     pub workspace_id: Uuid7,
+    /// The organization whose connected app grant pays for the delivery.
+    pub tenant_id: Uuid7,
     /// Which connector carries it back, as the ledger spells it.
     pub provider: String,
     /// Where that connector posts it.

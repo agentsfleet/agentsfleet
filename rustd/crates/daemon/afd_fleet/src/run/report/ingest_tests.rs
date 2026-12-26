@@ -49,7 +49,7 @@ async fn a_vault_outage_prevents_memory_ingestion_without_masking() {
         .with_backend(Arc::new(ReadyBackend), Duration::from_secs(1));
     assert_eq!(
         service
-            .workspace_scrubber(&id(1))
+            .workspace_scrubber(&id(4), &id(1))
             .await
             .err()
             .map(|e| e.code()),

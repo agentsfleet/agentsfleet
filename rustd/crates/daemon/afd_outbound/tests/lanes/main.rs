@@ -85,6 +85,7 @@ fn job(w: usize, n: u32) -> Box<Claimed> {
         outgoing: Outgoing {
             provider: PROVIDER.to_owned(),
             destination: DESTINATION.to_owned(),
+            tenant_id: workspace(w),
             workspace_id: workspace(w),
             fleet_id: id(FLEET_ID),
             turn_id: event(w, n),

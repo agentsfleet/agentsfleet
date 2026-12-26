@@ -325,7 +325,7 @@ pub(super) async fn address_head(held: &Held, address: &str) -> Checked {
 /// to a member of its tenant, as the OAuth callback would.
 pub(super) async fn link_slack_person(
     held: &Held,
-    workspace: &Uuid7,
+    _workspace: &Uuid7,
     team: &str,
     person: &str,
 ) -> Checked {
@@ -341,17 +341,17 @@ pub(super) async fn link_slack_person(
     .insert(&mut *connection)
     .await?;
     sqlx::query(
-        "INSERT INTO connector.installs (id, provider, external_account_id, workspace_id, created_at, updated_at) \
+        "INSERT INTO connector.installs (id, provider, external_account_id, tenant_id, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, now(), now())",
     )
     .bind(afd_db::test_util::mint_id())
     .bind(afd_connector::Provider::Slack.id())
     .bind(team)
-    .bind(workspace)
+    .bind(&held.tenant)
     .execute(&mut *connection)
     .await?;
     let linked =
-        afd_connector::grant::link_person(&mut connection, workspace, team, person, &subject)
+        afd_connector::grant::link_person(&mut connection, &held.tenant, team, person, &subject)
             .await?;
     if linked == 1 {
         Ok(())

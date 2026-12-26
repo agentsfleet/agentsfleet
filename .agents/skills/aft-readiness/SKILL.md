@@ -7,7 +7,7 @@ description: Co-drive live readiness verification (Tracks E–I) on dev with out
 
 Deterministic Continuous Integration (CI) suites prove unit and integration plumbing. `aft-readiness` proves the live deployed system under real end-user goals. It covers multi-hour soak load, 24-hour scheduling, subagent isolation, live integrations, and an end-to-end durable-goal incident workflow.
 
-Run after [setup-environment](../setup-environment/SKILL.md) has primed the target environment and acceptance is green.
+Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and acceptance is green.
 
 ## Operating rules
 
@@ -55,7 +55,7 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
    agentsfleet workspace show --json
    ```
    Read back `agentsfleet workspace show --json` before every mutating batch to confirm workspace targeting.
-2. **Single-tenant integration guard (`O-04`):** Slack uses repointing installs and GitHub uses exclusive installs across `connector.installs`. Before Track H or Track I, verify no parallel run binds Slack or GitHub elsewhere on `dev`.
+2. **Single-tenant integration guard (`O-04`):** App connections and MCP servers are organization-scoped (`/settings/apps`, `/v1/tenants/me/connectors*`, `/v1/tenants/me/mcp-servers*`) and shared by every workspace in the organization. Slack uses repointing installs and GitHub uses exclusive installs across `connector.installs`. Before Track H or Track I, verify no parallel run binds Slack or GitHub elsewhere on `dev`.
 3. **Observability & baseline check:**
    - Confirm Prometheus, Loki, and Tempo read access using `agentsfleet-fleets-investigation-service-token` under owner-approved `ALLOW_VAULT_READS=1`. Never print the token.
    - Record commit SHA, build versions, default model, and start time (`MMM DD, YYYY: HH:MM AM/PM IST (HH:MM AM/PM UTC)`). Also record the starting Billing balance in the Notion ledger under `$NOTION_PARENT`.
@@ -91,7 +91,7 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
 ## Track F — Live PostHog Analytics & Overnight 24-Hour Scheduler Test
 
 ### F.1 Live PostHog analytics & privacy audit (owner watches Live Events stream)
-- Walk key UI and CLI flows: sign-in, workspace switch, fleet create, chat turn, and secret create. Also cover connector connect/disconnect (GitHub, Slack, MCP, optional Pushover), approval approve/deny, and settings update.
+- Walk key UI and CLI flows: sign-in, workspace switch, New fleet repository/branch picker and fleet create, chat turn, and host-required workspace secret create (`/w/<WORKSPACE_ID>/secrets`). Also cover organization app connect/disconnect (`/settings/apps`: GitHub, Slack, MCP with inline write-only credentials, optional Pushover), approval approve/deny, and settings update.
 - **Verify in PostHog live ingestion:**
   - Expected events arrive with exact declared event names and fixed-vocabulary properties.
   - **Privacy proof:** Confirm zero secret values, prompt bodies, raw tokens, or canary strings (`CANARY_VAULT`, `CANARY_DOC`, `CANARY_PII`). Verify `ph-no-capture` and `ph-no-record` on secret dialogs and session replays.
@@ -123,14 +123,14 @@ Run live in `$WORKSPACE` and verify both web UI activity traces and backend rece
 Verify every live integration end-to-end with the owner completing OAuth / subscription connects where required:
 
 1. **H.1 Web search (`web_search` / Exa via `search-exa`):** Verify live search results and error handling. Confirm the `search-exa` platform key never appears in runner memory, tool outputs, logs, or transcripts.
-2. **H.2 Hosted & custom MCP servers:** Connect Notion MCP, Sentry MCP (if configured), and one custom MCP server via OAuth or `custom_secret`. Run tool discovery, tool calls, and probe failure plus retry. Revoke a grant from one fleet while keeping a sibling fleet working.
+2. **H.2 Hosted & custom MCP servers:** Connect Notion MCP, Sentry MCP (if configured), and one custom MCP server via OAuth or an inline write-only token in organization **Apps & tools** (`/settings/apps`). Confirm only credential presence (`has_token`) is returned, blank edits preserve tokens only when endpoint/auth/header match, routing changes require rotation, and saving with `No authentication` clears the saved token. Run tool discovery, tool calls, and probe failure plus retry. Restrict access on one fleet in `Summary → Can access` while keeping a sibling fleet working.
 3. **H.3 Slack:** Test a live `@mention` in `$SLACK_CHANNEL`, thread reply, outbound `message`, and interactive approval. Verify thread correlation and zero secret or canary leakage.
 4. **H.4 Notion:** Test live read, search, and write pages via Notion MCP. Verify OAuth refresh works across token expiry without exposing `refresh_token` to the runner.
-5. **H.5 Zoho & GitHub:** Connect via live OAuth and run real read/write calls via minted credentials. Verify repo-scoped GitHub binding and confirm disconnect revokes subsequent access.
+5. **H.5 Zoho & GitHub:** Connect once at the organization level (`/settings/apps`) via live OAuth and run real read/write calls via minted credentials across both `$WORKSPACE` and `$SOAK_WORKSPACE_B`. Verify New fleet repository & branch selection (`Choose repositories` + `Configure branches`), existing-fleet `Summary → Repositories` edits and removal confirmation, per-fleet `Restrict` / `Allow` reflection, and confirm disconnect blocks new fleet starts with selected repos while surfacing the banner on existing fleets.
 6. **H.6 Pushover (`notify`) — Optional / Product-Gated (`PR-01`):**
    - **Default (`ENABLE_PUSHOVER=0`):** Record as `SKIPPED (product-gated PR-01)`. Do not block launch readiness on third-party mobile app setup until mobile notifications are finalized.
    - **When explicitly enabled (`ENABLE_PUSHOVER=1`):** Verify `notify` stays hidden before connect and after disconnect. Confirm callback strips `pushover_user_key`, phone receipt arrives outside `QUIET_HOURS`, secrets scrub, retries dedup (`OncePerTurn`), and quiet hours suppress alerts.
-7. **H.7 Host-bound `custom_secret` & redirect fence:** Save `token`, `basic`, and `headers` shapes and verify host auto-attachment without `${secrets.…}` placeholders (including PostHog API). Save two secrets for one host, then verify `http_request` refuses without `secret` and signs in with the one it names. Hit a live `302` cross-origin redirect and prove credentials never forward.
+7. **H.7 Host-bound `custom_secret` & redirect fence:** Verify `/w/<WORKSPACE_ID>/secrets` requires **Sends to** (accepting hostnames and `http(s)://` URLs normalized to lowercase host, rejecting URL credentials and empty hosts) and stays workspace-isolated. Save `token`, `basic`, and `headers` shapes and verify host auto-attachment without `${secrets.…}` placeholders (including PostHog API). Save two secrets for one host, then verify `http_request` refuses without `secret` and signs in with the one it names. Hit a live `302` cross-origin redirect and prove credentials never forward.
 
 ---
 

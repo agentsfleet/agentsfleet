@@ -1,3 +1,3 @@
-SELECT workspace_id
+SELECT tenant_id
 FROM connector.installs
 WHERE provider = $1 AND external_account_id = $2

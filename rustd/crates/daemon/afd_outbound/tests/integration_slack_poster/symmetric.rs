@@ -197,6 +197,7 @@ async fn integration_github_poster_delivers_and_dedupes_retry() {
     let job = Outgoing {
         provider: Provider::GitHub.id().to_owned(),
         destination: r#"{"repository":"acme/web","number":42,"installation_id":77}"#.to_owned(),
+        tenant_id: fixture.tenant().clone(),
         workspace_id: fixture.workspace().clone(),
         fleet_id: fixture.fleet().clone(),
         turn_id: fixture.event().clone(),
@@ -256,6 +257,7 @@ fn outgoing_job(
     Outgoing {
         provider: provider.id().to_owned(),
         destination: destination.to_owned(),
+        tenant_id: fixture.tenant().clone(),
         workspace_id: fixture.workspace().clone(),
         fleet_id: fixture.fleet().clone(),
         turn_id: fixture.event().clone(),

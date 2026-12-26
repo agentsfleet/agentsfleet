@@ -15,12 +15,12 @@ const { disconnectConnectorActionMock, captureProductEventMock } = vi.hoisted(()
 }));
 vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: captureProductEventMock }));
 vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks")).nextNavigationMock());
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({
+vi.mock("@/app/(dashboard)/settings/apps/connector-actions", () => ({
   disconnectConnectorAction: disconnectConnectorActionMock,
 }));
-import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
-import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
-import { ConnectorsUnavailable } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/ConnectorsUnavailable";
+import ConnectedAppsLayout from "@/app/(dashboard)/settings/apps/layout";
+import IntegrationsConnectors from "@/app/(dashboard)/settings/apps/components/IntegrationsConnectors";
+import { ConnectorsUnavailable } from "@/app/(dashboard)/settings/apps/components/ConnectorsUnavailable";
 import { type ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { EVENTS } from "@/lib/analytics/events";
 
@@ -383,4 +383,21 @@ it("searches connected apps, clears the query, and focuses the MCP section", () 
   mcp.id = "mcp-list-unavailable";
   fireEvent.click(screen.getByRole("button", {name: "MCP servers"}));
   expect(scroll).toHaveBeenCalledOnce();
+});
+
+it("starts and disconnects organization apps without a workspace query parameter", async () => {
+  const location = stubWindowLocation();
+  disconnectConnectorActionMock.mockResolvedValue({ ok: true, data: undefined });
+  try {
+    render(React.createElement(IntegrationsConnectors, {
+      catalog: [SLACK, { ...GITHUB, connected: true, label: "acme" }],
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Slack" }));
+    expect(location.assigned).toEqual(["/api/connectors/slack/start"]);
+    fireEvent.click(screen.getByRole("button", { name: "GitHub" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect GitHub" }));
+    await waitFor(() => expect(disconnectConnectorActionMock).toHaveBeenCalledWith("github", undefined));
+  } finally {
+    location.restore();
+  }
 });

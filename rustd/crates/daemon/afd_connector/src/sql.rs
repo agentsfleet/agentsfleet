@@ -32,11 +32,11 @@ pub const CLAIM_INSTALL: &str = include_str!("sql/claim_install.sql");
 /// `$1` workspace · `$2` provider · `$3` webhook id · `$4` external account id.
 pub const SET_INSTALL_WEBHOOK_ID: &str = include_str!("sql/set_install_webhook_id.sql");
 
-/// Lists every provider installation owned by one workspace with its public
+/// Lists every provider installation owned by one organization with its public
 /// metadata.
 ///
-/// `$1` workspace.
-pub const SELECT_WORKSPACE_INSTALLS: &str = include_str!("sql/select_workspace_installs.sql");
+/// `$1` tenant.
+pub const SELECT_TENANT_INSTALLS: &str = include_str!("sql/select_tenant_installs.sql");
 
 /// Atomically claims due dynamic webhook installations via `UPDATE … FOR UPDATE SKIP LOCKED`.
 ///
@@ -48,10 +48,10 @@ pub const SELECT_WORKSPACE_INSTALLS: &str = include_str!("sql/select_workspace_i
 /// cutoff · `$4` claim timestamp text (RFC 3339) · `$5` batch limit.
 pub const CLAIM_STALE_WEBHOOKS: &str = include_str!("sql/claim_stale_webhooks.sql");
 
-/// Reads one provider installation row and its public metadata for a workspace.
+/// Reads one provider installation row and its public metadata for an organization.
 ///
-/// `$1` workspace · `$2` provider.
-pub const SELECT_WORKSPACE_INSTALL: &str = include_str!("sql/select_workspace_install.sql");
+/// `$1` tenant · `$2` provider.
+pub const SELECT_TENANT_INSTALL: &str = include_str!("sql/select_tenant_install.sql");
 
 /// Lists the published apps whose own server one workspace holds.
 ///
@@ -78,12 +78,12 @@ pub const SELECT_HOSTED_MCP_SERVERS: &str = include_str!("sql/select_hosted_mcp_
 /// [`Grants::land`]: crate::grant::Grants::land
 pub const RELEASE_OTHER_INSTALLS: &str = include_str!("sql/release_other_installs.sql");
 
-/// Forgets an account's routing rows when a workspace disconnects a provider.
+/// Forgets an account's routing rows when an organization disconnects a provider.
 ///
-/// Scoped to the workspace as well as the provider: a disconnect must not
-/// remove a row another workspace owns, and the two-column predicate is what
+/// Scoped to the organization as well as the provider: a disconnect must not
+/// remove a row another organization owns, and the two-column predicate is what
 /// makes that a property of the statement rather than of the caller.
-pub const DELETE_WORKSPACE_INSTALLS: &str = include_str!("sql/delete_workspace_installs.sql");
+pub const DELETE_TENANT_INSTALLS: &str = include_str!("sql/delete_tenant_installs.sql");
 
 /// Remembers a connect's nonce digest until the state expires.
 ///

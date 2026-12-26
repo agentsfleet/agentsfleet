@@ -133,6 +133,49 @@ impl Fixture {
         self.seed_at(&self.workspace, name, plaintext).await;
     }
 
+    async fn seed_tenant(&self, name: &str, plaintext: &[u8]) {
+        let envelope = Sealer::new()
+            .seal(
+                &self.kek,
+                &Aad::tenant_secret_current(self.tenant.as_str(), name),
+                plaintext,
+            )
+            .expect("the tenant fixture envelope seals");
+        self.insert_tenant(name, &envelope).await;
+    }
+
+    async fn insert_tenant(&self, name: &str, envelope: &Envelope) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query(
+            "INSERT INTO vault.tenant_secrets \
+               (id, tenant_id, key_name, dek_ciphertext, dek_nonce, dek_tag, \
+                secret_nonce, secret_ciphertext, secret_tag, kek_version, meta_kind, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'connection', now(), now()) \
+             ON CONFLICT (tenant_id, key_name) DO UPDATE SET \
+               dek_ciphertext = EXCLUDED.dek_ciphertext, \
+               dek_nonce = EXCLUDED.dek_nonce, \
+               dek_tag = EXCLUDED.dek_tag, \
+               secret_nonce = EXCLUDED.secret_nonce, \
+               secret_ciphertext = EXCLUDED.secret_ciphertext, \
+               secret_tag = EXCLUDED.secret_tag, \
+               kek_version = EXCLUDED.kek_version, \
+               updated_at = now()",
+        )
+        .bind(mint_id())
+        .bind(&self.tenant)
+        .bind(name)
+        .bind(envelope.wrapped_dek())
+        .bind(envelope.dek_nonce().as_slice())
+        .bind(envelope.dek_tag().as_slice())
+        .bind(envelope.payload_nonce().as_slice())
+        .bind(envelope.payload_ciphertext())
+        .bind(envelope.payload_tag().as_slice())
+        .bind(envelope.kek_version())
+        .execute(&mut *connection)
+        .await
+        .expect("the tenant vault fixture row inserts");
+    }
+
     async fn seed_at(&self, workspace: &Uuid7, name: &str, plaintext: &[u8]) {
         let envelope = Sealer::new()
             .seal(&self.kek, &Aad::new(workspace.as_str(), name), plaintext)
@@ -248,10 +291,6 @@ impl Fixture {
             .execute(&mut *connection)
             .await
             .expect("the selection points at the entry");
-    }
-
-    async fn insert(&self, name: &str, envelope: &Envelope) {
-        self.insert_at(&self.workspace, name, envelope).await;
     }
 
     async fn insert_at(&self, workspace: &Uuid7, name: &str, envelope: &Envelope) {

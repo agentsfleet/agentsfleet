@@ -144,7 +144,7 @@ pub(crate) async fn complete<D: TenantPlane>(
         return Err(unconfigured());
     };
     let secret = state_secret(&services, admin).await?;
-    let (workspace, spent) = verify_and_spend_callback(
+    let (_tenant, spent) = verify_and_spend_callback(
         &services,
         &secret,
         provider,
@@ -154,23 +154,13 @@ pub(crate) async fn complete<D: TenantPlane>(
         &params.state,
     )
     .await?;
-    finish_callback(
-        services.as_ref(),
-        admin,
-        &secret,
-        &workspace,
-        provider,
-        &spent,
-        &params,
-    )
-    .await
+    finish_callback(services.as_ref(), admin, &secret, provider, &spent, &params).await
 }
 
 async fn finish_callback<D: TenantPlane>(
     services: &D,
     admin: &Uuid7,
     secret: &SecretBytes,
-    workspace: &Uuid7,
     provider: Provider,
     spent: &afd_connector::Spent,
     params: &CallbackParams,
@@ -197,8 +187,8 @@ async fn finish_callback<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
     match landed {
-        Landed::Connected => Ok(connected(services, workspace)),
-        Landed::Disconnected => Ok(disconnected(services, workspace)),
+        Landed::Connected => Ok(connected(services, provider)),
+        Landed::Disconnected => Ok(disconnected(services, provider)),
         Landed::NotConfigured => Err(unconfigured()),
     }
 }
@@ -307,15 +297,15 @@ async fn verify_and_spend_callback<D: TenantPlane>(
             services.now(),
         )
         .map_err(|rejected| state_refused(provider, rejected.reason()))?;
-    // Step 2 — re-authorise the workspace (including OWNER_ONLY role withholding)
+    // Step 2 — re-authorise the organization (including OWNER_ONLY role withholding)
     // BEFORE spending the single-use nonce.
-    let workspace = Uuid7::parse(verified.workspace())
+    let tenant = Uuid7::parse(verified.tenant())
         .map_err(|_unparseable| state_refused(provider, Rejected::Malformed.reason()))?;
     let http_method = Method::from_bytes(method.as_bytes()).unwrap_or(Method::POST);
-    let _owned = afd_http::auth::authorize_workspace(
+    let _owned = afd_http::auth::authorize_tenant(
         services.as_ref(),
         principal,
-        &workspace,
+        &tenant,
         &http_method,
         afd_http::route::ConnectorRoute::Complete.meta().scopes,
     )
@@ -327,7 +317,7 @@ async fn verify_and_spend_callback<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_WRITE))?
         .ok_or_else(|| state_refused(provider, REASON_SLOT_SPENT))?;
-    Ok((workspace, spent))
+    Ok((tenant, spent))
 }
 
 /// One optional query parameter, percent-decoded (`UZ-REQ-001` on broken escapes).

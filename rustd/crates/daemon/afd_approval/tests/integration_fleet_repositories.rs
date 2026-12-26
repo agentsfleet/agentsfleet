@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use af_core::id::Uuid7;
 use afd_api_wire::access::{namespace, provider};
-use afd_approval::{AddRepositoryOutcome, RemoveRepositoryOutcome, RestrictOutcome};
+use afd_approval::{
+    AddRepositoryOutcome, RemoveRepositoryOutcome, RestrictOutcome, UpdateRepositoryOutcome,
+};
 use tokio::sync::Barrier;
 
 use crate::access_lane::{SENTRY, repositories, restrict};
@@ -175,13 +177,148 @@ async fn append_only_tables_refuse_updates() {
         "unexpected error: {err}"
     );
 
-    let err = sqlx::query("UPDATE fleet.repositories SET base_branch = 'x' WHERE id = $1")
-        .bind(&repo)
+    let updated = sqlx::query(
+        "UPDATE fleet.repositories SET base_branch = 'release', updated_at = now() WHERE id = $1",
+    )
+    .bind(&repo)
+    .execute(&mut *lane.connection().await)
+    .await
+    .expect("repositories allows updating base_branch in place");
+    assert_eq!(updated.rows_affected(), 1);
+}
+
+#[tokio::test]
+async fn fleet_repositories_update_basename_conflict_and_archived_guards() {
+    let lane = Lane::isolated().await;
+    let store = repositories(&lane);
+
+    let AddRepositoryOutcome::Added(first) = store
+        .add(
+            &lane.workspace,
+            &lane.fleet,
+            provider::GITHUB,
+            "acme/web",
+            Some("main"),
+            NOW,
+        )
+        .await
+        .expect("add first")
+    else {
+        unreachable!("expected Added");
+    };
+    let first_id = Uuid7::parse(&first.id).expect("uuid");
+
+    // Basename collision with another org/repo is refused.
+    assert_eq!(
+        store
+            .add(
+                &lane.workspace,
+                &lane.fleet,
+                provider::GITHUB,
+                "other/WEB",
+                None,
+                NOW,
+            )
+            .await
+            .expect("basename conflict"),
+        AddRepositoryOutcome::BasenameConflict
+    );
+
+    // Update base_branch in place, then clear back to None.
+    let UpdateRepositoryOutcome::Updated(with_branch) = store
+        .update(&lane.workspace, &lane.fleet, &first_id, Some("release/v2"))
+        .await
+        .expect("update branch")
+    else {
+        unreachable!("expected Updated");
+    };
+    assert_eq!(with_branch.base_branch.as_deref(), Some("release/v2"));
+
+    let UpdateRepositoryOutcome::Updated(cleared) = store
+        .update(&lane.workspace, &lane.fleet, &first_id, None)
+        .await
+        .expect("clear branch")
+    else {
+        unreachable!("expected Updated");
+    };
+    assert_eq!(cleared.base_branch, None);
+
+    assert_absent_and_archived_repository_guards(&lane, &store, &first_id).await;
+}
+
+async fn assert_absent_and_archived_repository_guards(
+    lane: &Lane,
+    store: &afd_approval::FleetRepositories,
+    first_id: &Uuid7,
+) {
+    let absent_id = afd_db::test_util::mint_id();
+    assert_eq!(
+        store
+            .update(&lane.workspace, &lane.fleet, &absent_id, Some("main"))
+            .await
+            .expect("absent repo"),
+        UpdateRepositoryOutcome::RepositoryAbsent
+    );
+    assert_eq!(
+        store
+            .add(
+                &lane.workspace,
+                &absent_id,
+                provider::GITHUB,
+                "acme/a",
+                None,
+                NOW
+            )
+            .await
+            .expect("add absent fleet"),
+        AddRepositoryOutcome::FleetAbsent
+    );
+    assert_eq!(
+        store
+            .update(&lane.workspace, &absent_id, first_id, Some("main"))
+            .await
+            .expect("update absent fleet"),
+        UpdateRepositoryOutcome::FleetAbsent
+    );
+    assert_eq!(
+        store
+            .remove(&lane.workspace, &absent_id, first_id)
+            .await
+            .expect("remove absent fleet"),
+        RemoveRepositoryOutcome::FleetAbsent
+    );
+
+    sqlx::query("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
+        .bind(&lane.fleet)
         .execute(&mut *lane.connection().await)
         .await
-        .expect_err("repositories must reject UPDATE");
-    assert!(
-        err.to_string().contains("permission denied") || err.to_string().contains("append-only"),
-        "unexpected error: {err}"
+        .expect("archive fleet");
+    assert_eq!(
+        store
+            .add(
+                &lane.workspace,
+                &lane.fleet,
+                provider::GITHUB,
+                "acme/new",
+                None,
+                NOW
+            )
+            .await
+            .expect("add archived"),
+        AddRepositoryOutcome::FleetArchived
+    );
+    assert_eq!(
+        store
+            .update(&lane.workspace, &lane.fleet, first_id, Some("main"))
+            .await
+            .expect("update archived"),
+        UpdateRepositoryOutcome::FleetArchived
+    );
+    assert_eq!(
+        store
+            .remove(&lane.workspace, &lane.fleet, first_id)
+            .await
+            .expect("remove archived"),
+        RemoveRepositoryOutcome::FleetArchived
     );
 }

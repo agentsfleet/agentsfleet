@@ -38,13 +38,19 @@ impl Github {
         scope: &super::DurableTaskScope,
         installation: u64,
     ) -> Result<()> {
+        let tenant_id: af_core::id::Uuid7 = sqlx::query_scalar(include_str!(
+            "../../run/sql/run/select_workspace_tenant.sql"
+        ))
+        .bind(&scope.workspace_id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(crate::error::query(
+            "resolve workspace tenant for task authority",
+        ))?
+        .ok_or(super::DurableTaskRefusal::InvalidTarget)?;
         if is_restricted_on(connection, &scope.fleet_id, namespace::VAULT, "github").await?
-            || !crate::run::Runs::hold_install_on(
-                connection,
-                &scope.workspace_id,
-                &installation.to_string(),
-            )
-            .await?
+            || !crate::run::Runs::hold_install_on(connection, &tenant_id, &installation.to_string())
+                .await?
         {
             return Err(super::DurableTaskRefusal::InvalidTarget.into());
         }
@@ -79,7 +85,19 @@ impl Github {
             .plane
             .mint_durable_task_reader_for_scope(scope, clock::now())
             .await?;
-        let installation = self.workspace_installation(&scope.workspace_id).await?;
+        let mut connection = self.plane.runs.pool().acquire().await?;
+        let tenant_id: af_core::id::Uuid7 = sqlx::query_scalar(include_str!(
+            "../../run/sql/run/select_workspace_tenant.sql"
+        ))
+        .bind(&scope.workspace_id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(crate::error::query(
+            "resolve workspace tenant for task session",
+        ))?
+        .ok_or(super::DurableTaskRefusal::InvalidTarget)?;
+        drop(connection);
+        let installation = self.tenant_installation(&tenant_id).await?;
         Ok(Session::new(&self.client, credential, installation, true))
     }
 
@@ -105,7 +123,7 @@ impl Github {
             .mint_scope(run.runner_id, run.run_id, run.fencing_token)
             .await?
             .ok_or(super::DurableTaskRefusal::StaleState)?;
-        let installation = self.workspace_installation(&scope.workspace_id).await?;
+        let installation = self.tenant_installation(&scope.tenant_id).await?;
         Ok(Session::new(
             &self.client,
             credential,
@@ -114,21 +132,22 @@ impl Github {
         ))
     }
 
-    async fn workspace_installation(&self, workspace_id: &af_core::id::Uuid7) -> Result<u64> {
+    async fn tenant_installation(&self, tenant_id: &af_core::id::Uuid7) -> Result<u64> {
         let handle = self
             .plane
             .vault
-            .find(workspace_id, "github")
+            .tenant_load_with_kind(tenant_id, "github")
             .await?
+            .filter(|opened| opened.kind == afd_vault::Kind::Connection)
             .ok_or(super::DurableTaskRefusal::InvalidTarget)?;
-        let handle: serde_json::Value =
-            serde_json::from_slice(handle.expose()).map_err(af_core::json::Unreadable::from)?;
+        let handle: serde_json::Value = serde_json::from_slice(handle.bytes.expose())
+            .map_err(af_core::json::Unreadable::from)?;
         let installation = afd_credential::credential::github::installation(&handle)
             .ok_or(super::DurableTaskRefusal::InvalidTarget)?;
         if !self
             .plane
             .runs
-            .holds_install(workspace_id, "github", &installation.to_string())
+            .holds_install(tenant_id, "github", &installation.to_string())
             .await?
         {
             return Err(super::DurableTaskRefusal::InvalidTarget.into());

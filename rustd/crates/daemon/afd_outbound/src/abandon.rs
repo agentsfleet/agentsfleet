@@ -84,6 +84,7 @@ mod tests {
                 provider: "slack".to_owned(),
                 destination: r#"{"channel_id":"C0SECRET","thread_ts":"1700000000.000100"}"#
                     .to_owned(),
+                tenant_id: afd_db::test_util::mint_id(),
                 workspace_id: afd_db::test_util::mint_id(),
                 fleet_id: afd_db::test_util::mint_id(),
                 turn_id: afd_db::test_util::mint_id(),

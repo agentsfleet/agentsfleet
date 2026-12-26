@@ -145,7 +145,7 @@ async fn verify_workspace_hmac<D: IngressPlane>(
         .ok_or_else(|| wall(WallRefusal::Signature))?;
     let secret = services
         .connectors()
-        .workspace_webhook_secret(&workspace, request.provider)
+        .tenant_webhook_secret(&workspace, request.provider)
         .await
         .map_err(Refusal::at(EVENT_PLATFORM))?
         .ok_or_else(|| wall(WallRefusal::Signature))?;

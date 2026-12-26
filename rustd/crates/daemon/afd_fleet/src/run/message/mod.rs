@@ -75,12 +75,8 @@ impl RunService {
         let (provider, destination) = if let Some(target) = channel {
             (
                 Provider::Slack,
-                self.proactive_slack_destination(
-                    &standing.workspace_id,
-                    &standing.fleet_id,
-                    target,
-                )
-                .await?,
+                self.proactive_slack_destination(&standing.tenant_id, &standing.fleet_id, target)
+                    .await?,
             )
         } else {
             let reply = {
@@ -107,6 +103,7 @@ impl RunService {
             run_id,
             fleet_id,
             workspace_id,
+            tenant_id,
             turn_id,
             ..
         } = standing;
@@ -114,6 +111,7 @@ impl RunService {
             provider,
             destination,
             workspace_id,
+            tenant_id,
             fleet_id,
             turn_id,
             run_id,
@@ -122,11 +120,11 @@ impl RunService {
         })
     }
 
-    /// Proves Slack is connected in the workspace for a boundary-parsed
+    /// Proves Slack is connected in the organization for a boundary-parsed
     /// proactive channel target before the handler delivers the message.
     async fn proactive_slack_destination(
         &self,
-        workspace_id: &Uuid7,
+        tenant_id: &Uuid7,
         fleet_id: &Uuid7,
         target: &ChannelTarget,
     ) -> Result<String> {
@@ -143,7 +141,7 @@ impl RunService {
         }
         let connected = self
             .vault
-            .find_on_with_kind(&mut connection, workspace_id, Provider::Slack.grant_key())
+            .tenant_load_on_with_kind(&mut connection, tenant_id, Provider::Slack.grant_key())
             .await?
             .is_some_and(|entry| entry.kind == Kind::Connection);
         if !connected {
@@ -201,52 +199,64 @@ impl RunService {
             .ok_or_else(run_not_found)
     }
 
-    /// `text` with all workspace `custom_secret` sign-ins and enabled hosted MCP
-    /// access tokens masked.
+    /// `text` with all workspace `custom_secret` sign-ins and enabled organization
+    /// MCP credentials masked.
     async fn mask_with(&self, standing: &Standing, text: &str) -> Result<String> {
-        let scrub = self.workspace_scrubber(&standing.workspace_id).await?;
+        let scrub = self
+            .workspace_scrubber(&standing.tenant_id, &standing.workspace_id)
+            .await?;
         Ok(scrub.text(text).into_owned())
     }
 
     /// Builds one scrubber covering the fleet's installed check plus every
-    /// workspace `custom_secret` and enabled hosted MCP `access_token`.
+    /// workspace `custom_secret` and enabled organization MCP credential.
     pub(super) async fn scrubber_for(&self, standing: &Standing) -> Result<Scrub> {
         self.installed_for(standing).await?;
-        self.workspace_scrubber(&standing.workspace_id).await
+        self.workspace_scrubber(&standing.tenant_id, &standing.workspace_id)
+            .await
     }
 
     /// Builds a [`Scrub`] over every workspace `custom_secret` (including
     /// derived HTTP Basic base64 pairs and custom headers) and every enabled
-    /// hosted MCP server's `access_token`.
+    /// organization MCP server's inline token or hosted `access_token`.
     ///
     /// Concurrently-deleted or unplaceable rows are omitted cleanly rather than
     /// aborting scrubbing with `AGENTSFLEET_CREDENTIAL_MISSING`.
-    pub(super) async fn workspace_scrubber(&self, workspace_id: &Uuid7) -> Result<Scrub> {
+    pub(super) async fn workspace_scrubber(
+        &self,
+        tenant_id: &Uuid7,
+        workspace_id: &Uuid7,
+    ) -> Result<Scrub> {
         let entries = self.vault.directory().list(workspace_id).await?;
         let enabled_mcp = {
             let mut connection = self.runs.pool().acquire().await?;
-            afd_connector::mcp::McpServers::list_enabled_on(&mut connection, workspace_id)
+            afd_connector::mcp::McpServers::list_enabled_on(&mut connection, tenant_id)
                 .await
-                .map_err(crate::error::query("list enabled workspace mcp servers"))?
+                .map_err(crate::error::query("list enabled organization mcp servers"))?
         };
         let hosted_mcp = crate::run::deliver::hosted_mcp_allowed(&enabled_mcp);
-        let mut names: Vec<&str> = entries
+        let workspace_names: Vec<&str> = entries
             .iter()
             .filter(|entry| entry.kind() == Some(Kind::CustomSecret))
             .map(|entry| entry.name.as_str())
             .collect();
-        for name in &hosted_mcp {
-            if !names.contains(name) {
-                names.push(*name);
+        let mut tenant_names: Vec<&str> = Vec::new();
+        for server in &enabled_mcp {
+            if let Some(secret) = server.secret_name.as_deref()
+                && !tenant_names.contains(&secret)
+            {
+                tenant_names.push(secret);
             }
         }
-        if names.is_empty() {
+        if workspace_names.is_empty() && tenant_names.is_empty() {
             return Ok(Scrub::of_values(std::iter::empty::<(String, &str)>())?);
         }
         let secrets = afd_credential::secrets::scrub_secrets(
             &self.vault,
+            tenant_id,
             workspace_id,
-            &names,
+            &workspace_names,
+            &tenant_names,
             &hosted_mcp,
             self.broker.connectors(),
         )

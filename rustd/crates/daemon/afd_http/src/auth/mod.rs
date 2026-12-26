@@ -23,7 +23,8 @@ use crate::route::Guard;
 pub use self::guard::{Challenge, Gate, prove, reject};
 pub use self::identity::RunnerIdentity;
 pub use self::ownership::{
-    Acting, DETAIL_NOT_YOURS, Owned, Owner, WorkspaceContext, authorize_workspace, own,
+    Acting, DETAIL_NOT_YOURS, OrgContext, Owned, Owner, TenantOwned, WorkspaceContext,
+    authorize_tenant, authorize_workspace, own, own_tenant,
 };
 pub use self::person::PersonIdentity;
 pub use self::request::{

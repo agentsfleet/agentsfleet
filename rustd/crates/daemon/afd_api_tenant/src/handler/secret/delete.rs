@@ -1,9 +1,8 @@
-//! `DELETE /v1/workspaces/{workspace_id}/secrets/{name}` — removing a secret
-//! or disconnecting the connector whose handle it holds.
+//! `DELETE /v1/workspaces/{workspace_id}/secrets/{name}` — removing a
+//! workspace secret.
 
 use std::sync::Arc;
 
-use afd_connector::Forgotten;
 use afd_vault::{Deleted, SecretName};
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
@@ -11,11 +10,9 @@ use http::StatusCode;
 
 use crate::auth::{Acting, WorkspaceContext};
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, WorkspaceConnectors as _, WorkspaceSecrets as _};
+use crate::services::{TenantPlane, WorkspaceSecrets as _};
 
-use super::support::{
-    delete_refusal, may_disconnect, provider_named, require_system_scope, writable_checkpoint,
-};
+use super::support::{delete_refusal, require_system_scope, writable_checkpoint};
 use super::{EVENT_DELETE, SecretPath};
 
 /// `DELETE /v1/workspaces/{workspace_id}/secrets/{name}` — remove one.
@@ -27,9 +24,9 @@ use super::{EVENT_DELETE, SecretPath};
     summary = "Delete a secret from the workspace vault",
     description = concat!(
         "Deletes a secret; missing secrets also return 204. Models still using it cause 409 ",
-        "`UZ-VAULT-004`. Deleting a connector's `{provider}` secret also removes its event ",
-        "routing and requires `connector:write`. The workspace's `encryption-checkpoint` ",
-        "returns 403 `UZ-VAULT-006` and stays.",
+        "`UZ-VAULT-004`. Connected organization apps are managed under `/v1/tenants/me/connectors` ",
+        "and are not disconnected by deleting a workspace secret. The workspace's ",
+        "`encryption-checkpoint` returns 403 `UZ-VAULT-006` and stays.",
     ),
     params(
         afd_http::openapi::path::Secret,
@@ -52,20 +49,6 @@ pub(crate) async fn remove<D: TenantPlane>(
     writable_checkpoint(&name)?;
     if services.platform_admin_workspace() == Some(&owned.workspace) {
         require_system_scope(&principal, "delete", &name)?;
-    }
-    if let Some(provider) = provider_named(services.as_ref(), name.as_str(), EVENT_DELETE).await? {
-        may_disconnect(&principal)?;
-        match services
-            .connectors()
-            .forget(&owned.workspace, provider)
-            .await
-        {
-            Ok(Forgotten::Disconnected) => return Ok(StatusCode::NO_CONTENT.into_response()),
-            // The workspace may have saved a secret of its own under this name
-            // before an app took it, and only this route can remove one.
-            Ok(Forgotten::AlreadyAbsent) => {}
-            Err(refused) => return Err(delete_refusal(refused.is_still_referenced(), refused)),
-        }
     }
 
     match services.secrets().remove(&owned.workspace, &name).await {

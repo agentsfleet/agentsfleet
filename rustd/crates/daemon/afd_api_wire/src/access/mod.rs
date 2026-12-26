@@ -242,6 +242,47 @@ pub struct CreateFleetRepositoryRequest<'a> {
     pub base_branch: Option<Cow<'a, str>>,
 }
 
+/// Owned repository specification carried on `POST /v1/workspaces/{workspace_id}/fleets`.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct InitialFleetRepository {
+    /// Git provider (`github`, `gitlab`). Defaults to `github` when omitted.
+    #[serde(default)]
+    #[garde(skip)]
+    pub provider: GitProvider,
+    /// Qualified repository path (`owner/name` for GitHub, or `group/subgroup/name` for GitLab).
+    #[garde(
+        length(bytes, min = 3, max = 256),
+        custom(nul_free),
+        custom(valid_repository_for(&self.provider))
+    )]
+    pub repository: String,
+    /// Optional base branch to check out (`null` or omitted for repo default).
+    #[serde(default)]
+    #[garde(inner(
+        length(bytes, min = 1, max = 256),
+        custom(nul_free),
+        custom(valid_base_branch)
+    ))]
+    pub base_branch: Option<String>,
+}
+
+/// `PATCH /v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories/{repository_id}`.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateFleetRepositoryRequest<'a> {
+    /// Replacement base branch to check out, or `null` / empty to use the repository default.
+    #[serde(borrow, default)]
+    #[garde(inner(
+        length(bytes, min = 1, max = 256),
+        custom(nul_free),
+        custom(valid_base_branch)
+    ))]
+    pub base_branch: Option<Cow<'a, str>>,
+}
+
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "garde custom validator signature requires &()"
@@ -302,14 +343,15 @@ fn valid_base_branch(value: &str, (): &()) -> garde::Result {
     if trimmed.is_empty() {
         return Ok(());
     }
-    let lock_ext = std::path::Path::new(trimmed)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"));
-    let bad = trimmed.starts_with('-')
+    let bad_segment = trimmed.split('/').any(|part| {
+        part.is_empty() || part.starts_with('.') || part.to_ascii_lowercase().ends_with(".lock")
+    });
+    let bad = trimmed == "HEAD"
+        || trimmed.starts_with('-')
         || trimmed.starts_with('/')
         || trimmed.ends_with('/')
         || trimmed.ends_with('.')
-        || lock_ext
+        || bad_segment
         || trimmed.contains("..")
         || trimmed.contains("@{")
         || trimmed.contains("//")

@@ -2,9 +2,11 @@
 //
 // agentsfleet fleet repos list   --fleet <id>
 // agentsfleet fleet repos add    <repository> --fleet <id> [--provider github|gitlab] [--base <branch>]
+// agentsfleet fleet repos update <repository_id> --fleet <id> [--base <branch> | --clear-base]
 // agentsfleet fleet repos remove <repository_id> --fleet <id>
 
 import { Effect } from "effect";
+import { ValidationError } from "../../errors/index.ts";
 import { AGE_KEY, EMPTY_CELL } from "../../output/index.ts";
 import { HttpClient } from "../../services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
@@ -55,6 +57,8 @@ const REPOSITORY_ID_REQUIRED = "<repository_id> is required" as const;
 const REPOS_LIST_USAGE = "usage: agentsfleet fleet repos list --fleet <id>" as const;
 const REPOS_ADD_USAGE =
   "usage: agentsfleet fleet repos add <repository> --fleet <id> [--provider github|gitlab] [--base <branch>]" as const;
+const REPOS_UPDATE_USAGE =
+  "usage: agentsfleet fleet repos update <repository_id> --fleet <id> (--base <branch> | --clear-base)" as const;
 const REPOS_REMOVE_USAGE =
   "usage: agentsfleet fleet repos remove <repository_id> --fleet <id>" as const;
 
@@ -125,6 +129,55 @@ export const reposAddEffectFromArgs = Effect.fn("repos.add")(function* (
   });
 
   yield* output.success(`Repository ${repository} configured (${created.id ?? ""}).`, { ...created });
+});
+
+export const reposUpdateEffectFromArgs = Effect.fn("repos.update")(function* (
+  fleetIdFlag: string | undefined,
+  repositoryIdPositional: string | undefined,
+  baseBranchFlag: string | undefined,
+  clearBaseFlag: boolean,
+) {
+  const output = yield* Output;
+  const http = yield* HttpClient;
+  const workspaceId = yield* requireWorkspaceId;
+  const token = yield* resolveAuthToken;
+  const fleetIdRaw = yield* requireValue(fleetIdFlag, FLEET_REQUIRED, REPOS_UPDATE_USAGE);
+  const fleetId = yield* requireValidId(fleetIdRaw, FIELD_FLEET_ID, REPOS_UPDATE_USAGE);
+  const repositoryIdRaw = yield* requireValue(
+    repositoryIdPositional,
+    REPOSITORY_ID_REQUIRED,
+    REPOS_UPDATE_USAGE,
+  );
+  const repositoryId = yield* requireValidId(
+    repositoryIdRaw,
+    REPOSITORY_ID_FIELD,
+    REPOS_UPDATE_USAGE,
+  );
+  if (clearBaseFlag && baseBranchFlag !== undefined) {
+    return yield* Effect.fail(
+      new ValidationError({
+        detail: "pass either --base <branch> or --clear-base, not both",
+        suggestion: REPOS_UPDATE_USAGE,
+      }),
+    );
+  }
+  if (!clearBaseFlag && baseBranchFlag === undefined) {
+    return yield* Effect.fail(
+      new ValidationError({
+        detail: "pass --base <branch> or --clear-base",
+        suggestion: REPOS_UPDATE_USAGE,
+      }),
+    );
+  }
+  const updated = yield* http.request<FleetRepositoryRow>({
+    path: wsFleetRepositoryPath(workspaceId, fleetId, repositoryId),
+    method: HTTP_METHOD.patch,
+    body: { base_branch: clearBaseFlag ? null : baseBranchFlag },
+    token,
+  });
+
+  const label = updated.base_branch ?? "repository default";
+  yield* output.success(`Repository ${repositoryId} base branch set to ${label}.`, { ...updated });
 });
 
 export const reposRemoveEffectFromArgs = Effect.fn("repos.remove")(function* (

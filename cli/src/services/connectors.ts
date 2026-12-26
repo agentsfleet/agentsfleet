@@ -28,9 +28,9 @@ const nextAction = (provider: string, state: ConnectorState): string | undefined
     case CONNECTOR_STATE.unconfigured:
       return `Ask the platform administrator to configure the ${provider} App keys.`;
     case CONNECTOR_STATE.notConnected:
-      return `Connect ${provider} from the workspace connector settings.`;
+      return `Connect ${provider} from Apps & tools (/settings/apps).`;
     case CONNECTOR_STATE.reconnectRequired:
-      return `Reconnect ${provider} from the workspace connector settings.`;
+      return `Reconnect ${provider} from Apps & tools (/settings/apps).`;
     case CONNECTOR_STATE.connected:
       return undefined;
   }

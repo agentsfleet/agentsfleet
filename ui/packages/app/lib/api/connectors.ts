@@ -1,36 +1,38 @@
 import { z } from "zod";
 import { request } from "./client";
 
-// Connectors API client. The dashboard renders its cards from the published
-// app list (`getConnectorCatalog`): each app's name, description and search
-// keywords arrive from the backend, and nothing here re-declares them.
+// Organization-scoped Connectors API client (`/v1/tenants/me/connectors*`).
+// The dashboard renders its cards from the published app list
+// (`getConnectorCatalog`): each app's name, description and search keywords
+// arrive from the backend, and nothing here re-declares them.
 // Connecting is a redirect round-trip via `startConnect`, no token paste.
-// (Static vendor keys — Datadog/Grafana/Fly — are workspace `custom_secret`
-// sign-ins bound to their host, rather than connectors.)
-// One workspace response includes every provider's connection status and label.
-// Reads return public metadata only.
+// Static vendor keys are workspace `custom_secret` sign-ins bound to their
+// host rather than connectors. Reads return public metadata only.
 
 export interface ConnectorConnectStart {
   // The provider authorize/install URL the browser is redirected to. Carries the
-  // signed `state` that binds this workspace and guards CSRF at the callback.
-  // Same shape for every provider.
+  // signed `state` that binds this organization and guards CSRF at the callback.
   install_url: string;
+}
+
+function withWorkspaceQuery(path: string, workspaceId?: string | null): string {
+  if (!workspaceId) return path;
+  return `${path}?workspace_id=${encodeURIComponent(workspaceId)}`;
 }
 
 // `provider` is an app id sourced from the catalog at runtime; encode it as a
 // single path segment. The server action that reaches here re-validates the id's
 // shape, and the backend is the authority on which providers exist.
-const connectorPath = (provider: string, workspaceId: string): string =>
-  `/v1/workspaces/${encodeURIComponent(workspaceId)}/connectors/${encodeURIComponent(provider)}`;
+const connectorPath = (provider: string): string =>
+  `/v1/tenants/me/connectors/${encodeURIComponent(provider)}`;
 
 export async function startConnect(
   provider: string,
-  workspaceId: string,
   token: string,
-  options?: { traceparent?: string; signal?: AbortSignal },
+  options?: { workspaceId?: string | null; traceparent?: string; signal?: AbortSignal },
 ): Promise<ConnectorConnectStart> {
   return request<ConnectorConnectStart>(
-    `${connectorPath(provider, workspaceId)}/connect`,
+    withWorkspaceQuery(`${connectorPath(provider)}/connect`, options?.workspaceId),
     {
       method: "POST",
       ...(options?.signal ? { signal: options.signal } : {}),
@@ -42,20 +44,19 @@ export async function startConnect(
 
 export async function disconnectConnector(
   provider: string,
-  workspaceId: string,
   token: string,
+  workspaceId?: string | null,
 ): Promise<void> {
   return request<void>(
-    connectorPath(provider, workspaceId),
+    withWorkspaceQuery(connectorPath(provider), workspaceId),
     { method: "DELETE" },
     token,
   );
 }
 
-// `GET /v1/workspaces/{ws}/connectors` returns one entry per app — the
-// collection whose items are the per-provider status routes. `configured` is
-// platform-side (an operator saved the app's own credentials); `connected` is
-// this workspace's. A retired app is listed only while it is connected.
+// `GET /v1/tenants/me/connectors` returns one entry per app — the collection
+// whose items are the per-provider status routes. `configured` is platform-side;
+// `connected` is this organization's. A retired app is listed only while connected.
 
 const catalog = z.array(z.object({
   id: z.string(),
@@ -80,11 +81,11 @@ const catalog = z.array(z.object({
 export type ConnectorCatalogEntry = z.infer<typeof catalog>[number];
 
 export async function getConnectorCatalog(
-  workspaceId: string,
   token: string,
+  workspaceId?: string | null,
 ): Promise<ConnectorCatalogEntry[]> {
   const value = await request<unknown>(
-    `/v1/workspaces/${encodeURIComponent(workspaceId)}/connectors`,
+    withWorkspaceQuery("/v1/tenants/me/connectors", workspaceId),
     { method: "GET" },
     token,
   );

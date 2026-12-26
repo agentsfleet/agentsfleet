@@ -115,12 +115,7 @@ async fn integration_put_secret_preserves_404_precedence_and_gives_put_accurate_
     )
     .expect("github connection body");
     vault
-        .create(
-            &f.tenant_ws,
-            &SecretName::parse("github").expect("name"),
-            &gh_conn,
-            now,
-        )
+        .tenant_upsert(&f.tenant, "github", &gh_conn, now)
         .await
         .expect("seed github connection");
 

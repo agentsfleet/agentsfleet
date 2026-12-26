@@ -18,11 +18,15 @@ async fn an_app_no_row_lists_connects_as_an_unknown_provider() {
     let provider = FakeProvider::answering(&[&slack_answer(&fixture, BOT_TOKEN)]).await;
     let router = fixture.router(&provider);
     let status = format!(
-        "/v1/workspaces/{}/connectors/{}",
+        "/v1/tenants/me/connectors/{}?workspace_id={}",
+        PROVIDER.id(),
         fixture.workspace,
-        PROVIDER.id()
     );
-    let connect = format!("{status}/connect");
+    let connect = format!(
+        "/v1/tenants/me/connectors/{}/connect?workspace_id={}",
+        PROVIDER.id(),
+        fixture.workspace,
+    );
 
     let refused = send(&router, Method::POST, &connect, Some(&fixture.token), "").await;
     assert_unknown(refused).await;
@@ -78,9 +82,9 @@ async fn a_connect_started_with_no_app_answers_not_configured() {
     fixture.withdraw_app(PROVIDER).await;
 
     let path = format!(
-        "/v1/workspaces/{}/connectors/{}/connect",
+        "/v1/tenants/me/connectors/{}/connect?workspace_id={}",
+        PROVIDER.id(),
         fixture.workspace.as_str(),
-        PROVIDER.id()
     );
     let refused = send(&router, Method::POST, &path, Some(&fixture.token), "").await;
     let status = refused.status();

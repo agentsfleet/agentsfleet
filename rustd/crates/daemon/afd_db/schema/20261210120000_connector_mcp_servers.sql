@@ -1,9 +1,11 @@
--- Remote HTTPS Model Context Protocol (MCP) servers connected at workspace level.
--- Auth tokens never live in this table; `secret_name` references a sealed row in `vault.secrets`.
--- Every enabled server is offered to active fleets in the workspace via `Tools::hold` and `tool_search`.
+-- Remote HTTPS Model Context Protocol (MCP) servers connected at organization level.
+-- Auth tokens never live in this table; `secret_name` references a sealed row in
+-- `vault.tenant_secrets` (an internal `mcp:<server_id>` key for inline tokens, or the hosted
+-- app id for OAuth MCPs). Every enabled server is offered to active fleets across workspaces
+-- in the organization unless restricted in `fleet.access_restrictions`.
 CREATE TABLE connector.mcp_servers (
     id                 UUID PRIMARY KEY,
-    workspace_id       UUID        NOT NULL REFERENCES identity.workspaces(id) ON DELETE CASCADE,
+    tenant_id          UUID        NOT NULL REFERENCES identity.tenants(id) ON DELETE CASCADE,
     name               TEXT        NOT NULL,
     display_name       TEXT        NOT NULL,
     endpoint_url       TEXT        NOT NULL,
@@ -18,12 +20,12 @@ CREATE TABLE connector.mcp_servers (
     resource_version   BIGINT      NOT NULL,
     created_at         TIMESTAMPTZ(3) NOT NULL,
     updated_at         TIMESTAMPTZ(3) NOT NULL,
-    CONSTRAINT uq_mcp_servers_workspace_name UNIQUE (workspace_id, name)
+    CONSTRAINT uq_mcp_servers_tenant_name UNIQUE (tenant_id, name)
 );
 
--- Hot-path index for fleet run policy assembly: index-only scan of enabled servers per workspace.
-CREATE INDEX idx_mcp_servers_workspace_enabled
-    ON connector.mcp_servers (workspace_id, name)
+-- Hot-path index for fleet run policy assembly: index-only scan of enabled servers per org.
+CREATE INDEX idx_mcp_servers_tenant_enabled
+    ON connector.mcp_servers (tenant_id, name)
     INCLUDE (endpoint_url, auth_kind, secret_name, auth_header)
     WHERE enabled = TRUE;
 

@@ -70,7 +70,7 @@ fn a_signed_state_round_trips_its_workspace_nonce_and_starter() {
     let verified = verify(provider.state_binding(), &secret(), &state, at(NOW))
         .expect("a freshly minted state verifies");
 
-    assert_eq!(verified.workspace(), WORKSPACE);
+    assert_eq!(verified.tenant(), WORKSPACE);
     assert_eq!(verified.nonce(), NONCE);
     assert!(verified.subject_matches(provider.state_binding(), &secret(), STARTER));
 }
@@ -152,7 +152,7 @@ fn a_subject_tag_in_any_other_spelling_matches_nobody() {
     ] {
         let verified = Verified {
             authenticated_subject: None,
-            workspace: WORKSPACE.to_owned(),
+            tenant: WORKSPACE.to_owned(),
             subject_tag,
             nonce: NONCE.to_owned(),
         };
@@ -268,13 +268,13 @@ fn every_rejection_carries_its_own_word_for_the_log() {
 fn a_verified_state_prints_only_its_workspace() {
     let verified = Verified {
         authenticated_subject: Some(STARTER.to_owned()),
-        workspace: WORKSPACE.to_owned(),
+        tenant: WORKSPACE.to_owned(),
         subject_tag: "private-subject-tag".to_owned(),
         nonce: NONCE.to_owned(),
     };
 
     assert_eq!(
         format!("{verified:?}"),
-        format!("Verified {{ workspace: {WORKSPACE:?}, .. }}")
+        format!("Verified {{ tenant: {WORKSPACE:?}, .. }}")
     );
 }

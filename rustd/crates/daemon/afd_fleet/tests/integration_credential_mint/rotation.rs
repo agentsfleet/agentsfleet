@@ -14,7 +14,6 @@ use af_core::test_util::trace::{Capture, CapturedEvent};
 use afd_credential::credential::{Ask, Broker, Exchanger, Minted, Outcome};
 use afd_credential::secrets::connector::{Connector, Registry};
 use afd_db::Db;
-use afd_vault::SecretName;
 use serde_json::Value;
 use tracing::Level;
 use zeroize::Zeroizing;
@@ -52,7 +51,7 @@ enum During {
 #[derive(Debug)]
 struct Rotating {
     database: Db,
-    workspace: Uuid7,
+    tenant: Uuid7,
     during: During,
 }
 
@@ -66,10 +65,10 @@ impl Exchanger for Rotating {
             if matches!(self.during, During::Tamper) {
                 let mut connection = self.database.acquire().await.expect("a pooled connection");
                 sqlx::query(
-                    "UPDATE vault.secrets SET secret_tag = decode(repeat('00', 16), 'hex')
-                     WHERE workspace_id = $1 AND key_name = $2",
+                    "UPDATE vault.tenant_secrets SET secret_tag = decode(repeat('00', 16), 'hex')
+                     WHERE tenant_id = $1 AND key_name = $2",
                 )
-                .bind(&self.workspace)
+                .bind(&self.tenant)
                 .bind(CONNECTOR_ZOHO)
                 .execute(&mut *connection)
                 .await
@@ -89,9 +88,10 @@ impl Exchanger for Rotating {
 async fn mint_rotating(fixtures: &Fixtures, handle: &str, during: During) -> (Bound, Minted) {
     let owner = bound(fixtures).await;
     seed_handle(fixtures, &owner.workspace, CONNECTOR_ZOHO, handle).await;
+    let tenant = fixtures.tenant_of(&owner.workspace).await;
     let vendor = Rotating {
         database: fixtures.database.clone(),
-        workspace: owner.workspace.clone(),
+        tenant,
         during,
     };
     let plane = afd_fleet::run::RunService {
@@ -114,17 +114,15 @@ async fn mint_rotating(fixtures: &Fixtures, handle: &str, during: During) -> (Bo
 /// The fields of the handle stored under `name`, opened the way the next mint
 /// will open them.
 pub(super) async fn stored(fixtures: &Fixtures, owner: &Bound, name: &str) -> Value {
+    let tenant = fixtures.tenant_of(&owner.workspace).await;
     let held = fixtures
         .plane()
         .vault
-        .load(
-            &owner.workspace,
-            &SecretName::parse(name).expect("a valid connector name"),
-        )
+        .tenant_load_with_kind(&tenant, name)
         .await
         .expect("the vault answers")
         .expect("the handle is still stored");
-    serde_json::from_slice(held.expose()).expect("the stored handle is JSON")
+    serde_json::from_slice(held.bytes.expose()).expect("the stored handle is JSON")
 }
 
 /// The one write-back breadcrumb `capture` saw, at `level`, naming `owner`.

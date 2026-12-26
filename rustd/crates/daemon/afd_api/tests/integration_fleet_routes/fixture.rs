@@ -104,10 +104,19 @@ impl Fixture {
     pub(super) async fn router_with_uploads(
         &self,
     ) -> (Router, Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
+        self.router_with_uploads_and_github(crate::harness::GithubState::Disconnected)
+            .await
+    }
+
+    pub(super) async fn router_with_uploads_and_github(
+        &self,
+        github: crate::harness::GithubState,
+    ) -> (Router, Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
         let (store, objects) = start_upload_bucket(&self.db, &self.workspace).await;
         (
             self.services(&Scope::ALL)
                 .with_upload_storage(self.db.clone(), store)
+                .with_github(github)
                 .router(),
             objects,
         )

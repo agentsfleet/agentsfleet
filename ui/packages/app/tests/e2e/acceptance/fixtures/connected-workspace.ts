@@ -22,7 +22,7 @@ export interface Connector {
 /** The first of `key`'s workspaces whose connector catalogue shows `connector` connected. */
 export async function connectedWorkspaceId(key: FixtureKey, connector: Connector): Promise<string> {
   for (const workspace of await listWorkspaces(key)) {
-    const catalogue = await clientFor(key).get<ConnectorCatalogEntry[]>(`/v1/workspaces/${workspace.id}/connectors`);
+    const catalogue = await clientFor(key).get<ConnectorCatalogEntry[]>(`/v1/tenants/me/connectors?workspace_id=${workspace.id}`);
     if (catalogue.some((row) => row.id === connector.id && row.connected)) return workspace.id;
   }
   throw new Error(`No workspace of the fixture person has connected ${connector.provider}. ` +

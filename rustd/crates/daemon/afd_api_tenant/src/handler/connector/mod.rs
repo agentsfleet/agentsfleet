@@ -25,6 +25,7 @@
 pub(crate) mod callback;
 pub(crate) mod catalogue;
 pub(crate) mod connect;
+pub(crate) mod github;
 mod landing;
 pub(crate) mod status;
 

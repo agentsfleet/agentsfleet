@@ -1,4 +1,4 @@
-//! `/v1/workspaces/{workspace_id}/mcp-servers/**` wire shapes.
+//! `/v1/tenants/me/mcp-servers/**` wire shapes.
 //!
 //! No `skip_serializing_if`: absent optionals serialize as JSON `null` so
 //! dashboard and CLI consumers never branch on both `undefined` and `null`.
@@ -58,13 +58,13 @@ impl<'de> Deserialize<'de> for NullablePatch {
     }
 }
 
-/// One workspace remote HTTP MCP server as returned by read and write endpoints.
+/// One organization remote HTTP MCP server as returned by read and write endpoints.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct McpServerView<'a> {
     /// Server identifier (`UUIDv7`).
     pub id: Cow<'a, str>,
-    /// Workspace-unique lowercase slug (`[a-z0-9-]`).
+    /// Organization-unique lowercase slug (`[a-z0-9-]`).
     pub slug: Cow<'a, str>,
     /// Human-readable server display label.
     pub display_name: Cow<'a, str>,
@@ -72,11 +72,11 @@ pub struct McpServerView<'a> {
     pub endpoint_url: Cow<'a, str>,
     /// Authentication mode: `none`, `bearer_secret`, or `header_secret`.
     pub auth_kind: Cow<'a, str>,
-    /// Referenced workspace vault secret name, or `null` when unauthenticated.
-    pub secret_name: Option<Cow<'a, str>>,
+    /// Whether this server holds a sealed organization credential (write-only; value never returned).
+    pub has_token: bool,
     /// Custom HTTP auth header name, or `null` unless `auth_kind` is `header_secret`.
     pub auth_header: Option<Cow<'a, str>>,
-    /// Whether this server is offered to workspace fleets.
+    /// Whether this server is offered to fleets across the organization.
     pub enabled: bool,
     /// Tool count cached from the most recent successful probe.
     pub cached_tool_count: i32,
@@ -95,20 +95,21 @@ pub struct McpServerView<'a> {
     pub updated_at: jiff::Timestamp,
 }
 
-/// Response body for `GET /v1/workspaces/{workspace_id}/mcp-servers`.
+/// Response body for `GET /v1/tenants/me/mcp-servers`.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct McpServersResponse<'a> {
-    /// Configured remote HTTP MCP servers in this workspace.
+    /// Configured remote HTTP MCP servers in this organization.
     pub items: Vec<McpServerView<'a>>,
 }
 
-/// Request body for `POST /v1/workspaces/{workspace_id}/mcp-servers`.
+/// Request body for `POST /v1/tenants/me/mcp-servers`.
+/// Hand-written redacted `Debug` lives in `crate::redact`.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Deserialize, garde::Validate)]
+#[derive(Clone, Deserialize, garde::Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CreateMcpServerRequest {
-    /// Workspace-unique lowercase slug (`[a-z0-9-]`, 1–32 chars).
+    /// Organization-unique lowercase slug (`[a-z0-9-]`, 1–32 chars).
     #[garde(length(min = 1, max = 32), custom(af_validate::rules::nul_free))]
     pub slug: String,
     /// Human-readable server display name (1–128 chars).
@@ -121,9 +122,13 @@ pub struct CreateMcpServerRequest {
     #[serde(default = "default_auth_kind")]
     #[garde(length(min = 4, max = 32), custom(af_validate::rules::nul_free))]
     pub auth_kind: String,
-    /// Existing workspace vault secret name (required for `bearer_secret` / `header_secret`).
-    #[garde(inner(length(min = 1, max = 128), custom(af_validate::rules::nul_free)))]
-    pub secret_name: Option<String>,
+    /// Write-only inline bearer token or custom header value (sealed to organization and server).
+    #[cfg_attr(
+        feature = "openapi",
+        schema(write_only = true, extensions(("x-secret-handling" = json!("write-only"))))
+    )]
+    #[garde(inner(length(max = 4_096), custom(af_validate::rules::nul_free)))]
+    pub token: Option<String>,
     /// Custom HTTP header name (required only for `header_secret`).
     #[garde(inner(length(min = 1, max = 128), custom(af_validate::rules::nul_free)))]
     pub auth_header: Option<String>,
@@ -133,9 +138,10 @@ pub struct CreateMcpServerRequest {
     pub enabled: bool,
 }
 
-/// Request body for `PATCH /v1/workspaces/{workspace_id}/mcp-servers/{server_id}`.
+/// Request body for `PATCH /v1/tenants/me/mcp-servers/{server_id}`.
+/// Hand-written redacted `Debug` lives in `crate::redact`.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Default, Deserialize, garde::Validate)]
+#[derive(Clone, Default, Deserialize, garde::Validate)]
 #[serde(deny_unknown_fields)]
 pub struct PatchMcpServerRequest {
     /// Replacement display name.
@@ -147,17 +153,19 @@ pub struct PatchMcpServerRequest {
     /// Replacement authentication mode (`none`, `bearer_secret`, `header_secret`).
     #[garde(inner(length(min = 4, max = 32), custom(af_validate::rules::nul_free)))]
     pub auth_kind: Option<String>,
-    /// Replacement vault secret name, or explicit `null` to clear.
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
-    #[serde(default)]
-    #[garde(custom(bounded_nullable_patch))]
-    pub secret_name: NullablePatch,
+    /// Write-only replacement token (omitted or blank keeps saved token only when routing matches).
+    #[cfg_attr(
+        feature = "openapi",
+        schema(write_only = true, extensions(("x-secret-handling" = json!("write-only"))))
+    )]
+    #[garde(inner(length(max = 4_096), custom(af_validate::rules::nul_free)))]
+    pub token: Option<String>,
     /// Replacement custom HTTP auth header name, or explicit `null` to clear.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     #[serde(default)]
     #[garde(custom(bounded_nullable_patch))]
     pub auth_header: NullablePatch,
-    /// Toggle whether workspace fleets receive this server.
+    /// Toggle whether fleets receive this server.
     #[garde(skip)]
     pub enabled: Option<bool>,
 }
@@ -172,7 +180,7 @@ pub struct McpProbeToolView<'a> {
     pub description: Cow<'a, str>,
 }
 
-/// Response body for `POST /v1/workspaces/{workspace_id}/mcp-servers/{server_id}/probe`.
+/// Response body for `POST /v1/tenants/me/mcp-servers/{server_id}/probe`.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct McpProbeResponse<'a> {
@@ -192,7 +200,10 @@ pub struct McpProbeResponse<'a> {
 mod tests {
     use std::borrow::Cow;
 
-    use super::{McpProbeResponse, McpServerView, NullablePatch, PatchMcpServerRequest};
+    use super::{
+        CreateMcpServerRequest, McpProbeResponse, McpServerView, NullablePatch,
+        PatchMcpServerRequest,
+    };
 
     #[test]
     fn nullable_fields_serialize_as_null_not_omitted() -> Result<(), serde_json::Error> {
@@ -202,7 +213,7 @@ mod tests {
             display_name: Cow::Borrowed("Sentry"),
             endpoint_url: Cow::Borrowed("https://mcp.sentry.dev/mcp"),
             auth_kind: Cow::Borrowed("none"),
-            secret_name: None,
+            has_token: false,
             auth_header: None,
             enabled: true,
             cached_tool_count: 0,
@@ -213,7 +224,11 @@ mod tests {
             updated_at: jiff::Timestamp::constant(1_765_000_000, 0),
         };
         let value = serde_json::to_value(&view)?;
-        assert_eq!(value.get("secret_name"), Some(&serde_json::Value::Null));
+        assert_eq!(
+            value.get("has_token"),
+            Some(&serde_json::Value::Bool(false))
+        );
+        assert_eq!(value.get("secret_name"), None);
         assert_eq!(value.get("auth_header"), Some(&serde_json::Value::Null));
         assert_eq!(value.get("last_probed_at"), Some(&serde_json::Value::Null));
         assert_eq!(
@@ -238,26 +253,25 @@ mod tests {
     }
 
     #[test]
-    fn patch_distinguishes_absent_and_explicit_null() -> Result<(), serde_json::Error> {
+    fn patch_distinguishes_absent_and_explicit_null_and_redacts_tokens()
+    -> Result<(), serde_json::Error> {
         let omitted: PatchMcpServerRequest = serde_json::from_str(r#"{"enabled":false}"#)?;
-        assert_eq!(omitted.secret_name, NullablePatch::Absent);
         assert_eq!(omitted.auth_header, NullablePatch::Absent);
-        assert!(!omitted.secret_name.is_present());
+        assert_eq!(omitted.token, None);
         assert_eq!(omitted.enabled, Some(false));
 
         let cleared: PatchMcpServerRequest =
-            serde_json::from_str(r#"{"auth_kind":"none","secret_name":null,"auth_header":null}"#)?;
-        assert_eq!(cleared.secret_name, NullablePatch::Clear);
-        let bad_patch: PatchMcpServerRequest = serde_json::from_str(r#"{"secret_name":""}"#)?;
-        assert!(garde::Validate::validate(&bad_patch).err().is_some());
+            serde_json::from_str(r#"{"auth_kind":"none","auth_header":null}"#)?;
         assert_eq!(cleared.auth_header, NullablePatch::Clear);
-        assert!(cleared.secret_name.is_present());
 
-        let created: super::CreateMcpServerRequest = serde_json::from_str(
-            r#"{"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example/mcp"}"#,
+        let created: CreateMcpServerRequest = serde_json::from_str(
+            r#"{"slug":"linear","display_name":"Linear","endpoint_url":"https://mcp.linear.app/mcp","auth_kind":"bearer_secret","token":"lin_secret_value_123"}"#,
         )?;
-        assert_eq!(created.auth_kind, "none");
-        assert!(created.enabled);
+        assert!(!format!("{created:?}").contains("lin_secret_value_123"));
+
+        let patched: PatchMcpServerRequest =
+            serde_json::from_str(r#"{"token":"lin_rotated_value_456"}"#)?;
+        assert!(!format!("{patched:?}").contains("lin_rotated_value_456"));
         Ok(())
     }
 }

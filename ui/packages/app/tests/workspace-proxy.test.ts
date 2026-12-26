@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { matchWorkspaceRoute } from "@/lib/api/workspace-proxy/path";
+import { matchTenantGithubRoute, matchWorkspaceRoute } from "@/lib/api/workspace-proxy/path";
 import { CHAT_BODY_LIMIT_BYTES } from "@/lib/api/body-limits";
 import { PROXY_DETAIL, PROXY_REQUEST_ID_HEADER } from "@/lib/api/workspace-proxy/response";
 import { APP_ORIGIN, FLEET_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE_ID, TRIGGER_ID, TURN_ID, WORKSPACE, response } from "./helpers/fleet-fixtures";
@@ -144,6 +144,7 @@ describe("workspace route whitelist", () => {
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID], METHOD.delete],
     [["fleets", FLEET_ID, "triggers", TRIGGER_ID], METHOD.delete],
     [["fleets", FLEET_ID, "access-restrictions", RESTRICTION_ID], METHOD.delete],
+    [["fleets", FLEET_ID, "repositories", REPOSITORY_ID], METHOD.patch],
     [["fleets", FLEET_ID, "repositories", REPOSITORY_ID], METHOD.delete],
     [["fleets", FLEET_ID, "memories", "standing-guidance"], METHOD.delete], [["fleets", FLEET_ID, "memories", ".hidden"], METHOD.delete],
   ] as const;
@@ -162,7 +163,6 @@ describe("workspace route whitelist", () => {
     [["fleets", FLEET_ID, "integration-grants", RESTRICTION_ID], METHOD.delete],
     [["fleets", FLEET_ID, "access-restrictions"], METHOD.get],
     [["fleets", FLEET_ID, "access-restrictions", RESTRICTION_ID], METHOD.patch],
-    [["fleets", FLEET_ID, "repositories", REPOSITORY_ID], METHOD.patch],
     [["fleets", FLEET_ID, "schedules", "invalid"], METHOD.get], [["fleets", FLEET_ID, "schedules", SCHEDULE_ID], METHOD.post],
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID, "sync"], METHOD.get],
     [["fleets", FLEET_ID, "schedules", SCHEDULE_ID, "sync"], METHOD.post],
@@ -176,6 +176,46 @@ describe("workspace route whitelist", () => {
   ] as const)("rejects an unsupported method/path pair %s %s", (path, method) => {
     expect(matchWorkspaceRoute(WORKSPACE, path, method)).toBeUndefined();
   });
+});
+
+it("whitelists and proxies organization GitHub repository and branch discovery routes", async () => {
+  expect(matchTenantGithubRoute(["repositories"], METHOD.get)).toEqual({query: ["workspace_id", "q", "cursor"]});
+  expect(matchTenantGithubRoute(["repositories", "agentsfleet", "app", "branches"], METHOD.get)).toEqual({query: ["workspace_id", "cursor"]});
+  expect(matchTenantGithubRoute(["repositories"], METHOD.post)).toBeUndefined();
+  expect(matchTenantGithubRoute(["repositories", "..", "app", "branches"], METHOD.get)).toBeUndefined();
+  expect(matchTenantGithubRoute(["repositories", "agentsfleet", ".", "branches"], METHOD.get)).toBeUndefined();
+  expect(matchTenantGithubRoute(["other"], METHOD.get)).toBeUndefined();
+
+  const {GET} = await import("../app/live/v1/tenants/me/connectors/github/[...resourcePath]/route");
+  const bad = await GET(new Request(`${APP_ORIGIN}/live/v1/tenants/me/connectors/github/other`), {
+    params: Promise.resolve({resourcePath: ["other"]}),
+  });
+  expect(bad.status).toBe(404);
+  expect(credential).not.toHaveBeenCalled();
+
+  upstream.mockResolvedValueOnce(response({connected: true, items: [], next_cursor: null}));
+  const ok = await GET(
+    new Request(`${APP_ORIGIN}/live/v1/tenants/me/connectors/github/repositories?workspace_id=${WORKSPACE}&q=fleet&secret=drop`),
+    {params: Promise.resolve({resourcePath: ["repositories"]})},
+  );
+  expect(ok.status).toBe(200);
+  const target = new URL(upstream.mock.calls[0]?.[0]);
+  expect(target.pathname).toBe("/v1/tenants/me/connectors/github/repositories");
+  expect(target.search).toBe(`?workspace_id=${WORKSPACE}&q=fleet`);
+
+  credential.mockResolvedValueOnce(null);
+  const unauth = await GET(
+    new Request(`${APP_ORIGIN}/live/v1/tenants/me/connectors/github/repositories/agentsfleet/app/branches`),
+    {params: Promise.resolve({resourcePath: ["repositories", "agentsfleet", "app", "branches"]})},
+  );
+  expect(unauth.status).toBe(401);
+
+  upstream.mockRejectedValueOnce(new Error("upstream down"));
+  const failed = await GET(
+    new Request(`${APP_ORIGIN}/live/v1/tenants/me/connectors/github/repositories?workspace_id=${WORKSPACE}`),
+    {params: Promise.resolve({resourcePath: ["repositories"]})},
+  );
+  expect(failed.status).toBe(502);
 });
 
 it("checks the origin and all identities before proxying a file action", async () => {

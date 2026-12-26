@@ -24,7 +24,7 @@ async fn a_reconnect_racing_a_disconnect_leaves_both_rows_or_neither() {
     round
         .grants()
         .land(
-            &round.workspace,
+            &round.tenant,
             PROVIDER,
             &grant(&account(&round, ACCOUNT_A)),
             now,
@@ -36,9 +36,9 @@ async fn a_reconnect_racing_a_disconnect_leaves_both_rows_or_neither() {
     // then release them together.
     let (mut holder, holder_pid) = hold(
         &round,
-        "SELECT 1 FROM vault.secrets \
-         WHERE workspace_id = $1 AND key_name = $2 FOR UPDATE",
-        &round.workspace,
+        "SELECT 1 FROM vault.tenant_secrets \
+         WHERE tenant_id = $1 AND key_name = $2 FOR UPDATE",
+        &round.tenant,
         PROVIDER.grant_key(),
     )
     .await;
@@ -123,16 +123,16 @@ fn spawn_land(
     now: Timestamp,
 ) -> tokio::task::JoinHandle<afd_connector::Result<()>> {
     let grants = round.grants();
-    let workspace = round.workspace.clone();
+    let tenant = round.tenant.clone();
     let landed = grant(account);
-    tokio::spawn(async move { grants.land(&workspace, PROVIDER, &landed, now).await })
+    tokio::spawn(async move { grants.land(&tenant, PROVIDER, &landed, now).await })
 }
 
-/// Disconnects the round's workspace on its own task.
+/// Disconnects the round's organization on its own task.
 fn spawn_forget(round: &Round) -> tokio::task::JoinHandle<afd_connector::Result<Forgotten>> {
     let grants = round.grants();
-    let workspace = round.workspace.clone();
-    tokio::spawn(async move { grants.forget(&workspace, PROVIDER).await })
+    let tenant = round.tenant.clone();
+    tokio::spawn(async move { grants.forget(&tenant, PROVIDER).await })
 }
 
 /// Waits until `waiters` writers are queued behind `holder`, directly or behind

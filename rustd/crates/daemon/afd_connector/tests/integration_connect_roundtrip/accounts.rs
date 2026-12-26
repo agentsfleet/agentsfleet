@@ -51,21 +51,21 @@ async fn linear_and_zoho_callbacks_bind_the_verified_account_to_the_connecting_w
         }
         let handle = round
             .grants()
-            .grant_handle(&round.workspace, provider)
+            .grant_handle(&round.tenant, provider)
             .await
             .expect("read vault")
             .expect("landed grant");
         assert_eq!(handle.field("refresh_token"), Some("renewable"));
         assert!(handle.direct_token().is_none());
         let routed: Uuid7 = sqlx::query_scalar(
-            "SELECT workspace_id FROM connector.installs WHERE provider = $1 AND external_account_id = $2",
+            "SELECT tenant_id FROM connector.installs WHERE provider = $1 AND external_account_id = $2",
         )
         .bind(provider.id())
         .bind(&account)
         .fetch_one(&mut *round.database.acquire().await.expect("connection"))
         .await
         .expect("account routing");
-        assert_eq!(routed, round.workspace);
+        assert_eq!(routed, round.tenant);
         if provider == Provider::Zoho {
             assert_eq!(
                 handle.field("accounts_base"),
@@ -161,8 +161,8 @@ async fn jira_orphan_webhook_is_unregistered_when_install_is_removed_mid_flight(
     let round = Round::over(TestDatabase::shared(), &fixture.origin).await;
     cases::connect_provider(&round, Provider::Jira, None).await;
     fixture.entered.notified().await;
-    sqlx::query("DELETE FROM connector.installs WHERE workspace_id = $1 AND provider = $2")
-        .bind(&round.workspace)
+    sqlx::query("DELETE FROM connector.installs WHERE tenant_id = $1 AND provider = $2")
+        .bind(&round.tenant)
         .bind(Provider::Jira.id())
         .execute(&mut *round.database.acquire().await.expect("connection"))
         .await

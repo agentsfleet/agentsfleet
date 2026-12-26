@@ -10,6 +10,7 @@ import { DIRECT_FILES_UNAVAILABLE } from "@/lib/api/message-files";
 import * as fleetClient from "@/lib/api/fleet-client";
 import {DEFAULT_PROXY_WRITE_TIMEOUT_MS} from "@/lib/api/timeout-defaults";
 import { NewFleetChat } from "./NewFleetChat";
+import { newFleetDrafts } from "./new-fleet-drafts";
 import { useFleetCreation } from "./useFleetCreation";
 import { useNewFleetModels } from "./use-new-fleet-models";
 
@@ -30,18 +31,25 @@ const REFUSED = () => response({user_message: "No model is available to this wor
 let models: readonly WorkspaceModel[];
 let modelReads: string[];
 let modelAnswers: (() => Response | Promise<Response>)[];
+let githubAnswers: (() => Response | Promise<Response>)[];
 let answers: (() => Response | Promise<Response>)[];
-let posts: {message: string; operation_id: string; model_ref?: string}[];
+let posts: {message: string; operation_id: string; model_ref?: string; repositories?: unknown[]}[];
 
 beforeEach(() => {
+  newFleetDrafts.reset();
   models = [MODEL, DEFAULT_MODEL]; modelReads = []; modelAnswers = [];
+  githubAnswers = [];
   answers = []; posts = []; mint.fail = false; navigation.replace.mockReset();
   vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
-    if (path === MODEL_LIST && init.method === "GET") {
+    if (path.startsWith("/live/v1/tenants/me/connectors/github/")) {
+      const next = githubAnswers.shift();
+      return next ? next() : response({connected: true, items: [], next_cursor: null});
+    }
+    if (path.endsWith("/models") && init.method === "GET") {
       modelReads.push(path);
       return modelAnswers.shift()?.() ?? response({items: models, next_cursor: null}, 200);
     }
-    if (path !== CREATE || init.method !== "POST") return response({}, 599);
+    if (!path.endsWith("/fleets") || init.method !== "POST") return response({}, 599);
     if (typeof init.body === "string") posts.push(JSON.parse(init.body));
     const next = answers.shift();
     return next ? next() : CREATED();
@@ -59,13 +67,13 @@ async function send(text: string) {
 }
 
 describe("New fleet", () => {
-  it("shows Workspace default and sends before the catalogue finishes loading", async () => {
+  it("shows Default model and sends before the catalogue finishes loading", async () => {
     const held = Promise.withResolvers<Response>();
     modelAnswers.push(() => held.promise);
     mount();
     expect(screen.getByRole("heading", {name: "New fleet"})).toBeTruthy();
     const picker = screen.getByRole("combobox", {name: "Fleet model"});
-    expect(picker.textContent).toBe("Workspace default");
+    expect(picker.textContent).toBe("Default model");
     expect(modelReads).toEqual([MODEL_LIST]);
     await send(MESSAGE);
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith(`/w/${WORKSPACE}/fleets/${FLEET_ID}`));
@@ -134,7 +142,7 @@ describe("New fleet", () => {
     mount();
     expect(modelReads).toEqual([MODEL_LIST]);
     fireEvent.click(screen.getByRole("combobox", {name: "Fleet model"}));
-    expect(await screen.findByRole("option", {name: `Workspace default · ${DEFAULT_MODEL.label}`})).toBeTruthy();
+    expect(await screen.findByRole("option", {name: `Default model · ${DEFAULT_MODEL.label}`})).toBeTruthy();
     expect(screen.queryByRole("option", {name: DEFAULT_MODEL.label})).toBeNull();
     expect(modelReads).toEqual([MODEL_LIST]);
     fireEvent.click(await screen.findByRole("option", {name: MODEL.label}));
@@ -157,14 +165,14 @@ describe("New fleet", () => {
     }
   });
 
-  it("clears the model override when switching back to Workspace default", async () => {
+  it("clears the model override when switching back to Default model", async () => {
     mount();
     const picker = screen.getByRole("combobox", {name: "Fleet model"});
     fireEvent.click(picker);
     fireEvent.click(await screen.findByRole("option", {name: MODEL.label}));
     fireEvent.click(picker);
-    fireEvent.click(await screen.findByRole("option", {name: `Workspace default · ${DEFAULT_MODEL.label}`}));
-    expect(picker.textContent).toBe("Workspace default");
+    fireEvent.click(await screen.findByRole("option", {name: `Default model · ${DEFAULT_MODEL.label}`}));
+    expect(picker.textContent).toBe("Default model");
     await send(MESSAGE);
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledOnce());
     expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
@@ -283,6 +291,102 @@ describe("the creation owner", () => {
       create.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  it("picks repositories, configures branches, carries them into fleet creation, and isolates drafts across workspaces", async () => {
+    const OTHER_WORKSPACE = "0199a801-1000-7000-8000-000000000099";
+    githubAnswers.push(
+      () => response({
+        connected: true,
+        items: [
+          {full_name: "acme/alpha", default_branch: "main", private: false},
+          {full_name: "acme/beta", default_branch: "main", private: true},
+        ],
+        next_cursor: null,
+      }),
+      () => response({default_branch: "main", items: ["main", "develop"], next_cursor: null}),
+      () => response({default_branch: "main", items: ["main"], next_cursor: null}),
+    );
+
+    const view = mount();
+    fireEvent.click(screen.getByRole("button", {name: "Choose repositories"}));
+    fireEvent.click(await screen.findByLabelText("acme/alpha"));
+    fireEvent.click(screen.getByLabelText("acme/beta"));
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
+
+    const chooseBtn = await screen.findByRole("button", {name: /Choose repositories, selected acme\/alpha, acme\/beta/});
+    expect(chooseBtn.textContent).toContain("acme/alpha");
+    expect(chooseBtn.textContent).toContain("+1");
+
+    fireEvent.click(screen.getByRole("button", {name: "Configure branches"}));
+    await waitFor(() => expect(screen.getByRole("combobox", {name: "Base branch for acme/alpha"})).toBeTruthy());
+    fireEvent.click(screen.getByRole("combobox", {name: "Base branch for acme/alpha"}));
+    fireEvent.click(await screen.findByRole("option", {name: "develop"}));
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Switch workspace: draft is isolated per workspace and restores text + files + repos on return.
+    fireEvent.click(screen.getByRole("button", {name: "Attach files"}));
+    const savedFile = new File(["notes"], "brief.txt", {type: "text/plain"});
+    const fileInput = document.querySelector('input[type="file"]');
+    if (!fileInput) throw new Error("Expected file input");
+    await act(async () => {fireEvent.change(fileInput, {target: {files: [savedFile]}});});
+    expect(screen.getByTitle("brief.txt")).toBeTruthy();
+    fireEvent.change(composer(), {target: {value: "Deploy acme"}});
+    view.rerender(<TooltipProvider><NewFleetChat workspace={OTHER_WORKSPACE} /></TooltipProvider>);
+    await waitFor(() => expect(composer().value).toBe(""));
+    await waitFor(() => expect(screen.queryByTitle("brief.txt")).toBeNull());
+    expect(screen.getByRole("button", {name: "Choose repositories"}).textContent).toContain("Choose repositories");
+
+    view.rerender(<TooltipProvider><NewFleetChat workspace={WORKSPACE} /></TooltipProvider>);
+    await waitFor(() => expect(composer().value).toBe("Deploy acme"));
+    await waitFor(() => expect(screen.getByTitle("brief.txt")).toBeTruthy());
+    // Remove the file so the create submits over the JSON proxy path and includes repositories.
+    fireEvent.click(screen.getByRole("button", {name: "Remove attachment"}));
+    await waitFor(() => expect(screen.queryByTitle("brief.txt")).toBeNull());
+    await act(async () => {fireEvent.click(screen.getByRole("button", {name: SEND_LABEL}));});
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith(`/w/${WORKSPACE}/fleets/${FLEET_ID}`));
+    expect(posts[0]?.repositories).toEqual([
+      {provider: "github", repository: "acme/alpha", base_branch: "develop"},
+      {provider: "github", repository: "acme/beta"},
+    ]);
+    // Draft clears on success.
+    expect(newFleetDrafts.read(WORKSPACE)).toEqual({text: "", files: [], model: null, repositories: []});
+  });
+
+  it("refuses sending and resending when GitHub is disconnected with selected repositories", async () => {
+    newFleetDrafts.setRepositories(WORKSPACE, [{provider: "github", repository: "acme/alpha", base_branch: null}]);
+    githubAnswers.push(() => response({connected: false, items: [], next_cursor: null}));
+    mount();
+    fireEvent.click(screen.getByRole("button", {name: /Choose repositories/}));
+    await screen.findByText("Connect GitHub to choose repositories.");
+    fireEvent.keyDown(document.activeElement!, {key: "Escape"});
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await send("Start with repos");
+    expect(await screen.findByText("Reconnect GitHub to start a fleet with these repositories.")).toBeTruthy();
+    expect(screen.getByRole("link", {name: "Open Apps & tools"}).getAttribute("href")).toBe("/settings/apps#app-github");
+    expect(posts).toEqual([]);
+
+    // Also cover hook-level resend refusal when GitHub disconnects after an initial refusal
+    // and sameRepositories comparison on an UNKNOWN (503) create retry.
+    const repoA = [{provider: "github" as const, repository: "acme/alpha", base_branch: null as string | null}];
+    const repoB = [{provider: "github" as const, repository: "acme/beta", base_branch: "main" as string | null}];
+    answers.push(() => response({user_message: "Temporarily unavailable"}, 503));
+    const {result, rerender} = renderHook(
+      ({disconnected, repos}) => useFleetCreation(WORKSPACE, null, {githubDisconnected: disconnected, repositories: repos}),
+      {initialProps: {disconnected: false, repos: repoA}},
+    );
+    await act(async () => {await result.current.onNew(appended("Retry me")).catch(() => undefined);});
+    const opId = result.current.pending[0]?.operationId ?? "";
+    rerender({disconnected: true, repos: repoA});
+    act(() => {result.current.resend(opId);});
+    expect(result.current.error).toBe("Reconnect GitHub to start a fleet with these repositories.");
+    rerender({disconnected: false, repos: repoB});
+    answers.push(CREATED);
+    await act(async () => {result.current.resend(opId);});
+    expect(posts.at(-1)?.repositories).toEqual([{provider: "github", repository: "acme/beta", base_branch: "main"}]);
+    expect(posts.at(-1)?.operation_id).not.toBe(opId);
   });
 });
 

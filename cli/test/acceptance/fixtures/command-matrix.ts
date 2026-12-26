@@ -190,6 +190,7 @@ export const REQUIRES_POSITIONAL_ARG: ReadonlyArray<RequiresPositionalArgRow> = 
   { args: ["fleet", "access", "restrict"], missingArgName: "name" },
   { args: ["fleet", "access", "allow"], missingArgName: "restriction_id" },
   { args: ["fleet", "repos", "add"], missingArgName: "repository" },
+  { args: ["fleet", "repos", "update"], missingArgName: "repository_id" },
   { args: ["fleet", "repos", "remove"], missingArgName: "repository_id" },
   { args: ["fleet", "show"], missingArgName: "fleet_id" },
   { args: ["fleet", "approvals", "show"], missingArgName: "gate_id" },

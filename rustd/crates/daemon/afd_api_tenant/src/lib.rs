@@ -126,7 +126,9 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
         FleetRoute::Repositories => {
             Some(get(handler::repository::list::<D>).post(handler::repository::add::<D>))
         }
-        FleetRoute::Repository => Some(delete(handler::repository::remove::<D>)),
+        FleetRoute::Repository => {
+            Some(patch(handler::repository::update::<D>).delete(handler::repository::remove::<D>))
+        }
         FleetRoute::Triggers => Some(get(fleet::native::triggers::list::<D>)),
         FleetRoute::Trigger => Some(delete(fleet::native::triggers::remove::<D>)),
         FleetRoute::Memories => Some(get(fleet::memory::list::<D>)),
@@ -167,6 +169,12 @@ pub fn connector_handler_for<D: TenantPlane>(verb: ConnectorRoute) -> Option<Met
                 .delete(handler::connector::status::disconnect::<D>),
         ),
         ConnectorRoute::Connect => Some(post(handler::connector::connect::start::<D>)),
+        ConnectorRoute::GithubRepositories => {
+            Some(get(handler::connector::github::repositories::<D>))
+        }
+        ConnectorRoute::GithubRepositoryBranches => {
+            Some(get(handler::connector::github::branches::<D>))
+        }
         ConnectorRoute::Complete => Some(post(handler::connector::callback::complete::<D>)),
         ConnectorRoute::Events => None,
         ConnectorRoute::McpServers => {

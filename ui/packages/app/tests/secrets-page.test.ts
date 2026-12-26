@@ -116,7 +116,7 @@ describe("Secrets page", () => {
     const markup = renderToStaticMarkup(await renderPage(Page));
 
     expect(markup).toContain("Secrets");
-    expect(markup).toContain("Fleets inherit sign-ins with a destination unless restricted.");
+    expect(markup).toContain("Each credential is sent only to its destination host");
     expect(markup).not.toContain("text-info");
     expect(markup).not.toContain("Encrypted and hidden");
     expect(markup).toContain('data-testid="add-secret-dialog"');
@@ -188,7 +188,7 @@ describe("Secrets page", () => {
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");
     const markup = renderToStaticMarkup(await renderPage(Page));
 
-    expect(getConnectorCatalogCached).toHaveBeenCalledWith(WORKSPACE_ID, "token_123");
+    expect(getConnectorCatalogCached).toHaveBeenCalledWith("token_123", WORKSPACE_ID);
     expect(markup).toContain(`data-connections="${JSON.stringify({ "harbor-mcp": "Harbor" }).replaceAll('"', "&quot;")}"`);
   });
 

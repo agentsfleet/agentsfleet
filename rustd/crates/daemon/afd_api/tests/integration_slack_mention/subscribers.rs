@@ -50,7 +50,7 @@ async fn subscribers_are_read_from_their_rows() {
     let ingress = harness::unreachable_ingress(fixture.database());
     let channel: ChannelId = CHANNEL.parse().expect("a well-formed channel");
     let mut read = ingress
-        .mention_subscribers(fixture.workspace(), PROVIDER.id(), &channel)
+        .mention_subscribers(fixture.tenant(), PROVIDER.id(), &channel)
         .await
         .expect("the subscriber read runs");
     read.sort_by(|left, right| left.name.cmp(&right.name));

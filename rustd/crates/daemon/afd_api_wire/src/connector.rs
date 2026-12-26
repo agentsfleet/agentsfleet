@@ -210,3 +210,47 @@ pub struct TokenSetup<'a> {
     /// Whether the token is read-only.
     pub read_only: bool,
 }
+
+/// One GitHub repository visible to the organization's connected GitHub App installation.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GithubRepositoryView<'a> {
+    /// Qualified repository path (`owner/name`).
+    pub full_name: Cow<'a, str>,
+    /// Default branch reported by GitHub (for example `main`).
+    pub default_branch: Cow<'a, str>,
+    /// Whether the repository is private.
+    pub private: bool,
+}
+
+/// `GET /v1/tenants/me/connectors/github/repositories`.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GithubRepositoriesResponse<'a> {
+    /// Whether GitHub is connected for the organization.
+    pub connected: bool,
+    /// Authorized repositories visible to the installation.
+    pub items: Vec<GithubRepositoryView<'a>>,
+    /// Opaque pagination cursor for fetching the next page, or `null`.
+    pub next_cursor: Option<Cow<'a, str>>,
+}
+
+/// One branch in an authorized GitHub repository.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GithubBranchView<'a> {
+    /// Branch name (for example `main`, `dev`, `release/v2`).
+    pub name: Cow<'a, str>,
+}
+
+/// `GET /v1/tenants/me/connectors/github/repositories/{owner}/{name}/branches`.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GithubBranchesResponse<'a> {
+    /// Default branch reported by GitHub for this repository, or `null` when unavailable.
+    pub default_branch: Option<Cow<'a, str>>,
+    /// Branches in the repository.
+    pub items: Vec<GithubBranchView<'a>>,
+    /// Opaque pagination cursor for fetching the next page, or `null`.
+    pub next_cursor: Option<Cow<'a, str>>,
+}

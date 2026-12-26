@@ -34,3 +34,7 @@ export const repositoryBaseFlag = textFlag(
   "Base branch to check out (default: repository default branch)",
   METAVAR.name,
 );
+export const repositoryClearBaseFlag = Flag.Boolean("clear-base").pipe(
+  Flag.withDescription("Clear the pinned base branch so future runs use the repository default"),
+  Flag.withDefault(false),
+);

@@ -15,8 +15,8 @@ import {
   WORKSPACE_FLAG,
 } from "../workspace/guards.ts";
 import {
-  wsConnectorPath,
-  wsConnectorsPath,
+  tenantConnectorPath,
+  tenantConnectorsPath,
 } from "../../lib/api-paths.ts";
 import { ValidationError, type CliError } from "../../errors/index.ts";
 import {
@@ -75,10 +75,12 @@ export const connectorListEffectFromArgs = (
     const output = yield* Output;
     const http = yield* HttpClient;
     const token = yield* resolveAuthToken;
-    const workspaceId = yield* resolveWorkspaceId(workspaceFlagValue, WORKSPACE_FLAG);
+    const workspaceId = workspaceFlagValue
+      ? yield* resolveWorkspaceId(workspaceFlagValue, WORKSPACE_FLAG)
+      : undefined;
 
     const entries = yield* http.request<ReadonlyArray<ConnectorCatalogEntry>>({
-      path: wsConnectorsPath(workspaceId),
+      path: tenantConnectorsPath(workspaceId),
       token,
     });
 
@@ -123,11 +125,13 @@ export const connectorStatusEffectFromArgs = (
     const output = yield* Output;
     const http = yield* HttpClient;
     const token = yield* resolveAuthToken;
-    const workspaceId = yield* resolveWorkspaceId(workspaceFlagValue, WORKSPACE_FLAG);
+    const workspaceId = workspaceFlagValue
+      ? yield* resolveWorkspaceId(workspaceFlagValue, WORKSPACE_FLAG)
+      : undefined;
     const provider = yield* requireProvider(providerRaw);
 
     const entries = yield* http.request<ReadonlyArray<ConnectorCatalogEntry>>({
-      path: wsConnectorsPath(workspaceId),
+      path: tenantConnectorsPath(workspaceId),
       token,
     });
     const entry = entries.find((candidate) => candidate.id === provider);
@@ -139,7 +143,7 @@ export const connectorStatusEffectFromArgs = (
     }
     const res = entry.configured || entry.connected
       ? yield* http.request<ConnectorStatusResponse>({
-          path: wsConnectorPath(workspaceId, provider),
+          path: tenantConnectorPath(provider, workspaceId),
           token,
         })
       : null;

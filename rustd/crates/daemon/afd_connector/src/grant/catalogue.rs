@@ -2,11 +2,11 @@
 //! and `connector.installs` public metadata rows.
 
 use super::{Connection, Grants};
-use crate::grant::install_rows::{hosted_mcp_slugs_on, workspace_installs_on};
+use crate::grant::install_rows::{hosted_mcp_slugs_on, tenant_installs_on};
 use crate::{Provider, Result};
 use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
-use afd_vault::{Kind, SecretName};
+use afd_vault::Kind;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -117,23 +117,23 @@ impl Grants {
     /// Reports a failed workspace read or envelope open.
     pub async fn connections(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         providers: &[Provider],
     ) -> Result<BTreeMap<Provider, Connection>> {
-        let names = providers
+        let names: Vec<String> = providers
             .iter()
-            .map(|provider| SecretName::parse(provider.grant_key()))
-            .collect::<afd_vault::Result<Vec<_>>>()?;
+            .map(|provider| provider.grant_key().to_owned())
+            .collect();
         let mut connection = self.database.acquire().await?;
-        let installs: BTreeMap<String, Value> = workspace_installs_on(&mut connection, workspace)
+        let installs: BTreeMap<String, Value> = tenant_installs_on(&mut connection, tenant)
             .await?
             .into_iter()
             .map(|row| (row.provider, row.metadata))
             .collect();
-        let hosted_mcp = hosted_mcp_slugs_on(&mut connection, workspace).await?;
+        let hosted_mcp = hosted_mcp_slugs_on(&mut connection, tenant).await?;
         let opened = self
             .vault
-            .load_many_on_with_kind(&mut connection, workspace, &names)
+            .tenant_load_many_on_with_kind(&mut connection, tenant, &names)
             .await?;
         drop(connection);
         Ok(providers

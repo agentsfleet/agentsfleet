@@ -25,8 +25,8 @@ pub enum Started {
 pub struct Starting<'s> {
     /// The workspace holding this deployment's own platform credentials.
     pub admin: &'s Uuid7,
-    /// The workspace being connected.
-    pub workspace: &'s Uuid7,
+    /// The organization (tenant) being connected.
+    pub tenant: &'s Uuid7,
     /// What is being connected to.
     pub provider: Provider,
     /// Who pressed Connect, as the identity provider names them.
@@ -42,23 +42,23 @@ pub struct Starting<'s> {
 pub struct Spent {
     pub(crate) authenticated_subject: String,
     pub(crate) nonce: String,
-    /// The workspace this connect lands in.
-    pub(crate) workspace: Uuid7,
+    /// The organization (tenant) this connect lands in.
+    pub(crate) tenant: Uuid7,
 }
 
 impl std::fmt::Debug for Spent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Spent")
-            .field("workspace", &self.workspace)
+            .field("tenant", &self.tenant)
             .finish_non_exhaustive()
     }
 }
 
 impl Spent {
-    /// The workspace this connect lands in.
+    /// The organization (tenant) this connect lands in.
     #[must_use]
-    pub const fn workspace(&self) -> &Uuid7 {
-        &self.workspace
+    pub const fn tenant(&self) -> &Uuid7 {
+        &self.tenant
     }
 }
 
@@ -68,18 +68,18 @@ mod tests {
     use super::Spent;
     use af_core::id::Uuid7;
 
-    /// A spent round-trip reaches logs by its workspace, never by the person who completed it.
+    /// A spent round-trip reaches logs by its tenant, never by the person who completed it.
     #[test]
     fn a_spent_round_trip_debugs_without_its_subject() {
-        let workspace = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("UUIDv7");
+        let tenant = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("UUIDv7");
         let spent = Spent {
             nonce: String::new(),
             authenticated_subject: "user_who_finished_it".to_owned(),
-            workspace,
+            tenant,
         };
         assert_eq!(
             format!("{spent:?}"),
-            r#"Spent { workspace: Uuid7("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f"), .. }"#
+            r#"Spent { tenant: Uuid7("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f"), .. }"#
         );
     }
 }

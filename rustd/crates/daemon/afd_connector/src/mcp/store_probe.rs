@@ -6,7 +6,8 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
 use af_observability::metrics::label::mcp::McpOutcome;
 use af_observability::producers::mcp as mcp_metrics;
-use afd_vault::SecretName;
+use afd_vault::Kind;
+use afd_vault::tenant::MCP_TOKEN_KEY_PREFIX;
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 
@@ -26,7 +27,7 @@ impl McpServers {
     /// Returns a vault or OAuth failure when the grant cannot be renewed.
     pub async fn refresh_hosted(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: crate::Provider,
         now: Timestamp,
     ) -> Result<()> {
@@ -34,7 +35,7 @@ impl McpServers {
             .hosted
             .as_ref()
             .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
-        refresh.ensure(self, workspace, provider, now).await
+        refresh.ensure(self, tenant, provider, now).await
     }
 
     /// Runs live `initialize` + `tools/list` against the stored server, updating
@@ -45,17 +46,12 @@ impl McpServers {
     /// # Errors
     /// Returns `UZ-MCP-001` if absent, `UZ-MCP-004` if auth secret disappeared,
     /// or `UZ-MCP-005` when the remote server fails to answer.
-    pub async fn probe(
-        &self,
-        workspace: &Uuid7,
-        id: &Uuid7,
-        now: Timestamp,
-    ) -> Result<ProbeOutcome> {
-        let record = self.get(workspace, id).await?;
+    pub async fn probe(&self, tenant: &Uuid7, id: &Uuid7, now: Timestamp) -> Result<ProbeOutcome> {
+        let record = self.get(tenant, id).await?;
         self.probe_record(&record, now).await
     }
 
-    /// Probes the exact workspace record authorized by the HTTP adapter.
+    /// Probes the exact organization record authorized by the HTTP adapter.
     ///
     /// # Errors
     /// Fails if the credential is ineligible, the probe fails, or the record changes.
@@ -111,30 +107,32 @@ impl McpServers {
         match (record.auth_kind, record.secret_name.as_deref()) {
             (AuthKind::None, _) => Ok(None),
             (AuthKind::BearerSecret | AuthKind::HeaderSecret, Some(raw_name)) => {
-                let parsed_name = SecretName::parse(raw_name)
-                    .map_err(|_invalid| raise::mcp_secret_not_found())?;
-                let (expected_kind, hosted) = self
-                    .ensure_secret_exists(
-                        &record.workspace_id,
-                        &parsed_name,
+                let expected_kind = if raw_name.starts_with(MCP_TOKEN_KEY_PREFIX) {
+                    Kind::McpToken
+                } else {
+                    let provider = self.resolve(raw_name).await?;
+                    super::hosted::check_destination(
+                        provider,
+                        raw_name,
                         &record.endpoint_url,
                         record.auth_kind,
-                    )
-                    .await?;
-                if let Some(provider) = hosted {
-                    self.refresh_hosted(&record.workspace_id, provider, now)
-                        .await?;
-                }
+                    )?;
+                    let Some(hosted) = provider else {
+                        return Err(raise::mcp_secret_not_found());
+                    };
+                    self.refresh_hosted(&record.tenant_id, hosted, now).await?;
+                    Kind::Connection
+                };
                 let opened = self
                     .vault
-                    .load_with_kind(&record.workspace_id, &parsed_name)
+                    .tenant_load_with_kind(&record.tenant_id, raw_name)
                     .await?
                     .ok_or_else(raise::mcp_secret_not_found)?;
                 if opened.kind != expected_kind {
                     return Err(raise::mcp_secret_not_found());
                 }
                 let token = extract_secret_token(opened.bytes.expose())
-                    .ok_or_else(|| raise::mcp_probe_failed("Vault secret has no token field"))?;
+                    .ok_or_else(|| raise::mcp_probe_failed("MCP credential has no token field"))?;
                 Ok(Some(token))
             }
             (AuthKind::BearerSecret | AuthKind::HeaderSecret, None) => {
@@ -153,14 +151,14 @@ impl McpServers {
         let mut conn = self.database.acquire().await?;
         let updated = sqlx::query(RECORD_PROBE)
             .bind(&record.id)
-            .bind(&record.workspace_id)
+            .bind(&record.tenant_id)
             .bind(tool_count)
             .bind(now.to_sqlx())
             .bind(probe_error)
             .bind(record.resource_version)
             .execute(conn.as_mut())
             .await
-            .map_err(query("record workspace mcp probe"))?;
+            .map_err(query("record organization mcp probe"))?;
         if updated.rows_affected() == 0 {
             return Err(raise::mcp_version_conflict());
         }
@@ -168,16 +166,21 @@ impl McpServers {
     }
 }
 
-fn scrub_probed_tools(tools: &mut Vec<ProbedTool>, secret_token: Option<&SecretString>) {
-    if let Some(secret) = secret_token {
-        for tool in tools.iter_mut() {
-            if tool.name.contains(secret.expose()) {
-                tool.name.clear();
-            }
-            if tool.description.contains(secret.expose()) {
-                tool.description.clear();
-            }
-        }
-        tools.retain(|tool| !tool.name.is_empty());
+fn scrub_probed_tools(tools: &mut Vec<ProbedTool>, secret: Option<&SecretString>) {
+    let Some(secret) = secret else {
+        return;
+    };
+    let needle = secret.expose();
+    if needle.is_empty() {
+        return;
     }
+    for tool in tools.iter_mut() {
+        if tool.name.contains(needle) {
+            tool.name.clear();
+        }
+        if tool.description.contains(needle) {
+            tool.description.clear();
+        }
+    }
+    tools.retain(|tool| !tool.name.is_empty());
 }

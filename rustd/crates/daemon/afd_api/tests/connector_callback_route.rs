@@ -160,7 +160,7 @@ async fn a_deployment_with_no_admin_workspace_cannot_start_a_connect() {
         .router();
 
     let target = format!(
-        "/v1/workspaces/{}/connectors/{SHIPPED}/connect",
+        "/v1/tenants/me/connectors/{SHIPPED}/connect?workspace_id={}",
         workspace.as_str()
     );
     let response = harness::send(&router, Method::POST, &target, Some(TENANT_KEY), "").await;

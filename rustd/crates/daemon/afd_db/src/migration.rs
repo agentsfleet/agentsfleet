@@ -129,6 +129,7 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261108120500_identity_memberships.sql"),
     migration!("20261108120600_identity_invites.sql"),
     migration!("20261108121000_vault_secrets.sql"),
+    migration!("20261108121050_vault_tenant_secrets.sql"),
     migration!("20261108121100_model_platform_models.sql"),
     migration!("20261108121150_model_decision_revisions.sql"),
     migration!("20261108121200_model_platform_model_prices.sql"),

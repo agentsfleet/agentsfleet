@@ -118,6 +118,26 @@ fn should_refuse_fields_outside_a_shape() {
             Refusal::InvalidHost,
         ),
         (json!({"token": "t", "host": ""}), Refusal::InvalidHost),
+        (
+            json!({"token": "t", "host": "https://user:pass@api.example.com"}),
+            Refusal::InvalidHost,
+        ),
+        (
+            json!({"token": "t", "host": "https://user@api.example.com"}),
+            Refusal::InvalidHost,
+        ),
+        (
+            json!({"token": "t", "host": "https://@api.example.com"}),
+            Refusal::InvalidHost,
+        ),
+        (
+            json!({"token": "t", "host": "ftp://api.example.com"}),
+            Refusal::InvalidHost,
+        ),
+        (
+            json!({"token": "t", "host": "api..example.com"}),
+            Refusal::InvalidHost,
+        ),
         (json!({"token": "t", "host": 42}), Refusal::InvalidHost),
         (json!({"token": 42}), Refusal::EmptyValue),
         (

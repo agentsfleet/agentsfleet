@@ -31,11 +31,25 @@ export const PINNED_CATEGORY = "core";
 // The memory list's accepted page ceiling (`GET F/memories`).
 const MEMORY_PAGE_LIMIT = 100;
 
-export type CreateFleet = {message: string; operation_id: string; model_ref?: string; files?: readonly File[]};
+export type InitialFleetRepository = {
+  provider: string;
+  repository: string;
+  base_branch?: string | null;
+};
+export type CreateFleet = {
+  message: string;
+  operation_id: string;
+  model_ref?: string;
+  repositories?: readonly InitialFleetRepository[];
+  files?: readonly File[];
+};
 export type CreatedFleet = {fleetId: string; turnId: string; replayed: boolean};
 export type FleetChange = {name: string} | {model_ref: string} | {http_egress: HttpEgress} | {package_domains: boolean};
 export type PinnedMemory = z.infer<typeof MemoryEntrySchema>;
 export type CreateRestriction = {namespace?: string; name: string};
+export type GithubRepository = z.infer<typeof GithubRepositorySchema>;
+export type GithubRepositoriesPage = z.infer<typeof GithubRepositoriesSchema>;
+export type GithubBranchesPage = z.infer<typeof GithubBranchesSchema>;
 
 // The answer names a whole fleet; the page reads that fleet itself, so only
 // its id is held here and a field the page does not need cannot fail a create.
@@ -44,6 +58,21 @@ const SchedulesSchema = z.object({schedules: z.array(ScheduleSchema)});
 const TriggersSchema = z.object({items: z.array(TriggerSchema)});
 const AccessSchema = z.object({items: z.array(AccessEntrySchema)});
 const RepositoriesSchema = z.object({items: z.array(FleetRepositorySchema)});
+const GithubRepositorySchema = z.object({
+  full_name: z.string().min(1),
+  default_branch: z.string().min(1),
+  private: z.boolean(),
+});
+const GithubRepositoriesSchema = z.object({
+  connected: z.boolean(),
+  items: z.array(GithubRepositorySchema),
+  next_cursor: z.string().nullable(),
+});
+const GithubBranchesSchema = z.object({
+  default_branch: z.string().nullable(),
+  items: z.array(z.string()),
+  next_cursor: z.string().nullable(),
+});
 const MemoryEntrySchema = z.object({key: z.string(), content: z.string(), category: z.string(), updated_at: Instant,
   visibility: z.enum(["fleet", "workspace"]), writer_fleet_id: z.string()});
 const MemoryPageSchema = z.object({items: z.array(MemoryEntrySchema), total: z.number().int().nonnegative().nullable(), next_cursor: z.string().nullable()});
@@ -105,8 +134,63 @@ export async function readRepositories(workspace: string, fleet: string, signal:
   return (await liveRequest({path: livePath(workspace, fleet, "repositories")}, RepositoriesSchema, signal)).items;
 }
 
+export function addRepository(
+  workspace: string,
+  fleet: string,
+  body: InitialFleetRepository,
+  signal: AbortSignal,
+): Promise<FleetRepository> {
+  return liveRequest(
+    {path: livePath(workspace, fleet, "repositories"), method: REQUEST_METHOD.post, body},
+    FleetRepositorySchema,
+    signal,
+  );
+}
+
+export function updateRepository(
+  workspace: string,
+  fleet: string,
+  id: string,
+  body: {base_branch: string | null},
+  signal: AbortSignal,
+): Promise<FleetRepository> {
+  return liveRequest(
+    {path: livePath(workspace, fleet, "repositories", id), method: REQUEST_METHOD.patch, body},
+    FleetRepositorySchema,
+    signal,
+  );
+}
+
 export async function removeRepository(workspace: string, fleet: string, id: string, signal: AbortSignal): Promise<void> {
   await liveRequest({path: livePath(workspace, fleet, "repositories", id), method: REQUEST_METHOD.delete}, z.null(), signal);
+}
+
+export function listGithubRepositories(
+  workspace: string,
+  options: {query?: string; cursor?: string},
+  signal: AbortSignal,
+): Promise<GithubRepositoriesPage> {
+  const params = new URLSearchParams({workspace_id: workspace});
+  if (options.query) params.set("q", options.query);
+  if (options.cursor) params.set("cursor", options.cursor);
+  return liveRequest(
+    {path: `/live/v1/tenants/me/connectors/github/repositories?${params}`},
+    GithubRepositoriesSchema,
+    signal,
+  );
+}
+
+export function listGithubBranches(
+  workspace: string,
+  owner: string,
+  name: string,
+  cursor: string | undefined,
+  signal: AbortSignal,
+): Promise<GithubBranchesPage> {
+  const params = new URLSearchParams({workspace_id: workspace});
+  if (cursor) params.set("cursor", cursor);
+  const path = `/live/v1/tenants/me/connectors/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches?${params}`;
+  return liveRequest({path}, GithubBranchesSchema, signal);
 }
 
 /** The fleet's own `core` entries: other categories and other fleets' shared entries are never pinned for it. */

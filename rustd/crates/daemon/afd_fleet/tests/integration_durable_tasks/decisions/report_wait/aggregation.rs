@@ -143,7 +143,7 @@ async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
     // Deliver 1 of 3 passing checks -> must stay Waiting without waking or bumping used_runs.
     let woken_first = tasks
         .wake_on_check(&DurableTaskCheck {
-            workspace_id: &case.scope.workspace_id,
+            workspace_id: &case.held.acquired.opened.tenant_id,
             installation_id,
             repository_id,
             head: HEAD,
@@ -170,7 +170,7 @@ async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
     // Deliver 2 of 3 passing checks -> still Waiting.
     let woken_second = tasks
         .wake_on_check(&DurableTaskCheck {
-            workspace_id: &case.scope.workspace_id,
+            workspace_id: &case.held.acquired.opened.tenant_id,
             installation_id,
             repository_id,
             head: HEAD,
@@ -314,7 +314,7 @@ async fn verify_immediate_wake_on_failing_check(
     let (fail_repo_id, fail_install_id) = read_armed_ids(&fail_case, &fail_task_id).await;
     let woken_fail = fail_tasks
         .wake_on_check(&DurableTaskCheck {
-            workspace_id: &fail_case.scope.workspace_id,
+            workspace_id: &fail_case.held.acquired.opened.tenant_id,
             installation_id: fail_install_id,
             repository_id: fail_repo_id,
             head: HEAD,

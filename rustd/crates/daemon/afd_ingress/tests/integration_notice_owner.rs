@@ -93,8 +93,10 @@ async fn integration_webhook_secret_refuses_mismatched_vault_kind() {
         Arc::new(Kek::from_bytes([0x2a; 32])),
         Entropy::new(),
     );
-    let raw = serde_json::value::RawValue::from_string(r#"{"token":"not-a-webhook"}"#.to_owned())
-        .expect("raw");
+    let raw = serde_json::value::RawValue::from_string(
+        r#"{"token":"not-a-webhook","host":"api.example.test"}"#.to_owned(),
+    )
+    .expect("raw");
     vault
         .create(
             &workspace,

@@ -7,7 +7,7 @@ use af_core::error_code;
 use afd_auth::principal::Principal;
 use axum::response::{IntoResponse as _, Response};
 
-use super::{DETAIL_NOT_YOURS, Owned};
+use super::{DETAIL_NOT_YOURS, Owned, TenantOwned};
 use crate::envelope::ProblemResponse;
 use crate::request_id::RequestId;
 
@@ -38,6 +38,33 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for WorkspaceContext {
                 "a workspace handler ran with no ownership verdict — its layer is not mounted",
             )
         }))
+    }
+}
+
+/// The organization a handler is acting in, resolved by [`super::own_tenant`].
+#[derive(Debug, Clone)]
+pub struct OrgContext(pub TenantOwned);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for OrgContext {
+    type Rejection = Response;
+
+    fn from_request_parts(
+        parts: &mut http::request::Parts,
+        _state: &S,
+    ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
+        std::future::ready(
+            parts
+                .extensions
+                .get::<TenantOwned>()
+                .cloned()
+                .map(Self)
+                .ok_or_else(|| {
+                    layer_absent(
+                        "org_context_absent",
+                        "an organization handler ran with no tenant ownership verdict — its layer is not mounted",
+                    )
+                }),
+        )
     }
 }
 

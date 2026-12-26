@@ -80,6 +80,8 @@ pub fn connector_handler_for<D: IngressPlane>(
         | ConnectorRoute::Status
         | ConnectorRoute::Complete
         | ConnectorRoute::Catalog
+        | ConnectorRoute::GithubRepositories
+        | ConnectorRoute::GithubRepositoryBranches
         | ConnectorRoute::McpServers
         | ConnectorRoute::McpServer
         | ConnectorRoute::McpServerProbe => None,

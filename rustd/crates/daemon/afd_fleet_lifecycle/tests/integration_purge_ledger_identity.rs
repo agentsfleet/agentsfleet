@@ -166,8 +166,8 @@ pub(crate) async fn seed_everything_the_purge_destroys(lane: &Lane, fleet: &Uuid
 
     sqlx::query(
         "INSERT INTO fleet.repositories
-           (id, fleet_id, provider, repository, base_branch, created_at)
-         VALUES ($1, $2, $3, 'agentsfleet/demo', 'main', now())",
+           (id, fleet_id, provider, repository, base_branch, created_at, updated_at)
+         VALUES ($1, $2, $3, 'agentsfleet/demo', 'main', now(), now())",
     )
     .bind(mint())
     .bind(fleet)

@@ -69,6 +69,7 @@ pub struct DurableTaskCheck<'a> {
 struct Waiting {
     id: Uuid7,
     fleet_id: Uuid7,
+    workspace_id: Uuid7,
 }
 
 #[derive(sqlx::FromRow)]
@@ -108,7 +109,7 @@ pub(in crate::durable_task) async fn on_check(
     let mut woken = 0;
     for task in waiting {
         let scope = DurableTaskScope {
-            workspace_id: check.workspace_id.clone(),
+            workspace_id: task.workspace_id,
             fleet_id: task.fleet_id,
         };
         if wake(tasks, &scope, &task.id, check).await? {

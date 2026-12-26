@@ -102,7 +102,7 @@ pub(super) async fn admit<D: IngressPlane>(
         services,
         provider,
         Routed {
-            workspace: &workspace,
+            workspace: &fleet.workspace,
             asked,
             token: &identity.token,
             fleet,

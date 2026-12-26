@@ -5,7 +5,6 @@ use std::fmt;
 use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
 use af_crypto::secret::{SecretBytes, SecretString};
-use afd_vault::SecretName;
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 use serde_json::Value;
@@ -93,11 +92,11 @@ impl Grants {
     /// Reports a datastore failure or envelope decryption error.
     pub async fn grant_handle(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<ConnectorHandle>> {
         Ok(self
-            .landed_handle_with_install(workspace, provider)
+            .landed_handle_with_install(tenant, provider)
             .await?
             .map(|(raw, install)| {
                 let (external_account_id, metadata) = install.map_or((None, None), |row| {
@@ -107,21 +106,21 @@ impl Grants {
             }))
     }
 
-    /// Reads a per-workspace manual Admin UI webhook signing secret for
-    /// `provider` from the optional `<provider>-webhook-secret` workspace vault entry.
+    /// Reads an organization-scoped manual Admin UI webhook signing secret for
+    /// `provider` from the optional `<provider>-webhook-secret` entry in
+    /// `vault.tenant_secrets`.
     ///
     /// # Errors
     /// Reports a datastore failure or envelope decryption error.
-    pub async fn workspace_webhook_secret(
+    pub async fn tenant_webhook_secret(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<SecretBytes>> {
         let Some(key) = webhook_reg::webhook_secret_key(provider) else {
             return Ok(None);
         };
-        let name = SecretName::parse(key)?;
-        let Some(stored) = self.vault.load_with_kind(workspace, &name).await? else {
+        let Some(stored) = self.vault.tenant_load_with_kind(tenant, key).await? else {
             return Ok(None);
         };
         if stored.kind != afd_vault::Kind::WebhookSecret {
@@ -131,17 +130,17 @@ impl Grants {
     }
 
     /// Public installation routing and webhook verification metadata for one
-    /// workspace provider (`connector.installs`), without opening vault secrets.
+    /// organization provider (`connector.installs`), without opening vault secrets.
     ///
     /// # Errors
     /// Reports a datastore failure while reading `connector.installs`.
     pub async fn install_webhook_context(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
     ) -> Result<Option<InstallWebhookContext>> {
         let mut conn = self.database.acquire().await?;
-        let row = super::install_rows::workspace_install_on(&mut conn, workspace, provider).await?;
+        let row = super::install_rows::tenant_install_on(&mut conn, tenant, provider).await?;
         Ok(row.map(|install| InstallWebhookContext {
             external_account_id: install.external_account_id,
             webhook_id: non_empty_str(&install.metadata, webhook_reg::HANDLE_WEBHOOK_ID)
@@ -152,21 +151,21 @@ impl Grants {
     }
 
     /// Persists a vendor webhook identifier into `connector.installs.metadata`
-    /// for the matching workspace, provider, and external account without
+    /// for the matching organization, provider, and external account without
     /// re-sealing the vaulted grant. Returns the updated row count.
     ///
     /// # Errors
     /// Reports a datastore failure while updating the install row.
     pub async fn set_install_webhook_id(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
         external_account_id: &str,
         webhook_id: &str,
     ) -> Result<u64> {
         let mut conn = self.database.acquire().await?;
         let done = sqlx::query(sql::SET_INSTALL_WEBHOOK_ID)
-            .bind(workspace)
+            .bind(tenant)
             .bind(provider.id())
             .bind(webhook_id)
             .bind(external_account_id)
@@ -217,11 +216,11 @@ pub struct InstallWebhookContext {
     pub api_domain: Option<String>,
 }
 
-/// One workspace's dynamic webhook installation due for periodic TTL refresh.
+/// One organization's dynamic webhook installation due for periodic TTL refresh.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct StaleWebhook {
-    /// Owning workspace.
-    pub workspace_id: Uuid7,
+    /// Owning organization (tenant).
+    pub tenant_id: Uuid7,
     /// External vendor account/site identifier (`cloud_id`).
     pub external_account_id: String,
     /// Remote webhook identifier to extend via provider API.

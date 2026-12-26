@@ -7,9 +7,8 @@
 //! work when it did, and the next thing they would do is press Connect again.
 //! So this answers `200` with `{"status":"connected"}` instead.
 
-use af_core::id::Uuid7;
 use afd_api_wire::connector::{Connected, STATUS_CONNECTED, STATUS_NOT_CONNECTED};
-use afd_connector::callback;
+use afd_connector::{Provider, callback};
 use axum::Json;
 use axum::response::{IntoResponse as _, Response};
 use http::{StatusCode, header};
@@ -18,15 +17,15 @@ use crate::services::TenantPlane;
 
 /// Where a person lands once the connect has finished.
 ///
-/// A redirect to the connector's page, or a `200` saying the grant landed
-/// when no such page can be named.
-pub(super) fn connected<D: TenantPlane>(services: &D, workspace: &Uuid7) -> Response {
-    found(&callback::connected_url(services.dashboard(), workspace)).unwrap_or_else(sealed)
+/// A redirect to the organization Apps & tools page anchored to the provider,
+/// or a `200` saying the grant landed when no such page can be named.
+pub(super) fn connected<D: TenantPlane>(services: &D, provider: Provider) -> Response {
+    found(&callback::connected_url(services.dashboard(), provider)).unwrap_or_else(sealed)
 }
 
 /// Where a person lands once an unsubscribe callback has disconnected the provider.
-pub(super) fn disconnected<D: TenantPlane>(services: &D, workspace: &Uuid7) -> Response {
-    found(&callback::connected_url(services.dashboard(), workspace)).unwrap_or_else(unsubscribed)
+pub(super) fn disconnected<D: TenantPlane>(services: &D, provider: Provider) -> Response {
+    found(&callback::connected_url(services.dashboard(), provider)).unwrap_or_else(unsubscribed)
 }
 
 /// The unsubscribe landed and there is nowhere to send the person.

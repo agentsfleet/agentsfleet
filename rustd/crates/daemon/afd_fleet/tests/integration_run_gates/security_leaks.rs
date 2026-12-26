@@ -72,14 +72,15 @@ async fn seed_masking_fixtures(
             &json!({"access_token": vals.mcp_access, "refresh_token": "hosted_refresh_never_sent"}),
         )
         .await;
+    let tenant = fixtures.tenant_of(ws).await;
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
         "INSERT INTO connector.mcp_servers
-           (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at)
+           (id, tenant_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at)
          VALUES ($1, $2, $3, 'Amber Otter', $4, 'bearer_secret', $3, true, '{}'::jsonb, 1, now(), now())",
     )
     .bind(mint_id())
-    .bind(ws)
+    .bind(&tenant)
     .bind(app.id())
     .bind(app.mcp_resource())
     .execute(&mut *conn)

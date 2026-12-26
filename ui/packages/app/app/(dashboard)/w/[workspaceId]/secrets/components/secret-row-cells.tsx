@@ -34,7 +34,7 @@ export function SecretHostCell({secret}: {secret: Secret}) {
     return <span className="text-text-dim">—</span>;
   }
   if (!secret.host) {
-    return <span className="text-text-dim">MCP servers only</span>;
+    return <span className="text-text-dim">Legacy (no host)</span>;
   }
   return <span className="wrap-anywhere font-mono text-mono font-normal leading-mono">{secret.host}</span>;
 }
@@ -44,7 +44,7 @@ const VISIBLE_FLEETS = 2;
 
 /** Recorded fleet access: all fleets unless explicit restrictions opt specific fleets out. */
 export function SecretAccessCell({secret}: {secret: Secret}) {
-  if (secret.kind === SECRET_KIND.custom_secret && !secret.host) return <span>Configured MCP servers</span>;
+  if (secret.kind === SECRET_KIND.custom_secret && !secret.host) return <span className="text-text-dim">Needs destination host</span>;
   const restricted = restrictedFleetsOf(secret);
   if (restricted === null) return <span className="text-text-dim">{ACCESS_UNAVAILABLE}</span>;
   if (restricted.length === 0) return <span>All fleets</span>;
@@ -53,7 +53,9 @@ export function SecretAccessCell({secret}: {secret: Secret}) {
 }
 
 function accessSentence(secret: Secret): string {
-  if (secret.kind === SECRET_KIND.custom_secret && !secret.host) return "Only MCP servers configured with this secret can use it.";
+  if (secret.kind === SECRET_KIND.custom_secret && !secret.host) {
+    return "Legacy secret without a destination host. Replace it with a destination host to use it on fleets, or delete it.";
+  }
   const restricted = restrictedFleetsOf(secret);
   if (restricted === null) return "Fleet access details are not available here.";
   if (restricted.length === 0) return "Available to all fleets in this workspace.";
@@ -100,7 +102,7 @@ export function SecretNameCell({secret}: {secret: Secret}) {
   return <>
     <span className="wrap-anywhere font-mono text-mono font-normal leading-mono">{secret.name}</span>
     {secret.kind === SECRET_KIND.custom_secret && <span className="mt-xs block wrap-anywhere text-eyebrow font-normal leading-eyebrow text-muted-foreground @min-[40rem]/data-table:hidden">
-      {secret.host ? <>Sends to {secret.host}<span className="block"><SecretAccessCell secret={secret} /></span></> : "For MCP servers only"}
+      {secret.host ? <>Sends to {secret.host}<span className="block"><SecretAccessCell secret={secret} /></span></> : "Legacy (no host) — replace or delete"}
     </span>}
   </>;
 }

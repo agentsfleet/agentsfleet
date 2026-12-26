@@ -21,7 +21,8 @@ export const CONNECTOR_FAILURE_COPY = {
   },
 } as const;
 
-const RETURN_PATH_PATTERN = /^\/w\/[a-zA-Z0-9_-]{1,128}\/integrations$/;
+export const APPS_SETTINGS_PATH = "/settings/apps";
+const RETURN_PATH_PATTERN = /^\/settings\/apps$/;
 
 export function connectorReturnPath(value: string | string[] | undefined): string | null {
   return typeof value === "string" && RETURN_PATH_PATTERN.test(value) ? value : null;

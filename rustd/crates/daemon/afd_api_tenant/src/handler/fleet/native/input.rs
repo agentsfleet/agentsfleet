@@ -21,6 +21,10 @@ const DETAIL_MODEL_REF: &str = "model_ref must be 1 to 1,048,576 characters with
 /// The refusal a name outside a fleet name's bound earns.
 const DETAIL_NAME: &str = "name must be 1 to 64 lower-case letters, digits or hyphens";
 
+/// The refusal an invalid initial checkout repository entry earns.
+const DETAIL_REPOSITORIES: &str =
+    "repositories must contain valid provider, repository, and base_branch values";
+
 /// A refused create's sentence by the field its report names; the message,
 /// which every other refusal reports, answers the text ceiling's own.
 const CREATE_SENTENCES: Sentences = Sentences::new(
@@ -28,6 +32,7 @@ const CREATE_SENTENCES: Sentences = Sentences::new(
         ("operation_id", DETAIL_OPERATION_ID),
         ("model_ref", DETAIL_MODEL_REF),
         ("name", DETAIL_NAME),
+        ("repositories", DETAIL_REPOSITORIES),
     ],
     TEXT_TOO_LONG,
 );

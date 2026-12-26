@@ -20,7 +20,7 @@ use af_providers::notify::{NotifyFailure, OutboundNotification, Pushover, Vendor
 use af_wire::notify::{NOTIFY_DEADLINE, NotifyPriority, NotifyRequest, NotifyResponse};
 use afd_connector::Provider;
 use afd_vault::bag;
-use afd_vault::{Classified, Kind, SecretName, SecretSummary};
+use afd_vault::{Kind, SecretName};
 use tokio::sync::OnceCell;
 
 use self::bags::{PushoverAppBag, PushoverConnectionBag};
@@ -98,32 +98,31 @@ pub struct NotifyDelivered {
 }
 
 impl RunService {
-    /// Reports `(workspace_connected, platform_configured)` for conditional
+    /// Reports `(org_connected, platform_configured)` for conditional
     /// offering of the `notify` tool at run assembly.
     ///
-    /// Short-circuits without opening any envelope when the workspace holds no
+    /// Short-circuits without opening any envelope when the organization holds no
     /// `pushover` row of kind `connection`.
     ///
     /// # Errors
     /// Reports datastore or vault envelope-open failures.
     pub(super) async fn notify_readiness(
         &self,
-        workspace_id: &Uuid7,
-        workspace_entries: &[SecretSummary],
+        tenant_id: &Uuid7,
+        org_connection_names: &[String],
     ) -> Result<(bool, bool)> {
-        let has_connection_row = workspace_entries.iter().any(|entry| {
-            entry.name == Provider::Pushover.grant_key()
-                && matches!(entry.classified, Classified::Connection)
-        });
+        let has_connection_row = org_connection_names
+            .iter()
+            .any(|name| name == Provider::Pushover.grant_key());
         if !has_connection_row {
             return Ok((false, false));
         }
-        let workspace_connected = self.pushover_user_key(workspace_id).await?.is_some();
-        if !workspace_connected {
+        let org_connected = self.pushover_user_key(tenant_id).await?.is_some();
+        if !org_connected {
             return Ok((false, false));
         }
         let platform_configured = self.pushover_app_token().await?.is_some();
-        Ok((workspace_connected, platform_configured))
+        Ok((org_connected, platform_configured))
     }
 
     /// Sends one notification for a proven live run through the configured
@@ -162,7 +161,7 @@ impl RunService {
             );
             return Err(Failure::Unconfigured.into());
         };
-        let Some(user_key) = self.pushover_user_key(&standing.workspace_id).await? else {
+        let Some(user_key) = self.pushover_user_key(&standing.tenant_id).await? else {
             log_refused(
                 run_id,
                 "not_connected",
@@ -221,10 +220,9 @@ impl RunService {
         Ok(usable.map(|bag| bag.token))
     }
 
-    async fn pushover_user_key(&self, workspace_id: &Uuid7) -> Result<Option<SecretString>> {
+    async fn pushover_user_key(&self, tenant_id: &Uuid7) -> Result<Option<SecretString>> {
         let key = Provider::Pushover.grant_key();
-        let name = SecretName::parse(key)?;
-        let Some(opened) = self.vault.load_with_kind(workspace_id, &name).await? else {
+        let Some(opened) = self.vault.tenant_load_with_kind(tenant_id, key).await? else {
             return Ok(None);
         };
         if opened.kind != Kind::Connection {

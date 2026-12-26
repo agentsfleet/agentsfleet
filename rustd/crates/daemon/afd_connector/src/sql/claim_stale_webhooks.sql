@@ -16,4 +16,4 @@ UPDATE connector.installs AS i
 SET metadata = jsonb_set(i.metadata, '{webhook_refresh_claimed_at}', to_jsonb($4::text), true)
 FROM due
 WHERE i.id = due.id
-RETURNING i.workspace_id, i.external_account_id, i.metadata->>'webhook_id' AS webhook_id
+RETURNING i.tenant_id, i.external_account_id, i.metadata->>'webhook_id' AS webhook_id

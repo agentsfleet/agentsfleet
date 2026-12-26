@@ -90,11 +90,13 @@ use jiff::Timestamp;
 pub(crate) mod app;
 mod in_memory_api_keys;
 mod readiness;
+mod stubs_github;
 mod stubs_identity;
 mod stubs_ingress;
 mod stubs_provider;
 
 pub(crate) use self::in_memory_api_keys::InMemoryApiKeys;
+pub(crate) use self::stubs_github::{GithubState, HarnessGithub};
 
 use self::readiness::{NOWHERE_GITHUB, NOWHERE_SLACK, unreachable_pool};
 mod stubs_runner;
@@ -244,6 +246,7 @@ pub(crate) struct Fleet {
     signup_writeback: RecordingWriteback,
     schedules: SchedulePlane,
     connectors: afd_connector::Connectors,
+    github: HarnessGithub,
     platform_admin: Option<Uuid7>,
     /// Opening a personal account, over whatever pool this fixture holds.
     signups: afd_tenant::signup::Signups,

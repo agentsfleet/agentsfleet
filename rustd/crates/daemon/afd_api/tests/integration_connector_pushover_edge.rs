@@ -153,7 +153,7 @@ async fn integration_pushover_unsubscribe_and_disconnect_forget_the_connection()
         StatusCode::FOUND
     );
     let disconnect_path = format!(
-        "/v1/workspaces/{}/connectors/pushover",
+        "/v1/tenants/me/connectors/pushover?workspace_id={}",
         fixture.workspace.as_str()
     );
     assert_eq!(
@@ -181,7 +181,7 @@ async fn integration_pushover_connect_needs_the_platform_app() {
     let vendor = FakePushover::start(StatusCode::OK, json!({"status": 1})).await;
     let router = vendor.router(&fixture, &fixture.subject);
     let connect_path = format!(
-        "/v1/workspaces/{}/connectors/pushover/connect",
+        "/v1/tenants/me/connectors/pushover/connect?workspace_id={}",
         fixture.workspace.as_str()
     );
 

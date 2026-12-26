@@ -7,7 +7,7 @@ use std::sync::Arc;
 use afd_api_wire::access::{AccessEntry, AccessResponse, namespace, resource_type, status};
 use afd_approval::RestrictionRow;
 use afd_connector::mcp::McpServerRecord;
-use afd_connector::{App, Provider};
+use afd_connector::{App, Catalogued, Provider};
 use afd_credential::secrets::{Connectors as _, Registry};
 use afd_vault::{Kind, SecretSummary};
 use axum::Json;
@@ -67,30 +67,29 @@ pub(crate) async fn list<D: TenantPlane>(
         .list(&owned.workspace)
         .await
         .map_err(Refusal::at(EVENT_LIST))?;
+    let catalogue = services
+        .connectors()
+        .catalogue(services.platform_admin_workspace(), &owned.tenant)
+        .await
+        .map_err(Refusal::at(EVENT_LIST))?;
     let mcp_servers = services
         .connectors()
         .mcp()
-        .list(&owned.workspace)
+        .list(&owned.tenant)
         .await
         .map_err(Refusal::at(EVENT_LIST))?;
 
-    let apps = services
-        .connectors()
-        .mcp()
-        .apps()
-        .await
-        .map_err(Refusal::at(EVENT_LIST))?;
-
-    let items = merge_entries(&vault_entries, &mcp_servers, &restrictions, &apps);
+    let items = merge_entries(&vault_entries, &catalogue, &mcp_servers, &restrictions);
     Ok(Json(AccessResponse { items }).into_response())
 }
 
 fn merge_entries(
     vault_entries: &[SecretSummary],
+    catalogue: &[Catalogued],
     mcp_servers: &[McpServerRecord],
     restrictions: &[RestrictionRow],
-    apps: &[&'static App],
 ) -> Vec<AccessEntry<'static>> {
+    let apps: Vec<&'static App> = catalogue.iter().map(|row| row.app).collect();
     let mut by_key: HashMap<(&str, &str), &RestrictionRow> = restrictions
         .iter()
         .map(|row| {
@@ -107,9 +106,10 @@ fn merge_entries(
         .collect();
     let mut items: Vec<AccessEntry<'static>> = Vec::new();
 
-    append_vault_entries(vault_entries, apps, &mut by_key, &mut items);
+    append_connected_apps(catalogue, &mut by_key, &mut items);
+    append_workspace_secrets(vault_entries, &mut by_key, &mut items);
     append_mcp_entries(mcp_servers, &vault_restrictions, &mut by_key, &mut items);
-    append_unmatched_restrictions(by_key.into_values(), apps, &mut items);
+    append_unmatched_restrictions(by_key.into_values(), &apps, &mut items);
 
     items.sort_by(|a, b| {
         a.resource_type
@@ -127,50 +127,59 @@ fn app_name<'a>(apps: &[&'a App], id: &'a str) -> &'a str {
         .map_or(id, |app| app.name.as_str())
 }
 
-fn append_vault_entries<'a>(
+fn append_connected_apps<'a>(
+    catalogue: &'a [Catalogued],
+    by_key: &mut HashMap<(&'a str, &'a str), &'a RestrictionRow>,
+    items: &mut Vec<AccessEntry<'static>>,
+) {
+    for row in catalogue {
+        if !row.connected {
+            continue;
+        }
+        let id = row.app.id.as_str();
+        // An app reached over an MCP server is listed by that server.
+        if Provider::parse(id).is_none() {
+            continue;
+        }
+        let key = (namespace::VAULT, id);
+        let host = Registry::SHIPPED
+            .resolve(id)
+            .and_then(|c| c.allowed_hosts().first().copied())
+            .map(|h| Cow::Owned(h.to_owned()));
+        let restriction = by_key.remove(&key);
+        items.push(build_entry(
+            namespace::VAULT,
+            resource_type::APP,
+            id,
+            row.app.name.as_str(),
+            host,
+            restriction,
+        ));
+    }
+}
+
+fn append_workspace_secrets<'a>(
     vault_entries: &'a [SecretSummary],
-    apps: &[&'static App],
     by_key: &mut HashMap<(&'a str, &'a str), &'a RestrictionRow>,
     items: &mut Vec<AccessEntry<'static>>,
 ) {
     for entry in vault_entries {
-        let key = (namespace::VAULT, entry.name.as_str());
-        match entry.kind() {
-            Some(Kind::Connection) => {
-                // An app reached over an MCP server is listed by that server.
-                if Provider::parse(&entry.name).is_none() {
-                    continue;
-                }
-                let host = Registry::SHIPPED
-                    .resolve(&entry.name)
-                    .and_then(|c| c.allowed_hosts().first().copied())
-                    .map(|h| Cow::Owned(h.to_owned()));
-                let restriction = by_key.remove(&key);
-                items.push(build_entry(
-                    namespace::VAULT,
-                    resource_type::APP,
-                    &entry.name,
-                    app_name(apps, &entry.name),
-                    host,
-                    restriction,
-                ));
-            }
-            Some(Kind::CustomSecret) => {
-                let Some(host) = entry.host() else {
-                    continue;
-                };
-                let restriction = by_key.remove(&key);
-                items.push(build_entry(
-                    namespace::VAULT,
-                    resource_type::SECRET,
-                    &entry.name,
-                    &entry.name,
-                    Some(Cow::Owned(host.to_owned())),
-                    restriction,
-                ));
-            }
-            _ => {}
+        if entry.kind() != Some(Kind::CustomSecret) {
+            continue;
         }
+        let Some(host) = entry.host() else {
+            continue;
+        };
+        let key = (namespace::VAULT, entry.name.as_str());
+        let restriction = by_key.remove(&key);
+        items.push(build_entry(
+            namespace::VAULT,
+            resource_type::SECRET,
+            &entry.name,
+            &entry.name,
+            Some(Cow::Owned(host.to_owned())),
+            restriction,
+        ));
     }
 }
 

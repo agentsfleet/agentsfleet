@@ -1,4 +1,4 @@
-//! `GET /v1/workspaces/{workspace_id}/connectors` — what this workspace can
+//! `GET /v1/tenants/me/connectors` — what this organization can
 //! connect to, and what it already has.
 //!
 //! The dashboard renders its connector cards from this and from no hard-coded
@@ -27,7 +27,7 @@ use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
 
 use super::EVENT_READ;
-use crate::auth::WorkspaceContext;
+use crate::auth::OrgContext;
 use crate::handler::Refusal;
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
@@ -75,19 +75,16 @@ fn entry(row: Catalogued) -> CatalogueEntry<'static> {
 /// Reports a datastore that would not answer.
 #[cfg_attr(feature = "openapi", utoipa::path(
     get,
-    path = "/v1/workspaces/{workspace_id}/connectors",
+    path = "/v1/tenants/me/connectors",
     tag = afd_http::openapi::tag::CONNECTORS,
     operation_id = "connector_catalog",
-    summary = "List connectors for a workspace",
+    summary = "List connectors for the organization",
     description = concat!(
-        "Returns the providers available to the workspace. Each item shows ",
-        "whether its application is configured and the workspace holds a saved ",
+        "Returns the providers available to the organization. Each item shows ",
+        "whether its application is configured and the organization holds a saved ",
         "connection, plus the connected account label when available. ",
         "This read does not contact providers to check authorization health. ",
         "Requires the `connector:read` scope.",
-    ),
-    params(
-        afd_http::openapi::path::Workspace,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = Vec<CatalogueEntry<'_>>),
@@ -97,11 +94,11 @@ fn entry(row: Catalogued) -> CatalogueEntry<'static> {
 ))]
 pub(crate) async fn list<D: TenantPlane>(
     State(services): State<Arc<D>>,
-    WorkspaceContext(owned): WorkspaceContext,
+    OrgContext(owned): OrgContext,
 ) -> Result<Response, Refusal> {
     let catalogue = services
         .connectors()
-        .catalogue(services.platform_admin_workspace(), &owned.workspace)
+        .catalogue(services.platform_admin_workspace(), &owned.tenant)
         .await
         .map_err(Refusal::at(EVENT_READ))?;
 

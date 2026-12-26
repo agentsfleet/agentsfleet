@@ -1,4 +1,4 @@
-//! `POST /v1/workspaces/{workspace_id}/connectors/{provider}/connect` — sending
+//! `POST /v1/tenants/me/connectors/{provider}/connect` — sending
 //! a person to consent.
 //!
 //! Mints this round-trip's single-use nonce, signs a state binding it to the
@@ -24,7 +24,7 @@ use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
 
 use super::{EVENT_WRITE, provider_of, state_secret, unconfigured};
-use crate::auth::{PersonIdentity, WorkspaceContext};
+use crate::auth::{OrgContext, PersonIdentity};
 use crate::handler::{Refusal, unknown_provider};
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
@@ -36,17 +36,17 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
 /// nonce mint can raise.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
-    path = "/v1/workspaces/{workspace_id}/connectors/{provider}/connect",
+    path = "/v1/tenants/me/connectors/{provider}/connect",
     tag = afd_http::openapi::tag::CONNECTORS,
     operation_id = "connector_connect",
     summary = "Get a provider connection URL",
     description = concat!(
-        "Returns a URL for connecting the workspace to the provider. Open the ",
+        "Returns a URL for connecting the organization to the provider. Open the ",
         "URL in a browser. An unknown provider returns 404 `UZ-CONN-004`. An ",
         "unavailable provider returns 503 `UZ-CONN-001`. ",
     ),
     params(
-        afd_http::openapi::path::WorkspaceProvider,
+        afd_http::openapi::path::Provider,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = ConsentRedirect<'_>),
@@ -58,9 +58,9 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
 ))]
 pub(crate) async fn start<D: TenantPlane>(
     State(services): State<Arc<D>>,
-    WorkspaceContext(owned): WorkspaceContext,
+    OrgContext(owned): OrgContext,
     person: PersonIdentity,
-    Path((_workspace, provider_segment)): Path<(String, String)>,
+    Path(provider_segment): Path<String>,
 ) -> Result<Response, Refusal> {
     let provider = provider_of(services.as_ref(), &provider_segment).await?;
     // Before the secret read and before the nonce: a deployment with no admin
@@ -77,7 +77,7 @@ pub(crate) async fn start<D: TenantPlane>(
         .start(
             Starting {
                 admin,
-                workspace: &owned.workspace,
+                tenant: &owned.tenant,
                 provider,
                 subject: person.subject(),
                 redirect_uri: &redirect_uri,

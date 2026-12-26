@@ -170,13 +170,16 @@ impl SlackPoster {
     /// nothing here is an error.
     async fn inputs(&self, job: &Outgoing, part: Option<&Part>) -> Result<Inputs, Verdict> {
         let destination = destination(job)?;
-        let workspace = &job.workspace_id;
         restriction::check_unrestricted(self.database.as_ref(), job).await?;
 
         // No handle, no token in it, or one that will not open: disconnected,
         // uninstalled, malformed, or sealed under another key. Retryable, so a
         // reconnect inside the lanes' cycle budget delivers.
-        let Ok(Some(identity)) = self.grants.bot_identity(workspace, Provider::Slack).await else {
+        let Ok(Some(identity)) = self
+            .grants
+            .bot_identity(&job.tenant_id, Provider::Slack)
+            .await
+        else {
             return Err(failed(job, REASON_TOKEN_LOAD_FAILED, Verdict::Retryable));
         };
 

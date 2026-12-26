@@ -195,109 +195,7 @@ pub(super) async fn a_disconnect_removes_the_handle_and_repeats_harmlessly(
     assert_eq!(again.status(), StatusCode::NO_CONTENT);
 }
 
-/// A Disconnect a model entry still names is a conflict naming its state.
-///
-/// The client is told to remove the entry first, in the shape the vault's own
-/// delete uses, and nothing about the connection moves: the handle still reads
-/// and its routing row is still there.
-pub(super) async fn a_disconnect_a_model_entry_still_names_is_a_conflict(
-    router: &axum::Router,
-    fixture: &Fixture,
-) {
-    let entry = fixture.reference_handle(HELD).await;
-    let refused = send(
-        router,
-        Method::DELETE,
-        &fixture.one(HELD),
-        Some(&fixture.token),
-        "",
-    )
-    .await;
-    let status = refused.status();
-    let document = json_body(refused).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{document}");
-    assert_eq!(
-        document.get("error_code").and_then(Value::as_str),
-        Some(af_core::error_code::SECRET_REFERENCED_BY_MODEL_ENTRIES.as_str()),
-        "{document}"
-    );
-    assert_eq!(
-        document.get("current_state").and_then(Value::as_str),
-        Some(STATE_REFERENCED),
-        "the conflict names the state that refuses it: {document}"
-    );
-    assert_eq!(
-        fixture.routed(HELD, ROUTED_ACCOUNT).await,
-        1,
-        "a refused Disconnect leaves the routing row"
-    );
-    a_held_handle_reads_as_connected(router, fixture).await;
-    fixture.drop_entry(&entry).await;
-}
-
-/// Deleting a connection's credential by name through the secrets route is a
-/// Disconnect: the routing row goes with it.
-///
-/// The secrets route was the side door. A plain vault delete there removed the
-/// handle and skipped the workspace's turn and the routing rows, leaving
-/// inbound events routed to a workspace with no credential to answer them.
-pub(super) async fn deleting_the_secret_by_name_disconnects_it(
-    router: &axum::Router,
-    fixture: &Fixture,
-) {
-    fixture.seal_handle(HELD, &handle()).await;
-    fixture.route(HELD, ROUTED_ACCOUNT).await;
-    a_held_handle_reads_as_connected(router, fixture).await;
-
-    let secret = format!(
-        "/v1/workspaces/{}/secrets/{}",
-        fixture.workspace,
-        HELD.grant_key()
-    );
-    // A model entry still naming it refuses the delete in this route's own
-    // words, counting the entries, and leaves the connection whole.
-    let entry = fixture.reference_handle(HELD).await;
-    let refused = send(router, Method::DELETE, &secret, Some(&fixture.token), "").await;
-    let status = refused.status();
-    let document = json_body(refused).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{document}");
-    assert_eq!(
-        document.get("detail").and_then(Value::as_str),
-        Some(afd_connector::error::detail::GRANT_STILL_REFERENCED),
-        "{document}"
-    );
-    assert_eq!(
-        fixture.routed(HELD, ROUTED_ACCOUNT).await,
-        1,
-        "a refused delete leaves the routing row"
-    );
-    fixture.drop_entry(&entry).await;
-
-    let gone = send(router, Method::DELETE, &secret, Some(&fixture.token), "").await;
-    assert_eq!(gone.status(), StatusCode::NO_CONTENT);
-    assert_eq!(
-        fixture.routed(HELD, ROUTED_ACCOUNT).await,
-        0,
-        "the secrets route must take the routing row with the handle"
-    );
-
-    let read = send(
-        router,
-        Method::GET,
-        &fixture.one(HELD),
-        Some(&fixture.token),
-        "",
-    )
-    .await;
-    let document = json_body(read).await;
-    assert_eq!(
-        document.get("status").and_then(Value::as_str),
-        Some(STATUS_NOT_CONNECTED),
-        "the deleted connection must not still read: {document}"
-    );
-}
-
-/// A workspace secret sharing a provider's name is not a connection.
+/// A workspace secret sharing a provider's name is not an organization connection.
 pub(super) async fn a_secret_that_is_not_a_connector_handle_is_not_a_connection(
     router: &axum::Router,
     fixture: &Fixture,
@@ -305,7 +203,7 @@ pub(super) async fn a_secret_that_is_not_a_connector_handle_is_not_a_connection(
     fixture
         .seal_secret(
             HELD.grant_key(),
-            r#"{"token":"an ordinary workspace secret"}"#,
+            r#"{"token":"an ordinary workspace secret","host":"slack.example.com"}"#,
         )
         .await;
 

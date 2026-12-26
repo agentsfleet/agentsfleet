@@ -18,7 +18,7 @@ const authedScope = <T>(fn: () => Promise<T>): Promise<T> =>
 describe("connector commands", () => {
   test("an unconfigured connector shows the administrator action without requesting connection details", async () => {
     await authedScope(async () => {
-      const listPath = `/v1/workspaces/${WS_ID}/connectors`;
+      const listPath = `/v1/tenants/me/connectors`;
       await withMockApi({ [`GET ${listPath}`]: () => jsonResponse(200, [
         { id: "slack", configured: false, connected: false },
       ]) }, async (apiUrl, calls) => {
@@ -37,7 +37,7 @@ describe("connector commands", () => {
 
   test("a connected app that takes no new connections shows its connection details", async () => {
     await authedScope(async () => {
-      const listPath = `/v1/workspaces/${WS_ID}/connectors`;
+      const listPath = `/v1/tenants/me/connectors`;
       await withMockApi({
         [`GET ${listPath}`]: () => jsonResponse(200, [{ id: "slack", configured: false, connected: true }]),
         [`GET ${listPath}/slack`]: () => jsonResponse(200, { status: "connected", label: "Release team" }),
@@ -56,7 +56,7 @@ describe("connector commands", () => {
   test("`connector list` prints configured and connected state", async () => {
     await authedScope(async () => {
       const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/connectors`]: () =>
+        [`GET /v1/tenants/me/connectors`]: () =>
           jsonResponse(200, [
             {
               id: "slack",
@@ -72,9 +72,6 @@ describe("connector commands", () => {
               configured: true,
               connected: true,
             },
-            // Configured by the platform but not yet connected by this
-            // workspace — the state an operator actually sees most often, and
-            // the only one whose next action they can act on themselves.
             {
               id: "linear",
               archetype: "oauth2",
@@ -100,13 +97,11 @@ describe("connector commands", () => {
         expect(text).toContain("github");
         expect(text).toContain("configured");
         expect(text).toContain("connected");
-        // The disconnected row must render its own next action through the
-        // LIST renderer, not just through `connector show`.
         expect(text).toContain("linear");
         expect(text).toContain("not_connected");
         expect(text).toMatch(/Connect linear/i);
         expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-          `GET /v1/workspaces/${WS_ID}/connectors`,
+          `GET /v1/tenants/me/connectors`,
         ]);
       });
     });
@@ -115,9 +110,9 @@ describe("connector commands", () => {
   test("`connector show <provider>` prints primitive status fields", async () => {
     await authedScope(async () => {
       const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/connectors`]: () =>
+        [`GET /v1/tenants/me/connectors`]: () =>
           jsonResponse(200, [{ id: "slack", configured: true, connected: true }]),
-        [`GET /v1/workspaces/${WS_ID}/connectors/slack`]: () =>
+        [`GET /v1/tenants/me/connectors/slack`]: () =>
           jsonResponse(200, {
             status: "connected",
             team: "agentsfleet\u001b[31m-dev",
@@ -142,8 +137,8 @@ describe("connector commands", () => {
         expect(text).not.toContain("\u001b");
         expect(text).not.toContain("ignored");
         expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-          `GET /v1/workspaces/${WS_ID}/connectors`,
-          `GET /v1/workspaces/${WS_ID}/connectors/slack`,
+          `GET /v1/tenants/me/connectors`,
+          `GET /v1/tenants/me/connectors/slack`,
         ]);
       });
     });
@@ -153,9 +148,9 @@ describe("connector commands", () => {
     await authedScope(async () => {
       const rawTeam = "agentsfleet\u001b[31m-dev";
       const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/connectors`]: () =>
+        [`GET /v1/tenants/me/connectors`]: () =>
           jsonResponse(200, [{ id: "slack", configured: true, connected: true }]),
-        [`GET /v1/workspaces/${WS_ID}/connectors/slack`]: () =>
+        [`GET /v1/tenants/me/connectors/slack`]: () =>
           jsonResponse(200, { status: "connected", team: rawTeam }),
       };
       await withMockApi(routes, async (apiUrl) => {
@@ -196,7 +191,7 @@ describe("connector commands", () => {
     });
   });
 
-  test("connector list requires a workspace context before any API request", async () => {
+  test("connector list works at org level without a selected workspace", async () => {
     await withFreshStateDir(async () => {
       await saveCredentials(process.env, {
         token: FIXTURE_CREDENTIAL,
@@ -208,22 +203,21 @@ describe("connector commands", () => {
         api_url: null,
       });
       await saveWorkspaces(process.env, { current_workspace_id: null, items: [] });
-      await withMockApi({}, async (apiUrl, calls) => {
+      await withMockApi({
+        "GET /v1/tenants/me/connectors": () =>
+          jsonResponse(200, [{ id: "github", configured: true, connected: true }]),
+      }, async (apiUrl, calls) => {
         const out = bufferStream();
         const err = bufferStream();
         const code = await runCli(
-          ["connections", "list"],
+          ["connections", "list", "--json"],
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
 
-        expect(code).not.toBe(0);
-        // The unified rejection. `connector` used to word this its own way —
-        // one of five spellings across five private workspace resolvers — and
-        // the shared guard now answers every command the same, naming both the
-        // stored-workspace route and the flag.
-        expect(`${out.read()}\n${err.read()}`).toContain("no workspace selected");
-        expect(`${out.read()}\n${err.read()}`).toContain("--workspace <id>");
-        expect(calls).toEqual([]);
+        expect(code).toBe(0);
+        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+          "GET /v1/tenants/me/connectors",
+        ]);
       });
     });
   });
@@ -231,9 +225,9 @@ describe("connector commands", () => {
   test("disconnected connector show succeeds with a next action", async () => {
     await authedScope(async () => {
       const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/connectors`]: () =>
+        [`GET /v1/tenants/me/connectors`]: () =>
           jsonResponse(200, [{ id: "github", configured: true, connected: false }]),
-        [`GET /v1/workspaces/${WS_ID}/connectors/github`]: () =>
+        [`GET /v1/tenants/me/connectors/github`]: () =>
           jsonResponse(200, { status: "not_connected" }),
       };
       await withMockApi(routes, async (apiUrl) => {
@@ -257,7 +251,7 @@ describe("connector commands", () => {
   test("connector API failure is structured and non-zero", async () => {
     await authedScope(async () => {
       const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/connectors`]: () =>
+        [`GET /v1/tenants/me/connectors`]: () =>
           jsonResponse(500, { error_code: "UZ-INTERNAL-002", detail: "Database error" }),
       };
       await withMockApi(routes, async (apiUrl) => {

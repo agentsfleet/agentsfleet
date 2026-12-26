@@ -23,7 +23,7 @@ vi.mock("@/lib/api/connectors", () => ({
 import {
   serviceDestinations,
   disconnectConnectorAction,
-} from "@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions";
+} from "@/app/(dashboard)/settings/apps/connector-actions";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -39,13 +39,17 @@ beforeEach(() => {
 });
 
 describe("disconnectConnectorAction", () => {
-  it("forwards the provider and workspace through withToken", async () => {
+  it("forwards the provider and optional workspace through withToken", async () => {
+    const workspace = "0195b4ba-8d3a-7f13-8abc-b00000000001";
     disconnectConnectorMock.mockResolvedValue(undefined);
 
-    const result = await disconnectConnectorAction("github", "ws_1");
+    const result = await disconnectConnectorAction("github", workspace);
 
     expect(result).toEqual({ ok: true, data: undefined });
-    expect(disconnectConnectorMock).toHaveBeenCalledWith("github", "ws_1", "tok");
+    expect(disconnectConnectorMock).toHaveBeenCalledWith("github", "tok", workspace);
+
+    expect(await disconnectConnectorAction("github")).toEqual({ ok: true, data: undefined });
+    expect(disconnectConnectorMock).toHaveBeenLastCalledWith("github", "tok", undefined);
   });
 
   it("rejects a path-tampered provider before token or API work", async () => {
@@ -59,7 +63,7 @@ describe("disconnectConnectorAction", () => {
 });
 afterEach(() => vi.resetAllMocks());
 
-it("limits search to the workspace and never returns identities, secrets or duplicate managed servers", async () => {
+it("scopes search to the organization and never returns identities, secrets or duplicate managed servers", async () => {
   const workspace = "0195b4ba-8d3a-7f13-8abc-b00000000001";
   expect(await serviceDestinations("../other")).toEqual([]);
   expect(withTokenMock).not.toHaveBeenCalled();
@@ -69,8 +73,8 @@ it("limits search to the workspace and never returns identities, secrets or dupl
     {id: "new-mcp", mcp: {}, display_name: "Unconfigured"},
   ]);
   servers.mockResolvedValue({items: [
-    {id: "a", display_name: "Datadog", enabled: false, slug: "datadog", secret_name: "private"},
-    {id: "b", display_name: "Managed", enabled: true, slug: "managed-mcp", secret_name: "managed-mcp"},
+    {id: "a", display_name: "Datadog", enabled: false, slug: "datadog", has_token: true},
+    {id: "b", display_name: "Managed", enabled: true, slug: "managed-mcp", has_token: true},
   ]});
   expect(await serviceDestinations(workspace)).toEqual([
     {id: "app-slack", name: "Slack", detail: "App"},
@@ -78,8 +82,12 @@ it("limits search to the workspace and never returns identities, secrets or dupl
     {id: "app-new-mcp", name: "Unconfigured", detail: "Hosted MCP server"},
     {id: "server-a", name: "Datadog", detail: "Disabled server"},
   ]);
-  expect(catalog).toHaveBeenCalledWith(workspace, "tok");
-  expect(servers).toHaveBeenCalledWith(workspace, "tok");
+  expect(catalog).toHaveBeenCalledWith("tok", workspace);
+  expect(servers).toHaveBeenCalledWith("tok", workspace);
   servers.mockRejectedValueOnce(new Error("no access"));
   expect(await serviceDestinations(workspace)).toEqual([]);
+  catalog.mockResolvedValueOnce([]);
+  servers.mockResolvedValueOnce({items: []});
+  expect(await serviceDestinations()).toEqual([]);
+  expect(catalog).toHaveBeenLastCalledWith("tok", undefined);
 });

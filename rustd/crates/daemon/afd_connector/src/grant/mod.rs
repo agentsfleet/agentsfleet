@@ -30,7 +30,6 @@ mod install_rows;
 pub mod parse;
 mod stamp;
 
-use af_core::error_code;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_db::Db;
@@ -104,29 +103,24 @@ impl Grants {
         connected_at(now)
     }
 
-    /// Seals `grant` for `workspace` and routes whatever it routes.
+    /// Seals `grant` for `tenant` and routes whatever it routes.
     ///
     /// # Errors
     /// Reports a datastore that would not answer, an envelope that would not
-    /// seal, and a handle past the bound a vault row may hold. A name already
-    /// held is NOT an error — see the module note on why a reconnect is the
-    /// same action as a connect.
-    ///
-    /// # Panics
-    /// Cannot — see [`handle_body`] for why its one `expect` is unreachable.
+    /// seal, and a handle past the bound a vault row may hold.
     pub async fn land(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
         grant: &Grant,
         now: Timestamp,
     ) -> Result<()> {
-        self.land_for(workspace, provider, grant, now, None).await
+        self.land_for(tenant, provider, grant, now, None).await
     }
 
     pub(crate) async fn land_for(
         &self,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
         grant: &Grant,
         now: Timestamp,
@@ -135,35 +129,17 @@ impl Grants {
         let name = SecretName::parse(provider.grant_key())?;
         let body = handle_body(grant)?;
 
-        // ONE transaction over both writes, because neither ordering is safe.
-        //
-        // The routing row says which workspace an account's inbound events
-        // belong to; the vaulted grant is the credential outbound spends. They
-        // describe the same installation and a reader that saw one without the
-        // other would be wrong in a way nothing surfaces: a sealed grant
-        // nothing routes reads CONNECTED while inbound resolves no workspace,
-        // and on a RECONNECT a routing row naming the new installation beside
-        // the old account's credential has inbound and outbound speaking to
-        // different accounts under one workspace.
-        //
-        // So they commit together or not at all. `sqlx::Transaction` rolls back
-        // when it is DROPPED, so every `?` below unwinds both writes without a
-        // rollback path of its own — the argument `crate::delete`'s note makes
-        // about compensating rollbacks being decoration.
-        //
-        // Nothing orders this against a concurrent Disconnect: the workspace
-        // row cannot be locked by `api_runtime`, and Indy chose no lock over
-        // one (Oct 20, 2026, PR #778).
         let mut transaction = sqlx::Transaction::begin(self.database.acquire().await?, None)
             .await
             .map_err(query(CONTEXT_INSTALL))?;
         let fleets = self
-            .seal(&mut transaction, workspace, &name, &body, now)
+            .vault
+            .tenant_upsert_in(&mut transaction, tenant, name.as_str(), &body, now)
             .await?;
-        self.bind_hosted_mcp(&mut transaction, workspace, provider, now)
+        self.bind_hosted_mcp(&mut transaction, tenant, provider, now)
             .await?;
 
-        self.sync_install_in(&mut transaction, workspace, provider, grant, now, subject)
+        self.sync_install_in(&mut transaction, tenant, provider, grant, now, subject)
             .await?;
 
         self.vault
@@ -171,37 +147,27 @@ impl Grants {
             .await
             .map_err(query(CONTEXT_INSTALL))?;
 
-        // Hoisted: the `log` bridge duplicates field expressions and llvm-cov
-        // scores the dead copy.
-        let workspace_id = workspace.as_str();
+        let tenant_id = tenant.as_str();
         let provider = provider.id();
-        // log-id-allowed: connector connect audit correlates workspace lifecycle across logs
-        tracing::info!(workspace_id, provider, event = "connector_connected");
+        // log-id-allowed: connector connect audit correlates organization lifecycle across logs
+        tracing::info!(tenant_id, provider, event = "connector_connected");
         Ok(())
     }
 
     async fn sync_install_in(
         &self,
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
         grant: &Grant,
         now: Timestamp,
         subject: Option<&str>,
     ) -> Result<()> {
         if let Some(install) = grant.install.as_ref() {
-            Self::route_in(
-                transaction,
-                workspace,
-                provider,
-                install,
-                now,
-                &self.entropy,
-            )
-            .await?;
+            Self::route_in(transaction, tenant, provider, install, now, &self.entropy).await?;
             install_rows::link_slack_person_in(
                 transaction,
-                workspace,
+                tenant,
                 provider,
                 &install.external_account_id,
                 grant.external_person_id.as_deref(),
@@ -209,14 +175,14 @@ impl Grants {
             )
             .await
         } else {
-            install_rows::delete_workspace_installs_in(transaction, provider, workspace).await
+            install_rows::delete_tenant_installs_in(transaction, provider, tenant).await
         }
     }
 
     async fn bind_hosted_mcp(
         &self,
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
         now: Timestamp,
     ) -> Result<()> {
@@ -226,7 +192,7 @@ impl Grants {
         let id = self.entropy.uuid7(now)?;
         let inserted = sqlx::query(include_str!("../mcp/sql/connect_hosted.sql"))
             .bind(&id)
-            .bind(workspace)
+            .bind(tenant)
             .bind(&app.id)
             .bind(&app.name)
             .bind(provider.mcp_resource())
@@ -240,41 +206,11 @@ impl Grants {
         Ok(())
     }
 
-    /// Seals `body` under `name` inside the landing's transaction: a create,
-    /// and a replace when the name is already held.
-    ///
-    /// The create's name-taken refusal is read as "this is a reconnect", not
-    /// as a failure — see the module note on the claim-then-replace order.
-    async fn seal(
-        &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        workspace: &Uuid7,
-        name: &SecretName,
-        body: &SecretBody,
-        now: Timestamp,
-    ) -> Result<afd_turns::view::activity::Announcement> {
-        match self
-            .vault
-            .create_in(transaction, workspace, name, body, now)
-            .await
-        {
-            Ok(fleets) => Ok(fleets),
-            Err(refused) if refused.code() == error_code::SECRET_NAME_TAKEN => {
-                let fleets = self
-                    .vault
-                    .replace_in(transaction, workspace, name, body)
-                    .await?;
-                Ok(fleets)
-            }
-            Err(other) => Err(other.into()),
-        }
-    }
-
-    /// Points this provider account's inbound events at `workspace` in the
+    /// Points this provider account's inbound events at `tenant` in the
     /// caller's transaction so the row and vaulted grant land together.
     async fn route_in(
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        workspace: &Uuid7,
+        tenant: &Uuid7,
         provider: Provider,
         install: &Install,
         now: Timestamp,
@@ -282,16 +218,9 @@ impl Grants {
     ) -> Result<()> {
         let id = entropy.uuid7(now)?;
 
-        // Let go of any OTHER account this workspace still routes for the
-        // provider, before claiming this one. The vault holds one handle per
-        // workspace and provider, so a surviving second row would send that
-        // account's deliveries here to be answered with the new account's
-        // credential — the silent state this function's own note argues
-        // against, reached by a second row rather than a half-written one.
-        // Same transaction, so a claim that fails takes the release with it.
         sqlx::query(sql::RELEASE_OTHER_INSTALLS)
             .bind(provider.id())
-            .bind(workspace)
+            .bind(tenant)
             .bind(&install.external_account_id)
             .execute(&mut **transaction)
             .await
@@ -305,14 +234,11 @@ impl Grants {
             .bind(id)
             .bind(provider.id())
             .bind(&install.external_account_id)
-            .bind(workspace)
+            .bind(tenant)
             .bind(serde_json::Value::Object(install.metadata.clone()))
             .execute(&mut **transaction)
             .await
             .map_err(query(CONTEXT_INSTALL))?;
-        // An exclusive claim that touched no row met one another workspace
-        // holds. Raised inside the transaction, so the `?` above it unwinds
-        // the vault write too — see the paragraph in [`Self::land`].
         if claimed.rows_affected() == 0 {
             return Err(crate::error::installation_held_elsewhere());
         }

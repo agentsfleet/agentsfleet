@@ -25,7 +25,7 @@ use crate::harness::{Fleet, json_body, send};
 pub(super) struct Fixture {
     lane: TestDatabase,
     pub(super) database: Db,
-    tenant: Uuid7,
+    pub(super) tenant: Uuid7,
     pub(super) tenant_ws: Uuid7,
     pub(super) system_ws: Uuid7,
     user: Uuid7,

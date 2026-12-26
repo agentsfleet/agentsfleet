@@ -25,7 +25,7 @@ export default async function SecretsPage({
     getTenantProviderCached(token),
     // The catalogue only names a connection's app, so it is read when there is one.
     secretsRead.then(({secrets}) => secrets.some(secret => secret.kind === SECRET_KIND.connection)
-      ? getConnectorCatalogCached(workspaceId, token).catch(() => [])
+      ? getConnectorCatalogCached(token, workspaceId).catch(() => [])
       : []),
   ]);
   // The secret backing the active self-managed provider can't be deleted from

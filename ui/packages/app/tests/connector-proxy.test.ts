@@ -18,7 +18,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, d
 
 const APP_ORIGIN = "https://app-dev.agentsfleet.net";
 const CALLBACK_QUERY = "?code=provider-code&state=signed-state";
-const PRIVATE_DESTINATION = "/w/ws_1/integrations?from=connect";
+const PRIVATE_DESTINATION = "/settings/apps?from=connect";
 
 async function visit(path: string, method = "GET") {
   await import("../proxy");

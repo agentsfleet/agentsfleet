@@ -73,6 +73,7 @@ fn zoho_handle(accounts_base: &str) -> String {
 
 /// Writes the routing row the GitHub connect flow lands beside its handle.
 async fn seed_install(fixtures: &Fixtures, workspace: &Uuid7, installation: &str) {
+    let tenant = fixtures.tenant_of(workspace).await;
     let mut connection = fixtures
         .database
         .acquire()
@@ -80,13 +81,13 @@ async fn seed_install(fixtures: &Fixtures, workspace: &Uuid7, installation: &str
         .expect("a pooled connection");
     sqlx::query(
         "INSERT INTO connector.installs
-           (id, provider, external_account_id, workspace_id, created_at, updated_at)
+           (id, provider, external_account_id, tenant_id, created_at, updated_at)
          VALUES ($1, $2, $3, $4, now(), now())",
     )
     .bind(mint_id())
     .bind(CONNECTOR_GITHUB)
     .bind(installation)
-    .bind(workspace)
+    .bind(&tenant)
     .execute(&mut *connection)
     .await
     .expect("the routing row must insert");
