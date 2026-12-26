@@ -81,9 +81,9 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for OrgContext {
 ///   inside the signed state, unreadable until the signature has been checked —
 ///   so `Ownership::of` mounts nothing and the check happens in the handler, at
 ///   the one point in the order where it is both possible and still ahead of
-///   the nonce spend. See [`crate::handler::connector::callback`].
+///   the nonce spend. See [`crate::handler::app::callback`].
 /// - A secret delete whose NAME is a connector's grant key is that connector's
-///   Disconnect, so it needs `connector:write` as well. A route row keys its
+///   Disconnect, so it needs `app:write` as well. A route row keys its
 ///   scopes by method and cannot see the name, so the handler asks.
 ///
 /// Those are the only reasons it is extractable at all. Another caller is a

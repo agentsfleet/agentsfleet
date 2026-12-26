@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use af_core::error_code;
 use af_core::id::Uuid7;
-use afd_connector::Provider;
-use afd_connector::slack::{ChannelLookupError, ChannelTarget, resolve_channel};
+use afd_app::Provider;
+use afd_app::slack::{ChannelLookupError, ChannelTarget, resolve_channel};
 
 use super::SlackPoster;
 
@@ -78,7 +78,7 @@ impl SlackPoster {
                 ChannelTarget::Name(_) => Err(ChannelResolveFailure::ReconnectRequired),
             },
             Err(ChannelLookupError::Unavailable(unavailable)) => {
-                let error_code = error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
+                let error_code = error_code::APP_VENDOR_DEADLINE.as_str();
                 let reason = unavailable.as_str();
                 let event = &EVENT_CHANNEL_LOOKUP_FAILED;
                 tracing::warn!(error_code, reason, event);

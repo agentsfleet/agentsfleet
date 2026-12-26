@@ -1,7 +1,7 @@
 import { appCatalogue, hostedCatalogue } from "@/tests/helpers/hosted-catalogue";
 import { visualSecretName } from "./visual-fixture-data";
 import type { ReactNode } from "react";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import { useState } from "react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -12,8 +12,8 @@ import { UsageLayout } from "@/app/(dashboard)/settings/billing/components/Usage
 import SecretsList from "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsList";
 import AddSecretDialog from "@/app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretDialog";
 import { SecretsDescription } from "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsDescription";
-import IntegrationsConnectors from "@/app/(dashboard)/settings/apps/components/IntegrationsConnectors";
-import { ConnectorsUnavailable } from "@/app/(dashboard)/settings/apps/components/ConnectorsUnavailable";
+import AppsCatalogSection from "@/app/(dashboard)/settings/apps/components/AppsCatalogSection";
+import { AppsUnavailable } from "@/app/(dashboard)/settings/apps/components/AppsUnavailable";
 import ConnectedAppsLayout from "@/app/(dashboard)/settings/apps/layout";
 import { McpServersSection } from "@/app/(dashboard)/settings/apps/components/McpServersSection";
 import type { McpServer } from "@/lib/api/mcp-servers";
@@ -101,8 +101,8 @@ function ConnectedAppsFixture() {
     }
   };
   return <ConnectedAppsLayout><div className="grid gap-xl">
-    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={native} unavailable={catalogue === "unavailable"
-      ? <ConnectorsUnavailable error={{code: "UZ-TEST-001", status: 503}} /> : undefined} />
+    <AppsCatalogSection workspaceId={WORKSPACE} catalog={native} unavailable={catalogue === "unavailable"
+      ? <AppsUnavailable error={{code: "UZ-TEST-001", status: 503}} /> : undefined} />
     <AppRouterContext value={{...router, refresh}}>
       <McpServersSection workspace={WORKSPACE} servers={servers} hosted={hosted} />
     </AppRouterContext>

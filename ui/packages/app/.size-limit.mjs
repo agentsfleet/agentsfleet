@@ -15,7 +15,7 @@ const CLIENT_CHUNK_PREFIX = "/_next/";
 const STATIC_CHUNK_PREFIX = "static/chunks/";
 const DASHBOARD_LAYOUT_SUFFIX = "/app/(dashboard)/layout";
 const AUTH_APP_PATH = "/(auth)/";
-const CONNECTOR_COMPLETION_APP_PATH = "/connectors/complete/page";
+const APP_COMPLETION_APP_PATH = "/apps/complete/page";
 const OAUTH_APP_PATH = "/oauth/";
 const DASHBOARD_APP_PATH = "/(dashboard)/";
 const DASHBOARD_ENTRY_APP_PATH = "/(entry)/";
@@ -127,7 +127,7 @@ function equalSets(left, right) {
 
 function routeClass(appPath) {
   if (appPath.startsWith(AUTH_APP_PATH)) return ROUTE_CLASS.auth;
-  if (appPath === CONNECTOR_COMPLETION_APP_PATH) return ROUTE_CLASS.auth;
+  if (appPath === APP_COMPLETION_APP_PATH) return ROUTE_CLASS.auth;
   if (appPath.startsWith(OAUTH_APP_PATH)) return ROUTE_CLASS.oauth;
   if (appPath.startsWith(DASHBOARD_ENTRY_APP_PATH)) return ROUTE_CLASS.dashboardEntry;
   if (appPath.startsWith(DASHBOARD_APP_PATH)) return ROUTE_CLASS.dashboard;

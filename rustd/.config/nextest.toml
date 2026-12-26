@@ -1,8 +1,8 @@
 # The test runner's lanes. A test's NAME decides its lane, so no test carries an
 # `#[ignore]` for the datastore or host it needs:
 #
-#   integration  any binary named `integration_*`, or any test with a path
-#                segment starting `integration_`. It needs live Postgres and
+#   integration  any binary named `test_integration_*`, or any test with a path
+#                segment starting `test_integration_`. It needs live Postgres and
 #                NATS (make/test-infra.mk).
 #   unit         every other test. It needs nothing and runs with Docker closed.
 #
@@ -26,8 +26,8 @@
 # expressions below, because a filterset has no names, and so do the coverage
 # shards' `--skip` names (`_COVER_EXCLUSIVE`, `_COVER_KVM`). Change all of them
 # together:
-#   exclusive  test(/integration_bus_exclusive/)
-#   kvm        test(/integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)
+#   exclusive  test(/test_integration_bus_exclusive/)
+#   kvm        test(/test_integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)
 #   drills     test(/recovery_process::/)
 nextest-version = "0.9.152"
 
@@ -67,64 +67,64 @@ failure-output = "immediate-final"
 [[profile.default.overrides]]
 filter = '''
 (package(af_e2e) & not binary(layers))
-| (package(agentsfleetd) & (binary(/^integration_/) | test(/(^|::)integration_/)))
-| binary_id(afd_billing::integration_direct_billing)
-| binary_id(afd_credential::integration_rotation)
-| binary_id(afd_cron::integration_timers)
-| binary_id(afd_cron::integration_timer_edges)
-| binary_id(afd_cron::integration_timer_wake)
-| binary_id(afd_gateway::integration_skip_locked_lanes)
-| test(/^integration_(admin|platform_default)::/)
-| test(/^integration_run_gates::/)
-| test(/^integration_run_issue_uploads::/)
-| test(/^integration_ledger_queue::(contention|lost_rings|ordering)::/)
-| test(/^integration_durable_tasks::(task_runs|decisions::run_recovery)::/)
-| test(/^integration_steer_races::/)
-| test(/^integration_subagents::/)
-| test(/^integration_uploads::/)
-| test(/^integration_fleet_routes::/)
+| (package(agentsfleetd) & (binary(/^test_integration_/) | test(/(^|::)test_integration_/)))
+| binary_id(afd_billing::test_integration_direct_billing)
+| binary_id(afd_credential::test_integration_rotation)
+| binary_id(afd_cron::test_integration_timers)
+| binary_id(afd_cron::test_integration_timer_edges)
+| binary_id(afd_cron::test_integration_timer_wake)
+| binary_id(afd_gateway::test_integration_skip_locked_lanes)
+| test(/^test_integration_(admin|platform_default)::/)
+| test(/^test_integration_run_gates::/)
+| test(/^test_integration_run_issue_uploads::/)
+| test(/^test_integration_ledger_queue::(contention|lost_rings|ordering)::/)
+| test(/^test_integration_durable_tasks::(task_runs|decisions::run_recovery)::/)
+| test(/^test_integration_steer_races::/)
+| test(/^test_integration_subagents::/)
+| test(/^test_integration_uploads::/)
+| test(/^test_integration_fleet_routes::/)
 '''
 threads-required = "num-test-threads"
 
-# `integration_hybrid*` tests drain the shared `memory.ingest_jobs` queue on the
+# `test_integration_hybrid*` tests drain the shared `memory.ingest_jobs` queue on the
 # shared test database; serialize them across nextest processes so concurrent
 # workers cannot steal each other's queued turns.
 [[profile.default.overrides]]
-filter = 'test(/^integration_hybrid(_edges)?::/)'
+filter = 'test(/^test_integration_hybrid(_edges)?::/)'
 test-group = 'memory-ingest'
 
 [profile.unit]
-default-filter = 'not (binary(/^integration_/) | test(/(^|::)integration_/))'
+default-filter = 'not (binary(/^test_integration_/) | test(/(^|::)test_integration_/))'
 
 [profile.integration]
 default-filter = '''
-(binary(/^integration_/) | test(/(^|::)integration_/))
-& not test(/integration_bus_exclusive/)
-& not test(/integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)
+(binary(/^test_integration_/) | test(/(^|::)test_integration_/))
+& not test(/test_integration_bus_exclusive/)
+& not test(/test_integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)
 & not test(/recovery_process::/)
 '''
 
 [profile.exclusive]
-default-filter = 'test(/integration_bus_exclusive/)'
+default-filter = 'test(/test_integration_bus_exclusive/)'
 
 [[profile.exclusive.overrides]]
 filter = 'all()'
 test-group = 'cluster'
 
 [profile.kvm]
-default-filter = 'test(/integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)'
+default-filter = 'test(/test_integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)'
 
 # Purpose-split halves of `profile.kvm` so Continuous Integration (CI) runs them
 # concurrently on separate KVM hosts with mathematical exhaustiveness (`A` and `U \ A`):
 #   kvm-stream     carrier outage recovery (H2/H3), schedules, durable-task failover, context compaction
 #   kvm-workflows  definitions, redirects, host approval, repairs, reviews, subagents, telemetry
 [profile.kvm-stream]
-default-filter = 'test(/integration_(runner_stream::recovery|runner_schedule_tool|rust_runner_durable_tasks|rust_runner_fleet_context)/)'
+default-filter = 'test(/test_integration_(runner_stream::recovery|runner_schedule_tool|rust_runner_durable_tasks|rust_runner_fleet_context)/)'
 
 [profile.kvm-workflows]
 default-filter = '''
-test(/integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)
-& not test(/integration_(runner_stream::recovery|runner_schedule_tool|rust_runner_durable_tasks|rust_runner_fleet_context)/)
+test(/test_integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)
+& not test(/test_integration_(runner_stream::recovery|runner_schedule_tool|rust_runner_durable_tasks|rust_runner_fleet_context)/)
 '''
 
 [profile.drills]

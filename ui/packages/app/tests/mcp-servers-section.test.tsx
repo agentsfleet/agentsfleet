@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { actions, button, change, click, notion, server, workspace } from "./helpers/mcp-management";
 import ConnectedAppsLayout from "@/app/(dashboard)/settings/apps/layout";
 import { appCatalogue, hostedCatalogue } from "./helpers/hosted-catalogue";
-import IntegrationsConnectors from "@/app/(dashboard)/settings/apps/components/IntegrationsConnectors";
+import AppsCatalogSection from "@/app/(dashboard)/settings/apps/components/AppsCatalogSection";
 import { McpServersSection } from "@/app/(dashboard)/settings/apps/components/McpServersSection";
 
 const renderSection = (rows: typeof server[] | null) => <McpServersSection workspace={workspace} servers={rows} />;
@@ -127,7 +127,7 @@ it("opens a hosted preset with inline token input while searching", async () => 
 
 it("describes every published app under its name and finds it by its description and each keyword", () => {
   render(<ConnectedAppsLayout>
-    <IntegrationsConnectors workspaceId={workspace} catalog={appCatalogue.filter(app => !app.mcp)} />
+    <AppsCatalogSection workspaceId={workspace} catalog={appCatalogue.filter(app => !app.mcp)} />
     <McpServersSection workspace={workspace} servers={[]} hosted={hostedCatalogue} />
   </ConnectedAppsLayout>);
   const row = (id: string) => document.getElementById("app-" + id)!;

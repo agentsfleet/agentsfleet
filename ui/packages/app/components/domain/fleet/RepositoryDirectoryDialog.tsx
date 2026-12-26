@@ -9,7 +9,7 @@ import {
 } from "@agentsfleet/design-system";
 import { listGithubRepositories, type GithubRepositoriesPage } from "@/lib/api/fleet-client";
 import { requestErrorMessage } from "@/lib/api/live-request";
-import { appsSettingsHref } from "@/lib/connectors/completion";
+import { appsSettingsHref } from "@/lib/apps/completion";
 import { isSameRepository } from "@/lib/git-branch";
 import { SWITCHER_DIALOG_CLASS, SWITCHER_DIALOG_TITLE_CLASS, SWITCHER_ROW_CLASS } from "@/components/shared/switcher-styles";
 
@@ -102,7 +102,7 @@ function RepositoryDirectoryBody({
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(DIRECTORY_TIMEOUT_MS)]);
       void listGithubRepositories(workspace, { query: trimmed }, signal)
         .then((page) => {
-          if (!controller.signal.aborted) setSearchResults(page);
+          setSearchResults(page);
         })
         .catch((cause: unknown) => {
           if (!controller.signal.aborted) setSaveError(requestErrorMessage(cause));
@@ -142,9 +142,7 @@ function RepositoryDirectoryBody({
     );
   };
 
-  const loadMore = (source: GithubRepositoriesPage) => {
-    const cursor = source.next_cursor;
-    if (!cursor) return;
+  const loadMore = (source: GithubRepositoriesPage, cursor: string) => {
     loadMoreController.current?.abort();
     const controller = new AbortController();
     loadMoreController.current = controller;
@@ -152,7 +150,6 @@ function RepositoryDirectoryBody({
     setLoadingMore(true);
     void listGithubRepositories(workspace, { cursor, query: query.trim() }, signal)
       .then((page) => {
-        if (controller.signal.aborted) return;
         const next = {...page, items: [...source.items, ...page.items]};
         if (query.trim()) setSearchResults(next);
         else setDirectory({ kind: "ready", ...next });
@@ -200,6 +197,7 @@ function RepositoryDirectoryBody({
   const showSearch = connected || selected.length > 0;
   const hasAnyRepositories = options.length > 0 || (connected && directory.items.length > 0);
   const page = needle ? searchResults : directory.kind === "ready" ? directory : null;
+  const nextPage = !searching && page?.next_cursor ? { page, cursor: page.next_cursor } : null;
 
   return (
     <form className="flex flex-col" onSubmit={(event) => { void submit(event); }}>
@@ -278,9 +276,9 @@ function RepositoryDirectoryBody({
         <output className="mt-md block text-label text-muted-foreground">No matching repositories.</output>
       ) : null}
 
-      {page?.next_cursor && !searching ? (
+      {nextPage ? (
         <Button type="button" variant="ghost" size="compact" disabled={loadingMore} className="mt-sm self-start"
-          onClick={() => loadMore(page)}>
+          onClick={() => loadMore(nextPage.page, nextPage.cursor)}>
           {loadingMore ? "Loading more…" : "Load more repositories"}
         </Button>
       ) : null}
@@ -321,7 +319,6 @@ function mergeRepositoryOptions(
   for (const name of searchPicks) push(name);
   return [...names.values()];
 }
-
 // The daemon checks all providers against one fleet limit and checkout folder namespace.
 function selectionProblem(names: readonly string[]): string | null {
   if (names.length > 50) return "Choose up to 50 repositories per fleet.";
@@ -333,20 +330,17 @@ function selectionProblem(names: readonly string[]): string | null {
   }
   return null;
 }
-
 function onSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-  if (event.nativeEvent.isComposing) return;
-  if (!["Enter", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+  if (event.nativeEvent.isComposing || !["Enter", "ArrowDown", "ArrowUp"].includes(event.key)) return;
   event.preventDefault();
-  const boxes = event.currentTarget.form?.querySelectorAll<HTMLElement>('[data-repo-checkbox="true"]');
-  if (boxes?.length) boxes[event.key === "ArrowUp" ? boxes.length - 1 : 0]?.focus();
+  const boxes = document.querySelectorAll<HTMLElement>('[data-repo-checkbox="true"]');
+  if (boxes.length > 0) boxes[event.key === "ArrowUp" ? boxes.length - 1 : 0]?.focus();
 }
-
 function onCheckboxKeyDown(event: KeyboardEvent<HTMLButtonElement>, searchInput: HTMLInputElement | null) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-  const boxes = Array.from(event.currentTarget.form?.querySelectorAll<HTMLElement>('[data-repo-checkbox="true"]') ?? []);
+  const boxes = Array.from(document.querySelectorAll<HTMLElement>('[data-repo-checkbox="true"]'));
   const index = boxes.indexOf(event.currentTarget);
   event.preventDefault();
-  const down = event.key === "ArrowDown";
-  (boxes[index + (down ? 1 : -1)] ?? searchInput ?? boxes[down ? 0 : boxes.length - 1])?.focus();
+  const next = boxes[index + (event.key === "ArrowDown" ? 1 : -1)] ?? searchInput;
+  next?.focus();
 }

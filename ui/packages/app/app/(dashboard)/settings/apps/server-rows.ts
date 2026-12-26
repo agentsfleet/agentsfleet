@@ -1,4 +1,4 @@
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import type { McpServer } from "@/lib/api/mcp-servers";
 
 /** One line of the MCP list: an app to sign in to, a server, or an app and the server it is reached through. */

@@ -3,7 +3,7 @@
 use super::{access, input, render};
 use crate::{
     auth::{PersonIdentity, WorkspaceContext},
-    handler::connector::github::github_discovery_refusal,
+    handler::app::github::github_discovery_refusal,
     services::{GithubDirectory as _, TenantPlane},
 };
 use af_core::{error_code, id::Uuid7};
@@ -52,7 +52,7 @@ const DETAIL_BASENAME_CONFLICT: &str = "Two selected repositories share the same
         (status = 409, description = "No usable model (`UZ-FLEET-005`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-FLEET-004`)"),
         (status = 410, description = "The key's fleet was deleted (`UZ-FLEET-006`)"),
         (status = 413, description = "Body or uploaded file exceeds size limit"),
-        (status = 502, description = "GitHub repository verification failed (`UZ-CONN-003`)"),
+        (status = 502, description = "GitHub repository verification failed (`UZ-APP-003`)"),
         (status = 503, description = "Upload storage unavailable (`UZ-AGT-028`) or datastore unavailable"),
         afd_http::openapi::GuardedFailures,
     )

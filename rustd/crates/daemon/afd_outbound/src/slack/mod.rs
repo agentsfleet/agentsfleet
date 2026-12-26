@@ -10,8 +10,8 @@
 
 use crate::delivery::Outgoing;
 use af_crypto::secret::SecretString;
-use afd_connector::slack::{AnswerMarker, Destination, Part, Stamp};
-use afd_connector::{Grants, Provider};
+use afd_app::slack::{AnswerMarker, Destination, Part, Stamp};
+use afd_app::{Grants, Provider};
 use serde::{Deserialize, Serialize};
 
 use crate::poster::{Deliver, Verdict};
@@ -33,7 +33,7 @@ const METHOD_POST_MESSAGE: &str = "/chat.postMessage";
 /// Invariant 4 — the deadline is at the call site. It also bounds a shutdown:
 /// the worker finishes the attempt in flight before it stops, so the
 /// supervisor's join waits out a repeat in the worst case — the thread check's
-/// `afd_connector::slack::ANSWER_CHECK_DEADLINE` and then this — and the pair
+/// `afd_app::slack::ANSWER_CHECK_DEADLINE` and then this — and the pair
 /// has to leave room inside `JOIN_TIMEOUT`.
 pub const POST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -41,7 +41,7 @@ pub const POST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5)
 ///
 /// Spelled rather than reached through `RequestBuilder::json`, because this
 /// workspace resolves `reqwest` WITHOUT its `json` feature — see the note at
-/// `afd_connector::exchange`, which declined to turn one on for one call site.
+/// `afd_app::exchange`, which declined to turn one on for one call site.
 const CONTENT_TYPE_JSON: &str = "application/json; charset=utf-8";
 
 /// HTTP statuses that decide a verdict, named once each (RULE UFS).
@@ -117,7 +117,7 @@ pub struct Deadlines {
     /// One post; see [`POST_DEADLINE`].
     pub post: std::time::Duration,
     /// One already-answered check; see
-    /// [`afd_connector::slack::ANSWER_CHECK_DEADLINE`].
+    /// [`afd_app::slack::ANSWER_CHECK_DEADLINE`].
     pub answer_check: std::time::Duration,
 }
 
@@ -125,7 +125,7 @@ impl Default for Deadlines {
     fn default() -> Self {
         Self {
             post: POST_DEADLINE,
-            answer_check: afd_connector::slack::ANSWER_CHECK_DEADLINE,
+            answer_check: afd_app::slack::ANSWER_CHECK_DEADLINE,
         }
     }
 }
@@ -133,7 +133,7 @@ impl Default for Deadlines {
 impl SlackPoster {
     /// Binds the poster to the grant store and an HTTP client.
     ///
-    /// `api_base` is [`afd_connector::slack::SLACK_API_BASE`] in a
+    /// `api_base` is [`afd_app::slack::SLACK_API_BASE`] in a
     /// deployment and a loopback in a test, so a test reaches a real socket
     /// without reaching Slack. The client is shared with the rest of the
     /// workspace rather than built here, so a connector adds no second HTTP
@@ -258,8 +258,8 @@ impl SlackPoster {
             Err(verdict) => return verdict,
         };
         let held = match inputs.author.as_deref() {
-            Some(author) => afd_connector::slack::holds_answer(
-                afd_connector::slack::Check {
+            Some(author) => afd_app::slack::holds_answer(
+                afd_app::slack::Check {
                     client: &self.http,
                     api_base: &self.api_base,
                     token: &inputs.token,
@@ -270,7 +270,7 @@ impl SlackPoster {
                 self.deadlines.answer_check,
             )
             .await
-            .map_err(afd_connector::slack::Unavailable::as_str),
+            .map_err(afd_app::slack::Unavailable::as_str),
             None => Err(REASON_BOT_USER_UNRECORDED),
         };
         // Hoisted: see the `tracing` note in the workspace Cargo.toml.
@@ -285,7 +285,7 @@ impl SlackPoster {
             Err(reason) => {
                 // The code `failed` stamps on every other vendor failure, so
                 // this line joins them for the same workspace.
-                let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
+                let error_code = af_core::error_code::APP_VENDOR_DEADLINE.as_str();
                 {
                     let event = &EVENT_THREAD_CHECK_FAILED;
                     tracing::warn!(error_code, workspace_id, fleet_id, reason, event);

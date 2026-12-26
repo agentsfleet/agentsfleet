@@ -10,7 +10,7 @@ use std::fmt;
 use af_core::env::{EnvSource, optional};
 use af_core::id::Uuid7;
 use af_crypto::secret::Kek;
-use afd_connector::Dashboard;
+use afd_app::Dashboard;
 use url::Host;
 
 use super::Fault;

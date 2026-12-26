@@ -7,7 +7,7 @@ import { renderToString } from "react-dom/server";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 const destinations = vi.hoisted(() => vi.fn());
-vi.mock("@/app/(dashboard)/settings/apps/connector-actions", () => ({serviceDestinations: destinations}));
+vi.mock("@/app/(dashboard)/settings/apps/app-actions", () => ({serviceDestinations: destinations}));
 destinations.mockResolvedValue([]);
 
 afterEach(() => {cleanup(); vi.restoreAllMocks();});

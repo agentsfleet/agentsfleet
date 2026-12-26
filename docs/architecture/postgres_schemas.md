@@ -68,7 +68,7 @@ Put each static statement in a `.sql` file beside the Rust function that runs it
 Load it with `include_str!` and document its parameters, permissions and locks.
 The code that accesses a table uses the caller's connection or transaction directly.
 
-If you rename a column, the `afd_fleet` integration test `integration_statements` can find queries that still use its old name.
+If you rename a column, the `afd_fleet` integration test `test_integration_statements` can find queries that still use its old name.
 It runs `PREPARE` on runtime SQL against a rebuilt schema.
 
 ### Layout
@@ -77,7 +77,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 |---|---|
 | `identity` | Accounts, people, workspaces, memberships, invites, and self-hosted Rauthy user API keys (`api_keys`; hosted keys live in Clerk) |
 | `fleet` | Fleets, their triggers, schedules, file uploads (`uploads`), approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
-| `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound connector replies (`done_connector_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
+| `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound connector replies (`done_app_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
 | `runner` | Enrolled hosts, host-connection heartbeats (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
 | `connector` | The list of apps, outside accounts, channel bindings, person links, and remote MCP servers |
 | `model` | Model catalogue, prices, platform defaults, tenant models |
@@ -138,7 +138,7 @@ A durable task's accepted plan is its source turn's `plan` column (`loops.active
                 loops.subagent_roles, runner.parks (1:1 sticky sandbox), loops.compactions (1:1)
  loops.threads.head_checkpoint_id ──▶ runner.checkpoints;  loops.threads.active_connection_id ──▶ runner.connections
  loops.runs ──▶ runner.runners, runner.connections;  loops.runs ··▶ fleets, threads, turns: no foreign key
- loops.items ──▶ fleet.fleets;  loops.done_connector_turns ──▶ fleet.fleets;  loops.timers ──▶ fleet.schedules (optional)
+ loops.items ──▶ fleet.fleets;  loops.done_app_turns ──▶ fleet.fleets;  loops.timers ──▶ fleet.schedules (optional)
  loops.replay_receipts: no foreign keys
 ```
 
@@ -180,7 +180,7 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 
 | Table | Purpose |
 |---|---|
-| `apps` | One row per app people can connect, published by the [apps playbook](../../playbooks/operations/apps/001_playbook.md); the API role can only read it. See [the registry](connectors.md#the-registry). |
+| `apps` | One row per app people can connect, published by the [apps playbook](../../playbooks/operations/apps/001_playbook.md); the API role can only read it. See [the registry](apps.md#the-registry). |
 | `installs` | An outside account (Slack team, GitHub installation, Jira site, Linear or Zoho org) bound to a workspace, plus public display and routing `metadata` JSONB; credentials stay in the vault |
 | `person_links` | An OAuth-proved Slack person bound to a workspace member; cascades with the install |
 | `channels` | The Slack channel that owns a fleet's notices |
@@ -240,7 +240,7 @@ The API switches to that role inside the transaction.
 
 ## Limits
 
-- `fleet.approvals.turn_id` and `loops.done_connector_turns.turn_id` hold a turn id with no foreign key.
+- `fleet.approvals.turn_id` and `loops.done_app_turns.turn_id` hold a turn id with no foreign key.
 - No retention policy exists; nothing deletes settled runs or runner history.
 
 ## Related

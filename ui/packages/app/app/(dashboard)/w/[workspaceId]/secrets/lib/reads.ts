@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { listSecrets } from "@/lib/api/secrets";
 import { getTenantProvider } from "@/lib/api/tenant_provider";
-import { getConnectorCatalog } from "@/lib/api/connectors";
+import { getConnectorCatalog } from "@/lib/api/apps";
 
 // Server-only read wrappers for the Secrets page. Mirrors the same
 // per-render cache() convention as settings/models/lib/reads.ts.

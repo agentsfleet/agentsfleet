@@ -15,8 +15,8 @@ Indy owns Atlassian settings and 1Password; the agent syncs and verifies.
 
 | Environment | App name | Callback URL | Access |
 |---|---|---|---|
-| Development | `agentsfleet-dev` | `https://app-dev.agentsfleet.net/api/connectors/jira/callback` | Private test sites |
-| Production | `agentsfleet` | `https://app.agentsfleet.net/api/connectors/jira/callback` | Sharing on, before customer-site acceptance |
+| Development | `agentsfleet-dev` | `https://app-dev.agentsfleet.net/api/apps/jira/callback` | Private test sites |
+| Production | `agentsfleet` | `https://app.agentsfleet.net/api/apps/jira/callback` | Sharing on, before customer-site acceptance |
 
 ## Before you begin
 
@@ -38,8 +38,8 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 6. The agent syncs `app-jira` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 
-The callback resolves the chosen site's `cloud_id` and records `connector.installs`.
-A background task then registers the site dynamic webhook targeting `<API_BASE>/v1/connectors/jira/events?account_id=<cloud_id>`.
+The callback resolves the chosen site's `cloud_id` and records `app.connections`.
+A background task then registers the site dynamic webhook targeting `<API_BASE>/v1/apps/jira/events?account_id=<cloud_id>`.
 Atlassian Representational State Transfer (REST) API v3 rejects a `"secret"` field on dynamic webhooks.
 
 Inbound OAuth 2.0 deliveries authenticate via an `Authorization: Bearer` Hash-based Message Authentication Code (HMAC) SHA-256 JSON Web Token (JWT) signed with `app-jira`'s `client_secret`.
@@ -53,5 +53,5 @@ See Atlassian's [three-legged OAuth setup](https://developer.atlassian.com/cloud
 
 1. Indy connects a test Jira Cloud site from the dashboard.
 2. The agent confirms the callback stored the site's `cloud_id` and `site_url` for the expected tenant.
-3. The agent confirms a second tenant cannot claim the first tenant's connector handle.
+3. The agent confirms a second tenant cannot claim the first tenant's app connection.
 4. The agent proves one token refresh succeeds.

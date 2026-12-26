@@ -10,6 +10,7 @@ repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
+autotests = false
 
 
 [lints]
@@ -79,6 +80,10 @@ af_crypto = { workspace = true, features = ["test-util"] }
 # sample claims to be. A dev-dependency on a crate this one already depends
 # on, for a type only the suite names.
 sqlx.workspace = true
+
+[[test]]
+name = "turns_suite"
+path = "tests/turns_suite.rs"
 
 [[test]]
 name = "view_suite"

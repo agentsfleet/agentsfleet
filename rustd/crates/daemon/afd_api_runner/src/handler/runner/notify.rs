@@ -40,7 +40,7 @@ const SENTENCES: Sentences = Sentences::new(&[("title", DETAIL_TITLE)], DETAIL_M
 #[cfg(feature = "openapi")]
 const DESCRIPTION: &str = const_format::concatcp!(
     "Sends a push notification for the run's workspace through the connected ",
-    "Pushover integration. The daemon holds both the platform application token ",
+    "Pushover app. The daemon holds both the platform application token ",
     "and the workspace user key. Delivery times out after ",
     NOTIFY_DEADLINE.as_secs(),
     " seconds. Each call lands once per turn under `item_id` and `call_number`: ",

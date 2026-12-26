@@ -44,14 +44,14 @@ WITH removed AS (
       updated_at = now()
   WHERE l.id IN (SELECT DISTINCT thread_id FROM removed)
 ), owed AS (
-  INSERT INTO loops.done_connector_turns AS o
+  INSERT INTO loops.done_app_turns AS o
     (id, fleet_id, workspace_id, provider, destination, turn_id, answer,
      receipt, claim_expires_at, delivered_at, attempt_count, created_at, updated_at)
   SELECT $4, a.fleet_id, a.workspace_id, a.reply_provider, a.reply_address, a.id,
          $3, $5, clock_timestamp(), NULL, 0, now(), now()
   FROM archived a
   WHERE $14::boolean AND a.reply_provider = ANY($6::text[])
-  ON CONFLICT ON CONSTRAINT uq_done_connector_turns_fleet_id_turn_id
+  ON CONFLICT ON CONSTRAINT uq_done_app_turns_fleet_id_turn_id
   DO UPDATE SET answer = EXCLUDED.answer, updated_at = now()
   WHERE o.delivered_at IS NULL
 )

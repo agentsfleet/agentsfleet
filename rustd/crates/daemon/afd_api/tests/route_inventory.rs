@@ -101,8 +101,8 @@ const INVENTORY: &[&str] = &[
     "/v1/tenants/me/mcp-servers",
     "/v1/tenants/me/mcp-servers/{server_id}",
     "/v1/tenants/me/mcp-servers/{server_id}/probe",
-    "/v1/tenants/me/connectors/github/repositories",
-    "/v1/tenants/me/connectors/github/repositories/{owner}/{name}/branches",
+    "/v1/tenants/me/apps/github/repositories",
+    "/v1/tenants/me/apps/github/repositories/{owner}/{name}/branches",
 ];
 
 /// The path segments of the setup surface a fleet no longer has: a draft, a
@@ -118,18 +118,18 @@ const SETUP_SEGMENTS: [&str; 3] = ["/drafts", "/revisions", "/setup-context"];
 const DEFERRED_TO_M180: &[&str] = &[
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules/{schedule_id}",
-    "/v1/tenants/me/connectors",
-    "/v1/tenants/me/connectors/{provider}",
-    "/v1/tenants/me/connectors/{provider}/connect",
+    "/v1/tenants/me/apps",
+    "/v1/tenants/me/apps/{provider}",
+    "/v1/tenants/me/apps/{provider}/connect",
     // The dashboard's completion of a connect, which carries no workspace in
     // its path — the workspace is inside the signed state.
-    "/v1/connectors/{provider}/callback",
+    "/v1/apps/{provider}/callback",
     // A connector's signed event delivery — ingress, so M180's rather than
     // this milestone's, even though the table files it under the connector
     // family. The segment is the provider, as it is on the callback beside it:
     // Slack is the only connector that delivers today, and the template that
     // serves it serves the next one without a route change.
-    "/v1/connectors/{provider}/events",
+    "/v1/apps/{provider}/events",
     // Team accounts: an owner's invites and members under the caller's own
     // account, the invitee's side under `/v1/users/me`, and the names a workspace's
     // thread shows beside each sender.
@@ -251,7 +251,7 @@ fn test_workspace_create_is_tenant_scoped_not_workspace_scoped() {
 #[test]
 fn the_route_inventory_names_turns_items_and_runs() {
     const RETIRED: [&str; 3] = ["/tool-calls", "/heartbeats", "/cancellations"];
-    const VENDOR_EVENTS: &str = "/v1/connectors/{provider}/events";
+    const VENDOR_EVENTS: &str = "/v1/apps/{provider}/events";
     let paths = INVENTORY
         .iter()
         .copied()
@@ -346,7 +346,7 @@ fn tenant_and_workspace_templates() -> impl Iterator<Item = &'static str> {
                     | Route::Tenant(_)
                     | Route::Workspace(_)
                     | Route::Fleet(_)
-                    | Route::Connector(_)
+                    | Route::App(_)
                     | Route::Runner(
                         RunnerRoute::Stream
                             | RunnerRoute::Searches

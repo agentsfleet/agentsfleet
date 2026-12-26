@@ -32,8 +32,8 @@
 //! wrong.
 
 mod admin;
+mod app;
 mod auth;
-mod connector;
 mod fleet;
 mod identity;
 mod mcp;
@@ -50,8 +50,8 @@ use afd_auth::Scope;
 use http::Method;
 
 pub use self::admin::AdminRoute;
+pub use self::app::AppRoute;
 pub use self::auth::AuthRoute;
-pub use self::connector::ConnectorRoute;
 pub use self::fleet::FleetRoute;
 pub use self::identity::Route;
 pub use self::mcp::{MCP_DISCOVERY_PATH, MCP_PATH, McpRoute};
@@ -154,8 +154,7 @@ pub enum Ownership {
 }
 
 /// Route prefixes that enforce organization membership + owner-only write guards.
-pub const TENANT_OWNED_PREFIXES: &[&str] =
-    &["/v1/tenants/me/connectors", "/v1/tenants/me/mcp-servers"];
+pub const TENANT_OWNED_PREFIXES: &[&str] = &["/v1/tenants/me/apps", "/v1/tenants/me/mcp-servers"];
 
 impl Ownership {
     /// What `template` names, from the parameters and prefixes it carries.

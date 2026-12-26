@@ -92,5 +92,5 @@ function githubRow(tool: FleetToolCall): ActivityTraceRow | undefined {
   const method = stringArg(tool.args, "method") ?? "GET";
   const checks = method === "GET" && /^\/repos\/([^/]+\/[^/]+)\/commits\/([^/]+)\/check-runs$/.exec(url.pathname);
   const detail = checks ? `Requested check runs for ${checks[1]} at ${checks[2]}.` : `${method} ${url.origin}${url.pathname}`;
-  return {kind: "integration", label: "Used GitHub integration", detail};
+  return {kind: "integration", label: "Used GitHub app", detail};
 }

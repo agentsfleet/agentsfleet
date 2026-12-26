@@ -10,7 +10,7 @@ it("requires configuration, shows immediate Redirecting state, and navigates dir
   view.rerender(<HostedMcpConnection entry={notion} workspace={workspace} />);
   const destination = vi.spyOn(window.location, "assign").mockImplementation(() => {});
   await click(button("Sign in to Notion"));
-  expect(destination).toHaveBeenCalledWith(`/api/connectors/${notion.id}/start?workspace_id=${workspace}`);
+  expect(destination).toHaveBeenCalledWith(`/api/apps/${notion.id}/start?workspace_id=${workspace}`);
   const busy = button("Redirecting…");
   expect((busy as HTMLButtonElement).disabled).toBe(true);
   expect(busy.getAttribute("aria-busy")).toBe("true");
@@ -44,7 +44,7 @@ it("keeps provider failures recoverable and keeps fleet access independent of te
   await screen.findByRole("dialog");
   const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
   await click(button("Sign in again"));
-  expect(assign).toHaveBeenCalledWith(`/api/connectors/${notion.id}/start?workspace_id=${workspace}`);
+  expect(assign).toHaveBeenCalledWith(`/api/apps/${notion.id}/start?workspace_id=${workspace}`);
   assign.mockRestore();
   expect(actions.remove).not.toHaveBeenCalled();
   expect(actions.disconnect).not.toHaveBeenCalled();

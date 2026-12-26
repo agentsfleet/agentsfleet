@@ -81,5 +81,5 @@ path = "tests/gateway_suite.rs"
 
 # Contention test that races on shared lane locking; stays isolated per nextest.toml.
 [[test]]
-name = "integration_skip_locked_lanes"
-path = "tests/integration_skip_locked_lanes.rs"
+name = "test_integration_skip_locked_lanes"
+path = "tests/test_integration_skip_locked_lanes.rs"

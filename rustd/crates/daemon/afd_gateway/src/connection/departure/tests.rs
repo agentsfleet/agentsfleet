@@ -105,36 +105,36 @@ async fn a_connection_that_ends_holding_live_runs_requests_a_pass_at_the_earlies
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_connection_that_held_nothing_live_requests_no_pass() -> TestResult {
-    let wake = Wake::default();
-    let gateway = gateway(&wake)?;
-    let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
-    let cache = RunCache::default();
-    let cancelled = hold(&cache, 3, Duration::from_secs(30))?;
-    cache.cancel(&cancelled);
-    let mut generations = wake.generations();
-    generations.borrow_and_update();
+async fn connections_with_no_future_live_runs_request_no_pass() -> TestResult {
+    // 1. Only a cancelled run; 2. Already-lapsed run; 3. Superseded with empty cache.
+    for case in ["cancelled", "lapsed", "superseded_empty"] {
+        let wake = Wake::default();
+        let gateway = gateway(&wake)?;
+        let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
+        let cache = RunCache::default();
+        match case {
+            "cancelled" => {
+                let cancelled = hold(&cache, 3, Duration::from_secs(30))?;
+                cache.cancel(&cancelled);
+            }
+            "lapsed" => {
+                hold(&cache, 3, Duration::ZERO)?;
+            }
+            _ => handle.supersede(),
+        }
+        let mut generations = wake.generations();
+        generations.borrow_and_update();
 
-    depart(&gateway, &handle, &cache);
-    advance(Duration::from_secs(600)).await;
-    assert!(!requested(&mut generations)?);
-    assert!(wake.recovery().is_none());
-    Ok(())
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_connection_whose_runs_already_lapsed_requests_no_pass() -> TestResult {
-    let wake = Wake::default();
-    let gateway = gateway(&wake)?;
-    let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
-    let cache = RunCache::default();
-    hold(&cache, 3, Duration::ZERO)?;
-    let mut generations = wake.generations();
-    generations.borrow_and_update();
-
-    depart(&gateway, &handle, &cache);
-    advance(Duration::from_secs(600)).await;
-    assert!(!requested(&mut generations)?);
+        depart(&gateway, &handle, &cache);
+        if case == "superseded_empty" {
+            assert_eq!(gateway.in_flight(), 0);
+        }
+        advance(Duration::from_secs(600)).await;
+        assert!(!requested(&mut generations)?, "{case}");
+        if case == "cancelled" {
+            assert!(wake.recovery().is_none());
+        }
+    }
     Ok(())
 }
 
@@ -163,23 +163,6 @@ async fn a_superseded_connection_keeps_earliest_lapse_reaper_active() -> TestRes
         requested(&mut generations)?,
         "earliest +3s lapse fires even after supersede"
     );
-    Ok(())
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_superseded_connection_with_no_live_runs_schedules_nothing() -> TestResult {
-    let wake = Wake::default();
-    let gateway = gateway(&wake)?;
-    let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
-    let cache = RunCache::default();
-    let mut generations = wake.generations();
-    generations.borrow_and_update();
-
-    handle.supersede();
-    depart(&gateway, &handle, &cache);
-    assert_eq!(gateway.in_flight(), 0);
-    advance(Duration::from_secs(600)).await;
-    assert!(!requested(&mut generations)?);
     Ok(())
 }
 

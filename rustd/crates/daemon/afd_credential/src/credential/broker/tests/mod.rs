@@ -46,7 +46,7 @@ const V7_EXPECTED: &str = "a canonical v7 identifier";
 ///
 /// One spelling each: a fixture whose seeded field name drifted from the one
 /// the assertion reads would prove the rotation reached a body nothing stored.
-const INTEGRATION: &str = "integration";
+const APP: &str = "app";
 const ZOHO: &str = "zoho";
 const REFRESH_TOKEN: &str = "refresh_token";
 const CONNECTED_AT_MS: &str = "connected_at_ms";
@@ -141,7 +141,7 @@ fn broker(vendor: &Arc<Counting>) -> Broker {
 
 /// A Zoho handle, which mints through the refresh exchange.
 fn zoho_handle() -> Value {
-    json!({INTEGRATION: ZOHO, REFRESH_TOKEN: SEEDED_REFRESH_TOKEN, CONNECTED_AT_MS: 1})
+    json!({APP: ZOHO, REFRESH_TOKEN: SEEDED_REFRESH_TOKEN, CONNECTED_AT_MS: 1})
 }
 
 /// The ask `handle` makes in `workspace`, under `github_access`.
@@ -292,7 +292,7 @@ async fn two_asks_share_an_entry_only_when_serving_one_the_others_token_is_corre
     let workspace = workspace();
     let elsewhere = other_workspace();
     let handle = zoho_handle();
-    let github_handle = json!({INTEGRATION: "github", "installation_id": 42, CONNECTED_AT_MS: 1});
+    let github_handle = json!({APP: "github", "installation_id": 42, CONNECTED_AT_MS: 1});
 
     // Baseline Zoho entry.
     broker
@@ -326,16 +326,14 @@ async fn two_asks_share_an_entry_only_when_serving_one_the_others_token_is_corre
     assert_eq!(vendor.calls(), 4);
 
     // A reconnect stamps a fresh `connected_at_ms` and misses.
-    let reconnected =
-        json!({INTEGRATION: ZOHO, REFRESH_TOKEN: SEEDED_REFRESH_TOKEN, CONNECTED_AT_MS: 2});
+    let reconnected = json!({APP: ZOHO, REFRESH_TOKEN: SEEDED_REFRESH_TOKEN, CONNECTED_AT_MS: 2});
     broker
         .mint(ask(&workspace, &reconnected, GithubAccess::Full))
         .await;
     assert_eq!(vendor.calls(), 5, "a reconnected handle shared an entry");
 
     // An ordinary refresh-token rotation stays a cache hit.
-    let rotated =
-        json!({INTEGRATION: ZOHO, REFRESH_TOKEN: ROTATED_REFRESH_TOKEN, CONNECTED_AT_MS: 1});
+    let rotated = json!({APP: ZOHO, REFRESH_TOKEN: ROTATED_REFRESH_TOKEN, CONNECTED_AT_MS: 1});
     broker
         .mint(ask(&workspace, &rotated, GithubAccess::Full))
         .await;

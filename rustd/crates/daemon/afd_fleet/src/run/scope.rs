@@ -112,7 +112,7 @@ impl Runs {
         provider: &str,
         account: &str,
     ) -> Result<bool> {
-        sqlx::query_scalar(sql::run::SELECT_CONNECTOR_INSTALL_HELD)
+        sqlx::query_scalar(sql::run::SELECT_APP_CONNECTION_HELD)
             .bind(provider)
             .bind(account)
             .bind(workspace)
@@ -127,7 +127,7 @@ impl Runs {
         account: &str,
     ) -> Result<bool> {
         Ok(
-            sqlx::query_scalar::<_, String>(include_str!("sql/run/hold_connector_install.sql"))
+            sqlx::query_scalar::<_, String>(include_str!("sql/run/hold_app_connection.sql"))
                 .bind("github")
                 .bind(account)
                 .bind(workspace)

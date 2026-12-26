@@ -19,7 +19,7 @@ Check what data it can reach, what it can change and what it can charge for.
 
 The dashboard accepts a remote Streamable HTTP address. A local command such as `npx` needs a separate host.
 
-Use a test workspace with `connector:write`. A connection with a credential also requires `secret:write`.
+Use a test workspace with `app:write`. A connection with a credential also requires `secret:write`.
 Use a test account with the smallest permissions the provider supports.
 
 ## Steps

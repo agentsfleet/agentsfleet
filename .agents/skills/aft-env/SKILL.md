@@ -287,12 +287,12 @@ If [IP allowlisting](../../../playbooks/operations/ip_allowlisting/001_playbook.
 Run this step before the final `deploy-dev.yml` run so acceptance passes on the first run with zero reruns.
 Skip it when no wipe occurred and `regular-fixture@e2e.agentsfleet.net` already sees connected organization Slack and GitHub apps.
 
-App connections and Model Context Protocol (MCP) servers are **organization-scoped** (`/settings/apps`, `/v1/tenants/me/connectors*`, `/v1/tenants/me/mcp-servers*`).
+App connections and Model Context Protocol (MCP) servers are **organization-scoped** (`/settings/apps`, `/v1/tenants/me/apps*`, `/v1/tenants/me/mcp-servers*`).
 Connecting once in the owner's organization shares those apps across every workspace in that organization.
 Workspace secrets stay scoped to each workspace (`/w/<WORKSPACE_ID>/secrets`).
 
 1. Restart the Fly machine on `$FLY_APP` and wait for `/readyz` HTTP 200.
-   This restart loads startup-read vault bags (`app-github`, `app-linear`, `app-jira`, `app-zoho`, `analytics-posthog`) before any connector consent screen opens:
+   This restart loads startup-read vault bags (`app-github`, `app-linear`, `app-jira`, `app-zoho`, `analytics-posthog`) before any app consent screen opens:
    ```bash
    for id in $(flyctl machine list --app "$FLY_APP" --json | jq -r '.[].id'); do
      flyctl machine restart "$id" --app "$FLY_APP"
@@ -323,7 +323,7 @@ Workspace secrets stay scoped to each workspace (`/w/<WORKSPACE_ID>/secrets`).
    Finish the consent screens for Slack, GitHub, and any other organization app or MCP server.
    Inline write-only MCP tokens save directly in the dialog with no workspace secret required.
 5. Confirm `$FIXTURE_EMAIL` sees `slack` and `github` connected at the organization level.
-   Call `GET "$API_URL/v1/tenants/me/workspaces"` and `GET "$API_URL/v1/tenants/me/connectors?workspace_id=<WORKSPACE_ID>"` using a temporary Clerk session revoked in an `EXIT` trap:
+   Call `GET "$API_URL/v1/tenants/me/workspaces"` and `GET "$API_URL/v1/tenants/me/apps?workspace_id=<WORKSPACE_ID>"` using a temporary Clerk session revoked in an `EXIT` trap:
    ```text
    organization_via_workspace=<varies> connected=["slack","github",...]
    ```

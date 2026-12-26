@@ -48,12 +48,12 @@ const WRITES: [&str; 3] = ["post", "put", "patch"];
 const BODILESS_WRITES: [(&str, &str, &str); 6] = [
     (
         "post",
-        "/v1/connectors/{provider}/callback",
+        "/v1/apps/{provider}/callback",
         "the provider answers in the query string",
     ),
     (
         "post",
-        "/v1/tenants/me/connectors/{provider}/connect",
+        "/v1/tenants/me/apps/{provider}/connect",
         "the route starts a round-trip and takes nothing",
     ),
     (

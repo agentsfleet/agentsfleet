@@ -33,9 +33,9 @@
 //! with. Reading the wall clock inside each handler instead would put a
 //! non-deterministic call in the one place a test most needs to pin.
 
+mod app;
 mod approval;
 mod catalogue;
-mod connector;
 mod fleets;
 mod ingress;
 mod ownership;
@@ -44,9 +44,9 @@ mod schedule;
 mod shared;
 mod turn;
 
+pub use self::app::WorkspaceApps;
 pub use self::approval::WorkspaceApprovals;
 pub use self::catalogue::{metadata_store, metadata_wire, price_store, price_wire};
-pub use self::connector::WorkspaceConnectors;
 pub use self::fleets::WorkspaceFleets;
 pub use self::ingress::{MentionIngress, WebhookDelivery, WebhookIngress};
 pub use self::ownership::WorkspaceOwnership;

@@ -109,7 +109,7 @@ export function WorkSources({sources, files, turns = [], action, children}: {
       <SummaryTrigger icon={PaperclipIcon} trailing={<>
         <span className="shrink-0 text-eyebrow text-text-dim">{[
           fileCount ? `${fileCount} file${fileCount === 1 ? "" : "s"}` : "",
-          links.length ? `${links.length} link${links.length === 1 ? "" : "s"}` : "",
+          `${links.length} link${links.length === 1 ? "" : "s"}`,
         ].filter(Boolean).join(" · ")}</span>
         <CaretDownIcon className={`${SUMMARY_ICON} group-open/evidence:rotate-180`} aria-hidden="true" />
       </>}>Files and links</SummaryTrigger>

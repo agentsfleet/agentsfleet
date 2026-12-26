@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 pub mod namespace {
     /// Connected workspace apps and static vault secrets (`vault.secrets.key_name`).
     pub const VAULT: &str = "vault";
-    /// Remote workspace MCP servers (`connector.mcp_servers.slug`).
+    /// Remote workspace MCP servers (`app.mcp_servers.slug`).
     pub const MCP: &str = "mcp";
 }
 
@@ -109,7 +109,7 @@ pub enum AccessNamespace {
     /// Connected workspace apps and static vault secrets (`vault.secrets.key_name`).
     #[default]
     Vault,
-    /// Remote workspace MCP servers (`connector.mcp_servers.slug`).
+    /// Remote workspace MCP servers (`app.mcp_servers.slug`).
     Mcp,
 }
 

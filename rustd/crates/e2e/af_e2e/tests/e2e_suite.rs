@@ -15,7 +15,7 @@
 //!
 //! They are reached as `crate::<name>`, the spelling the helpers use among
 //! themselves. `money_gate` is NOT hoisted: it stays declared inside
-//! `integration_runner_e2e` with its original `#[path]`, because it opens with
+//! `test_integration_runner_e2e` with its original `#[path]`, because it opens with
 //! `use super::*`, which resolves against the file that declares it.
 
 #[path = "support/e2e_steer_assignments.rs"]
@@ -93,104 +93,6 @@ mod kvm_host;
 mod steers;
 use af_egress::testing::upstream as https;
 use af_providers::testing::scripted as fake_model;
-#[path = "integration_cluster_outcomes.rs"]
-mod integration_cluster_outcomes;
-#[path = "integration_e2e_manage_process_subagents/mod.rs"]
-mod integration_e2e_manage_process_subagents;
-#[path = "integration_e2e_packed_cas/mod.rs"]
-mod integration_e2e_packed_cas;
-#[path = "integration_fleet_list_name.rs"]
-mod integration_fleet_list_name;
-#[path = "integration_mcp_rauthy.rs"]
-mod integration_mcp_rauthy;
-#[path = "integration_mcp_round_trip.rs"]
-mod integration_mcp_round_trip;
-mod integration_message_files;
-#[path = "integration_native_schedules_e2e.rs"]
-mod integration_native_schedules_e2e;
-#[cfg(target_os = "linux")]
-mod integration_recovery_process;
-#[path = "integration_runner_access.rs"]
-mod integration_runner_access;
-#[path = "integration_runner_activity/mod.rs"]
-mod integration_runner_activity;
-#[path = "integration_runner_activity_call_id.rs"]
-mod integration_runner_activity_call_id;
-#[path = "integration_runner_brackets.rs"]
-mod integration_runner_brackets;
-mod integration_runner_e2e;
-#[path = "integration_runner_fleets.rs"]
-mod integration_runner_fleets;
-#[path = "integration_runner_fleets_paging.rs"]
-mod integration_runner_fleets_paging;
-#[path = "integration_runner_frame.rs"]
-mod integration_runner_frame;
-#[path = "integration_runner_messages.rs"]
-mod integration_runner_messages;
-#[path = "integration_runner_messages_fence.rs"]
-mod integration_runner_messages_fence;
-#[cfg(target_os = "linux")]
-#[path = "integration_runner_schedule_tool.rs"]
-mod integration_runner_schedule_tool;
-#[path = "integration_runner_schedules.rs"]
-mod integration_runner_schedules;
-#[path = "integration_runner_schedules_edit.rs"]
-mod integration_runner_schedules_edit;
-#[path = "integration_runner_schedules_fence.rs"]
-mod integration_runner_schedules_fence;
-#[path = "integration_runner_schedules_refusals.rs"]
-mod integration_runner_schedules_refusals;
-#[path = "integration_runner_schedules_runs.rs"]
-mod integration_runner_schedules_runs;
-#[path = "integration_runner_shapes.rs"]
-mod integration_runner_shapes;
-#[path = "integration_runner_steers.rs"]
-mod integration_runner_steers;
-#[path = "integration_runner_steers_chain.rs"]
-mod integration_runner_steers_chain;
-#[path = "integration_runner_steers_fence.rs"]
-mod integration_runner_steers_fence;
-#[path = "integration_runner_steers_refusals.rs"]
-mod integration_runner_steers_refusals;
-mod integration_runner_stream;
-#[path = "integration_runner_triggers.rs"]
-mod integration_runner_triggers;
-#[cfg(target_os = "linux")]
-#[path = "integration_rust_runner.rs"]
-mod integration_rust_runner;
-#[cfg(target_os = "linux")]
-#[path = "integration_rust_runner_definitions.rs"]
-mod integration_rust_runner_definitions;
-#[path = "integration_rust_runner_durable_tasks/mod.rs"]
-mod integration_rust_runner_durable_tasks;
-#[cfg(target_os = "linux")]
-#[path = "integration_rust_runner_fleet_context.rs"]
-mod integration_rust_runner_fleet_context;
-#[cfg(target_os = "linux")]
-#[path = "integration_rust_runner_nested.rs"]
-mod integration_rust_runner_nested;
-#[cfg(target_os = "linux")]
-#[path = "integration_rust_runner_repairs.rs"]
-mod integration_rust_runner_repairs;
-#[cfg(target_os = "linux")]
-#[path = "integration_rust_runner_reviews.rs"]
-mod integration_rust_runner_reviews;
-#[cfg(target_os = "linux")]
-#[path = "integration_rust_runner_telemetry.rs"]
-mod integration_rust_runner_telemetry;
-#[path = "integration_tenant_registry.rs"]
-mod integration_tenant_registry;
-#[path = "integration_timer_sleep.rs"]
-mod integration_timer_sleep;
-#[path = "integration_tool_call_details.rs"]
-mod integration_tool_call_details;
-#[path = "integration_tool_call_details_lifecycle.rs"]
-mod integration_tool_call_details_lifecycle;
-#[path = "integration_tool_call_refusals.rs"]
-mod integration_tool_call_refusals;
-#[path = "integration_tool_trace.rs"]
-mod integration_tool_trace;
-mod integration_unified_lanes_failover;
 #[path = "support/e2e_reads.rs"]
 mod reads;
 #[cfg(target_os = "linux")]
@@ -208,6 +110,104 @@ mod schedules;
 mod speaking;
 #[path = "support/e2e_tail.rs"]
 mod tail;
+#[path = "test_integration_cluster_outcomes.rs"]
+mod test_integration_cluster_outcomes;
+#[path = "test_integration_e2e_manage_process_subagents/mod.rs"]
+mod test_integration_e2e_manage_process_subagents;
+#[path = "test_integration_e2e_packed_cas/mod.rs"]
+mod test_integration_e2e_packed_cas;
+#[path = "test_integration_fleet_list_name.rs"]
+mod test_integration_fleet_list_name;
+#[path = "test_integration_mcp_rauthy.rs"]
+mod test_integration_mcp_rauthy;
+#[path = "test_integration_mcp_round_trip.rs"]
+mod test_integration_mcp_round_trip;
+mod test_integration_message_files;
+#[path = "test_integration_native_schedules_e2e.rs"]
+mod test_integration_native_schedules_e2e;
+#[cfg(target_os = "linux")]
+mod test_integration_recovery_process;
+#[path = "test_integration_runner_access.rs"]
+mod test_integration_runner_access;
+#[path = "test_integration_runner_activity/mod.rs"]
+mod test_integration_runner_activity;
+#[path = "test_integration_runner_activity_call_id.rs"]
+mod test_integration_runner_activity_call_id;
+#[path = "test_integration_runner_brackets.rs"]
+mod test_integration_runner_brackets;
+mod test_integration_runner_e2e;
+#[path = "test_integration_runner_fleets.rs"]
+mod test_integration_runner_fleets;
+#[path = "test_integration_runner_fleets_paging.rs"]
+mod test_integration_runner_fleets_paging;
+#[path = "test_integration_runner_frame.rs"]
+mod test_integration_runner_frame;
+#[path = "test_integration_runner_messages.rs"]
+mod test_integration_runner_messages;
+#[path = "test_integration_runner_messages_fence.rs"]
+mod test_integration_runner_messages_fence;
+#[cfg(target_os = "linux")]
+#[path = "test_integration_runner_schedule_tool.rs"]
+mod test_integration_runner_schedule_tool;
+#[path = "test_integration_runner_schedules.rs"]
+mod test_integration_runner_schedules;
+#[path = "test_integration_runner_schedules_edit.rs"]
+mod test_integration_runner_schedules_edit;
+#[path = "test_integration_runner_schedules_fence.rs"]
+mod test_integration_runner_schedules_fence;
+#[path = "test_integration_runner_schedules_refusals.rs"]
+mod test_integration_runner_schedules_refusals;
+#[path = "test_integration_runner_schedules_runs.rs"]
+mod test_integration_runner_schedules_runs;
+#[path = "test_integration_runner_shapes.rs"]
+mod test_integration_runner_shapes;
+#[path = "test_integration_runner_steers.rs"]
+mod test_integration_runner_steers;
+#[path = "test_integration_runner_steers_chain.rs"]
+mod test_integration_runner_steers_chain;
+#[path = "test_integration_runner_steers_fence.rs"]
+mod test_integration_runner_steers_fence;
+#[path = "test_integration_runner_steers_refusals.rs"]
+mod test_integration_runner_steers_refusals;
+mod test_integration_runner_stream;
+#[path = "test_integration_runner_triggers.rs"]
+mod test_integration_runner_triggers;
+#[cfg(target_os = "linux")]
+#[path = "test_integration_rust_runner.rs"]
+mod test_integration_rust_runner;
+#[cfg(target_os = "linux")]
+#[path = "test_integration_rust_runner_definitions.rs"]
+mod test_integration_rust_runner_definitions;
+#[path = "test_integration_rust_runner_durable_tasks/mod.rs"]
+mod test_integration_rust_runner_durable_tasks;
+#[cfg(target_os = "linux")]
+#[path = "test_integration_rust_runner_fleet_context.rs"]
+mod test_integration_rust_runner_fleet_context;
+#[cfg(target_os = "linux")]
+#[path = "test_integration_rust_runner_nested.rs"]
+mod test_integration_rust_runner_nested;
+#[cfg(target_os = "linux")]
+#[path = "test_integration_rust_runner_repairs.rs"]
+mod test_integration_rust_runner_repairs;
+#[cfg(target_os = "linux")]
+#[path = "test_integration_rust_runner_reviews.rs"]
+mod test_integration_rust_runner_reviews;
+#[cfg(target_os = "linux")]
+#[path = "test_integration_rust_runner_telemetry.rs"]
+mod test_integration_rust_runner_telemetry;
+#[path = "test_integration_tenant_registry.rs"]
+mod test_integration_tenant_registry;
+#[path = "test_integration_timer_sleep.rs"]
+mod test_integration_timer_sleep;
+#[path = "test_integration_tool_call_details.rs"]
+mod test_integration_tool_call_details;
+#[path = "test_integration_tool_call_details_lifecycle.rs"]
+mod test_integration_tool_call_details_lifecycle;
+#[path = "test_integration_tool_call_refusals.rs"]
+mod test_integration_tool_call_refusals;
+#[path = "test_integration_tool_trace.rs"]
+mod test_integration_tool_trace;
+mod test_integration_unified_lanes_failover;
 #[path = "support/e2e_verbs.rs"]
 mod verbs;
 #[path = "support/e2e_wire.rs"]

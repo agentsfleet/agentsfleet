@@ -99,7 +99,7 @@ async fn a_run_offering_git_has_its_repository_checked_out_before_the_turn() {
     let calls = rig.calls();
     let mint = &calls[position(&calls, Verb::Mint).unwrap()];
     let asked: serde_json::Value = serde_json::from_slice(mint.body.as_ref().unwrap()).unwrap();
-    assert_eq!(asked["integration"], CREDENTIAL_GITHUB);
+    assert_eq!(asked["app"], CREDENTIAL_GITHUB);
     assert_eq!(mints(&calls), 1, "one token for the run");
     assert_eq!(reported(&calls)[OUTCOME], PROCESSED);
     assert_eq!(rig.runs.load(Ordering::SeqCst), 1);

@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use afd_api_wire::access::{AccessEntry, AccessResponse, namespace, resource_type, status};
+use afd_app::mcp::McpServerRecord;
+use afd_app::{App, Catalogued, Provider};
 use afd_approval::RestrictionRow;
-use afd_connector::mcp::McpServerRecord;
-use afd_connector::{App, Catalogued, Provider};
 use afd_credential::secrets::{Connectors as _, Registry};
 use afd_vault::{Kind, SecretSummary};
 use axum::Json;
@@ -18,9 +18,7 @@ use super::fleet_not_found;
 use crate::auth::WorkspaceContext;
 use crate::handler::Refusal;
 use crate::handler::fleet::detail::{FleetPath, parse_fleet_id};
-use crate::services::{
-    FleetAccess as _, TenantPlane, WorkspaceConnectors as _, WorkspaceSecrets as _,
-};
+use crate::services::{FleetAccess as _, TenantPlane, WorkspaceApps as _, WorkspaceSecrets as _};
 
 const EVENT_LIST: &str = "access_list_failed";
 

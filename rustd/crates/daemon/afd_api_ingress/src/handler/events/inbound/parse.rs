@@ -1,7 +1,7 @@
 //! Pure payload normalization and anti-loop classification for inbound app events.
 
 use af_core::json::non_empty_str;
-use afd_connector::Provider;
+use afd_app::Provider;
 use axum::body::Bytes;
 use http::HeaderMap;
 use serde_json::{Value, json};

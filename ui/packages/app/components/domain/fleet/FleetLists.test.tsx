@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FLEET_ID, REPOSITORY_ID, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
 import { FleetListsProvider, useFleetLists } from "./FleetListsProvider";
+import { FleetDurableTaskProvider } from "../tasks/FleetTaskProvider";
 
 const readRequest = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/actions/fleet-approvals", () => ({readApprovalAction: readRequest}));
@@ -351,7 +352,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
     access: [{...GITHUB_ACCESS, status: "restricted", restriction_id: RESTRICTION_ID, restricted_at: "2026-11-24T10:00:00Z"}],
     repositories: [REPO],
   });
-  serve("GET", `/live/v1/tenants/me/connectors/github/repositories?workspace_id=${WORKSPACE}`, () =>
+  serve("GET", `/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}`, () =>
     response({
       connected: true,
       items: [
@@ -365,7 +366,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
     response({id: ADDED_ID, provider: "github", repository: "org/web", base_branch: null, created_at: "2026-11-24T10:00:00Z"}, 201),
   );
   serve("DELETE", `${BASE}/repositories/${REPOSITORY_ID}`, () => response(null, 204));
-  serve("GET", `/live/v1/tenants/me/connectors/github/repositories/org/web/branches?workspace_id=${WORKSPACE}`, () =>
+  serve("GET", `/live/v1/tenants/me/apps/github/repositories/org/web/branches?workspace_id=${WORKSPACE}`, () =>
     response({default_branch: "main", items: [{name: "main"}, {name: "develop"}], next_cursor: null}),
   );
   serve("PATCH", `${BASE}/repositories/${ADDED_ID}`, () =>
@@ -431,9 +432,12 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   view.unmount();
 
   // Missing GitHub access while repos exist shows connect link.
-  lists({access: [SENTRY_ACCESS], repositories: [REPO]});
+  const GITLAB_REPO = {id: "01950000-0000-7000-8000-000000000099", provider: "gitlab", repository: "group/gl", base_branch: null, created_at: "2026-11-23T10:00:00Z"};
+  lists({access: [SENTRY_ACCESS], repositories: [REPO, GITLAB_REPO]});
   const missingView = page(<FleetListSections />);
   expect(within(section("Sources")).getByRole("link", {name: "Apps & tools"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#app-github`);
+  fireEvent.click(within(section("Sources")).getByRole("button", {name: "Manage repositories"}));
+  expect(await screen.findByRole("dialog")).toBeTruthy();
   missingView.unmount();
 
   // Loading & failed repository states (unseeded FleetListsProvider) + unready commands.
@@ -460,4 +464,18 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
     expect(await getUnready()?.syncRepositories([{provider: "github", repository: "org/web", base_branch: null}])).toBeNull();
     expect(await getUnready()?.updateBranches([{provider: "github", repository: "org/web", base_branch: "main"}])).toBeNull();
   });
+
+  // Confirmed durable-task view supplies files/sources/turns into FleetSources.
+  lists({access: [GITHUB_ACCESS], repositories: [REPO]});
+  serve("GET", `${BASE}/durable_tasks?limit=100`, () => response({items: [], next_cursor: null}));
+  const confirmedView = render(
+    <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: [], triggers: [], access: [GITHUB_ACCESS], repositories: [REPO]}}>
+      <FleetDurableTaskProvider workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="user_1" revision={1}
+        files={[{id: "f-confirmed", name: "confirmed.md"}]}>
+        <FleetListSections />
+      </FleetDurableTaskProvider>
+    </FleetListsProvider>,
+  );
+  expect(await confirmedView.findByText("1 attached file")).toBeTruthy();
+  confirmedView.unmount();
 });

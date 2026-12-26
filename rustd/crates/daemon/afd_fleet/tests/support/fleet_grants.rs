@@ -114,7 +114,7 @@ impl Fixtures {
             .fill(&mut bytes)
             .expect("the host provides entropy");
         let installation = u32::from_be_bytes(bytes).to_string();
-        let handle = serde_json::json!({"integration": GITHUB, "installation_id": installation});
+        let handle = serde_json::json!({"app": GITHUB, "installation_id": installation});
         self.store_secret_kind(workspace, GITHUB, Kind::Connection, &handle)
             .await;
         let tenant = self.tenant_of(workspace).await;

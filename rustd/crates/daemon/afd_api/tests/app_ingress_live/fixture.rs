@@ -3,7 +3,7 @@
 //! The App surface is the one that cannot be addressed: a provider App posts
 //! every event for every repository it can see to ONE endpoint, carrying no
 //! fleet, no workspace and no principal. Everything about where a delivery goes
-//! is looked up — `connector.installs` maps the installation to a workspace,
+//! is looked up — `app.connections` maps the installation to a workspace,
 //! and each fleet's `app_event` row in `fleet.triggers` decides which fleets
 //! in it subscribed. No grant is read: receiving an event needs none.
 //!
@@ -45,7 +45,7 @@ pub(super) const WRONG_SECRET: &[u8] = b"fixture-github-app-other-secret";
 /// The installation the CAPTURED payload names.
 ///
 /// Substituted per fixture by [`Fixture::delivery`], never used as-is:
-/// `connector.installs` is unique on `(provider, external_account_id)`
+/// `app.connections` is unique on `(provider, external_account_id)`
 /// DEPLOYMENT-wide, so a fixture mapping the captured id would collide with its
 /// own leftovers and — worse — let the unmapped case find a mapping some other
 /// test wrote. The same trap `identity.users.oidc_subject` sets one table over.
@@ -295,7 +295,7 @@ impl Fixture {
 /// A unique installation identifier, as the provider's JSON carries one.
 ///
 /// A decimal NUMBER, and the two constraints are both load-bearing. It must be
-/// unique because `connector.installs` is unique on
+/// unique because `app.connections` is unique on
 /// `(provider, external_account_id)` deployment-wide; and it must not lead with
 /// a zero, because it is substituted into `installation.id` — a JSON number,
 /// which a leading zero makes unparseable, and the route then answers

@@ -24,7 +24,7 @@ use super::{EVENT_DELETE, SecretPath};
     summary = "Delete a secret from the workspace vault",
     description = concat!(
         "Deletes a secret; missing secrets also return 204. Models still using it cause 409 ",
-        "`UZ-VAULT-004`. Connected organization apps are managed under `/v1/tenants/me/connectors` ",
+        "`UZ-VAULT-004`. Connected organization apps are managed under `/v1/tenants/me/apps` ",
         "and are not disconnected by deleting a workspace secret. The workspace's ",
         "`encryption-checkpoint` returns 403 `UZ-VAULT-006` and stays.",
     ),

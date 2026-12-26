@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use af_core::clock::before;
-use afd_connector::{Grants, Provider, StaleWebhook, refresher_for};
+use afd_app::{Grants, Provider, StaleWebhook, refresher_for};
 use afd_outbound::{TokenLookup, TokenSource};
 use jiff::Timestamp;
 use tokio::time::Instant;

@@ -105,7 +105,7 @@ impl Github {
         let request = MintCredentialRequest {
             run_id: Cow::Borrowed(run.run_id.as_str()),
             fencing_token: run.fencing_token,
-            integration: Cow::Borrowed("github"),
+            app: Cow::Borrowed("github"),
             scope: None,
         };
         let credential = if read_only {

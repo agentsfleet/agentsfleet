@@ -54,7 +54,7 @@ const MESSAGE_REFUSAL_CASES: &[RefusalCase] = &[
     (
         || FleetRefusal::ChannelLookupUnavailable.into(),
         StatusCode::BAD_GATEWAY,
-        error_code::CONNECTOR_VENDOR_DEADLINE,
+        error_code::APP_VENDOR_DEADLINE,
         None,
     ),
     (
@@ -66,12 +66,6 @@ const MESSAGE_REFUSAL_CASES: &[RefusalCase] = &[
 ];
 
 const ACCESS_REFUSAL_CASES: &[RefusalCase] = &[
-    (
-        || FleetRefusal::DaemonManagedIntegration.into(),
-        StatusCode::CONFLICT,
-        error_code::FLEET_ACCESS_DAEMON_MANAGED,
-        Some("daemon_managed_integration"),
-    ),
     (
         || FleetRefusal::ProviderNotConnected.into(),
         StatusCode::CONFLICT,
@@ -219,7 +213,7 @@ async fn message_route_renders_every_channel_refusal_code_status_and_current_sta
 }
 
 #[tokio::test]
-async fn access_route_renders_daemon_managed_and_conflict_current_state() {
+async fn access_route_renders_conflict_current_state() {
     let body = r#"{"fencing_token":7,"name":"slack"}"#;
     assert_refusals(&access_path(), body, ACCESS_REFUSAL_CASES).await;
 }
@@ -271,13 +265,13 @@ async fn seal_slack_grant(
     tenant: &af_core::id::Uuid7,
     now: jiff::Timestamp,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use afd_connector::Provider;
+    use afd_app::Provider;
     use afd_db::test_util::mint_id;
     use afd_vault::{Kind, SecretBody};
 
     let mut conn = database.acquire().await?;
     sqlx::query(
-        "INSERT INTO connector.installs \
+        "INSERT INTO app.connections \
            (id, provider, external_account_id, tenant_id, metadata, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, now(), now())",
     )
@@ -301,7 +295,7 @@ async fn seal_slack_grant(
 }
 
 #[tokio::test]
-async fn integration_message_route_resolves_delivers_and_replays_without_relookup()
+async fn test_integration_message_route_resolves_delivers_and_replays_without_relookup()
 -> Result<(), Box<dyn std::error::Error>> {
     use af_core::clock;
     use afd_auth::scope::ScopeSet;
@@ -313,7 +307,7 @@ async fn integration_message_route_resolves_delivers_and_replays_without_relooku
     let database = lane.open(DbRole::Api, &[]).await;
     let now = clock::now();
     let mut cleanup = OwnedRows::new(&lane);
-    let seeded = super::integration_subagents::seed_run(&database, &mut cleanup, now).await;
+    let seeded = super::test_integration_subagents::seed_run(&database, &mut cleanup, now).await;
     let base = Fleet::live(database.clone(), "runner_msg_live", ScopeSet::EMPTY)
         .at(now)
         .with_slack_api_base(&database, slack_base);

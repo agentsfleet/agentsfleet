@@ -69,12 +69,6 @@ fn constructors_preserve_each_refusal_status_and_header() {
             Refusal::conflict_at("fixture", "archived")(DomainRefusal),
             StatusCode::CONFLICT,
         ),
-        (
-            Refusal::conflict_detailed("fixture", "counted conflict".to_owned(), "archived")(
-                DomainRefusal,
-            ),
-            StatusCode::CONFLICT,
-        ),
         (already_resolved(), StatusCode::CONFLICT),
     ];
 

@@ -1,15 +1,15 @@
 "use client";
 
 import type { ActionResult } from "@/lib/actions/with-token";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import type { McpServer } from "@/lib/api/mcp-servers";
 import { ServiceMark, ServiceStatus, Button, ConfirmDialog } from "@agentsfleet/design-system";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { directRequestOrAction, directVoidOrAction, isPlainObject, parseDirectProblem } from "@/lib/auth/browser-api";
 import { removeMcpServer, testMcpServer } from "../mcp-actions";
-import { AppDescription, disconnectApp, useReturningAppFocus } from "./connector-rows";
-import { useDirectory } from "./IntegrationsConnectors";
+import { AppDescription, disconnectApp, useReturningAppFocus } from "./app-rows";
+import { useDirectory } from "./AppsCatalogSection";
 import { HostedSignIn } from "./HostedMcpConnection";
 import { failure } from "./mcp-errors";
 

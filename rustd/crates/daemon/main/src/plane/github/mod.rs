@@ -12,7 +12,7 @@ use afd_api_tenant::services::{
     GithubBranchesPage, GithubDirectory, GithubDiscoveryError, GithubRepositoriesPage,
     GithubRepository,
 };
-use afd_connector::{Connectors, Provider};
+use afd_app::{Connectors, Provider};
 use afd_credential::credential::{Ask, Broker, GithubAccess, Outcome};
 use afd_vault::{Kind, Vault};
 use moka::future::Cache;
@@ -332,4 +332,4 @@ impl GithubDirectory for LiveGithubDirectory {
 }
 
 #[cfg(all(test, feature = "test-util"))]
-mod integration_github;
+mod test_integration_github;

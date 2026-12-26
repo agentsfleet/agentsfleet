@@ -13,7 +13,7 @@
  * land in CI logs or uploaded artifacts.
  */
 import * as fs from "node:fs";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import type { RunnerListItem, RunnerListResponse } from "@/tests/helpers/runner-control";
 import { RunnerLiveness } from "@/tests/helpers/runner-control-types";
 import type { TenantModelEntryList } from "@/lib/types";
@@ -47,7 +47,7 @@ type RunnerHeartbeatSnapshot = Pick<RunnerListItem, "id" | "last_seen_at" | "liv
 // agentsfleetd error codes the preflight can translate into a recovery step.
 // Values are operator guidance, deliberately free of any response-body echo.
 const DIAGNOSIS_BY_ERROR_CODE: Readonly<Record<string, string>> = {
-  "UZ-CONN-001":
+  "UZ-APP-001":
     "A connector provider bag is missing platform-side. Re-run the provider " +
     "registration playbook under playbooks/operations/ for the failing provider.",
   "UZ-AUTH-002":
@@ -226,7 +226,7 @@ export async function probeConnectorRegistry(): Promise<void> {
   try {
     const workspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);
     const entries = await clientFor(FIXTURE_KEY.regular).get<ConnectorCatalogEntry[]>(
-      `/v1/tenants/me/connectors?workspace_id=${workspaceId}`,
+      `/v1/tenants/me/apps?workspace_id=${workspaceId}`,
     );
     assertConnectorConfigured(entries);
   } catch (error) {

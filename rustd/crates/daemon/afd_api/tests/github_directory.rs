@@ -1,4 +1,4 @@
-//! HTTP edge proofs for `/v1/tenants/me/connectors/github/repositories*`.
+//! HTTP edge proofs for `/v1/tenants/me/apps/github/repositories*`.
 #![cfg(feature = "test-util")]
 
 use std::collections::BTreeMap;
@@ -14,10 +14,10 @@ use crate::harness::{self, Fleet, GithubState, json_body};
 
 const SESSION: &str = "fixture.header.payload";
 const SUBJECT: &str = "user_github_directory";
-const REPOS_PATH: &str = "/v1/tenants/me/connectors/github/repositories";
+const REPOS_PATH: &str = "/v1/tenants/me/apps/github/repositories";
 
 fn scopes() -> ScopeSet {
-    ScopeSet::from_scopes(&[Scope::ConnectorRead])
+    ScopeSet::from_scopes(&[Scope::AppRead])
 }
 
 fn router_with(state: GithubState, grant: Grant) -> axum::Router {
@@ -64,7 +64,7 @@ async fn github_repositories_route_lists_filters_and_serves_branches_for_members
     let filtered = harness::send(
         &router,
         Method::GET,
-        "/v1/tenants/me/connectors/github/repositories?q=%20web%20&cursor=%200%20",
+        "/v1/tenants/me/apps/github/repositories?q=%20web%20&cursor=%200%20",
         Some(SESSION),
         "",
     )
@@ -88,7 +88,7 @@ async fn github_repositories_route_lists_filters_and_serves_branches_for_members
     let br = harness::send(
         &router,
         Method::GET,
-        "/v1/tenants/me/connectors/github/repositories/acme/web/branches?cursor=1",
+        "/v1/tenants/me/apps/github/repositories/acme/web/branches?cursor=1",
         Some(SESSION),
         "",
     )
@@ -107,7 +107,7 @@ async fn github_repositories_route_lists_filters_and_serves_branches_for_members
     let unauth = harness::send(
         &router,
         Method::GET,
-        "/v1/tenants/me/connectors/github/repositories/other/secret/branches",
+        "/v1/tenants/me/apps/github/repositories/other/secret/branches",
         Some(SESSION),
         "",
     )
@@ -123,9 +123,9 @@ async fn github_repositories_route_lists_filters_and_serves_branches_for_members
 
     let long = "a".repeat(101);
     for bad in [
-        "/v1/tenants/me/connectors/github/repositories/./web/branches".to_owned(),
-        "/v1/tenants/me/connectors/github/repositories/acme/bad!name/branches".to_owned(),
-        format!("/v1/tenants/me/connectors/github/repositories/{long}/web/branches"),
+        "/v1/tenants/me/apps/github/repositories/./web/branches".to_owned(),
+        "/v1/tenants/me/apps/github/repositories/acme/bad!name/branches".to_owned(),
+        format!("/v1/tenants/me/apps/github/repositories/{long}/web/branches"),
     ] {
         let resp = harness::send(&router, Method::GET, &bad, Some(SESSION), "").await;
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{bad}");
@@ -133,7 +133,7 @@ async fn github_repositories_route_lists_filters_and_serves_branches_for_members
 }
 
 #[tokio::test]
-async fn github_repositories_route_maps_disconnected_reconnect_and_unavailable() {
+async fn github_repositories_route_maps_disconnected_and_reconnect_states() {
     let disconnected = router_with(GithubState::Disconnected, Grant::Membership(Role::Owner));
     let disc_repos = harness::send(&disconnected, Method::GET, REPOS_PATH, Some(SESSION), "").await;
     assert_eq!(disc_repos.status(), StatusCode::OK);
@@ -153,7 +153,7 @@ async fn github_repositories_route_maps_disconnected_reconnect_and_unavailable()
     let disc_br = harness::send(
         &disconnected,
         Method::GET,
-        "/v1/tenants/me/connectors/github/repositories/acme/web/branches",
+        "/v1/tenants/me/apps/github/repositories/acme/web/branches",
         Some(SESSION),
         "",
     )
@@ -184,7 +184,10 @@ async fn github_repositories_route_maps_disconnected_reconnect_and_unavailable()
         rc_body.get("current_state").and_then(Value::as_str),
         Some("reconnect_required")
     );
+}
 
+#[tokio::test]
+async fn github_repositories_route_maps_unavailable_and_rejects_oversized_queries() {
     let unavailable = router_with(
         GithubState::Unavailable("upstream 500".to_owned()),
         Grant::Membership(Role::Owner),
@@ -197,12 +200,21 @@ async fn github_repositories_route_maps_disconnected_reconnect_and_unavailable()
             .await
             .get("error_code")
             .and_then(Value::as_str),
-        Some(error_code::CONNECTOR_VENDOR_DEADLINE.as_str())
+        Some(error_code::APP_VENDOR_DEADLINE.as_str())
     );
 
     let bad_q = format!("{REPOS_PATH}?q={}", "a".repeat(260));
     let bad_q_resp = harness::send(&unavailable, Method::GET, &bad_q, Some(SESSION), "").await;
     assert_eq!(bad_q_resp.status(), StatusCode::BAD_REQUEST);
+    let bad_q_body = json_body(bad_q_resp).await;
+    assert_eq!(
+        bad_q_body.get("error_code").and_then(Value::as_str),
+        Some(error_code::INVALID_REQUEST.as_str())
+    );
+    assert_eq!(
+        bad_q_body.get("detail").and_then(Value::as_str),
+        Some("Query parameters must be valid non-empty bounded strings.")
+    );
 
     let bad_cursor = format!(
         "{REPOS_PATH}/acme/widget/branches?cursor={}",
@@ -211,4 +223,13 @@ async fn github_repositories_route_maps_disconnected_reconnect_and_unavailable()
     let bad_cursor_resp =
         harness::send(&unavailable, Method::GET, &bad_cursor, Some(SESSION), "").await;
     assert_eq!(bad_cursor_resp.status(), StatusCode::BAD_REQUEST);
+    let bad_cursor_body = json_body(bad_cursor_resp).await;
+    assert_eq!(
+        bad_cursor_body.get("error_code").and_then(Value::as_str),
+        Some(error_code::INVALID_REQUEST.as_str())
+    );
+    assert_eq!(
+        bad_cursor_body.get("detail").and_then(Value::as_str),
+        Some("Cursor must be a bounded string without control characters.")
+    );
 }

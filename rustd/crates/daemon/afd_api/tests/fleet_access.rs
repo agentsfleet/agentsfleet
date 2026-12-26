@@ -1,7 +1,7 @@
 //! The fleet access, access-restriction, and checkout-repository HTTP edge.
 //!
 //! Row behaviour against live Postgres is proved in `afd_approval` and
-//! `integration_fleet_routes/access.rs`. This suite drives the production
+//! `test_integration_fleet_routes/access.rs`. This suite drives the production
 //! stores over an unreachable Postgres so every request that gets past the edge
 //! ends at `503 Service Unavailable`, proving scope rungs, ownership, path
 //! parsing, and outage transport class.

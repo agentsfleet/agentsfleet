@@ -79,7 +79,7 @@ async fn test_every_parameterless_template_resolves() {
 /// method is matched, whichever method it sends.
 #[tokio::test]
 async fn test_the_connect_completion_path_is_bearer_guarded_for_every_method() {
-    const PATH: &str = "/v1/connectors/github/callback";
+    const PATH: &str = "/v1/apps/github/callback";
 
     for method in [Method::POST, Method::GET] {
         let unproven = send(method.clone(), PATH, ALL_HEALTHY).await;
@@ -248,10 +248,10 @@ async fn cors_excludes_server_only_tenant_and_non_tenant_routes() {
         "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/fleets/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d03/durable_tasks",
         "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/fleets/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d03/schedules",
         "/v1/tenants/me/billing",
-        "/v1/connectors/jira/callback",
+        "/v1/apps/jira/callback",
         "/v1/admin/runners",
         "/v1/runners/me/heartbeat",
-        "/v1/connectors/github/events",
+        "/v1/apps/github/events",
     ] {
         let resp = send_cors(&router, Method::GET, path, Some(ALLOWED), false).await;
         assert_eq!(acao(&resp), None, "{path} must not emit ACAO");

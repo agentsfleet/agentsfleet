@@ -53,7 +53,7 @@ fn dropping_an_old_registration_cannot_remove_its_replacement() -> TestResult {
     Ok(())
 }
 
-mod integration_registry {
+mod test_integration_registry {
     use super::*;
 
     #[tokio::test]

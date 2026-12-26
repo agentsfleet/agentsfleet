@@ -15,9 +15,9 @@ import {
   apiKeyRevokeEffectFromId,
 } from "../../commands/api-key/api-key.ts";
 import {
-  connectorListEffectFromArgs,
-  connectorStatusEffectFromArgs,
-} from "../../commands/connector/connector.ts";
+  appListEffectFromArgs,
+  appStatusEffectFromArgs,
+} from "../../commands/app/app.ts";
 import {
   approvalsListEffectFromArgs,
   approvalsShowEffectFromArgs,
@@ -95,24 +95,24 @@ export const apiKeysCommand = () => Command.make("api-keys").pipe(
 
 // ── connections ─────────────────────────────────────────────────────
 
-const connectorListCommand = Command.make(VERB.list, { workspace: workspaceFlag }).pipe(
+const appListCommand = Command.make(VERB.list, { workspace: workspaceFlag }).pipe(
   Command.withDescription("List the apps you can connect, and which are connected"),
-  guardedHandler(({ workspace }) => connectorListEffectFromArgs(opt(workspace))),
+  guardedHandler(({ workspace }) => appListEffectFromArgs(opt(workspace))),
 );
 
-const connectorShowCommand = Command.make(VERB.show, {
+const appShowCommand = Command.make(VERB.show, {
   provider: providerArgument,
   workspace: workspaceFlag,
 }).pipe(
   Command.withDescription("Show whether one app is connected"),
   guardedHandler(({ provider, workspace }) =>
-    connectorStatusEffectFromArgs(opt(workspace), provider),
+    appStatusEffectFromArgs(opt(workspace), provider),
   ),
 );
 
-export const connectionsCommand = () => Command.make("connections").pipe(
+export const appsCommand = () => Command.make("apps").pipe(
   Command.withDescription("See which apps, like GitHub and Slack, are connected"),
-  Command.withSubcommands([connectorListCommand, connectorShowCommand]),
+  Command.withSubcommands([appListCommand, appShowCommand]),
 );
 
 // ── approvals ───────────────────────────────────────────────────────

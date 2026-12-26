@@ -24,7 +24,7 @@
 //! is a new [`Interjector::interject`] for a line the thread already holds.
 //! The answer's marker names the fleet and the event; each line is stamped as
 //! an interim line and adds its run and its call's number there
-//! (`afd_connector::slack::Part`), so a repeat of a line finds only that line,
+//! (`afd_app::slack::Part`), so a repeat of a line finds only that line,
 //! a reassigned run's first line is not the dead run's, and a repeat of the
 //! answer is never silenced by one. A check that cannot read the thread
 //! posts, so the look never silences a line.
@@ -39,8 +39,8 @@ use std::time::Duration;
 
 use crate::delivery::Outgoing;
 use af_core::id::Uuid7;
-use afd_connector::Provider;
-use afd_connector::slack::{ChannelTarget, Part};
+use afd_app::Provider;
+use afd_app::slack::{ChannelTarget, Part};
 use tokio_util::sync::CancellationToken;
 
 use crate::poster::{Attempt, Deliver, Posters, Verdict, deliver_with_retry};

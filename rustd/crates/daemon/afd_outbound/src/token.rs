@@ -6,7 +6,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
-use afd_connector::{Grants, Provider, webhook_reg};
+use afd_app::{Grants, Provider, webhook_reg};
 
 /// Resolved bearer token and provider routing metadata ready for one outbound call.
 #[derive(Debug)]

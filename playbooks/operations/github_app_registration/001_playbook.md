@@ -26,7 +26,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 
 1. Indy opens GitHub **Settings → Developer settings → GitHub Apps** and creates the app:
    - Homepage URL: `https://<APP_HOST>`.
-   - Callback URL: `https://<APP_HOST>/api/connectors/github/callback`.
+   - Callback URL: `https://<APP_HOST>/api/apps/github/callback`.
    - **Request user authorization during installation**: on. The callback uses the one-time `code` and the signed-in person to verify or discover an installation.
    - Webhook: active, URL `<API_BASE>/v1/ingress/github`, a new high-entropy secret, Secure Sockets Layer (SSL) verification on.
    - Events: **Pull request**, **Issue comment**, **Workflow run**, **Check run**.
@@ -52,7 +52,7 @@ The webhook handler routes `pull_request`, `issue_comment`, `workflow_run` and `
 
 1. Indy selects **Connect** in the dashboard.
    With an existing App, GitHub authorizes the user and `agentsfleet` restores the workspace binding; otherwise Indy installs it on one test repository.
-2. The agent confirms the connector reads connected and the installation belongs to the expected tenant.
+2. The agent confirms the app reads connected and the installation belongs to the expected tenant.
 3. Indy opens a test pull request.
    The agent confirms exactly one intended fleet gets the delivery and posts a review with a short-lived installation token.
 4. Indy posts a comment on the test pull request.

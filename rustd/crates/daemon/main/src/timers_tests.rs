@@ -236,7 +236,7 @@ async fn boot_arm_retry_logs_attempt_and_stops_cleanly_on_shutdown() {
     assert_eq!(retry.field("attempt"), Some("1"));
 }
 
-mod integration_timers {
+mod test_integration_timers {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;

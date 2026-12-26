@@ -9,7 +9,7 @@
 use af_core::id::Uuid7;
 use af_crypto::secret::Kek;
 use afd_api_tenant::services::McpConfig;
-use afd_connector::Dashboard;
+use afd_app::Dashboard;
 use afd_db::PoolConfig;
 use afd_identity::ProviderSecret;
 
@@ -241,7 +241,7 @@ impl BootConfig {
     pub fn slack_api_base(&self) -> &str {
         self.slack_api_url
             .as_deref()
-            .unwrap_or(afd_connector::slack::SLACK_API_BASE)
+            .unwrap_or(afd_app::slack::SLACK_API_BASE)
     }
 
     /// What a signup event from the identity provider is verified against.

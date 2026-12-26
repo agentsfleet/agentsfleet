@@ -1,16 +1,16 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { buildSignInUrl, CLERK_DEV_BROWSER_JWT_PARAM } from "@/lib/auth/sign-in-redirect";
-import { CONNECTOR_COMPLETION_PATH } from "@/lib/connectors/completion";
+import { APP_COMPLETION_PATH } from "@/lib/apps/completion";
 
-const CONNECTOR_CALLBACK_ROUTE = /^\/api\/connectors\/[a-z][a-z0-9_-]{0,63}\/callback$/;
+const APP_CALLBACK_ROUTE = /^\/api\/apps\/[a-z][a-z0-9_-]{0,63}\/callback$/;
 
 const isPublicRoute = createRouteMatcher([
   "/sign-in(.*)",
   "/sign-up(.*)",
-  CONNECTOR_COMPLETION_PATH,
+  APP_COMPLETION_PATH,
   // The relay requires a credential before any exchange; anonymous visits only recover.
-  CONNECTOR_CALLBACK_ROUTE,
+  APP_CALLBACK_ROUTE,
 ]);
 
 export default clerkMiddleware(async (auth, request) => {

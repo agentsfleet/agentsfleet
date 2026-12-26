@@ -1,8 +1,8 @@
 //! The exhaustive route identity and its family traversal.
 
 use super::{
-    AdminRoute, AuthRoute, ConnectorRoute, FleetRoute, McpRoute, OpsRoute, RouteMeta,
-    RunnerOpsRoute, RunnerRoute, TenantRoute, Verb, WebhookRoute, WorkspaceRoute,
+    AdminRoute, AppRoute, AuthRoute, FleetRoute, McpRoute, OpsRoute, RouteMeta, RunnerOpsRoute,
+    RunnerRoute, TenantRoute, Verb, WebhookRoute, WorkspaceRoute,
 };
 
 /// Every route this daemon knows, grouped by the surface it belongs to.
@@ -23,7 +23,7 @@ pub enum Route {
     /// Everything addressed by a fleet id as well as a workspace id.
     Fleet(FleetRoute),
     /// Third-party connector authorisation flows.
-    Connector(ConnectorRoute),
+    App(AppRoute),
     /// The runner plane — a runner speaking for itself.
     Runner(RunnerRoute),
     /// The operator's view over runners, held by a tenant principal.
@@ -46,7 +46,7 @@ impl Route {
             .chain(WebhookRoute::ALL.iter().copied().map(Self::Webhook))
             .chain(WorkspaceRoute::ALL.iter().copied().map(Self::Workspace))
             .chain(FleetRoute::ALL.iter().copied().map(Self::Fleet))
-            .chain(ConnectorRoute::ALL.iter().copied().map(Self::Connector))
+            .chain(AppRoute::ALL.iter().copied().map(Self::App))
             .chain(RunnerRoute::ALL.iter().copied().map(Self::Runner))
             .chain(RunnerOpsRoute::ALL.iter().copied().map(Self::RunnerOps))
             .chain(McpRoute::ALL.iter().copied().map(Self::Mcp))
@@ -63,7 +63,7 @@ impl Route {
             Self::Webhook(route) => route.meta(),
             Self::Workspace(route) => route.meta(),
             Self::Fleet(route) => route.meta(),
-            Self::Connector(route) => route.meta(),
+            Self::App(route) => route.meta(),
             Self::Runner(route) => route.meta(),
             Self::RunnerOps(route) => route.meta(),
             Self::Mcp(route) => route.meta(),
@@ -94,7 +94,7 @@ impl Route {
             Self::Webhook(route) => route.verbs(),
             Self::Workspace(route) => route.verbs(),
             Self::Fleet(route) => route.verbs(),
-            Self::Connector(route) => route.verbs(),
+            Self::App(route) => route.verbs(),
             Self::Runner(route) => route.verbs(),
             Self::RunnerOps(route) => route.verbs(),
             Self::Mcp(route) => route.verbs(),

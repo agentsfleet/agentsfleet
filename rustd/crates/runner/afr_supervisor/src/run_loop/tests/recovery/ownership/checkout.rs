@@ -108,7 +108,7 @@ async fn a_pull_request_checks_out_via_mintable_github_and_refuses_invalid_path(
     fixture.run.policy.repository_binding = None;
     fixture.run.policy.mintable = vec![af_wire::policy::Mintable {
         name: afr_tools::sandbox::CREDENTIAL_GITHUB.into(),
-        integration: afr_tools::sandbox::CREDENTIAL_GITHUB.into(),
+        app: afr_tools::sandbox::CREDENTIAL_GITHUB.into(),
         allowed_hosts: vec!["api.github.com".into()],
     }];
 

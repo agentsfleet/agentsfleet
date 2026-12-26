@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, expect, it } from "vitest";
 import { fleetSources } from "@/lib/fleet-sources";
 import { WorkApprovals, WorkOutputs, WorkSources } from "@/components/domain/conversation/summary/WorkContextSections";
+import { FleetListsProvider } from "@/components/domain/fleet/FleetListsProvider";
 import { evt } from "./helpers/fleet-stream-fixtures";
 import { detail, DURABLE_TASK_IDS } from "./helpers/task-reads";
 afterEach(cleanup);
@@ -151,4 +152,33 @@ it.each([1, 3, 4, 6, 32])("previews %i unique web sources independently of uploa
   expect(section.getByText("brief.md")).toBeTruthy();
   expect(section.getByRole("link", {name: "Open a/b on GitHub"})).toBeTruthy();
   expect(section.getByRole("region", {name: "Web sources"}).tabIndex).toBe(-1);
+});
+
+it("previews more than three configured repositories, pluralizes files/links, and falls back for non-GitHub providers", () => {
+  const repos = [
+    {id: "0199a801-1000-7000-8000-000000000001", provider: "github", repository: "acme/one", base_branch: "main", created_at: "2026-11-24T10:00:00Z"},
+    {id: "0199a801-1000-7000-8000-000000000002", provider: "github", repository: "acme/two", base_branch: null, created_at: "2026-11-24T10:00:00Z"},
+    {id: "0199a801-1000-7000-8000-000000000003", provider: "custom", repository: "acme/three", base_branch: "dev", created_at: "2026-11-24T10:00:00Z"},
+    {id: "0199a801-1000-7000-8000-000000000004", provider: "github", repository: "acme/four", base_branch: "release", created_at: "2026-11-24T10:00:00Z"},
+  ];
+  const turns = [evt({tools: [tool({sources: [{title: "Doc 1", url: "https://example.com/1"}, {title: "Doc 2", url: "https://example.com/2"}]})]})];
+  const files = [{id: "f1", name: "a.md"}, {id: "f2", name: "b.md"}];
+  const view = render(
+    <FleetListsProvider workspace="0199a801-1000-7000-8000-00000000000a" fleet="0199a801-1000-7000-8000-00000000000b"
+      initial={{schedules: [], triggers: [], access: [], repositories: repos}}>
+      <WorkSources sources={fleetSources({repositories: ["acme/one", "acme/two"], access: "read"})} files={files} turns={turns} />
+    </FleetListsProvider>,
+  );
+  const section = within(screen.getByRole("region", {name: "Sources"}));
+  expect(section.getByText("2 files · 2 links")).toBeTruthy();
+  expect(section.getByText("acme/three")).toBeTruthy();
+  fireEvent.click(section.getByRole("button", {name: "View all 4 repositories"}));
+  expect(section.getByRole("link", {name: /acme\/four/})).toBeTruthy();
+  view.rerender(
+    <FleetListsProvider workspace="0199a801-1000-7000-8000-00000000000a" fleet="0199a801-1000-7000-8000-00000000000b"
+      initial={{schedules: [], triggers: [], access: [], repositories: repos}}>
+      <WorkSources sources={fleetSources({repositories: ["acme/one"], access: "write"})} turns={[evt({tools: [tool({sources: [{title: "Doc 1", url: "https://example.com/1"}]})]})]} />
+    </FleetListsProvider>,
+  );
+  expect(within(screen.getByRole("region", {name: "Sources"})).getByText("1 link")).toBeTruthy();
 });

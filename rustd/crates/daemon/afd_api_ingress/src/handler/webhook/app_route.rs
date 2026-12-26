@@ -81,7 +81,7 @@ const ACTOR_APP_GITHUB: &str = "github-app";
 /// `POST /v1/ingress/{provider}`.
 ///
 /// # Errors
-/// `UZ-CONN-004` for a provider this daemon serves no App for, the
+/// `UZ-APP-004` for a provider this daemon serves no App for, the
 /// wall's own refusals, `UZ-WH-002` for a verified
 /// body that is not the event its header claims, and `UZ-WH-022` for a delivery
 /// matching more fleets than one event may wake.
@@ -89,7 +89,7 @@ const ACTOR_APP_GITHUB: &str = "github-app";
     post,
     path = "/v1/ingress/{provider}",
     tag = afd_http::openapi::tag::WEBHOOKS,
-    operation_id = "ingest_connector_webhook",
+    operation_id = "ingest_app_webhook",
     summary = "Receive a provider event",
     description = concat!(
         "Receives signed GitHub events and starts runs for matching subscribed fleets. ",
@@ -125,7 +125,7 @@ pub(crate) async fn receive<D: IngressPlane>(
 ) -> Result<Response, Refusal> {
     if !provider.eq_ignore_ascii_case(PROVIDER_GITHUB) {
         return Err(Refusal::coded(
-            error_code::CONNECTOR_UNKNOWN,
+            error_code::APP_UNKNOWN,
             DETAIL_UNKNOWN_PROVIDER,
         ));
     }
@@ -135,7 +135,7 @@ pub(crate) async fn receive<D: IngressPlane>(
         .to_owned();
 
     // Nothing above this line has read the body as anything but bytes.
-    let github_app_key = afd_connector::Provider::GitHub.app_key();
+    let github_app_key = afd_app::Provider::GitHub.app_key();
     let proven =
         webhook::verified_app(&services, SCHEME_GITHUB, &github_app_key, &headers, body).await?;
 

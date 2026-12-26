@@ -119,7 +119,7 @@ impl Ingress {
     }
 
     /// Checks whether Slack user `(team_id, user_id)` is linked to a current
-    /// member of `workspace` in `connector.person_links` (`M269_002` §3).
+    /// member of `workspace` in `app.person_links` (`M269_002` §3).
     ///
     /// # Errors
     /// Reports a datastore failure.
@@ -135,8 +135,8 @@ impl Ingress {
             .bind(workspace)
             .bind(&actor)
             .bind(SERVICE_SLACK)
-            .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
-            .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+            .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
+            .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
             .fetch_one(connection.as_mut())
             .await
             .map_err(error::query("check slack person link"))

@@ -52,7 +52,7 @@ const APP_ID: u64 = 7;
 
 /// Mints through the App's own signed client, rooted at `base`.
 async fn signed_mint(app: &GithubApp, base: &str) -> Outcome {
-    let handle = json!({"integration": "github", "installation_id": INSTALLATION_ID});
+    let handle = json!({"app": "github", "installation_id": INSTALLATION_ID});
     mint_at(
         Exchange {
             app,

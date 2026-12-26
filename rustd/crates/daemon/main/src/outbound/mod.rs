@@ -11,8 +11,8 @@ use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretString;
+use afd_app::{Grants, Provider, webhook_reg};
 use afd_approval::AccessRestrictions;
-use afd_connector::{Grants, Provider, webhook_reg};
 use afd_credential::credential::{Ask, Broker, GithubAccess, Outcome, Retry};
 use afd_db::Db;
 use afd_outbound::{
@@ -212,6 +212,6 @@ pub(crate) async fn spawn(
 }
 
 #[cfg(all(test, feature = "test-util"))]
-mod integration_rotation;
+mod test_integration_rotation;
 #[cfg(all(test, feature = "test-util"))]
-mod integration_webhook_refresh;
+mod test_integration_webhook_refresh;

@@ -4,7 +4,7 @@
 //! Datastore-free. The ownership stub decides the caller's role, so the walk
 //! covers every mounted workspace route and method in milliseconds. What it
 //! proves is the PLACEMENT of the refusal: on each route whose method needs
-//! `secret:write` or `connector:write`, and on no other. That the role is read
+//! `secret:write` or `app:write`, and on no other. That the role is read
 //! from a real membership row is the live suite's claim, not this one's.
 #![cfg(feature = "test-util")]
 
@@ -43,7 +43,7 @@ const FIELD_METHOD: &str = "method";
 const FIELD_ERROR_CODE: &str = "error_code";
 
 /// The capabilities the role withholds from a member.
-const OWNER_ONLY: [Scope; 2] = [Scope::SecretWrite, Scope::ConnectorWrite];
+const OWNER_ONLY: [Scope; 2] = [Scope::SecretWrite, Scope::AppWrite];
 
 /// Every workspace route and method, the path it is sent to, and whether its
 /// requirement is owner-grade.

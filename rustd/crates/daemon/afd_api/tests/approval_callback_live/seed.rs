@@ -11,7 +11,7 @@ impl Fixture {
         let install = mint_id();
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
-            "INSERT INTO connector.installs (id, provider, external_account_id, tenant_id, created_at, updated_at) \
+            "INSERT INTO app.connections (id, provider, external_account_id, tenant_id, created_at, updated_at) \
              VALUES ($1, 'slack', $2, $3, NOW(), NOW())",
         )
         .bind(&install)
@@ -21,7 +21,7 @@ impl Fixture {
         .await
         .expect("the Slack install seeds");
         sqlx::query(
-            "INSERT INTO connector.person_links (tenant_id, install_id, team_id, external_user_id, user_id, created_at, updated_at) \
+            "INSERT INTO app.person_links (tenant_id, connection_id, team_id, external_user_id, user_id, created_at, updated_at) \
              VALUES ($1, $2, $3, $4, $5, NOW(), NOW())",
         )
         .bind(&self.tenant)

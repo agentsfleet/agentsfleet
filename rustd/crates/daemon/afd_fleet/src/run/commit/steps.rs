@@ -75,7 +75,7 @@ pub(super) async fn apply_notice(
         .bind(delivery_id)
         .bind(receipt)
         .bind(
-            afd_connector::Provider::ALL
+            afd_app::Provider::ALL
                 .iter()
                 .map(|provider| provider.id())
                 .collect::<Vec<_>>(),
@@ -152,7 +152,7 @@ pub(super) fn warn_unknown_reply(run: &Reported, stored: Option<&str>) {
     let Some(stored) = stored else {
         return;
     };
-    if afd_connector::Provider::parse(stored).is_some() {
+    if afd_app::Provider::parse(stored).is_some() {
         return;
     }
     let fleet_id = run.fleet_id.as_str();

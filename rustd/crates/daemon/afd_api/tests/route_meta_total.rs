@@ -21,8 +21,8 @@
 use std::collections::HashSet;
 
 use afd_http::route::{
-    AdminRoute, AuthRoute, ConnectorRoute, FleetRoute, McpRoute, OpsRoute, RunnerOpsRoute,
-    RunnerRoute, TenantRoute, WebhookRoute, WorkspaceRoute,
+    AdminRoute, AppRoute, AuthRoute, FleetRoute, McpRoute, OpsRoute, RunnerOpsRoute, RunnerRoute,
+    TenantRoute, WebhookRoute, WorkspaceRoute,
 };
 use afd_http::route::{Guard, Route, RouteClass};
 
@@ -237,7 +237,7 @@ fn test_every_route_is_walked_exactly_once() {
         + WebhookRoute::ALL.len()
         + WorkspaceRoute::ALL.len()
         + FleetRoute::ALL.len()
-        + ConnectorRoute::ALL.len()
+        + AppRoute::ALL.len()
         + RunnerRoute::ALL.len()
         + RunnerOpsRoute::ALL.len()
         + McpRoute::ALL.len();

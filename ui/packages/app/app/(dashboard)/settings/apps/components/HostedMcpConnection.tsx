@@ -2,8 +2,8 @@
 
 import { ServiceMark, ServiceStatus, Button, Spinner, cn } from "@agentsfleet/design-system";
 import { useRouter } from "next/navigation";
-import { AppDescription, useConnectorRedirect, useReturningAppFocus } from "./connector-rows";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import { AppDescription, useConnectorRedirect, useReturningAppFocus } from "./app-rows";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 
 const REDIRECTING_LABEL = "Redirecting…";
 

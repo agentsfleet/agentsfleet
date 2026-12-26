@@ -119,7 +119,7 @@ pub enum Reply<'a> {
     /// The producer's own reply surface.
     To {
         /// The connector whose poster delivers the answer. `&'static` on
-        /// purpose: only a constant such as `afd_connector::Provider::id()`
+        /// purpose: only a constant such as `afd_app::Provider::id()`
         /// can supply it, so a string resolved at run time — a run's model
         /// provider, the defect this field exists to end — cannot be recorded
         /// as a destination.

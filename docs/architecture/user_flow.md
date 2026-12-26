@@ -111,10 +111,10 @@ The fleet uses `trigger_add` to save a rule in `fleet.triggers`. Here are three 
 | Kind | `source` | Fields | One per fleet | The turn it writes |
 |---|---|---|---|---|
 | `webhook` | The sender's lowercase name, never `approval` or `github` | `events`, `verifier_scheme`, `verifier_header`, `secret_name` | Per source | Actor `webhook:<source>`, from `POST /v1/webhooks/{fleet_id}/{source}` |
-| `app_event` | `github` | `repositories`, `events` | One | Actor `github-app` ([GitHub App](connectors.md#github-app-from-install-to-a-routed-event)) |
+| `app_event` | `github` | `repositories`, `events` | One | Actor `github-app` ([GitHub App](apps.md#github-app-from-install-to-a-routed-event)) |
 | `mention` | `slack` | `channel`, a Slack channel ID | One | Actor `slack:<team_id>:<user>` ([Slack mentions](slack_mentions.md)) |
 
-A webhook row's signature follows one of the [signing recipes](connectors.md#webhook-signing-recipes). The fleet page shows its URL to register with the sender.
+A webhook row's signature follows one of the [signing recipes](apps.md#webhook-signing-recipes). The fleet page shows its URL to register with the sender.
 The [`release-scout` fixture](../../tests/fixtures/fleets/release-scout.json) wakes on a schedule and a signed webhook.
 
 The fleet uses `trigger_add`, `trigger_list` and `trigger_remove` at `/v1/runners/me/runs/{run_id}/triggers`.
@@ -183,8 +183,8 @@ To check another fleet’s status without sending a message, call `fleet_activit
 ## Related pages
 
 - [Data flow](data_flow.md): what each message, delivery and fire does inside the daemon.
-- [Run flow](run_flow.md): the `live-connectors` fixture, from first message to a pull request's answer.
-- [Connectors](connectors.md): how a workspace connects GitHub and Slack.
+- [Run flow](run_flow.md): the `live-apps` fixture, from first message to a pull request's answer.
+- [Connectors](apps.md): how a workspace connects GitHub and Slack.
 - [Capabilities](capabilities.md): what a run is told and what it holds.
 - [Durable tasks](durable_tasks.md): work that continues across runs until it is done.
 - [Web app](web_app.md): the fleet page, with its **Wakes on**, **Can access** and **Remembers** lists, and the chat.

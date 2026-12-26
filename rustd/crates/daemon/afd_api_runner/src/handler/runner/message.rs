@@ -16,7 +16,7 @@ use std::time::Duration;
 use af_core::error_code;
 use af_validate::PathTable;
 use af_wire::message_verb::{MESSAGE_DELIVERY_DEADLINE, MessagePosted, MessageRequest};
-use afd_connector::slack::ChannelTarget;
+use afd_app::slack::ChannelTarget;
 use afd_fleet::run::effect::{Effect, Landing};
 use afd_fleet::run::refusal::FleetRefusal;
 use afd_http::handler::{Refusal, read_strict_body};
@@ -78,7 +78,7 @@ const DESCRIPTION: &str = const_format::concatcp!(
     "a thread (and no `channel`) return 409 `UZ-RUN-019` with `current_state`. Invalid channel ",
     "targets return 400 `UZ-AGT-032`; disconnected Slack returns 409 `UZ-AGT-023`; uninvited ",
     "channels return 409 `UZ-AGT-031`; tokens lacking channel-read scopes return 409 ",
-    "`UZ-AGT-033`; and unreachable Slack lookups return 502 `UZ-CONN-003`. `delivered` is false ",
+    "`UZ-AGT-033`; and unreachable Slack lookups return 502 `UZ-APP-003`. `delivered` is false ",
     "when the channel refuses the message or retries fail within ",
     MESSAGE_DELIVERY_DEADLINE.as_secs(),
     " seconds (shared across lookup and post). Each call posts once: a request repeating its ",
@@ -255,7 +255,7 @@ async fn post<D: RunnerPlane>(
         .await
         .unwrap_or_else(|_elapsed| {
             // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-            let error_code = error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
+            let error_code = error_code::APP_VENDOR_DEADLINE.as_str();
             tracing::warn!(error_code, run_id, part, event = EVENT_DEADLINE);
             false
         });

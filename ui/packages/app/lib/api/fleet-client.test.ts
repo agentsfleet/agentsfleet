@@ -136,10 +136,10 @@ describe("the lists beside a fleet's chat", () => {
     expect(calls.map(call => [call.init.method ?? "GET", call.path])).toEqual([
       ["POST", `${BASE}/${FLEET_ID}/repositories`],
       ["PATCH", `${BASE}/${FLEET_ID}/repositories/${REPOSITORY_ID}`],
-      ["GET", `/live/v1/tenants/me/connectors/github/repositories?workspace_id=${WORKSPACE}&q=app&cursor=c1`],
-      ["GET", `/live/v1/tenants/me/connectors/github/repositories?workspace_id=${WORKSPACE}`],
-      ["GET", `/live/v1/tenants/me/connectors/github/repositories/org/app/branches?workspace_id=${WORKSPACE}&cursor=b1`],
-      ["GET", `/live/v1/tenants/me/connectors/github/repositories/org/app/branches?workspace_id=${WORKSPACE}`],
+      ["GET", `/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}&q=app&cursor=c1`],
+      ["GET", `/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}`],
+      ["GET", `/live/v1/tenants/me/apps/github/repositories/org/app/branches?workspace_id=${WORKSPACE}&cursor=b1`],
+      ["GET", `/live/v1/tenants/me/apps/github/repositories/org/app/branches?workspace_id=${WORKSPACE}`],
     ]);
   });
 });

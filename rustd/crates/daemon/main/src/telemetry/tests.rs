@@ -103,7 +103,7 @@ async fn boot_supervises_the_export_under_its_inventoried_name() {
 /// With no endpoint, boot supervises nothing and still succeeds.
 ///
 /// The ordinary case — every developer's environment and most tests — and the
-/// reason `integration_serve.rs` asserts an inventory without this task in it.
+/// reason `test_integration_serve.rs` asserts an inventory without this task in it.
 #[tokio::test]
 async fn no_endpoint_supervises_nothing_and_is_not_a_failure() {
     let config = configured(&[]);

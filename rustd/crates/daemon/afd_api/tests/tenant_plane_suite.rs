@@ -1,30 +1,30 @@
 //! Tenant, workspace, and fleet HTTP regression suite.
 
 mod harness;
-mod integration_fleet_routes;
+mod test_integration_fleet_routes;
 
 #[path = "fleet_schedules_input.rs"]
 mod fleet_schedules_input;
-mod integration_fleet_schedules;
-#[path = "integration_fleet_schedules_ownership.rs"]
-mod integration_fleet_schedules_ownership;
-#[path = "integration_schedule_plane_edges.rs"]
-mod integration_schedule_plane_edges;
+mod test_integration_fleet_schedules;
+#[path = "test_integration_fleet_schedules_ownership.rs"]
+mod test_integration_fleet_schedules_ownership;
+#[path = "test_integration_schedule_plane_edges.rs"]
+mod test_integration_schedule_plane_edges;
 
-#[path = "connector_callback_route.rs"]
-mod connector_callback_route;
-mod integration_connector_callback;
-mod integration_connector_github;
-#[path = "integration_connector_pushover.rs"]
-mod integration_connector_pushover;
-#[path = "integration_connector_refresh.rs"]
-mod integration_connector_refresh;
-mod integration_connector_status;
+#[path = "app_callback_route.rs"]
+mod app_callback_route;
+mod test_integration_app_callback;
+mod test_integration_app_github;
+#[path = "test_integration_app_pushover.rs"]
+mod test_integration_app_pushover;
+#[path = "test_integration_app_refresh.rs"]
+mod test_integration_app_refresh;
+mod test_integration_app_status;
 
-#[path = "integration_current_user.rs"]
-mod integration_current_user;
-#[path = "integration_identity_grants.rs"]
-mod integration_identity_grants;
+#[path = "test_integration_current_user.rs"]
+mod test_integration_current_user;
+#[path = "test_integration_identity_grants.rs"]
+mod test_integration_identity_grants;
 
 #[path = "tenant_current_user.rs"]
 mod tenant_current_user;
@@ -51,61 +51,6 @@ mod fleets;
 mod github_directory;
 #[path = "input_bounds.rs"]
 mod input_bounds;
-#[path = "integration_api_key_metadata.rs"]
-mod integration_api_key_metadata;
-#[path = "integration_billing_report.rs"]
-mod integration_billing_report;
-#[path = "integration_fleet_admitted.rs"]
-mod integration_fleet_admitted;
-mod integration_fleet_durable_tasks;
-#[path = "integration_fleet_memories.rs"]
-mod integration_fleet_memories;
-#[path = "integration_fleet_memory_access.rs"]
-mod integration_fleet_memory_access;
-#[path = "integration_fleet_streams.rs"]
-mod integration_fleet_streams;
-#[path = "integration_invite_email.rs"]
-mod integration_invite_email;
-#[path = "integration_invite_email_mailpit.rs"]
-mod integration_invite_email_mailpit;
-#[path = "integration_invite_email_send.rs"]
-mod integration_invite_email_send;
-mod integration_mcp_server;
-mod integration_system_workspace;
-#[path = "integration_team_routes.rs"]
-mod integration_team_routes;
-#[path = "integration_team_routes_scope.rs"]
-mod integration_team_routes_scope;
-#[path = "integration_tenant.rs"]
-mod integration_tenant;
-#[path = "integration_tenant_models.rs"]
-mod integration_tenant_models;
-#[path = "integration_tenant_money.rs"]
-mod integration_tenant_money;
-#[path = "integration_tenant_provider.rs"]
-mod integration_tenant_provider;
-#[path = "integration_wall_notices.rs"]
-mod integration_wall_notices;
-#[path = "integration_wall_recheck.rs"]
-mod integration_wall_recheck;
-#[path = "integration_workspace_approvals.rs"]
-mod integration_workspace_approvals;
-#[path = "integration_workspace_approvals_answers.rs"]
-mod integration_workspace_approvals_answers;
-#[path = "integration_workspace_approvals_fixture.rs"]
-mod integration_workspace_approvals_fixture;
-#[path = "integration_workspace_approvals_foreign.rs"]
-mod integration_workspace_approvals_foreign;
-#[path = "integration_workspace_approvals_listing.rs"]
-mod integration_workspace_approvals_listing;
-#[path = "integration_workspace_enumeration.rs"]
-mod integration_workspace_enumeration;
-#[path = "integration_workspace_members.rs"]
-mod integration_workspace_members;
-#[path = "integration_workspace_members_cli.rs"]
-mod integration_workspace_members_cli;
-#[path = "integration_workspace_secrets.rs"]
-mod integration_workspace_secrets;
 #[path = "list_limits.rs"]
 mod list_limits;
 #[path = "mcp_settings_input.rs"]
@@ -128,6 +73,61 @@ mod tenant_provider_route;
 mod tenant_runner_refusals;
 #[path = "tenant_workspaces.rs"]
 mod tenant_workspaces;
+#[path = "test_integration_api_key_metadata.rs"]
+mod test_integration_api_key_metadata;
+#[path = "test_integration_billing_report.rs"]
+mod test_integration_billing_report;
+#[path = "test_integration_fleet_admitted.rs"]
+mod test_integration_fleet_admitted;
+mod test_integration_fleet_durable_tasks;
+#[path = "test_integration_fleet_memories.rs"]
+mod test_integration_fleet_memories;
+#[path = "test_integration_fleet_memory_access.rs"]
+mod test_integration_fleet_memory_access;
+#[path = "test_integration_fleet_streams.rs"]
+mod test_integration_fleet_streams;
+#[path = "test_integration_invite_email.rs"]
+mod test_integration_invite_email;
+#[path = "test_integration_invite_email_mailpit.rs"]
+mod test_integration_invite_email_mailpit;
+#[path = "test_integration_invite_email_send.rs"]
+mod test_integration_invite_email_send;
+mod test_integration_mcp_server;
+mod test_integration_system_workspace;
+#[path = "test_integration_team_routes.rs"]
+mod test_integration_team_routes;
+#[path = "test_integration_team_routes_scope.rs"]
+mod test_integration_team_routes_scope;
+#[path = "test_integration_tenant.rs"]
+mod test_integration_tenant;
+#[path = "test_integration_tenant_models.rs"]
+mod test_integration_tenant_models;
+#[path = "test_integration_tenant_money.rs"]
+mod test_integration_tenant_money;
+#[path = "test_integration_tenant_provider.rs"]
+mod test_integration_tenant_provider;
+#[path = "test_integration_wall_notices.rs"]
+mod test_integration_wall_notices;
+#[path = "test_integration_wall_recheck.rs"]
+mod test_integration_wall_recheck;
+#[path = "test_integration_workspace_approvals.rs"]
+mod test_integration_workspace_approvals;
+#[path = "test_integration_workspace_approvals_answers.rs"]
+mod test_integration_workspace_approvals_answers;
+#[path = "test_integration_workspace_approvals_fixture.rs"]
+mod test_integration_workspace_approvals_fixture;
+#[path = "test_integration_workspace_approvals_foreign.rs"]
+mod test_integration_workspace_approvals_foreign;
+#[path = "test_integration_workspace_approvals_listing.rs"]
+mod test_integration_workspace_approvals_listing;
+#[path = "test_integration_workspace_enumeration.rs"]
+mod test_integration_workspace_enumeration;
+#[path = "test_integration_workspace_members.rs"]
+mod test_integration_workspace_members;
+#[path = "test_integration_workspace_members_cli.rs"]
+mod test_integration_workspace_members_cli;
+#[path = "test_integration_workspace_secrets.rs"]
+mod test_integration_workspace_secrets;
 #[path = "workspace_approvals.rs"]
 mod workspace_approvals;
 #[path = "workspace_events.rs"]

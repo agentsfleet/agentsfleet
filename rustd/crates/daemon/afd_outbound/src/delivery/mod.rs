@@ -1,4 +1,4 @@
-//! `loops.done_connector_turns` — every statement that touches the table, and the
+//! `loops.done_app_turns` — every statement that touches the table, and the
 //! shapes that address it.
 //!
 //! # Why one module owns the table
@@ -19,7 +19,7 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_db::Db;
 
 use crate::error::Result;

@@ -15,8 +15,8 @@
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
-use afd_connector::Provider;
-use afd_connector::test_util::FakeSlack;
+use afd_app::Provider;
+use afd_app::test_util::FakeSlack;
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 use serde_json::{Value, json};
 
@@ -32,7 +32,7 @@ pub(crate) const CHANNEL: &str = "C0FIXTUREINTERIM";
 /// The thread inside it.
 pub(crate) const THREAD: &str = "1712345678.000200";
 
-/// Seals a Slack grant and its `connector.installs` row for the scenario's
+/// Seals a Slack grant and its `app.connections` row for the scenario's
 /// workspace, under the daemon's key.
 pub(crate) async fn seal_slack_grant(scene: &Scenario) {
     let now = af_core::clock::now();
@@ -60,7 +60,7 @@ pub(crate) async fn seal_slack_grant(scene: &Scenario) {
             .await
             .expect("workspace tenant");
     sqlx::query(
-        "INSERT INTO connector.installs \
+        "INSERT INTO app.connections \
          (id, provider, external_account_id, tenant_id, metadata, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, now(), now()) \
          ON CONFLICT (provider, external_account_id) \
@@ -106,7 +106,7 @@ pub(crate) fn posts(slack: &FakeSlack) -> Vec<Value> {
     slack
         .requests()
         .into_iter()
-        .filter(afd_connector::test_util::Request::is_post)
+        .filter(afd_app::test_util::Request::is_post)
         .map(|request| request.body)
         .collect()
 }

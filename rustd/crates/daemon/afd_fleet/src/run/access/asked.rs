@@ -6,8 +6,8 @@
 //! 3. Enabled workspace MCP server slug (`ResourceKind::Mcp`, `mcp` namespace)
 
 use af_core::id::Uuid7;
+use afd_app::Provider;
 use afd_approval::ResourceKind;
-use afd_connector::Provider;
 use afd_credential::secrets::connector;
 use afd_vault::Kind;
 use serde_json::Value;
@@ -32,7 +32,7 @@ impl RunService {
         name: &str,
     ) -> Result<Asked> {
         let enabled_mcp =
-            afd_connector::mcp::McpServers::list_enabled_on(connection, &standing.tenant_id)
+            afd_app::mcp::McpServers::list_enabled_on(connection, &standing.tenant_id)
                 .await
                 .map_err(query("list enabled organization mcp servers"))?;
         let matched_mcp = enabled_mcp.iter().find(|server| server.slug == name);
@@ -85,7 +85,7 @@ impl RunService {
         connection: &mut PgConnection,
         standing: &Standing,
         name: &str,
-        server: &afd_connector::mcp::EnabledMcpServer,
+        server: &afd_app::mcp::EnabledMcpServer,
     ) -> Result<Option<Asked>> {
         let mcp_restricted = crate::policy::access::is_restricted_on(
             connection,

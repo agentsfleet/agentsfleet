@@ -15,10 +15,10 @@ pub struct MintCredentialRequest<'a> {
     pub run_id: Cow<'a, str>,
     /// Current run fence proving the run still owns its fleet thread.
     pub fencing_token: u64,
-    /// Connected integration that needs a credential.
+    /// Connected app that needs a credential.
     #[serde(borrow)]
-    pub integration: Cow<'a, str>,
-    /// An integration-specific narrowing the broker may honour.
+    pub app: Cow<'a, str>,
+    /// An app-specific narrowing the broker may honour.
     #[serde(borrow)]
     pub scope: Option<Cow<'a, str>>,
 }

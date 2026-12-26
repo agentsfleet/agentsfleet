@@ -206,8 +206,8 @@ test("a connector refusal stays on its row at desktop and phone widths", async (
       await page.goto(`${chatProbe}?resourcePages=1&resource=integrations&disconnectRoute=1`);
       await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
       await page.evaluate(() => document.fonts.ready);
-      const github = page.getByTestId("integration-github");
-      const slack = page.getByTestId("integration-slack");
+      const github = page.getByTestId("app-github");
+      const slack = page.getByTestId("app-slack");
       const disconnect = github.getByRole("button", {name: "Disconnect GitHub", exact: true});
       await expect(disconnect).toBeVisible();
       await expect(slack.getByRole("button", {name: "Connect Slack", exact: true})).toBeVisible();

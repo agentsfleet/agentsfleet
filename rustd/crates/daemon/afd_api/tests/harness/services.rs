@@ -8,10 +8,10 @@ use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
 use afd_api_runner::services::RunnerPlane;
 use afd_api_tenant::services::{FleetAccessStore, TenantPlane};
+use afd_app::Connectors;
 use afd_approval::{FleetRepositories, Inbox};
 use afd_auth::mock::{MockCapabilities, MockVerifier};
 use afd_billing::tenant::Billing;
-use afd_connector::Connectors;
 use afd_fleet_lifecycle::Fleets;
 use afd_http::auth::Planes;
 use afd_http::services::{SchedulePlane, Shared};
@@ -190,7 +190,7 @@ impl TenantPlane for Fleet {
     }
 
     /// The same fixed base the device-flow surface signs its login links with.
-    fn dashboard(&self) -> &afd_connector::Dashboard {
+    fn dashboard(&self) -> &afd_app::Dashboard {
         &self.dashboard_base
     }
 

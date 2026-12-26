@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import { sampleMcpServer } from "../e2e/fixtures/mcp-browser-actions";
 
 export const server = sampleMcpServer;
@@ -11,7 +11,7 @@ const actionMocks = vi.hoisted(() => ({refresh: vi.fn(), add: vi.fn(), edit: vi.
 export const actions = actionMocks;
 vi.mock("next/navigation", () => ({useRouter: () => ({refresh: actions.refresh})}));
 vi.mock("@/app/(dashboard)/settings/apps/mcp-actions", () => ({addMcpServer: actions.add, editMcpServer: actions.edit, removeMcpServer: actions.remove, testMcpServer: actions.probe}));
-vi.mock("@/app/(dashboard)/settings/apps/connector-actions", () => ({disconnectConnectorAction: actions.disconnect}));
+vi.mock("@/app/(dashboard)/settings/apps/app-actions", () => ({disconnectConnectorAction: actions.disconnect}));
 beforeEach(() => {
   vi.resetAllMocks();
   actions.add.mockResolvedValue({ok: true, data: server});

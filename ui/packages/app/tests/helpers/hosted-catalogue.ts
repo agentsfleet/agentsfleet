@@ -1,4 +1,4 @@
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import apps from "../../../../../playbooks/operations/apps/apps.json";
 
 // Project the public API shape only. Production reads this list from the daemon.

@@ -187,27 +187,27 @@ const REFUSED: &[(&str, &str)] = &[
         "assumed_token_ttl_minutes",
     ),
     (
-        "[connectors.github]\ninstallation_token_ttl_minutes=61",
+        "[apps.github]\ninstallation_token_ttl_minutes=61",
         "installation_token_ttl_minutes",
     ),
     (
-        "[connectors.github]\ninstallation_token_ttl_minutes=0",
+        "[apps.github]\ninstallation_token_ttl_minutes=0",
         "installation_token_ttl_minutes",
     ),
     (
-        "[connectors.slack]\npost_timeout_seconds=0",
+        "[apps.slack]\npost_timeout_seconds=0",
         "post_timeout_seconds",
     ),
     (
-        "[connectors.slack]\nanswer_check_timeout_seconds=0",
+        "[apps.slack]\nanswer_check_timeout_seconds=0",
         "answer_check_timeout_seconds",
     ),
     (
-        "[connectors.slack]\nthread_read_timeout_ms=0",
+        "[apps.slack]\nthread_read_timeout_ms=0",
         "thread_read_timeout_ms",
     ),
     (
-        "[connectors.mail]\nsend_timeout_seconds=0",
+        "[apps.mail]\nsend_timeout_seconds=0",
         "send_timeout_seconds",
     ),
     ("[telemetry]\nmax_metric_series=0", "max_metric_series"),

@@ -18,7 +18,7 @@ use afd_db::Db;
 /// carries the live tail and the disposable notifications.
 #[derive(Debug, Clone)]
 pub struct Runs {
-    pub(super) workspace_mcp: Option<std::sync::Arc<afd_connector::mcp::McpServers>>,
+    pub(super) workspace_mcp: Option<std::sync::Arc<afd_app::mcp::McpServers>>,
     pub(super) web: super::web::Web,
     pub(super) notify: super::notify::NotifyRuntime,
     clock: afd_runner::timing::RunClock,
@@ -50,7 +50,7 @@ impl Runs {
 
     /// Shares the connector service that refreshes hosted OAuth grants before a run.
     #[must_use]
-    pub fn with_workspace_mcp(mut self, servers: afd_connector::mcp::McpServers) -> Self {
+    pub fn with_workspace_mcp(mut self, servers: afd_app::mcp::McpServers) -> Self {
         self.workspace_mcp = Some(std::sync::Arc::new(servers));
         self
     }

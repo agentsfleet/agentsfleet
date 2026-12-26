@@ -320,7 +320,7 @@ export async function bootstrap(): Promise<void> {
     await configureConnector(request, workspaceId);
     const entries = await request<{ configured: boolean }[]>(
       HTTP_METHOD.get,
-      `/v1/tenants/me/connectors?workspace_id=${workspaceId}`,
+      `/v1/tenants/me/apps?workspace_id=${workspaceId}`,
     );
     if (!entries.some(entry => entry.configured))
       throw new LocalBootstrapError("configured platform credential workspace has no ready connector; repair its provider bags before acceptance");

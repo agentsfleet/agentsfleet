@@ -2,7 +2,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
-use afd_connector::grant::BotIdentity;
+use afd_app::grant::BotIdentity;
 
 use super::{
     Asked, Parsed, REASON_BOT_MESSAGE, REASON_BOT_USER_UNKNOWN, REASON_UNREADABLE, parse,

@@ -79,8 +79,7 @@ fn plane_storing(
         login: LoginConfig {
             cli_oauth: None,
             mcp: None,
-            app_url: afd_connector::Dashboard::parse(DASHBOARD)
-                .expect("the fixture dashboard is a URL"),
+            app_url: afd_app::Dashboard::parse(DASHBOARD).expect("the fixture dashboard is a URL"),
             api_url: DEPLOYMENT.into(),
         },
     })

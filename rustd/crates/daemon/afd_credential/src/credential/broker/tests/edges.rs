@@ -5,7 +5,7 @@ use af_core::test_util::trace::Capture;
 use afd_db::test_util::unreachable_db;
 use serde_json::json;
 
-use super::{Answer, Counting, IN_AN_HOUR, INTEGRATION, NOW, ask, broker, stored, workspace};
+use super::{APP, Answer, Counting, IN_AN_HOUR, NOW, ask, broker, stored, workspace};
 use crate::credential::broker::vendors::{EVENT_ADDRESS_UNREAD, EVENT_ADDRESS_UNUSABLE, usable};
 use crate::credential::broker::{Ask, Exchanger as _, Vendors};
 use crate::credential::github::GithubAccess;
@@ -20,7 +20,7 @@ async fn a_handle_naming_nothing_this_registry_carries_is_its_own_answer() {
     let workspace = workspace();
 
     for unknown in [
-        json!({INTEGRATION: "githubb"}),
+        json!({APP: "githubb"}),
         json!({"api_token": "no integration field"}),
         json!(["not an object"]),
     ] {
@@ -37,14 +37,14 @@ async fn a_handle_naming_nothing_this_registry_carries_is_its_own_answer() {
 
 #[test]
 fn a_stored_handle_hands_back_what_it_holds_and_refuses_when_it_holds_nothing() {
-    let held = stored(&json!({INTEGRATION: "static", "token": "ghp_stored"}));
+    let held = stored(&json!({APP: "static", "token": "ghp_stored"}));
     let minted = held.minted().expect("a static handle carries its token");
     assert_eq!(minted.token.as_str(), "ghp_stored");
     assert_eq!(minted.expires_at, NEVER_EXPIRES);
     assert!(minted.rotated_refresh_token.is_none());
 
     assert!(matches!(
-        stored(&json!({INTEGRATION: "static"})),
+        stored(&json!({APP: "static"})),
         Outcome::ReconnectRequired
     ));
 }
@@ -67,7 +67,7 @@ async fn an_unconfigured_platform_degrades_only_the_connectors_it_cannot_serve()
 
     for name in ["github", "zoho"] {
         let connector = registry.resolve(name).expect("shipped connector resolves");
-        let handle = json!({INTEGRATION: name});
+        let handle = json!({APP: name});
         assert!(matches!(
             empty
                 .exchange(connector, ask(&workspace, &handle, GithubAccess::Full))
@@ -78,7 +78,7 @@ async fn an_unconfigured_platform_degrades_only_the_connectors_it_cannot_serve()
 
     // A static handle needs no platform app, so an empty platform still serves it.
     let static_connector = registry.resolve("static").expect("static resolves");
-    let static_handle = json!({INTEGRATION: "static", "token": "held"});
+    let static_handle = json!({APP: "static", "token": "held"});
     assert!(
         empty
             .exchange(
@@ -115,7 +115,7 @@ async fn a_configured_platform_dispatches_each_connector_to_its_own_vendor() {
     let vendors = Vendors::new(unreachable_db(), configured, undialled_client());
 
     let github = registry.resolve("github").expect("GitHub resolves");
-    let github_handle = json!({INTEGRATION: "github", "installation_id": 7});
+    let github_handle = json!({APP: "github", "installation_id": 7});
     assert!(matches!(
         vendors
             .exchange(

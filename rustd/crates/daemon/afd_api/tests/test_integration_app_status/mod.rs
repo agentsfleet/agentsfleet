@@ -1,0 +1,244 @@
+//! What a workspace holds, read and let go over the vault that actually holds it.
+//!
+//! `afd_app::grant::holding` is where a connection is read, listed and
+//! forgotten, and all four of its readers ran zero covered lines: every suite in
+//! front of them either stops at a refusal before the vault or injects a stub.
+//! The four are only honest against a real one — each is a `load` or a `list`
+//! whose whole job is deciding what a STORED envelope means, and a stub deciding
+//! that instead is a test grading its own fixture.
+//!
+//! # The marker is the load-bearing part
+//!
+//! A workspace vault holds ordinary secrets beside connector handles, and the
+//! grant key is just the provider id. So "is this workspace connected to Slack"
+//! cannot be answered by the key alone — a person who stored their own secret
+//! named `slack` would read as connected, and the dashboard would offer a
+//! disconnect for something that was never a connection. The `integration`
+//! marker is what separates them, and the case is here rather than in a unit
+//! test because it is the stored bytes that have to be wrong.
+
+#![cfg(feature = "test-util")]
+#![expect(
+    clippy::expect_used,
+    reason = "integration preconditions should fail the test loudly"
+)]
+
+use crate::harness;
+
+use af_core::id::Uuid7;
+use afd_app::Provider;
+use afd_auth::scope::{Scope, ScopeSet};
+use afd_db::Db;
+use afd_db::config::DbRole;
+use afd_db::test_util::{InstallSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
+use afd_vault::{Kind, SecretBody, SecretName};
+use http::{Method, StatusCode};
+use serde_json::Value;
+
+use self::harness::{Fleet, json_body, send};
+
+/// What this suite's person is named before its own identifier is appended.
+///
+/// A prefix rather than a constant subject: `identity.users.oidc_subject` is unique
+/// deployment-wide, so a fixture spelling it once would collide with its own
+/// leftovers the moment a run failed before cleanup.
+const SUBJECT_PREFIX: &str = "user_live_connector_status_";
+
+/// The provider the fixture workspace holds a handle for.
+const HELD: Provider = Provider::Slack;
+
+/// One it holds nothing for.
+const UNHELD: Provider = Provider::Jira;
+
+/// What the stored handle calls itself.
+const LABEL: &str = "Acme Workspace";
+
+/// The wire spellings `afd_api_wire::app` declares.
+const STATUS_CONNECTED: &str = "connected";
+/// See [`STATUS_CONNECTED`].
+const STATUS_NOT_CONNECTED: &str = "not_connected";
+
+/// The provider account the held connection routes inbound events from.
+const ROUTED_ACCOUNT: &str = "T0STATUSFIXTURE";
+
+#[tokio::test]
+async fn a_workspace_reads_lists_and_lets_go_of_what_its_vault_actually_holds() {
+    // One test rather than seven, because every step past the first depends on
+    // the state the one before it left: a disconnect only means something
+    // against a connection that was there, and the second disconnect only means
+    // something after the first removed it. Split, each would be asserting
+    // against state it had set up for itself.
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    let router = Fleet::live(
+        fixture.database.clone(),
+        &fixture.subject,
+        ScopeSet::from_scopes(&Scope::ALL),
+    )
+    .with_live_api_key(&fixture.token, &fixture.subject)
+    .with_owned_workspace(fixture.workspace.clone())
+    .router();
+
+    fixture.seal_handle(HELD, &handle()).await;
+    fixture.route(HELD, ROUTED_ACCOUNT).await;
+
+    a_held_handle_reads_as_connected(&router, &fixture).await;
+    a_provider_with_no_handle_reads_as_not_connected(&router, &fixture).await;
+    the_catalogue_marks_only_what_is_held(&router, &fixture).await;
+    a_disconnect_removes_the_handle_and_repeats_harmlessly(&router, &fixture).await;
+    a_secret_that_is_not_a_connector_handle_is_not_a_connection(&router, &fixture).await;
+
+    fixture.cleanup().await;
+}
+
+/// A tenant, its workspace, the person acting, and their key.
+struct Fixture {
+    lane: TestDatabase,
+    database: Db,
+    tenant: Uuid7,
+    workspace: Uuid7,
+    subject: String,
+    user: Uuid7,
+    token: String,
+}
+
+impl Fixture {
+    async fn create() -> Self {
+        let lane = TestDatabase::shared();
+        let first = mint_id().as_str().replace('-', "");
+        let second = mint_id().as_str().replace('-', "");
+        Self {
+            database: lane.open(DbRole::Api, &[]).await,
+            tenant: mint_id(),
+            workspace: mint_id(),
+            subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
+            user: mint_id(),
+            token: format!("ak_{first}{second}"),
+            lane,
+        }
+    }
+
+    /// Routes `account` to this organization, as a landed connect would have.
+    async fn route(&self, provider: Provider, account: &str) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        let metadata = serde_json::json!({"team_name": LABEL}).to_string();
+        InstallSeed::new(provider.id(), account, &self.tenant)
+            .metadata_json(&metadata)
+            .insert(&mut *connection)
+            .await
+            .expect("the routing row seeds");
+    }
+
+    /// How many routing rows name `account` for this organization.
+    async fn routed(&self, provider: Provider, account: &str) -> i64 {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query_scalar(
+            "SELECT count(*) FROM app.connections \
+             WHERE provider = $1 AND external_account_id = $2 AND tenant_id = $3",
+        )
+        .bind(provider.id())
+        .bind(account)
+        .bind(&self.tenant)
+        .fetch_one(&mut *connection)
+        .await
+        .expect("the routing rows count")
+    }
+
+    /// `…/connectors/{provider}` for this organization.
+    fn one(&self, provider: Provider) -> String {
+        format!(
+            "/v1/tenants/me/apps/{}?workspace_id={}",
+            provider.id(),
+            self.workspace,
+        )
+    }
+
+    /// `…/connectors` for this organization.
+    fn all(&self) -> String {
+        format!("/v1/tenants/me/apps?workspace_id={}", self.workspace)
+    }
+
+    async fn seed(&self) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        TenantSeed::new(&self.tenant)
+            .name("Connector status live")
+            .insert(&mut *connection)
+            .await
+            .expect("the tenant seeds");
+        WorkspaceSeed::new(&self.workspace, &self.tenant)
+            .name("connector-status")
+            .insert(&mut *connection)
+            .await
+            .expect("its workspace seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.subject,
+            "connector-status@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("its person seeds");
+    }
+
+    /// Seals `body` under `provider`'s grant key in `vault.tenant_secrets`.
+    async fn seal_handle(&self, provider: Provider, body: &str) {
+        let raw = serde_json::value::RawValue::from_string(body.to_owned())
+            .expect("the fixture handle is an object");
+        let vault = harness::vault(self.database.clone());
+        let sealed = vault
+            .tenant_upsert(
+                &self.tenant,
+                provider.grant_key(),
+                &SecretBody::parse(&raw, Kind::Connection)
+                    .expect("the fixture handle is a storable body"),
+                afd_db::test_util::SEEDED_AT,
+            )
+            .await;
+        assert!(sealed.is_ok(), "the fixture handle seals: {sealed:?}");
+    }
+
+    async fn seal_secret(&self, key: &str, body: &str) {
+        let name = SecretName::parse(key).expect("a storable secret name");
+        let raw = serde_json::value::RawValue::from_string(body.to_owned())
+            .expect("the fixture secret is an object");
+        let vault = harness::vault(self.database.clone());
+        let sealed = vault
+            .create(
+                &self.workspace,
+                &name,
+                &SecretBody::parse(&raw, Kind::CustomSecret)
+                    .expect("the fixture secret is a storable body"),
+                afd_db::test_util::SEEDED_AT,
+            )
+            .await;
+        assert!(sealed.is_ok(), "the fixture secret seals: {sealed:?}");
+    }
+
+    async fn cleanup(self) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        let mut transaction = sqlx::Acquire::begin(&mut *connection)
+            .await
+            .expect("the cleanup transaction opens");
+        sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1")
+            .bind(&self.workspace)
+            .execute(&mut *transaction)
+            .await
+            .expect("the sealed handles clean up");
+        sqlx::query("DELETE FROM identity.tenants WHERE id = $1")
+            .bind(&self.tenant)
+            .execute(&mut *transaction)
+            .await
+            .expect("the tenant cascades away");
+        transaction.commit().await.expect("the cleanup commits");
+        drop(connection);
+        drop(self.database);
+        self.lane.cleanup().await;
+    }
+}
+
+mod checks;
+
+use checks::*;
+mod mcp;
+mod mcp_probe;

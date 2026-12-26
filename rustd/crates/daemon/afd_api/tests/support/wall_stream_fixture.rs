@@ -1,7 +1,7 @@
 //! The workspace stream's live fixture: a seeded tenant, workspace and fleet,
 //! the stream opened on them, and SSE events read whole.
 //!
-//! Split from `integration_fleet_streams.rs` by concern, so the wall's tick
+//! Split from `test_integration_fleet_streams.rs` by concern, so the wall's tick
 //! tests share it rather than copying it.
 
 use std::time::Duration;

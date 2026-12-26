@@ -23,20 +23,6 @@ impl SortOrder for ByName {
         }
     }
 
-    fn order_by(self) -> &'static str {
-        match self {
-            Self::CreatedDescending => "created_at DESC, id DESC",
-            Self::NameAscending => "key_name ASC, id ASC",
-        }
-    }
-
-    fn comparator(self) -> Comparator {
-        match self {
-            Self::CreatedDescending => Comparator::Descending,
-            Self::NameAscending => Comparator::Ascending,
-        }
-    }
-
     fn boundary(self) -> BoundaryKind {
         match self {
             Self::CreatedDescending => BoundaryKind::Timestamp,
@@ -203,19 +189,6 @@ fn a_matching_cursor_is_taken() {
             sort: ByName::NameAscending,
         })
     );
-}
-
-#[test]
-fn every_ordering_breaks_its_tie_on_the_row_id() {
-    // Without the id in the ORDER BY, two rows sharing a creation
-    // millisecond have no defined order between them, and a seek past that
-    // boundary drops one of them from every page it could appear on.
-    for sort in [ByName::CreatedDescending, ByName::NameAscending] {
-        assert!(
-            sort.order_by().contains("id"),
-            "{sort:?} orders without a tiebreak"
-        );
-    }
 }
 
 /// Every refusal reads as its own repair, and each is a sentence.

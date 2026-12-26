@@ -144,7 +144,7 @@ export function captureProductEvent<E extends EventName>(
   props: EventProps[E],
   // Optional person-properties set atomically with the event via PostHog's
   // `$set` reserved key — lets a capture also update the identified person
-  // (e.g. last_integration_requested) without a separate identify call.
+  // (e.g. last_app_requested) without a separate identify call.
   options?: { setPersonProperties?: Record<string, AnalyticsValue> },
 ): void {
   if (!analyticsEnabled || typeof window === "undefined") return;

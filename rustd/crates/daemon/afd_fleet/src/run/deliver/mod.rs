@@ -9,7 +9,7 @@ use af_core::repair;
 use af_core::turn::label;
 use af_fleet_runtime::config::{Access, RepositoryBinding};
 use af_wire::run::RunPayload;
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_vault::SecretSummary;
 use jiff::Timestamp;
 
@@ -30,7 +30,7 @@ use self::select::{
 struct PreparedDelivery {
     declared: afd_credential::secrets::Declared,
     repository_binding: Option<RepositoryBinding>,
-    enabled_mcp: Vec<afd_connector::mcp::EnabledMcpServer>,
+    enabled_mcp: Vec<afd_app::mcp::EnabledMcpServer>,
     notify: build::NotifyReadiness,
     capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
 }
@@ -183,7 +183,7 @@ impl RunService {
         let available_providers: std::collections::BTreeMap<&str, Option<&str>> = declared
             .mintable()
             .iter()
-            .map(|entry| (entry.integration.as_ref(), entry.git_origin.as_deref()))
+            .map(|entry| (entry.app.as_ref(), entry.git_origin.as_deref()))
             .collect();
         let read_only = acquired.durable_task_id.is_some()
             || acquired
@@ -246,7 +246,7 @@ impl RunService {
     ) -> Result<(
         Restrictions,
         CheckoutRepositories,
-        Vec<afd_connector::mcp::EnabledMcpServer>,
+        Vec<afd_app::mcp::EnabledMcpServer>,
         Vec<SecretSummary>,
         Vec<String>,
     )> {
@@ -254,12 +254,10 @@ impl RunService {
         let restrictions = Restrictions::read_on(&mut connection, &acquired.fleet_id).await?;
         let checkout_repos =
             CheckoutRepositories::read_on(&mut connection, &acquired.fleet_id).await?;
-        let mut enabled_mcp = afd_connector::mcp::McpServers::list_enabled_on(
-            &mut connection,
-            &acquired.opened.tenant_id,
-        )
-        .await
-        .map_err(crate::error::query("list enabled organization mcp servers"))?;
+        let mut enabled_mcp =
+            afd_app::mcp::McpServers::list_enabled_on(&mut connection, &acquired.opened.tenant_id)
+                .await
+                .map_err(crate::error::query("list enabled organization mcp servers"))?;
         drop(connection);
         select::filter_enabled_mcp(
             &mut enabled_mcp,

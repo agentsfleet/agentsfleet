@@ -18,7 +18,7 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
 use af_providers::notify::{NotifyFailure, OutboundNotification, Pushover, Vendor};
 use af_wire::notify::{NOTIFY_DEADLINE, NotifyPriority, NotifyRequest, NotifyResponse};
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_vault::bag;
 use afd_vault::{Kind, SecretName};
 use tokio::sync::OnceCell;
@@ -132,7 +132,7 @@ impl RunService {
     /// cap, and does not auto-forget the workspace connection on vendor 4xx.
     ///
     /// # Errors
-    /// Returns [`Failure`] mapped to `UZ-CONN-010..014`, or datastore/vault errors.
+    /// Returns [`Failure`] mapped to `UZ-APP-010..014`, or datastore/vault errors.
     pub async fn notify(
         &self,
         standing: &Standing,

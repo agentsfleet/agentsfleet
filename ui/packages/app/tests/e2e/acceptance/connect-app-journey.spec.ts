@@ -16,7 +16,7 @@
  * reported as skipped, with the reason, never passed.
  */
 import { expect, test } from "@playwright/test";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import { signInAs } from "./fixtures/auth";
 import { clientFor, FixtureHttpError } from "./fixtures/api-client";
 import { FIXTURE_KEY } from "./fixtures/constants";
@@ -30,11 +30,11 @@ const ACTION_TIMEOUT_MS = 15_000;
 const SLACK = "Slack";
 const SLACK_CONSENT = "https://slack.com/**";
 // `afd_api_tenant` answers a connect this deployment cannot serve as an operator's fault.
-const CONNECTOR_NOT_CONFIGURED = "UZ-CONN-001";
+const APP_NOT_CONFIGURED = "UZ-APP-001";
 const UNAVAILABLE = 503;
 
 async function slackEntry(workspaceId: string): Promise<ConnectorCatalogEntry> {
-  const catalogue = await clientFor(FIXTURE_KEY.regular).get<ConnectorCatalogEntry[]>(`/v1/tenants/me/connectors?workspace_id=${workspaceId}`);
+  const catalogue = await clientFor(FIXTURE_KEY.regular).get<ConnectorCatalogEntry[]>(`/v1/tenants/me/apps?workspace_id=${workspaceId}`);
   const entry = catalogue.find(row => row.id === CONNECTOR_SERVICE_SLACK);
   if (!entry) throw new Error("the connector catalogue no longer lists Slack");
   return entry;
@@ -44,7 +44,7 @@ test.describe("connect an app", () => {
   test("a configured app connects through consent, and a failed callback explains itself", async ({ page, baseURL }) => {
     await signInAs(page, FIXTURE_KEY.regular);
     await page.goto("/settings/apps");
-    const row = page.getByRole("main").getByTestId("integration-linear");
+    const row = page.getByRole("main").getByTestId("app-linear");
     const connect = row.getByRole("button", { name: `Connect ${PROVIDER}`, exact: true });
     await expect(connect, "the deployment must configure the Linear app (sync the app-linear bag)").toBeVisible({ timeout: ACTION_TIMEOUT_MS });
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -55,17 +55,17 @@ test.describe("connect an app", () => {
     await page.waitForURL(/^https:\/\/linear\.app\//, { timeout: ACTION_TIMEOUT_MS });
     const callback = new URL(new URL(page.url()).searchParams.get("redirect_uri") ?? "", "https://invalid.example");
     expect(callback.origin, "consent must return to this dashboard").toBe(new URL(baseURL ?? "").origin);
-    expect(callback.pathname).toMatch(/\/connectors\/linear\/callback$/);
+    expect(callback.pathname).toMatch(/\/apps\/linear\/callback$/);
 
     // A failed callback explains itself, echoes nothing, and leads back to Apps & tools.
     const appsPath = "/settings/apps";
-    await page.goto(`/connectors/complete?reason=denied&return_to=${encodeURIComponent(appsPath)}&code=provider-echo`);
+    await page.goto(`/apps/complete?reason=denied&return_to=${encodeURIComponent(appsPath)}&code=provider-echo`);
     await expect(page.getByRole("heading", { name: "App access wasn’t granted" })).toBeVisible();
     await expect(page.getByText("To connect the app, start again from Apps & tools and approve access when prompted.")).toBeVisible();
     await expect(page.getByText("provider-echo")).toHaveCount(0);
     await page.getByRole("link", { name: "Back to Apps & tools" }).click();
     await expect(page).toHaveURL(new RegExp(`${appsPath}$`));
-    await page.goto(`/connectors/complete?return_to=${encodeURIComponent("https://evil.example/settings/apps")}`);
+    await page.goto(`/apps/complete?return_to=${encodeURIComponent("https://evil.example/settings/apps")}`);
     await expect(page.getByRole("link", { name: "Back to dashboard" })).toHaveAttribute("href", "/");
   });
 });
@@ -76,19 +76,19 @@ test.describe("connect Slack", () => {
     test.skip((await slackEntry(workspaceId)).configured, "this deployment configures the Slack app; the configured journey runs instead");
     await signInAs(page, FIXTURE_KEY.regular);
     await page.goto("/settings/apps");
-    const row = page.getByRole("main").getByTestId("integration-slack");
+    const row = page.getByRole("main").getByTestId("app-slack");
     await expect(row).toContainText(SLACK);
     await expect(row).toContainText("Requires platform setup");
     await expect(row.getByRole("button", { name: `Connect ${SLACK}`, exact: true })).toHaveCount(0);
     await row.getByRole("button", { name: `Request access to ${SLACK}`, exact: true }).click();
-    await expect(page.getByTestId("integrations-connectors").getByTestId("workspace-toast")).toHaveText("Requested");
+    await expect(page.getByTestId("apps-catalog").getByTestId("workspace-toast")).toHaveText("Requested");
 
     // The connect the page withholds is refused by the daemon too, not merely hidden.
     const refused: unknown = await clientFor(FIXTURE_KEY.regular)
-      .post(`/v1/tenants/me/connectors/${CONNECTOR_SERVICE_SLACK}/connect?workspace_id=${workspaceId}`, {})
+      .post(`/v1/tenants/me/apps/${CONNECTOR_SERVICE_SLACK}/connect?workspace_id=${workspaceId}`, {})
       .then(() => null, (error: unknown) => error);
     expect(refused).toBeInstanceOf(FixtureHttpError);
-    expect(refused).toMatchObject({ status: UNAVAILABLE, message: expect.stringContaining(CONNECTOR_NOT_CONFIGURED) });
+    expect(refused).toMatchObject({ status: UNAVAILABLE, message: expect.stringContaining(APP_NOT_CONFIGURED) });
     expect((await slackEntry(workspaceId)).connected).toBe(false);
   });
 
@@ -99,12 +99,12 @@ test.describe("connect Slack", () => {
     test.skip(slack.connected, "Slack is already connected in this organization; do not disconnect live fixture Slack");
     await signInAs(page, FIXTURE_KEY.regular);
     await page.goto("/settings/apps");
-    const row = page.getByRole("main").getByTestId("integration-slack");
+    const row = page.getByRole("main").getByTestId("app-slack");
     await page.route(SLACK_CONSENT, route => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Slack consent</title>" }));
     await row.getByRole("button", { name: `Connect ${SLACK}`, exact: true }).click();
     await page.waitForURL(/^https:\/\/slack\.com\/oauth\/v2\/authorize\?/, { timeout: ACTION_TIMEOUT_MS });
     const callback = new URL(new URL(page.url()).searchParams.get("redirect_uri") ?? "", "https://invalid.example");
     expect(callback.origin, "consent must return to this dashboard").toBe(new URL(baseURL ?? "").origin);
-    expect(callback.pathname).toMatch(/\/connectors\/slack\/callback$/);
+    expect(callback.pathname).toMatch(/\/apps\/slack\/callback$/);
   });
 });

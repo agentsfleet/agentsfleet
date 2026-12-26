@@ -11,23 +11,23 @@
 #[path = "support/lane.rs"]
 mod support;
 
-#[path = "integration_bag.rs"]
-mod integration_bag;
-#[path = "integration_describe_named.rs"]
-mod integration_describe_named;
-#[path = "integration_list_no_decrypt.rs"]
-mod integration_list_no_decrypt;
-#[path = "integration_locked.rs"]
-mod integration_locked;
-#[path = "integration_projection_parity.rs"]
-mod integration_projection_parity;
-#[path = "integration_reference_lock.rs"]
-mod integration_reference_lock;
-#[path = "integration_secret_fk.rs"]
-mod integration_secret_fk;
-#[path = "integration_tenant_scope.rs"]
-mod integration_tenant_scope;
-#[path = "integration_unplaceable_and_load.rs"]
-mod integration_unplaceable_and_load;
-#[path = "integration_workspace_scope.rs"]
-mod integration_workspace_scope;
+#[path = "test_integration_bag.rs"]
+mod test_integration_bag;
+#[path = "test_integration_describe_named.rs"]
+mod test_integration_describe_named;
+#[path = "test_integration_list_no_decrypt.rs"]
+mod test_integration_list_no_decrypt;
+#[path = "test_integration_locked.rs"]
+mod test_integration_locked;
+#[path = "test_integration_projection_parity.rs"]
+mod test_integration_projection_parity;
+#[path = "test_integration_reference_lock.rs"]
+mod test_integration_reference_lock;
+#[path = "test_integration_secret_fk.rs"]
+mod test_integration_secret_fk;
+#[path = "test_integration_tenant_scope.rs"]
+mod test_integration_tenant_scope;
+#[path = "test_integration_unplaceable_and_load.rs"]
+mod test_integration_unplaceable_and_load;
+#[path = "test_integration_workspace_scope.rs"]
+mod test_integration_workspace_scope;

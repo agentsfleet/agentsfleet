@@ -140,9 +140,9 @@ pub(super) async fn context(
         .bind(RUN_STATUS_ACTIVE)
         .bind(af_wire::durable_task::CAPABILITY)
         .bind(afd_turns::Producer::SlackMention.as_str())
-        .bind(afd_connector::Provider::Slack.id())
-        .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
-        .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(afd_app::Provider::Slack.id())
+        .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
+        .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
         .bind(afd_turns::Producer::QuestionAnswer.as_str())
         .fetch_optional(connection)
         .await

@@ -107,12 +107,12 @@ impl Error {
             ErrorKind::RunCancelled => error_code::RUN_CANCELLED,
             ErrorKind::RenewalNoCredits => error_code::RUN_RENEWAL_NO_CREDITS,
             ErrorKind::MessageNoChannel => error_code::MESSAGE_NO_CHANNEL,
-            ErrorKind::IntegrationNotConnected => error_code::CRED_INTEGRATION_NOT_CONNECTED,
+            ErrorKind::IntegrationNotConnected => error_code::CRED_APP_NOT_CONNECTED,
             ErrorKind::MintUnconfigured => error_code::CRED_BROKER_NOT_CONFIGURED,
             ErrorKind::GithubReconnectRequired => error_code::GH_RECONNECT_REQUIRED,
             ErrorKind::GithubMintFailed => error_code::GH_MINT_FAILED,
             ErrorKind::ConnectorReconnectRequired | ErrorKind::ConnectorMintFailed => {
-                error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED
+                error_code::APP_OAUTH_EXCHANGE_FAILED
             }
             ErrorKind::Web { ref reason, .. } => reason.code(),
             ErrorKind::Notify { ref reason } => reason.code(),

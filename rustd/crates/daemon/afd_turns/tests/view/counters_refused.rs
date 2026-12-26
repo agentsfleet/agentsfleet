@@ -86,7 +86,7 @@ async fn an_unread_counter_reason_carries_no_code_prefix() {
     logged.assert_uncoded_reason();
 }
 
-mod integration_refused_statement {
+mod test_integration_refused_statement {
     use super::*;
 
     /// A statement the database refuses — here one sent inside a transaction an

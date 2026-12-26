@@ -121,12 +121,12 @@ export const inviteAcceptPath = (inviteId: string): string =>
 const withWorkspaceQuery = (path: string, wsId?: string): string =>
   wsId ? `${path}?workspace_id=${enc(wsId)}` : path;
 
-// Organization-scoped Apps & tools connectors (`/v1/tenants/me/connectors*`).
-export const tenantConnectorsPath = (wsId?: string): string =>
-  withWorkspaceQuery("/v1/tenants/me/connectors", wsId);
+// Organization-scoped Apps & tools connectors (`/v1/tenants/me/apps*`).
+export const tenantAppsPath = (wsId?: string): string =>
+  withWorkspaceQuery("/v1/tenants/me/apps", wsId);
 
-export const tenantConnectorPath = (provider: string, wsId?: string): string =>
-  withWorkspaceQuery(`/v1/tenants/me/connectors/${enc(provider)}`, wsId);
+export const tenantAppPath = (provider: string, wsId?: string): string =>
+  withWorkspaceQuery(`/v1/tenants/me/apps/${enc(provider)}`, wsId);
 
 // Organization-scoped remote HTTPS MCP servers (`/v1/tenants/me/mcp-servers*`).
 export const tenantMcpServersPath = (wsId?: string): string =>

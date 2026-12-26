@@ -89,7 +89,7 @@ impl<'p> Lookup<'p> {
                     .or_default()
                     .push(HostSignIn::Mintable {
                         name: mintable.name.as_ref(),
-                        integration: mintable.integration.as_ref(),
+                        integration: mintable.app.as_ref(),
                     });
             }
         }

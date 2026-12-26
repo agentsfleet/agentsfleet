@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use af_core::id::Uuid7;
-use afd_connector::{Grants, Provider};
+use afd_app::{Grants, Provider};
 use serde::de::DeserializeOwned;
 
 use crate::delivery::Outgoing;

@@ -3,7 +3,7 @@
 
 use af_core::id::Uuid7;
 use afd_api_wire::ingress::Accepted;
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_ingress::slack::{Notice, NoticeOwed, notice_text};
 use std::borrow::Cow;
 

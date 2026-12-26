@@ -9,12 +9,12 @@
 
 mod support;
 
-mod integration_fleet;
-mod integration_fleet_page;
-mod integration_live_set;
-mod integration_purge_ledger_identity;
-mod integration_purge_privileges;
-mod integration_purge_refusals;
-mod integration_purge_runs;
-mod integration_secret_access;
-mod integration_wall_counters;
+mod test_integration_fleet;
+mod test_integration_fleet_page;
+mod test_integration_live_set;
+mod test_integration_purge_ledger_identity;
+mod test_integration_purge_privileges;
+mod test_integration_purge_refusals;
+mod test_integration_purge_runs;
+mod test_integration_secret_access;
+mod test_integration_wall_counters;

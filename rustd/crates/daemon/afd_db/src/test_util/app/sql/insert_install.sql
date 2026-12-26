@@ -1,0 +1,4 @@
+INSERT INTO app.connections
+  (id, provider, external_account_id, tenant_id, metadata, created_at, updated_at)
+VALUES ($1, $2, $3, $4, coalesce($6::jsonb, '{}'::jsonb), coalesce($5::timestamptz, now()),
+        coalesce($5::timestamptz, now()))

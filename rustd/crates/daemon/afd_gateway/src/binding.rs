@@ -210,7 +210,7 @@ mod tests {
         Ok(())
     }
 
-    mod integration_binding {
+    mod test_integration_binding {
         use super::*;
 
         #[tokio::test]

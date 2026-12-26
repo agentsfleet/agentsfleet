@@ -1,0 +1,20 @@
+SELECT
+    id,
+    tenant_id,
+    name AS slug,
+    display_name,
+    endpoint_url,
+    auth_kind,
+    secret_name,
+    auth_header,
+    enabled,
+    COALESCE((probe_status->>'tool_count')::integer, 0) AS cached_tool_count,
+    (probe_status->>'probed_at')::timestamptz AS last_probed_at,
+    probe_status->>'error' AS last_probe_error,
+    resource_version,
+    created_at,
+    updated_at
+FROM app.mcp_servers
+WHERE id = $1
+  AND tenant_id = $2
+FOR UPDATE

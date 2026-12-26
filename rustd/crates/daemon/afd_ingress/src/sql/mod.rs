@@ -29,7 +29,7 @@ pub const SELECT_FLEET_INGRESS: &str = include_str!("select_fleet_ingress.sql");
 /// The workspace an App installation was connected to.
 ///
 /// `$1` provider, `$2` the provider's own account identifier — GitHub's
-/// `installation.id`, Slack's `team_id`. `connector.installs` carries
+/// `installation.id`, Slack's `team_id`. `app.connections` carries
 /// `UNIQUE (provider, external_account_id)`, so this reads at most one row and
 /// needs no `LIMIT`.
 ///

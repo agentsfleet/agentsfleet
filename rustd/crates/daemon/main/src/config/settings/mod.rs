@@ -39,7 +39,7 @@ pub(super) struct ConfigToml {
     #[garde(dive)]
     pub mcp: Mcp,
     #[garde(dive)]
-    pub connectors: Connectors,
+    pub apps: Connectors,
     #[garde(dive)]
     pub telemetry: Telemetry,
     #[garde(dive)]

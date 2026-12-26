@@ -55,7 +55,7 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
    agentsfleet workspace show --json
    ```
    Read back `agentsfleet workspace show --json` before every mutating batch to confirm workspace targeting.
-2. **Single-tenant integration guard (`O-04`):** App connections and MCP servers are organization-scoped (`/settings/apps`, `/v1/tenants/me/connectors*`, `/v1/tenants/me/mcp-servers*`) and shared by every workspace in the organization. Slack uses repointing installs and GitHub uses exclusive installs across `connector.installs`. Before Track H or Track I, verify no parallel run binds Slack or GitHub elsewhere on `dev`.
+2. **Single-tenant integration guard (`O-04`):** App connections and MCP servers are organization-scoped (`/settings/apps`, `/v1/tenants/me/apps*`, `/v1/tenants/me/mcp-servers*`) and shared by every workspace in the organization. Slack uses repointing installs and GitHub uses exclusive installs across `app.connections`. Before Track H or Track I, verify no parallel run binds Slack or GitHub elsewhere on `dev`.
 3. **Observability & baseline check:**
    - Confirm Prometheus, Loki, and Tempo read access using `agentsfleet-fleets-investigation-service-token` under owner-approved `ALLOW_VAULT_READS=1`. Never print the token.
    - Record commit SHA, build versions, default model, and start time (`MMM DD, YYYY: HH:MM AM/PM IST (HH:MM AM/PM UTC)`). Also record the starting Billing balance in the Notion ledger under `$NOTION_PARENT`.

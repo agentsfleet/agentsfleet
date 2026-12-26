@@ -42,7 +42,7 @@ beforeEach(() => {
   githubAnswers = [];
   answers = []; posts = []; mint.fail = false; navigation.replace.mockReset();
   vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
-    if (path.startsWith("/live/v1/tenants/me/connectors/github/")) {
+    if (path.startsWith("/live/v1/tenants/me/apps/github/")) {
       const next = githubAnswers.shift();
       return next ? next() : response({connected: true, items: [], next_cursor: null});
     }

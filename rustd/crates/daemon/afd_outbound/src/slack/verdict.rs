@@ -5,7 +5,7 @@
 //! classification of its answer read apart. Nothing here makes a request.
 
 use crate::delivery::Outgoing;
-use afd_connector::slack::Destination;
+use afd_app::slack::Destination;
 
 use super::{
     Accepted, REASON_ADDRESS_UNREADABLE, STATUS_OK, STATUS_SERVER_ERROR_FLOOR,
@@ -66,7 +66,7 @@ fn is_transient_slack_error(code: Option<&str>) -> bool {
 /// added later cannot be the one that forgets to say anything.
 pub(super) fn failed(job: &Outgoing, event: &'static str, verdict: Verdict) -> Verdict {
     // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-    let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
+    let error_code = af_core::error_code::APP_VENDOR_DEADLINE.as_str();
     let workspace_id = job.workspace_id.as_str();
     let fleet_id = job.fleet_id.as_str();
     let reason = match verdict {

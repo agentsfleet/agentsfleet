@@ -253,19 +253,19 @@ mod memory;
 
 mod satellites;
 
-mod integration_schedule_guard;
+mod test_integration_schedule_guard;
 
-mod integration_timers;
+mod test_integration_timers;
 
-mod integration_timers_edges;
+mod test_integration_timers_edges;
 
-mod integration_subagents;
+mod test_integration_subagents;
 
-mod integration_mint_fence;
+mod test_integration_mint_fence;
 
 mod durable_task_bounds;
 
-mod integration_durable_task_routes;
+mod test_integration_durable_task_routes;
 
 mod web;
 

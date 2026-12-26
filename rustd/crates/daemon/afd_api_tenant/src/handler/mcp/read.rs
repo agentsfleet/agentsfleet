@@ -11,18 +11,18 @@ use http::StatusCode;
 use super::{EVENT_READ, parse_server_id, respond_record, view_of};
 use crate::auth::OrgContext;
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, WorkspaceConnectors as _};
+use crate::services::{TenantPlane, WorkspaceApps as _};
 
 /// `GET /v1/tenants/me/mcp-servers`.
 #[cfg_attr(feature = "openapi", utoipa::path(
     get,
     path = "/v1/tenants/me/mcp-servers",
-    tag = afd_http::openapi::tag::CONNECTORS,
+    tag = afd_http::openapi::tag::APPS,
     operation_id = "list_mcp_servers",
     summary = "List organization remote MCP servers",
     description = concat!(
         "Lists every remote HTTPS MCP server configured in this organization. ",
-        "Requires the `connector:read` scope. Never returns saved token bytes.",
+        "Requires the `app:read` scope. Never returns saved token bytes.",
     ),
     params(afd_http::openapi::query::OptionalWorkspace),
     responses(
@@ -49,12 +49,12 @@ pub(crate) async fn list<D: TenantPlane>(
 #[cfg_attr(feature = "openapi", utoipa::path(
     get,
     path = "/v1/tenants/me/mcp-servers/{server_id}",
-    tag = afd_http::openapi::tag::CONNECTORS,
+    tag = afd_http::openapi::tag::APPS,
     operation_id = "get_mcp_server",
     summary = "Read one organization remote MCP server",
     description = concat!(
         "Returns one configured remote HTTPS MCP server with its current strong `ETag`. ",
-        "Requires the `connector:read` scope.",
+        "Requires the `app:read` scope.",
     ),
     params(
         afd_http::openapi::path::McpServer,

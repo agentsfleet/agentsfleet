@@ -6,44 +6,48 @@
 use super::{Access, RepositoryBinding};
 
 #[test]
-fn from_configured_builds_deduplicated_binding_and_preserves_providers_and_bases() {
-    assert!(RepositoryBinding::from_configured(Vec::new(), Access::Write).is_none());
+fn from_configured_with_origins_builds_deduplicated_binding_and_preserves_providers_and_bases() {
+    assert!(RepositoryBinding::from_configured_with_origins(Vec::new(), Access::Write).is_none());
     assert!(
-        RepositoryBinding::from_configured(
+        RepositoryBinding::from_configured_with_origins(
             [(
                 "github".to_owned(),
                 "   ".to_owned(),
-                Some("main".to_owned())
+                Some("main".to_owned()),
+                None
             )],
             Access::Write
         )
         .is_none()
     );
     assert!(
-        RepositoryBinding::from_configured(
-            [("  ".to_owned(), "acme/app".to_owned(), None)],
+        RepositoryBinding::from_configured_with_origins(
+            [("  ".to_owned(), "acme/app".to_owned(), None, None)],
             Access::Write
         )
         .is_none()
     );
 
-    let write = RepositoryBinding::from_configured(
+    let write = RepositoryBinding::from_configured_with_origins(
         [
             (
                 "GitHub".to_owned(),
                 "Acme/App".to_owned(),
                 Some("main".to_owned()),
+                None,
             ),
             (
                 "github".to_owned(),
                 "acme/app".to_owned(),
                 Some("release".to_owned()),
+                None,
             ),
-            ("github".to_owned(), "ACME/APP".to_owned(), None),
+            ("github".to_owned(), "ACME/APP".to_owned(), None, None),
             (
                 "gitlab".to_owned(),
                 "acme/docs".to_owned(),
                 Some("  ".to_owned()),
+                None,
             ),
         ],
         Access::Write,
@@ -62,15 +66,13 @@ fn from_configured_builds_deduplicated_binding_and_preserves_providers_and_bases
     assert_eq!(write.provider_for("absent/repo"), "github");
     assert_eq!(write.bases().len(), 1);
     assert_eq!(write.providers().len(), 2);
-}
 
-#[test]
-fn from_configured_preserves_bases_for_read_only_mode() {
-    let read = RepositoryBinding::from_configured(
+    let read = RepositoryBinding::from_configured_with_origins(
         [(
             "gitlab".to_owned(),
             "acme/app".to_owned(),
             Some("main".to_owned()),
+            None,
         )],
         Access::Read,
     )

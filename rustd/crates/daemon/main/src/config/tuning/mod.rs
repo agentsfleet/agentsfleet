@@ -4,15 +4,15 @@
 //! Every count, size and timeout refuses zero; a pair whose order matters
 //! refuses its wrong order; `[auth]` refuses values that would weaken sign-in.
 
+mod apps;
 mod auth;
-mod connectors;
 mod runtime;
 mod tasks;
 
 use std::time::Duration;
 
+pub(crate) use apps::{CredentialsTuning, GithubTuning, MailTuning, SlackTuning};
 pub(crate) use auth::AuthTuning;
-pub(crate) use connectors::{CredentialsTuning, GithubTuning, MailTuning, SlackTuning};
 pub(crate) use runtime::{
     ApiTuning, BillingTuning, CONTROL_MESSAGE_MIB_MAX, ContextTuning, MESSAGE_MIB_MAX,
     RunnersTuning, TurnsTuning,
@@ -132,9 +132,9 @@ impl From<&super::settings::ConfigToml> for Tuning {
             },
             auth: settings.auth,
             credentials: settings.credentials,
-            github: settings.connectors.github,
-            slack: settings.connectors.slack,
-            mail: settings.connectors.mail,
+            github: settings.apps.github,
+            slack: settings.apps.slack,
+            mail: settings.apps.mail,
             metrics: MetricTuning::from(&settings.telemetry),
             wake: afd_bus::wake::QueueBounds {
                 default: settings.nats.default_wake_queue_size,
@@ -179,8 +179,8 @@ impl Tuning {
     }
 
     /// The connect flow's state lifetime and Slack thread-read bound.
-    pub(crate) fn connect(&self) -> afd_connector::Timing {
-        afd_connector::Timing {
+    pub(crate) fn connect(&self) -> afd_app::Timing {
+        afd_app::Timing {
             state_ttl: minutes(self.auth.oauth_state_ttl_minutes),
             slack_read: Duration::from_millis(u64::from(self.slack.thread_read_timeout_ms)),
         }

@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use af_core::error_code::{ErrorCode, INVALID_REQUEST, SECRET_NAME_RESERVED};
 use afd_api_wire::secret::StoreSecretRequest;
+use afd_app::Provider;
 use afd_auth::{Principal, Scope, require_scope};
-use afd_connector::Provider;
 use afd_fleet_lifecycle::SecretAccess;
 use afd_http::handler::Refusable;
 use afd_vault::platform::{PlatformName, model_key};
@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, WorkspaceConnectors as _};
+use crate::services::{TenantPlane, WorkspaceApps as _};
 
 use super::{DETAIL_BODY_REQUIRED, DETAIL_MALFORMED_JSON, EVENT_DELETE, STATE_REFERENCED};
 

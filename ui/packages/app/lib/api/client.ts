@@ -62,7 +62,7 @@ const PARAMETERIZED_PARENTS = new Set([
   "schedules",
   "mcp-servers",
   "durable_tasks",
-  "connectors",
+  "apps",
   "members",
   "invites",
   "models",

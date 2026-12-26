@@ -167,26 +167,6 @@ impl Uploads {
         self.storage.is_some()
     }
 
-    /// Signs a fleet-scoped GET download URL for one stored upload, or returns
-    /// `Ok(None)` when bucket storage is not configured.
-    ///
-    /// # Errors
-    /// Returns a storage error if signing fails.
-    pub async fn sign_download(
-        &self,
-        workspace_id: &Uuid7,
-        upload_id: &Uuid7,
-        lifetime: std::time::Duration,
-    ) -> crate::Result<Option<String>> {
-        let Some(store) = self.storage.as_ref() else {
-            return Ok(None);
-        };
-        store
-            .sign_upload_download(workspace_id, upload_id, lifetime)
-            .await
-            .map(Some)
-    }
-
     /// Constructs a refusal error carrying an optional underlying cause.
     pub(crate) fn refused(
         reason: UploadRefusal,
@@ -281,12 +261,8 @@ mod tests {
             upload_request_digest("abc", Some("a.txt"))
         );
         let uploads = Uploads::new(afd_db::test_util::unreachable_db(), None, Entropy::new());
+        assert!(!uploads.is_configured());
         let id = af_core::id::Uuid7::parse("019f0000-0000-7000-8000-000000000001").expect("uuid");
-        let link = uploads
-            .sign_download(&id, &id, std::time::Duration::from_secs(60))
-            .await
-            .unwrap_or(Some(String::new()));
-        assert!(link.is_none());
         let bad = UploadRow {
             id,
             name: None,

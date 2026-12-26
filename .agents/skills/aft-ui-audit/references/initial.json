@@ -342,8 +342,8 @@
       "Set up test fleets",
       10,
       3,
-      "live-connectors",
-      "live-connectors"
+      "live-apps",
+      "live-apps"
     ],
     [
       "chat-outcomes",

@@ -55,7 +55,7 @@ pub async fn authorize_tenant<D: Shared>(
 }
 
 /// Resolves the caller's organization for [`crate::route::Ownership::CurrentTenant`]
-/// routes (`/v1/tenants/me/connectors*`, `/v1/tenants/me/mcp-servers*`) and
+/// routes (`/v1/tenants/me/apps*`, `/v1/tenants/me/mcp-servers*`) and
 /// enforces owner-only write rules.
 ///
 /// When `?workspace_id=<uuidv7>` is present in the query string, membership is

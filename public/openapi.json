@@ -2506,6 +2506,411 @@
         ]
       }
     },
+    "/v1/apps/{provider}/callback": {
+      "post": {
+        "tags": [
+          "Apps"
+        ],
+        "summary": "Complete a provider connection",
+        "description": "Completes browser authorization with a provider. Requires `app:write`, workspace access, and the person who started the connection. The server checks these before using the one-time connection state or exchanging the provider code.",
+        "operationId": "app_callback_complete",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider identifier, such as `slack` or `github`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Signed one-time value supplied through the connection URL.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Authorization code supplied by the provider when required.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "installation_id",
+            "in": "query",
+            "description": "Installation identifier supplied by providers such as GitHub.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "description": "Provider data-center location supplied by multi-region providers such as Zoho.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pushover_unsubscribed",
+            "in": "query",
+            "description": "Set to `\"1\"` or `\"true\"` when a subscription provider signals an unsubscribe return.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional JSON body used by subscription apps to carry the user key out of URL query strings.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AppCallbackBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The grant landed and no dashboard page could be named to send the person to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connected"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to the page where you started"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required external service rejected the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/apps/{provider}/events": {
+      "get": {
+        "tags": [
+          "Apps"
+        ],
+        "summary": "Validate app webhook endpoint",
+        "description": "Responds 200 OK to GET URL validation probes for providers that verify webhook URLs on registration (Zoho Desk). Refuses other providers with 404.",
+        "operationId": "app_events_validate",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider identifier, such as `slack` or `github`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook endpoint validated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventsAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Provider does not accept GET validation probes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      },
+      "post": {
+        "tags": [
+          "Apps"
+        ],
+        "summary": "Receive Slack events",
+        "description": "Receives Slack events; users do not call this endpoint. Invalid signatures return 401 `UZ-WH-010`; timestamps outside five minutes return `UZ-WH-011`. Accepted bot mentions return an event identifier. Other deliveries return their reason for being ignored.",
+        "operationId": "slack_events",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider identifier, such as `slack` or `github`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "description": "Optional provider account identifier for tenant-scoped webhook routing.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Slack-Signature",
+            "in": "header",
+            "description": "Slack request signature. Slack supplies this value.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Slack-Request-Timestamp",
+            "in": "header",
+            "description": "Delivery time in Unix seconds. Values outside 5 minutes are rejected.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The provider's original event body; requires a valid signature",
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A handshake echo, an ignored delivery with its reason, or an accepted mention with its event identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventsAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/v1/auth/cli-config": {
       "get": {
         "tags": [
@@ -2680,411 +3085,6 @@
         "security": []
       }
     },
-    "/v1/connectors/{provider}/callback": {
-      "post": {
-        "tags": [
-          "Connectors"
-        ],
-        "summary": "Complete a provider connection",
-        "description": "Completes browser authorization with a provider. Requires `connector:write`, workspace access, and the person who started the connection. The server checks these before using the one-time connection state or exchanging the provider code.",
-        "operationId": "connector_callback_complete",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "description": "Provider identifier, such as `slack` or `github`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "state",
-            "in": "query",
-            "description": "Signed one-time value supplied through the connection URL.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "code",
-            "in": "query",
-            "description": "Authorization code supplied by the provider when required.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "installation_id",
-            "in": "query",
-            "description": "Installation identifier supplied by providers such as GitHub.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "location",
-            "in": "query",
-            "description": "Provider data-center location supplied by multi-region providers such as Zoho.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "pushover_unsubscribed",
-            "in": "query",
-            "description": "Set to `\"1\"` or `\"true\"` when a subscription provider signals an unsubscribe return.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "Optional JSON body used by subscription connectors to carry the user key out of URL query strings.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ConnectorCallbackBody"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The grant landed and no dashboard page could be named to send the person to",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Connected"
-                }
-              }
-            }
-          },
-          "302": {
-            "description": "Redirect to the page where you started"
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "A required external service rejected the request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/connectors/{provider}/events": {
-      "get": {
-        "tags": [
-          "Connectors"
-        ],
-        "summary": "Validate connector webhook endpoint",
-        "description": "Responds 200 OK to GET URL validation probes for providers that verify webhook URLs on registration (Zoho Desk). Refuses other providers with 404.",
-        "operationId": "connector_events_validate",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "description": "Provider identifier, such as `slack` or `github`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Webhook endpoint validated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EventsAnswer"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Provider does not accept GET validation probes",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      },
-      "post": {
-        "tags": [
-          "Connectors"
-        ],
-        "summary": "Receive Slack events",
-        "description": "Receives Slack events; users do not call this endpoint. Invalid signatures return 401 `UZ-WH-010`; timestamps outside five minutes return `UZ-WH-011`. Accepted bot mentions return an event identifier. Other deliveries return their reason for being ignored.",
-        "operationId": "slack_events",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "description": "Provider identifier, such as `slack` or `github`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "account_id",
-            "in": "query",
-            "description": "Optional provider account identifier for tenant-scoped webhook routing.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Slack-Signature",
-            "in": "header",
-            "description": "Slack request signature. Slack supplies this value.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Slack-Request-Timestamp",
-            "in": "header",
-            "description": "Delivery time in Unix seconds. Values outside 5 minutes are rejected.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "The provider's original event body; requires a valid signature",
-          "content": {
-            "application/json": {
-              "schema": {}
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "A handshake echo, an ignored delivery with its reason, or an accepted mention with its event identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EventsAnswer"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
     "/v1/ingress/{provider}": {
       "post": {
         "tags": [
@@ -3092,7 +3092,7 @@
         ],
         "summary": "Receive a provider event",
         "description": "Receives signed GitHub events and starts runs for matching subscribed fleets. Duplicate deliveries do not start another run. Repair pull requests, workflow results, and `deployment_status` deliveries do not start unrelated investigations. A finished workflow run or check run on the exact head a durable task waits on wakes that task once.",
-        "operationId": "ingest_connector_webhook",
+        "operationId": "ingest_app_webhook",
         "parameters": [
           {
             "name": "provider",
@@ -7717,7 +7717,7 @@
           "Runners"
         ],
         "summary": "Post a message to the event's thread",
-        "description": "Posts to the event's original thread, or proactively to a Slack channel when `channel` is supplied, with secrets masked. The server holds the channel credential. Events without a thread (and no `channel`) return 409 `UZ-RUN-019` with `current_state`. Invalid channel targets return 400 `UZ-AGT-032`; disconnected Slack returns 409 `UZ-AGT-023`; uninvited channels return 409 `UZ-AGT-031`; tokens lacking channel-read scopes return 409 `UZ-AGT-033`; and unreachable Slack lookups return 502 `UZ-CONN-003`. `delivered` is false when the channel refuses the message or retries fail within 12 seconds (shared across lookup and post). Each call posts once: a request repeating its `item_id` and `call_number` returns the first request's answer and posts nothing.",
+        "description": "Posts to the event's original thread, or proactively to a Slack channel when `channel` is supplied, with secrets masked. The server holds the channel credential. Events without a thread (and no `channel`) return 409 `UZ-RUN-019` with `current_state`. Invalid channel targets return 400 `UZ-AGT-032`; disconnected Slack returns 409 `UZ-AGT-023`; uninvited channels return 409 `UZ-AGT-031`; tokens lacking channel-read scopes return 409 `UZ-AGT-033`; and unreachable Slack lookups return 502 `UZ-APP-003`. `delivered` is false when the channel refuses the message or retries fail within 12 seconds (shared across lookup and post). Each call posts once: a request repeating its `item_id` and `call_number` returns the first request's answer and posts nothing.",
         "operationId": "runner_post_message",
         "parameters": [
           {
@@ -7865,7 +7865,7 @@
           "Runners"
         ],
         "summary": "Send a push notification for the workspace",
-        "description": "Sends a push notification for the run's workspace through the connected Pushover integration. The daemon holds both the platform application token and the workspace user key. Delivery times out after 12 seconds. Each call lands once per turn under `item_id` and `call_number`: retries replay the stored 200 response without sending twice.",
+        "description": "Sends a push notification for the run's workspace through the connected Pushover app. The daemon holds both the platform application token and the workspace user key. Delivery times out after 12 seconds. Each call lands once per turn under `item_id` and `call_number`: retries replay the stored 200 response without sending twice.",
         "operationId": "runner_send_notification",
         "parameters": [
           {
@@ -10874,6 +10874,740 @@
         ]
       }
     },
+    "/v1/tenants/me/apps": {
+      "get": {
+        "tags": [
+          "Apps"
+        ],
+        "summary": "List apps for the organization",
+        "description": "Returns the providers available to the organization. Each item shows whether its application is configured and the organization holds a saved connection, plus the connected account label when available. This read does not contact providers to check authorization health. Requires the `app:read` scope.",
+        "operationId": "app_catalog",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "description": "Optional workspace `UUIDv7` selecting which organization's resources to target.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogueEntry"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/me/apps/github/repositories": {
+      "get": {
+        "tags": [
+          "Apps"
+        ],
+        "summary": "List authorized GitHub repositories for the organization",
+        "description": "Lists repositories accessible to the organization's connected GitHub App installation. Returns `connected: false` with an empty list when GitHub is not connected. Supports optional `?q=` filtering, `?cursor=` pagination, and `?workspace_id=` for multi-organization users.",
+        "operationId": "list_github_repositories",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Optional case-insensitive substring filter over `owner/name`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque pagination cursor returned as `next_cursor` by the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "description": "Optional workspace `UUIDv7` selecting which organization's GitHub connection to target.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubRepositoriesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required external service rejected the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/me/apps/github/repositories/{owner}/{name}/branches": {
+      "get": {
+        "tags": [
+          "Apps"
+        ],
+        "summary": "List branches for an authorized GitHub repository",
+        "description": "Lists branches for an authorized repository on the organization's connected GitHub App. Supports optional `?cursor=` pagination and `?workspace_id=` for multi-organization users.",
+        "operationId": "list_github_repository_branches",
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "description": "GitHub repository owner (organization or user login).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "GitHub repository name.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque pagination cursor returned as `next_cursor` by the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "description": "Optional workspace `UUIDv7` selecting which organization's GitHub connection to target.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubBranchesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required external service rejected the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/me/apps/{provider}": {
+      "get": {
+        "tags": [
+          "Apps"
+        ],
+        "summary": "Read an app status",
+        "description": "Returns `connected` or `not_connected` for one provider in the organization. Requires the `app:read` scope. An unknown provider returns 404 `UZ-APP-004`. ",
+        "operationId": "app_status",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider identifier, such as `slack` or `github`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "description": "Optional workspace `UUIDv7` selecting which organization's resources to target.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Apps"
+        ],
+        "summary": "Disconnect a provider from the organization",
+        "description": "Disconnects the provider and removes event routing from this organization. Repeating the request returns 204. Authorization at the provider remains active. Choose Connect to reconnect.",
+        "operationId": "app_disconnect",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider identifier, such as `slack` or `github`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "description": "Optional workspace `UUIDv7` selecting which organization's resources to target.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/me/apps/{provider}/connect": {
+      "post": {
+        "tags": [
+          "Apps"
+        ],
+        "summary": "Get a provider connection URL",
+        "description": "Returns a URL for connecting the organization to the provider. Open the URL in a browser. An unknown provider returns 404 `UZ-APP-004`. An unavailable provider returns 503 `UZ-APP-001`. ",
+        "operationId": "app_connect",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider identifier, such as `slack` or `github`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "description": "Optional workspace `UUIDv7` selecting which organization's resources to target.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRedirect"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/tenants/me/billing": {
       "get": {
         "tags": [
@@ -11207,740 +11941,6 @@
           },
           "403": {
             "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/tenants/me/connectors": {
-      "get": {
-        "tags": [
-          "Connectors"
-        ],
-        "summary": "List connectors for the organization",
-        "description": "Returns the providers available to the organization. Each item shows whether its application is configured and the organization holds a saved connection, plus the connected account label when available. This read does not contact providers to check authorization health. Requires the `connector:read` scope.",
-        "operationId": "connector_catalog",
-        "parameters": [
-          {
-            "name": "workspace_id",
-            "in": "query",
-            "description": "Optional workspace `UUIDv7` selecting which organization's resources to target.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CatalogueEntry"
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/tenants/me/connectors/github/repositories": {
-      "get": {
-        "tags": [
-          "Connectors"
-        ],
-        "summary": "List authorized GitHub repositories for the organization",
-        "description": "Lists repositories accessible to the organization's connected GitHub App installation. Returns `connected: false` with an empty list when GitHub is not connected. Supports optional `?q=` filtering, `?cursor=` pagination, and `?workspace_id=` for multi-organization users.",
-        "operationId": "list_github_repositories",
-        "parameters": [
-          {
-            "name": "q",
-            "in": "query",
-            "description": "Optional case-insensitive substring filter over `owner/name`.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Opaque pagination cursor returned as `next_cursor` by the previous page.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace_id",
-            "in": "query",
-            "description": "Optional workspace `UUIDv7` selecting which organization's GitHub connection to target.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GithubRepositoriesResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the resource's current state",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "A required external service rejected the request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/tenants/me/connectors/github/repositories/{owner}/{name}/branches": {
-      "get": {
-        "tags": [
-          "Connectors"
-        ],
-        "summary": "List branches for an authorized GitHub repository",
-        "description": "Lists branches for an authorized repository on the organization's connected GitHub App. Supports optional `?cursor=` pagination and `?workspace_id=` for multi-organization users.",
-        "operationId": "list_github_repository_branches",
-        "parameters": [
-          {
-            "name": "owner",
-            "in": "path",
-            "description": "GitHub repository owner (organization or user login).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "name",
-            "in": "path",
-            "description": "GitHub repository name.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Opaque pagination cursor returned as `next_cursor` by the previous page.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace_id",
-            "in": "query",
-            "description": "Optional workspace `UUIDv7` selecting which organization's GitHub connection to target.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GithubBranchesResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the resource's current state",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "A required external service rejected the request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/tenants/me/connectors/{provider}": {
-      "get": {
-        "tags": [
-          "Connectors"
-        ],
-        "summary": "Read a connector status",
-        "description": "Returns `connected` or `not_connected` for one provider in the organization. Requires the `connector:read` scope. An unknown provider returns 404 `UZ-CONN-004`. ",
-        "operationId": "connector_status",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "description": "Provider identifier, such as `slack` or `github`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace_id",
-            "in": "query",
-            "description": "Optional workspace `UUIDv7` selecting which organization's resources to target.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConnectionView"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "Connectors"
-        ],
-        "summary": "Disconnect a provider from the organization",
-        "description": "Disconnects the provider and removes event routing from this organization. Repeating the request returns 204. Authorization at the provider remains active. Choose Connect to reconnect.",
-        "operationId": "connector_disconnect",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "description": "Provider identifier, such as `slack` or `github`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace_id",
-            "in": "query",
-            "description": "Optional workspace `UUIDv7` selecting which organization's resources to target.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No content"
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/tenants/me/connectors/{provider}/connect": {
-      "post": {
-        "tags": [
-          "Connectors"
-        ],
-        "summary": "Get a provider connection URL",
-        "description": "Returns a URL for connecting the organization to the provider. Open the URL in a browser. An unknown provider returns 404 `UZ-CONN-004`. An unavailable provider returns 503 `UZ-CONN-001`. ",
-        "operationId": "connector_connect",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "description": "Provider identifier, such as `slack` or `github`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace_id",
-            "in": "query",
-            "description": "Optional workspace `UUIDv7` selecting which organization's resources to target.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConsentRedirect"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have permission for this action",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the resource's current state",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12391,10 +12391,10 @@
     "/v1/tenants/me/mcp-servers": {
       "get": {
         "tags": [
-          "Connectors"
+          "Apps"
         ],
         "summary": "List organization remote MCP servers",
-        "description": "Lists every remote HTTPS MCP server configured in this organization. Requires the `connector:read` scope. Never returns saved token bytes.",
+        "description": "Lists every remote HTTPS MCP server configured in this organization. Requires the `app:read` scope. Never returns saved token bytes.",
         "operationId": "list_mcp_servers",
         "parameters": [
           {
@@ -12487,10 +12487,10 @@
       },
       "post": {
         "tags": [
-          "Connectors"
+          "Apps"
         ],
         "summary": "Register an organization remote MCP server",
-        "description": "Registers a remote HTTPS MCP server for fleets across the organization. Requires `connector:write` and, for credential-backed servers, `secret:write`. Inline tokens are write-only, sealed to the organization and server, and never returned.",
+        "description": "Registers a remote HTTPS MCP server for fleets across the organization. Requires `app:write` and, for credential-backed servers, `secret:write`. Inline tokens are write-only, sealed to the organization and server, and never returned.",
         "operationId": "create_mcp_server",
         "parameters": [
           {
@@ -12622,10 +12622,10 @@
     "/v1/tenants/me/mcp-servers/{server_id}": {
       "get": {
         "tags": [
-          "Connectors"
+          "Apps"
         ],
         "summary": "Read one organization remote MCP server",
-        "description": "Returns one configured remote HTTPS MCP server with its current strong `ETag`. Requires the `connector:read` scope.",
+        "description": "Returns one configured remote HTTPS MCP server with its current strong `ETag`. Requires the `app:read` scope.",
         "operationId": "get_mcp_server",
         "parameters": [
           {
@@ -12744,10 +12744,10 @@
       },
       "delete": {
         "tags": [
-          "Connectors"
+          "Apps"
         ],
         "summary": "Delete an organization remote MCP server",
-        "description": "Removes a remote HTTPS MCP server and its sealed inline token from this organization. Repeating the delete returns 204. Requires `connector:write` and, for a credential-backed server, `secret:write`.",
+        "description": "Removes a remote HTTPS MCP server and its sealed inline token from this organization. Repeating the delete returns 204. Requires `app:write` and, for a credential-backed server, `secret:write`.",
         "operationId": "delete_mcp_server",
         "parameters": [
           {
@@ -12842,10 +12842,10 @@
       },
       "patch": {
         "tags": [
-          "Connectors"
+          "Apps"
         ],
         "summary": "Update an organization remote MCP server",
-        "description": "Updates display name, endpoint URL, authentication config, inline token, or enabled state. Requires `connector:write`, the current `ETag` in `If-Match`, and `secret:write` for credential-backed settings. Omitting or leaving `token` blank preserves the saved token only when the normalized HTTPS endpoint, auth kind, and case-insensitive header name are unchanged; changing any of those requires a new token.",
+        "description": "Updates display name, endpoint URL, authentication config, inline token, or enabled state. Requires `app:write`, the current `ETag` in `If-Match`, and `secret:write` for credential-backed settings. Omitting or leaving `token` blank preserves the saved token only when the normalized HTTPS endpoint, auth kind, and case-insensitive header name are unchanged; changing any of those requires a new token.",
         "operationId": "update_mcp_server",
         "parameters": [
           {
@@ -13015,10 +13015,10 @@
     "/v1/tenants/me/mcp-servers/{server_id}/probe": {
       "post": {
         "tags": [
-          "Connectors"
+          "Apps"
         ],
         "summary": "Test connection and list tools on an organization MCP server",
-        "description": "Connects to the configured remote HTTPS MCP server, runs `initialize` and `tools/list`, caches the discovered tool count, and returns the advertised tools. Requires `connector:write` and, for a credential-backed server, `secret:write`.",
+        "description": "Connects to the configured remote HTTPS MCP server, runs `initialize` and `tools/list`, caches the discovered tool count, and returns the advertised tools. Requires `app:write` and, for a credential-backed server, `secret:write`.",
         "operationId": "probe_mcp_server",
         "parameters": [
           {
@@ -16219,7 +16219,7 @@
             }
           },
           "502": {
-            "description": "GitHub repository verification failed (`UZ-CONN-003`)",
+            "description": "GitHub repository verification failed (`UZ-APP-003`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18512,7 +18512,7 @@
             }
           },
           "502": {
-            "description": "GitHub repository verification failed (`UZ-CONN-003`)",
+            "description": "GitHub repository verification failed (`UZ-APP-003`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21701,7 +21701,7 @@
           "Secrets"
         ],
         "summary": "Delete a secret from the workspace vault",
-        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`. Connected organization apps are managed under `/v1/tenants/me/connectors` and are not disconnected by deleting a workspace secret. The workspace's `encryption-checkpoint` returns 403 `UZ-VAULT-006` and stays.",
+        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`. Connected organization apps are managed under `/v1/tenants/me/apps` and are not disconnected by deleting a workspace secret. The workspace's `encryption-checkpoint` returns 403 `UZ-VAULT-006` and stays.",
         "operationId": "delete_workspace_secret",
         "parameters": [
           {
@@ -22640,6 +22640,27 @@
           }
         }
       },
+      "AppCallbackBody": {
+        "type": "object",
+        "description": "Optional JSON body sent by the dashboard relay on subscription app callbacks.\n\nCarries the Pushover subscription user key out of the URL query string so it\nis never captured in proxy or HTTP access logs.",
+        "properties": {
+          "pushover_unsubscribed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True when the subscriber unsubscribed at Pushover."
+          },
+          "pushover_user_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Subscription user key returned by Pushover."
+          }
+        },
+        "additionalProperties": false
+      },
       "AppIngressAnswer": {
         "oneOf": [
           {
@@ -23173,7 +23194,7 @@
       },
       "CatalogueEntry": {
         "type": "object",
-        "description": "One row of `GET …/connectors`.\n\nNo secret material and no field that could carry any: what the app is, and\nwhether it can be connected.",
+        "description": "One row of `GET …/apps`.\n\nNo secret material and no field that could carry any: what the app is, and\nwhether it can be connected.",
         "required": [
           "id",
           "archetype",
@@ -24700,30 +24721,9 @@
           }
         }
       },
-      "ConnectorCallbackBody": {
-        "type": "object",
-        "description": "Optional JSON body sent by the dashboard relay on subscription connector callbacks.\n\nCarries the Pushover subscription user key out of the URL query string so it\nis never captured in proxy or HTTP access logs.",
-        "properties": {
-          "pushover_unsubscribed": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "True when the subscriber unsubscribed at Pushover."
-          },
-          "pushover_user_key": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Subscription user key returned by Pushover."
-          }
-        },
-        "additionalProperties": false
-      },
       "ConsentRedirect": {
         "type": "object",
-        "description": "`POST …/connectors/{provider}/connect` — where a person is sent to consent.",
+        "description": "`POST …/apps/{provider}/connect` — where a person is sent to consent.",
         "required": [
           "install_url"
         ],
@@ -27930,7 +27930,7 @@
       },
       "EchoAnswer": {
         "type": "object",
-        "description": "The echo a connector handshake is answered with.\n\nOne key, named by the provider, carrying the value the provider sent.",
+        "description": "The echo a app handshake is answered with.\n\nOne key, named by the provider, carrying the value the provider sent.",
         "additionalProperties": {
           "type": "string",
           "description": "The provider's own challenge field, echoed under its own name."
@@ -28018,7 +28018,7 @@
             "items": {
               "$ref": "#/components/schemas/Mintable"
             },
-            "description": "Integration credentials this run may request when needed."
+            "description": "App credentials this run may request when needed."
           },
           "model_context_tokens": {
             "type": "integer",
@@ -28822,7 +28822,7 @@
       },
       "GithubBranchesResponse": {
         "type": "object",
-        "description": "`GET /v1/tenants/me/connectors/github/repositories/{owner}/{name}/branches`.",
+        "description": "`GET /v1/tenants/me/apps/github/repositories/{owner}/{name}/branches`.",
         "required": [
           "items"
         ],
@@ -28852,7 +28852,7 @@
       },
       "GithubRepositoriesResponse": {
         "type": "object",
-        "description": "`GET /v1/tenants/me/connectors/github/repositories`.",
+        "description": "`GET /v1/tenants/me/apps/github/repositories`.",
         "required": [
           "connected",
           "items"
@@ -29800,18 +29800,18 @@
         "required": [
           "run_id",
           "fencing_token",
-          "integration"
+          "app"
         ],
         "properties": {
+          "app": {
+            "type": "string",
+            "description": "Connected app that needs a credential."
+          },
           "fencing_token": {
             "type": "integer",
             "format": "int64",
             "description": "Current run fence proving the run still owns its fleet thread.",
             "minimum": 0
-          },
-          "integration": {
-            "type": "string",
-            "description": "Connected integration that needs a credential."
           },
           "run_id": {
             "type": "string",
@@ -29822,7 +29822,7 @@
               "string",
               "null"
             ],
-            "description": "An integration-specific narrowing the broker may honour."
+            "description": "An app-specific narrowing the broker may honour."
           }
         },
         "additionalProperties": false
@@ -29848,10 +29848,10 @@
       },
       "Mintable": {
         "type": "object",
-        "description": "An integration this run may request a short-lived credential for. Contains its identifier,\nnever a stored credential or token.",
+        "description": "An app this run may request a short-lived credential for. Contains its identifier,\nnever a stored credential or token.",
         "required": [
           "name",
-          "integration"
+          "app"
         ],
         "properties": {
           "allowed_hosts": {
@@ -29862,9 +29862,9 @@
             "description": "Canonical API destination hosts permitted to receive this minted token.\nEmpty fails closed so a minted token can never be sent to an arbitrary host. Beta: this field may change shape before it is stable.",
             "x-stability": "beta"
           },
-          "integration": {
+          "app": {
             "type": "string",
-            "description": "The integration the broker mints for. The workspace is server-derived."
+            "description": "The app the broker mints for. The workspace is server-derived."
           },
           "name": {
             "type": "string",
@@ -31298,7 +31298,7 @@
           },
           "origins": {
             "type": "object",
-            "description": "Optional connector-supplied clone origin URL per repository (for\nself-hosted / private instances like self-hosted GitLab or `code.storage`).",
+            "description": "Optional app-supplied clone origin URL per repository (for\nself-hosted / private instances like self-hosted GitLab or `code.storage`).",
             "additionalProperties": {
               "type": "string"
             },
@@ -31675,7 +31675,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/WorkspaceCapabilities",
-                "description": "Public names of integrations, MCP servers, and vault secrets already\navailable in this fleet's workspace (never secret values)."
+                "description": "Public names of apps, MCP servers, and vault secrets already\navailable in this fleet's workspace (never secret values)."
               },
               {
                 "type": "null"
@@ -33018,7 +33018,7 @@
           },
           "name": {
             "type": "string",
-            "description": "Human-readable display name (connector display name or vault secret name)."
+            "description": "Human-readable display name (app display name or vault secret name)."
           }
         }
       },

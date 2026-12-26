@@ -28,7 +28,7 @@ export const CONNECTOR_SERVICE_SLACK = "slack";
 export const CONNECTOR_SERVICE_JIRA = "jira";
 export const CONNECTOR_SERVICE_ZOHO = "zoho";
 
-const FIELD_INTEGRATION = "integration";
+const FIELD_APP = "app";
 const FIELD_REFRESH_TOKEN = "refresh_token";
 const FIELD_TEAM_ID = "team_id";
 const FIELD_TEAM_NAME = "team_name";
@@ -44,7 +44,7 @@ export interface ConnectorHandle {
 
 const LINEAR_HANDLE: ConnectorHandle = {
   name: CONNECTOR_CREDENTIAL_NAME,
-  data: { [FIELD_INTEGRATION]: CONNECTOR_SERVICE_LINEAR, [FIELD_REFRESH_TOKEN]: CONNECTOR_SERVICE_LINEAR },
+  data: { [FIELD_APP]: CONNECTOR_SERVICE_LINEAR, [FIELD_REFRESH_TOKEN]: CONNECTOR_SERVICE_LINEAR },
 };
 
 export const SLACK_TEAM_NAME = "Support desk";
@@ -52,7 +52,7 @@ export const SLACK_TEAM_NAME = "Support desk";
 export const SLACK_HANDLE: ConnectorHandle = {
   name: CONNECTOR_SERVICE_SLACK,
   data: {
-    [FIELD_INTEGRATION]: CONNECTOR_SERVICE_SLACK,
+    [FIELD_APP]: CONNECTOR_SERVICE_SLACK,
     [FIELD_TEAM_ID]: "support-desk",
     [FIELD_TEAM_NAME]: SLACK_TEAM_NAME,
     [FIELD_BOT_TOKEN]: CONNECTOR_SERVICE_SLACK,

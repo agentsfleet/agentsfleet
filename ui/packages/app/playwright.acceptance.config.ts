@@ -62,7 +62,7 @@ const POST_DEPLOY = SCOPE === SCOPE_POST_DEPLOY;
 const PRIME_SPECS = "**/prime-*.spec.ts";
 // Woken by GitHub and Slack themselves, which deliver to a deployed stack and
 // never to one a machine started for itself: post-deploy only.
-const DEPLOYED_ONLY_SPECS = ["**/prime-live-connectors.spec.ts"];
+const DEPLOYED_ONLY_SPECS = ["**/prime-live-apps.spec.ts"];
 
 // ── Suite groups ─────────────────────────────────────────────────────────────
 // preflight  — environment prerequisites + auth wire (_smoke). Everything else

@@ -112,7 +112,7 @@ describe("HttpClient", () => {
       fetchImpl: async () =>
         new Response(
           JSON.stringify({
-            error_code: "UZ-FLEET-001",
+            error_code: "UZ-AGT-012",
             detail: "Review this draft before saving",
             request_id: "req_review",
           }),
@@ -121,7 +121,7 @@ describe("HttpClient", () => {
       check: (fail: unknown) => {
         expect(fail).toMatchObject({
           _tag: "ServerError",
-          code: "UZ-FLEET-001",
+          code: "UZ-AGT-012",
           requestId: "req_review",
           suggestion: "verify the request payload and retry",
         });

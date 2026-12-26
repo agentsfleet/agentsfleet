@@ -27,14 +27,6 @@ pub enum NullablePatch {
     Set(String),
 }
 
-impl NullablePatch {
-    /// Whether the caller explicitly provided this field (either `null` or a string).
-    #[must_use]
-    pub const fn is_present(&self) -> bool {
-        !matches!(self, Self::Absent)
-    }
-}
-
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "garde custom validator signature takes &Context"

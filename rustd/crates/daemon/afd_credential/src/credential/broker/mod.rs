@@ -46,7 +46,7 @@ use self::cache::{Cached, PerToken, Refused};
 pub use self::vendors::{Exchanger, Lifetimes, Vendors};
 use crate::credential::github::GithubAccess;
 use crate::credential::outcome::{Minted, Outcome, Retry};
-use crate::secrets::connector::{Connector, Connectors, Exchange, FIELD_INTEGRATION};
+use crate::secrets::connector::{Connector, Connectors, Exchange, FIELD_APP};
 
 /// How many live tokens the process holds when nothing configures it.
 ///
@@ -61,7 +61,7 @@ pub const MAX_CACHED_TOKENS: u64 = 8192;
 /// A RECONNECT changes something else — the connect callbacks stamp
 /// `connected_at_ms` — and correctly misses.
 ///
-/// These are the stored handle's own keys, written by `afd_connector`'s grant
+/// These are the stored handle's own keys, written by `afd_app`'s grant
 /// parser; a stored blob keeps its spelling, so `expires_at_ms` stays here.
 const ROTATING_FIELDS: [&str; 3] = [
     af_core::credential::FIELD_REFRESH_TOKEN,
@@ -245,7 +245,7 @@ impl Broker {
     }
 
     fn resolve(&self, handle: &Value) -> Option<&dyn Connector> {
-        let name = handle.get(FIELD_INTEGRATION)?.as_str()?;
+        let name = handle.get(FIELD_APP)?.as_str()?;
         self.connectors.resolve(name)
     }
 }

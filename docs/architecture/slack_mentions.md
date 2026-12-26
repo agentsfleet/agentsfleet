@@ -7,7 +7,7 @@ executable: false
 
 # Slack mentions
 
-To see how a Slack message reaches a fleet, follow the [`live-connectors` example](../../tests/fixtures/fleets/live-connectors.json).
+To see how a Slack message reaches a fleet, follow the [`live-apps` example](../../tests/fixtures/fleets/live-apps.json).
 For setup, see [Connect Slack](https://docs.agentsfleet.net/workspaces/integrations).
 
 ## What it is
@@ -24,7 +24,7 @@ The daemon sends the question to that fleet and posts its answer in the same thr
 | What about private channels and direct messages? | The daemon uses `groups:history` to read private threads (`G...`). Direct messages (`message.im` on `D...`) can reach active fleets across the workspace. |
 | Who posts the answer? | The daemon uses the workspace's bot token. The fleet never holds a Slack credential. |
 | What scopes does the app ask for? | The `scopes` of the `slack` entry in [`apps.json`](../../playbooks/operations/apps/apps.json) |
-| Who can answer an approval in Slack? | The daemon checks `connector.person_links` before accepting a button click. The Slack user must link to a current workspace member. |
+| Who can answer an approval in Slack? | The daemon checks `app.person_links` before accepting a button click. The Slack user must link to a current workspace member. |
 | How does the daemon recognize a retry? | Slack repeats the same signed identifiers. The daemon uses `<team_id>:<event_id>` as the turn key. |
 
 ## Why it exists
@@ -39,7 +39,7 @@ One bot serves every fleet, so the first word after the bot can tell the daemon 
 | | Slack connector | Notice owner | Subscription |
 |---|---|---|---|
 | What it is | The workspace's Slack credential and link to a Slack team | The fleet the daemon uses to send fixed notices | A fleet's `mention` trigger row |
-| Where it lives | Vault handle and `connector.installs` | The existing `connector.channels` row | `fleet.triggers` with kind `mention`, source `slack` and one channel ID |
+| Where it lives | Vault handle and `app.connections` | The existing `app.channels` row | `fleet.triggers` with kind `mention`, source `slack` and one channel ID |
 | Who creates it | A workspace administrator selects **Connect** | The daemon picks an existing subscriber on the first notice | The fleet calls `trigger_add`. You can remove it under **Wakes on**. |
 | What it proves | The daemon can use the workspace's connector | The fleet can carry notices. That alone gives it no right to start a turn or call a model. | The fleet can receive mentions in this channel |
 
@@ -53,7 +53,7 @@ Person           Slack                 agentsfleetd                         Post
   |               |-- signed app_mention -->|                                   |
   |               |                         | check signature, 5-minute window  |
   |               |                         | drop edits, own posts and replays |
-  |               |                         |-- team_id -> connector.installs ->|
+  |               |                         |-- team_id -> app.connections ->|
   |               |                         |<------------- workspace ----------|
   |               |                         |-- channel's mention rows -------->|
   |               |                         | match the leading name            |
@@ -89,7 +89,7 @@ All eligible fleets follow the same routing rule, with no special GitHub-write c
 The [route](../../rustd/crates/daemon/afd_ingress/src/slack/route.rs) matches names, and the [mention handler](../../rustd/crates/daemon/afd_api_ingress/src/handler/mention/mod.rs) creates the turn.
 
 A notice uses fixed text and follows the same delivery path as an answer.
-The daemon looks up the notice owner in `connector.channels`.
+The daemon looks up the notice owner in `app.channels`.
 If none exists, the daemon picks an active subscriber for the first notice without creating a fleet.
 
 The owner must match the current workspace and Slack team.
@@ -115,7 +115,7 @@ The turn stores `slack` as the provider and `{team_id, channel_id, thread_ts}` a
 `thread_ts` identifies the original thread or the mention itself if it started the thread.
 If the run asks a question or requests access, the resumed turn keeps that address.
 
-When the run reports, the report transaction writes one `loops.done_connector_turns` row for that destination.
+When the run reports, the report transaction writes one `loops.done_app_turns` row for that destination.
 The outbound worker posts it with `chat.postMessage`, under a 5 s deadline ([outbound deliveries](data_flow.md#outbound-deliveries)).
 A failed run with no answer, or a turn refused before it ran, owes the thread one fixed notice instead.
 
@@ -141,11 +141,11 @@ If Slack cannot return the thread, the worker posts again.
 - An app posting as a real user can wake a fleet. The daemon drops its own replies and skips mentions when it lacks the bot user ID.
 - The model sees outside content in alerts. Workspace access restrictions, the repair-branch write rule and the fleet's network policy still limit the run.
 - Repeated app mentions can start paid runs until the workspace runs out of credit.
-- The daemon accepts approval clicks only when `connector.person_links` links the Slack user to a current workspace member. A click whose payload names no Slack team or no Slack user is refused.
+- The daemon accepts approval clicks only when `app.person_links` links the Slack user to a current workspace member. A click whose payload names no Slack team or no Slack user is refused.
 
 ## Related pages
 
-- [Connectors](connectors.md) explains how to connect Slack and where to find the signing secret.
+- [Connectors](apps.md) explains how to connect Slack and where to find the signing secret.
 - [Fleets](user_flow.md) explains how a fleet adds a `mention` row and reaches other fleets by name.
 - [Data flow](data_flow.md) follows an event from receipt to reply.
 - [Memory](memory.md) describes what a subscribed fleet keeps across threads.

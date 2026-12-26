@@ -15,7 +15,7 @@ use crate::e2e::GOOD_KEK;
 /// The GitHub connection handle a workspace holds: the App installation the
 /// broker mints for. Its ids are never dialled; [`MintedToken`] answers.
 pub(super) fn github_handle(installation: &str) -> String {
-    format!(r#"{{"integration":"github","app_id":"7","installation_id":"{installation}"}}"#)
+    format!(r#"{{"app":"github","app_id":"7","installation_id":"{installation}"}}"#)
 }
 
 /// A fresh installation id per scenario.
@@ -83,15 +83,11 @@ pub(super) async fn seed_install(
             .fetch_one(&mut *connection)
             .await
             .expect("workspace tenant");
-    InstallSeed::new(
-        afd_connector::Provider::GitHub.id(),
-        installation,
-        &tenant_id,
-    )
-    .at(now)
-    .insert(&mut *connection)
-    .await
-    .expect("the routing row must insert");
+    InstallSeed::new(afd_app::Provider::GitHub.id(), installation, &tenant_id)
+        .at(now)
+        .insert(&mut *connection)
+        .await
+        .expect("the routing row must insert");
 }
 
 /// Seals `body` into the workspace's vault under `name` as a `CustomSecret`.

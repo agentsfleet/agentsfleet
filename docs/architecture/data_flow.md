@@ -19,7 +19,7 @@ Each **attempt** is one run that tries to answer a turn.
 
 When the work finishes, `agentsfleetd` moves the turn to `loops.done_turns` with the same ID.
 It records the report, usage and any reply it owes in one transaction.
-For Slack, look for the matching `loops.done_connector_turns` row to check delivery.
+For Slack, look for the matching `loops.done_app_turns` row to check delivery.
 
 | Question | Answer |
 |---|---|
@@ -29,7 +29,7 @@ For Slack, look for the matching `loops.done_connector_turns` row to check deliv
 | What carries the wake-ups? | Core NATS, the message bus; a lost signal costs latency, never work |
 | What happens to a person's message sent while a run is live? | It folds into a live chat run, or starts a chat run while only task runs are live |
 | What happens when a run asks a person something? | The turn settles `waiting`, and the person's answer writes a new turn |
-| How does an answer reach Slack? | The report writes a `loops.done_connector_turns` row, and the outbound worker posts it |
+| How does an answer reach Slack? | The report writes a `loops.done_app_turns` row, and the outbound worker posts it |
 | Can the live view lose frames? | Yes; the client backfills from the turns list |
 
 The [thread model](thread_model.md) describes the columns in each table.
@@ -119,7 +119,7 @@ The reply destination on that turn tells the worker which thread should receive 
 | `question_answer` | Approve, Deny or an answer on a card | `continuation:<waiting_turn_id>` | The card's action | Inherited from the waiting turn |
 | `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | None |
 | `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, question) | `durable_task_report:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
-| `slack_mention` | `POST /v1/connectors/slack/events` | `slack:<team_id>:<user>` | `<team_id>:<event_id>` | The Slack thread |
+| `slack_mention` | `POST /v1/apps/slack/events` | `slack:<team_id>:<user>` | `<team_id>:<event_id>` | The Slack thread |
 | `subagent_invoke` | Runner `invoke_subagent` verb | `subagent:<parent_run_id>` | `<parent_run_id>:<operation_id>` | Parent lane inbox |
 | `subagent_message` | Runner `send_message` verb | `subagent:<sender_lane_id>` | `<target_lane_id>:<operation_id>` | None |
 
@@ -143,7 +143,7 @@ Replaying the report keeps the existing question and delivery.
 
 Webhook routes verify signatures and ignore the `Authorization` header.
 A webhook's `event_id` is the SHA-256 hash of the signed body, or the Svix delivery ID for `svix-v1`.
-[Connectors](connectors.md#github-app-from-install-to-a-routed-event) explains how the daemon finds the fleets for a GitHub App event.
+[Connectors](apps.md#github-app-from-install-to-a-routed-event) explains how the daemon finds the fleets for a GitHub App event.
 
 For [rejected deliveries](https://docs.agentsfleet.net/api-reference/error-codes#UZ-WH-020), `UZ-WH-020` indicates a configuration problem.
 `UZ-WH-010` indicates a bad signature and `UZ-WH-011` a stale timestamp.
@@ -252,7 +252,7 @@ That turn stays closed too.
 
 ### Outbound deliveries
 
-The report writes a `loops.done_connector_turns` row only when the turn carries a reply destination.
+The report writes a `loops.done_app_turns` row only when the turn carries a reply destination.
 The row is unique on `(fleet_id, turn_id)`, so a replayed report owes one delivery.
 
 The outbound worker claims deliveries in order within each `(provider, workspace_id)` pair.

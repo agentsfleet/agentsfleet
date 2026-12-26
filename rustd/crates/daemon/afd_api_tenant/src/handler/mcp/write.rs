@@ -7,7 +7,7 @@ use std::sync::Arc;
 use af_core::error_code;
 use af_crypto::secret::SecretString;
 use afd_api_wire::mcp::{CreateMcpServerRequest, NullablePatch, PatchMcpServerRequest};
-use afd_connector::mcp::{
+use afd_app::mcp::{
     AuthKind, McpEndpointUrl, McpServerPatch, McpSlug, NewMcpServer, validate_create_auth,
     validate_display_name,
 };
@@ -21,18 +21,18 @@ use super::{EVENT_WRITE, parse_if_match, parse_server_id, respond_record};
 use crate::auth::{Acting, OrgContext};
 use crate::handler::Refusal;
 use crate::handler::input::{body as parse_body, expected};
-use crate::services::{TenantPlane, WorkspaceConnectors as _};
+use crate::services::{TenantPlane, WorkspaceApps as _};
 
 /// `POST /v1/tenants/me/mcp-servers`.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
     path = "/v1/tenants/me/mcp-servers",
-    tag = afd_http::openapi::tag::CONNECTORS,
+    tag = afd_http::openapi::tag::APPS,
     operation_id = "create_mcp_server",
     summary = "Register an organization remote MCP server",
     description = concat!(
         "Registers a remote HTTPS MCP server for fleets across the organization. ",
-        "Requires `connector:write` and, for credential-backed servers, `secret:write`. ",
+        "Requires `app:write` and, for credential-backed servers, `secret:write`. ",
         "Inline tokens are write-only, sealed to the organization and server, and never returned.",
     ),
     params(afd_http::openapi::query::OptionalWorkspace),
@@ -107,12 +107,12 @@ pub(crate) async fn create<D: TenantPlane>(
 #[cfg_attr(feature = "openapi", utoipa::path(
     patch,
     path = "/v1/tenants/me/mcp-servers/{server_id}",
-    tag = afd_http::openapi::tag::CONNECTORS,
+    tag = afd_http::openapi::tag::APPS,
     operation_id = "update_mcp_server",
     summary = "Update an organization remote MCP server",
     description = concat!(
         "Updates display name, endpoint URL, authentication config, inline token, or enabled state. ",
-        "Requires `connector:write`, the current `ETag` in `If-Match`, and `secret:write` for credential-backed settings. ",
+        "Requires `app:write`, the current `ETag` in `If-Match`, and `secret:write` for credential-backed settings. ",
         "Omitting or leaving `token` blank preserves the saved token only when the normalized HTTPS endpoint, ",
         "auth kind, and case-insensitive header name are unchanged; changing any of those requires a new token.",
     ),
@@ -215,12 +215,12 @@ pub(crate) async fn update<D: TenantPlane>(
 #[cfg_attr(feature = "openapi", utoipa::path(
     delete,
     path = "/v1/tenants/me/mcp-servers/{server_id}",
-    tag = afd_http::openapi::tag::CONNECTORS,
+    tag = afd_http::openapi::tag::APPS,
     operation_id = "delete_mcp_server",
     summary = "Delete an organization remote MCP server",
     description = concat!(
         "Removes a remote HTTPS MCP server and its sealed inline token from this organization. ",
-        "Repeating the delete returns 204. Requires `connector:write` and, for a credential-backed server, `secret:write`.",
+        "Repeating the delete returns 204. Requires `app:write` and, for a credential-backed server, `secret:write`.",
     ),
     params(
         afd_http::openapi::path::McpServer,

@@ -53,7 +53,7 @@ describe("CLI tree — every documented route is reachable", () => {
     ["workspace", "show"], ["workspace", "delete"],
     ["api-keys", "create"], ["api-keys", "list"], ["api-keys", "revoke"], ["api-keys", "delete"],
     ["members", "list"], ["members", "show"], ["members", "invite"], ["members", "delete"], ["members", "accept"],
-    ["connections", "list"], ["connections", "show"],
+    ["apps", "list"], ["apps", "show"],
     ["fleet", "access", "list"], ["fleet", "access", "restrict"], ["fleet", "access", "allow"],
     ["fleet", "repos", "list"], ["fleet", "repos", "add"], ["fleet", "repos", "remove"],
     ["fleet", "schedule", "create"], ["fleet", "schedule", "list"], ["fleet", "schedule", "update"], ["fleet", "schedule", "delete"], ["fleet", "schedule", "show"],

@@ -72,18 +72,18 @@ If you do not see it, stop and record the step as a defect.
    You must see the fleet page read archived, and its **Fleets** row read **archived**.
    Then press **Delete fleet** in **Fleet actions**; you must land on **Fleets** with its row gone.
 
-## Check connector registrations
+## Check app registrations
 
 A provider checks `redirect_uri` against its own registered list, where no test can see it.
 An unauthenticated authorize call always returns the same login redirect, so a person verifies each provider once per environment.
 
-For each connector on **Integrations**, press **Connect** and read the first provider page.
+For each app on **Apps & tools**, press **Connect** and read the first provider page.
 The `redirect_uri` parameter in the address bar is the value under test.
 
 | What you see | Meaning |
 |---|---|
 | The provider's consent screen, or a return to Integrations | The registration matches. |
-| `redirect_uri is not associated with this application` (GitHub), `Invalid Redirect Uri` (Zoho), or any wording naming the redirect | Stale. Fix the provider's App settings, not the code. The daemon mints `https://<APP_HOST>/api/connectors/<provider>/callback`; stale ones usually hold `https://<API_HOST>/v1/connectors/<provider>/callback`. |
+| `redirect_uri is not associated with this application` (GitHub), `Invalid Redirect Uri` (Zoho), or any wording naming the redirect | Stale. Fix the provider's App settings, not the code. The daemon mints `https://<APP_HOST>/api/apps/<provider>/callback`; stale ones usually hold `https://<API_HOST>/v1/apps/<provider>/callback`. |
 | A provider page saying the app is unavailable | The platform app bag is missing or wrong for this environment; see `credentials_test.sh`. |
 | The provider's sign-in page | Nothing is proved. Sign in and read the next page, or record the provider as unclassified. Never read sign-in as a pass. |
 | Nothing happens, and the row still reads **Not connected** | A dashboard defect, not a registration one; record the provider as unclassified. |

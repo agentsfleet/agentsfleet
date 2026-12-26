@@ -1,6 +1,6 @@
 //! Which verbs the signed-ingress plane answers, and which it deliberately does not.
 //!
-//! `auth_handler_for` and `connector_handler_for` each return `Some` for the
+//! `auth_handler_for` and `app_handler_for` each return `Some` for the
 //! one verb this crate owns and `None` for every sibling, and the composition
 //! root reads that `None` as "ask the tenant plane". The split is an authority
 //! boundary, not an organisational one: the tenant verbs prove the CALLER with
@@ -10,14 +10,14 @@
 //! # What breaks if a `None` becomes a `Some`
 //!
 //! The verb starts being served by the plane that does not authenticate its
-//! caller. `ConnectorRoute::Connect` answered here would let anyone who can
+//! caller. `AppRoute::Connect` answered here would let anyone who can
 //! reach the ingress surface start an OAuth flow against a workspace they do
 //! not own.
 //! Neither shows up as a failure anywhere else — the route still resolves and
 //! still answers — which is why the roster is asserted rather than the shape.
 #![cfg(feature = "test-util")]
 
-use afd_http::route::{AuthRoute, ConnectorRoute};
+use afd_http::route::{AppRoute, AuthRoute};
 
 use crate::harness;
 
@@ -49,9 +49,9 @@ fn the_ingress_plane_answers_one_auth_verb_and_defers_the_session_family() {
 /// caller the tenant plane authenticates.
 #[test]
 fn the_ingress_plane_answers_one_connector_verb_and_defers_the_rest() {
-    for verb in ConnectorRoute::ALL.iter().copied() {
-        let served = afd_api_ingress::connector_handler_for::<Fleet>(verb).is_some();
-        let expected = matches!(verb, ConnectorRoute::Events);
+    for verb in AppRoute::ALL.iter().copied() {
+        let served = afd_api_ingress::app_handler_for::<Fleet>(verb).is_some();
+        let expected = matches!(verb, AppRoute::Events);
         assert_eq!(
             served, expected,
             "`{verb:?}` is served by the ingress plane: {served}, expected \

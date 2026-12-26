@@ -1,0 +1,289 @@
+//! What a BEAT moves.
+//!
+//! The sibling of `test_integration_runner_row.rs`, which proves what enrolment
+//! WRITES. The two were one file until it outgrew RULE FLL's cap, and the seam
+//! they were cut along is the same one that file's own documentation named:
+//! enrolment writes a row, a beat moves it. The shared fixtures and the
+//! enrolment/capability builders both halves need live in `support/`.
+//!
+//! Named `test_integration_*` so `make test-unit` compiles and lints these without
+//! needing a datastore, and `make test-integration` is the only lane that
+//! executes them.
+
+#![cfg(feature = "test-util")]
+#![expect(
+    clippy::expect_used,
+    reason = "test target: an unmet precondition should fail the test loudly"
+)]
+
+// Child of this suite, not a crate-root module: it reaches its parent
+// through `super::`, so it must stay nested here. The path is relative
+// to THIS file's directory, which the aggregator does not change.
+mod recovery;
+use crate::requests;
+use crate::support;
+use afd_runner::timing::RUNNER_OFFLINE_AFTER;
+use std::borrow::Cow;
+
+use af_core::id::Uuid7;
+
+use af_crypto::entropy::Entropy;
+use af_wire::runner::{
+    CapabilityReport, HeartbeatRequest, NetworkPolicy, SandboxTier, SelftestCheck, SelftestReport,
+};
+use afd_runner::reconcile::REASON_NO_CAPABILITY_REPORT;
+use afd_runner::{NO_REPORT, Runners, Verdict};
+
+use self::requests::{ONE_BEAT, capable, enrolment};
+use self::support::Fixtures;
+use crate::rows::Row;
+
+/// Asserts `runner`'s last beat landed on the database clock since this
+/// fixture opened: the row's liveness moved, and moved to `now()`.
+pub(super) async fn assert_seen_now(fixtures: &Fixtures, runner: &Uuid7) {
+    let seen = fixtures
+        .instant(Row::Runner(runner), "last_seen_at")
+        .await
+        .expect("an enrolled runner has a liveness column");
+    let now = fixtures.database_now().await;
+    assert!(
+        (fixtures.enrolled_at()..=now).contains(&seen),
+        "the beat stamped liveness with the database clock: {seen} outside {}..={now}",
+        fixtures.enrolled_at()
+    );
+}
+
+/// The first beat bumps liveness, stores the report, clears the verdict, and
+/// emits exactly one transition event.
+#[tokio::test]
+async fn test_the_first_beat_reports_and_comes_online() {
+    let fixtures = Fixtures::create().await;
+    let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowListEgress, 1);
+    let enrolled = fixtures
+        .runners()
+        .register(
+            &request,
+            "fixture:platform-operator",
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect("enrolment must succeed");
+    let runner = enrolled.runner_id.clone();
+
+    let beat = HeartbeatRequest {
+        capability_report: Some(capable()),
+        selftest: None,
+        parked: af_wire::runner::ParkedFleets::default(),
+        closing: false,
+        host: af_wire::runner::HostFacts::default(),
+    };
+    let first = fixtures
+        .runners()
+        .heartbeat(&enrolled.runner_id, &beat, None, fixtures.after(ONE_BEAT))
+        .await
+        .expect("a beat against a reachable datastore");
+
+    assert_eq!(
+        first.verdict,
+        Verdict::Healthy,
+        "a capable host clears its verdict"
+    );
+    assert!(!first.selftest_requested);
+    assert_eq!(
+        fixtures.text(Row::Runner(&runner), "degraded_reason").await,
+        None
+    );
+    assert_seen_now(&fixtures, &runner).await;
+    assert!(
+        fixtures
+            .text(Row::Runner(&runner), "capability_report")
+            .await
+            .is_some_and(|report| report.contains("firecracker")),
+        "the report the verdict was reconciled against is what gets stored"
+    );
+    assert_eq!(
+        fixtures.events(&runner).await,
+        vec!["runner_registered".to_owned(), "runner_online".to_owned()],
+        "a runner that had never been seen transitions exactly once"
+    );
+
+    fixtures.cleanup().await;
+}
+
+/// A steady beat writes liveness and writes NO history.
+///
+/// The property that keeps the event stream readable: an idle fleet beats every
+/// ten seconds per host, and a transition row per beat would bury every real
+/// transition under them.
+#[tokio::test]
+async fn test_a_steady_beat_writes_no_second_event() {
+    let fixtures = Fixtures::create().await;
+    let runner = enrolled_dev_runner(&fixtures).await;
+
+    // The first beat transitions; the second is a heartbeat inside the window.
+    for beat in 1..=2_u32 {
+        fixtures
+            .runners()
+            .heartbeat(&runner, &NO_REPORT, None, fixtures.after(ONE_BEAT * beat))
+            .await
+            .expect("a beat must not fail");
+    }
+
+    assert_eq!(
+        fixtures.events(&runner).await,
+        vec!["runner_registered".to_owned(), "runner_online".to_owned()],
+        "the second beat inside the freshness window is liveness, not history"
+    );
+
+    // A beat after the lapse threshold IS a transition, and gets its event.
+    let silence = RUNNER_OFFLINE_AFTER.saturating_mul(2);
+    fixtures
+        .age(Row::Runner(&runner), "last_seen_at", silence)
+        .await;
+    fixtures
+        .runners()
+        .heartbeat(&runner, &NO_REPORT, None, fixtures.after(ONE_BEAT * 3))
+        .await
+        .expect("a beat after a lapse must not fail");
+
+    assert_eq!(
+        fixtures.events(&runner).await.len(),
+        3,
+        "a host that went silent past the lapse threshold and came back is a \
+         real transition, and the stream says so"
+    );
+
+    fixtures.cleanup().await;
+}
+
+/// A beat carrying an unreadable report still counts as liveness.
+///
+/// A runner token must not be able to fail its own liveness by sending
+/// nonsense: a host that cannot beat is a host the fleet reads as dead, and
+/// that is a far worse outcome than a report this daemon ignores.
+#[tokio::test]
+async fn test_an_out_of_bounds_report_does_not_fail_the_beat() {
+    let fixtures = Fixtures::create().await;
+    let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1);
+    let enrolled = fixtures
+        .runners()
+        .register(
+            &request,
+            "fixture:platform-operator",
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect("enrolment must succeed");
+    let runner = enrolled.runner_id.clone();
+
+    // No sandbox fits in no memory: a bound of zero is outside the report's
+    // bounds, no claim a host could make.
+    let unreadable = CapabilityReport {
+        durable_tasks_v1: false,
+        sandboxes_max: Some(0),
+        ..capable()
+    };
+    let beat = HeartbeatRequest {
+        capability_report: Some(unreadable),
+        selftest: None,
+        parked: af_wire::runner::ParkedFleets::default(),
+        closing: false,
+        host: af_wire::runner::HostFacts::default(),
+    };
+
+    let answered = fixtures
+        .runners()
+        .heartbeat(&enrolled.runner_id, &beat, None, fixtures.after(ONE_BEAT))
+        .await
+        .expect("a malformed report must not fail the beat");
+
+    assert_eq!(
+        answered.verdict,
+        Verdict::Degraded {
+            reason: REASON_NO_CAPABILITY_REPORT
+        },
+        "the report was dropped, so the row still has no proven capability"
+    );
+    assert_eq!(
+        fixtures
+            .text(Row::Runner(&runner), "capability_report")
+            .await,
+        None,
+        "nothing out of bounds reaches the column"
+    );
+    assert_seen_now(&fixtures, &runner).await;
+
+    fixtures.cleanup().await;
+}
+
+/// Failures in optional beat work cannot turn a live host into an offline one.
+///
+/// This drives two independent failure seams in one beat: the self-test
+/// summary contradicts its checks, and the event identifier's entropy source
+/// refuses. The former must be ignored and the latter must fall back to the
+/// liveness-only statement. Neither is allowed to fail the request.
+#[tokio::test]
+async fn test_optional_heartbeat_failures_still_land_liveness() {
+    let fixtures = Fixtures::create().await;
+    let runner = enrolled_dev_runner(&fixtures).await;
+    let (entropy, entropy_control) = Entropy::new_mocked();
+    entropy_control.fail_next();
+    let runners = Runners::new(fixtures.database.clone(), entropy);
+    let inconsistent = HeartbeatRequest {
+        capability_report: None,
+        selftest: Some(SelftestReport {
+            checks: vec![SelftestCheck {
+                name: Cow::Borrowed("the sandbox launched"),
+                ok: true,
+                detail: Cow::Borrowed("the probe completed"),
+            }],
+            all_ok: false,
+            sandbox_tier: Cow::Borrowed("firecracker"),
+            network_policy: Cow::Borrowed("allow_all"),
+        }),
+        parked: af_wire::runner::ParkedFleets::default(),
+        closing: false,
+        host: af_wire::runner::HostFacts::default(),
+    };
+    let beat_at = fixtures.after(ONE_BEAT);
+
+    let answered = runners
+        .heartbeat(&runner, &inconsistent, None, beat_at)
+        .await
+        .expect("optional write failures must not fail liveness");
+
+    assert!(
+        !answered.selftest_requested,
+        "a refused unsolicited verdict does not fabricate an operator request"
+    );
+    assert_eq!(
+        fixtures
+            .text(Row::Runner(&runner), "(selftest->'checks')")
+            .await,
+        None,
+        "a contradictory verdict is not persisted"
+    );
+    // Entropy failure falls back to the liveness-only statement.
+    assert_seen_now(&fixtures, &runner).await;
+    assert_eq!(
+        fixtures.events(&runner).await,
+        vec!["runner_registered".to_owned()],
+        "without an event identifier, the fallback writes no false transition"
+    );
+
+    fixtures.cleanup().await;
+}
+
+async fn enrolled_dev_runner(fixtures: &Fixtures) -> Uuid7 {
+    let request = enrolment(SandboxTier::Firecracker, NetworkPolicy::AllowAll, 1);
+    fixtures
+        .runners()
+        .register(
+            &request,
+            "fixture:platform-operator",
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect("enrolment must succeed")
+        .runner_id
+}

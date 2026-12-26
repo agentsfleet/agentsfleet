@@ -316,7 +316,7 @@ async fn start_workers(
     Ok(())
 }
 
-fn spawn_webhook_drain(supervisor: &mut Supervisor, connectors: afd_connector::Connectors) {
+fn spawn_webhook_drain(supervisor: &mut Supervisor, connectors: afd_app::Connectors) {
     supervisor.spawn(crate::CONNECTOR_WEBHOOK_DRAIN, async move |token| {
         token.cancelled().await;
         connectors.shutdown_webhooks().await;

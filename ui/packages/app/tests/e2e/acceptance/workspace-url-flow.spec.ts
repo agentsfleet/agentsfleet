@@ -44,7 +44,7 @@ test.describe("workspace in the URL", () => {
     await expect(page.getByRole("heading", { name: /^apps & tools$/i })).toBeVisible();
     // The original bug: the connectors region failed to load ("Couldn't load
     // connectors"). It must render, with no load-failure banner.
-    await expect(page.getByTestId("integrations-connectors")).toBeVisible();
+    await expect(page.getByTestId("apps-catalog")).toBeVisible();
     await expect(page.getByText(/couldn'?t load connectors/i)).toHaveCount(0);
   });
 

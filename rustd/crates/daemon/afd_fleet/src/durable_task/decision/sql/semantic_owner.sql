@@ -46,5 +46,5 @@ WHERE c.id = $1 AND l.fleet_id = f.id AND l.workspace_id = f.workspace_id
          OR (a.input_run_id = l.id AND a.input_fence = c.fencing_token)))
     OR (a.status = $10 AND a.id = loops.root_asking_turn(l.fleet_id, l.turn_id, $9))
   )
-  AND (a.producer <> $5 OR connector.slack_person_allowed(a.workspace_id, a.actor, $6, $7, $8))
+  AND (a.producer <> $5 OR app.slack_person_allowed(a.workspace_id, a.actor, $6, $7, $8))
   AND (l.durable_task_id IS NULL OR fleet.durable_task_person_allowed(l.durable_task_id, $5, $6, $7, $8))

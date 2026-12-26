@@ -51,7 +51,7 @@ A lane is a group of checks with the same setup. Unit tests build their dependen
 For a test that needs Postgres or NATS, run `make test-integration`.
 Docker Compose starts Postgres and three NATS nodes (`ant`, `bee` and `elk`). The target resets the schemas before each run (`make/test-infra.mk`).
 
-Name the test binary or module `integration_*` so the unit suite skips it.
+Name the test binary or module `test_integration_*` so the unit suite skips it.
 Use `KEEP_TEST_STATE=1` only while investigating a failure. Rerun with a clean database before reporting the result.
 
 Check `CARGO_NEXTEST_VERSION` in the `Makefile` before installing `cargo nextest`. Use that value for `<version>` in `mise use -g cargo:cargo-nextest@<version>`.
@@ -60,9 +60,9 @@ Each profile in `rustd/.config/nextest.toml` selects tests by name. Nextest skip
 
 | Profile | Selects | Run by |
 |---|---|---|
-| `unit` | every test not named `integration_*` | `test-unit-rust-*`, and the guest crates' run as root |
-| `integration` | the `integration_*` tests that need neither the cluster alone nor a KVM host | `make test-integration` |
-| `exclusive` | `integration_bus_exclusive`, which stops a NATS node; one test at a time | `make test-integration`, as a second invocation |
+| `unit` | every test not named `test_integration_*` | `test-unit-rust-*`, and the guest crates' run as root |
+| `integration` | the `test_integration_*` tests that need neither the cluster alone nor a KVM host | `make test-integration` |
+| `exclusive` | `test_integration_bus_exclusive`, which stops a NATS node; one test at a time | `make test-integration`, as a second invocation |
 | `kvm` | the suites that start a runner in a microVM | `make test-integration-kvm` |
 | `drills` | `recovery_process`, which runs the runner as a process of its own; one drill at a time | `make test-integration-kvm`, as a second invocation |
 
@@ -85,13 +85,13 @@ The pre-push hook runs `lint-rustd` when a pushed path matches `*.rs` or `rustd/
 
 | Name | Needs a live datastore | Lane |
 |---|---|---|
-| a test binary `integration_<subject>`, or a module `integration_<subject>` | yes: Postgres, NATS or a booted daemon | `make test-integration` |
+| a test binary `test_integration_<subject>`, or a module `test_integration_<subject>` | yes: Postgres, NATS or a booted daemon | `make test-integration` |
 | any other | no | `make test-unit-rust` |
 | `*_suite.rs` | none of its own | the lane of each module it declares |
 
-If a unit test fails with Docker off, check the test binary and module names. Nextest selects integration tests when the binary or any segment of the test path starts with `integration_`.
+If a unit test fails with Docker off, check the test binary and module names. Nextest selects integration tests when the binary or any segment of the test path starts with `test_integration_`.
 
-In a mixed suite, name modules that need live services `integration_<subject>`. In `src/`, put those tests in `mod integration_<subject>`. Avoid `#[ignore]` for datastore or host requirements.
+In a mixed suite, name modules that need live services `test_integration_<subject>`. In `src/`, put those tests in `mod test_integration_<subject>`. Avoid `#[ignore]` for datastore or host requirements.
 
 If a new test never runs, check the crate's `Cargo.toml` for `autotests = false`.
 In those crates, declare each new `tests/*.rs` file in the crate's `*_suite.rs`.
@@ -111,7 +111,7 @@ If a test passes alone but fails in a group, check which rows it can see. Tests 
 |---|---|---|
 | ISO-1 | the assertion reads rows by identifier, or counts or lists them | mint every identifier the test writes or reads back; `Lane::isolated` mints and scopes a workspace and fleet |
 | ISO-2 | the assertion reads a deployment-wide set, such as assignment candidates | a private database, or runner labels no other test uses |
-| ISO-3 | a system-wide worker can change the premise, such as the outbound worker claiming `loops.done_connector_turns` lanes | hold the same named lock as the worker for the whole test; `Scenario` holds the placement guard as its last field |
+| ISO-3 | a system-wide worker can change the premise, such as the outbound worker claiming `loops.done_app_turns` lanes | hold the same named lock as the worker for the whole test; `Scenario` holds the placement guard as its last field |
 
 Prefer a private database or unique runner labels when either isolates your test. Holding a shared lock for the whole test (ISO-3) makes other tests wait.
 
@@ -137,7 +137,7 @@ Linux guest crates and sandbox conformance run in `kernel-sandbox-conformance` (
 
 CI runs the eight shards in parallel with `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>`. Each shard resets its test environment, runs `cargo llvm-cov` and writes `rustd/lcov-<shard>.info`. Rust's built-in runner, libtest, writes one profile per test binary.
 
-The `daemon` shard runs `integration_bus_exclusive` separately, one test at a time. To run all eight shards in sequence locally, use `make test-integration RUSTD_COVERAGE=1` without `RUSTD_SHARD`.
+The `daemon` shard runs `test_integration_bus_exclusive` separately, one test at a time. To run all eight shards in sequence locally, use `make test-integration RUSTD_COVERAGE=1` without `RUSTD_SHARD`.
 
 `make test-coverage-merge` combines the eight shard reports with all five kernel reports and checks coverage once. If the merge fails, check for a missing report or a report from another commit. Codecov displays `rust-afd` without a separate pass or fail status.
 

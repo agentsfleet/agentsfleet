@@ -510,4 +510,127 @@ describe("ConfigureBranchesDialog", () => {
       vi.useRealTimers();
     }
   });
+
+  it("enforces folder collision and 50-repo limits and wraps keyboard focus across search and checkboxes", async () => {
+    const fiftyOne = Array.from({ length: 51 }, (_, i) => ({
+      full_name: `acme/repo-${i}`,
+      default_branch: "main",
+      private: false,
+    }));
+    fetcher.mockResolvedValueOnce(
+      response({
+        connected: true,
+        items: [
+          { full_name: "acme/app", default_branch: "main", private: false },
+          { full_name: "beta/app", default_branch: "main", private: false },
+        ],
+        next_cursor: null,
+      }),
+    );
+    const view = render(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={[{ provider: "github", repository: "acme/app", base_branch: null }]}
+        mode="draft"
+        onCommit={vi.fn()}
+      />,
+    );
+    const search = await screen.findByRole("searchbox", { name: "Search GitHub repositories" });
+    const boxA = await screen.findByLabelText("acme/app");
+    const boxB = await screen.findByLabelText("beta/app");
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(boxB);
+    fireEvent.keyDown(boxB, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(boxA);
+    fireEvent.keyDown(boxA, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(boxA, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(boxB);
+
+    fireEvent.click(boxB);
+    expect(screen.getByRole("alert").textContent).toContain("Two repositories use the folder");
+    view.unmount();
+
+    fetcher.mockResolvedValueOnce(response({ connected: true, items: fiftyOne, next_cursor: null }));
+    render(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={fiftyOne.map((item) => ({ provider: "github", repository: item.full_name, base_branch: null }))}
+        mode="draft"
+        onCommit={vi.fn()}
+      />,
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain("Choose up to 50 repositories");
+  });
+
+  it("uses item-aligned branch select on short viewports and covers paginated search/loadMore", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as typeof window.matchMedia;
+    try {
+      fetcher.mockResolvedValueOnce(response({ items: [{ name: "main" }], default_branch: "main", next_cursor: null }));
+      const branchView = render(
+        <ConfigureBranchesDialog
+          open
+          onOpenChange={vi.fn()}
+          workspace={WORKSPACE}
+          repositories={[{ provider: "github", repository: "acme/alpha", base_branch: null }]}
+          onCommit={vi.fn()}
+        />,
+      );
+      await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByRole("combobox", { name: "Base branch for acme/alpha" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Other branch…" }));
+      expect(await screen.findByLabelText("Custom branch for acme/alpha")).toBeTruthy();
+      branchView.unmount();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+
+    // Paginated server search + selecting a search pick + loadMore while searching + empty Enter + abort.
+    const pendingSearch = Promise.withResolvers<Response>();
+    const pendingLoadMore = Promise.withResolvers<Response>();
+    fetcher
+      .mockResolvedValueOnce(response({ connected: true, items: [{ full_name: "acme/one", default_branch: "main", private: false }], next_cursor: "p2" }))
+      .mockResolvedValueOnce(response({ connected: true, items: [{ full_name: "acme/zebra", default_branch: "main", private: false }], next_cursor: "s2" }))
+      .mockResolvedValueOnce(response({ connected: true, items: [{ full_name: "acme/zebra-2", default_branch: "main", private: false }], next_cursor: "s3" }))
+      .mockReturnValueOnce(pendingLoadMore.promise)
+      .mockReturnValueOnce(pendingSearch.promise);
+
+    const view = render(
+      <RepositoryDirectoryDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        selected={[]}
+        mode="draft"
+        onCommit={vi.fn()}
+      />,
+    );
+    const search = await screen.findByRole("searchbox", { name: "Search GitHub repositories" });
+    await screen.findByLabelText("acme/one");
+
+    fireEvent.change(search, { target: { value: "zebra" } });
+    const zebra = await screen.findByLabelText("acme/zebra");
+    fireEvent.keyDown(zebra, { key: "Tab" });
+    fireEvent.click(zebra);
+    fireEvent.click(zebra);
+    fireEvent.click(screen.getByRole("button", { name: "Load more repositories" }));
+    await screen.findByLabelText("acme/zebra-2");
+
+    // Start loadMore and an in-flight debounced search, then unmount and flush both resolved promises so aborted branches execute.
+    fireEvent.click(screen.getByRole("button", { name: "Load more repositories" }));
+    fireEvent.change(search, { target: { value: "nomatch-xyz" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(5));
+    view.unmount();
+    pendingLoadMore.resolve(response({ connected: true, items: [], next_cursor: null }));
+    pendingSearch.resolve(response({ connected: true, items: [], next_cursor: null }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
 });

@@ -92,17 +92,6 @@ pub trait SortOrder: Copy + Sized {
     /// becomes a different one pages through data they did not ask for.
     fn parse(raw: &str) -> Option<Self>;
 
-    /// The ORDER BY clause, which is a literal of this crate's and never a
-    /// caller's.
-    ///
-    /// Always ends in the row id, and that is not decoration: two rows sharing
-    /// a creation millisecond need a tiebreak, or the seek below skips one of
-    /// them.
-    fn order_by(self) -> &'static str;
-
-    /// The row-value comparator the seek uses, which follows the direction.
-    fn comparator(self) -> Comparator;
-
     /// Which kind of boundary value a cursor for this ordering carries.
     fn boundary(self) -> BoundaryKind;
 }
@@ -135,7 +124,7 @@ pub trait Boundary<S: SortOrder> {
 
 mod cursor;
 
-pub use self::cursor::{BoundaryKind, Comparator, Cursor, InvalidCursor};
+pub use self::cursor::{BoundaryKind, Cursor, InvalidCursor};
 
 /// One list request's paging, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,9 +1,9 @@
 use af_core::id::Uuid7;
 use afd_api_wire::access::{namespace, resource_type, status};
+use afd_app::Catalogued;
+use afd_app::mcp::{AuthKind, McpServerRecord};
+use afd_app::registry::test_apps::{app_entry, native_app, read};
 use afd_approval::RestrictionRow;
-use afd_connector::Catalogued;
-use afd_connector::mcp::{AuthKind, McpServerRecord};
-use afd_connector::registry::test_apps::{app_entry, native_app, read};
 use afd_vault::{Classified, SecretSummary};
 use jiff::Timestamp;
 
@@ -52,7 +52,7 @@ fn mcp(n: u8, slug: &str, display_name: &str, enabled: bool) -> McpServerRecord 
     }
 }
 
-fn catalogued(app: &'static afd_connector::App, connected: bool) -> Catalogued {
+fn catalogued(app: &'static afd_app::App, connected: bool) -> Catalogued {
     Catalogued {
         app,
         configured: true,

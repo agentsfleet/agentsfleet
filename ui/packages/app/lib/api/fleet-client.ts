@@ -177,7 +177,7 @@ export function listGithubRepositories(
   if (options.query) params.set("q", options.query);
   if (options.cursor) params.set("cursor", options.cursor);
   return liveRequest(
-    {path: `/live/v1/tenants/me/connectors/github/repositories?${params}`},
+    {path: `/live/v1/tenants/me/apps/github/repositories?${params}`},
     GithubRepositoriesSchema,
     signal,
   );
@@ -192,7 +192,7 @@ export function listGithubBranches(
 ): Promise<GithubBranchesPage> {
   const params = new URLSearchParams({workspace_id: workspace});
   if (cursor) params.set("cursor", cursor);
-  const path = `/live/v1/tenants/me/connectors/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches?${params}`;
+  const path = `/live/v1/tenants/me/apps/github/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches?${params}`;
   return liveRequest({path}, GithubBranchesSchema, signal);
 }
 

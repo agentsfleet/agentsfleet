@@ -8,8 +8,8 @@
 //!
 //! # Why the retry is exercised through `deliver_with_retry` and not `run`
 //!
-//! `Worker::run` claims rows of `loops.done_connector_turns`, so its loop needs a live
-//! Postgres, and `tests/integration_claims/` grades it on the integration lane.
+//! `Worker::run` claims rows of `loops.done_app_turns`, so its loop needs a live
+//! Postgres, and `tests/test_integration_claims/` grades it on the integration lane.
 //! What is provable here without a server is the retry POLICY, which is the part that
 //! decides what a vendor sees — and it is worth proving here because the
 //! integration lane cannot make Slack answer 429 three times either.

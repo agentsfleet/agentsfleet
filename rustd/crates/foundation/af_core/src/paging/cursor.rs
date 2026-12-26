@@ -18,26 +18,6 @@ use jiff::Timestamp;
 use super::{CURSOR_SEPARATOR, INSTANT_END, TEXT_FORM_PREFIX};
 use crate::clock::whole_millis;
 
-/// Which direction a keyset seek walks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Comparator {
-    /// Ascending: rows after the boundary.
-    Ascending,
-    /// Descending: rows before it.
-    Descending,
-}
-
-impl Comparator {
-    /// The operator, as it appears in the statement.
-    #[must_use]
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            Self::Ascending => ">",
-            Self::Descending => "<",
-        }
-    }
-}
-
 /// What a cursor's boundary value is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoundaryKind {

@@ -160,7 +160,7 @@ fn every_post_carries_its_answer_marker() {
         metadata
             .and_then(|metadata| metadata.get("event_type"))
             .and_then(serde_json::Value::as_str),
-        Some(afd_connector::slack::ANSWER_EVENT_TYPE)
+        Some(afd_app::slack::ANSWER_EVENT_TYPE)
     );
     let payload = metadata.and_then(|metadata| metadata.get("event_payload"));
     for (field, expected) in [

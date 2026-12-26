@@ -272,7 +272,7 @@ test("an answer saves only the verified generated file from its recorded turn", 
 test("chooses repositories, configures branches, isolates cross-workspace drafts, and blocks disconnected GitHub sends", async ({page, chatProbe, isMobile}) => {
   const creates: unknown[] = [];
   let githubConnected = true;
-  await page.route("**/live/v1/tenants/me/connectors/github/repositories?*", route =>
+  await page.route("**/live/v1/tenants/me/apps/github/repositories?*", route =>
     route.fulfill({
       json: githubConnected
         ? {
@@ -287,7 +287,7 @@ test("chooses repositories, configures branches, isolates cross-workspace drafts
         : {connected: false, items: [], next_cursor: null},
     }),
   );
-  await page.route("**/live/v1/tenants/me/connectors/github/repositories/*/*/branches?*", route =>
+  await page.route("**/live/v1/tenants/me/apps/github/repositories/*/*/branches?*", route =>
     route.fulfill({
       json: {
         default_branch: "main",

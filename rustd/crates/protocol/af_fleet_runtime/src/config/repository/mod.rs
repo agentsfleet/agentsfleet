@@ -85,21 +85,6 @@ impl RepositoryBinding {
             .map_or(DEFAULT_PROVIDER, |(_, provider)| provider.as_ref())
     }
 
-    /// Builds a checkout binding from configured `(provider, repository, base_branch)`
-    /// rows and a run-mode [`Access`] level. Returns `None` when `entries` is empty.
-    #[must_use]
-    pub fn from_configured(
-        entries: impl IntoIterator<Item = (String, String, Option<String>)>,
-        access: Access,
-    ) -> Option<Self> {
-        Self::from_configured_with_origins(
-            entries
-                .into_iter()
-                .map(|(provider, repo, base)| (provider, repo, base, None)),
-            access,
-        )
-    }
-
     /// Builds a checkout binding from configured
     /// `(provider, repository, base_branch, origin)` rows and a run-mode [`Access`].
     #[must_use]

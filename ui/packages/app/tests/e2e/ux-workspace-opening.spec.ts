@@ -1,5 +1,5 @@
 import {expect, test} from "@playwright/test";
-import {CONNECTOR_FAILURE_COPY} from "@/lib/connectors/completion";
+import {CONNECTOR_FAILURE_COPY} from "@/lib/apps/completion";
 
 function prototype(route: string): string {
   return new URL(`../../../../../docs/human_app.html#${route}`, import.meta.url).href;

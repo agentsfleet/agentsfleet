@@ -289,8 +289,8 @@ function BranchRowItem({
             onCloseAutoFocus={event => {
               if (!focusCustom.current) return;
               focusCustom.current = false;
-              const input = document.getElementById(`${baseId}-custom-${index}`);
-              if (input) { event.preventDefault(); input.focus(); }
+              event.preventDefault();
+              document.getElementById(`${baseId}-custom-${index}`)?.focus();
             }}
           >
             <SelectItem

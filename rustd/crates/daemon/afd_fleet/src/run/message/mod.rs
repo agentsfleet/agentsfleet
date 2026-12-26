@@ -27,8 +27,8 @@ use af_core::id::Uuid7;
 use af_secrets::{RunCredentials, Scrub};
 use af_wire::message_verb::MessageRequest;
 use af_wire::turn::FleetSteerBody;
-use afd_connector::Provider;
-use afd_connector::slack::ChannelTarget;
+use afd_app::Provider;
+use afd_app::slack::ChannelTarget;
 use afd_outbound::Interim;
 use afd_vault::Kind;
 
@@ -230,7 +230,7 @@ impl RunService {
         let entries = self.vault.directory().list(workspace_id).await?;
         let enabled_mcp = {
             let mut connection = self.runs.pool().acquire().await?;
-            afd_connector::mcp::McpServers::list_enabled_on(&mut connection, tenant_id)
+            afd_app::mcp::McpServers::list_enabled_on(&mut connection, tenant_id)
                 .await
                 .map_err(crate::error::query("list enabled organization mcp servers"))?
         };

@@ -316,11 +316,11 @@ describe("test_library_trace_and_stage_schema — traceparent propagation", () =
       templatizeApiRoute("/v1/workspaces/ws_1/fleets/fl_2/memories/secret-mem-key"),
     ).toBe("/v1/workspaces/{param}/fleets/{param}/memories/{param}");
     expect(
-      templatizeApiRoute("/v1/tenants/me/connectors/jira/connect"),
-    ).toBe("/v1/tenants/me/connectors/{param}/connect");
+      templatizeApiRoute("/v1/tenants/me/apps/jira/connect"),
+    ).toBe("/v1/tenants/me/apps/{param}/connect");
     expect(
-      templatizeApiRoute("/v1/tenants/me/connectors/github/repositories/acme-private/secret-repo/branches"),
-    ).toBe("/v1/tenants/me/connectors/{param}/repositories/{param}/{param}/branches");
+      templatizeApiRoute("/v1/tenants/me/apps/github/repositories/acme-private/secret-repo/branches"),
+    ).toBe("/v1/tenants/me/apps/{param}/repositories/{param}/{param}/branches");
     expect(
       templatizeApiRoute("/v1/workspaces/ws_1/fleets/fl_2/repositories/01900000-0000-7000-8000-00000000beef"),
     ).toBe("/v1/workspaces/{param}/fleets/{param}/repositories/{id}");

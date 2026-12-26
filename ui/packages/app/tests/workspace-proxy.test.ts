@@ -186,8 +186,8 @@ it("whitelists and proxies organization GitHub repository and branch discovery r
   expect(matchTenantGithubRoute(["repositories", "agentsfleet", ".", "branches"], METHOD.get)).toBeUndefined();
   expect(matchTenantGithubRoute(["other"], METHOD.get)).toBeUndefined();
 
-  const {GET} = await import("../app/live/v1/tenants/me/connectors/github/[...resourcePath]/route");
-  const bad = await GET(new Request(`${APP_ORIGIN}/live/v1/tenants/me/connectors/github/other`), {
+  const {GET} = await import("../app/live/v1/tenants/me/apps/github/[...resourcePath]/route");
+  const bad = await GET(new Request(`${APP_ORIGIN}/live/v1/tenants/me/apps/github/other`), {
     params: Promise.resolve({resourcePath: ["other"]}),
   });
   expect(bad.status).toBe(404);
@@ -195,24 +195,24 @@ it("whitelists and proxies organization GitHub repository and branch discovery r
 
   upstream.mockResolvedValueOnce(response({connected: true, items: [], next_cursor: null}));
   const ok = await GET(
-    new Request(`${APP_ORIGIN}/live/v1/tenants/me/connectors/github/repositories?workspace_id=${WORKSPACE}&q=fleet&secret=drop`),
+    new Request(`${APP_ORIGIN}/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}&q=fleet&secret=drop`),
     {params: Promise.resolve({resourcePath: ["repositories"]})},
   );
   expect(ok.status).toBe(200);
   const target = new URL(upstream.mock.calls[0]?.[0]);
-  expect(target.pathname).toBe("/v1/tenants/me/connectors/github/repositories");
+  expect(target.pathname).toBe("/v1/tenants/me/apps/github/repositories");
   expect(target.search).toBe(`?workspace_id=${WORKSPACE}&q=fleet`);
 
   credential.mockResolvedValueOnce(null);
   const unauth = await GET(
-    new Request(`${APP_ORIGIN}/live/v1/tenants/me/connectors/github/repositories/agentsfleet/app/branches`),
+    new Request(`${APP_ORIGIN}/live/v1/tenants/me/apps/github/repositories/agentsfleet/app/branches`),
     {params: Promise.resolve({resourcePath: ["repositories", "agentsfleet", "app", "branches"]})},
   );
   expect(unauth.status).toBe(401);
 
   upstream.mockRejectedValueOnce(new Error("upstream down"));
   const failed = await GET(
-    new Request(`${APP_ORIGIN}/live/v1/tenants/me/connectors/github/repositories?workspace_id=${WORKSPACE}`),
+    new Request(`${APP_ORIGIN}/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}`),
     {params: Promise.resolve({resourcePath: ["repositories"]})},
   );
   expect(failed.status).toBe(502);

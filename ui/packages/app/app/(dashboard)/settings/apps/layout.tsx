@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { PageHeader, PageLayout, PageTitle } from "@agentsfleet/design-system";
 import { ArrowDownIcon, MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react/ssr";
-import { ConnectionDirectory } from "./components/IntegrationsConnectors";
+import { ConnectionDirectory } from "./components/AppsCatalogSection";
 import { CONNECT_APPS_COPY } from "./copy";
 
 export default function ConnectedAppsLayout({ children }: { children: ReactNode }) {

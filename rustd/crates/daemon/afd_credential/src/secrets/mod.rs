@@ -39,7 +39,7 @@ pub struct Mintable {
     /// The name the fleet declared it under.
     pub name: Box<str>,
     /// Which connector mints it, by the name the broker resolves.
-    pub integration: Box<str>,
+    pub app: Box<str>,
     /// Canonical destination API hosts permitted to receive minted tokens.
     pub allowed_hosts: Box<[Box<str>]>,
     /// Optional workspace-specific git clone origin URL supplied by the connector.
@@ -242,7 +242,7 @@ impl Declared {
             if let Some(connector) = connector::mintable(connectors, stored) {
                 self.mintable.push(Mintable {
                     name: name.into_boxed_str(),
-                    integration: connector.name().into(),
+                    app: connector.name().into(),
                     allowed_hosts: connector
                         .allowed_hosts()
                         .iter()
@@ -279,11 +279,11 @@ impl Declared {
                 .collect(),
             mintable: mintable
                 .into_iter()
-                .map(|(name, integration)| Mintable {
+                .map(|(name, app)| Mintable {
                     name: name.into(),
-                    integration: integration.into(),
+                    app: app.into(),
                     allowed_hosts: Registry::SHIPPED
-                        .resolve(integration)
+                        .resolve(app)
                         .map_or(&[][..], Connector::allowed_hosts)
                         .iter()
                         .map(|host| (*host).into())

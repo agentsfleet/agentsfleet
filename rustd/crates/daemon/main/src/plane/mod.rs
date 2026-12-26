@@ -106,7 +106,7 @@ impl ServingPlane {
 
     /// The connector plane whose in-flight background webhook registrations drain on shutdown.
     #[must_use]
-    pub const fn connectors(&self) -> &afd_connector::Connectors {
+    pub const fn connectors(&self) -> &afd_app::Connectors {
         &self.outbound.connectors
     }
 

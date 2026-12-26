@@ -75,7 +75,7 @@ function fleetMember(child: string | undefined, member: string | undefined, meth
   return REMOVABLE.has(child) && method === PROXY_METHOD.delete ? ORDINARY : undefined;
 }
 
-/** Whitelist for org-scoped GitHub discovery reads through `/live/v1/tenants/me/connectors/github/*`. */
+/** Whitelist for org-scoped GitHub discovery reads through `/live/v1/tenants/me/apps/github/*`. */
 export function matchTenantGithubRoute(parts: readonly string[], method: string): MatchedRoute | undefined {
   if (method !== PROXY_METHOD.get) return undefined;
   if (parts.length === 1 && parts[0] === SUFFIX.repositories) return GITHUB_REPOS;

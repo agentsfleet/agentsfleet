@@ -1,6 +1,6 @@
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
-use afd_connector::Provider;
+use afd_app::Provider;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::{

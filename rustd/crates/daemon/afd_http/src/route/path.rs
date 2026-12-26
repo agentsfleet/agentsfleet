@@ -60,7 +60,7 @@ mod tests {
         assert!(workspace_path!("/secrets").contains(WORKSPACE_PARAMETER));
         assert!(fleet_path!("/messages").contains(WORKSPACE_PARAMETER));
         assert_eq!(
-            Ownership::of(tenant_path!("/connectors")),
+            Ownership::of(tenant_path!("/apps")),
             Ownership::CurrentTenant
         );
         assert_eq!(

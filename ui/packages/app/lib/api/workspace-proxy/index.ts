@@ -53,7 +53,7 @@ function target(request: Request, workspace: string, parts: readonly string[], k
   return buildTarget(request, ["v1", "workspaces", workspace, ...parts], keys);
 }
 
-/** Authenticated read-only proxy for `/v1/tenants/me/connectors/github/{repositories,...}`. */
+/** Authenticated read-only proxy for `/v1/tenants/me/apps/github/{repositories,...}`. */
 export async function proxyTenantGithub(request: Request, context: TenantGithubContext): Promise<Response> {
   const {resourcePath} = await context.params;
   const route = matchTenantGithubRoute(resourcePath, request.method);
@@ -64,7 +64,7 @@ export async function proxyTenantGithub(request: Request, context: TenantGithubC
     const headers = new Headers({Authorization: `Bearer ${token}`, Accept: JSON_MEDIA_TYPE});
     const upstreamSignal = AbortSignal.any([request.signal, AbortSignal.timeout(proxyReadTimeoutMs())]);
     const upstream = await fetch(
-      buildTarget(request, ["v1", "tenants", "me", "connectors", "github", ...resourcePath], route.query),
+      buildTarget(request, ["v1", "tenants", "me", "apps", "github", ...resourcePath], route.query),
       {method: PROXY_METHOD.get, headers, signal: upstreamSignal, cache: "no-store", redirect: "error"},
     );
     return proxyResponse(upstream, upstream.body);

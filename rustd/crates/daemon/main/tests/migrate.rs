@@ -1,6 +1,6 @@
 //! `migrate` refuses without its own role, and says which knob.
 //!
-//! The live half — actually applying 47 migrations — is `integration_migrate/mod.rs`
+//! The live half — actually applying 47 migrations — is `test_integration_migrate/mod.rs`
 //! in `afd_db`, which owns the migrator and its parity oracle. What is asserted
 //! here is the SUBCOMMAND's contract: which knob it reads, which it does not,
 //! and what it renders.

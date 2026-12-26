@@ -58,7 +58,7 @@ Only `connector:webhook_refresh` runs an hourly sweep to renew expiring Jira dyn
 | `accept_loop` | `serve::listen` | Each connection gets a clone of the router. The task owns the listener. | `select!` lets cancellation interrupt `accept()` so the supervisor can join the task. |
 | One connection per socket | The accept loop | Its own request stream | The same token |
 | SSE response body | An HTTP handler | A stream permit and hub receivers, owned by the body | Dropping the body releases both |
-| `connector:outbound` | `outbound::spawn` | Lane heads of `loops.done_connector_turns`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
+| `connector:outbound` | `outbound::spawn` | Lane heads of `loops.done_app_turns`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
 | `connector:webhook_refresh` | `serve::start_workers`, after `connector:outbound` | Hourly sweep (starting 5 minutes after boot) renewing Jira dynamic webhooks older than 15 days | `select!` on the token and interval timer, then joined |
 | `connector_webhook_drain` | `serve::start_workers` | Bounded in-flight webhook dispatch queue during graceful shutdown | Drains in-flight webhook handlers on cancellation, then joined |
 | `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `loops.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand heartbeat reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
@@ -183,11 +183,11 @@ Lane operations lock `loops.threads` → `loops.active_turns` → `loops.runs` (
 | Retire a revoked runner | Locks the runner row. Foreign keys remove its connections and parks and clear the runner ID on its attempts. | `afd_runner`'s `delete_runner_if_in_state.sql` |
 
 Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `loops.threads`.
-Taking the lane first would meet delete in the opposite order (`afd_approval`'s `integration_resolve_behind_stop.rs`).
+Taking the lane first would meet delete in the opposite order (`afd_approval`'s `test_integration_resolve_behind_stop.rs`).
 
 A claim keeps the lock on a lane it passes over because another claim just won it.
 The run starting on that lane holds the runner's row and waits for the lane.
-So the claim takes the runner's row before any lane (`integration_a_task_starts_while_another_is_assigned_to_the_same_runner`).
+So the claim takes the runner's row before any lane (`test_integration_a_task_starts_while_another_is_assigned_to_the_same_runner`).
 
 Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`). Settlement and continuation insert into `loops.active_turns` commit in one flat transaction with no `SAVEPOINT` and without locking `fleet.fleets`.
 

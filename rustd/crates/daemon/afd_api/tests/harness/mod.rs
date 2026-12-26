@@ -32,7 +32,7 @@
 //! record what their suites assert on. Each carries test LOGIC no real store
 //! over a dead datastore could stand in for.
 //!
-//! A test that needs rows is an integration test, named `integration_*` and run
+//! A test that needs rows is an integration test, named `test_integration_*` and run
 //! by `make test-integration`. This harness is for everything BEFORE the first
 //! row is read.
 #![allow(
@@ -245,7 +245,7 @@ pub(crate) struct Fleet {
     ingress: HarnessIngress,
     signup_writeback: RecordingWriteback,
     schedules: SchedulePlane,
-    connectors: afd_connector::Connectors,
+    connectors: afd_app::Connectors,
     github: HarnessGithub,
     platform_admin: Option<Uuid7>,
     /// Opening a personal account, over whatever pool this fixture holds.
@@ -255,7 +255,7 @@ pub(crate) struct Fleet {
     /// Subjects passed to `on_user_deleted` during tests.
     evicted_subjects: Arc<std::sync::Mutex<Vec<String>>>,
     /// The dashboard base a connect relays through, parsed as boot parses it.
-    dashboard_base: afd_connector::Dashboard,
+    dashboard_base: afd_app::Dashboard,
     onboarding: Onboarding,
     approvals: Inbox,
     access: FleetAccessStore,

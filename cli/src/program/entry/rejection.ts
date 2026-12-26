@@ -108,8 +108,8 @@ const isLeaf = (root: CommandNode, path: ReadonlyArray<string>): boolean => {
   return node !== null && path.length > 0 && childrenOf(node).length === 0;
 };
 
-// The hint names the command that was actually reached: `connections pogo`
-// sends someone to `agentsfleet connections --help`, which lists the verbs
+// The hint names the command that was actually reached: `apps pogo`
+// sends someone to `agentsfleet apps --help`, which lists the verbs
 // they were choosing between, not the root list they have to search again.
 const suggestionFor = (root: CommandNode, path: ReadonlyArray<string>): string => {
   const scope = [CLI_NAME, ...path].join(" ");

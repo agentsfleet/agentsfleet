@@ -134,7 +134,7 @@ After a wipe, choose either route:
 2. Invite the fixture person with `agentsfleet members invite "$FIXTURE_EMAIL" --json`.
    Accept the returned invite ID as `$FIXTURE_EMAIL` through a short-lived Clerk session (`POST /v1/users/me/invites/<INVITE_ID>/accept`), then revoke the session immediately.
 3. Open **Apps & tools** (`$APP_URL/settings/apps`) in the owner's organization, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
-4. Confirm both apps show `connected: true` for `$FIXTURE_EMAIL` via `GET /v1/tenants/me/connectors?workspace_id=<WORKSPACE_ID>`, then run `deploy-dev.yml` (or rerun failed acceptance jobs).
+4. Confirm both apps show `connected: true` for `$FIXTURE_EMAIL` via `GET /v1/tenants/me/apps?workspace_id=<WORKSPACE_ID>`, then run `deploy-dev.yml` (or rerun failed acceptance jobs).
 
 **Direct fixture sign-in (fallback):**
 

@@ -42,7 +42,7 @@ impl Default for AuthTuning {
     fn default() -> Self {
         let identity = crate::identity::Timing::default();
         Self {
-            oauth_state_ttl_minutes: whole(afd_connector::Timing::default().state_ttl, MINUTE),
+            oauth_state_ttl_minutes: whole(afd_app::Timing::default().state_ttl, MINUTE),
             identity_timeout_seconds: whole(identity.provider_timeout, SECOND),
             jwks_fetch_timeout_seconds: whole(identity.key_set_timeout, SECOND),
             jwks_cache_hours: whole(identity.key_set_ttl, HOUR),

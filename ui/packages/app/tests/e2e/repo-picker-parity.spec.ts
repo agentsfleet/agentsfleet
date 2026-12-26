@@ -70,10 +70,10 @@ async function measureDialog(page: Page): Promise<DialogMetrics> {
 test("global Search, repo picker, and Configure branches match geometry across themes, 1440px, 375px, and 200% zoom", async ({ page, chatProbe, isMobile }) => {
   test.skip(isMobile, "Desktop matrix explicitly exercises 1440px, 375px, and 200% zoom viewports.");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.route("**/live/v1/tenants/me/connectors/github/repositories?*", route =>
+  await page.route("**/live/v1/tenants/me/apps/github/repositories?*", route =>
     route.fulfill({ json: REPOS }),
   );
-  await page.route("**/live/v1/tenants/me/connectors/github/repositories/*/*/branches?*", route =>
+  await page.route("**/live/v1/tenants/me/apps/github/repositories/*/*/branches?*", route =>
     route.fulfill({ json: BRANCHES }),
   );
 
@@ -197,7 +197,7 @@ test("global Search, repo picker, and Configure branches match geometry across t
 });
 
 test("filtered pages keep selections visible after clearing search and reject conflicting checkout folders", async ({page, chatProbe}) => {
-  await page.route("**/live/v1/tenants/me/connectors/github/repositories?*", route => {
+  await page.route("**/live/v1/tenants/me/apps/github/repositories?*", route => {
     const params = new URL(route.request().url()).searchParams;
     const query = params.get("q");
     const second = params.get("cursor") === "100";

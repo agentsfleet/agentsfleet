@@ -15,7 +15,7 @@ use crate::policy::access::Restrictions;
 
 /// Builds wire MCP server policy descriptors from enabled workspace servers.
 pub(super) fn build_mcp_policies(
-    enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
+    enabled_mcp: &[afd_app::mcp::EnabledMcpServer],
 ) -> Vec<af_wire::policy::McpServerPolicy<'_>> {
     enabled_mcp
         .iter()
@@ -32,14 +32,14 @@ pub(super) fn build_mcp_policies(
 /// Hosted MCP `connection` rows allowed to deliver their `access_token` only
 /// because an enabled MCP server points directly at that provider's `mcp_resource`.
 pub(in crate::run) fn hosted_mcp_allowed(
-    enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
+    enabled_mcp: &[afd_app::mcp::EnabledMcpServer],
 ) -> BTreeSet<&str> {
     enabled_mcp
         .iter()
         .filter_map(|server| {
             let resource = server.provider?.mcp_resource()?;
             let direct = resource == server.endpoint_url
-                && server.auth_kind == afd_connector::mcp::AuthKind::BearerSecret;
+                && server.auth_kind == afd_app::mcp::AuthKind::BearerSecret;
             direct.then_some(server.secret_name.as_deref()?)
         })
         .collect()
@@ -71,7 +71,7 @@ pub(super) fn collect_workspace_secret_names<'a>(
 /// server credentials (inline `mcp:<id>` tokens and hosted-MCP connections).
 pub(super) fn collect_tenant_secret_names<'a>(
     restrictions: &Restrictions,
-    enabled_mcp: &'a [afd_connector::mcp::EnabledMcpServer],
+    enabled_mcp: &'a [afd_app::mcp::EnabledMcpServer],
     hosted_mcp: &BTreeSet<&str>,
     org_connection_names: &'a [String],
     connectors: &dyn Connectors,
@@ -94,7 +94,7 @@ pub(super) fn collect_tenant_secret_names<'a>(
 
 fn push_mcp_names<'a>(
     names: &mut Vec<&'a str>,
-    enabled_mcp: &'a [afd_connector::mcp::EnabledMcpServer],
+    enabled_mcp: &'a [afd_app::mcp::EnabledMcpServer],
     hosted_mcp: &BTreeSet<&str>,
 ) {
     for server in enabled_mcp {
@@ -110,7 +110,7 @@ fn push_mcp_names<'a>(
 
 pub(super) fn build_workspace_capabilities(
     declared: &afd_credential::secrets::Declared,
-    enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
+    enabled_mcp: &[afd_app::mcp::EnabledMcpServer],
     network: crate::policy::Network,
 ) -> Option<af_wire::run::WorkspaceCapabilities<'static>> {
     let mut sign_ins = mintable_sign_ins(declared, network);
@@ -186,7 +186,7 @@ fn append_static_sign_ins(
 /// or backed by a restricted vault secret (`vault` namespace), as well as
 /// hosted MCP servers when no `workspace_mcp` preparer is wired.
 pub(super) fn filter_enabled_mcp(
-    enabled_mcp: &mut Vec<afd_connector::mcp::EnabledMcpServer>,
+    enabled_mcp: &mut Vec<afd_app::mcp::EnabledMcpServer>,
     restrictions: &Restrictions,
     has_workspace_mcp: bool,
 ) {
@@ -206,8 +206,8 @@ pub(super) fn filter_enabled_mcp(
 mod tests {
     use std::collections::BTreeSet;
 
-    use afd_connector::mcp::{AuthKind, EnabledMcpServer};
-    use afd_connector::registry::test_apps::hosted_app;
+    use afd_app::mcp::{AuthKind, EnabledMcpServer};
+    use afd_app::registry::test_apps::hosted_app;
     use serde_json::json;
 
     use super::{append_static_sign_ins, filter_enabled_mcp, push_mcp_names};

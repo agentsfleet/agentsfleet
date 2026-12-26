@@ -2,7 +2,7 @@
 //! `History` picks between.
 //!
 //! What each text returns and how Postgres plans it are graded live, in
-//! `tests/integration_list_plans/mod.rs`; this keeps the files in step with
+//! `tests/test_integration_list_plans/mod.rs`; this keeps the files in step with
 //! each other and that suite's list complete.
 
 use super::*;

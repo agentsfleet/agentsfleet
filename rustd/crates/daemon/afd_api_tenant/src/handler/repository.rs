@@ -25,7 +25,7 @@ use serde::Deserialize;
 
 use crate::auth::WorkspaceContext;
 use crate::handler::Refusal;
-use crate::handler::connector::github::github_discovery_refusal;
+use crate::handler::app::github::github_discovery_refusal;
 use crate::handler::fleet::detail::{FleetPath, parse_fleet_id};
 use crate::services::{FleetRepositories as _, GithubDirectory as _, TenantPlane};
 
@@ -122,7 +122,7 @@ pub(crate) async fn list<D: TenantPlane>(
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
-        (status = 502, description = "GitHub repository verification failed (`UZ-CONN-003`)"),
+        (status = 502, description = "GitHub repository verification failed (`UZ-APP-003`)"),
         afd_http::openapi::GuardedFailures,
     ),
 ))]

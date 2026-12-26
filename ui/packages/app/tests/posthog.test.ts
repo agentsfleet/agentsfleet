@@ -437,18 +437,18 @@ describe("app analytics", () => {
       pathname: "/credentials",
       emit: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
         mod.captureProductEvent(
-          EVENTS.integration_requested,
-          { integration_id: "zoho", integration_name: "Zoho" },
-          { setPersonProperties: { last_integration_requested: "zoho" } },
+          EVENTS.app_requested,
+          { app_id: "zoho", app_name: "Zoho" },
+          { setPersonProperties: { last_app_requested: "zoho" } },
         );
       },
       expected: [
-        EVENTS.integration_requested,
+        EVENTS.app_requested,
         {
           path: "/credentials",
-          integration_id: "zoho",
-          integration_name: "Zoho",
-          $set: { last_integration_requested: "zoho" },
+          app_id: "zoho",
+          app_name: "Zoho",
+          $set: { last_app_requested: "zoho" },
         },
       ] as const,
     },

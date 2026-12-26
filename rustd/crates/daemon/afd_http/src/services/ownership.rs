@@ -40,7 +40,7 @@ pub trait WorkspaceOwnership: Send + Sync + std::fmt::Debug + 'static {
     ) -> impl Future<Output = afd_tenant::Result<Option<Uuid7>>> + Send;
 
     /// Resolves the caller's organization membership and role (owner or member)
-    /// for organization-scoped routes (`/v1/tenants/me/connectors*`, `/mcp-servers*`).
+    /// for organization-scoped routes (`/v1/tenants/me/apps*`, `/mcp-servers*`).
     ///
     /// # Errors
     /// Reports a datastore that would not answer.
@@ -130,17 +130,19 @@ mod tests {
             subject,
             ScopeSet::EMPTY,
         ));
-        assert!(
+        assert_eq!(
             WorkspaceOwnership::resolve_tenant(&workspaces, &principal)
                 .await
                 .err()
-                .is_some()
+                .map(|err| err.code()),
+            Some(af_core::error_code::INTERNAL_DB_UNAVAILABLE)
         );
-        assert!(
+        assert_eq!(
             WorkspaceOwnership::authorize_tenant(&workspaces, &principal, &tenant)
                 .await
                 .err()
-                .is_some()
+                .map(|err| err.code()),
+            Some(af_core::error_code::INTERNAL_DB_UNAVAILABLE)
         );
     }
 }

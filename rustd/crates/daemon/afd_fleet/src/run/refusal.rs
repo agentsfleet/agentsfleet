@@ -15,11 +15,8 @@ use crate::error::{Error, ErrorKind};
 pub enum FleetRefusal {
     /// The workspace vault holds no secret by the name the run asked for.
     AccessNameNotFound,
-    /// The workspace has not connected the integration or provider asked for.
+    /// The organization has not connected the app or provider asked for.
     ProviderNotConnected,
-    /// The connected integration is handled directly by the daemon (such as
-    /// Slack or Pushover) and does not use `request_access`.
-    DaemonManagedIntegration,
     /// The Slack app is not a member of the channel named in `message`.
     ChannelNotJoined,
     /// The channel argument passed to `message` is not a valid Slack channel
@@ -43,11 +40,10 @@ impl FleetRefusal {
         match self {
             Self::AccessNameNotFound => error_code::FLEET_ACCESS_NAME_NOT_FOUND,
             Self::ProviderNotConnected => error_code::FLEET_PROVIDER_NOT_CONNECTED,
-            Self::DaemonManagedIntegration => error_code::FLEET_ACCESS_DAEMON_MANAGED,
             Self::ChannelNotJoined => error_code::FLEET_CHANNEL_NOT_JOINED,
             Self::ChannelInvalid => error_code::FLEET_CHANNEL_INVALID,
             Self::SlackReconnectRequired => error_code::FLEET_SLACK_RECONNECT_REQUIRED,
-            Self::ChannelLookupUnavailable => error_code::CONNECTOR_VENDOR_DEADLINE,
+            Self::ChannelLookupUnavailable => error_code::APP_VENDOR_DEADLINE,
             Self::TriggerExists => error_code::FLEET_TRIGGER_EXISTS,
             Self::TriggerSecretNotFound => error_code::FLEET_TRIGGER_SECRET_NOT_FOUND,
         }
@@ -58,10 +54,7 @@ impl FleetRefusal {
     pub const fn detail(self) -> &'static str {
         match self {
             Self::AccessNameNotFound => "the workspace holds no secret by that name",
-            Self::ProviderNotConnected => "the workspace has not connected that integration",
-            Self::DaemonManagedIntegration => {
-                "this integration is handled directly by the daemon; use its dedicated tool such as message or notify"
-            }
+            Self::ProviderNotConnected => "the organization has not connected that app",
             Self::ChannelNotJoined => {
                 "the Slack app is not in that channel; invite the app to the channel first"
             }
@@ -69,7 +62,7 @@ impl FleetRefusal {
                 "channel must be a Slack channel name such as #ops or a Slack channel ID such as C0123456789"
             }
             Self::SlackReconnectRequired => {
-                "reconnect Slack in Integrations to enable channel lookup, or pass a Slack channel ID directly"
+                "reconnect Slack in Apps & tools to enable channel lookup, or pass a Slack channel ID directly"
             }
             Self::ChannelLookupUnavailable => {
                 "Slack could not be reached to resolve that channel; try again shortly"
@@ -101,7 +94,6 @@ mod tests {
         let every = [
             FleetRefusal::AccessNameNotFound,
             FleetRefusal::ProviderNotConnected,
-            FleetRefusal::DaemonManagedIntegration,
             FleetRefusal::ChannelNotJoined,
             FleetRefusal::ChannelInvalid,
             FleetRefusal::SlackReconnectRequired,

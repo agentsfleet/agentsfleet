@@ -14,8 +14,8 @@ use crate::policy::access::Restrictions;
 
 fn binding(access: Access) -> RepositoryBinding {
     let base = (access == Access::Write).then(|| "main".to_owned());
-    RepositoryBinding::from_configured(
-        [("github".to_owned(), "acme/widgets".to_owned(), base)],
+    RepositoryBinding::from_configured_with_origins(
+        [("github".to_owned(), "acme/widgets".to_owned(), base, None)],
         access,
     )
     .expect("configured binding")
@@ -198,21 +198,21 @@ fn should_deliver_all_unrestricted_workspace_apps_including_github_and_host_boun
 #[test]
 fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
     let enabled = [
-        afd_connector::mcp::EnabledMcpServer {
+        afd_app::mcp::EnabledMcpServer {
             provider: None,
             slug: "docs".to_owned(),
             display_name: "Docs MCP".to_owned(),
             endpoint_url: "https://docs.example/mcp".to_owned(),
-            auth_kind: afd_connector::mcp::AuthKind::HeaderSecret,
+            auth_kind: afd_app::mcp::AuthKind::HeaderSecret,
             secret_name: Some("docs-token".to_owned()),
             auth_header: Some("x-docs-key".to_owned()),
         },
-        afd_connector::mcp::EnabledMcpServer {
-            provider: Some(afd_connector::registry::test_apps::hosted_app("notion-mcp")),
+        afd_app::mcp::EnabledMcpServer {
+            provider: Some(afd_app::registry::test_apps::hosted_app("notion-mcp")),
             slug: "notion-mcp".to_owned(),
             display_name: "Notion".to_owned(),
             endpoint_url: "https://mcp.notion.com/mcp".to_owned(),
-            auth_kind: afd_connector::mcp::AuthKind::BearerSecret,
+            auth_kind: afd_app::mcp::AuthKind::BearerSecret,
             secret_name: Some("notion-mcp".to_owned()),
             auth_header: None,
         },

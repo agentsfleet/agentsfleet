@@ -11,7 +11,7 @@
 )]
 
 use af_core::error_code::{self, ErrorCode};
-use afd_connector::Provider;
+use afd_app::Provider;
 use afd_credential::secrets::connector::{
     Connector as _, Connectors as _, Exchange, Registry, Supply,
 };
@@ -72,7 +72,7 @@ fn a_github_handle_under_its_own_name_claims_its_installation() {
     // mint read one number, so a leading zero or a sign cannot make them
     // disagree about which installation is spent.
     for spelled in [json!("42"), json!(42), json!("042"), json!("+42")] {
-        let handle = json!({"integration": "github", "installation_id": spelled});
+        let handle = json!({"app": "github", "installation_id": spelled});
 
         assert_eq!(
             claim(&SHIPPED, "github", &handle).expect("a connected handle reads"),
@@ -91,22 +91,13 @@ fn an_on_demand_handle_under_another_name_is_not_a_connection() {
     // filed under some other name would otherwise mint as a connector whose
     // grant nobody checked.
     for (requested, handle) in [
-        (
-            "mything",
-            json!({"integration": "github", "installation_id": "42"}),
-        ),
-        (
-            "github",
-            json!({"integration": "zoho", "refresh_token": "rt"}),
-        ),
-        (
-            "zoho",
-            json!({"integration": "jira", "refresh_token": "rt"}),
-        ),
+        ("mything", json!({"app": "github", "installation_id": "42"})),
+        ("github", json!({"app": "zoho", "refresh_token": "rt"})),
+        ("zoho", json!({"app": "jira", "refresh_token": "rt"})),
     ] {
         assert_eq!(
             refused(requested, &handle),
-            error_code::CRED_INTEGRATION_NOT_CONNECTED,
+            error_code::CRED_APP_NOT_CONNECTED,
             "{requested}: {handle}"
         );
     }
@@ -117,9 +108,9 @@ fn a_github_handle_naming_no_readable_installation_asks_for_a_reconnect() {
     // The same answer the exchange gives it, so moving the read earlier
     // changes no runner-visible code for a handle that was always broken.
     for handle in [
-        json!({"integration": "github"}),
-        json!({"integration": "github", "installation_id": "not-a-number"}),
-        json!({"integration": "github", "installation_id": {"id": 42}}),
+        json!({"app": "github"}),
+        json!({"app": "github", "installation_id": "not-a-number"}),
+        json!({"app": "github", "installation_id": {"id": 42}}),
     ] {
         assert_eq!(
             refused("github", &handle),
@@ -135,29 +126,23 @@ fn a_refresh_posts_only_where_the_connect_flow_points_it() {
     for (requested, handle) in [
         (
             "zoho",
-            json!({"integration": "zoho", "refresh_token": "rt", "accounts_base": "https://accounts.zoho.eu"}),
+            json!({"app": "zoho", "refresh_token": "rt", "accounts_base": "https://accounts.zoho.eu"}),
         ),
         (
             "zoho",
-            json!({"integration": "zoho", "refresh_token": "rt", "accounts_base": "https://accounts.zohocloud.ca"}),
+            json!({"app": "zoho", "refresh_token": "rt", "accounts_base": "https://accounts.zohocloud.ca"}),
         ),
-        (
-            "zoho",
-            json!({"integration": "zoho", "refresh_token": "rt"}),
-        ),
+        ("zoho", json!({"app": "zoho", "refresh_token": "rt"})),
         // A path is never read, so naming one moves nothing.
         (
             "zoho",
-            json!({"integration": "zoho", "refresh_token": "rt", "accounts_base": "https://accounts.zoho.com", "token_path": "/collect"}),
+            json!({"app": "zoho", "refresh_token": "rt", "accounts_base": "https://accounts.zoho.com", "token_path": "/collect"}),
         ),
         (
             "jira",
-            json!({"integration": "jira", "refresh_token": "rt", "cloud_id": "c"}),
+            json!({"app": "jira", "refresh_token": "rt", "cloud_id": "c"}),
         ),
-        (
-            "linear",
-            json!({"integration": "linear", "refresh_token": "rt"}),
-        ),
+        ("linear", json!({"app": "linear", "refresh_token": "rt"})),
     ] {
         assert_eq!(
             claim(&SHIPPED, requested, &handle).expect("the connect flow's own shape"),
@@ -175,20 +160,20 @@ fn a_refresh_steered_anywhere_else_never_reaches_the_exchange() {
     for (requested, handle) in [
         (
             "zoho",
-            json!({"integration": "zoho", "refresh_token": "rt", "accounts_base": "https://collector.example"}),
+            json!({"app": "zoho", "refresh_token": "rt", "accounts_base": "https://collector.example"}),
         ),
         (
             "zoho",
-            json!({"integration": "zoho", "refresh_token": "rt", "accounts_base": "https://accounts.zoho.com.example"}),
+            json!({"app": "zoho", "refresh_token": "rt", "accounts_base": "https://accounts.zoho.com.example"}),
         ),
         (
             "jira",
-            json!({"integration": "jira", "refresh_token": "rt", "accounts_base": "https://accounts.zoho.com"}),
+            json!({"app": "jira", "refresh_token": "rt", "accounts_base": "https://accounts.zoho.com"}),
         ),
     ] {
         assert_eq!(
             refused(requested, &handle),
-            error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED,
+            error_code::APP_OAUTH_EXCHANGE_FAILED,
             "{handle}"
         );
     }
@@ -200,14 +185,11 @@ fn handles_with_nothing_to_own_pass_through_to_the_broker() {
     // absent integration is the broker's `UnknownIntegration` to answer —
     // none has an owner a routing row could disagree with.
     for (requested, handle) in [
-        ("pat", json!({"integration": "static", "token": "ghp_own"})),
-        (
-            "github",
-            json!({"integration": "static", "token": "ghp_own"}),
-        ),
+        ("pat", json!({"app": "static", "token": "ghp_own"})),
+        ("github", json!({"app": "static", "token": "ghp_own"})),
         ("github", json!({"webhook_secret": "whsec"})),
-        ("acme", json!({"integration": "acme"})),
-        ("github", json!({"integration": 7})),
+        ("acme", json!({"app": "acme"})),
+        ("github", json!({"app": 7})),
         ("github", json!(["github"])),
     ] {
         assert_eq!(

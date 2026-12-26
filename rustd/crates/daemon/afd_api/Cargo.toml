@@ -142,7 +142,7 @@ afd_ingress = { workspace = true, features = ["test-util"] }
 afd_cron = { workspace = true, features = ["test-util"] }
 # `test_util::FakeSlack`, the loopback Slack a mention's thread read is
 # answered by.
-afd_connector = { workspace = true, features = ["test-util"] }
+afd_app = { workspace = true, features = ["test-util"] }
 # The harness assembles the production connector clients over unreachable addresses.
 reqwest.workspace = true
 afd_admin = { workspace = true, features = ["test-util"] }

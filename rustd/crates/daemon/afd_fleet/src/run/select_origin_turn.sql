@@ -36,7 +36,7 @@ root_id AS MATERIALIZED (
 )
 SELECT origin.id, origin.actor, origin.producer,
        origin.request_json::text AS request_json,
-       connector.slack_person_allowed(
+       app.slack_person_allowed(
            origin.workspace_id,
            origin.actor,
            $4,

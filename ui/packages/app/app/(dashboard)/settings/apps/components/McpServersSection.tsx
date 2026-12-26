@@ -3,8 +3,8 @@
 import { Button, DashboardPanel, Section } from "@agentsfleet/design-system";
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
-import { useDirectory } from "./IntegrationsConnectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
+import { useDirectory } from "./AppsCatalogSection";
 import { serverRows } from "../server-rows";
 import { tokenPresets, type Preset } from "../mcp-presets";
 import { HostedMcpConnection } from "./HostedMcpConnection";

@@ -9,7 +9,7 @@ const built = await Bun.build({
       () => ({path: path.join(import.meta.dirname, "mcp-browser-actions.ts")}));
     build.onResolve({filter: /^@\/lib\/actions\/fleet-approvals$/},
       () => ({path: path.join(import.meta.dirname, "resource-settings-actions.ts")}));
-    build.onResolve({filter: /^\.\.\/(actions|connector-actions)$|^@\/app\/\(dashboard\)\/w\/\[workspaceId\]\/secrets\/actions$/}, args => {
+    build.onResolve({filter: /^\.\.\/(actions|app-actions)$|^@\/app\/\(dashboard\)\/w\/\[workspaceId\]\/secrets\/actions$/}, args => {
       if (/settings\/(apps|members|models|security)\/components\/|\/secrets\/components\//.test(args.importer)) return {path: path.join(import.meta.dirname, "resource-settings-actions.ts")};
     });
     build.onResolve({filter: /^@\/lib\/auth\/(client|account-client)$/},

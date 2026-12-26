@@ -18,7 +18,7 @@ One command publishes the list, and the running daemon serves it on the next req
 | Slack, GitHub, Zoho Desk, Jira, Linear and Pushover | The words, sign-in addresses and permissions | The icon, and how events arrive, replies are posted and tokens renew |
 
 A new MCP app is one more entry in the list.
-A new app that sends us events and takes replies needs [Rust code](../../../docs/architecture/connectors.md#adding-a-provider) and a deploy.
+A new app that sends us events and takes replies needs [Rust code](../../../docs/architecture/apps.md#adding-a-provider) and a deploy.
 
 ## Before you begin
 
@@ -102,14 +102,14 @@ A public client has only a `client_id`.
 
 | App | Register at | Callback on development |
 | --- | --- | --- |
-| Notion | The `registration_endpoint` in its [metadata](https://mcp.notion.com/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/connectors/notion-mcp/callback` |
-| Sentry | The `registration_endpoint` in its [metadata](https://mcp.sentry.dev/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/connectors/sentry-mcp/callback` |
-| HubSpot | [Development → MCP Connectors → Create MCP connector](https://app.hubspot.com/l/mcp-auth-apps/) | `https://app-dev.agentsfleet.net/api/connectors/hubspot-mcp/callback` |
-| X | [Developer Console](https://console.x.com/) | `https://app-dev.agentsfleet.net/api/connectors/x-mcp/callback` |
-| Buffer | [Settings → API → App Clients](https://publish.buffer.com/settings/api) | `https://app-dev.agentsfleet.net/api/connectors/buffer-mcp/callback` |
-| Apollo | The `registration_endpoint` in its [metadata](https://mcp.apollo.io/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/connectors/apollo-mcp/callback` |
-| Clay | The `registration_endpoint` in its [metadata](https://api.clay.com/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/connectors/clay-mcp/callback` |
-| Attio | The `registration_endpoint` in its [metadata](https://app.attio.com/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/connectors/attio-mcp/callback` |
+| Notion | The `registration_endpoint` in its [metadata](https://mcp.notion.com/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/apps/notion-mcp/callback` |
+| Sentry | The `registration_endpoint` in its [metadata](https://mcp.sentry.dev/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/apps/sentry-mcp/callback` |
+| HubSpot | [Development → MCP Connectors → Create MCP connector](https://app.hubspot.com/l/mcp-auth-apps/) | `https://app-dev.agentsfleet.net/api/apps/hubspot-mcp/callback` |
+| X | [Developer Console](https://console.x.com/) | `https://app-dev.agentsfleet.net/api/apps/x-mcp/callback` |
+| Buffer | [Settings → API → App Clients](https://publish.buffer.com/settings/api) | `https://app-dev.agentsfleet.net/api/apps/buffer-mcp/callback` |
+| Apollo | The `registration_endpoint` in its [metadata](https://mcp.apollo.io/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/apps/apollo-mcp/callback` |
+| Clay | The `registration_endpoint` in its [metadata](https://api.clay.com/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/apps/clay-mcp/callback` |
+| Attio | The `registration_endpoint` in its [metadata](https://app.attio.com/.well-known/oauth-authorization-server) | `https://app-dev.agentsfleet.net/api/apps/attio-mcp/callback` |
 
 On production, the callback starts with `https://app.agentsfleet.net`.
 
@@ -175,4 +175,4 @@ The command checks everything before it writes, so a refusal changes nothing.
 ## Related pages
 
 - [Connect an app or MCP server to a workspace](../mcp_provider_onboarding/001_playbook.md)
-- [Connectors](../../../docs/architecture/connectors.md#the-registry)
+- [Apps](../../../docs/architecture/apps.md#the-registry)

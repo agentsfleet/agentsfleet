@@ -21,7 +21,7 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 use af_webhook::Scheme;
 use af_webhook::{Refusal as WallRefusal, Verdict};
-use afd_connector::Provider;
+use afd_app::Provider;
 use axum::body::Bytes;
 use http::HeaderMap;
 
@@ -29,7 +29,7 @@ use super::text;
 use super::verifier::{InboundRequest, app_event_verifier};
 use super::verify::{ProvenApp, wall};
 use crate::handler::Refusal;
-use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceConnectors as _};
+use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceApps as _};
 
 /// The scoped event a failed platform-secret read is logged under.
 pub(super) const EVENT_PLATFORM: &str = "webhook_platform_secret_failed";
@@ -136,7 +136,7 @@ pub(super) fn checked<D: IngressPlane>(
 /// registration at the vendor produces all of them. [`proven`]'s reader looks
 /// for `webhook_secret` in a bag of its own, which that document does not
 /// carry, so pointing it here would fail closed on a correctly configured
-/// deployment. `afd_connector::app` is the one reader of that bag on either
+/// deployment. `afd_app::app` is the one reader of that bag on either
 /// daemon, which is what stops an operator being able to rotate half an app.
 ///
 /// The headers are the scheme's OWN, unlike [`verified_approval`] which reuses

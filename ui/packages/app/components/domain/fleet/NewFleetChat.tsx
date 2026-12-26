@@ -29,7 +29,7 @@ import { FleetModelContext, type FleetModelChoice } from "../models/FleetModelCo
 import { useNewFleetModels } from "./use-new-fleet-models";
 import { useFleetCreation } from "./useFleetCreation";
 import { FileAttachmentAdapter, messageFiles } from "@/lib/api/message-files";
-import { appsSettingsHref } from "@/lib/connectors/completion";
+import { appsSettingsHref } from "@/lib/apps/completion";
 import { EMPTY_DRAFT, newFleetDrafts, type DraftRepository } from "./new-fleet-drafts";
 import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./RepositoryDialogs";
 

@@ -352,7 +352,7 @@ test("Review focuses the exact restore request and both decision targets remain 
 test("Sources keeps settings and policy together, returns focus and preserves the draft", async ({page, chatProbe, isMobile}, info) => {
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.setViewportSize(isMobile ? {width: 375, height: 812} : {width: 720, height: 450});
-  await page.route("**/live/v1/tenants/me/connectors/github/repositories?*", route =>
+  await page.route("**/live/v1/tenants/me/apps/github/repositories?*", route =>
     route.fulfill({json: {connected: true, items: [{full_name: "agentsfleet/linkwarden", private: false, default_branch: "main"}], next_cursor: null}}));
   await page.goto(chatProbe + "?alignment=1&geometry=1");
   const message = page.getByRole("textbox");

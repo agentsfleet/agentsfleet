@@ -48,9 +48,9 @@ pub(super) async fn load(
         .bind(turn_id)
         .bind(fleet_id)
         .bind(workspace_id)
-        .bind(afd_connector::Provider::Slack.id())
-        .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
-        .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(afd_app::Provider::Slack.id())
+        .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
+        .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
         .fetch_optional(connection)
         .await
         .map_err(query("read the run turn's originating turn"))

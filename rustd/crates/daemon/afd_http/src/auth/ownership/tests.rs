@@ -28,7 +28,7 @@ use super::{
     Acting, OrgContext, Owned, Owner, TenantOwned, WorkspaceContext, authorize_tenant, own_tenant,
 };
 use crate::auth::{Authenticator, Error as AuthError};
-use crate::route::{ConnectorRoute, Scopes};
+use crate::route::{AppRoute, Scopes};
 use crate::services::{Shared, WorkspaceOwnership};
 
 const NOWHERE: &str = "postgres://runner:secret@127.0.0.1:1/agentsfleet";
@@ -182,7 +182,7 @@ fn sample_principal() -> Principal {
         },
         id("2b3e1e0c1012"),
         Subject::new("user_own_tenant_test").expect("valid subject"),
-        ScopeSet::from_scopes(&[Scope::ConnectorRead, Scope::ConnectorWrite]),
+        ScopeSet::from_scopes(&[Scope::AppRead, Scope::AppWrite]),
     ))
 }
 
@@ -253,11 +253,11 @@ async fn own_tenant_handles_workspace_query_roles_and_faults() {
         auth: StubAuth,
         workspaces: ownership.clone(),
     });
-    let meta = ConnectorRoute::McpServers.meta();
+    let meta = AppRoute::McpServers.meta();
     let owner = Owner::new(Arc::clone(&shared), meta);
     let app = Router::new()
         .route(
-            "/v1/tenants/me/connectors",
+            "/v1/tenants/me/apps",
             get(async |OrgContext(ctx): OrgContext| ctx.tenant.as_str().to_owned())
                 .post(async |OrgContext(ctx): OrgContext| ctx.tenant.as_str().to_owned()),
         )
@@ -267,7 +267,7 @@ async fn own_tenant_handles_workspace_query_roles_and_faults() {
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/v1/tenants/me/connectors")
+                .uri("/v1/tenants/me/apps")
                 .body(Body::empty())
                 .expect("request"),
         )
@@ -286,7 +286,7 @@ async fn own_tenant_handles_workspace_query_roles_and_faults() {
     };
 
     assert_eq!(
-        send(Method::GET, "/v1/tenants/me/connectors?other=1")
+        send(Method::GET, "/v1/tenants/me/apps?other=1")
             .await
             .expect("resp")
             .status(),
@@ -294,7 +294,7 @@ async fn own_tenant_handles_workspace_query_roles_and_faults() {
     );
 
     let owned_uri = format!(
-        "/v1/tenants/me/connectors?workspace_id={}",
+        "/v1/tenants/me/apps?workspace_id={}",
         ownership.owned_workspace.as_str()
     );
     let ok_resp = send(Method::GET, &owned_uri).await.expect("resp");
@@ -308,7 +308,7 @@ async fn own_tenant_handles_workspace_query_roles_and_faults() {
     );
 
     let foreign_uri = format!(
-        "/v1/tenants/me/connectors?workspace_id={}",
+        "/v1/tenants/me/apps?workspace_id={}",
         id("2b3e1e0c9999").as_str()
     );
     assert_eq!(
@@ -320,9 +320,9 @@ async fn own_tenant_handles_workspace_query_roles_and_faults() {
     );
 
     for bad in [
-        "/v1/tenants/me/connectors?workspace_id=not-a-uuid",
-        "/v1/tenants/me/connectors?workspace_id=a&workspace_id=b",
-        "/v1/tenants/me/connectors?workspace_id=%FF",
+        "/v1/tenants/me/apps?workspace_id=not-a-uuid",
+        "/v1/tenants/me/apps?workspace_id=a&workspace_id=b",
+        "/v1/tenants/me/apps?workspace_id=%FF",
     ] {
         assert_eq!(
             send(Method::GET, bad).await.expect("resp").status(),
@@ -351,14 +351,14 @@ async fn assert_own_tenant_roles_and_faults(
 
     ownership.set_mode(MODE_MEMBER);
     assert_eq!(
-        send(Method::GET, "/v1/tenants/me/connectors")
+        send(Method::GET, "/v1/tenants/me/apps")
             .await
             .expect("resp")
             .status(),
         StatusCode::OK
     );
     assert_eq!(
-        send(Method::POST, "/v1/tenants/me/connectors")
+        send(Method::POST, "/v1/tenants/me/apps")
             .await
             .expect("resp")
             .status(),
@@ -367,7 +367,7 @@ async fn assert_own_tenant_roles_and_faults(
 
     ownership.set_mode(MODE_ABSENT);
     assert_eq!(
-        send(Method::GET, "/v1/tenants/me/connectors")
+        send(Method::GET, "/v1/tenants/me/apps")
             .await
             .expect("resp")
             .status(),
@@ -376,7 +376,7 @@ async fn assert_own_tenant_roles_and_faults(
 
     ownership.set_mode(MODE_FAULT);
     assert_eq!(
-        send(Method::GET, "/v1/tenants/me/connectors")
+        send(Method::GET, "/v1/tenants/me/apps")
             .await
             .expect("resp")
             .status(),
@@ -396,7 +396,7 @@ async fn authorize_tenant_enforces_membership_role_and_outage() {
         workspaces: ownership.clone(),
     };
     let principal = sample_principal();
-    let write_scopes = Scopes::Always(&[Scope::ConnectorWrite]);
+    let write_scopes = Scopes::Always(&[Scope::AppWrite]);
 
     let ok = authorize_tenant(
         &shared,
@@ -427,7 +427,7 @@ async fn authorize_tenant_enforces_membership_role_and_outage() {
         &principal,
         &id("2b3e1e0c9999"),
         &Method::GET,
-        Scopes::Always(&[Scope::ConnectorRead]),
+        Scopes::Always(&[Scope::AppRead]),
     )
     .await
     .expect_err("foreign tenant denied");
@@ -439,7 +439,7 @@ async fn authorize_tenant_enforces_membership_role_and_outage() {
         &principal,
         &ownership.tenant,
         &Method::GET,
-        Scopes::Always(&[Scope::ConnectorRead]),
+        Scopes::Always(&[Scope::AppRead]),
     )
     .await
     .expect_err("outage propagates");

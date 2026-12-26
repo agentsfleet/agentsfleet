@@ -1,4 +1,4 @@
-import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import type { ConnectorCatalogEntry } from "@/lib/api/apps";
 import type { McpSettings } from "@/lib/api/mcp-servers";
 
 export function tokenPresets(hosted: readonly ConnectorCatalogEntry[]) {

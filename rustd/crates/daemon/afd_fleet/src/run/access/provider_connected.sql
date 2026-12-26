@@ -3,5 +3,5 @@
 --
 -- $1 tenant · $2 provider
 SELECT EXISTS (
-    SELECT 1 FROM connector.installs WHERE tenant_id = $1 AND provider = $2
+    SELECT 1 FROM app.connections WHERE tenant_id = $1 AND provider = $2
 )

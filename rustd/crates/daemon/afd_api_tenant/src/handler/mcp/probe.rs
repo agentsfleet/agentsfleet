@@ -12,19 +12,19 @@ use axum::response::{IntoResponse as _, Response};
 use super::{EVENT_PROBE, parse_server_id};
 use crate::auth::{Acting, OrgContext};
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, WorkspaceConnectors as _};
+use crate::services::{TenantPlane, WorkspaceApps as _};
 
 /// `POST /v1/tenants/me/mcp-servers/{server_id}/probe`.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
     path = "/v1/tenants/me/mcp-servers/{server_id}/probe",
-    tag = afd_http::openapi::tag::CONNECTORS,
+    tag = afd_http::openapi::tag::APPS,
     operation_id = "probe_mcp_server",
     summary = "Test connection and list tools on an organization MCP server",
     description = concat!(
         "Connects to the configured remote HTTPS MCP server, runs `initialize` ",
         "and `tools/list`, caches the discovered tool count, and returns the ",
-        "advertised tools. Requires `connector:write` and, for a credential-backed server, `secret:write`.",
+        "advertised tools. Requires `app:write` and, for a credential-backed server, `secret:write`.",
     ),
     params(
         afd_http::openapi::path::McpServer,

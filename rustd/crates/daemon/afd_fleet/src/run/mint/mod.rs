@@ -115,9 +115,7 @@ impl RunService {
         if matches!(
             purpose,
             Purpose::DurableTaskRead | Purpose::DurableTaskPublish
-        ) && scope
-            .vault_restrictions
-            .contains(request.integration.as_ref())
+        ) && scope.vault_restrictions.contains(request.app.as_ref())
         {
             return Err(crate::durable_task::DurableTaskRefusal::InvalidTarget.into());
         }
@@ -132,7 +130,7 @@ impl RunService {
                 }
             }
         };
-        self.mint_scoped(&scope, &request.integration, github_access, now)
+        self.mint_scoped(&scope, &request.app, github_access, now)
             .await
     }
 }

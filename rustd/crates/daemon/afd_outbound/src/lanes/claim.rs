@@ -41,7 +41,7 @@ where
             self.release(job).await;
             return;
         }
-        let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
+        let error_code = af_core::error_code::APP_VENDOR_DEADLINE.as_str();
         {
             let event = &EVENT_DELIVERY_EXHAUSTED;
             tracing::warn!(error_code, provider, fleet_id, attempts, event);
