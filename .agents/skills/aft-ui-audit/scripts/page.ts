@@ -53,7 +53,7 @@ async function contents(page: Page, fleet: {name: string; home: string}) {
       })),
     })))));
   const links = await page.locator('.summary a[href^="#"]').evaluateAll((nodes) =>
-    nodes.map((node) => ({route: node.getAttribute("href")!.slice(1), title: node.textContent?.trim() ?? ""})));
+    nodes.map((node) => ({route: node.getAttribute("href")?.slice(1) ?? "", title: node.textContent?.trim() ?? ""})));
   return {sections, links};
 }
 

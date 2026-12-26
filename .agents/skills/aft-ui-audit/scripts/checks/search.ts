@@ -37,7 +37,7 @@ export function searchWalkthrough(surface: Surface) {
     }
     equal(await turn.locator("#search-progress").isHidden(), true, "Replay progress must hide after result settles");
     const receipt = turn.locator('details[data-tool="web_search"]');
-    if (!(await receipt.evaluate((el) => (el as HTMLDetailsElement).open))) await receipt.locator(":scope > summary").press("Enter");
+    if (!(await receipt.evaluate((el) => el.hasAttribute("open")))) await receipt.locator(":scope > summary").press("Enter");
     const detail = await receipt.innerText();
     ok(detail.includes("IANA example domains"), "Expanded web_search receipt missing query argument");
     ok(detail.includes("2 sources") || detail.includes("example.com"), "Expanded web_search receipt missing result");

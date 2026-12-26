@@ -58,17 +58,20 @@ function shippedTools(): string[] {
 /** A shipped tool counts as covered only by an example a person can reach on the page. */
 export function coverage(shipped: string[], cases: Pick<Placement, "tool" | "privacyHidden">[]): ToolCoverage {
   const named = (hidden: boolean) =>
-    [...new Set(cases.filter((c) => c.tool && !!c.privacyHidden === hidden).map((c) => c.tool!))].sort();
+    [...new Set(cases.flatMap((c) => (c.tool && !!c.privacyHidden === hidden ? [c.tool] : [])))].sort();
   const visible = named(false), hidden = named(true);
   return {shipped, visible, private: hidden, missing: shipped.filter((name) => !visible.includes(name) && !hidden.includes(name))};
 }
 
 /** Every example in the order the page shows it: the fleet's own conversation, its sections, then its Summary links. */
 function placements(fleet: PageFleet, scenarios: Map<string, Scenario>) {
-  const own = scenarios.has(fleet.home) ? [{route: fleet.home, title: scenarios.get(fleet.home)!.title}] : [];
+  const home = scenarios.get(fleet.home);
+  const own = home ? [{route: fleet.home, title: home.title}] : [];
   const shown = new Set([...own, ...fleet.sections.flatMap((section) => section.cases)].map((c) => c.route));
-  const linked = fleet.links.filter((link) => scenarios.has(link.route) && !shown.has(link.route))
-    .map(({route}) => ({route, title: scenarios.get(route)!.title}));
+  const linked = fleet.links.flatMap(({route}) => {
+    const scenario = scenarios.get(route);
+    return scenario && !shown.has(route) ? [{route, title: scenario.title}] : [];
+  });
   const groups: {name: string; walkthrough: boolean; cases: PageCase[]}[] = [
     ...(own.length ? [{name: "Conversation", walkthrough: false, cases: own}] : []),
     ...fleet.sections,

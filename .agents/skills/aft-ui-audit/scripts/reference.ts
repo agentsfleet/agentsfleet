@@ -197,7 +197,9 @@ export async function ink(target: Locator): Promise<string> {
 export async function checkNeutralInk(target: Locator, subject: string) {
   const color = await ink(target);
   const neutral = await target.evaluate((node, color) => {
-    const swatch = node.parentElement!.appendChild(document.createElement("span"));
+    const parent = node.parentElement;
+    if (!parent) throw new Error("The element has no parent");
+    const swatch = parent.appendChild(document.createElement("span"));
     swatch.style.transition = "none";
     const match = ["--text", "--secondary", "--text-muted", "--text-dim"].some((token) => {
       if (!getComputedStyle(node).getPropertyValue(token)) return false;
