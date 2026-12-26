@@ -489,7 +489,7 @@ test("compact results and sources keep filenames, status and actions on one line
 
 test("long Summary names roll without moving controls and pan with reduced motion", async ({page, chatProbe, isMobile}, info) => {
   const content = "Include the deployment region and the last successful build in every release report.";
-  await page.route(`**/fleets/${FLEET_ID}/memories?*`, route => route.fulfill({json: {
+  await page.route(new RegExp(`/fleets/${FLEET_ID}/memories(\\?|$)`, "u"), route => route.fulfill({json: {
     items: [{key: "release-report", content, category: "core", updated_at: "2026-11-24T10:00:00Z", visibility: "fleet", writer_fleet_id: FLEET_ID}],
     total: 1, next_cursor: null,
   }}));

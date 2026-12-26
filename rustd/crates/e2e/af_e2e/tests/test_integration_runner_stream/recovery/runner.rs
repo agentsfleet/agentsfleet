@@ -51,6 +51,10 @@ impl Runner {
         let home = tempfile::tempdir().expect("runner storage home");
         let config = configuration(scene, origin, home.path());
         let (config, storage) = afr_supervisor::boot(&config).expect("runner configuration");
+        let config = config.with_tuning(afr_supervisor::config::Tuning {
+            shutdown_grace: RUN_TTL,
+            ..afr_supervisor::config::Tuning::DEFAULT
+        });
         let KvmHost {
             engine,
             probe,
