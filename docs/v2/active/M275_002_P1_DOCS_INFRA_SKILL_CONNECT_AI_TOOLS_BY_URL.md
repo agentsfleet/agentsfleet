@@ -37,7 +37,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Problem:** After `M275_001` the server runs, but no app is allowed to sign in and it has no hostname of its own. What people see in the dashboard, on the consent page and in the command-line interface (CLI) is `M275_004`'s problem.
 
-**Solution summary:** A playbook opens the identity provider to any AI app and adds one hostname to the existing Cloudflare tunnel. `M275_004` gives people the address and a consent page that says who is asking. `M275_003` does the same for Rauthy. The three environment skills gain the checks that prove it (§6).
+**Solution summary:** A playbook opens the identity provider to any AI app and adds one hostname to the existing Cloudflare tunnel. `M275_004` gives people the address and a consent page that says who is asking. `M275_003` does the same for Rauthy. `aft-env` and `aft-readiness` gain the checks that prove it (§6).
 
 An **app** is any AI app a person connects, such as Claude or Cursor. A **tool** is one operation the server offers, such as `post_fleet_message`.
 
@@ -225,10 +225,12 @@ A dashboard section was built here and reviewed, and the owner rejected its desi
 
 ### §5 — The owner connects real apps
 
+The public guide, `https://docs.agentsfleet.net/ai-apps`, is written from these sign-ins. It has one heading for each app that signed in and one for any other. It also covers what an app can do, checking who is asking, disconnecting and common refusals. `M275_004`'s pages link to it, so it is published before they merge.
+
 - **Dimension 5.1** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual): on development, before this spec closes, the owner pastes the address into Claude and Cursor. They send a message from each and read the reply. A screenshot from each shows the fleet's reply and no token, and both land in the PR
 - **Dimension 5.2** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
 
-### §6 — The three environment skills check what this spec ships
+### §6 — `aft-env` and `aft-readiness` check what this spec ships
 
 `aft-env` prepares an environment, `aft-readiness` proves it live and `aft-ui-audit` checks its pages. On Dec 26, 2026 none of them mentioned an AI app connecting to `agentsfleet`.
 
@@ -311,10 +313,10 @@ No product or operator signal changes. `M275_004` owns the event for setting up 
 | R1 | The development server is open and asks for sign-in (§2) | `curl -s -o /dev/null -w "%{http_code}" -X POST https://mcp-dev.agentsfleet.net/mcp` | `401` | P0 | |
 | R2 | The hostname serves only MCP (§2) | `curl -s -o /dev/null -w "%{http_code}" https://mcp-dev.agentsfleet.net/v1/workspaces/x/mcp-servers` | `404` | P0 | |
 | R3 | Apps can say who they are, both ways (§1) | `bash -c 'mkdir -p .tmp && curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.registration_endpoint != null)" .tmp/issuer.json'` | `true` | P0 | |
-| R4 | MOVED to `M275_004` R1: the pages behave in a browser (§3, §4) | `ls docs/v2/pending/M275_004_*.md docs/v2/active/M275_004_*.md 2>/dev/null \| wc -l` | `1` | P0 | |
+| R4 | MOVED to `M275_004` R1: the pages behave in a browser (§3, §4) | `make dry-app` | exit 0 | P0 | |
 | R5 | The owner connected Claude, Cursor and an app Clerk had never seen (§1, §5) | `gh pr view --json body --jq .body` | the body shows three screenshots, each with a fleet's reply | P0 | |
 | R6 | No skill ties a connection to a workspace (§6) | `git grep -n -e setup-environment -e "/connectors" -e "/integrations" -e "workspaces/.*/mcp-servers" -- .agents/skills/aft-env .agents/skills/aft-readiness .agents/skills/aft-ui-audit` | no output, exit 1 | P1 | |
-| R7 | MOVED to `M275_004` R6: the audit reaches the new pages (§6) | `git grep -c "^| R6 |" -- docs/v2/pending docs/v2/active` | names the `M275_004` file | P1 | |
+| R7 | MOVED to `M275_004` R6: the audit reaches the new pages (§6) | `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts` | exit 0 | P1 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |

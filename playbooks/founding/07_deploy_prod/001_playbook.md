@@ -22,7 +22,10 @@ Adding it later changes the source tree, and that run would no longer match the 
 
 This deploy publishes `https://mcp.agentsfleet.net/mcp`, so the hostname must exist first.
 The Human follows [Open the hostname](../../operations/mcp_server/001_playbook.md#open-the-hostname) for production, with one exception.
-When the API hostname is not listed, they add only the `CNAME` record, because this release deploys a new tunnel with the merged rule.
+When the API hostname is not listed, they add only the `CNAME` record now.
+
+This release deploys `cloudflared-prod` with the merged rule only when that app has no machines.
+If it was already running, deploy it after the release with that section's command, then check `/readyz`.
 
 ## Steps
 

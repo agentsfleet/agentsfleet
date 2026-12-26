@@ -21,7 +21,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Categories:** CLI, DOCS, OBS, SKILL, UI
 
-**Batch:** B3, after `M275_002`'s first Pull Request (PR) merges
+**Batch:** B3, after `M275_002`'s first Pull Request (PR) merges. Two PRs in order: §2 alone, then §1, §3 and §4
 
 **Depends on:** `M275_001`, which publishes the address, and `M275_002`, whose hostname must answer before §1 merges
 
@@ -35,7 +35,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Goal (testable):** A first-time user connects their AI app and reads a fleet's reply, starting from the dashboard or the terminal, without asking anyone.
 
-**Problem:** `agentsfleet` runs AI agents called fleets, and people work with them in our dashboard or terminal. Since `M275_001`, a person can also reach their fleets from Claude, Cursor or another AI app, over the Model Context Protocol (MCP). Nobody can find out how:
+**Problem:** `agentsfleet` runs AI agents called fleets, and people work with them in our dashboard or terminal. `M275_001` built a server that lets Claude, Cursor or another AI app reach those fleets too, over the Model Context Protocol (MCP). `M275_002` opens it. Even then, nobody could find out how:
 
 1. **Nothing says it is possible.** Neither the dashboard nor the command-line interface (CLI) shows the address or mentions it.
 2. **The words point the wrong way.** **MCP servers** in **Apps & tools**, and `agentsfleet mcp add`, both give a fleet someone else's tools. A person who wants their fleets inside Claude finds these first, and they do the opposite.
@@ -132,6 +132,8 @@ These facts hold whatever the design:
 - The page sets no request timer, and the rest of it never waits for this read. A stalled read must not hold a page refresh either.
 - We cannot know whether an app is connected. Never show a status.
 - A person needs the value on screen as well as a copy button, because a browser can refuse the clipboard.
+- When the read fails or the address is malformed, the server logs why, without the address. Otherwise nobody can tell a fault from a deployment that has no server.
+- If the page's search filters the apps, its label says so. Today it reads "Search apps and MCP servers".
 
 | App | What works today |
 |---|---|
@@ -169,7 +171,7 @@ The wording here is settled. The layout is open. Clerk already sends the facts t
 Clerk gives every app `offline_access` and leaves it out of the list it sends this page, so the page always shows "Stay signed in". The device page shares the component and keeps its own title. It never shows the new line, because Clerk's device information carries neither field.
 
 - **Dimension 2.1** — the person sees who and where → Test `consent names the app and where access goes` (unit, Vitest): Claude's client shows "Claude", `claude.ai`, both fleet scopes in plain words, and "Stay signed in"
-- **Dimension 2.2** — an unnamed app is not called ours → Test `an unnamed app is labelled unknown` (unit, Vitest): a missing name reads "Unknown app"
+- **Dimension 2.2** — an unnamed app is not called ours → Test `an unnamed app is labelled unknown` (unit, Vitest): a missing name reads "Unknown app", and a return to `localhost` reads "Access goes to a program on this computer."
 - **Dimension 2.3** — a borrowed name is not trusted → Test `a self-registered app is marked unchecked` (unit, Vitest): a `dynamic` client named "Claude Code" shows the unchecked line, and the `metadata_document` client of that name shows its host
 - **Dimension 2.4** — CLI sign-in keeps working → Test `cli consent submits the same fields` (unit, Vitest): the same hidden fields and action as before, and **Allow** on the device page approves the same code
 
@@ -180,7 +182,7 @@ Today `agentsfleet mcp --help` reads "Connect and manage remote HTTPS MCP server
 **[?] The command is the owner's choice.** Bring two or three names with a sample session for each. The answer must serve a person reading and a script using `--json`. It must also state what happens on a server that publishes no address.
 
 - **Dimension 3.1** — the terminal shows the published address → Test `prints the published address` (unit): text and `--json` both hold the address from discovery, and no secret
-- **Dimension 3.2** — a server without one says so → Test `says when no address is published` (unit): a `404` gives one clear sentence, a next step and a non-zero exit
+- **Dimension 3.2** — a server without one says so → Test `says when no address is published` (unit): a `404` and a malformed address each give one clear sentence, a next step and a non-zero exit, and never print the malformed value
 - **Dimension 3.3** — help names the direction → Test `mcp help says it is for fleets` (unit): the help of `agentsfleet mcp` says that it gives fleets tools, and points to the new command
 
 ### §4 — The audit covers what people see
@@ -198,13 +200,13 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 | Mode | Kind | Cause | Handling (response and what the caller observes) | Test |
 |------|------|-------|--------------------------------------------------|------|
 | Misleading app | security | anyone can register a name | the approval page shows the publishing host, or says the name is unchecked | `a self-registered app is marked unchecked` |
-| Hostile address | security | a wrong or tampered document | nothing is shown, so nothing unsafe is pasted into a terminal | `shows nothing without a published address` |
+| Hostile address | security | a wrong or tampered document | neither surface shows it, so nothing unsafe is pasted into a terminal | `shows nothing without a published address`, `says when no address is published` |
 | No address, or an outage | failure | unset address, or the API is down | the dashboard shows nothing extra; the CLI says so and exits non-zero | `says when no address is published` |
 | Clipboard refused | failure | browser permission | the value is on screen to copy by hand, and no event is sent | `the setup event carries only the app` |
 
 ## Invariants
 
-1. Neither surface shows an address the daemon did not publish. No fallback constant exists: `shows nothing without a published address`.
+1. Neither surface shows an address the daemon did not publish. No fallback constant exists: `shows nothing without a published address` and `says when no address is published`.
 2. No shown or copied value carries a secret. Each is built from the address alone: `shows only the published address`.
 
 ## Metrics & Observability
@@ -219,14 +221,15 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 |---|--------------------------------|---------------------|----------|----------|-----------------|
 | R1 | The pages behave in a browser (§1, §2) | `make dry-app` | exit 0 | P0 | |
 | R2 | The shown address already works (§1) | `curl -s -o /dev/null -w "%{http_code}" -X POST https://mcp-dev.agentsfleet.net/mcp` | `401` | P0 | |
-| R3 | The approval page no longer assumes our CLI (§2) | `git grep -n "agentsfleet CLI\"" -- ui/packages/app/app/oauth` | no output, exit 1 | P0 | |
+| R3 | The approval page no longer assumes our CLI (§2) | `git grep -n -E "[^e] .agentsfleet CLI" -- ui/packages/app/app/oauth` | no output, exit 1 | P0 | |
 | R4 | The guide the pages link to exists (§1) | `curl -s -o /dev/null -w "%{http_code}" https://docs.agentsfleet.net/ai-apps` | `200` | P0 | |
 | R5 | A first-time user finished it unaided (§1) | `gh pr view --json body --jq .body` | the body says who tried, where they started and what they got stuck on | P0 | |
 | R6 | The audit reaches the new pages (§4) | `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts` | exit 0 | P1 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
-| S4 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| S4 | Declared version check green | `make check-version` | exit 0 | P0 | |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
 
 ## Dead Code Sweep
 
@@ -249,13 +252,13 @@ N/A: no files deleted.
 5. **What we build** — One way in from the dashboard, one from the terminal, and an honest approval page.
 6. **What we do NOT build** — A connected-apps page or a connection status.
 7. **Fit with existing features** — It must make **MCP servers** clearer, never harder to understand.
-8. **Surface order** — §2 first, because registration waits for it. Then the hostname, then §1 and §3.
+8. **Surface order** — §2, then the hostname and registration, then §1 and §3.
 9. **Dashboard restraint** — Nothing appears until the daemon publishes an address.
 10. **Confused-user next step** — The guide, at the heading for their app.
 
 ## Decomposition & alternatives (patch vs refactor)
 
-- **Chosen shape:** one spec for what people see, apart from `M275_002`, which opens the server. §2 may ship in a PR of its own, because opening registration waits for it.
+- **Chosen shape:** one spec for what people see, apart from `M275_002`, which opens the server. §2 ships first, in a PR of its own. It merges and deploys, the owner opens registration, someone tries R5, and then §1, §3 and §4 merge. The two PRs need the owner's word, because the milestone's PR budget is spent.
 - **Alternatives considered:** keeping the rejected section and improving it. The owner chose a new design.
 - **Patch-vs-refactor verdict:** a **patch**, because nothing existing changes shape.
 
@@ -263,7 +266,7 @@ N/A: no files deleted.
 
 - **Consults** — Source revision `8801363786`.
 - **Evidence** — Dec 27, 2026: `mcp-dev.agentsfleet.net` had no address record, and the guide's URL answered `404`. `claude mcp add --help` gives `local` as its default scope. `agentsfleet mcp --help` was read from the CLI built at 0.460.0.
-- **Model reviews** — none yet. The reviews of the rejected section left four open points, all covered above: the merge order (R2 and R4), a stalled read that holds a refresh (§1), a failed read that nothing logs, and the search box's label, which does not name AI apps.
+- **Model reviews** — none yet. The reviews of the rejected section left four open points, all covered above: the merge order (R2 and R4), and in §1 a stalled read, a failed read that nothing logs, and the search box's label.
 - **Open blockers** — the owner's approval of §1's design, §3's command and §2's edits to the sign-in pages.
 - **Deferrals and transfers** — received from `M275_002`: its §3, §4, Dimension 6.5, and R4 and R7, which are R1 and R6 here.
 - > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "dont merge your PR, since what you built in the UI is crap. And i will have codex redo it in my morning ensure you babysit and proceed. I want to know the problem statement for the UI and CLI so chatgpt codex an take over after yours is merged. So move the ui out of your scope." — context: The dashboard section, the consent page, the CLI and the aft-ui-audit row moved from M275_002 to M275_004

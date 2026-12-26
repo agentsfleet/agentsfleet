@@ -200,4 +200,4 @@ Neither step ends a token that Clerk already issued, and an app that registered 
 2. Delete the hostname's DNS record.
 3. Confirm that `$API_URL/readyz` still answers `200`.
 4. To keep it closed, remove the MCP rule from `config.yml`, merge it and deploy the tunnel app again.
-5. To hide the address in **Apps & tools** too, unset `resource_url` under `[mcp]` in the daemon's configuration file and deploy.
+5. To stop the daemon publishing the address too, unset `resource_url` under `[mcp]` in its configuration file and deploy.

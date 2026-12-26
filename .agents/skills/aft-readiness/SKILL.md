@@ -198,7 +198,7 @@ Run one realistic end-to-end scenario against `$SANDBOX_REPO` using a strictly t
 
 ## Track J — AI Apps Calling `agentsfleet`
 
-An AI app, such as Claude, signs a person in and calls our MCP server at the address in **Apps & tools**. This is the other direction from Track H.2. Start only when step 7 of [aft-env](../aft-env/SKILL.md) passes.
+An AI app, such as Claude, signs a person in and calls our MCP server at the address that step 7 of [aft-env](../aft-env/SKILL.md) reads. This is the other direction from Track H.2. Start only when that step passes.
 
 1. **J.1 One person, start to finish:** The owner adds the address to an app that registers itself, such as MCP Inspector. They select **Allow** on our consent page.
    - List the person's workspaces with `list_tenant_workspaces` and their fleets with `list_fleets`.
