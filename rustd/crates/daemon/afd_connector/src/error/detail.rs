@@ -63,7 +63,7 @@ pub const MCP_SLUG_TAKEN: &str = "An MCP server with that slug already exists in
 
 /// What a caller is told when an MCP endpoint URL fails HTTPS or public-host checks.
 pub const MCP_URL_INVALID: &str =
-    "endpoint_url must be a public https:// address of at most 1,048,576 characters";
+    "Endpoint URL must be a public https:// address of at most 1,048,576 characters";
 
 /// What a caller is told when a referenced workspace vault entry does not exist.
 pub const MCP_VAULT_ENTRY_NOT_FOUND: &str = "Referenced workspace vault entry was not found";
@@ -74,16 +74,31 @@ pub const MCP_VERSION_CONFLICT: &str =
 
 /// What a caller is told about an MCP server's short name.
 pub const MCP_SLUG: &str =
-    "slug must be 1 to 32 lowercase letters, digits or hyphens, with no hyphen at either end";
+    "Slug must be 1 to 32 lowercase letters, digits or hyphens, with no hyphen at either end";
 
 /// What a caller is told about an MCP server's display name.
-pub const MCP_DISPLAY_NAME: &str = "display_name must be 1 to 1,048,576 characters";
+pub const MCP_DISPLAY_NAME: &str = "Display name must be 1 to 1,048,576 characters";
 
 /// What a caller is told about how an MCP server is signed in to.
-pub const MCP_AUTH_KIND: &str = "auth_kind must be none, bearer_secret, or header_secret";
+pub const MCP_AUTH_KIND: &str = "Authentication must be none, bearer_secret or header_secret";
 
 /// What a caller is told about the secret an MCP server is signed in with.
-pub const MCP_SECRET_NAME: &str = "secret_name must be the name of a secret in this workspace";
+pub const MCP_SECRET_NAME: &str = "Workspace secret must be the name of a secret in this workspace";
 
 /// What a caller is told about the header an MCP server's secret is sent in.
-pub const MCP_AUTH_HEADER: &str = "auth_header must be an HTTP header name other than host";
+pub const MCP_AUTH_HEADER: &str = "Header name must be an HTTP header name other than Host";
+
+/// What a caller is told when a server that needs no sign-in names a secret or
+/// a header.
+pub const MCP_NO_AUTH_FIELDS: &str =
+    "A server with no authentication takes no workspace secret and no header name";
+
+/// What a caller is told when a bearer token's server names a header.
+pub const MCP_BEARER_HEADER: &str =
+    "A bearer token is sent in the Authorization header, so leave the header name out";
+
+/// What a caller is told when a custom header's server names none.
+pub const MCP_HEADER_REQUIRED: &str = "Enter the name of the header the secret is sent in";
+
+/// What a caller is told when a server that needs a sign-in names no secret.
+pub const MCP_SECRET_REQUIRED: &str = "Choose the workspace secret this server is signed in with";

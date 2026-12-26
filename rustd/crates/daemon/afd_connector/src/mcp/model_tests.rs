@@ -77,19 +77,19 @@ fn validates_slug_and_auth_combinations() -> crate::Result<()> {
 #[test]
 fn each_refused_field_is_named_to_the_caller() {
     let refused = [
-        (McpSlug::parse("Has Space").err(), "slug must be"),
-        (validate_display_name("  ").err(), "display_name must be"),
+        (McpSlug::parse("Has Space").err(), "Slug must be"),
+        (validate_display_name("  ").err(), "Display name must be"),
         (
             validate_auth_parts(AuthKind::HeaderSecret, Some("key"), Some("bad name")).err(),
-            "auth_header must be",
+            "Header name must be",
         ),
         (
             validate_auth_parts(AuthKind::BearerSecret, Some("no/slash"), None).err(),
-            "secret_name must be",
+            "Workspace secret must be",
         ),
         (
             McpEndpointUrl::parse("http://plain.example").err(),
-            "endpoint_url must be",
+            "Endpoint URL must be",
         ),
     ];
     for (error, names) in refused {

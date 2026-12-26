@@ -200,18 +200,14 @@ pub fn validate_auth_parts(
             if secret_name.is_some_and(|s| !s.trim().is_empty())
                 || auth_header.is_some_and(|s| !s.trim().is_empty())
             {
-                return Err(raise::mcp_invalid_input(
-                    "auth_kind=none accepts neither secret_name nor auth_header",
-                ));
+                return Err(raise::mcp_invalid_input(detail::MCP_NO_AUTH_FIELDS));
             }
             Ok((None, None))
         }
         AuthKind::BearerSecret => {
             let name = parse_required_secret(secret_name)?;
             if auth_header.is_some_and(|s| !s.trim().is_empty()) {
-                return Err(raise::mcp_invalid_input(
-                    "auth_kind=bearer_secret does not accept auth_header",
-                ));
+                return Err(raise::mcp_invalid_input(detail::MCP_BEARER_HEADER));
             }
             Ok((Some(name), None))
         }
@@ -220,9 +216,7 @@ pub fn validate_auth_parts(
             let header = auth_header
                 .map(validate_auth_header)
                 .transpose()?
-                .ok_or_else(|| {
-                    raise::mcp_invalid_input("auth_kind=header_secret requires auth_header")
-                })?;
+                .ok_or_else(|| raise::mcp_invalid_input(detail::MCP_HEADER_REQUIRED))?;
             Ok((Some(name), Some(header)))
         }
     }
@@ -232,7 +226,7 @@ fn parse_required_secret(secret_name: Option<&str>) -> Result<SecretName> {
     let raw = secret_name
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| raise::mcp_invalid_input("auth_kind requires secret_name"))?;
+        .ok_or_else(|| raise::mcp_invalid_input(detail::MCP_SECRET_REQUIRED))?;
     SecretName::parse(raw).map_err(|_invalid| raise::mcp_invalid_input(detail::MCP_SECRET_NAME))
 }
 
