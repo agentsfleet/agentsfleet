@@ -17,7 +17,10 @@ fn said(ts: &str, author: &str, text: &str) -> Message {
 
 /// A thread read whole.
 const fn thread(messages: Vec<Message>) -> Replies {
-    Replies { messages }
+    Replies {
+        messages,
+        cut: false,
+    }
 }
 
 /// The question comes first, then the thread under its heading, one item per
@@ -44,6 +47,22 @@ fn the_thread_follows_the_question_under_its_heading() {
     );
     assert!(composed.thread.fetched);
     assert_eq!(composed.thread.count, 2);
+}
+
+/// A thread the read left early tells what came, then says what is missing.
+#[test]
+fn a_thread_cut_short_says_its_newest_messages_are_missing() {
+    let read = Ok(Replies {
+        messages: vec![said("1", "U01", "looking")],
+        cut: true,
+    });
+    assert_eq!(
+        compose("why?", MENTION_TS, &read).message,
+        format!(
+            "why?\n\n{THREAD_HEADING}\n- U01: looking\n\
+             The newest messages of this thread were not read."
+        )
+    );
 }
 
 /// A thread holding only the mention tells nothing and adds no heading.

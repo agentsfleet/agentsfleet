@@ -11,8 +11,9 @@
 //! The mention is still waiting on Slack's three-second delivery window when
 //! this runs, so the read is bounded as a whole by [`READ_DEADLINE`] rather
 //! than per request, where a many-page thread would multiply it. A read that
-//! misses the deadline, or that Slack refuses, is an [`Unavailable`] reason,
-//! never an error: the mention is admitted without the thread either way.
+//! ends early keeps the pages that came and says the thread was cut. One that
+//! got no page is an [`Unavailable`] reason, never an error: the mention is
+//! admitted either way.
 //!
 //! # No pool connection rides the vendor call
 //!
@@ -69,7 +70,7 @@ const FORM_TRUE: &str = "true";
 /// Why a thread could not be read, spelled once for the fleet and the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unavailable {
-    /// [`READ_DEADLINE`] fired before every page arrived.
+    /// [`READ_DEADLINE`] fired before the first page arrived.
     Timeout,
     /// Slack answered `ok: false`: a channel the bot is not in, a missing scope.
     Refused,
@@ -109,8 +110,11 @@ pub struct Message {
 /// A thread as read: the parent, then every reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replies {
-    /// Every message the thread held, oldest first.
+    /// The messages the thread held, oldest first.
     pub messages: Vec<Message>,
+    /// Whether the read ended before the thread did, so its newest messages
+    /// are missing.
+    pub cut: bool,
 }
 
 /// One page of Slack's answer. Every field defaults, so a 200 that is JSON
@@ -175,11 +179,11 @@ impl Connectors {
     }
 }
 
-/// Reads `thread`: every page, under `deadline` (the deployment's
+/// Reads `thread`: every page that comes within `deadline` (the deployment's
 /// `[connectors.slack] read_timeout_ms`).
 ///
 /// # Errors
-/// The [`Unavailable`] reason the read failed for. A pin that is not a usable
+/// The [`Unavailable`] reason no page came for. A pin that is not a usable
 /// origin refuses before anything is dialled rather than falling back to
 /// Slack — the lane set it to keep this bearer off the vendor.
 pub async fn replies(
@@ -191,32 +195,22 @@ pub async fn replies(
 ) -> Result<Replies, Unavailable> {
     let vendor = format!("{SLACK_API_BASE}{METHOD_CONVERSATIONS_REPLIES}");
     let endpoint = endpoint::redirected(&vendor, pinned).ok_or(Unavailable::Unreachable)?;
-    tokio::time::timeout(deadline, pages(client, &endpoint, token.expose(), thread))
-        .await
-        .unwrap_or(Err(Unavailable::Timeout))
-}
-
-/// Every page of the thread, flattened in thread order.
-async fn pages(
-    client: &reqwest::Client,
-    endpoint: &str,
-    token: &str,
-    thread: &Thread,
-) -> Result<Replies, Unavailable> {
+    let thread = thread.clone().into();
     let mut messages = Vec::new();
-    walk(
-        client,
-        endpoint,
-        token,
-        &thread.clone().into(),
-        None,
-        |posted| {
-            messages.push(flatten(posted));
-            ControlFlow::Continue(())
-        },
-    )
-    .await?;
-    Ok(Replies { messages })
+    let pages = walk(client, &endpoint, token.expose(), &thread, None, |posted| {
+        messages.push(flatten(posted));
+        ControlFlow::Continue(())
+    });
+    let ended = tokio::time::timeout(deadline, pages)
+        .await
+        .unwrap_or(Err(Unavailable::Timeout));
+    match ended {
+        Err(reason) if messages.is_empty() => Err(reason),
+        ended => Ok(Replies {
+            messages,
+            cut: ended.is_err(),
+        }),
+    }
 }
 
 /// Hands every message of the thread to `visit`, oldest first and a page at
