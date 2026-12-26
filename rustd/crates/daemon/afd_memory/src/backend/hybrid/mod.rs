@@ -30,7 +30,7 @@ pub use self::keys::{HybridKeySource, KeyLookup, StaticKeySource};
 
 use self::cooldown::KeyCooldown;
 use self::openai::ExistingFact;
-use self::reconcile::{collect_texts, merge_candidates, prepare_mutations, turn_query_text};
+use self::reconcile::{collect_texts, prepare_mutations, turn_query_text};
 use super::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn, log_degraded};
 
 /// Default OpenAI-compatible base URL for embeddings and fact reconciliation.
@@ -39,10 +39,6 @@ pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 pub const DEFAULT_LLM_MODEL: &str = "gpt-5.4-nano";
 /// Default 1536-dimension embedding model matching `memory.entries.embedding`.
 pub const DEFAULT_EMBED_MODEL: &str = "text-embedding-3-small";
-
-const EXISTING_FACT_WINDOW: usize = 30;
-const RELATED_FACT_WINDOW: usize = 15;
-const RECENT_FACT_WINDOW: usize = 15;
 
 /// Non-secret configuration for [`PgHybridBackend`].
 #[derive(Debug, Clone)]
@@ -115,40 +111,30 @@ impl PgHybridBackend {
         timeout: Duration,
     ) -> Result<Vec<ExistingFact>, BackendError> {
         let query = turn_query_text(turn);
-        let related = if query.is_empty() {
-            Vec::new()
+        let embedding = if query.is_empty() {
+            None
         } else {
             let embedding = openai::embed_one(&self.client, &self.config, api_key, &query, timeout);
             match self.asked(api_key, embedding).await {
-                Ok(embedding) => {
-                    store::search_related_facts(
-                        &self.database,
-                        scope,
-                        &query,
-                        &embedding,
-                        RELATED_FACT_WINDOW,
-                    )
-                    .await?
-                }
+                Ok(embedding) => Some(embedding),
                 // The extraction asks under the same key next, so it cannot help.
                 Err(err) if err.hold().is_some() => return Err(err),
                 Err(err) => {
                     log_degraded(MemoryOperation::EmbedReconcile, &err);
-                    store::search_related_facts_fts(
-                        &self.database,
-                        scope,
-                        &query,
-                        RELATED_FACT_WINDOW,
-                    )
-                    .await?
+                    None
                 }
             }
         };
-        let recent = store::list_facts(&self.database, scope, RECENT_FACT_WINDOW).await?;
-        Ok(merge_candidates(related, recent, EXISTING_FACT_WINDOW))
+        let offer = store::Offer {
+            query: &query,
+            embedding: embedding.as_deref(),
+            budget: openai::facts_budget(turn),
+        };
+        store::offered_facts(&self.database, scope, &offer).await
     }
 
-    /// Extracts `turn`'s facts and writes what they change.
+    /// Extracts `turn`'s facts and writes what they change: at most
+    /// [`super::INGEST_CALLS_MAX`] provider calls, one after another.
     async fn extract(
         &self,
         scope: &MemoryScope,

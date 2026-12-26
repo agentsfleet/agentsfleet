@@ -40,6 +40,8 @@ pub(crate) struct Account {
     pub(crate) has_credit: AtomicBool,
     /// The calls it refused for having no credit.
     pub(crate) refused: AtomicUsize,
+    /// The calls it was sent, answered or not.
+    pub(crate) calls: AtomicUsize,
     /// Whether its provider is down, whatever the credit.
     pub(crate) is_down: AtomicBool,
     /// The one change its model asks for; none adds [`LEARNED`].
@@ -97,6 +99,7 @@ impl HybridKeySource for Account {
 }
 
 async fn answer(State(account): State<Arc<Account>>, Json(body): Json<Value>) -> Response {
+    account.calls.fetch_add(1, Ordering::SeqCst);
     if account.is_down.load(Ordering::SeqCst) {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }

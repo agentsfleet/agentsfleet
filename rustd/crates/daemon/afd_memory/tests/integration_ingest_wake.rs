@@ -1,5 +1,5 @@
 //! Zero-idle-poll `memory:ingest` cross-replica NATS wake (< 200ms), exact
-//! backoff retry, 60s claim-hold expiry reclaim, and `Received::Gap` recovery.
+//! backoff retry, claim-hold expiry reclaim, and `Received::Gap` recovery.
 #![expect(
     clippy::expect_used,
     reason = "integration suite fails loudly on unmet preconditions"
@@ -81,16 +81,16 @@ impl MemoryBackend for ScriptedBackend {
     }
 }
 
-struct IsolatedFixture {
+pub(crate) struct IsolatedFixture {
     lane: TestDatabase,
     owner: afd_db::Db,
-    database: afd_db::Db,
-    workspace_id: Uuid7,
-    fleet_id: Uuid7,
+    pub(crate) database: afd_db::Db,
+    pub(crate) workspace_id: Uuid7,
+    pub(crate) fleet_id: Uuid7,
 }
 
 impl IsolatedFixture {
-    async fn create() -> Self {
+    pub(crate) async fn create() -> Self {
         let lane = TestDatabase::create().await;
         let owner = lane.open(DbRole::Migrator, &[]).await;
         afd_db::migrate::Migrator::new()
@@ -121,14 +121,14 @@ impl IsolatedFixture {
         }
     }
 
-    async fn cleanup(self) {
+    pub(crate) async fn cleanup(self) {
         self.database.close().await;
         self.owner.close().await;
         self.lane.cleanup().await;
     }
 }
 
-fn scrubbed_turn(turn_id: Uuid7, text: &str) -> ScrubbedTurn {
+pub(crate) fn scrubbed_turn(turn_id: Uuid7, text: &str) -> ScrubbedTurn {
     let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
     ScrubbedTurn::scrub(turn_id, &scrub, text.to_owned(), "noted".to_owned(), false)
 }
@@ -148,7 +148,7 @@ async fn seed_crashed_claim(db: &afd_db::Db, workspace: &Uuid7, fleet: &Uuid7, t
          (id, fleet_id, workspace_id, turn_id, payload_json, attempt_count, \
           next_attempt_at, claimed_at, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 0, now() - interval '60 seconds', \
-                 now() - interval '59.8 seconds', now(), now())",
+                 now() - interval '62.8 seconds', now(), now())",
     )
     .bind(mint_id())
     .bind(fleet)
@@ -182,8 +182,7 @@ async fn assert_fast_wake(
     fixture: &IsolatedFixture,
     backend: &ScriptedBackend,
 ) {
-    let turn_fast = mint_id();
-    let started = Instant::now();
+    let (turn_fast, started) = (mint_id(), Instant::now());
     replica_a
         .enqueue_turn(
             &fixture.workspace_id,
@@ -282,7 +281,9 @@ async fn integration_memory_ingest_nats_wake_backoff_and_claim_reclaim() {
         fixture.database.clone(),
         Arc::clone(&backend) as Arc<dyn MemoryBackend>,
         Arc::new(Notify::new()),
-    );
+    )
+    // Three calls of a second and the minute's margin: a claim is held 63 s.
+    .with_timeout(Duration::from_secs(1));
     let token = CancellationToken::new();
     let task = tokio::spawn(worker.run_with_wake(Some(wake_sub), token.clone()));
     tokio::time::sleep(Duration::from_millis(80)).await;

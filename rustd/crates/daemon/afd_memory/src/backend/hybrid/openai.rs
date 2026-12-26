@@ -21,6 +21,28 @@ pub(super) use self::errors::{
 /// Expected embedding vector width matching `memory.entries.embedding public.vector(1536)`.
 pub(super) const EMBEDDING_DIM: usize = 1536;
 
+/// The most one extraction request may hold: the default model reads 272,000
+/// input tokens, and a token is never less than one byte. The fleet's facts
+/// fill what the instructions and the turn leave of it.
+// limit: NEW
+const LLM_INPUT_MAX_BYTES: usize = 272_000;
+
+/// What marks a fact a later turn wrote.
+const NEWER_FACT: &str = " (newer than this turn)";
+/// What stands between a fact's number and its text.
+const FACT_NUMBER_END: &str = ": ";
+/// The most a fact's prompt line holds beside its text: a number of five
+/// digits, which [`LLM_INPUT_MAX_BYTES`] cannot reach, its marks, and the line
+/// break.
+pub(super) const FACT_LINE_EXTRA_BYTES: usize =
+    "99999".len() + NEWER_FACT.len() + FACT_NUMBER_END.len() + "\n".len();
+
+/// The bytes of a request about `turn` that existing facts may fill.
+pub(super) fn facts_budget(turn: &ScrubbedTurn) -> usize {
+    let without_facts = build_reconcile_prompt(&[], turn, jiff::Timestamp::UNIX_EPOCH);
+    LLM_INPUT_MAX_BYTES.saturating_sub(RECONCILE_SYSTEM_PROMPT.len() + without_facts.len())
+}
+
 /// One existing semantic fact presented to the reconciler under a short numeric index.
 #[derive(Debug, Clone)]
 pub(super) struct ExistingFact {
@@ -248,9 +270,9 @@ pub(super) fn build_reconcile_prompt(
         for (idx, fact) in existing.iter().enumerate() {
             prompt.push_str(&idx.to_string());
             if fact.outdates(settled_at) {
-                prompt.push_str(" (newer than this turn)");
+                prompt.push_str(NEWER_FACT);
             }
-            prompt.push_str(": ");
+            prompt.push_str(FACT_NUMBER_END);
             prompt.push_str(&fact.content);
             prompt.push('\n');
         }

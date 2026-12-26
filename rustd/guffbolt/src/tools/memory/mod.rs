@@ -28,6 +28,9 @@ pub const DEFAULT_CATEGORY: &str = "note";
 const RECALL_DEFAULT: usize = 5;
 /// What a recall that matched nothing reads back.
 const RECALLED_NOTHING: &str = "nothing remembered matches";
+/// The last line of a recall whose store could not be searched to the end.
+const RECALL_INCOMPLETE: &str = "the search could not be completed, so more may be remembered \
+                                 than is shown here; recall again to look for the rest";
 /// What a list over an empty memory reads back.
 const LISTED_NOTHING: &str = "nothing remembered";
 /// What a forget of an unknown key reads back.
@@ -79,6 +82,16 @@ pub struct Remembered {
     pub writer: Option<String>,
 }
 
+/// What a recall found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recollection {
+    /// The matching entries, best match first.
+    pub found: Vec<Remembered>,
+    /// False when the store could not search everything it holds; the model
+    /// is then told that more may be remembered.
+    pub is_complete: bool,
+}
+
 /// What a forget did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Forgot {
@@ -108,7 +121,7 @@ pub trait MemoryStore: Send + Sync + fmt::Debug {
     /// The entries whose key or content holds `query`, ignoring case: key
     /// matches first, then content matches, each newest first, at most
     /// `limit`; an empty query holds in every entry.
-    fn recall<'a>(&'a self, query: &'a str, limit: usize) -> MemoryFuture<'a, Vec<Remembered>>;
+    fn recall<'a>(&'a self, query: &'a str, limit: usize) -> MemoryFuture<'a, Recollection>;
 
     /// Every entry, or every entry in `category`, newest first.
     fn list<'a>(&'a self, category: Option<&'a str>) -> MemoryFuture<'a, Vec<Remembered>>;
@@ -212,12 +225,7 @@ impl Handler for MemoryRecall<'_> {
     async fn run(&self, arguments: Recall, _context: Context<'_>) -> ToolOutput {
         let limit = arguments.limit.unwrap_or(RECALL_DEFAULT);
         match self.backend.recall(&arguments.query, limit).await {
-            Ok(recalled) => ToolOutput::succeeded(
-                lines(&recalled, |found| {
-                    format!("{} ({}): {}", found.key, label(found), found.content)
-                })
-                .unwrap_or_else(|| format!("{RECALLED_NOTHING} {}", arguments.query)),
-            ),
+            Ok(recalled) => ToolOutput::succeeded(recollected(&recalled, &arguments.query)),
             Err(refused) => refused.into(),
         }
     }
@@ -272,6 +280,21 @@ impl From<MemoryRefused> for ToolOutput {
     fn from(refused: MemoryRefused) -> Self {
         Self::failed(refused.code, &refused.detail)
     }
+}
+
+/// What a recall of `query` reads back: its entries, and whether the search
+/// was completed.
+fn recollected(recalled: &Recollection, query: &str) -> String {
+    let found = lines(&recalled.found, |found| {
+        format!("{} ({}): {}", found.key, label(found), found.content)
+    });
+    if recalled.is_complete {
+        return found.unwrap_or_else(|| format!("{RECALLED_NOTHING} {query}"));
+    }
+    found.map_or_else(
+        || RECALL_INCOMPLETE.to_owned(),
+        |found| format!("{found}\n{RECALL_INCOMPLETE}"),
+    )
 }
 
 /// Each entry on its own line as `render` writes it; `None` when there is none.

@@ -6,15 +6,13 @@ use afd_db::Db;
 use sqlx::Acquire as _;
 
 pub(super) use super::mutations::apply_mutations;
-use super::openai::ExistingFact;
+use super::openai::{ExistingFact, FACT_LINE_EXTRA_BYTES};
 use crate::backend::{BackendError, MemoryHit, MemoryScope};
 use crate::window::SEMANTIC_CATEGORY;
 
 const SEARCH_HYBRID: &str = include_str!("sql/search_hybrid.sql");
 const SEARCH_FTS: &str = include_str!("sql/search_fts.sql");
-const SEARCH_RELATED_FACTS: &str = include_str!("sql/search_related_facts.sql");
-const SEARCH_RELATED_FACTS_FTS: &str = include_str!("sql/search_related_facts_fts.sql");
-const LIST_FACTS: &str = include_str!("sql/list_facts.sql");
+const OFFERED_FACTS: &str = include_str!("sql/offered_facts.sql");
 const SET_HNSW_ITERATIVE_SCAN: &str = include_str!("sql/set_hnsw_iterative_scan.sql");
 
 #[derive(sqlx::FromRow)]
@@ -60,7 +58,7 @@ pub(super) async fn search_hybrid(
     limit: usize,
 ) -> Result<Vec<MemoryHit>, BackendError> {
     let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(10);
-    let candidate_limit = (limit_i64.saturating_mul(4)).clamp(20, 100);
+    let candidate_limit = limit_i64.saturating_mul(4).max(20);
     let mut connection = acquire(database).await?;
     let mut tx = begin_memory_tx(&mut connection).await?;
     let rows = sqlx::query_as::<_, SearchRow>(SEARCH_HYBRID)
@@ -101,85 +99,45 @@ pub(super) async fn search_fts(
     Ok(rows.into_iter().map(row_to_hit).collect())
 }
 
-/// Loads up to `limit` existing semantic facts owned by `scope.fleet_id`, newest first.
-pub(super) async fn list_facts(
+/// How the facts of one extraction are chosen.
+pub(super) struct Offer<'a> {
+    /// The turn's words, matched against each fact's.
+    pub query: &'a str,
+    /// The turn's embedding, or `None` when the provider gave none.
+    pub embedding: Option<&'a str>,
+    /// The bytes the facts' prompt lines may fill.
+    pub budget: usize,
+}
+
+/// Every semantic fact of `scope.fleet_id`, the ones related to the turn first
+/// and then the newest, for as long as they fit `offer.budget`.
+pub(super) async fn offered_facts(
     database: &Db,
     scope: &MemoryScope,
-    limit: usize,
+    offer: &Offer<'_>,
 ) -> Result<Vec<ExistingFact>, BackendError> {
-    let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(30);
     let mut connection = acquire(database).await?;
     let mut tx = begin_memory_tx(&mut connection).await?;
-    let rows = sqlx::query_as::<_, FactRow>(LIST_FACTS)
+    let rows = sqlx::query_as::<_, FactRow>(OFFERED_FACTS)
         .bind(&scope.fleet_id)
         .bind(&scope.workspace_id)
         .bind(SEMANTIC_CATEGORY)
-        .bind(limit_i64)
+        .bind(offer.embedding)
+        .bind(offer.query)
+        .bind(i64::try_from(FACT_LINE_EXTRA_BYTES).unwrap_or(i64::MAX))
+        .bind(i64::try_from(offer.budget).unwrap_or(i64::MAX))
         .fetch_all(&mut *tx)
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    Ok(fact_rows_to_existing(rows))
-}
-
-/// Loads up to `limit` semantic facts most related to `query` via hybrid vector + `GIN` RRF.
-pub(super) async fn search_related_facts(
-    database: &Db,
-    scope: &MemoryScope,
-    query: &str,
-    embedding_literal: &str,
-    limit: usize,
-) -> Result<Vec<ExistingFact>, BackendError> {
-    let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(15);
-    let candidate_limit = (limit_i64.saturating_mul(4)).clamp(20, 100);
-    let mut connection = acquire(database).await?;
-    let mut tx = begin_memory_tx(&mut connection).await?;
-    let rows = sqlx::query_as::<_, FactRow>(SEARCH_RELATED_FACTS)
-        .bind(&scope.fleet_id)
-        .bind(&scope.workspace_id)
-        .bind(SEMANTIC_CATEGORY)
-        .bind(embedding_literal)
-        .bind(query)
-        .bind(candidate_limit)
-        .bind(limit_i64)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db_err)?;
-    tx.commit().await.map_err(db_err)?;
-    Ok(fact_rows_to_existing(rows))
-}
-
-/// Loads up to `limit` semantic facts matching `query` via Postgres `GIN` full-text search.
-pub(super) async fn search_related_facts_fts(
-    database: &Db,
-    scope: &MemoryScope,
-    query: &str,
-    limit: usize,
-) -> Result<Vec<ExistingFact>, BackendError> {
-    let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(15);
-    let mut connection = acquire(database).await?;
-    let mut tx = begin_memory_tx(&mut connection).await?;
-    let rows = sqlx::query_as::<_, FactRow>(SEARCH_RELATED_FACTS_FTS)
-        .bind(&scope.fleet_id)
-        .bind(&scope.workspace_id)
-        .bind(SEMANTIC_CATEGORY)
-        .bind(query)
-        .bind(limit_i64)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db_err)?;
-    tx.commit().await.map_err(db_err)?;
-    Ok(fact_rows_to_existing(rows))
-}
-
-fn fact_rows_to_existing(rows: Vec<FactRow>) -> Vec<ExistingFact> {
-    rows.into_iter()
+    Ok(rows
+        .into_iter()
         .map(|row| ExistingFact {
             id: row.id,
             content: row.content,
             updated_at: row.updated_at.to_jiff(),
         })
-        .collect()
+        .collect())
 }
 
 fn row_to_hit(row: SearchRow) -> MemoryHit {

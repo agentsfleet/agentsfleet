@@ -10,6 +10,8 @@ mod provider;
 #[path = "support/workspace.rs"]
 mod workspace;
 
+#[path = "integration_claim_hold.rs"]
+mod integration_claim_hold;
 #[path = "integration_forget.rs"]
 mod integration_forget;
 #[path = "integration_refusal.rs"]
@@ -33,5 +35,7 @@ mod integration_ingest_wake;
 mod integration_late_turns;
 #[path = "integration_memory_metrics.rs"]
 mod integration_memory_metrics;
+#[path = "integration_offered_facts.rs"]
+mod integration_offered_facts;
 #[path = "integration_quota_cooldown.rs"]
 mod integration_quota_cooldown;

@@ -1,14 +1,15 @@
 //! What a turn may change: the facts put before the extraction model, and the
 //! writes its answer asks for.
 
-use std::collections::HashSet;
-
 use super::openai::{ExistingFact, ReconcileAction};
 use super::store::PreparedMutation;
 use crate::backend::ScrubbedTurn;
 
-/// The most of a turn the related-fact search is made from.
-pub(super) const TURN_QUERY_MAX_BYTES: usize = 2_000;
+/// The most of a turn the related-fact search is made from: the provider reads
+/// 8,192 tokens of one text (`text-embedding-3-small`), and a token is never
+/// less than one byte.
+// limit: ME05
+pub(super) const TURN_QUERY_MAX_BYTES: usize = 8_192;
 
 pub(super) fn turn_query_text(turn: &ScrubbedTurn) -> String {
     let mut combined = String::new();
@@ -23,33 +24,8 @@ pub(super) fn turn_query_text(turn: &ScrubbedTurn) -> String {
         }
         combined.push_str(assistant);
     }
-    if combined.len() <= TURN_QUERY_MAX_BYTES {
-        return combined;
-    }
-    let mut end = TURN_QUERY_MAX_BYTES;
-    while end > 0 && !combined.is_char_boundary(end) {
-        end -= 1;
-    }
-    combined.truncate(end);
+    combined.truncate(combined.floor_char_boundary(TURN_QUERY_MAX_BYTES));
     combined
-}
-
-pub(super) fn merge_candidates(
-    related: Vec<ExistingFact>,
-    recent: Vec<ExistingFact>,
-    limit: usize,
-) -> Vec<ExistingFact> {
-    let mut seen = HashSet::with_capacity(limit);
-    let mut out = Vec::with_capacity(limit);
-    for fact in related.into_iter().chain(recent) {
-        if out.len() >= limit {
-            break;
-        }
-        if seen.insert(fact.id.clone()) {
-            out.push(fact);
-        }
-    }
-    out
 }
 
 pub(super) fn collect_texts(actions: &[ReconcileAction]) -> Vec<String> {

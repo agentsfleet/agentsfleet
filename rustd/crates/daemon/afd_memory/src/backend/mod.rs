@@ -167,6 +167,15 @@ impl ScrubbedTurn {
     }
 }
 
+/// The most provider calls one [`MemoryBackend::ingest_turn`] makes, one after
+/// another: embed the turn, extract its facts, embed what they say.
+///
+/// [`crate::IngestWorker`] holds a claimed turn for as long as this many calls
+/// may take, so a backend that makes more would have its turn taken by another
+/// replica while it still works, and paid for twice.
+// limit: NEW
+pub const INGEST_CALLS_MAX: u32 = 3;
+
 /// Pluggable semantic memory backend behind [`crate::Memories`].
 #[async_trait]
 pub trait MemoryBackend: Send + Sync + fmt::Debug {
@@ -187,7 +196,9 @@ pub trait MemoryBackend: Send + Sync + fmt::Debug {
         timeout: Duration,
     ) -> Result<Vec<MemoryHit>, BackendError>;
 
-    /// Extracts and reconciles facts from a secret-scrubbed settled turn.
+    /// Extracts and reconciles facts from a secret-scrubbed settled turn, in
+    /// at most [`INGEST_CALLS_MAX`] provider calls that each take no longer
+    /// than `timeout`.
     async fn ingest_turn(
         &self,
         scope: &MemoryScope,

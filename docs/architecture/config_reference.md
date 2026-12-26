@@ -331,10 +331,10 @@ Configures hybrid memory extraction (`memory:ingest`) and vector recall (`memory
 | Key | Default | Change it when… |
 |---|---|---|
 | `openai_base_url` | `https://api.openai.com/v1` | You point memory extraction and embeddings at an OpenAI-compatible proxy |
-| `llm_model` | `gpt-5.4-nano` | You switch the extraction model used by `memory:ingest` |
+| `llm_model` | `gpt-5.4-nano` | You switch the extraction model used by `memory:ingest`; it must read 272,000 input tokens |
 | `embed_model` | `text-embedding-3-small` | You switch the embedding model (must match the stored vector dimension) |
-| `recall_timeout_ms` | `3000` (range `100..=60000`) | Hybrid vector recall needs more or less time before falling back to lexical search |
-| `ingest_timeout_ms` | `15000` (range `500..=120000`) | Background fact extraction times out on large settled turns |
+| `recall_timeout_ms` | `12000` (range `100..=15000`) | Hybrid vector recall needs more or less time before falling back to lexical search; it must end inside the runner's 20 s call |
+| `ingest_timeout_ms` | `120000` (range `500..=120000`) | One provider call of the background fact extraction needs less time; a claimed turn is held for three calls and a minute |
 
 #### `[checkpoint]` and `[checkpoint.storage]`
 

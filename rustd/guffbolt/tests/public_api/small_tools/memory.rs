@@ -74,8 +74,13 @@ async fn memory_lists_recalls_and_forgets_newest_first() {
 }
 
 /// A store that refuses every call, and names a writer on what it recalls.
+/// It cannot search to the end for [`CUT_SHORT`], or find anything for
+/// [`LOST`].
 #[derive(Debug)]
 struct Full;
+
+const CUT_SHORT: &str = "cut short";
+const LOST: &str = "lost";
 
 fn full() -> MemoryRefused {
     MemoryRefused {
@@ -89,7 +94,7 @@ impl MemoryStore for Full {
         Box::pin(std::future::ready(Err(full())))
     }
 
-    fn recall<'a>(&'a self, query: &'a str, _limit: usize) -> MemoryFuture<'a, Vec<Remembered>> {
+    fn recall<'a>(&'a self, query: &'a str, _limit: usize) -> MemoryFuture<'a, Recollection> {
         let shared = Remembered {
             key: "team".to_owned(),
             content: query.to_owned(),
@@ -99,7 +104,10 @@ impl MemoryStore for Full {
         Box::pin(std::future::ready(if query.is_empty() {
             Err(full())
         } else {
-            Ok(vec![shared])
+            Ok(Recollection {
+                found: if query == LOST { vec![] } else { vec![shared] },
+                is_complete: query != LOST && query != CUT_SHORT,
+            })
         }))
     }
 
@@ -138,4 +146,20 @@ async fn a_store_that_refuses_reaches_the_model_as_its_code_and_a_writer_is_name
         shared.text,
         "team (core, shared by Support triage): escalate"
     );
+}
+
+#[tokio::test]
+async fn a_recall_the_store_could_not_finish_says_so_with_or_without_matches() {
+    let tools = built(Tools::builder().with_memory(&Full), &["memory_*"]);
+
+    let some = run(&tools, "memory_recall", json!({"query": CUT_SHORT}), None).await;
+    let none = run(&tools, "memory_recall", json!({"query": LOST}), None).await;
+
+    let told = "the search could not be completed, so more may be remembered than is shown here; \
+                recall again to look for the rest";
+    assert_eq!(
+        some.text,
+        format!("team (core, shared by Support triage): cut short\n{told}")
+    );
+    assert_eq!(none.text, told, "never that nothing matches");
 }

@@ -106,7 +106,8 @@ The runner's supervisor handles all four tools outside the sandbox.
 
 If the release branch is missing from the loaded notes, `memory_recall` can still find it.
 When local search returns fewer matches than requested, the runner can ask the daemon to search beyond the window.
-It can call `POST /v1/runners/me/runs/{run_id}/memory/recall` up to three times per run (`RECALL_MISS_CAP`).
+It calls `POST /v1/runners/me/runs/{run_id}/memory/recall` once for each such lookup, as often as the run needs.
+If the daemon does not answer, the fleet reads the local matches and that the search could not be completed.
 
 Use `memory_forget` to hide a key for this run only.
 To delete the saved entry, use **Saved memories → Forget** or `DELETE F/memories/{key}`.
@@ -178,7 +179,12 @@ With extraction enabled, the daemon queues a turn only after it records a `proce
 The queue ignores duplicate entries for the same fleet and turn.
 
 By default, `IngestWorker` asks `gpt-5.4-nano` through `/chat/completions` which facts to add, update or delete.
-For new or changed facts, it calls `/embeddings` with `text-embedding-3-small`.
+The model reads every fact the fleet holds, the ones related to the turn first, until its 272,000 input tokens are full.
+The related facts are found from the first 8,192 bytes of the turn, which is what the embedding model reads.
+For new or changed facts, the worker calls `/embeddings` with `text-embedding-3-small`.
+
+One turn makes at most three provider calls, each with `ingest_timeout_ms` to answer.
+The worker holds the turn for all three and a minute more, so no other replica pays for the same turn.
 Before recording the outcome, the worker checks `claimed_at` to confirm it still owns the job.
 
 A failed job stays in the queue, and each wait before the next try is twice the last, starting at two seconds.

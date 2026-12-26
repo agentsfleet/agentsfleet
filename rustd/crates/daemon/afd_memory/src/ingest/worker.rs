@@ -19,7 +19,7 @@ use sqlx::Acquire as _;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use crate::backend::{BackendError, MemoryBackend, MemoryScope, log_degraded};
+use crate::backend::{BackendError, INGEST_CALLS_MAX, MemoryBackend, MemoryScope, log_degraded};
 use crate::error::{self, Result};
 use crate::ingest::sql;
 
@@ -27,12 +27,17 @@ use crate::ingest::sql;
 mod marks;
 
 const BATCH_LIMIT: i64 = 8;
-const DEFAULT_INGEST_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long one provider call about a turn may take. Nobody waits on it.
+// limit: ME02
+pub const DEFAULT_INGEST_TIMEOUT: Duration = Duration::from_mins(2);
 /// Retry delay used ONLY after a Postgres read/write error, never when idle.
 const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
 /// Minimum sleep floor when a zero-progress pass still sees a locked due row.
 const CONTENDED_RETRY_FLOOR: Duration = Duration::from_millis(200);
-const CLAIM_HOLD: Duration = Duration::from_secs(60);
+/// What a claim is held for beyond its provider calls: the reads and writes
+/// around them, each of which the login's statement timeout ends after 5 s.
+// limit: NEW
+const CLAIM_MARGIN: Duration = Duration::from_mins(1);
 
 #[derive(Debug, sqlx::FromRow)]
 struct ClaimedJob {
@@ -76,11 +81,21 @@ impl IngestWorker {
         }
     }
 
-    /// Configures the per-job HTTP deadline for semantic extraction calls.
+    /// Configures the deadline of each provider call about a turn, and with it
+    /// how long a claim is held.
     #[must_use]
     pub const fn with_timeout(mut self, timeout: Duration) -> Self {
         self.ingest_timeout = timeout;
         self
+    }
+
+    /// How long a claimed turn is this worker's alone: until every provider call
+    /// about it could have run to its deadline and been written down. A shorter
+    /// hold would let another replica take the turn, and pay for it, twice.
+    const fn claim_hold(&self) -> Duration {
+        self.ingest_timeout
+            .saturating_mul(INGEST_CALLS_MAX)
+            .saturating_add(CLAIM_MARGIN)
     }
 
     /// Runs the zero-idle-poll claim loop with local `Notify` only until `token` is cancelled.
@@ -136,7 +151,7 @@ impl IngestWorker {
             .await
             .map_err(error::query("read next due memory ingest job"))?;
         let delay_secs: Option<f64> = sqlx::query_scalar(sql::NEXT_DUE)
-            .bind(CLAIM_HOLD.as_secs_f64())
+            .bind(self.claim_hold().as_secs_f64())
             .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
             .fetch_one(&mut *tx)
             .await
@@ -192,7 +207,7 @@ impl IngestWorker {
     }
 
     async fn claim_one(&self, now: Timestamp) -> Result<Option<ClaimedJob>> {
-        let claim_cutoff = af_core::clock::before(now, CLAIM_HOLD);
+        let claim_cutoff = af_core::clock::before(now, self.claim_hold());
         let mut connection = self.database.acquire().await?;
         let mut tx = connection
             .begin()

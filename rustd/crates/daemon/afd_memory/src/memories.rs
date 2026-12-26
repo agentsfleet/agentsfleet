@@ -28,7 +28,10 @@ use crate::page::{After, View};
 use crate::postgres::PgStore;
 use crate::record::{Owner, Record};
 
-const DEFAULT_RECALL_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long a lookup waits for the provider before Postgres answers it alone.
+/// The runner gives up on the whole call after 20 s.
+// limit: ME01
+pub const DEFAULT_RECALL_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// An admin changed a fleet's shared-memory grants.
 const EVENT_ACCESS_CHANGED: &str = "memory_access_changed";

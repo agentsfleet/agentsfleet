@@ -1,5 +1,5 @@
 //! A recall the window cannot fill asks `agentsfleetd`,
-//! once per miss and never past the cap, and merges without duplicates.
+//! once per miss, and merges without duplicates.
 #![expect(
     clippy::unwrap_used,
     reason = "test module: a failed precondition should fail the test loudly"
@@ -13,7 +13,7 @@ use af_wire::memory::{
     MemoryDelta, MemoryRecallResponse, PINNED_CATEGORY, SharedMemory, Visibility,
 };
 
-use super::{Loaded, RECALL_MISS_CAP, Recall, Seed};
+use super::{Loaded, Recall, Seed};
 use crate::Result;
 use crate::tests::keys;
 
@@ -83,35 +83,32 @@ async fn test_recall_miss_asks_agentsfleetd_once() {
     let found = memory.recall("deploy", LIMIT).await.unwrap();
 
     assert_eq!(daemon.asked.load(Ordering::SeqCst), 1, "one miss, one ask");
-    let keys: Vec<_> = found.iter().map(|hit| hit.key.as_ref()).collect();
     assert_eq!(
-        keys,
+        keys(&found.found),
         ["deploy-1", "deploy-7", "deploy-9"],
         "merged without the duplicate"
     );
+    assert!(found.is_complete, "agentsfleetd answered");
 }
 
 #[tokio::test]
-async fn test_recall_miss_cap_answers_from_the_window() {
+async fn every_recall_the_window_cannot_fill_asks_agentsfleetd() {
     let window = vec![entry("deploy-1")];
     let daemon = Daemon::default();
     let memory = Loaded::new(Seed {
         recall: Some(&daemon),
         ..Seed::window(&window)
     });
-    for _miss in 0..RECALL_MISS_CAP {
-        memory.recall("deploy", LIMIT).await.unwrap();
+    for asked in 1..=12 {
+        let found = memory.recall("deploy", LIMIT).await.unwrap();
+
+        assert_eq!(daemon.asked.load(Ordering::SeqCst), asked);
+        assert_eq!(
+            keys(&found.found),
+            ["deploy-1", "deploy-7", "deploy-9"],
+            "recall {asked} reads past the window like the first"
+        );
     }
-
-    let past_cap = memory.recall("deploy", LIMIT).await.unwrap();
-
-    assert_eq!(
-        daemon.asked.load(Ordering::SeqCst),
-        RECALL_MISS_CAP,
-        "no ask past the cap"
-    );
-    let keys: Vec<_> = past_cap.iter().map(|hit| hit.key.as_ref()).collect();
-    assert_eq!(keys, ["deploy-1"], "the window's answer");
 }
 
 #[tokio::test]
@@ -130,7 +127,7 @@ async fn a_recall_past_the_window_never_brings_back_a_key_the_run_forgot() {
 
     assert_eq!(daemon.asked.load(Ordering::SeqCst), 1, "the miss asked");
     assert_eq!(
-        keys(&found),
+        keys(&found.found),
         ["deploy-9"],
         "a forgotten key stays forgotten for the run"
     );
@@ -155,7 +152,7 @@ async fn a_recall_past_the_window_never_brings_back_a_key_the_run_overwrote() {
 
     assert_eq!(daemon.asked.load(Ordering::SeqCst), 1, "the miss asked");
     assert_eq!(
-        keys(&found),
+        keys(&found.found),
         ["deploy-1", "deploy-7"],
         "the stale copy of an overwritten key is never answered"
     );
@@ -181,6 +178,7 @@ async fn a_recall_past_the_window_keeps_another_fleets_entry_under_a_key_the_run
 
     assert_eq!(daemon.asked.load(Ordering::SeqCst), 1, "the miss asked");
     let answered: Vec<_> = found
+        .found
         .iter()
         .map(|hit| (hit.key.as_ref(), hit.writer.as_deref()))
         .collect();
@@ -208,7 +206,8 @@ async fn a_full_window_and_a_refusing_daemon_both_answer_from_the_window() {
         recall: Some(&daemon),
         ..Seed::window(&window)
     });
-    assert_eq!(full.recall("deploy", LIMIT).await.unwrap().len(), LIMIT);
+    let filled = full.recall("deploy", LIMIT).await.unwrap();
+    assert_eq!((filled.found.len(), filled.is_complete), (LIMIT, true));
     assert_eq!(
         daemon.asked.load(Ordering::SeqCst),
         0,
@@ -222,7 +221,12 @@ async fn a_full_window_and_a_refusing_daemon_both_answer_from_the_window() {
     });
     let answered = missing.recall("deploy", LIMIT).await.unwrap();
     assert_eq!(daemon.asked.load(Ordering::SeqCst), 1, "the miss asked");
-    assert_eq!(answered.len(), 1, "a refused ask answers from the window");
+    assert_eq!(
+        keys(&answered.found),
+        ["deploy-1"],
+        "a refused ask answers from the window"
+    );
+    assert!(!answered.is_complete, "and says more may be stored");
 }
 
 /// A seed's size is the fleet's own window: entries other fleets shared never

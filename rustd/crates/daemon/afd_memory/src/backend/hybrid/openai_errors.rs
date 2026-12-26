@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::backend::{BackendError, known_provider_code};
 
 /// Single jittered inline retry absorbs brief upstream 5xx / 429 / connection
-/// resets without holding `IngestWorker` beyond one `DEFAULT_INGEST_TIMEOUT` window.
+/// resets inside the one deadline the caller gave the whole call.
 const INLINE_RETRY_MAX_TIMES: usize = 1;
 const INLINE_RETRY_MIN_DELAY: Duration = Duration::from_millis(100);
 const INLINE_RETRY_MAX_DELAY: Duration = Duration::from_millis(250);

@@ -7,9 +7,7 @@ use af_core::id::Uuid7;
 use af_secrets::Scrub;
 
 use super::openai::{self, ExistingFact, ReconcileAction};
-use super::reconcile::{
-    TURN_QUERY_MAX_BYTES, collect_texts, merge_candidates, prepare_mutations, turn_query_text,
-};
+use super::reconcile::{TURN_QUERY_MAX_BYTES, collect_texts, prepare_mutations, turn_query_text};
 use super::store::PreparedMutation;
 use crate::backend::ScrubbedTurn;
 
@@ -36,29 +34,44 @@ fn turn_query_text_handles_empty_and_multibyte_truncation() {
     long_utf8.push_str(&"é".repeat(TURN_QUERY_MAX_BYTES));
     let long = ScrubbedTurn::scrub(turn_id, &scrub, long_utf8, "done".into(), false);
     let trimmed = turn_query_text(&long);
-    assert!(trimmed.len() < TURN_QUERY_MAX_BYTES);
-    assert_ne!(trimmed, "");
+    assert_eq!(
+        trimmed.len(),
+        8_191,
+        "whole characters, inside 8,192 tokens"
+    );
 }
 
+// Value: protects=an extraction request always fits the model that reads it;
+// fails_when=the facts may fill more than the turn and the instructions leave;
+// seam=the prompt built from as many of the longest lines as the budget admits.
 #[test]
-fn merge_candidates_dedupes_and_stops_at_limit() {
-    let f1 = ExistingFact {
-        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("id1"),
-        content: "one".into(),
-        updated_at: SETTLED,
+fn the_facts_a_turn_leaves_room_for_never_overfill_the_request() {
+    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
+    let turn_of = |said: String| {
+        let id = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("uuid7");
+        ScrubbedTurn::scrub(id, &scrub, said, "Noted.".into(), false)
     };
-    let f2 = ExistingFact {
-        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("id2"),
-        content: "two".into(),
-        updated_at: SETTLED,
+    let turn = turn_of("Staging moved. ".repeat(1_000));
+    let budget = openai::facts_budget(&turn);
+    let fact = ExistingFact {
+        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("uuid7"),
+        content: "f".into(),
+        updated_at: SETTLED + jiff::SignedDuration::from_secs(1),
     };
-    let f3 = ExistingFact {
-        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e03").expect("id3"),
-        content: "three".into(),
-        updated_at: SETTLED,
-    };
-    let merged = merge_candidates(vec![f1.clone(), f2], vec![f1, f3], 2);
-    assert_eq!(merged.len(), 2);
+    let most = budget / (openai::FACT_LINE_EXTRA_BYTES + fact.content.len());
+
+    let prompt = openai::build_reconcile_prompt(&vec![fact; most], &turn, SETTLED);
+
+    assert!(
+        most > 5_000,
+        "{most} short facts fit beside an ordinary turn"
+    );
+    assert!(prompt.len() <= 272_000, "{} bytes", prompt.len());
+    assert_eq!(
+        openai::facts_budget(&turn_of("x".repeat(272_000))),
+        0,
+        "a turn that fills the request leaves no room"
+    );
 }
 
 #[test]
