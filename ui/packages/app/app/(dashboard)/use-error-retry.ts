@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { jitter } from "@/lib/streaming/fleet-stream-reconnect";
 
 // Automatic recovery for the dashboard error boundary.
 //
@@ -10,10 +11,11 @@ import { usePathname } from "next/navigation";
 // itself. This owns the waiting: it counts down, calls `reset()`, and — when a
 // retry fails, remounting the boundary — resumes at the NEXT delay rather than
 // restarting the ladder, so a persistently broken route backs off instead of
-// hammering the server every few seconds. Past the ladder it goes on every half
-// minute, for as long as the page is open: an outage that outlasts the first
-// attempts is usually minutes long, and nobody should have to press a button to
-// come back from it.
+// hammering the server every few seconds. Past the ladder it goes on at least
+// every half minute, for as long as the page is open: an outage that outlasts
+// the first attempts is usually minutes long, and nobody should have to press a
+// button to come back from it. Every wait is jittered, so the pages one outage
+// broke do not all retry at the same moment.
 //
 // Attempt state survives the remount because the boundary is re-created on each
 // failure: a plain `useState` would reset to zero every time and the backoff
@@ -39,10 +41,10 @@ import { usePathname } from "next/navigation";
 // deliberately read as one incident. A route that flaps twice in half a minute
 // is one problem, and backing off is the right response to it.
 
-/** Delay before each of the first automatic attempts. */
+/** Longest delay before each of the first automatic attempts. */
 export const RETRY_DELAYS_MS: readonly number[] = [3_000, 6_000, 12_000];
 
-/** Delay before every attempt after those. There is no last one. */
+/** Longest delay before every attempt after those. There is no last one. */
 // limit: AP04
 export const STEADY_RETRY_MS = 30_000;
 
@@ -86,7 +88,7 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
   // not change under the countdown that is already scheduled against it. The
   // same-incident test runs in the same initializer so it is decided before any
   // timer is scheduled against the position it returns.
-  const [attemptIndex] = useState(() => {
+  const [{ attemptIndex, delay }] = useState(() => {
     const now = Date.now();
     const continuesLastIncident =
       lastFailurePath === pathname &&
@@ -95,10 +97,8 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
     if (!continuesLastIncident) attemptsUsed = 0;
     lastFailureAt = now;
     lastFailurePath = pathname;
-    return attemptsUsed;
+    return { attemptIndex: attemptsUsed, delay: jitter(RETRY_DELAYS_MS[attemptsUsed] ?? STEADY_RETRY_MS) };
   });
-  const fast = RETRY_DELAYS_MS[attemptIndex];
-  const delay = fast ?? STEADY_RETRY_MS;
 
   const [remainingMs, setRemainingMs] = useState(delay);
   const resetRef = useRef(reset);
@@ -139,6 +139,6 @@ export function useErrorRetry(reset: () => void): ErrorRetry {
     secondsRemaining: Math.ceil(remainingMs / MS_PER_SECOND),
     progress: 1 - remainingMs / delay,
     retryNow,
-    slow: fast === undefined,
+    slow: attemptIndex >= RETRY_DELAYS_MS.length,
   };
 }

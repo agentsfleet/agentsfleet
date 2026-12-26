@@ -31,10 +31,13 @@ import {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
+  // The longest wait at every step, so the tests below can name exact times.
+  vi.spyOn(Math, "random").mockReturnValue(1);
   pathnameRef.current = ROUTE_A;
   __resetErrorRetryForTests();
 });
 afterEach(() => {
+  vi.mocked(Math.random).mockRestore();
   vi.useRealTimers();
   cleanup();
 });
@@ -117,6 +120,20 @@ describe("dashboard error boundary — automatic recovery", () => {
     renderBoundary(reset, new Error("still broken"));
     expect(screen.getByRole("button", {name: "Retry now"})).toBeTruthy();
     expect(screen.getByText("If this continues, contact support.")).toBeTruthy();
+  });
+
+  it("spreads the retries of pages that failed together, at every step", () => {
+    vi.mocked(Math.random).mockReturnValue(0);
+    const reset = vi.fn();
+    [...RETRY_DELAYS_MS, STEADY_RETRY_MS].forEach((longest, step) => {
+      const mounted = renderBoundary(reset, new Error("still broken"));
+      expect(screen.getByRole("status").textContent).toContain(`Retrying in ${Math.ceil(longest / 2 / 1_000)}s`);
+      act(() => {
+        vi.advanceTimersByTime(longest / 2);
+      });
+      expect(reset).toHaveBeenCalledTimes(step + 1);
+      mounted.unmount();
+    });
   });
 
   it("restarts the ladder when the user takes over", () => {

@@ -45,8 +45,8 @@ export default function DashboardError({
     // the life of a mount (the ladder position is read once, in a useState
     // initializer), and a remounted boundary carries a NEW Error object — so
     // this fires exactly once per real failure. The last one counted is the
-    // first at the slow pace: past it, an open page repeats one outage every
-    // half minute, and each repeat says nothing new.
+    // first at the slow pace: past it, an open page repeats one outage at least
+    // every half minute, and each repeat says nothing new.
     if (attempt > RETRY_DELAYS_MS.length + 1) return;
     captureProductEvent(EVENTS.dashboard_error_shown, {
       error_name: error.name,
