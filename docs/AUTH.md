@@ -1427,7 +1427,12 @@ Scopes: `connector:write` gates connection and authenticated callback completion
 
 ### Connect + callback (the OAuth round-trip)
 
-App connections and Model Context Protocol (MCP) servers are **organization-scoped** (`Ownership::CurrentTenant`) and live under `/v1/tenants/me/connectors*` and `/v1/tenants/me/mcp-servers*` (plus `/v1/tenants/me/connectors/github/repositories` and `/v1/tenants/me/connectors/github/repositories/{owner}/{name}/branches`). Callers with memberships in multiple organizations may pass an optional `?workspace_id=<uuidv7>` query parameter to select the owning organization via an owned or member workspace. Invited organization `member`s may `GET` organization apps, MCP servers, and GitHub discovery; writes (`POST`/`PATCH`/`DELETE`) enforce `OWNER_ONLY` (`403 UZ-AUTH-026`).
+App connections and Model Context Protocol (MCP) servers are **organization-scoped** (`Ownership::CurrentTenant`).
+They live under `/v1/tenants/me/connectors*` and `/v1/tenants/me/mcp-servers*`.
+GitHub discovery lives at `/v1/tenants/me/connectors/github/repositories` and `/v1/tenants/me/connectors/github/repositories/{owner}/{name}/branches`.
+Multi-organization callers may pass `?workspace_id=<uuidv7>` to select the owning organization through a workspace they belong to.
+Invited organization `member`s may `GET` organization apps, MCP servers, and GitHub discovery.
+Writes (`POST`, `PATCH`, `DELETE`) enforce `OWNER_ONLY` (`403 UZ-AUTH-026`).
 
 `POST /v1/tenants/me/connectors/{provider}/connect` (Bearer, `connector:write`, `OWNER_ONLY`) mints a **signed single-use `state`**. A Hash-based Message Authentication Code (HMAC) signs the organization (`tenant_id`), a keyed tag of the starter identity, a nonce, and expiry. The provider receives the tag, never the raw identity-provider subject.
 
@@ -1453,7 +1458,11 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 - **Zoho Desk, Jira, Linear** (M108) are OAuth-2.0 code exchanges that issue a **refresh token**. The callback trades the `code` for `{access_token, refresh_token, expires_in}` and vaults a refresh handle. Jira's hook additionally resolves the Atlassian **cloud id** via the accessible-resources probe (bounded); Zoho captures its data-center label.
 
   The broker later mints fresh access tokens from the refresh handle (see *Broker refresh-mint* below). The runner never sees the refresh token.
-- **Apps reached over an MCP server** (the `-mcp` IDs, such as `notion-mcp`) run OAuth 2.0 with S256 PKCE. The callback saves the token in `vault.tenant_secrets` and the organization's `connector.mcp_servers` row in one transaction. Custom MCP servers save write-only inline tokens sealed to `(tenant_id, server_id)` in `vault.tenant_secrets` (`has_token` boolean only on read; blank edit keeps the saved token only when normalized HTTPS endpoint, `auth_kind`, and case-insensitive header name match; routing changes require rotation; `auth_kind: "none"` deletes the token).
+- **Apps reached over an MCP server** (the `-mcp` IDs, such as `notion-mcp`) run OAuth 2.0 with S256 PKCE. The callback saves the token in `vault.tenant_secrets` and the organization's `connector.mcp_servers` row in one transaction.
+  Custom MCP servers save write-only inline tokens sealed to `(tenant_id, server_id)` in `vault.tenant_secrets`.
+  Reads return only the `has_token` boolean.
+  A blank edit keeps the saved token only when the normalized HTTPS endpoint, `auth_kind`, and case-insensitive header name match.
+  Routing changes require token rotation, and `auth_kind: "none"` deletes the saved token.
 
   The daemon renews hosted OAuth tokens itself. A run receives only the access token.
 - **Pushover** is a **subscription** connector (`Archetype::Subscription`). The deployment holds one platform bag `app-pushover` (`{token, subscription_code}`, kind `platform_key`) in the system workspace. Clicking **Connect** redirects the browser to `https://pushover.net/subscribe/<subscription_code>` with our signed single-use state.
@@ -1465,7 +1474,10 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 
   There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a workspace secret with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
 
-  Every new or replaced `custom_secret` requires one of those three sign-in shapes **and** a canonical destination `host` (accepting hostnames or HTTP/HTTPS URLs normalized to lowercase hostname, rejecting URL credentials and invalid hosts; hostless creation is retired, while legacy hostless rows remain readable/deletable until replaced with a host). A workspace may hold several sign-ins per host, such as two accounts or a saved token beside a connected app.
+  Every new or replaced `custom_secret` requires one of those three sign-in shapes and a canonical destination `host`.
+  Inputs accept a hostname or HTTP/HTTPS URL normalized to lowercase hostname, rejecting URL credentials and invalid hosts.
+  Hostless secret creation is retired. Legacy hostless rows stay readable and deletable until replaced with a host.
+  A workspace may hold several sign-ins per host, such as two accounts or a saved token beside a connected app.
 
   On a plain `http_request` to a host with one sign-in, the runner's egress guard attaches its headers automatically. For a host with several, the request names one in `secret`; otherwise the guard sends nothing and lists the names.
 
@@ -1493,9 +1505,6 @@ Complete a fresh Connect to restore the binding, or Disconnect again when remova
 `DELETE /v1/tenants/me/connectors/{provider}` requires `connector:write` and `OWNER_ONLY`.
 It deletes the organization handle (`vault.tenant_secrets`) and reverse-routing rows (`connector.installs`, cascading `connector.person_links`) in one transaction, without ordering itself against a concurrent callback.
 A missing handle or routing row still returns 204.
-
-A model registry entry still referencing the handle prevents deletion.
-The request answers 409 `UZ-VAULT-004`, leaving the connection unchanged.
 
 Disconnect changes only `agentsfleet`. It does not revoke provider authorization, uninstall a GitHub App, or change repository access. The dashboard can therefore show **Not connected → Connect** and rerun provider authorization after internal state loss.
 

@@ -21,7 +21,7 @@ export function validateBranchName(raw: string): string | null {
     return INVALID_BRANCH_MESSAGE;
   }
   const parts = name.split("/");
-  if (parts.some((part) => part.length === 0 || part.startsWith(".") || part.endsWith(".lock"))) {
+  if (parts.some((part) => part.length === 0 || part.startsWith(".") || part.toLowerCase().endsWith(".lock"))) {
     return INVALID_BRANCH_MESSAGE;
   }
   return null;

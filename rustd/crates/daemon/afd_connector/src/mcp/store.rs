@@ -22,6 +22,7 @@ use crate::error::{Result, query, raise};
 const LIST_SERVERS: &str = include_str!("sql/list_servers.sql");
 const LIST_ENABLED_SERVERS: &str = include_str!("sql/list_enabled_servers.sql");
 const GET_SERVER: &str = include_str!("sql/get_server.sql");
+const LOCK_SERVER: &str = include_str!("sql/lock_server.sql");
 const INSERT_SERVER: &str = include_str!("sql/insert_server.sql");
 const UPDATE_SERVER: &str = include_str!("sql/update_server.sql");
 const DELETE_SERVER: &str = include_str!("sql/delete_server.sql");
@@ -265,7 +266,20 @@ impl McpServers {
         patch: McpServerPatch,
         now: Timestamp,
     ) -> Result<McpServerRecord> {
-        let current = self.get(tenant, id).await?;
+        // Canonical lock order: lock `connector.mcp_servers` FIRST (`FOR UPDATE`),
+        // then mutate `vault.tenant_secrets`, matching `delete()` so concurrent
+        // PATCH and DELETE cannot AB-BA deadlock and non-versioned callers see no TOCTOU.
+        let mut tx = sqlx::Transaction::begin(self.database.acquire().await?, None)
+            .await
+            .map_err(query("begin organization mcp server update"))?;
+        let current = sqlx::query_as::<_, ServerRow>(LOCK_SERVER)
+            .bind(id)
+            .bind(tenant)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(query("lock organization mcp server"))?
+            .ok_or_else(raise::mcp_server_not_found)?
+            .into_record();
         if patch
             .expected_version
             .is_some_and(|expected| expected != current.resource_version)
@@ -273,9 +287,9 @@ impl McpServers {
             return Err(raise::mcp_version_conflict());
         }
         let managed = current.secret_name.as_deref() == Some(current.slug.as_str())
-            && self
-                .resolve(&current.slug)
-                .await?
+            && Provider::resolve_on(&mut tx, &current.slug)
+                .await
+                .map_err(query("read the app behind an MCP server"))?
                 .and_then(Provider::mcp_resource)
                 == Some(current.endpoint_url.as_str());
         let display_name = match patch.display_name.as_deref() {
@@ -289,7 +303,8 @@ impl McpServers {
             .filter(|value| !value.is_empty());
         if managed {
             return self
-                .update_managed(
+                .update_managed_in(
+                    tx,
                     tenant,
                     id,
                     &current,
@@ -301,7 +316,35 @@ impl McpServers {
                 .await;
         }
 
-        let plan = plan_custom_update(&current, &patch, supplied_token)?;
+        self.update_custom_in(
+            tx,
+            tenant,
+            id,
+            &current,
+            &display_name,
+            supplied_token,
+            &patch,
+            now,
+        )
+        .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal helper splitting custom MCP server patch path out of update"
+    )]
+    async fn update_custom_in(
+        &self,
+        mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
+        tenant: &Uuid7,
+        id: &Uuid7,
+        current: &McpServerRecord,
+        display_name: &str,
+        supplied_token: Option<&str>,
+        patch: &McpServerPatch,
+        now: Timestamp,
+    ) -> Result<McpServerRecord> {
+        let plan = plan_custom_update(current, patch, supplied_token)?;
         let enabled = patch.enabled.unwrap_or(current.enabled);
         let key_name = mcp_token_key(id);
         let (next_secret_name, credential_changed) = match &plan.token_action {
@@ -309,10 +352,6 @@ impl McpServers {
             TokenAction::Write(_) => (Some(key_name.clone()), true),
             TokenAction::Clear => (None, current.secret_name.is_some()),
         };
-
-        let mut tx = sqlx::Transaction::begin(self.database.acquire().await?, None)
-            .await
-            .map_err(query("begin organization mcp server update"))?;
         let announcement = match plan.token_action {
             TokenAction::Keep => afd_turns::view::activity::Announcement::default(),
             TokenAction::Write(body) => {
@@ -337,7 +376,7 @@ impl McpServers {
         let updated: Option<ServerRow> = sqlx::query_as(UPDATE_SERVER)
             .bind(id)
             .bind(tenant)
-            .bind(&display_name)
+            .bind(display_name)
             .bind(&plan.endpoint_url)
             .bind(plan.auth_kind.as_str())
             .bind(next_secret_name.as_deref())
@@ -366,8 +405,9 @@ impl McpServers {
         clippy::too_many_arguments,
         reason = "internal helper splitting managed hosted-MCP patch path out of update"
     )]
-    async fn update_managed(
+    async fn update_managed_in(
         &self,
+        mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
         tenant: &Uuid7,
         id: &Uuid7,
         current: &McpServerRecord,
@@ -389,7 +429,6 @@ impl McpServers {
             return Err(super::hosted::managed_error());
         }
         let enabled = patch.enabled.unwrap_or(current.enabled);
-        let mut conn = self.database.acquire().await?;
         let updated: Option<ServerRow> = sqlx::query_as(UPDATE_SERVER)
             .bind(id)
             .bind(tenant)
@@ -402,11 +441,16 @@ impl McpServers {
             .bind(now.to_sqlx())
             .bind(patch.expected_version)
             .bind(false)
-            .fetch_optional(conn.as_mut())
+            .fetch_optional(&mut *tx)
             .await
             .map_err(query("update hosted mcp server"))?;
         match updated {
-            Some(row) => Ok(row.into_record()),
+            Some(row) => {
+                tx.commit()
+                    .await
+                    .map_err(query("commit hosted mcp server update"))?;
+                Ok(row.into_record())
+            }
             None if patch.expected_version.is_some() => Err(raise::mcp_version_conflict()),
             None => Err(raise::mcp_server_not_found()),
         }

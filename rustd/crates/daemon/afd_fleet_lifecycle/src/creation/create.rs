@@ -52,6 +52,31 @@ struct Create<'a> {
 }
 
 impl Creations {
+    /// Reports whether `operation_id` already has an unexpired replay receipt
+    /// for this caller in `access.workspace`, so the handler can pass an
+    /// idempotent retry straight into `create` / `ensure_fleet` without calling
+    /// external GitHub verification again.
+    ///
+    /// # Errors
+    /// Reports datastore unavailability or query failure.
+    pub async fn has_replay_receipt(&self, access: Access<'_>, operation_id: &str) -> Result<bool> {
+        let Ok(operation) = Uuid7::parse(operation_id) else {
+            return Ok(false);
+        };
+        let mut connection = self.database.acquire().await?;
+        let Ok(person) = person::current(&mut connection, access).await else {
+            return Ok(false);
+        };
+        let scope = format!("{}:fleet:create:{}", access.workspace, person.id);
+        replay::exists(
+            &mut connection,
+            &scope,
+            &operation,
+            self.tuning.replay_window,
+        )
+        .await
+    }
+
     /// Creates an active fleet, its thread and its first turn from `request`.
     ///
     /// # Errors

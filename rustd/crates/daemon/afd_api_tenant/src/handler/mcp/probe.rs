@@ -26,7 +26,10 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
         "and `tools/list`, caches the discovered tool count, and returns the ",
         "advertised tools. Requires `connector:write` and, for a credential-backed server, `secret:write`.",
     ),
-    params(afd_http::openapi::path::McpServer),
+    params(
+        afd_http::openapi::path::McpServer,
+        afd_http::openapi::query::OptionalWorkspace,
+    ),
     responses(
         (status = 200, description = "Live probe succeeded", body = McpProbeResponse<'_>),
         (status = 400, description = "Invalid identifier or missing inline token (`UZ-MCP-004`)"),

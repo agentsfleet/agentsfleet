@@ -1,11 +1,12 @@
 //! Live GitHub App repository and branch discovery backed by the organization's
-//! installation credentials and a bounded short-lived in-memory cache.
+//! installation credentials and `moka` bounded TTL caches with singleflight coalescing.
 
-use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use af_core::id::Uuid7;
+use af_crypto::secret::SecretString;
 use afd_api_tenant::services::{
     GithubBranchesPage, GithubDirectory, GithubDiscoveryError, GithubRepositoriesPage,
     GithubRepository,
@@ -13,18 +14,21 @@ use afd_api_tenant::services::{
 use afd_connector::{Connectors, Provider};
 use afd_credential::credential::{Ask, Broker, GithubAccess, Outcome};
 use afd_vault::{Kind, Vault};
-use reqwest::header::{ACCEPT, USER_AGENT as HEADER_USER_AGENT};
+use moka::future::Cache;
+use reqwest::StatusCode;
+use reqwest::header::{ACCEPT, RETRY_AFTER, USER_AGENT as HEADER_USER_AGENT};
 use serde::Deserialize;
-use tokio::sync::RwLock;
 
 const DEFAULT_API_BASE: &str = "https://api.github.com";
 const USER_AGENT: &str = "agentsfleetd";
 const ACCEPT_GITHUB: &str = "application/vnd.github+json";
 const GITHUB_API_VERSION: &str = "2022-11-28";
+const HEADER_RATELIMIT_REMAINING: &str = "x-ratelimit-remaining";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(60);
-const MAX_CACHE_ENTRIES: usize = 512;
+const MAX_CACHE_ENTRIES: u64 = 512;
+const MAX_SINGLE_REPO_ENTRIES: u64 = 4096;
 const REPOS_PER_PAGE: usize = 100;
 const MAX_REPO_PAGES: usize = 5;
 const BRANCHES_PER_PAGE: usize = 100;
@@ -32,8 +36,14 @@ const BRANCHES_PER_PAGE: usize = 100;
 #[derive(Debug, Clone)]
 struct CachedRepos {
     installation_id: u64,
-    fetched_at: Instant,
     repos: Vec<GithubRepository>,
+    names_lower: HashSet<String>,
+}
+
+#[derive(Debug, Clone)]
+enum RepoLookup {
+    Authorized(GithubRepository),
+    Unauthorized,
 }
 
 /// Production [`GithubDirectory`] calling GitHub's installation APIs with
@@ -45,8 +55,8 @@ pub struct LiveGithubDirectory {
     broker: Arc<Broker>,
     client: reqwest::Client,
     api_base: String,
-    max_cache_entries: usize,
-    cache: Arc<RwLock<BTreeMap<Uuid7, CachedRepos>>>,
+    repos_cache: Cache<Uuid7, Arc<CachedRepos>>,
+    single_repo_cache: Cache<(Uuid7, u64, String), RepoLookup>,
 }
 
 impl LiveGithubDirectory {
@@ -65,8 +75,8 @@ impl LiveGithubDirectory {
             broker,
             client,
             api_base: DEFAULT_API_BASE.to_owned(),
-            max_cache_entries: MAX_CACHE_ENTRIES,
-            cache: Arc::new(RwLock::new(BTreeMap::new())),
+            repos_cache: build_cache(MAX_CACHE_ENTRIES),
+            single_repo_cache: build_cache(MAX_SINGLE_REPO_ENTRIES),
         }
     }
 
@@ -79,11 +89,11 @@ impl LiveGithubDirectory {
         self
     }
 
-    /// Overrides the in-memory cache ceiling for eviction tests.
+    /// Overrides the in-memory installation cache ceiling for eviction tests.
     #[cfg(feature = "test-util")]
     #[must_use]
-    pub const fn with_max_cache_entries(mut self, cap: usize) -> Self {
-        self.max_cache_entries = cap;
+    pub fn with_max_cache_entries(mut self, cap: usize) -> Self {
+        self.repos_cache = build_cache(cap as u64);
         self
     }
 
@@ -95,7 +105,7 @@ impl LiveGithubDirectory {
             .vault
             .tenant_load_with_kind(tenant, "github")
             .await
-            .map_err(|err| GithubDiscoveryError::Unavailable(err.to_string()))?
+            .map_err(|_err| GithubDiscoveryError::Unavailable("vault_read_failed".to_owned()))?
             .filter(|entry| entry.kind == Kind::Connection)
             .ok_or(GithubDiscoveryError::NotConnected)?;
         let handle: serde_json::Value = serde_json::from_slice(opened.bytes.expose())
@@ -106,7 +116,7 @@ impl LiveGithubDirectory {
             .connectors
             .install_held(tenant, Provider::GitHub, &installation_id.to_string())
             .await
-            .map_err(|err| GithubDiscoveryError::Unavailable(err.to_string()))?;
+            .map_err(|_err| GithubDiscoveryError::Unavailable("install_check_failed".to_owned()))?;
         if !held {
             return Err(GithubDiscoveryError::NotConnected);
         }
@@ -117,7 +127,7 @@ impl LiveGithubDirectory {
         &self,
         tenant: &Uuid7,
         handle: &serde_json::Value,
-    ) -> Result<String, GithubDiscoveryError> {
+    ) -> Result<SecretString, GithubDiscoveryError> {
         match self
             .broker
             .mint(Ask {
@@ -128,13 +138,13 @@ impl LiveGithubDirectory {
             })
             .await
         {
-            Outcome::Ok(minted) => Ok((*minted.token).clone()),
+            Outcome::Ok(minted) => Ok(SecretString::new((*minted.token).clone())),
             Outcome::ReconnectRequired => Err(GithubDiscoveryError::ReconnectRequired),
             Outcome::Unconfigured | Outcome::UnknownIntegration => {
                 Err(GithubDiscoveryError::NotConnected)
             }
             Outcome::MintFailed(_) => Err(GithubDiscoveryError::Unavailable(
-                "github token mint failed".to_owned(),
+                "github_token_mint_failed".to_owned(),
             )),
         }
     }
@@ -142,74 +152,100 @@ impl LiveGithubDirectory {
     async fn fetch_json<T: serde::de::DeserializeOwned>(
         &self,
         url: reqwest::Url,
-        token: &str,
-    ) -> Result<T, GithubDiscoveryError> {
+        token: &SecretString,
+        treat_404_as_none: bool,
+    ) -> Result<Option<T>, GithubDiscoveryError> {
         let mut response = self
             .client
             .get(url)
-            .bearer_auth(token)
+            .bearer_auth(token.expose())
             .header(HEADER_USER_AGENT, USER_AGENT)
             .header(ACCEPT, ACCEPT_GITHUB)
             .header("x-github-api-version", GITHUB_API_VERSION)
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|err| GithubDiscoveryError::Unavailable(err.to_string()))?;
+            .map_err(|_err| {
+                GithubDiscoveryError::Unavailable("github_request_failed".to_owned())
+            })?;
         let status = response.status();
-        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        if status == StatusCode::TOO_MANY_REQUESTS
+            || (status == StatusCode::FORBIDDEN && is_rate_limited(response.headers()))
+        {
+            return Err(GithubDiscoveryError::Unavailable(
+                "github_rate_limited".to_owned(),
+            ));
+        }
+        if treat_404_as_none && status == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
             return Err(GithubDiscoveryError::ReconnectRequired);
         }
         if !status.is_success() {
             return Err(GithubDiscoveryError::Unavailable(format!(
-                "github answered HTTP {}",
+                "github_http_{}",
                 status.as_u16()
             )));
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|err| GithubDiscoveryError::Unavailable(err.to_string()))?
-        {
+        while let Some(chunk) = response.chunk().await.map_err(|_err| {
+            GithubDiscoveryError::Unavailable("github_response_read_failed".to_owned())
+        })? {
             if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
                 return Err(GithubDiscoveryError::Unavailable(
-                    "github response exceeded size ceiling".to_owned(),
+                    "github_response_exceeded_ceiling".to_owned(),
                 ));
             }
             bytes.extend_from_slice(&chunk);
         }
-        serde_json::from_slice(&bytes)
-            .map_err(|err| GithubDiscoveryError::Unavailable(err.to_string()))
+        serde_json::from_slice(&bytes).map(Some).map_err(|_err| {
+            GithubDiscoveryError::Unavailable("github_response_malformed".to_owned())
+        })
     }
 
     async fn load_repositories(
         &self,
         tenant: &Uuid7,
-        bypass_cache: bool,
-    ) -> Result<(Vec<GithubRepository>, bool), GithubDiscoveryError> {
+    ) -> Result<(Arc<CachedRepos>, u64, serde_json::Value), GithubDiscoveryError> {
         let (installation_id, handle) = self.read_installation(tenant).await?;
-        if !bypass_cache {
-            let guard = self.cache.read().await;
-            if let Some(cached) = guard.get(tenant)
-                && cached.installation_id == installation_id
-                && cached.fetched_at.elapsed() < CACHE_TTL
-            {
-                return Ok((cached.repos.clone(), true));
-            }
+        if let Some(cached) = self.repos_cache.get(tenant).await
+            && cached.installation_id == installation_id
+        {
+            return Ok((cached, installation_id, handle));
         }
-        let token = self.mint_read_only(tenant, &handle).await?;
+        // Invalidate stale entry if the org reconnected a different GitHub installation.
+        self.repos_cache.invalidate(tenant).await;
+        let fetched = self
+            .repos_cache
+            .try_get_with(tenant.clone(), async {
+                self.fetch_installation_repositories(tenant, installation_id, &handle)
+                    .await
+            })
+            .await
+            .map_err(|err| (*err).clone())?;
+        Ok((fetched, installation_id, handle))
+    }
+
+    async fn fetch_installation_repositories(
+        &self,
+        tenant: &Uuid7,
+        installation_id: u64,
+        handle: &serde_json::Value,
+    ) -> Result<Arc<CachedRepos>, GithubDiscoveryError> {
+        let token = self.mint_read_only(tenant, handle).await?;
         let mut collected = Vec::new();
         for page in 1..=MAX_REPO_PAGES {
-            let mut url = reqwest::Url::parse(&self.api_base)
-                .map_err(|err| GithubDiscoveryError::Unavailable(err.to_string()))?;
-            url.path_segments_mut()
-                .map_err(|()| GithubDiscoveryError::Unavailable("invalid api base".to_owned()))?
-                .pop_if_empty()
-                .extend(["installation", "repositories"]);
+            let mut url = self.api_url(&["installation", "repositories"])?;
             url.query_pairs_mut()
                 .append_pair("per_page", &REPOS_PER_PAGE.to_string())
                 .append_pair("page", &page.to_string());
-            let payload: InstallationRepositoriesBody = self.fetch_json(url, &token).await?;
+            let Some(payload) = self
+                .fetch_json::<InstallationRepositoriesBody>(url, &token, false)
+                .await?
+            else {
+                break;
+            };
             let page_len = payload.repositories.len();
             for repo in payload.repositories {
                 if repo.archived {
@@ -230,26 +266,61 @@ impl LiveGithubDirectory {
                 .to_ascii_lowercase()
                 .cmp(&b.full_name.to_ascii_lowercase())
         });
-        {
-            let mut guard = self.cache.write().await;
-            if guard.len() >= self.max_cache_entries {
-                guard.retain(|_, entry| entry.fetched_at.elapsed() < CACHE_TTL);
-                if guard.len() >= self.max_cache_entries
-                    && let Some(oldest_key) = guard.keys().next().cloned()
+        let names_lower = collected
+            .iter()
+            .map(|r| r.full_name.to_ascii_lowercase())
+            .collect();
+        Ok(Arc::new(CachedRepos {
+            installation_id,
+            repos: collected,
+            names_lower,
+        }))
+    }
+
+    async fn lookup_single_repository(
+        &self,
+        tenant: &Uuid7,
+        installation_id: u64,
+        handle: &serde_json::Value,
+        owner: &str,
+        name: &str,
+    ) -> Result<RepoLookup, GithubDiscoveryError> {
+        let key = (
+            tenant.clone(),
+            installation_id,
+            format!("{owner}/{name}").to_ascii_lowercase(),
+        );
+        self.single_repo_cache
+            .try_get_with(key, async {
+                let token = self.mint_read_only(tenant, handle).await?;
+                let url = self.api_url(&["repos", owner, name])?;
+                match self
+                    .fetch_json::<InstallationRepoRow>(url, &token, true)
+                    .await
                 {
-                    guard.remove(&oldest_key);
+                    Ok(Some(row)) if !row.archived => {
+                        Ok(RepoLookup::Authorized(GithubRepository {
+                            full_name: row.full_name,
+                            default_branch: row.default_branch.unwrap_or_else(|| "main".to_owned()),
+                            private: row.private,
+                        }))
+                    }
+                    Ok(Some(_) | None) => Ok(RepoLookup::Unauthorized),
+                    Err(error) => Err(error),
                 }
-            }
-            guard.insert(
-                tenant.clone(),
-                CachedRepos {
-                    installation_id,
-                    fetched_at: Instant::now(),
-                    repos: collected.clone(),
-                },
-            )
-        };
-        Ok((collected, false))
+            })
+            .await
+            .map_err(|err| (*err).clone())
+    }
+
+    fn api_url(&self, segments: &[&str]) -> Result<reqwest::Url, GithubDiscoveryError> {
+        let mut url = reqwest::Url::parse(&self.api_base)
+            .map_err(|_err| GithubDiscoveryError::Unavailable("invalid_api_base".to_owned()))?;
+        url.path_segments_mut()
+            .map_err(|()| GithubDiscoveryError::Unavailable("invalid_api_base".to_owned()))?
+            .pop_if_empty()
+            .extend(segments.iter().copied());
+        Ok(url)
     }
 }
 
@@ -260,15 +331,19 @@ impl GithubDirectory for LiveGithubDirectory {
         cursor: Option<&str>,
         query: Option<&str>,
     ) -> Result<GithubRepositoriesPage, GithubDiscoveryError> {
-        let (repos, _from_cache) = self.load_repositories(tenant, false).await?;
+        let (cached, _, _) = self.load_repositories(tenant).await?;
         let needle = query.map(str::to_ascii_lowercase);
-        let filtered: Vec<GithubRepository> = match needle.as_deref() {
-            Some(q) => repos
-                .into_iter()
-                .filter(|repo| repo.full_name.to_ascii_lowercase().contains(q))
-                .collect(),
-            None => repos,
-        };
+        let filtered: Vec<GithubRepository> = needle.as_deref().map_or_else(
+            || cached.repos.clone(),
+            |q| {
+                cached
+                    .repos
+                    .iter()
+                    .filter(|repo| repo.full_name.to_ascii_lowercase().contains(q))
+                    .cloned()
+                    .collect()
+            },
+        );
         let offset = cursor
             .and_then(|raw| raw.parse::<usize>().ok())
             .unwrap_or(0);
@@ -279,11 +354,10 @@ impl GithubDirectory for LiveGithubDirectory {
             .cloned()
             .collect();
         let next_offset = offset.saturating_add(items.len());
-        let next_cursor = (next_offset < filtered.len()).then(|| next_offset.to_string());
         Ok(GithubRepositoriesPage {
             connected: true,
             items,
-            next_cursor,
+            next_cursor: (next_offset < filtered.len()).then(|| next_offset.to_string()),
         })
     }
 
@@ -295,39 +369,37 @@ impl GithubDirectory for LiveGithubDirectory {
         cursor: Option<&str>,
     ) -> Result<GithubBranchesPage, GithubDiscoveryError> {
         let target = format!("{owner}/{name}");
-        let (repos, from_cache) = self.load_repositories(tenant, false).await?;
-        let matched = repos
+        let (cached, installation_id, handle) = self.load_repositories(tenant).await?;
+        let repo = match cached
+            .repos
             .iter()
-            .find(|repo| repo.full_name.eq_ignore_ascii_case(&target))
-            .cloned();
-        let repo = match matched {
+            .find(|r| r.full_name.eq_ignore_ascii_case(&target))
+            .cloned()
+        {
             Some(found) => found,
-            None if from_cache => {
-                let (fresh, _) = self.load_repositories(tenant, true).await?;
-                fresh
-                    .into_iter()
-                    .find(|repo| repo.full_name.eq_ignore_ascii_case(&target))
-                    .ok_or_else(|| GithubDiscoveryError::UnauthorizedRepository(target.clone()))?
-            }
-            None => return Err(GithubDiscoveryError::UnauthorizedRepository(target)),
+            None => match self
+                .lookup_single_repository(tenant, installation_id, &handle, owner, name)
+                .await?
+            {
+                RepoLookup::Authorized(found) => found,
+                RepoLookup::Unauthorized => {
+                    return Err(GithubDiscoveryError::UnauthorizedRepository(target));
+                }
+            },
         };
-
-        let (_installation_id, handle) = self.read_installation(tenant).await?;
         let token = self.mint_read_only(tenant, &handle).await?;
         let page_num = cursor
             .and_then(|raw| raw.parse::<usize>().ok())
             .filter(|n| *n >= 1)
             .unwrap_or(1);
-        let mut url = reqwest::Url::parse(&self.api_base)
-            .map_err(|err| GithubDiscoveryError::Unavailable(err.to_string()))?;
-        url.path_segments_mut()
-            .map_err(|()| GithubDiscoveryError::Unavailable("invalid api base".to_owned()))?
-            .pop_if_empty()
-            .extend(["repos", owner, name, "branches"]);
+        let mut url = self.api_url(&["repos", owner, name, "branches"])?;
         url.query_pairs_mut()
             .append_pair("per_page", &BRANCHES_PER_PAGE.to_string())
             .append_pair("page", &page_num.to_string());
-        let branches: Vec<BranchRow> = self.fetch_json(url, &token).await?;
+        let branches: Vec<BranchRow> = self
+            .fetch_json(url, &token, false)
+            .await?
+            .unwrap_or_default();
         let has_more = branches.len() >= BRANCHES_PER_PAGE;
         let mut names: Vec<String> = branches.into_iter().map(|b| b.name).collect();
         if page_num == 1
@@ -353,30 +425,45 @@ impl GithubDirectory for LiveGithubDirectory {
         if repositories.is_empty() {
             return Ok(());
         }
-        let (repos, from_cache) = self.load_repositories(tenant, false).await?;
-        let missing = find_unauthorized(&repos, repositories);
-        match missing {
-            None => Ok(()),
-            Some(repo) if !from_cache => Err(GithubDiscoveryError::UnauthorizedRepository(repo)),
-            Some(_) => {
-                let (fresh, _) = self.load_repositories(tenant, true).await?;
-                find_unauthorized(&fresh, repositories).map_or(Ok(()), |repo| {
-                    Err(GithubDiscoveryError::UnauthorizedRepository(repo))
-                })
+        let (cached, installation_id, handle) = self.load_repositories(tenant).await?;
+        for wanted in repositories {
+            if cached.names_lower.contains(&wanted.to_ascii_lowercase()) {
+                continue;
+            }
+            let Some((owner, name)) = wanted.split_once('/') else {
+                return Err(GithubDiscoveryError::UnauthorizedRepository(wanted.clone()));
+            };
+            match self
+                .lookup_single_repository(tenant, installation_id, &handle, owner, name)
+                .await?
+            {
+                RepoLookup::Authorized(_) => {}
+                RepoLookup::Unauthorized => {
+                    return Err(GithubDiscoveryError::UnauthorizedRepository(wanted.clone()));
+                }
             }
         }
+        Ok(())
     }
 }
 
-fn find_unauthorized(authorized: &[GithubRepository], requested: &[String]) -> Option<String> {
-    requested
-        .iter()
-        .find(|wanted| {
-            !authorized
-                .iter()
-                .any(|repo| repo.full_name.eq_ignore_ascii_case(wanted))
-        })
-        .cloned()
+fn build_cache<K, V>(cap: u64) -> Cache<K, V>
+where
+    K: Eq + std::hash::Hash + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+{
+    Cache::builder()
+        .max_capacity(cap)
+        .time_to_live(CACHE_TTL)
+        .build()
+}
+
+fn is_rate_limited(headers: &reqwest::header::HeaderMap) -> bool {
+    headers.contains_key(RETRY_AFTER)
+        || headers
+            .get(HEADER_RATELIMIT_REMAINING)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|remaining| remaining.trim() == "0")
 }
 
 #[derive(Debug, Deserialize)]

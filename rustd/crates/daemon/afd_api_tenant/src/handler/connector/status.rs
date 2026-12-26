@@ -27,7 +27,6 @@ use http::StatusCode;
 use super::{EVENT_READ, EVENT_WRITE, provider_of};
 use crate::auth::OrgContext;
 use crate::handler::Refusal;
-use crate::handler::secret::STATE_REFERENCED;
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
 /// One connection, or the absence of one, as the wire renders it.
@@ -69,6 +68,7 @@ fn view(connection: Option<&Connection>) -> ConnectionView<'_> {
     ),
     params(
         afd_http::openapi::path::Provider,
+        afd_http::openapi::query::OptionalWorkspace,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = ConnectionView<'_>),
@@ -100,9 +100,7 @@ pub(crate) async fn read<D: TenantPlane>(
 /// one had failed.
 ///
 /// # Errors
-/// 409 `UZ-VAULT-004` with `current_state: "referenced"` when a model entry
-/// still names the connection's credential; the connection is left as it was.
-/// The provider path and the datastore refuse as every connector route does.
+/// Reports an unknown provider (`UZ-CONN-004`) or datastore failure.
 #[cfg_attr(feature = "openapi", utoipa::path(
     delete,
     path = "/v1/tenants/me/connectors/{provider}",
@@ -112,17 +110,16 @@ pub(crate) async fn read<D: TenantPlane>(
     description = concat!(
         "Disconnects the provider and removes event routing from this organization. Repeating ",
         "the request returns 204. Authorization at the provider remains active. Choose ",
-        "Connect to reconnect. If a model still uses this credential, returns 409 ",
-        "`UZ-VAULT-004` without disconnecting.",
+        "Connect to reconnect.",
     ),
     params(
         afd_http::openapi::path::Provider,
+        afd_http::openapi::query::OptionalWorkspace,
     ),
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
-        (status = 409, description = afd_http::openapi::CONFLICT),
         afd_http::openapi::GuardedFailures,
     ),
 ))]
@@ -136,14 +133,7 @@ pub(crate) async fn disconnect<D: TenantPlane>(
         .connectors()
         .forget(&owned.tenant, provider)
         .await
-        // A credential a model entry still names is the caller's to resolve,
-        // so it is a conflict naming its state, as the vault's own delete is.
-        .map_err(Refusal::conflict_or_at(
-            EVENT_WRITE,
-            |refused: &afd_connector::Error| {
-                refused.is_still_referenced().then_some(STATE_REFERENCED)
-            },
-        ))?;
+        .map_err(Refusal::at(EVENT_WRITE))?;
 
     // Both outcomes answer 204, and the value is still worth matching on: a
     // reader here can see that the two were considered and deliberately

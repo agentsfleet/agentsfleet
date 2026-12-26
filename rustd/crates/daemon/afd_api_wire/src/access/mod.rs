@@ -275,11 +275,7 @@ pub struct InitialFleetRepository {
 pub struct UpdateFleetRepositoryRequest<'a> {
     /// Replacement base branch to check out, or `null` / empty to use the repository default.
     #[serde(borrow, default)]
-    #[garde(inner(
-        length(bytes, min = 1, max = 256),
-        custom(nul_free),
-        custom(valid_base_branch)
-    ))]
+    #[garde(inner(length(bytes, max = 256), custom(nul_free), custom(valid_base_branch)))]
     pub base_branch: Option<Cow<'a, str>>,
 }
 

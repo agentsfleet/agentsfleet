@@ -22,7 +22,7 @@ export type NewFleetDraft = {
 
 const STORAGE_PREFIX = "af:new-fleet-draft:";
 
-const EMPTY_DRAFT: NewFleetDraft = Object.freeze({
+export const EMPTY_DRAFT: NewFleetDraft = Object.freeze({
   text: "",
   files: Object.freeze([]),
   model: null,

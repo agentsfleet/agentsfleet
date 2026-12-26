@@ -93,6 +93,10 @@ export function McpServerEditor({
     setError("");
   }
 
+const AUTH_KINDS: readonly McpAuthKind[] = ["none", "bearer_secret", "header_secret"];
+const isMcpAuthKind = (value: string): value is McpAuthKind =>
+  AUTH_KINDS.some(kind => kind === value);
+
   function changeAuthKind(nextAuth: McpAuthKind) {
     setDraft({
       ...draft,
@@ -248,7 +252,9 @@ export function McpServerEditor({
           className="grid min-w-0 gap-xl"
           onSubmit={submit}
           onInvalidCapture={event => {
-            if (advanced.current?.contains(event.target as Node)) advanced.current.open = true;
+            if (event.target instanceof Node && advanced.current?.contains(event.target)) {
+              advanced.current.open = true;
+            }
           }}
         >
           {!base && presets.length > 0 && (
@@ -311,7 +317,9 @@ export function McpServerEditor({
                 className={selectStyle}
                 id={id + "auth"}
                 value={draft.auth_kind}
-                onChange={e => changeAuthKind(e.target.value as McpAuthKind)}
+                onChange={e => {
+                  if (isMcpAuthKind(e.target.value)) changeAuthKind(e.target.value);
+                }}
               >
                 <option value="none">No authentication</option>
                 <option value="bearer_secret">Bearer token</option>

@@ -24,6 +24,7 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
         "Lists every remote HTTPS MCP server configured in this organization. ",
         "Requires the `connector:read` scope. Never returns saved token bytes.",
     ),
+    params(afd_http::openapi::query::OptionalWorkspace),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = McpServersResponse<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
@@ -55,7 +56,10 @@ pub(crate) async fn list<D: TenantPlane>(
         "Returns one configured remote HTTPS MCP server with its current strong `ETag`. ",
         "Requires the `connector:read` scope.",
     ),
-    params(afd_http::openapi::path::McpServer),
+    params(
+        afd_http::openapi::path::McpServer,
+        afd_http::openapi::query::OptionalWorkspace,
+    ),
     responses(
         (
             status = 200,

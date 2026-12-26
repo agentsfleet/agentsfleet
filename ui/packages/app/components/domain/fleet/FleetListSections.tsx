@@ -129,7 +129,8 @@ export function FleetListSections({workspace}: {workspace?: string}) {
         href="/settings/apps">Manage in Apps &amp; tools<ArrowUpRightIcon size={14} aria-hidden="true" /></Link>
     : null;
   const repoItems = lists.repositories.kind === "ready" ? lists.repositories.items : [];
-  const draftRepos: DraftRepository[] = repoItems.map(repo => ({
+  const githubRepos = repoItems.filter(repo => repo.provider === "github");
+  const draftRepos: DraftRepository[] = githubRepos.map(repo => ({
     provider: "github",
     repository: repo.repository,
     base_branch: repo.base_branch,
@@ -138,7 +139,7 @@ export function FleetListSections({workspace}: {workspace?: string}) {
     entry => entry.resource_type === ACCESS_RESOURCE_TYPE.app && entry.name === "github",
   );
   const githubRestricted = githubEntry?.status === ACCESS_STATUS.restricted;
-  const githubMissing = lists.access.kind === "ready" && !githubEntry && repoItems.length > 0;
+  const githubMissing = lists.access.kind === "ready" && !githubEntry && githubRepos.length > 0;
   const repoActionLabel = repoItems.length > 0 ? "Manage" : "Add";
   const repoHeaderAction = lists.repositories.kind !== "loading" ? (
     <Button
@@ -170,17 +171,19 @@ export function FleetListSections({workspace}: {workspace?: string}) {
           <List variant="plain" aria-label="Repositories" className="divide-y divide-border-subtle space-y-0 text-label leading-label">
             {repoItems.map(repo => <SummaryRepositoryRow key={repo.id} repo={repo} />)}
           </List>
-          <Button
-            type="button"
-            variant="ghost"
-            size="compact"
-            aria-haspopup="dialog"
-            onClick={() => setBranchDialogOpen(true)}
-            className="mt-xs min-h-7 w-fit gap-1.5 px-0 text-eyebrow font-semibold text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-11"
-          >
-            <GitBranchIcon size={16} aria-hidden="true" />
-            Configure branches
-          </Button>
+          {githubRepos.length > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="compact"
+              aria-haspopup="dialog"
+              onClick={() => setBranchDialogOpen(true)}
+              className="mt-xs min-h-7 w-fit gap-1.5 px-0 text-eyebrow font-semibold text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-11"
+            >
+              <GitBranchIcon size={16} aria-hidden="true" />
+              Configure branches
+            </Button>
+          )}
         </>
       )}
       {githubRestricted ? (

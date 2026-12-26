@@ -141,7 +141,7 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
     return error;
   }, [workspace, fleet, access, setAccess, reloadAccess]);
   const syncRepositories = useCallback(async (next: readonly DraftRepository[]): Promise<string | null> => {
-    const current = repositories.kind === "ready" ? repositories.items : [];
+    const current = repositories.kind === "ready" ? repositories.items.filter(row => row.provider === "github") : [];
     const {signal} = owner.current;
     try {
       const toRemove = current.filter(
@@ -181,7 +181,9 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
     const {signal} = owner.current;
     try {
       for (const item of next) {
-        const existing = current.find(row => isSameRepository(row.repository, item.repository));
+        const existing = current.find(
+          row => row.provider === "github" && isSameRepository(row.repository, item.repository),
+        );
         if (!existing) continue;
         const desired = item.base_branch ?? null;
         if ((existing.base_branch ?? null) === desired) continue;

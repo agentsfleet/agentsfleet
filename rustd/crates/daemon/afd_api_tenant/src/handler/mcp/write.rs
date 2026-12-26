@@ -35,6 +35,7 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
         "Requires `connector:write` and, for credential-backed servers, `secret:write`. ",
         "Inline tokens are write-only, sealed to the organization and server, and never returned.",
     ),
+    params(afd_http::openapi::query::OptionalWorkspace),
     request_body = CreateMcpServerRequest,
     responses(
         (
@@ -97,7 +98,7 @@ pub(crate) async fn create<D: TenantPlane>(
         saved.slug.as_str(),
         saved.auth_kind.as_str(),
     );
-    tracing::info!(event = "mcp_server_added", tenant_id, slug, auth_kind);
+    tracing::info!(event = "mcp_server_added", tenant_id, slug, auth_kind); // log-id-allowed: tenant id correlates new organization MCP server audit trail
 
     Ok(respond_record(&saved, StatusCode::CREATED))
 }
@@ -117,6 +118,7 @@ pub(crate) async fn create<D: TenantPlane>(
     ),
     params(
         afd_http::openapi::path::McpServer,
+        afd_http::openapi::query::OptionalWorkspace,
         ("If-Match" = String, Header, description = "Required current strong resource tag."),
     ),
     request_body = PatchMcpServerRequest,
@@ -223,9 +225,12 @@ pub(crate) async fn update<D: TenantPlane>(
     summary = "Delete an organization remote MCP server",
     description = concat!(
         "Removes a remote HTTPS MCP server and its sealed inline token from this organization. ",
-        "Repeating the delete returns 204. Requires the `connector:write` scope.",
+        "Repeating the delete returns 204. Requires `connector:write` and, for a credential-backed server, `secret:write`.",
     ),
-    params(afd_http::openapi::path::McpServer),
+    params(
+        afd_http::openapi::path::McpServer,
+        afd_http::openapi::query::OptionalWorkspace,
+    ),
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
@@ -235,12 +240,20 @@ pub(crate) async fn update<D: TenantPlane>(
 pub(crate) async fn remove<D: TenantPlane>(
     State(services): State<Arc<D>>,
     OrgContext(owned): OrgContext,
+    Acting(principal): Acting,
     Path(server_id): Path<String>,
 ) -> Result<Response, Refusal> {
     let id = parse_server_id(&server_id)?;
-    let _removed = services
-        .connectors()
-        .mcp()
+    let servers = services.connectors().mcp();
+    let current = match servers.get(&owned.tenant, &id).await {
+        Ok(record) => record,
+        Err(error) if error.code() == error_code::MCP_SERVER_NOT_FOUND => {
+            return Ok(StatusCode::NO_CONTENT.into_response());
+        }
+        Err(error) => return Err(Refusal::at(EVENT_WRITE)(error)),
+    };
+    super::authorize_credential(&principal, current.auth_kind)?;
+    let _removed = servers
         .delete(&owned.tenant, &id)
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;

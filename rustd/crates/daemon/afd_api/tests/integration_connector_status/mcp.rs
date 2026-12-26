@@ -86,6 +86,7 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_inline_tokens() {
     )
     .await;
     assert_eq!(route_change_without_token.status(), StatusCode::BAD_REQUEST);
+    assert_delete_requires_secret_write(&fixture, &path, token).await;
     let cleared = send_with_headers(
         &router,
         Method::PATCH,
@@ -101,6 +102,23 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_inline_tokens() {
     assert!(cleared.get("auth_header").is_none_or(Value::is_null));
     assert_delete_and_not_found(&router, &qs, id, token).await;
     fixture.cleanup().await;
+}
+
+async fn assert_delete_requires_secret_write(fixture: &Fixture, path: &str, token: Option<&str>) {
+    let no_secret_write = Fleet::live(
+        fixture.database.clone(),
+        &fixture.subject,
+        ScopeSet::from_scopes(&[Scope::ConnectorRead, Scope::ConnectorWrite]),
+    )
+    .with_live_api_key(&fixture.token, &fixture.subject)
+    .with_owned_workspace(fixture.workspace.clone())
+    .router();
+    assert_eq!(
+        send(&no_secret_write, Method::DELETE, path, token, "")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
 }
 
 async fn assert_missing_token_refused(router: &axum::Router, list: &str, token: Option<&str>) {

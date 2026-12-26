@@ -113,6 +113,7 @@ pub(crate) async fn list<D: TenantPlane>(
         (status = 201, description = afd_http::openapi::CREATED, body = FleetRepository<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
+        (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         afd_http::openapi::GuardedFailures,
     ),
@@ -287,8 +288,9 @@ fn repository_not_found() -> Refusal {
 }
 
 fn basename_conflict() -> Refusal {
-    Refusal::coded(
-        error_code::AGENTSFLEET_OPERATION_CONFLICT,
+    Refusal::conflict(
+        error_code::FLEET_REPOSITORY_CONFLICT,
         DETAIL_BASENAME_CONFLICT,
+        "basename_conflict",
     )
 }

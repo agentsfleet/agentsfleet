@@ -3,6 +3,7 @@ import { hostedCatalogue } from "./helpers/hosted-catalogue";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { actions, button, change, click, server, workspace } from "./helpers/mcp-management";
+import { failure } from "@/app/(dashboard)/settings/apps/components/mcp-errors";
 import { McpServerEditor } from "@/app/(dashboard)/settings/apps/components/McpServerEditor";
 
 function editor() {
@@ -232,4 +233,13 @@ it("requires a token when editing an authenticated server whose saved token is a
   await submit();
   expect(screen.getByRole("alert").textContent).toBe("Enter a token or API key.");
   expect(actions.edit).not.toHaveBeenCalled();
+});
+
+it("ignores invalid auth kinds and rejects prototype keys in mcp error lookup", () => {
+  render(<McpServerEditor {...editor()} presets={undefined} />);
+  const select = screen.getByLabelText("Authentication") as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: "invalid_kind" } });
+  expect(select.value).toBe("none");
+  expect(failure({ ok: false, error: "", errorCode: "constructor" })).toBe("Couldn’t complete the request. Try again.");
+  expect(failure({ ok: false, error: "", errorCode: "toString" })).toBe("Couldn’t complete the request. Try again.");
 });

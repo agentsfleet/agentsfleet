@@ -1,6 +1,7 @@
 import type { AppendMessage } from "@assistant-ui/react";
 import type { WorkspaceModel } from "@/lib/api/workspace-models";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { FLEET_DETAIL, FLEET_ID, MODEL, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
@@ -416,5 +417,31 @@ describe("New fleet model catalogue", () => {
     unmount();
     expect(signal?.aborted).toBe(true);
     await act(async () => held.resolve(response({items: models, next_cursor: null})));
+  });
+
+  it("renders SSR with EMPTY_DRAFT and handles workspace-switch file restore cancellation and failure", async () => {
+    newFleetDrafts.setText(WORKSPACE, "persisted");
+    const html = renderToStaticMarkup(<TooltipProvider><NewFleetChat workspace={WORKSPACE} /></TooltipProvider>);
+    expect(html).toContain("Choose repositories");
+
+    const fileA = new File(["a"], "a.txt", { type: "text/plain" });
+    const fileB = new File(["b"], "b.txt", { type: "text/plain" });
+    newFleetDrafts.setFiles(WORKSPACE, [fileA, fileB]);
+    const view = mount();
+    await waitFor(() => expect(screen.getByTitle("a.txt")).toBeTruthy());
+
+    // Unmount mid-restore cancels remaining attachment restore without error.
+    newFleetDrafts.setFiles("ws-second", [fileA, fileB]);
+    view.rerender(<TooltipProvider><NewFleetChat workspace="ws-second" /></TooltipProvider>);
+    view.unmount();
+    await Promise.resolve();
+
+    // Swallowed attachment restore error does not break NewFleetChat.
+    const badFile = new File(["x"], "bad.txt", { type: "text/plain" });
+    Object.defineProperty(badFile, "type", { get() { throw new Error("unreadable file"); } });
+    newFleetDrafts.setFiles("ws-err", [badFile]);
+    const errView = render(<TooltipProvider><NewFleetChat workspace="ws-err" /></TooltipProvider>);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(errView.container).toBeTruthy();
   });
 });

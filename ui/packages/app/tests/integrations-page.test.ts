@@ -86,6 +86,16 @@ describe("organization apps loading", () => {
     expect(wrapper.querySelector("[data-catalog]")?.getAttribute("data-catalog")).toBe(JSON.stringify(CATALOG));
   });
 
+  it("forwards optional workspace_id searchParams for multi-org callers", async () => {
+    getCatalog.mockResolvedValueOnce(CATALOG);
+    listMcpServers.mockResolvedValueOnce({ items: [] });
+    const shell = await Page({ searchParams: Promise.resolve({ workspace_id: " ws-org-2 " }) });
+    expect(getCatalog).toHaveBeenCalledExactlyOnceWith("session-token", "ws-org-2");
+    expect(listMcpServers).toHaveBeenCalledExactlyOnceWith("session-token", "ws-org-2");
+    const tools = shell.props.children[1].props.children;
+    expect(renderToStaticMarkup(await tools.type(tools.props))).toContain("ws-org-2");
+  });
+
   it.each(["jira", "linear", "zoho"])("shows %s while MCP servers are still loading", async provider => {
     getCatalog.mockResolvedValueOnce([{id: provider, connected: true, label: "Connected"}]);
     const delayed = Promise.withResolvers<never>();

@@ -147,3 +147,33 @@ pub struct ScheduleRunsPage {
     /// Number of runs to return. The default is 50. Valid values are 1 through 100.
     pub limit: Option<String>,
 }
+
+/// Optional workspace selector for multi-organization callers on `/v1/tenants/me/*` routes.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct OptionalWorkspace {
+    /// Optional workspace `UUIDv7` selecting which organization's resources to target.
+    pub workspace_id: Option<String>,
+}
+
+/// Query parameters for `GET /v1/tenants/me/connectors/github/repositories`.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct GithubRepositories {
+    /// Optional case-insensitive substring filter over `owner/name`.
+    pub q: Option<String>,
+    /// Opaque pagination cursor returned as `next_cursor` by the previous page.
+    pub cursor: Option<String>,
+    /// Optional workspace `UUIDv7` selecting which organization's GitHub connection to target.
+    pub workspace_id: Option<String>,
+}
+
+/// Query parameters for `GET /v1/tenants/me/connectors/github/repositories/{owner}/{name}/branches`.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct GithubBranches {
+    /// Opaque pagination cursor returned as `next_cursor` by the previous page.
+    pub cursor: Option<String>,
+    /// Optional workspace `UUIDv7` selecting which organization's GitHub connection to target.
+    pub workspace_id: Option<String>,
+}

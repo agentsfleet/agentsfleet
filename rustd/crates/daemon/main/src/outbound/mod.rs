@@ -85,7 +85,7 @@ impl BrokerTokens {
                 provider.id(),
                 "outbound_refresh_rotation_failed",
             );
-            tracing::warn!(event, tenant_id, error_code, reason, provider);
+            tracing::warn!(event, tenant_id, error_code, reason, provider); // log-id-allowed: tenant id correlates failed outbound refresh rotation across tenant installs
         }
     }
 }

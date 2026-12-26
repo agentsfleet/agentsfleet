@@ -356,4 +356,39 @@ describe("ConfigureBranchesDialog", () => {
     await Promise.resolve();
     await Promise.resolve();
   });
+
+  it("aborts in-flight loadMore requests cleanly on unmount for both resolve and reject", async () => {
+    for (const rejectOnAbort of [false, true]) {
+      const held = Promise.withResolvers<Response>();
+      fetcher
+        .mockResolvedValueOnce(
+          response({
+            connected: true,
+            items: [{ full_name: "acme/alpha", default_branch: "main", private: true }],
+            next_cursor: "1",
+          }),
+        )
+        .mockReturnValueOnce(held.promise);
+      const view = render(
+        <RepositoryDirectoryDialog
+          open
+          onOpenChange={vi.fn()}
+          workspace={WORKSPACE}
+          selected={[]}
+          mode="draft"
+          onCommit={vi.fn()}
+        />,
+      );
+      const more = await screen.findByRole("button", { name: "Load more repositories" });
+      fireEvent.click(more);
+      view.unmount();
+      if (rejectOnAbort) {
+        held.reject(new DOMException("Aborted", "AbortError"));
+      } else {
+        held.resolve(response({ connected: true, items: [], next_cursor: null }));
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+  });
 });

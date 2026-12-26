@@ -24,6 +24,9 @@ use std::sync::Arc;
 
 const EVENT_UPLOAD_CREATE: &str = "fleet_create_upload_failed";
 const STATE_ACCEPTED: &str = "accepted";
+const STATE_BASENAME_CONFLICT: &str = "basename_conflict";
+const DETAIL_DUPLICATE_REPOSITORY: &str = "Each repository may only be selected once.";
+const DETAIL_BASENAME_CONFLICT: &str = "Two selected repositories share the same folder name; choose repositories with distinct names.";
 
 #[cfg_attr(feature = "openapi", utoipa::path(
     post, path = "/v1/workspaces/{workspace_id}/fleets", operation_id = "create_fleet",
@@ -49,6 +52,7 @@ const STATE_ACCEPTED: &str = "accepted";
         (status = 409, description = "No usable model (`UZ-FLEET-005`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-FLEET-004`)"),
         (status = 410, description = "The key's fleet was deleted (`UZ-FLEET-006`)"),
         (status = 413, description = "Body or uploaded file exceeds size limit"),
+        (status = 502, description = "GitHub repository verification failed (`UZ-CONN-003`)"),
         (status = 503, description = "Upload storage unavailable (`UZ-AGT-028`) or datastore unavailable"),
         afd_http::openapi::GuardedFailures,
     )
@@ -76,10 +80,19 @@ pub(crate) async fn create<D: TenantPlane>(
             multipart::read_bounded_body(request.into_body(), af_wire::protocol::MESSAGE_BYTES_MAX)
                 .await?;
         let parsed = input::create(&body)?;
-        verify_initial_repositories(services.as_ref(), &owned.tenant, &parsed.repositories).await?;
+        let who = access(&owned, &person);
+        if !services
+            .creations()
+            .has_replay_receipt(who, &parsed.operation_id)
+            .await
+            .map_err(fleet_refusal)?
+        {
+            verify_initial_repositories(services.as_ref(), &owned.tenant, &parsed.repositories)
+                .await?;
+        }
         services
             .creations()
-            .create(access(&owned, &person), &parsed, services.now())
+            .create(who, &parsed, services.now())
             .await
             .map_err(fleet_refusal)?
     };
@@ -118,8 +131,15 @@ async fn create_multipart<D: TenantPlane>(
 ) -> Result<CreatedFleet, Refusal> {
     let (parsed, mut form) =
         multipart::open_multipart(request, input::create_allowing_empty).await?;
-    verify_initial_repositories(services, &owned.tenant, &parsed.repositories).await?;
     let who = access(owned, person);
+    if !services
+        .creations()
+        .has_replay_receipt(who, &parsed.operation_id)
+        .await
+        .map_err(fleet_refusal)?
+    {
+        verify_initial_repositories(services, &owned.tenant, &parsed.repositories).await?;
+    }
     let Some(first_part) = multipart::next_file_part(&mut form, || {
         ensure_storage_ready(services.uploads(), &owned.workspace, None)
     })
@@ -246,16 +266,14 @@ async fn verify_initial_repositories<D: TenantPlane>(
         let trimmed = entry.repository.trim();
         let lower = trimmed.to_ascii_lowercase();
         if !seen_repos.insert((entry.provider.as_str(), lower)) {
-            return Err(Refusal::coded(
-                error_code::AGENTSFLEET_OPERATION_CONFLICT,
-                "Each repository may only be selected once.",
-            ));
+            return Err(Refusal::malformed(DETAIL_DUPLICATE_REPOSITORY));
         }
         let base = repository_basename(trimmed).to_ascii_lowercase();
         if !seen_basenames.insert(base) {
-            return Err(Refusal::coded(
-                error_code::AGENTSFLEET_OPERATION_CONFLICT,
-                "Two selected repositories share the same folder name; choose repositories with distinct names.",
+            return Err(Refusal::conflict(
+                error_code::FLEET_REPOSITORY_CONFLICT,
+                DETAIL_BASENAME_CONFLICT,
+                STATE_BASENAME_CONFLICT,
             ));
         }
         if entry.provider == GitProvider::Github {

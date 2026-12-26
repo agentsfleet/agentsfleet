@@ -49,12 +49,11 @@ impl RunService {
             .await?;
         let opened = match workspace_secret {
             Some(entry) if entry.kind == Kind::CustomSecret => Some(entry),
-            Some(entry) => Some(entry),
-            None => {
-                self.vault
-                    .tenant_load_on_with_kind(connection, &standing.tenant_id, name)
-                    .await?
-            }
+            other => self
+                .vault
+                .tenant_load_on_with_kind(connection, &standing.tenant_id, name)
+                .await?
+                .or(other),
         };
         let Some(opened) = opened else {
             if matched_mcp.is_some() {

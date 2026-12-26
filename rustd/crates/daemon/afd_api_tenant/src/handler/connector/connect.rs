@@ -47,6 +47,7 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
     ),
     params(
         afd_http::openapi::path::Provider,
+        afd_http::openapi::query::OptionalWorkspace,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = ConsentRedirect<'_>),

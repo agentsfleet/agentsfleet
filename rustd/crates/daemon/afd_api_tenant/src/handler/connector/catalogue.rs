@@ -86,6 +86,7 @@ fn entry(row: Catalogued) -> CatalogueEntry<'static> {
         "This read does not contact providers to check authorization health. ",
         "Requires the `connector:read` scope.",
     ),
+    params(afd_http::openapi::query::OptionalWorkspace),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = Vec<CatalogueEntry<'_>>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),

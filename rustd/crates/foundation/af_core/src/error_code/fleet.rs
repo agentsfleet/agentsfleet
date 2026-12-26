@@ -269,6 +269,10 @@ pub const UPLOAD_STORAGE_UNAVAILABLE: ErrorCode = ErrorCode::declare("UZ-AGT-028
 /// refusal in the same family.
 pub const FLEET_SYSTEM_WORKSPACE: ErrorCode = ErrorCode::declare("UZ-AGT-029");
 
+/// Two checkout repositories configured on the same fleet resolve to the same
+/// checkout folder basename, so cloning both into `/workspace` would collide.
+pub const FLEET_REPOSITORY_CONFLICT: ErrorCode = ErrorCode::declare("UZ-AGT-034");
+
 /// A fleet asked to steer itself.
 ///
 /// A 409 with `current_state: "self"`: the sender is the target, so the work

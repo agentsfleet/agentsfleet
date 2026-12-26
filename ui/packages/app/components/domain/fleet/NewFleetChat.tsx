@@ -28,7 +28,7 @@ import { FleetModelContext, type FleetModelChoice } from "../models/FleetModelCo
 import { useNewFleetModels } from "./use-new-fleet-models";
 import { useFleetCreation } from "./useFleetCreation";
 import { FileAttachmentAdapter, messageFiles } from "@/lib/api/message-files";
-import { newFleetDrafts, type DraftRepository } from "./new-fleet-drafts";
+import { EMPTY_DRAFT, newFleetDrafts, type DraftRepository } from "./new-fleet-drafts";
 import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./RepositoryDialogs";
 
 const STARTERS: readonly { title: string; prompt: string }[] = starters;
@@ -37,6 +37,8 @@ const NAVIGATION_RECOVERY_MS = 5_000;
 const WORKSPACE_DEFAULT = { ref: "@workspace-default", label: "Default model" };
 const ignore = (): void => undefined;
 
+const serverDraftSnapshot = () => EMPTY_DRAFT;
+
 /** New fleet: the first message creates the fleet and its first turn, then the page becomes that fleet's chat. */
 export function NewFleetChat({ workspace }: { workspace: string }) {
   const { models, loading, error, open } = useNewFleetModels(workspace);
@@ -44,11 +46,16 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
   const draft = useSyncExternalStore(
     useCallback((listener) => newFleetDrafts.subscribe(workspace, listener), [workspace]),
     readDraft,
-    readDraft,
+    serverDraftSnapshot,
   );
   const [repoDialogOpen, setRepoDialogOpen] = useState(false);
   const [branchDialogOpen, setBranchDialogOpen] = useState(false);
-  const [githubConnected, setGithubConnected] = useState<boolean | null>(null);
+  const [githubStatus, setGithubStatus] = useState<{ workspace: string; connected: boolean } | null>(null);
+  const githubConnected = githubStatus?.workspace === workspace ? githubStatus.connected : null;
+  const handleConnectionStatus = useCallback(
+    (connected: boolean) => setGithubStatus({ workspace, connected }),
+    [workspace],
+  );
   const [announcement, setAnnouncement] = useState("");
   const defaultModel = models.find((model) => model.is_default && model.eligibility.runtime);
   const handleCreated = useCallback(() => {
@@ -204,7 +211,7 @@ export function NewFleetChat({ workspace }: { workspace: string }) {
           selected={draft.repositories}
           mode="draft"
           onCommit={commitRepositories}
-          onConnectionStatus={setGithubConnected}
+          onConnectionStatus={handleConnectionStatus}
         />
         <ConfigureBranchesDialog
           open={branchDialogOpen}
@@ -284,6 +291,7 @@ function NewFleetDraftSync({ workspace, creating }: { workspace: string; creatin
   const restoring = useRef(false);
 
   useEffect(() => {
+    const controller = new AbortController();
     restoring.current = true;
     const saved = newFleetDrafts.read(workspace);
     const composer = auiRef.current.composer();
@@ -292,12 +300,18 @@ function NewFleetDraftSync({ workspace, creating }: { workspace: string; creatin
       try {
         await composer.clearAttachments();
         for (const file of saved.files) {
+          if (controller.signal.aborted) return;
           await composer.addAttachment(file);
         }
+      } catch {
+        // Attachment restoration is best-effort; keep text and repository drafts intact.
       } finally {
-        restoring.current = false;
+        if (!controller.signal.aborted) restoring.current = false;
       }
     })();
+    return () => {
+      controller.abort();
+    };
   }, [workspace]);
 
   useEffect(() => {

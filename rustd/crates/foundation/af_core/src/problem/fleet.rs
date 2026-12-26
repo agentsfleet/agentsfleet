@@ -264,7 +264,7 @@ pub(super) const FLEET: &[Problem] = &[
         code: error_code::FLEET_PROVIDER_NOT_CONNECTED,
         status: 409,
         title: "Provider not connected",
-        hint: "Connect the provider in the workspace's integrations, then ask again.",
+        hint: "Connect the provider in organization Apps & tools (/settings/apps), then ask again.",
         // Not dashboard-facing: a run's access and trigger tools read it.
         user_message: None,
     },
@@ -300,6 +300,15 @@ pub(super) const FLEET: &[Problem] = &[
         hint: "No fleet runs in the system workspace. Create the fleet in a tenant workspace instead.",
         user_message: Some(
             "This workspace holds deployment keys only and cannot run fleets. Switch to another workspace to create a fleet.",
+        ),
+    },
+    Problem {
+        code: error_code::FLEET_REPOSITORY_CONFLICT,
+        status: 409,
+        title: "Repository conflict",
+        hint: "Two checkout repositories on the same fleet share a folder basename. Remove one or choose repositories with distinct names.",
+        user_message: Some(
+            "Two selected repositories share the same folder name. Choose repositories with distinct names.",
         ),
     },
     Problem {

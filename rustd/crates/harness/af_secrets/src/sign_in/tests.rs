@@ -167,6 +167,16 @@ fn should_refuse_fields_outside_a_shape() {
 }
 
 #[test]
+fn should_refuse_triple_slash_userinfo_host() {
+    assert_eq!(canonical_host("https:///@api.example.com"), None);
+    let err = SignIn::parse(&obj(
+        &json!({"token": "t", "host": "https:///@api.example.com"}),
+    ))
+    .expect_err("must refuse triple-slash @ authority");
+    assert_eq!(err, Refusal::InvalidHost);
+}
+
+#[test]
 fn canonical_host_is_idempotent_including_ipv6_literals() {
     for raw in [
         "API.Stripe.com",

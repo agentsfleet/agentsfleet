@@ -306,7 +306,15 @@ pub async fn own_tenant<D: Shared>(
         }
         WorkspaceQuery::Absent => {
             match owner.services.workspaces().resolve_tenant(&principal).await {
-                Ok(Some(access)) => access,
+                Ok(Some(access)) => {
+                    crossing::audit(
+                        &principal,
+                        &access,
+                        &access.tenant,
+                        request.method().as_str(),
+                    );
+                    access
+                }
                 Ok(None) => {
                     return refuse(
                         error_code::AUTH_FORBIDDEN,

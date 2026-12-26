@@ -37,6 +37,7 @@ import {
 const REPO_DEFAULT_SENTINEL = "\u0000default";
 const CUSTOM_BRANCH_SENTINEL = "\u0000custom";
 const MAX_BRANCH_CONCURRENCY = 4;
+const LOAD_MORE_TIMEOUT_MS = 15_000;
 
 type DirectoryProps = {
   open: boolean;
@@ -103,11 +104,15 @@ function RepositoryDirectoryBody({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const loadMoreController = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    loadMoreController.current?.abort();
+    loadMoreController.current = null;
     const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(LOAD_MORE_TIMEOUT_MS)]);
     setDirectory({ kind: "loading" });
-    void listGithubRepositories(workspace, {}, controller.signal)
+    void listGithubRepositories(workspace, {}, signal)
       .then((page) => {
         onConnectionStatus?.(page.connected);
         setDirectory({
@@ -121,7 +126,11 @@ function RepositoryDirectoryBody({
         if (controller.signal.aborted) return;
         setDirectory({ kind: "failed", message: requestErrorMessage(cause) });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      loadMoreController.current?.abort();
+      loadMoreController.current = null;
+    };
   }, [workspace, reloadNonce, onConnectionStatus]);
 
   const options = useMemo(() => {
@@ -165,9 +174,12 @@ function RepositoryDirectoryBody({
   };
 
   const loadMore = (cursor: string, existing: readonly GithubRepository[]) => {
-    setLoadingMore(true);
+    loadMoreController.current?.abort();
     const controller = new AbortController();
-    void listGithubRepositories(workspace, { cursor }, controller.signal)
+    loadMoreController.current = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(LOAD_MORE_TIMEOUT_MS)]);
+    setLoadingMore(true);
+    void listGithubRepositories(workspace, { cursor }, signal)
       .then((page) => {
         setDirectory({
           kind: "ready",
@@ -177,9 +189,15 @@ function RepositoryDirectoryBody({
         });
       })
       .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
         setSaveError(requestErrorMessage(cause));
       })
-      .finally(() => setLoadingMore(false));
+      .finally(() => {
+        if (loadMoreController.current === controller) {
+          loadMoreController.current = null;
+          setLoadingMore(false);
+        }
+      });
   };
 
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

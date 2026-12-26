@@ -1,4 +1,4 @@
-//! Workspace remote HTTP MCP server HTTP adapters.
+//! Organization remote HTTP MCP server HTTP adapters.
 
 pub(crate) mod probe;
 pub(crate) mod read;

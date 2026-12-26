@@ -51,10 +51,11 @@ pub fn canonical_host(entry: &str) -> Option<String> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return None;
     }
-    // Reject bare `@` inside the authority (e.g. `https://@api.example.com` or `@host`).
+    // Reject bare `@` inside the authority (e.g. `https://@api.example.com`,
+    // `https:///@api.example.com`, or `@host`).
     let authority = entry
         .split_once(SCHEME_SEPARATOR)
-        .map_or(entry, |(_, rest)| rest)
+        .map_or(entry, |(_, rest)| rest.trim_start_matches('/'))
         .split(['/', '?', '#'])
         .next()
         .unwrap_or("");

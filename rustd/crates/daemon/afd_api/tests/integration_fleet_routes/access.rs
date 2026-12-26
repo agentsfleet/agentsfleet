@@ -450,18 +450,20 @@ async fn fleet_creation_binds_initial_repositories_atomically_and_refuses_invali
         })
         .router();
 
-    // Unauthorized repository -> 403; duplicate repository -> 409; basename collision -> 409.
-    for (repos, expected) in [
+    // Unauthorized repository -> 403; duplicate repository -> 400; basename collision -> 409 UZ-AGT-034.
+    for (repos, expected, expected_code) in [
         (
             json!([{ "provider": "github", "repository": "other/secret" }]),
             StatusCode::FORBIDDEN,
+            None,
         ),
         (
             json!([
                 { "provider": "github", "repository": "acme/web" },
                 { "provider": "github", "repository": "ACME/WEB" }
             ]),
-            StatusCode::CONFLICT,
+            StatusCode::BAD_REQUEST,
+            None,
         ),
         (
             json!([
@@ -469,6 +471,7 @@ async fn fleet_creation_binds_initial_repositories_atomically_and_refuses_invali
                 { "provider": "gitlab", "repository": "other/web" }
             ]),
             StatusCode::CONFLICT,
+            Some("UZ-AGT-034"),
         ),
     ] {
         let body = json!({
@@ -479,6 +482,14 @@ async fn fleet_creation_binds_initial_repositories_atomically_and_refuses_invali
         .to_string();
         let resp = send(&connected, Method::POST, &collection, Some(&f.token), &body).await;
         assert_eq!(resp.status(), expected, "{body}");
+        if let Some(code) = expected_code {
+            let doc = json_body(resp).await;
+            assert_eq!(doc.get("error_code").and_then(Value::as_str), Some(code));
+            assert_eq!(
+                doc.get("current_state").and_then(Value::as_str),
+                Some("basename_conflict")
+            );
+        }
     }
 
     // Zero fleets created so far!

@@ -31,6 +31,7 @@ describe("git-branch helpers", () => {
       "double//slash",
       "hidden/.dot",
       "branch.lock",
+      "branch.LOCK",
     ]) {
       expect(validateBranchName(invalid), invalid).toBe("Enter a Git branch name such as main or feature/login.");
     }
