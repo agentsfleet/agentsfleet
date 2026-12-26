@@ -21,6 +21,7 @@ const DRY_SERVER_COMMAND =
 // Pure JavaScript transport, analytics, and logic-only mocks run on desktop once.
 const MOBILE_DRY_SPECS: RegExp[] = [
   /\/a11y\.spec\.ts$/,
+  /\/account-setup\.spec\.ts$/,
   /\/account-settings\.spec\.ts$/,
   /\/appearance-toggle\.spec\.ts$/,
   /\/auth-theme\.spec\.ts$/,

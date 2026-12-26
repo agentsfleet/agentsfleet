@@ -1,24 +1,29 @@
-body:has(.entry-recovery) { background: var(--surface-deep); }
+body:has(.entry-recovery, .entry-setup) { background: var(--surface-deep); }
 
-/* Equal space above and below keeps the card centered independently of Orbit. */
-.entry-recovery {
+.entry-recovery, .entry-setup {
   display: grid;
-  grid-template-rows: 1fr auto 1fr;
   justify-items: center;
   min-height: 100dvh;
-  padding: clamp(12px, 3dvh, 24px) 16px;
   background: var(--surface-deep);
   color: var(--text);
-  text-align: center;
   font: 500 13px/20px var(--ff-sans);
 }
-.entry-recovery section {
-  grid-row: 2;
-  width: min(100%, 28rem);
+.entry-recovery section, .entry-setup section {
   overflow: clip;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   background: var(--surface-1);
+}
+
+/* Equal space above and below keeps the card centered independently of Orbit. */
+.entry-recovery {
+  grid-template-rows: 1fr auto 1fr;
+  padding: clamp(12px, 3dvh, 24px) 16px;
+  text-align: center;
+}
+.entry-recovery section {
+  grid-row: 2;
+  width: min(100%, 28rem);
   box-shadow: 0 14px 36px color-mix(in srgb, var(--surface-deep) 75%, transparent);
 }
 [data-theme="light"] .entry-recovery section {

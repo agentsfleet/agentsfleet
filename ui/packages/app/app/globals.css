@@ -7,6 +7,7 @@
 @import "@agentsfleet/design-system/night-watch.css";
 @import "./(auth)/account-scene.css";
 @import "./(entry)/recovery.css";
+@import "./(entry)/setup.css";
 @import "./fleet-chrome.css";
 
 /* Tailwind scans the sibling design-system package for utility classes used

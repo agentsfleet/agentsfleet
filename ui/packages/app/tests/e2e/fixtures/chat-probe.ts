@@ -111,7 +111,7 @@ function serveAsset(ctx: ProbeCtx, pathname: string, response: http.ServerRespon
     createReadStream(path.join(ctx.appRoot, "public", pathname)).pipe(response);
     return true;
   }
-  if (pathname === "/guffy.webp" || pathname === "/guffy-flight.webp") {
+  if (["/guffy.webp", "/guffy-setup.webp", "/guffy-flight.webp"].includes(pathname)) {
     response.writeHead(200, {"content-type": "image/webp"});
     createReadStream(path.join(ctx.appRoot, "public", pathname)).pipe(response);
     return true;

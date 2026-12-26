@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, EmptyState, PageHeader, PageLayout, PageTitle, Spinner } from "@agentsfleet/design-system";
+import { BrandMark, Button, PageTitle, Section } from "@agentsfleet/design-system";
 import { useSessionRefresh } from "@/lib/auth/client";
 
 // A new account's first minutes. Signup opens the account from
@@ -29,10 +29,9 @@ export const ACCOUNT_SETUP_GIVE_UP_MS = 90_000;
 const TITLE = "Setting up your workspace";
 const STATE_TITLE_WAITING = "Creating your account";
 const STATE_TITLE_STALLED = "This is taking longer than usual";
-const DESCRIPTION_WAITING = "This usually takes a few seconds.";
+const DESCRIPTION_WAITING = "We’ll open your workspace when it’s ready.";
 const DESCRIPTION_STALLED = "Try again, or come back in a few minutes.";
 const RETRY_LABEL = "Try again";
-const SUPPORT_NOTE = "If this continues, contact support.";
 
 export function AccountSetup() {
   const router = useRouter();
@@ -71,25 +70,28 @@ export function AccountSetup() {
   }, []);
 
   return (
-    <PageLayout>
-      <PageHeader className="flex-col sm:flex-col">
-        <PageTitle>{TITLE}</PageTitle>
-      </PageHeader>
-      <EmptyState
-        icon={stalled ? undefined : <Spinner variant="page" />}
-        title={stalled ? STATE_TITLE_STALLED : STATE_TITLE_WAITING}
-        description={stalled ? DESCRIPTION_STALLED : DESCRIPTION_WAITING}
-        action={
-          stalled ? (
-            <div className="flex flex-col items-center gap-md">
-              <Button type="button" onClick={tryAgain} data-testid="account-setup-retry">
-                {RETRY_LABEL}
-              </Button>
-              <p className="font-sans text-label text-muted-foreground">{SUPPORT_NOTE}</p>
-            </div>
-          ) : undefined
-        }
-      />
-    </PageLayout>
+    <main className="entry-setup">
+      <Section className="block" aria-labelledby="setup-title">
+        <div className="setup-brand"><BrandMark />agentsfleet</div>
+        {!stalled && (
+          <div className="setup-sky" aria-hidden="true">
+            <span className="setup-star" /><span className="setup-star" />
+            <span className="setup-guffy" />
+          </div>
+        )}
+        <div className="setup-message">
+          <PageTitle id="setup-title">{TITLE}</PageTitle>
+          <p>{stalled ? DESCRIPTION_STALLED : DESCRIPTION_WAITING}</p>
+          <PageTitle as="h2">
+            <output>{stalled ? STATE_TITLE_STALLED : STATE_TITLE_WAITING}</output>
+          </PageTitle>
+          {stalled && (
+            <Button type="button" onClick={tryAgain} data-testid="account-setup-retry">
+              {RETRY_LABEL}
+            </Button>
+          )}
+        </div>
+      </Section>
+    </main>
   );
 }

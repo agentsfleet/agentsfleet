@@ -145,13 +145,18 @@ describe("AccountSetup", () => {
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(STALLED_TITLE);
   });
 
-  it("shows the standard page mark while provisioning and removes it on timeout", async () => {
+  it("shows the standalone workspace scene only while account creation is pending", async () => {
     render(<AccountSetup />);
-    const status = screen.getByRole("status");
-    expect(status.querySelector('.guffy-loader[aria-hidden="true"] svg')).not.toBeNull();
-    expect(screen.getAllByRole("status")).toHaveLength(1);
-
+    const card = screen.getByRole("region", { name: PAGE_TITLE });
+    expect(card.querySelector("[data-brand-mark]")).not.toBeNull();
+    expect(card.querySelector('.setup-sky[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.getByRole("status").textContent).toBe(WAITING_TITLE);
+    expect(screen.queryByRole("button")).toBeNull();
     await tick(ACCOUNT_SETUP_GIVE_UP_MS);
-    expect(screen.getByRole("status").querySelector(".guffy-loader")).toBeNull();
+    expect(card.querySelector(".setup-sky")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe(STALLED_TITLE);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tick(0);
+    expect(card.querySelector(".setup-sky")).not.toBeNull();
   });
 });
