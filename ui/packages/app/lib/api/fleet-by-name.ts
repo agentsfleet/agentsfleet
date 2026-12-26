@@ -10,7 +10,8 @@
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { FleetListSchema } from "./fleet-detail";
 import { ERROR_CODE } from "@/lib/errors";
-import { ProblemSchema, refusalText } from "./refusal";
+import { ProblemSchema } from "./problem";
+import { refusalText } from "./refusal";
 
 /** The fleet saved under the name (null when none is), or why the lookup has no answer. */
 export type FleetLookup =

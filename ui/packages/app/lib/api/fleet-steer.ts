@@ -12,7 +12,8 @@ import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { directSteerMessagesPath, STEER_DISPOSITION, steerMessagesUrl, type SteerAccepted, type SteerRequest } from "./fleets-types";
 import { ERROR_CODE } from "@/lib/errors";
 import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE } from "./message-files";
-import { ProblemSchema, refusalText } from "./refusal";
+import { ProblemSchema } from "./problem";
+import { refusalText } from "./refusal";
 
 /** A steer's answer: the daemon's 202, or a refusal's status and code. */
 export type SteerResult =

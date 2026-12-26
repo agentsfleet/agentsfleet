@@ -4,7 +4,8 @@
 
 import type { z } from "zod";
 import { UNCONFIRMED_REQUEST_MESSAGE } from "@/lib/errors";
-import { ProblemSchema, refusalSentence } from "./refusal";
+import { ProblemSchema } from "./problem";
+import { refusalSentence } from "./refusal";
 
 export const REQUEST_METHOD = {get: "GET", post: "POST", patch: "PATCH", delete: "DELETE"} as const;
 const JSON_TYPE = "application/json";
