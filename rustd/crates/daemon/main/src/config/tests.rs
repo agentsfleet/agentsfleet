@@ -18,7 +18,7 @@ fn file_settings_override_environment_and_keep_secret_lookup_injected() -> TestR
     let environment = MapEnv::from_pairs([
         ("PORT", "3200"),
         ("DATABASE_URL_API", "injected-test-database"),
-        ("AGENTSFLEET_RUNNER_DATA_MEMORY_MIB", "64"),
+        ("AGENTSFLEET_RUNNER_DATA_BUFFER_BYTES", "67108864"),
     ]);
     let source = ConfigBuilder::new(&environment)
         .file(Some(file.path()))
@@ -38,9 +38,9 @@ fn file_settings_override_environment_and_keep_secret_lookup_injected() -> TestR
     assert_eq!(
         source
             .environment()
-            .get("AGENTSFLEET_RUNNER_DATA_MEMORY_MIB")
+            .get("AGENTSFLEET_RUNNER_DATA_BUFFER_BYTES")
             .as_deref(),
-        Some("64")
+        Some("67108864")
     );
     assert_eq!(source.environment().get(FILE_KNOB), None);
     Ok(())
@@ -186,15 +186,12 @@ fn every_supported_file_section_reuses_its_existing_startup_input() -> TestResul
             .and_then(serde_json::Value::as_str),
         Some("checkpoint-fixture")
     );
-    assert_eq!(
-        source.runtime.checkpoint_cipher,
-        af_wire::durable_task::CheckpointCipher::Plain,
-        "`[checkpoint] cipher` reaches the runtime settings"
-    );
     assert!(!format!("{source:?}").contains("private-env-value"));
     Ok(())
 }
 
+/// Every section and key carried by the Fly dev and prod `agentsfleetd.toml`
+/// files parses cleanly under `deny_unknown_fields` and reaches the runtime.
 #[test]
 fn every_documented_log_level_reaches_bootstrap_without_fallback() -> TestResult {
     for level in ["off", "error", "warn", "info", "debug", "trace"] {
@@ -290,12 +287,9 @@ resource_url = "https://mcp.example.com/mcp"
 slack_api_url = "https://slack.com/api"
 [telemetry]
 log_level = "debug"
-posthog_host = "https://events.example.com"
 otlp_endpoint = "http://collector.example.com:4318"
 otlp_protocol = "http/protobuf"
 export_timeout_seconds = 3
-[checkpoint]
-cipher = "plain"
 [checkpoint.storage]
 endpoint = "{endpoint}"
 bucket = "fixture-checkpoints"

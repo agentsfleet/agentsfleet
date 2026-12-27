@@ -90,8 +90,24 @@ impl Harness<'_, '_> {
         let ending = if self.task.is_some() {
             let mut additions = durable_task::DurableTask::default();
             let ending = guffbolt::drive(self, &mut additions, &mut state).await;
+            self.driver = state;
             if additions.reply_cut {
                 self.stopped(stopped::REPLY_CUT)
+            } else if additions.slice_overrun
+                && matches!(ending, Ending::Stopped)
+                && self.driver.waiting().is_none()
+                && !self.stop.is_cancelled()
+            {
+                if let Some(report) = self.slice_yield_report() {
+                    self.durable_task_report = Some(report);
+                    let said = durable_task::last_assistant_answer(&self.transcript);
+                    Ending::Answered(durable_task::reply(
+                        af_wire::decision::GoalNext::Continue,
+                        &said,
+                    ))
+                } else {
+                    self.stopped(stopped::TIME_SPENT)
+                }
             } else if matches!(ending, Ending::Stopped)
                 && self.stopped_by.is_none()
                 && self.durable_task_execution_budget().is_none()
@@ -102,9 +118,10 @@ impl Harness<'_, '_> {
                 ending
             }
         } else {
-            guffbolt::drive(self, &mut recovery_boundary::Root, &mut state).await
+            let ending = guffbolt::drive(self, &mut recovery_boundary::Root, &mut state).await;
+            self.driver = state;
+            ending
         };
-        self.driver = state;
         self.settle_question(ending)
     }
 }

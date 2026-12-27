@@ -26,8 +26,9 @@ pub(super) async fn notifications(
                 &std::collections::HashSet::new(),
                 &std::collections::HashSet::new(),
             );
-            drain::drain(credited, assignments, stop).await;
-            wake.recovered(recovery);
+            if drain::drain(credited, assignments, stop).await {
+                wake.recovered(recovery);
+            }
         }
         tokio::select! {
             biased;

@@ -252,17 +252,6 @@ export const forceFlag = Flag.Boolean("force").pipe(
   Flag.withDefault(false),
 );
 
-// Kept so the flag still parses and the handler can refuse it by name. Logout
-// already revokes what it can; a person who reads "all sessions" and believes
-// a lost laptop is signed out has been told something untrue, so the flag
-// exits with a validation error rather than quietly doing less than it says.
-export const logoutAllFlag = Flag.Boolean("all").pipe(
-  Flag.withDescription(
-    "Not supported: logout already signs out all it can, so this flag is refused",
-  ),
-  Flag.withDefault(false),
-);
-
 // ── Positional arguments ────────────────────────────────────────────
 
 export const idArgument = (name: string, description: string) =>

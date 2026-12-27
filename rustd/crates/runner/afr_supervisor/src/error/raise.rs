@@ -70,14 +70,35 @@ pub(crate) fn transport(verb: Verb) -> impl Fn(reqwest::Error) -> Error {
     move |source| ErrorKind::Transport { verb, source }.into()
 }
 
-/// Reports a 5xx or a 429 with no body: the tests' stand-in for a daemon that is down.
+/// Reports a 5xx, 429, or 408 with no body: the tests' stand-in for a daemon that is down.
 #[cfg(test)]
 pub(crate) fn unavailable(verb: Verb, status: u16) -> Error {
     unavailable_with_body(verb, status, &[])
 }
 
+/// Reports a retryable status carrying an explicit `Retry-After` wait.
+#[cfg(test)]
+pub(crate) fn unavailable_after(
+    verb: Verb,
+    status: u16,
+    retry_after: std::time::Duration,
+) -> Error {
+    unavailable_with_retry_after(verb, status, &[], Some(retry_after))
+}
+
 /// Reports a retryable response while retaining its registered problem code.
 pub(crate) fn unavailable_with_body(verb: Verb, status: u16, body: &[u8]) -> Error {
+    unavailable_with_retry_after(verb, status, body, None)
+}
+
+/// Reports a retryable response while retaining its registered problem code and
+/// optional `Retry-After` wait duration.
+pub(crate) fn unavailable_with_retry_after(
+    verb: Verb,
+    status: u16,
+    body: &[u8],
+    retry_after: Option<std::time::Duration>,
+) -> Error {
     let problem = af_core::json::object_from_slice::<Problem<'_>>(body).ok();
     let code = problem.as_ref().and_then(Problem::code);
     ErrorKind::Unavailable {
@@ -88,6 +109,7 @@ pub(crate) fn unavailable_with_body(verb: Verb, status: u16, body: &[u8]) -> Err
             && matches!(status, 502 | 503)
             && code == Some(af_core::error_code::WEB_EXTRACT_UNAVAILABLE)
             && problem.is_some_and(|problem| problem.local_read_permitted),
+        retry_after,
     }
     .into()
 }

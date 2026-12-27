@@ -92,7 +92,7 @@ async fn unconfigured_or_oversize_upload_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_bucket_write_leaves_a_row_no_turn_can_name() {
     let fx = Fixture::start().await;
-    fx.server.as_ref().expect("server").refuse_put(1);
+    fx.server.as_ref().expect("server").refuse_all_puts();
     let err = fx
         .uploads
         .store_part(fx.input(&mint_id(), 0, Some("q3.pdf"), pdf_bytes(64)))

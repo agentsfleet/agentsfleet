@@ -57,13 +57,12 @@ pub(super) fn tenant(
     kek: &Arc<Kek>,
     providers: &Providers,
     notices: &afd_turns::view::activity::Notices,
-    mail_deadline: std::time::Duration,
 ) -> Tenant {
     Tenant {
         workspaces: Workspaces::new(database.clone(), Entropy::new()),
         fleets: Fleets::new(database.clone()),
         team: Team::new(database.clone(), Entropy::new()),
-        invite_mail: platform::invite_mailer(database, kek, mail_deadline),
+        invite_mail: platform::invite_mailer(database, kek),
         billing: Billing::new(database.clone()),
         models: Models::new(database.clone()),
         providers: providers.clone(),

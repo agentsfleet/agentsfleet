@@ -91,7 +91,6 @@ async fn an_upload_refused_or_redirected_is_not_accepted_and_never_retried() -> 
     for status in [
         StatusCode::PRECONDITION_FAILED,
         StatusCode::TEMPORARY_REDIRECT,
-        StatusCode::SERVICE_UNAVAILABLE,
     ] {
         let mut server = Server::start(status, Vec::new(), false).await?;
         let failure = server
@@ -112,6 +111,52 @@ async fn an_upload_refused_or_redirected_is_not_accepted_and_never_retried() -> 
         );
         server.finish().await?;
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn transient_storage_errors_retry_up_to_three_attempts_and_recover() -> Result<()> {
+    let upload = Server::failing_then(
+        vec![
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::TOO_MANY_REQUESTS,
+        ],
+        Vec::new(),
+    )
+    .await?;
+    upload
+        .transfers
+        .upload(&authority(&upload.url), CONTENT.to_vec())
+        .await?;
+    upload.finish().await?;
+
+    let download = Server::failing_then(
+        vec![StatusCode::REQUEST_TIMEOUT, StatusCode::BAD_GATEWAY],
+        CONTENT.to_vec(),
+    )
+    .await?;
+    assert_eq!(
+        download.transfers.download(&object(&download.url)).await?,
+        CONTENT
+    );
+    download.finish().await?;
+
+    let user_upload = Server::failing_then(
+        vec![
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ],
+        CONTENT.to_vec(),
+    )
+    .await?;
+    assert_eq!(
+        user_upload
+            .transfers
+            .download_upload(&user_upload.url, CONTENT.len() as u64)
+            .await?,
+        CONTENT
+    );
+    user_upload.finish().await?;
     Ok(())
 }
 #[tokio::test]

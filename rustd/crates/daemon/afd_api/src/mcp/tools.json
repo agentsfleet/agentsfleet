@@ -170,7 +170,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Post a chat message to a fleet\n\nSends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no files, so `message` cannot be empty. Reuse `operation_id` with the same message to retry without another run or charge.\n\nEndpoint: POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
+      "description": "Post a chat message to a fleet\n\nSends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no multipart files, so `message` may be empty only when `upload_ids` references existing fleet uploads. Reuse `operation_id` with the same message to retry without another run or charge.\n\nEndpoint: POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -183,15 +183,22 @@
             "description": "`POST /v1/workspaces/{ws}/fleets/{id}/messages` — an operator's steer.\n\nUnknown fields are refused with 400. A field this endpoint does not read is\na typo, or a feature it lacks. Ignoring it would let a client believe a\nsetting took effect.",
             "properties": {
               "message": {
-                "description": "What to say to the fleet: 0 to 1,048,576 characters, with no NUL\ncharacter. May be empty only when multipart files are attached.\n\nCounted on the decoded text, which is what reaches the stream. The\nescaped form a client sends is not what counts against the limit.",
+                "description": "What to say to the fleet: 0 to 1,048,576 characters, with no NUL\ncharacter. May be empty only when multipart files are attached or\n`upload_ids` is non-empty.\n\nCounted on the decoded text, which is what reaches the stream. The\nescaped form a client sends is not what counts against the limit.",
                 "type": "string"
               },
               "operation_id": {
-                "description": "Your retry identifier, 1 to 2,647 bytes with no NUL character (U+0000).\n\nReuse it with the same message and sender for one run and charge. Reuse with different\ntext or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys\nshare one sender. Omit it to create a new message on every request. Safe retries\nremain valid after stopping or pausing the fleet.",
+                "description": "Your retry identifier, 1 to 2,631 bytes with no NUL character (U+0000).\n\nReuse it with the same message and sender for one run and charge. Reuse with different\ntext or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys\nshare one sender. Omit it to create a new message on every request. Safe retries\nremain valid after stopping or pausing the fleet.",
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "upload_ids": {
+                "description": "Identifiers of files already uploaded to this fleet, reused without\nre-uploading bytes (for example, when retrying a failed message).\n\nEvery identifier must be a version 7 UUID belonging to this workspace\nand fleet whose upload completed. Unowned, unknown, or incomplete\nidentifiers are refused with 400 `UZ-REQ-001`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": [

@@ -21,7 +21,7 @@ import { byInstant, instantMs } from "../../lib/instant.ts";
 import { decodeBilling, decodeCharges, type BillingSnapshot, type ChargeRow } from "./schema.ts";
 
 const CHARGES_PATH = `${TENANT_BILLING_PATH}/charges`;
-const BILLING_DASHBOARD_URL = "https://app.agentsfleet.net/settings/billing";
+const BILLING_SETTINGS_PATH = "/settings/billing" as const;
 
 const BILLING_SHOWN = "Billing" as const;
 const LIMIT_LITERAL = /^\d+$/;
@@ -168,6 +168,7 @@ const renderHuman = (
   balance: BillingSnapshot,
   events: ReadonlyArray<WorkSummary>,
   nextCommand: string | null,
+  dashboardUrl: string,
 ): Effect.Effect<void, never, Output> =>
   Effect.gen(function* () {
     const output = yield* Output;
@@ -187,10 +188,11 @@ const renderHuman = (
       yield* output.info(`More costs available. Next: ${nextCommand}`);
     }
     yield* output.info("");
+    const billingUrl = `${dashboardUrl.replace(/\/+$/, "")}${BILLING_SETTINGS_PATH}`;
     if (balance.is_exhausted) {
-      yield* output.error(`⚠ Out of credits. See ${BILLING_DASHBOARD_URL}`);
+      yield* output.error(`⚠ Out of credits. See ${billingUrl}`);
     } else {
-      yield* output.info(`ⓘ Out of credits? See ${BILLING_DASHBOARD_URL}`);
+      yield* output.info(`ⓘ Out of credits? See ${billingUrl}`);
     }
   });
 
@@ -202,6 +204,7 @@ export const billingShowEffectFromArgs = (
   CliConfig | Credentials | HttpClient | Output
 > =>
   Effect.gen(function* () {
+    const config = yield* CliConfig;
     const output = yield* Output;
     const http = yield* HttpClient;
     const token = yield* resolveAuthToken;
@@ -244,5 +247,5 @@ export const billingShowEffectFromArgs = (
     }
     yield* renderHuman(billing, events, nextCursor && nextPageCommand("agentsfleet usage show", {
       "--limit": limit === null ? undefined : String(limit), "--cursor": nextCursor,
-    }));
+    }), config.dashboardUrl);
   });

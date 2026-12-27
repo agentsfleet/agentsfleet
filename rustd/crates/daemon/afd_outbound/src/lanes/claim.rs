@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use super::{
-    EVENT_CLAIM_LAPSED, EVENT_DELIVERY_EXHAUSTED, EVENT_RELEASE_FAILED, EVENT_RENEW_FAILED,
-    EVENT_REQUEUED_AT_SHUTDOWN, Inner,
+    EVENT_CLAIM_LAPSED, EVENT_DELIVERY_EXHAUSTED, EVENT_DELIVERY_RESCHEDULED, EVENT_RELEASE_FAILED,
+    EVENT_RENEW_FAILED, EVENT_REQUEUED_AT_SHUTDOWN, EVENT_RESCHEDULE_FAILED, Inner,
 };
 use crate::delivery::{self, AbandonReason, CLAIM_TTL, Claimed};
 use crate::poster::Deliver;
@@ -27,10 +27,16 @@ where
         hold_claim(self.renew, || delivery::renew(&self.database, job)).await
     }
 
-    /// A cycle whose every inline attempt ended retryably: the delivery is
-    /// marked failed and never offered again. A shutdown instead gives the
-    /// claim back, so the interrupted delivery is not counted as failed.
-    pub(super) async fn fail(&self, job: &Claimed, attempts: Option<i64>) {
+    /// A pass whose inline attempts ended retryably: reschedules `claim_expires_at`
+    /// on the durable backoff ladder until [`RetryPolicy::durable_max_passes`](crate::retry::RetryPolicy::durable_max_passes)
+    /// passes are exhausted, then abandons. A shutdown instead gives the claim
+    /// back immediately so another replica takes it.
+    pub(super) async fn fail(
+        &self,
+        job: &Claimed,
+        attempts: Option<i64>,
+        retry_after: Option<Duration>,
+    ) {
         let provider = job.outgoing.provider.as_str();
         let fleet_id = job.outgoing.fleet_id.as_str();
         if self.token.is_cancelled() {
@@ -39,6 +45,28 @@ where
                 tracing::info!(provider, fleet_id, attempts, event);
             };
             self.release(job).await;
+            return;
+        }
+        let passes = attempts.unwrap_or(1);
+        if passes < self.retries.durable_max_passes() {
+            let delay = self.retries.durable_backoff(passes, retry_after);
+            let delay_ms = delay.as_millis();
+            match delivery::reschedule(&self.database, job, delay).await {
+                Ok(true) => {
+                    let error_code = af_core::error_code::APP_VENDOR_DEADLINE.as_str();
+                    let event = &EVENT_DELIVERY_RESCHEDULED;
+                    tracing::warn!(
+                        error_code,
+                        provider,
+                        fleet_id,
+                        attempts = passes,
+                        delay_ms,
+                        event
+                    );
+                }
+                Ok(false) => Self::lapsed(job, "reschedule"),
+                Err(failure) => crate::worker::report(EVENT_RESCHEDULE_FAILED, &failure),
+            }
             return;
         }
         let error_code = af_core::error_code::APP_VENDOR_DEADLINE.as_str();

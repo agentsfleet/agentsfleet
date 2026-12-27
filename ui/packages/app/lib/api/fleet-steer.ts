@@ -10,6 +10,7 @@ import { z } from "zod";
 import { directFilesFetch, directRawFetch } from "@/lib/auth/browser-api";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { directSteerMessagesPath, STEER_DISPOSITION, steerMessagesUrl, type SteerAccepted, type SteerRequest } from "./fleets-types";
+import { transientRetryDelayMs, waitForRetry } from "./live-request";
 import { ERROR_CODE } from "@/lib/errors";
 import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE } from "./message-files";
 import { ProblemSchema } from "./problem";
@@ -47,36 +48,51 @@ export async function postSteer(
   operationId: string,
   signal: AbortSignal,
   files?: readonly File[],
+  uploadIds?: readonly string[],
 ): Promise<SteerResult> {
-  const body: SteerRequest = { message, operation_id: operationId };
+  const body: SteerRequest = {
+    message,
+    operation_id: operationId,
+    ...(!files?.length && uploadIds?.length ? { upload_ids: [...uploadIds] } : {}),
+  };
   const init = { method: "POST", signal, cache: "no-store", redirect: "manual" } as const;
   const path = directSteerMessagesPath(workspaceId, fleetId);
-  let res: Response;
-  try {
-    const direct = files?.length
-      ? await directFilesFetch(path, { ...init, body: buildMultipartRequest(body, files) })
-      : await directRawFetch(path, { ...init, body: JSON.stringify(body) });
-    if (!direct && files?.length) {
-      if (signal.aborted) return { ok: false, error: NO_ANSWER };
-      return { ok: false, error: DIRECT_FILES_UNAVAILABLE, status: 400 };
+  for (let attempt = 0; ; attempt += 1) {
+    let res: Response;
+    try {
+      const direct = files?.length
+        ? await directFilesFetch(path, { ...init, body: buildMultipartRequest(body, files) })
+        : await directRawFetch(path, { ...init, body: JSON.stringify(body) });
+      if (!direct && files?.length) {
+        if (signal.aborted) return { ok: false, error: NO_ANSWER };
+        return { ok: false, error: DIRECT_FILES_UNAVAILABLE, status: 400 };
+      }
+      res = direct ?? await fetch(steerMessagesUrl(workspaceId, fleetId), {
+        method: "POST",
+        headers: { "Content-Type": CONTENT_TYPE_JSON },
+        body: JSON.stringify(body),
+        signal,
+        cache: "no-store",
+        // The session check answers a signed-out request with a redirect to
+        // sign-in. Followed, the sign-in page would read as the steer's answer.
+        redirect: "manual",
+      });
+    } catch {
+      return { ok: false, error: NO_ANSWER };
     }
-    res = direct ?? await fetch(steerMessagesUrl(workspaceId, fleetId), {
-      method: "POST",
-      headers: { "Content-Type": CONTENT_TYPE_JSON },
-      body: JSON.stringify(body),
-      signal,
-      cache: "no-store",
-      // The session check answers a signed-out request with a redirect to
-      // sign-in. Followed, the sign-in page would read as the steer's answer.
-      redirect: "manual",
-    });
-  } catch {
-    return { ok: false, error: NO_ANSWER };
+    if (res.type === "opaqueredirect") {
+      return { ok: false, error: SIGNED_OUT, status: HTTP_STATUS_UNAUTHORIZED, errorCode: ERROR_CODE.AUTH_401 };
+    }
+    const result = await answerOf(res);
+    if (attempt === 0 && !result.ok) {
+      const delayMs = transientRetryDelayMs(res, result.errorCode);
+      if (delayMs !== null) {
+        try { await waitForRetry(delayMs, signal); } catch { return { ok: false, error: NO_ANSWER }; }
+        continue;
+      }
+    }
+    return result;
   }
-  if (res.type === "opaqueredirect") {
-    return { ok: false, error: SIGNED_OUT, status: HTTP_STATUS_UNAUTHORIZED, errorCode: ERROR_CODE.AUTH_401 };
-  }
-  return answerOf(res);
 }
 
 // A body cut off by the abort, or one that is not JSON, reads as none.

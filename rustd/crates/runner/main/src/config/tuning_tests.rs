@@ -56,7 +56,6 @@ fn an_empty_profile_selects_todays_values() -> Checked {
         afr_cgroup::DEFAULT_IO_BYTES_PER_SECOND
     );
     assert_eq!(selected.run_limits, afr_agent::RunLimits::DEFAULT);
-    assert_eq!(selected.egress, af_egress::Limits::DEFAULT);
     assert_eq!(
         selected.inference,
         af_providers::settings::Timeouts::DEFAULT
@@ -69,8 +68,7 @@ fn an_empty_profile_selects_todays_values() -> Checked {
 fn sandbox_values_reach_the_limits_and_the_engine() -> Checked {
     let selected = settings(
         "[sandbox]\nmemory_mib = 512\ndisk_mib = 1_024\nio_mib_per_second = 50\n\
-         ready_timeout_seconds = 4\ncpu_millicores = 3_000\npids_max = 64\n\
-         park_resume_timeout_seconds = 5\n",
+         ready_timeout_seconds = 4\ncpu_millicores = 3_000\npids_max = 64\n",
     )?;
     let limits = selected.tuning.limits;
     assert_eq!(limits.memory_bytes, 512 * 1024 * 1024);
@@ -80,28 +78,21 @@ fn sandbox_values_reach_the_limits_and_the_engine() -> Checked {
     assert_eq!(selected.firecracker.limits, limits);
     assert_eq!(selected.firecracker.io_bytes_per_second, 50 * 1024 * 1024);
     assert_eq!(selected.firecracker.ready_timeout, Duration::from_secs(4));
-    assert_eq!(selected.tuning.park_resume_timeout, Duration::from_secs(5));
     Ok(())
 }
 
 #[test]
 fn tools_values_reach_the_run_limits() -> Checked {
     let selected = settings(
-        "[tools]\ndefault_shell_timeout_seconds = 20\n\
-         max_command_output_wait_ms = 5_000\nmax_shell_processes_per_run = 16\ndefault_file_read_lines = 500\n\
-         max_image_dimension_px = 1_024\nmax_image_mib = 2\nmax_sleep_hours = 1\n\
-         max_subagent_wait_seconds = 60\nmax_open_subagents = 3\nmax_subagent_depth = 1\n",
+        "[tools]\nmax_command_output_wait_ms = 5_000\nmax_shell_processes_per_run = 16\n\
+         default_file_read_lines = 500\nmax_image_dimension_px = 1_024\nmax_image_mib = 2\n",
     )?;
     let limits = selected.run_limits;
-    assert_eq!(limits.tools.default_timeout, Duration::from_secs(20));
     assert_eq!(limits.tools.max_yield, Duration::from_secs(5));
     assert_eq!(limits.max_sessions, 16);
     assert_eq!(limits.tools.default_read_lines, 500);
     assert_eq!(limits.tools.max_image_dimension, 1024);
     assert_eq!(limits.tools.max_image_bytes, 2 * 1024 * 1024);
-    assert_eq!(limits.tools.max_sleep, Duration::from_hours(1));
-    assert_eq!(limits.tools.max_wait, Duration::from_mins(1));
-    assert_eq!((limits.caps.open, limits.caps.depth), (3, 1));
     Ok(())
 }
 
@@ -165,40 +156,15 @@ async fn the_agent_uses_the_sizes_the_runner_sent() -> Checked {
 #[test]
 fn provider_values_reach_decisions() -> Checked {
     let selected = settings(
-        "[provider]\ndecision_connect_timeout_seconds = 2\ndecision_call_timeout_seconds = 30\n",
+        "[provider]\ndecision_connect_timeout_seconds = 2\ndecision_call_timeout_seconds = 300\n",
     )?;
     assert_eq!(selected.tuning.decision.connect, Duration::from_secs(2));
-    assert_eq!(selected.tuning.decision.physical, Duration::from_secs(30));
+    assert_eq!(selected.tuning.decision.physical, Duration::from_secs(300));
     // `[inference]` keeps its own keys beside `[provider]`'s.
     assert_eq!(
         selected.inference.connect(),
         af_providers::settings::Timeouts::DEFAULT.connect()
     );
-    Ok(())
-}
-
-#[test]
-fn egress_values_reach_the_network_limits() -> Checked {
-    let selected = settings(
-        "[egress]\nconnect_timeout_seconds = 5\nrequest_timeout_seconds = 60\nmax_redirects = 1\n\
-         max_secret_mask_mib = 4\n",
-    )?;
-    assert_eq!(selected.egress.connect_timeout, Duration::from_secs(5));
-    assert_eq!(selected.egress.request_timeout, Duration::from_mins(1));
-    assert_eq!(selected.egress.max_redirects, 1);
-    assert_eq!(selected.egress.mask_matcher_bytes, 4 * 1024 * 1024);
-    Ok(())
-}
-
-#[test]
-fn daemon_values_reach_the_supervisor() -> Checked {
-    let selected = settings(
-        "[daemon]\ncall_timeout_seconds = 40\nmax_activity_batches_held = 8\n\
-         max_activity_batch_kib = 32\n",
-    )?;
-    assert_eq!(selected.tuning.call_timeout, Duration::from_secs(40));
-    assert_eq!(selected.tuning.activity_batches_held, 8);
-    assert_eq!(selected.tuning.activity_batch_bytes, 32 * 1024);
     Ok(())
 }
 
@@ -210,29 +176,16 @@ const ZEROES: &[(&str, &str)] = &[
     ("sandbox", "ready_timeout_seconds"),
     ("sandbox", "cpu_millicores"),
     ("sandbox", "pids_max"),
-    ("sandbox", "park_resume_timeout_seconds"),
-    ("tools", "default_shell_timeout_seconds"),
     ("tools", "max_command_output_wait_ms"),
     ("tools", "max_shell_processes_per_run"),
     ("tools", "default_file_read_lines"),
     ("tools", "max_image_dimension_px"),
     ("tools", "max_image_mib"),
-    ("tools", "max_sleep_hours"),
-    ("tools", "max_subagent_wait_seconds"),
-    ("tools", "max_open_subagents"),
-    ("tools", "max_subagent_depth"),
     ("tools", "max_file_read_mib"),
     ("tools", "output_edge_kib"),
     ("guest", "max_frame_mib"),
     ("provider", "decision_connect_timeout_seconds"),
     ("provider", "decision_call_timeout_seconds"),
-    ("egress", "connect_timeout_seconds"),
-    ("egress", "request_timeout_seconds"),
-    ("egress", "max_redirects"),
-    ("egress", "max_secret_mask_mib"),
-    ("daemon", "call_timeout_seconds"),
-    ("daemon", "max_activity_batches_held"),
-    ("daemon", "max_activity_batch_kib"),
 ];
 
 #[test]
@@ -253,48 +206,23 @@ fn a_large_value_is_the_hosts_to_choose() -> Checked {
          initial_backoff_ms = 120_000\nmax_retry_after_seconds = 900\n\
          [supervisor]\ndaemon_max_attempts = 20\ndaemon_max_backoff_ms = 60_000\n\
          max_concurrent_file_operations = 64\n\
-         [sandbox]\nmemory_mib = 2_097_152\n\
-         [tools]\nmax_sleep_hours = 20_000\n\
-         [egress]\nmax_redirects = 50\n",
+         [sandbox]\nmemory_mib = 2_097_152\n",
     )?;
-    assert_eq!(selected.egress.max_redirects, 50);
     assert_eq!(selected.inference.stream_idle(), Duration::from_hours(2));
     Ok(())
 }
 
 #[test]
 fn values_past_their_bounds_are_refused() -> Checked {
-    // A default command timeout past tokio's longest timer.
-    refused_naming(
-        "[tools]\ndefault_shell_timeout_seconds = 2_147_484\n",
-        "default_shell_timeout_seconds",
-    )?;
     // A shell-process cap the most recently used, never pruned, would overrun.
     refused_naming(
         "[tools]\nmax_shell_processes_per_run = 8\n",
         "max_shell_processes_per_run",
     )?;
-    // Deeper than the daemon opens a subagent.
-    refused_naming("[tools]\nmax_subagent_depth = 3\n", "max_subagent_depth")?;
-    // More hours than a `Duration` counts seconds of.
+    // A decision call timeout past the protocol's 5-minute ceiling (`DT03`).
     refused_naming(
-        "[tools]\nmax_sleep_hours = 5_124_095_576_030_432\n",
-        "max_sleep_hours",
-    )?;
-    // Connecting may not outlast the whole request.
-    refused_naming(
-        "[egress]\nconnect_timeout_seconds = 40\nrequest_timeout_seconds = 30\n",
-        "connect_timeout_seconds",
-    )?;
-    // A daemon call timing out before the daemon's own message deadline.
-    refused_naming(
-        "[daemon]\ncall_timeout_seconds = 12\n",
-        "call_timeout_seconds",
-    )?;
-    // One batch in flight leaves none to queue.
-    refused_naming(
-        "[daemon]\nmax_activity_batches_held = 1\n",
-        "max_activity_batches_held",
+        "[provider]\ndecision_call_timeout_seconds = 301\n",
+        "decision_call_timeout_seconds",
     )?;
     // A frame a full directory listing would not fit in.
     refused_naming("[guest]\nmax_frame_mib = 6\n", "max_frame_mib")?;
@@ -310,26 +238,46 @@ fn values_past_their_bounds_are_refused() -> Checked {
     Ok(())
 }
 
-/// The approved keys no constant stands behind, or whose constant the runner
-/// cannot honour alone (`docs/architecture/config_reference.md`).
+/// Keys the runner does not read (`docs/architecture/config_reference.md`),
+/// including removed dead/redundant sections and knobs.
 const NOT_READ: &[(&str, &str)] = &[
     ("sandbox", "server_grace_seconds"),
     ("sandbox", "far_connect_timeout_seconds"),
     ("sandbox", "max_attach_attempts"),
     ("sandbox", "min_retry_delay_ms"),
     ("sandbox", "max_retry_delay_seconds"),
+    ("sandbox", "park_resume_timeout_seconds"),
+    ("tools", "default_shell_timeout_seconds"),
+    ("tools", "max_sleep_hours"),
+    ("tools", "max_subagent_wait_seconds"),
+    ("tools", "max_open_subagents"),
+    ("tools", "max_subagent_depth"),
     ("tools", "mcp_call_timeout_seconds"),
+    ("egress", "connect_timeout_seconds"),
+    ("egress", "request_timeout_seconds"),
+    ("egress", "max_redirects"),
+    ("egress", "max_secret_mask_mib"),
     ("egress", "max_response_mib"),
     ("egress", "max_construction_mib"),
     ("egress", "max_target_kib"),
+    ("daemon", "call_timeout_seconds"),
+    ("daemon", "max_activity_batches_held"),
+    ("daemon", "max_activity_batch_kib"),
     ("daemon", "max_report_mib"),
     ("daemon", "max_activity_kib"),
+    ("durable_tasks.checkpoints.build_cache", "enabled"),
 ];
 
 #[test]
 fn keys_the_runner_does_not_read_are_refused() -> Checked {
     for (section, key) in NOT_READ {
-        refused_naming(&format!("[{section}]\n{key} = 1\n"), key)?;
+        let field = section.split('.').next().unwrap_or(section);
+        let expected = if matches!(field, "egress" | "daemon" | "durable_tasks") {
+            field
+        } else {
+            key
+        };
+        refused_naming(&format!("[{section}]\n{key} = 1\n"), expected)?;
     }
     Ok(())
 }

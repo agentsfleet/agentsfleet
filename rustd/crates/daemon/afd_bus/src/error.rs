@@ -46,11 +46,6 @@ pub(crate) enum ErrorKind {
         #[source]
         source: garde::Report,
     },
-    #[error("A NATS adapter limit is outside its supported range.")]
-    NatsTuning {
-        #[source]
-        source: garde::Report,
-    },
     #[error("No NATS_URL seed answered before the connect deadline.")]
     NatsConnect {
         #[source]
@@ -135,8 +130,7 @@ impl Error {
             | ErrorKind::NatsUrlUnset
             | ErrorKind::NatsUrl { .. }
             | ErrorKind::NatsCredentials
-            | ErrorKind::NatsNamespace { .. }
-            | ErrorKind::NatsTuning { .. } => "configuration",
+            | ErrorKind::NatsNamespace { .. } => "configuration",
         }
     }
 
@@ -147,8 +141,7 @@ impl Error {
             ErrorKind::NatsUrlUnset
             | ErrorKind::NatsUrl { .. }
             | ErrorKind::NatsCredentials
-            | ErrorKind::NatsNamespace { .. }
-            | ErrorKind::NatsTuning { .. } => error_code::STARTUP_ENV_CHECK,
+            | ErrorKind::NatsNamespace { .. } => error_code::STARTUP_ENV_CHECK,
             ErrorKind::NatsConnect { .. } | ErrorKind::NatsUnsuitable { .. } => {
                 error_code::STARTUP_BUS_CONNECT
             }

@@ -19,12 +19,18 @@ use crate::ingest::sql;
 // limit: ME02
 const FIRST_BACKOFF: Duration = Duration::from_secs(2);
 
-/// The wait after a job's `attempts` failures: each doubles the last, with no
-/// end. A job is so tried again within twice the time its provider was down,
-/// and an outage of a month costs it about twenty tries.
+/// Longest wait between two tries of one job so repeated failures never
+/// snowball into multi-day blackholes.
+// limit: ME02
+const MAX_BACKOFF: Duration = Duration::from_mins(5);
+
+/// The wait after a job's `attempts` failures: doubles from [`FIRST_BACKOFF`]
+/// and caps at [`MAX_BACKOFF`].
 fn backoff(attempts: i32) -> Duration {
     let doublings = u32::try_from(attempts).unwrap_or(0);
-    FIRST_BACKOFF.saturating_mul(2_u32.saturating_pow(doublings))
+    FIRST_BACKOFF
+        .saturating_mul(2_u32.saturating_pow(doublings))
+        .min(MAX_BACKOFF)
 }
 
 /// Records that a try to save a turn ended at `at`, saved or not.
@@ -241,14 +247,15 @@ impl IngestWorker {
 mod tests {
     use super::*;
 
-    // Value: protects=a turn settled during a long outage is still saved after
-    // it; fails_when=the wait stops growing, so a turn that can never be saved
-    // is paid for every few minutes; seam=the wait each failed try is given.
+    // Value: protects=a turn settled during an outage retries promptly once the
+    // provider recovers; fails_when=repeated failures snowball into multi-day
+    // waits; seam=the wait each failed try is given.
     #[test]
-    fn each_failure_doubles_the_wait_without_end() {
+    fn each_failure_doubles_the_wait_up_to_five_minutes() {
         let waits: Vec<_> = (0..4).map(|tries| backoff(tries).as_secs()).collect();
         assert_eq!(waits, [2, 4, 8, 16]);
-        assert_eq!(backoff(20), Duration::from_secs(2 << 20));
+        assert_eq!(backoff(20), MAX_BACKOFF);
+        assert!(backoff(20) <= Duration::from_mins(5));
         assert_eq!(backoff(-1), FIRST_BACKOFF, "no attempt was ever counted");
     }
 }

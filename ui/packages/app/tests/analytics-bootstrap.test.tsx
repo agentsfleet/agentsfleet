@@ -20,7 +20,6 @@ beforeEach(() => {
   window.history.replaceState(null, "", boundary.pathname);
   window.localStorage.clear();
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "test-public-project-key");
-  vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
   vi.stubGlobal("requestIdleCallback", (callback: () => void) => { idle.push(callback); return idle.length; });
 });
 

@@ -81,6 +81,15 @@ pub struct Minting {
     pub cached_tokens: u64,
 }
 
+impl Default for Minting {
+    fn default() -> Self {
+        Self {
+            lifetimes: afd_credential::credential::Lifetimes::default(),
+            cached_tokens: afd_credential::credential::broker::MAX_CACHED_TOKENS,
+        }
+    }
+}
+
 /// The broker over whatever this deployment turned out to hold.
 ///
 /// Shared by both paths above, which is the point: a deployment with no admin

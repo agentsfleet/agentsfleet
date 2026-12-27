@@ -134,28 +134,44 @@ async fn a_recall_carries_the_query_under_the_fencing_token() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_recall_the_daemon_refuses_is_unanswered_under_its_code_and_never_retried() {
+async fn a_recall_retries_transient_5xx_and_never_retries_a_4xx_refusal() {
     let attempts = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&attempts);
-    let (plane, _calls) = plane(move |_call| {
+    let (transient_plane, _calls) = plane(move |_call| {
         counted.fetch_add(1, Ordering::SeqCst);
         Answer::Fail(error::unavailable(Verb::Recall, 503))
     });
     let run = payload(RUN_ID, FLEET_ID);
     let run_id = Uuid7::parse(RUN_ID).unwrap();
 
-    let unanswered = Recaller::new(&plane, &run_id, &run)
+    let unanswered = Recaller::new(&transient_plane, &run_id, &run)
         .recall(QUERY, LIMIT)
         .await
         .unwrap_err();
 
     assert_eq!(
         attempts.load(Ordering::SeqCst),
-        1,
-        "a recall is one attempt"
+        5,
+        "transient 503 retries across the daemon attempt budget"
     );
     let daemons = error::unavailable(Verb::Recall, 503).code();
     assert_kept(&unanswered.code(), &daemons);
+
+    let refused_attempts = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&refused_attempts);
+    let (refused_plane, _calls) = plane(move |_call| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Answer::Fail(error::refused(Verb::Recall, 400, None))
+    });
+    let _ = Recaller::new(&refused_plane, &run_id, &run)
+        .recall(QUERY, LIMIT)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused_attempts.load(Ordering::SeqCst),
+        1,
+        "a 4xx refusal is not retried"
+    );
 }
 
 /// Every way a push fails names its reason: the daemon unwell, the daemon

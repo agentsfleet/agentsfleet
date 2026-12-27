@@ -16,9 +16,6 @@ vi.mock("@/lib/api/client", () => ({
   request: vi.fn(),
 }));
 
-import { GET as workspaceTurns } from "../app/live/v1/workspaces/[workspaceId]/turns/route";
-import { GET as workspaceStream } from "../app/live/v1/workspaces/[workspaceId]/turns/stream/route";
-import { GET as fleetTurns } from "../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/route";
 import { GET as fleetStream } from "../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/stream/route";
 import { GET as fleetDurableTasks } from "../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/durable_tasks/route";
 import { GET as fleetDurableTask } from "../app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/durable_tasks/[durableTaskId]/route";
@@ -30,9 +27,6 @@ const FLEET_ID = "fleet_1";
 type Route = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
 
 const ROUTES: ReadonlyArray<readonly [string, Route, Record<string, string>]> = [
-  ["workspace turns", workspaceTurns as Route, { workspaceId: WORKSPACE_ID }],
-  ["workspace stream", workspaceStream as Route, { workspaceId: WORKSPACE_ID }],
-  ["fleet turns", fleetTurns as Route, { workspaceId: WORKSPACE_ID, fleetId: FLEET_ID }],
   ["fleet stream", fleetStream as Route, { workspaceId: WORKSPACE_ID, fleetId: FLEET_ID }],
   ["fleet tasks", fleetDurableTasks as Route, { workspaceId: WORKSPACE_ID, fleetId: FLEET_ID }],
   ["fleet task", fleetDurableTask as Route, { workspaceId: WORKSPACE_ID, fleetId: FLEET_ID, durableTaskId: "durable_task_one" }],

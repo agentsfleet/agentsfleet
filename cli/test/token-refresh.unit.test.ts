@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
 
+import { extractOAuthTokens } from "../src/commands/auth/login-oauth.ts";
 import {
-  extractOAuthTokens,
   refreshIdToken,
   revokeRefreshToken,
-} from "../src/commands/auth/login-oauth.ts";
+} from "../src/commands/auth/login-oauth-refresh.ts";
 import {
   needsTokenRefresh,
   refreshStoredTokenIfNeeded,
@@ -66,7 +66,6 @@ const makeConfigLayer = (fetchImpl: FetchImpl): Layer.Layer<CliConfig> =>
     dashboardUrl: "https://app.example.test",
     accessToken: Option.none(),
     jsonMode: false,
-    deviceAuth: true,
     telemetryPosthogKey: "",
     telemetryPosthogHost: API_URL,
     fetchImpl,
@@ -149,17 +148,36 @@ describe("extractOAuthTokens and OIDC token refresh", () => {
   });
 
   test("refreshIdToken fails with AuthError on HTTP error or network throw", async () => {
+    let permanentCalls = 0;
     const httpExit = await Effect.runPromiseExit(
-      refreshIdToken(jsonFetch(400, { error: "invalid_grant", error_description: "refresh token revoked" }), { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH }),
+      refreshIdToken(
+        async () => {
+          permanentCalls += 1;
+          return new Response(
+            JSON.stringify({ error: "invalid_grant", error_description: "refresh token revoked" }),
+            { status: 400, headers: { "content-type": "application/json" } },
+          );
+        },
+        { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH },
+      ),
     );
+    expect(permanentCalls).toBe(1);
     expect(Exit.isFailure(httpExit)).toBe(true);
     const httpErr = Exit.isFailure(httpExit) ? Option.getOrNull(Cause.findErrorOption(httpExit.cause)) : null;
     expect(httpErr).toBeInstanceOf(AuthError);
     expect((httpErr as AuthError).detail).toContain("refresh token revoked");
 
+    let netCalls = 0;
     const errExit = await Effect.runPromiseExit(
-      refreshIdToken(async () => { throw new Error("socket closed"); }, { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH }),
+      refreshIdToken(
+        async () => {
+          netCalls += 1;
+          throw new Error("socket closed");
+        },
+        { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH },
+      ),
     );
+    expect(netCalls).toBe(2);
     const netErr = Exit.isFailure(errExit) ? Option.getOrNull(Cause.findErrorOption(errExit.cause)) : null;
     expect(netErr).toBeInstanceOf(AuthError);
     expect((netErr as AuthError).detail).toContain("socket closed");
@@ -170,6 +188,31 @@ describe("extractOAuthTokens and OIDC token refresh", () => {
     const strErr = Exit.isFailure(strExit) ? Option.getOrNull(Cause.findErrorOption(strExit.cause)) : null;
     expect(strErr).toBeInstanceOf(AuthError);
     expect((strErr as AuthError).detail).toContain("offline");
+  });
+
+  test.each([
+    { label: "network error", fail: () => Promise.reject(new Error("ECONNRESET")) },
+    { label: "HTTP 502", fail: async () => new Response("bad gateway", { status: 502 }) },
+    { label: "HTTP 503", fail: async () => new Response("unavailable", { status: 503 }) },
+    { label: "HTTP 429", fail: async () => new Response("rate limited", { status: 429 }) },
+  ])("refreshIdToken retries once and recovers after a transient $label blip", async ({ fail }) => {
+    let calls = 0;
+    const refreshed = await Effect.runPromise(
+      refreshIdToken(
+        async () => {
+          calls += 1;
+          if (calls === 1) return fail();
+          return new Response(
+            JSON.stringify({ id_token: REFRESHED_JWT, refresh_token: NEW_REFRESH }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        },
+        { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH },
+      ),
+    );
+    expect(calls).toBe(2);
+    expect(refreshed.idToken).toBe(REFRESHED_JWT);
+    expect(refreshed.refreshToken).toBe(NEW_REFRESH);
   });
 
   test("revokeRefreshToken handles 200, HTTP failure, and network error", async () => {

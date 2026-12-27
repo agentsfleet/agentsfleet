@@ -9,27 +9,10 @@ use serde::Deserialize;
 mod firecracker;
 mod tuning;
 
-use self::tuning::{
-    DaemonTuning, EgressTuning, GuestTuning, ProviderTuning, SandboxTuning, ToolsTuning,
-    carries_a_read,
-};
+use self::tuning::{GuestTuning, ProviderTuning, SandboxTuning, ToolsTuning, carries_a_read};
 
 /// Optional numeric deployment profile; tokens and bootstrap addresses stay in the environment.
 pub(super) const ENV_CONFIG_FILE: &str = "AGENTSFLEET_RUNNER_CONFIG_FILE";
-
-#[derive(Default, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-struct DurableTasksSection {
-    #[garde(dive)]
-    checkpoints: DurableTaskCheckpointsSection,
-}
-
-#[derive(Default, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-struct DurableTaskCheckpointsSection {
-    #[garde(dive)]
-    build_cache: af_wire::durable_task::BuildCacheSettings,
-}
 
 #[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
@@ -49,13 +32,7 @@ struct Profile {
     #[garde(dive)]
     provider: ProviderTuning,
     #[garde(dive)]
-    egress: EgressTuning,
-    #[garde(dive)]
-    daemon: DaemonTuning,
-    #[garde(dive)]
     firecracker: firecracker::FirecrackerSection,
-    #[garde(dive)]
-    durable_tasks: DurableTasksSection,
 }
 
 pub(super) struct Settings {
@@ -70,10 +47,6 @@ pub(super) struct Settings {
     pub(super) warm_pool: usize,
     /// What the agent loop holds every run to.
     pub(super) run_limits: afr_agent::RunLimits,
-    /// The bounds every egress request is held to.
-    pub(super) egress: af_egress::Limits,
-    /// Best-effort build-cache tier settings for durable-task captures.
-    pub(super) build_cache: af_wire::durable_task::BuildCacheSettings,
 }
 
 pub(super) fn read(env: &impl EnvSource) -> Result<Settings, ExitCode> {
@@ -86,12 +59,10 @@ pub(super) fn read(env: &impl EnvSource) -> Result<Settings, ExitCode> {
             profile.provider_retries,
         )?),
         supervisor: afr_supervisor::config::RuntimePolicy::new(&checked(profile.supervisor)?),
-        tuning: tuning::supervisor(&profile.sandbox, &profile.provider, &profile.daemon),
+        tuning: tuning::supervisor(&profile.sandbox, &profile.provider),
         firecracker: profile.firecracker.tuning(&profile.sandbox, sizes),
         warm_pool: profile.firecracker.warm_pool(),
         run_limits: profile.tools.run_limits(sizes),
-        egress: profile.egress.limits(),
-        build_cache: profile.durable_tasks.checkpoints.build_cache.clone(),
     })
 }
 

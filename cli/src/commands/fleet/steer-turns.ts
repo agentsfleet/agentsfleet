@@ -206,6 +206,10 @@ const PENDING_READ = Symbol("turn pending");
 const notYetSaved = (error: CliError): boolean =>
   error._tag === CLI_ERROR_TAG.server && error.status === 404 && error.code === TURN_NOT_FOUND_CODE;
 
+const isTransientPollError = (error: CliError): boolean =>
+  (error._tag === CLI_ERROR_TAG.network || error._tag === CLI_ERROR_TAG.server) &&
+  error.transient;
+
 const defaultPresentation = (output: Output, printLine: (line: string) => void): TurnPresentation => ({
   activity: new ActivityPrinter(printLine),
   tools: new ToolActivityPrinter(printLine, output.screen?.style),
@@ -219,6 +223,7 @@ export const pollTurnTerminal = (
   token: Redacted.Redacted<string>,
   signal?: AbortSignal,
   presentation?: TurnPresentation,
+  pollIntervalMs: number = FALLBACK_POLL_MS,
 ): Effect.Effect<PolledSteerOutcome, CliError, HttpClient | Output> =>
   Effect.gen(function* () {
     const http = yield* HttpClient;
@@ -233,8 +238,11 @@ export const pollTurnTerminal = (
     while (!signal?.aborted) { // oxlint-disable-line no-unmodified-loop-condition -- external AbortSignal terminates it
       const path = wsFleetTurnPath(wsId, fleetId, activeTurnId);
       const res = yield* http.request<unknown>({ path, token, signal }).pipe(
-        Effect.catch((error) => signal?.aborted || (!observed && notYetSaved(error))
-          ? Effect.succeed(PENDING_READ) : Effect.fail(error)),
+        Effect.catch((error) =>
+          signal?.aborted || (!observed && notYetSaved(error)) || isTransientPollError(error)
+            ? Effect.succeed(PENDING_READ)
+            : Effect.fail(error),
+        ),
       );
       if (isRecord(res) && isSavedTurn(res) && res.turn_id === activeTurnId) {
         observed = true;
@@ -262,7 +270,7 @@ export const pollTurnTerminal = (
       }
       if (signal?.aborted) break;
       yield* Effect.tryPromise((owner) =>
-        delay(FALLBACK_POLL_MS, undefined, { signal: signal ? AbortSignal.any([signal, owner]) : owner }),
+        delay(pollIntervalMs, undefined, { signal: signal ? AbortSignal.any([signal, owner]) : owner }),
       ).pipe(Effect.ignore);
     }
     return { kind: STATUS_TIMEOUT } as PolledSteerOutcome;

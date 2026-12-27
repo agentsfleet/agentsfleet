@@ -46,8 +46,8 @@ impl FencedVerbs<'_> {
         Fut: Future<Output = DecisionReceipt>,
     {
         input.fencing_token = self.fencing_token;
-        // Only a 429 or a 529 is sent again, and every send keeps the first
-        // one's quote, evidence and deadline.
+        // Only transient transport errors, 408, 429, or 5xx are sent again,
+        // and every send keeps the first one's quote, evidence and deadline.
         let mut waits = waits();
         loop {
             let wait = waits.next();
@@ -143,9 +143,12 @@ impl FencedVerbs<'_> {
         .await;
         let expires_at = dispatch.expires_at;
         let receipt = run_physical(dispatch, self.plane.tuning.decision, self.stop.clone()).await;
-        let retry = wait
-            .and_then(|wait| retry_delay(&receipt, wait))
-            .map(|delay| (delay, expires_at));
+        let retry = (!self.stop.is_cancelled())
+            .then(|| {
+                wait.and_then(|wait| retry_delay(&receipt, wait))
+                    .map(|delay| (delay, expires_at))
+            })
+            .flatten();
         let made = receipt.clone();
         let input = garde::Unvalidated::new(af_wire::durable_task::DecisionReceiptInput {
             fencing_token: self.fencing_token,

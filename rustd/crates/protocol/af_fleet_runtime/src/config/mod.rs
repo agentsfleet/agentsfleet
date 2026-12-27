@@ -18,6 +18,7 @@ mod repository;
 mod trigger;
 
 pub use self::policy::http_egress::HttpEgress;
+pub use self::raw::WEBHOOK_SOURCE_MAX_BYTES;
 pub use self::repository::{Access, RepositoryBinding};
 pub use self::trigger::{
     ChannelId, CronSchedule, Mention, Trigger, VERIFIED_WEBHOOK_SOURCES, WEBHOOK_SOURCE_APPROVAL,

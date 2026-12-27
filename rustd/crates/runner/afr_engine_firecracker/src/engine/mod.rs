@@ -264,7 +264,8 @@ struct Available {
     disk: u64,
 }
 
-/// The bound `available` makes under `tuning`, the lesser of memory and disk.
+/// The bound `available` makes under `tuning`, the lesser of memory, disk, and
+/// the host firewall's egress slot ceiling (`RN20`).
 fn bound(tuning: &FirecrackerTuning, available: Available) -> Result<AdmissionBound> {
     let granted = crate::grant(tuning.limits)?;
     let limits = granted.limits();
@@ -273,10 +274,12 @@ fn bound(tuning: &FirecrackerTuning, available: Available) -> Result<AdmissionBo
     let reserved = NonZeroU64::new(reserved).unwrap_or(NonZeroU64::MAX);
     // A granted disk of no bytes holds none, so it never bounds the host.
     let image = NonZeroU64::new(limits.disk_bytes).unwrap_or(NonZeroU64::MIN);
-    Ok(AdmissionBound::lesser(
+    let mut admission = AdmissionBound::lesser(
         Overcommitted::of(available.memory, tuning.memory_overcommit, reserved),
         Overcommitted::of(available.disk, tuning.disk_overcommit, image),
-    ))
+    );
+    admission.sandboxes_max = admission.sandboxes_max.min(u32::from(afr_firewall::SLOTS));
+    Ok(admission)
 }
 
 /// Logs a monitor the host ended while the engine still held it running:

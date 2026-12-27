@@ -114,7 +114,6 @@ const makeConfig = (jsonMode: boolean, fetchImpl: FetchImpl): Layer.Layer<CliCon
     dashboardUrl: ACCEPTANCE_APP_URL,
     accessToken: Option.none(),
     jsonMode,
-    deviceAuth: false,
     fetchImpl,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",

@@ -10,7 +10,6 @@ import { FLEET_DETAIL } from "./helpers/fleet-fixtures";
 // via vi.hoisted() (see runners-actions.test.ts).
 const {
   withTokenMock,
-  listFleetsMock,
   setFleetStatusMock,
   deleteFleetMock,
   forgetMemoryMock,
@@ -20,7 +19,6 @@ const {
   vi.hoisted(() => ({
     getFleetTurnMock: vi.fn(),
     withTokenMock: vi.fn(),
-    listFleetsMock: vi.fn(),
     setFleetStatusMock: vi.fn(),
     deleteFleetMock: vi.fn(),
     forgetMemoryMock: vi.fn(),
@@ -29,7 +27,6 @@ const {
 
 vi.mock("@/lib/actions/with-token", () => ({ withToken: withTokenMock }));
 vi.mock("@/lib/api/fleets", () => ({
-  listFleets: listFleetsMock,
   setFleetStatus: setFleetStatusMock,
   deleteFleet: deleteFleetMock,
 }));
@@ -42,7 +39,6 @@ vi.mock("@/lib/api/turns", () => ({
 }));
 
 import {
-  listFleetsAction,
   setFleetStatusAction,
   deleteFleetAction,
   forgetMemoryAction,
@@ -62,23 +58,6 @@ beforeEach(() => {
 afterEach(() => vi.resetAllMocks());
 
 describe("fleet server actions — thin token-forwarders", () => {
-  it("listFleetsAction threads token in the middle, opts last", async () => {
-    const page = { items: [], cursor: null };
-    listFleetsMock.mockResolvedValueOnce(page);
-    const opts = { cursor: "c1", limit: 25 };
-    const r = await listFleetsAction("ws1", opts);
-    expect(r).toEqual({ ok: true, data: page });
-    expect(listFleetsMock).toHaveBeenCalledWith("ws1", "tok", opts);
-  });
-
-  it("listFleetsAction forwards undefined opts when none given", async () => {
-    const page = { items: [], cursor: null };
-    listFleetsMock.mockResolvedValueOnce(page);
-    const r = await listFleetsAction("ws1");
-    expect(r).toEqual({ ok: true, data: page });
-    expect(listFleetsMock).toHaveBeenCalledWith("ws1", "tok", undefined);
-  });
-
   // The detail read the turns list no longer carries. The identifier is the
   // only argument the row supplies, so its position is what a regression here
   // would scramble; the body it returns is the payload the list dropped.

@@ -86,16 +86,19 @@ impl ControlPlane {
             }
             SubagentCall::List { starting_after } => {
                 let path = fenced(&collection, fencing_token, Page::after(starting_after));
-                self.send(Verb::SubagentList, path, None).await
+                self.retrying(|| self.send(Verb::SubagentList, path.clone(), None))
+                    .await
             }
             SubagentCall::Kill { child_id } => {
                 let path = member(&collection, child_id, None);
                 let path = fenced(&path, fencing_token, Page::default());
-                self.send(Verb::SubagentKill, path, None).await
+                self.retrying(|| self.send(Verb::SubagentKill, path.clone(), None))
+                    .await
             }
             SubagentCall::KillAll => {
                 let path = fenced(&collection, fencing_token, Page::default());
-                self.send(Verb::SubagentKillAll, path, None).await
+                self.retrying(|| self.send(Verb::SubagentKillAll, path.clone(), None))
+                    .await
             }
         }
     }

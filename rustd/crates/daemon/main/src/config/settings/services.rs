@@ -45,10 +45,4 @@ pub(in crate::config) struct Mcp {
 pub(in crate::config) struct Apps {
     #[garde(inner(custom(|raw, &()| crate::config::urls::public(raw))))]
     pub slack_api_url: Option<String>,
-    #[garde(dive)]
-    pub github: crate::config::tuning::GithubTuning,
-    #[garde(dive)]
-    pub slack: crate::config::tuning::SlackTuning,
-    #[garde(dive)]
-    pub mail: crate::config::tuning::MailTuning,
 }

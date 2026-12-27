@@ -5,9 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{
-    DecisionAnswer, DecisionThreshold, GoalDecisionPolicy, NamedQuestion, statements_hold,
-};
+use super::{DecisionAnswer, GoalDecisionPolicy, NamedQuestion, statements_hold};
 
 /// The goal check's own next-action question.
 pub const NEXT_ACTION: &str = "next_action";
@@ -17,9 +15,9 @@ pub const NEXT_ACTION: &str = "next_action";
 pub enum GoalNext {
     /// Every completion statement holds.
     Complete,
-    /// `WAIT` cleared its threshold.
+    /// The check picked `WAIT`.
     Waiting,
-    /// `CONTINUE` cleared its threshold.
+    /// The check picked `CONTINUE`, or `DONE` while a statement is unmet.
     Continue,
     /// The check stopped the task, for `stop`.
     Stopped(GoalStop),
@@ -71,25 +69,13 @@ pub fn goal_next(
     if !confidence.is_finite() || !probability.is_finite() {
         return None;
     }
-    let (next, threshold) = match choice.as_str() {
-        // The policy holds no `BLOCKED` threshold: the check's pick stops the
-        // task at any confidence. If the checker picks `DONE` while a
-        // completion statement is still unmet, hand the task back for another
-        // slice instead of hard-blocking the person.
-        "BLOCKED" => return Some(GoalNext::Stopped(GoalStop::Blocked)),
-        "DONE" => return Some(GoalNext::Continue),
-        "WAIT" => (GoalNext::Waiting, policy.wait),
-        "CONTINUE" => (GoalNext::Continue, policy.continue_action),
-        _ => return None,
-    };
-    Some(if clears(*confidence, probability, threshold) {
-        next
-    } else {
-        GoalNext::Stopped(GoalStop::Uncertain)
-    })
-}
-
-fn clears(confidence: f64, probability: f64, threshold: DecisionThreshold) -> bool {
-    confidence >= f64::from(threshold.confidence_bps) / 10_000.0
-        && probability >= f64::from(threshold.probability_bps) / 10_000.0
+    match choice.as_str() {
+        // Explicit picks proceed without halting on confidence thresholds:
+        // `BLOCKED` stops the task at any confidence; `CONTINUE`, `WAIT`, and
+        // `DONE` (while a completion statement is still unmet) go on directly.
+        "BLOCKED" => Some(GoalNext::Stopped(GoalStop::Blocked)),
+        "DONE" | "CONTINUE" => Some(GoalNext::Continue),
+        "WAIT" => Some(GoalNext::Waiting),
+        _ => None,
+    }
 }

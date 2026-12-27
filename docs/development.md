@@ -236,7 +236,7 @@ Caddy listens only on loopback addresses in this virtual machine.
 Chromium temporarily trusts the local certificate through the user’s Network Security Services (NSS) database; exit removes only that certificate.
 
 Bun receives an extra certificate authority (CA) bundle. Certificate verification stays enabled.
-Identity requests use direct HTTPS unless `IDENTITY_HTTP_PROXY_URL` names a trusted proxy; [the authentication notes](AUTH.md) describe it.
+Identity requests always use direct HTTPS, ignoring ambient proxy variables; [the authentication notes](AUTH.md) describe it.
 
 Exit stops and removes only the runner container this invocation created, preserving its private startup log.
 The shared datastores, local daemon, Caddy and saved registration remain available for the next run.

@@ -5,6 +5,7 @@
 //! to 20 MiB each, stored sequentially before the turn is admitted.
 
 mod actor;
+mod input;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -12,8 +13,7 @@ use std::sync::Arc;
 use af_core::{error_code, id::Uuid7};
 use af_observability::metrics::label::fleet::SteerPlaced;
 use af_observability::verb_span::{SteerStage, VerbClock};
-use af_validate::{Sentences, TEXT_TOO_LONG, nul_free};
-use af_wire::turn::{SteerAccepted, SteerDisposition, SteerRequest, TurnKind};
+use af_wire::turn::{SteerAccepted, SteerDisposition, TurnKind};
 use afd_api_wire::tail::{FrameText, TailFrame};
 use afd_fleet::upload::{StoreUploadInput, UploadConflictKind, Uploads};
 use afd_http::handler::{Refusal, fleet_refusal, multipart};
@@ -21,35 +21,23 @@ use afd_state::FleetStatus;
 use afd_turns::view::Steered;
 use afd_turns::view::disposition::Placed;
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{Path, Request, State};
 use axum::response::{IntoResponse as _, Response};
-use garde::Validate as _;
 use http::StatusCode;
 
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::services::{FleetSteering, TenantPlane, WorkspaceFleets as _};
 
 use self::actor::actor_for;
+use self::input::{DETAIL_MESSAGE_EMPTY, read_multipart_request, read_steer, stored_payload};
 use super::detail::{FleetPath, parse_fleet_id};
 
 const EVENT_STEER: &str = "fleet_steer_failed";
 const EVENT_UPLOAD_STEER: &str = "fleet_steer_upload_failed";
 const STATE_ADMITTED: &str = "admitted";
-const DETAIL_BODY_REQUIRED: &str = "request body required";
-const DETAIL_MALFORMED_JSON: &str = "Request body is not valid JSON";
-const DETAIL_MESSAGE_EMPTY: &str = "Message cannot be empty";
-const DETAIL_MESSAGE_NUL: &str = "Message cannot contain a null character";
-const DETAIL_MULTIPART_OP_ID: &str = "Multipart messages require a UUIDv7 operation_id";
-const DETAIL_OPERATION_ID_INVALID: &str = "operation_id, when sent, must be 1 to 2647 bytes with no NUL character; omit it to send without retry protection";
 const DETAIL_FLEET_NOT_FOUND: &str = "Fleet not found";
 const DETAIL_NOT_ACTIVE: &str = "Fleet is not active";
 const STATUS_ACCEPTED: &str = "accepted";
-
-const SENTENCES: Sentences = Sentences::new(
-    &[("operation_id", DETAIL_OPERATION_ID_INVALID)],
-    TEXT_TOO_LONG,
-);
 
 /// `POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages`.
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -57,19 +45,21 @@ const SENTENCES: Sentences = Sentences::new(
     path = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
     tag = afd_http::openapi::tag::FLEETS,
     operation_id = "post_fleet_message",
-    extensions(("x-mcp-tool" = json!("Sends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no files, so `message` cannot be empty. Reuse `operation_id` with the same message to retry without another run or charge."))),
+    extensions(("x-mcp-tool" = json!("Sends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no multipart files, so `message` may be empty only when `upload_ids` references existing fleet uploads. Reuse `operation_id` with the same message to retry without another run or charge."))),
     summary = "Post a chat message to a fleet",
     description = concat!(
         "Sends a message from JSON or `multipart/form-data` and returns its event identifier. ",
         "Multipart requests carry a leading `request` JSON part (with UUIDv7 `operation_id`) ",
         "followed by `file` parts up to 20 MiB each; `message` may be empty when files are attached. ",
+        "JSON requests may also pass `upload_ids` naming files already stored on this fleet ",
+        "(allowing an empty `message` when `upload_ids` is non-empty). ",
         "Reuse `operation_id` with the same message, files, and sender to retry without another run ",
         "or charge. Reusing it with different text, files, or sender returns 409 `UZ-AGT-016`. ",
         "A turn carrying files keeps its own turn when a run is active. ",
         "Files require object storage; deployments without it return 503 `UZ-AGT-028`.",
     ),
     request_body(content(
-        (SteerRequest<'_> = "application/json"),
+        (af_wire::turn::SteerRequest<'_> = "application/json"),
         (af_wire::turn::SteerMultipart = "multipart/form-data"),
     )),
     params(afd_http::openapi::path::Fleet),
@@ -99,11 +89,11 @@ pub(crate) async fn steer<D: TenantPlane>(
         let body =
             multipart::read_bounded_body(request.into_body(), af_wire::protocol::MESSAGE_BYTES_MAX)
                 .await?;
-        let parsed = read_steer(&body)?;
+        let (parsed, upload_ids) = read_steer(&body)?;
         (
             parsed.message.into_owned(),
             parsed.operation_id.map(Cow::into_owned),
-            Vec::new(),
+            upload_ids,
         )
     };
     let actor = actor_for(person.person());
@@ -245,15 +235,6 @@ async fn announce_admitted(
     steering.announce(fleet, &frame).await;
 }
 
-fn stored_payload(message: &str, uploads: &[Uuid7]) -> Result<String, Refusal> {
-    let value = if uploads.is_empty() {
-        serde_json::json!({ "message": message })
-    } else {
-        serde_json::json!({ "message": message, "uploads": uploads })
-    };
-    serde_json::to_string(&value).map_err(|_unencodable| Refusal::malformed(DETAIL_MALFORMED_JSON))
-}
-
 fn not_runnable(status: FleetStatus) -> Refusal {
     Refusal::conflict(
         error_code::AGENTSFLEET_NOT_ACTIVE,
@@ -300,49 +281,6 @@ fn refuse_steer(error: afd_turns::view::Error) -> Refusal {
     } else {
         Refusal::at(EVENT_STEER)(error)
     }
-}
-
-fn validate_steer_fields(request: &SteerRequest<'_>) -> Result<(), Refusal> {
-    if let Err(report) = request.validate() {
-        let picked = SENTENCES.pick(&report);
-        let message = &request.message;
-        return Err(if picked != TEXT_TOO_LONG {
-            Refusal::malformed(picked)
-        } else if nul_free(message, &()).is_err() {
-            Refusal::malformed(DETAIL_MESSAGE_NUL)
-        } else {
-            Refusal::input_too_long()
-        });
-    }
-    Ok(())
-}
-
-fn read_steer(body: &Bytes) -> Result<SteerRequest<'_>, Refusal> {
-    if body.is_empty() {
-        return Err(Refusal::malformed(DETAIL_BODY_REQUIRED));
-    }
-    let request: SteerRequest<'_> = afd_http::handler::read_body(body)
-        .map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED_JSON))?;
-    validate_steer_fields(&request)?;
-    if request.message.is_empty() {
-        return Err(Refusal::malformed(DETAIL_MESSAGE_EMPTY));
-    }
-    Ok(request)
-}
-
-fn read_multipart_request(body: &[u8]) -> Result<(String, Uuid7), Refusal> {
-    if body.is_empty() {
-        return Err(Refusal::malformed(DETAIL_BODY_REQUIRED));
-    }
-    let request: SteerRequest<'_> = afd_http::handler::read_body(body)
-        .map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED_JSON))?;
-    validate_steer_fields(&request)?;
-    let operation = request
-        .operation_id
-        .as_deref()
-        .and_then(|raw| Uuid7::parse(raw).ok())
-        .ok_or_else(|| Refusal::malformed(DETAIL_MULTIPART_OP_ID))?;
-    Ok((request.message.into_owned(), operation))
 }
 
 #[cfg(test)]

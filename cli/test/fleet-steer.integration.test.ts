@@ -329,6 +329,9 @@ describe("steer — the tail opens before the message posts", () => {
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(calls).toEqual([CALL_STREAM_OPEN, CALL_POST, `read:/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns/${TURN_ID}`]);
-    expect(rec.requests.filter(request => request.method === POST).map(request => request.body)).toEqual([{message: "go"}]);
+    const postBodies = rec.requests.filter(request => request.method === POST).map(request => request.body as { message: string; operation_id: string });
+    expect(postBodies).toHaveLength(1);
+    expect(postBodies[0]?.message).toBe("go");
+    expect(isValidId(postBodies[0]?.operation_id ?? "")).toBe(true);
   });
 });

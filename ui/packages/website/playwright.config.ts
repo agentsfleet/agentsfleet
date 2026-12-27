@@ -37,6 +37,11 @@ export default defineConfig({
     : {
         command: "bun run dev -- --host 127.0.0.1",
         url: "http://127.0.0.1:5173",
+        env: {
+          ...process.env,
+          VITE_POSTHOG_KEY: process.env.VITE_POSTHOG_KEY ?? "local-test",
+          VITE_POSTHOG_HOST: process.env.VITE_POSTHOG_HOST ?? BASE_URL,
+        },
         reuseExistingServer: false,
         timeout: 30_000,
       },

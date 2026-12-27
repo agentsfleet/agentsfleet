@@ -14,7 +14,7 @@ fn deployment_defaults_keep_the_current_recovery_budget() -> TestResult {
     assert_eq!(settings.clock.offline_after(), Duration::from_secs(135));
     assert_eq!(settings.assignments.get(), 8);
     assert_eq!(settings.requests.get(), 256);
-    assert!(!settings.resume_from_checkpoint);
+    assert!(settings.resume_from_checkpoint);
     Ok(())
 }
 
@@ -24,44 +24,13 @@ fn configured_clock_and_budget_reach_the_typed_settings() -> TestResult {
         ("AGENTSFLEET_RUN_TTL_SECONDS", "50"),
         ("AGENTSFLEET_RECOVERY_CONCURRENT_ASSIGNMENTS", "4"),
         ("AGENTSFLEET_MAX_IN_FLIGHT_REQUESTS", "128"),
-        ("AGENTSFLEET_RESUME_FROM_CHECKPOINT", "true"),
+        ("AGENTSFLEET_RESUME_FROM_CHECKPOINT", "false"),
     ]))?;
     assert_eq!(settings.clock.ttl(), Duration::from_secs(50));
     assert_eq!(settings.clock.offline_after(), Duration::from_secs(150));
     assert_eq!(settings.assignments.get(), 4);
     assert_eq!(settings.requests.get(), 128);
-    assert!(settings.resume_from_checkpoint);
-    Ok(())
-}
-
-// `[checkpoint] cipher` reaches the plane as the cipher it names: encrypting
-// when unset, plain when asked, and refused in any other spelling.
-#[test]
-fn the_checkpoint_cipher_defaults_to_encryption_and_refuses_an_unknown_spelling() -> TestResult {
-    use af_wire::durable_task::CheckpointCipher;
-    let unset = read(&MapEnv::default())?;
-    assert_eq!(unset.checkpoint_cipher, CheckpointCipher::Aes256Gcm);
-    for (spelling, cipher) in [
-        ("aes_256_gcm", CheckpointCipher::Aes256Gcm),
-        ("plain", CheckpointCipher::Plain),
-    ] {
-        let named = read(&MapEnv::from_pairs([(
-            "AGENTSFLEET_CHECKPOINT_CIPHER",
-            spelling,
-        )]))?;
-        assert_eq!(named.checkpoint_cipher, cipher, "{spelling}");
-    }
-    for unknown in ["none", "AES_256_GCM", "aes256_gcm", ""] {
-        let refused = read(&MapEnv::from_pairs([(
-            "AGENTSFLEET_CHECKPOINT_CIPHER",
-            unknown,
-        )]));
-        assert_eq!(
-            refused.map(|settings| settings.checkpoint_cipher).ok(),
-            None,
-            "{unknown}"
-        );
-    }
+    assert!(!settings.resume_from_checkpoint);
     Ok(())
 }
 

@@ -220,9 +220,18 @@ fn a_dead_refresh_token_is_a_reconnect_at_whatever_status_carries_it() {
 #[test]
 fn every_other_failure_splits_by_whose_fault_it_is() {
     // The GitHub mint's split, and the caller's backoff depends on it: the
-    // vendor's fault is worth retrying and our request's is not.
-    let vendor = classify(reqwest::StatusCode::BAD_GATEWAY, None);
-    assert!(matches!(vendor, Outcome::MintFailed(Retry::Transient)));
+    // vendor's fault (408, 429, 5xx) is worth retrying and our request's is not.
+    for transient in [
+        reqwest::StatusCode::REQUEST_TIMEOUT,
+        reqwest::StatusCode::TOO_MANY_REQUESTS,
+        reqwest::StatusCode::BAD_GATEWAY,
+    ] {
+        let vendor = classify(transient, None);
+        assert!(
+            matches!(vendor, Outcome::MintFailed(Retry::Transient)),
+            "{transient}"
+        );
+    }
 
     for ours in [
         // Bad client credentials.

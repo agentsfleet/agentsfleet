@@ -1,9 +1,28 @@
 import type { AppendMessage, QuoteInfo } from "@assistant-ui/react";
+import { TurnUploadSchema, type TurnUpload } from "./api/message-files";
 import { parseChatAddress } from "./chat-address";
 import { z } from "zod";
 
 /** A retry repeats an earlier request even when the composer is answering a question. */
 export const RETRIED_REQUEST = "retriedRequest";
+/** Saved upload references carried on a transcript retry so files are reused without re-uploading. */
+export const RETRIED_UPLOADS = "retriedUploads";
+
+export type RetriedUploads = {
+  readonly ids: readonly string[];
+  readonly uploads: readonly TurnUpload[];
+};
+
+const RetriedUploadsSchema = z.object({
+  ids: z.array(z.string().trim().min(1)).min(1),
+  uploads: z.array(TurnUploadSchema).default([]),
+});
+
+/** Reads validated upload references carried on a transcript retry message. */
+export function readRetriedUploads(message: AppendMessage): RetriedUploads | undefined {
+  const parsed = RetriedUploadsSchema.safeParse(message.metadata.custom[RETRIED_UPLOADS]);
+  return parsed.success ? parsed.data : undefined;
+}
 
 type Draft = {text: string; quote?: QuoteInfo};
 const Quote = z.object({text: z.string(), messageId: z.string().optional()});

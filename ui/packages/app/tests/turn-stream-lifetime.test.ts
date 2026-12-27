@@ -4,7 +4,6 @@ const {getToken} = vi.hoisted(() => ({getToken: vi.fn()}));
 vi.mock("@clerk/nextjs/server", () => ({auth: async () => ({getToken})}));
 vi.mock("@/lib/api/client", () => ({API_ORIGIN: "https://api.example.test"}));
 
-import {GET as workspaceStream} from "@/app/live/v1/workspaces/[workspaceId]/turns/stream/route";
 import {GET as fleetStream} from "@/app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/stream/route";
 
 const ROTATION_MS = 240_000;
@@ -27,7 +26,8 @@ afterEach(() => {
   expect(timers).toBe(0);
 });
 
-describe.each([["workspace", workspaceStream], ["fleet", fleetStream]] as const)("%s stream lifetime", (_name, route) => {
+describe("fleet stream lifetime", () => {
+  const route = fleetStream;
   it("forwards the reconnect cursor and rotates an idle body before the hosting cutoff", async () => {
     const cancel = vi.fn();
     const source = new ReadableStream<Uint8Array>({cancel});

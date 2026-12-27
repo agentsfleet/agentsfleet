@@ -19,7 +19,7 @@ export async function proxyWorkspace(request: Request, context: Context): Promis
   const signal = request.signal;
   try {
     let body: Uint8Array<ArrayBuffer> | undefined;
-    if (writing && request.method !== PROXY_METHOD.delete && !route.bodyless) {
+    if (writing && request.method !== PROXY_METHOD.delete) {
       if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== JSON_MEDIA_TYPE) {
         return proxyProblem(415, PROXY_DETAIL.mediaType);
       }

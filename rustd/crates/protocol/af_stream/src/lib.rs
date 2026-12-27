@@ -25,8 +25,8 @@ pub use client::{Connection, Transport};
 pub use endpoint::Endpoint;
 pub use error::{Error, Reason, Result, Stage};
 pub use framing::{
-    Budget, CONTROL_BUFFER_BYTES_ENV, DATA_BUFFER_BYTES_ENV, Encoder, MemoryLimits, MemorySettings,
-    OwnedFrame, Reader, encode, encode_within, write,
+    Budget, CONTROL_BUFFER_BYTES_ENV, DATA_BUFFER_BYTES_ENV, Encoder, MemoryLimits, OwnedFrame,
+    Reader, encode, encode_within, write,
 };
 pub use h3::NetworkStats;
 pub use limits::Ceilings;

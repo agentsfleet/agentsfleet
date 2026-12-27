@@ -22,6 +22,7 @@ export type FleetStatus = typeof AGENTSFLEET_STATUS[keyof typeof AGENTSFLEET_STA
 export type SteerRequest = {
   message: string;
   operation_id: string;
+  upload_ids?: readonly string[];
 };
 
 // The 202 a steer is answered with. Mirrors `af_wire::turn::SteerAccepted`:

@@ -66,7 +66,7 @@ impl Egressed<'_, '_> {
         call_id: &str,
         url: &str,
     ) -> Result<(Response, Option<String>), Refused> {
-        let deadline = Instant::now() + self.run.verbs.web_timeout();
+        let deadline = Instant::now() + af_egress::Limits::DEFAULT.request_timeout;
         timeout_at(deadline, self.routed_read(call_id, url, deadline))
             .await
             .map_err(|_elapsed| read_expired(WEB_FETCH.name(), self.run.run_id))?

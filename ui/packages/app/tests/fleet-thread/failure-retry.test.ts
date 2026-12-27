@@ -76,7 +76,7 @@ it.each([null, "{", "{}", "null", '{"message":42}', '{"message":"  "}'])("offers
 const providerLoss = {failureLabel: "transport_loss", failureDetail: "the connection to the model provider was lost mid-turn"};
 it.each([
   {actor: ACTOR, uploads: [], guidance: "Your message is saved. Retrying starts a new run.", retry: true},
-  {actor: ACTOR, uploads: ["brief"], guidance: "To retry, attach the original files again and send a new message.", retry: false},
+  {actor: ACTOR, uploads: ["brief"], guidance: "Your message is saved. Retrying starts a new run.", retry: true},
   {actor: "continuation", uploads: [], guidance: "Send a new message to continue.", retry: false},
 ])("explains provider recovery for $actor with uploads $uploads", ({actor, uploads, guidance, retry}) => {
   mockStream([ev({...providerLoss, actor, role: "user", text: REQUEST, status: "fleet_error", outcome: OUTCOME.FAILED,
@@ -141,24 +141,55 @@ it("leads with the runner's cause and keeps the technical classification in the 
   renderThread();
   const failure = within(screen.getByRole("alert", {name: cause}));
   expect(failure.getByRole("heading", {name: cause})).toBeTruthy();
-  expect(failure.getByText(/attach the original files again/)).toBeTruthy();
-  expect(failure.queryByRole("button", {name: "Retry request"})).toBeNull();
+  expect(failure.getByText("Resend the original request to try again.")).toBeTruthy();
+  expect(failure.getByRole("button", {name: "Retry request"})).toBeTruthy();
   fireEvent.click(failure.getByRole("button", {name: "Technical details"}));
   expect(failure.getByText("Reason: transport_loss")).toBeTruthy();
   expect(failure.getAllByText(cause)).toHaveLength(1);
 });
 
 it.each([
-  {message: REQUEST, uploads: [{id: "one", name: "invoice.pdf", media_type: "application/pdf", size_bytes: 20}], ids: []},
-  {message: REQUEST, uploads: [], ids: ["one"]},
-  {message: "", uploads: [], ids: ["one"]},
-])("asks for the original files instead of replaying only the caption for %j", ({message, uploads, ids}) => {
+  {
+    label: "caption with saved upload metadata",
+    message: REQUEST,
+    uploads: [{id: "one", name: "invoice.pdf", media_type: "application/pdf", size_bytes: 20}],
+    requestJson: JSON.stringify({message: REQUEST, uploads: []}),
+    expectedText: REQUEST,
+    expectedIds: ["one"],
+  },
+  {
+    label: "caption with ID-only uploads",
+    message: REQUEST,
+    uploads: [],
+    requestJson: JSON.stringify({message: REQUEST, uploads: [42, "  ", "one"]}),
+    expectedText: REQUEST,
+    expectedIds: ["one"],
+  },
+  {
+    label: "file-only empty caption with ID-only uploads",
+    message: "",
+    uploads: [],
+    requestJson: JSON.stringify({message: "", uploads: ["one"]}),
+    expectedText: "",
+    expectedIds: ["one"],
+  },
+  {
+    label: "file-only omitted caption with ID-only uploads",
+    message: "",
+    uploads: [],
+    requestJson: JSON.stringify({uploads: ["one"]}),
+    expectedText: "",
+    expectedIds: ["one"],
+  },
+])("retries failed upload turns directly with saved upload_ids ($label)", async ({message, uploads, requestJson, expectedText, expectedIds}) => {
+  postSteerMock.mockResolvedValue(ACCEPTED("retry-upload"));
   mockStream([ev({actor: ACTOR, role: "user", text: message, uploads, status: "fleet_error", outcome: OUTCOME.FAILED,
-    custom: {requestJson: JSON.stringify({message, uploads: ids})}})]);
+    custom: {requestJson}})]);
   renderThread();
-  expect(screen.queryByRole("button", {name: RETRY})).toBeNull();
-  expect(screen.getByText(/attach the original files again/i)).toBeTruthy();
-  expect(postSteerMock).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: RETRY}));
+  await waitFor(() => expect(postSteerMock).toHaveBeenCalledWith(
+    WS, ZID, expectedText, OPERATION_ID, expect.any(AbortSignal), undefined, expectedIds,
+  ));
 });
 
 it("does not retry while the thread is already running", () => {

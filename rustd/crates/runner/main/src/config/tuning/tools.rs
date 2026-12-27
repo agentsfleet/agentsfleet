@@ -5,18 +5,12 @@ use std::time::Duration;
 use garde::Validate;
 use serde::Deserialize;
 
-use super::{
-    FRAME_MIB_MIN, KIB, MIB, MIB_USIZE, SHELL_PROCESSES_MIN, SHELL_TIMEOUT_SECONDS_MAX,
-    SUBAGENT_DEPTH_MAX,
-};
+use super::{FRAME_MIB_MIN, KIB, MIB, MIB_USIZE, SHELL_PROCESSES_MIN};
 
 /// What a run's tools may do.
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct ToolsTuning {
-    /// How long a shell command runs when the model names no timeout.
-    #[garde(range(min = 1, max = SHELL_TIMEOUT_SECONDS_MAX))]
-    pub default_shell_timeout_seconds: u64,
     /// Longest wait for a running command's output.
     #[garde(range(min = 1))]
     pub max_command_output_wait_ms: u64,
@@ -32,19 +26,6 @@ pub(in crate::config) struct ToolsTuning {
     /// Largest image sent to the model after scaling.
     #[garde(range(min = 1))]
     pub max_image_mib: u64,
-    /// Longest a sleep may wait, up to the hours whose seconds a `Duration` counts.
-    // limit: TL24
-    #[garde(range(min = 1, max = u64::MAX / 3600))]
-    pub max_sleep_hours: u64,
-    /// Longest a run waits for a subagent.
-    #[garde(range(min = 1))]
-    pub max_subagent_wait_seconds: u64,
-    /// Subagents open at once in one run.
-    #[garde(range(min = 1))]
-    pub max_open_subagents: usize,
-    /// How deep subagents may start their own subagents.
-    #[garde(range(min = 1, max = SUBAGENT_DEPTH_MAX))]
-    pub max_subagent_depth: u8,
     /// The most of one file a single read carries.
     #[garde(range(min = 1))]
     pub max_file_read_mib: u64,
@@ -64,16 +45,11 @@ impl Default for ToolsTuning {
         let run = afr_agent::RunLimits::DEFAULT;
         let tools = run.tools;
         Self {
-            default_shell_timeout_seconds: tools.default_timeout.as_secs(),
             max_command_output_wait_ms: millis(tools.max_yield),
             max_shell_processes_per_run: run.max_sessions,
             default_file_read_lines: tools.default_read_lines,
             max_image_dimension_px: tools.max_image_dimension,
             max_image_mib: tools.max_image_bytes / MIB,
-            max_sleep_hours: tools.max_sleep.as_secs() / 3600,
-            max_subagent_wait_seconds: tools.max_wait.as_secs(),
-            max_open_subagents: run.caps.open,
-            max_subagent_depth: run.caps.depth,
             max_file_read_mib: run.sizes.max_read_bytes / MIB,
             output_edge_kib: run.sizes.edge_bytes / KIB,
         }
@@ -89,19 +65,13 @@ impl ToolsTuning {
     ) -> afr_agent::RunLimits {
         afr_agent::RunLimits {
             tools: guffbolt::tools::Limits {
-                default_timeout: Duration::from_secs(self.default_shell_timeout_seconds),
                 max_yield: Duration::from_millis(self.max_command_output_wait_ms),
                 default_read_lines: self.default_file_read_lines,
                 max_image_dimension: self.max_image_dimension_px,
                 max_image_bytes: self.max_image_mib.saturating_mul(MIB),
-                max_sleep: Duration::from_hours(self.max_sleep_hours),
-                max_wait: Duration::from_secs(self.max_subagent_wait_seconds),
+                ..guffbolt::tools::Limits::DEFAULT
             },
             max_sessions: self.max_shell_processes_per_run,
-            caps: guffbolt::agents::Caps {
-                depth: self.max_subagent_depth,
-                open: self.max_open_subagents,
-            },
             sizes,
         }
     }

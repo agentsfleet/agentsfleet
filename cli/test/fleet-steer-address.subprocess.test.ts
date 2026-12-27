@@ -2,6 +2,7 @@
 // looked up, then the message goes to that fleet's messages route. A value the
 // address rule refuses stops at the parser, so no request leaves the process.
 import { expect, test } from "bun:test";
+import { isValidId } from "../src/lib/id.ts";
 import { composeEnv, runFleetctl } from "./acceptance/fixtures/cli.js";
 import { jsonResponse, withMockApi, type MockCall } from "./helpers-mock-api.ts";
 import { authedScope, TURN_ID, FLEET_ID, POST, WS_ID } from "./helpers-fleet-steer.ts";
@@ -42,8 +43,11 @@ test("fleet_steer_binary_reaches_a_fleet_by_name", async () => {
       `GET ${FLEETS}/${FLEET_ID}/turns/stream`,
       `POST ${FLEETS}/${FLEET_ID}/messages`,
     ]);
-    expect(calls.filter((call) => call.method === POST).map((call) => JSON.parse(call.body ?? "null")))
-      .toEqual([{ message: "retry" }]);
+    const posted = calls
+      .filter((call) => call.method === POST)
+      .map((call) => JSON.parse(call.body ?? "null") as { message: string; operation_id: string });
+    expect(posted.map((b) => b.message)).toEqual(["retry"]);
+    expect(isValidId(posted[0]?.operation_id ?? "")).toBe(true);
     expect(JSON.parse(sent.stdout)).toEqual({
       turn_id: TURN_ID, disposition: "started", kind: "complete", status: "processed",
     });

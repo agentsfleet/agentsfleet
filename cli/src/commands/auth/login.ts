@@ -164,11 +164,11 @@ const loginCore = Effect.fnUntraced(function* (flags: LoginFlags) {
   const noInput = flags.noInput || !stdin.isTTY;
   yield* idempotencyCheck({ force: flags.force, noInput });
 
-  if (!stdin.isTTY) {
+  if (!stdin.isTTY && !flags.deviceAuth) {
     return yield* Effect.fail(
       new InterruptedError({
         detail: "`agentsfleet login` needs an interactive terminal and browser authorization",
-        suggestion: `set ${API_KEY_ENV} to an API key for unattended use`,
+        suggestion: `set ${API_KEY_ENV} to an API key for unattended use, or pass --device-auth`,
       }),
     );
   }
@@ -178,7 +178,7 @@ const loginCore = Effect.fnUntraced(function* (flags: LoginFlags) {
     discoverOidcEndpoints(config.fetchImpl ?? fetch, baseConfig.issuer),
   );
   const oauthConfig: CliOAuthConfig = { ...baseConfig, endpoints };
-  const identity = yield* flags.deviceAuth || config.deviceAuth
+  const identity = yield* flags.deviceAuth
     ? deviceGrantLogin(oauthConfig)
     : browserLogin(oauthConfig, (tokens) => completeLogin(oauthConfig, tokens));
   yield* renderSuccess(identity);

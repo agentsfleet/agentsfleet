@@ -181,8 +181,18 @@ async fn relay_answers_map_to_outcomes() {
             InviteEmailOutcome::Failed { reply: Some(535) },
         ),
         (
-            vec![Delivery::Refused { reply: Some(450) }],
+            vec![
+                Delivery::Transient { reply: Some(450) },
+                Delivery::Transient { reply: Some(450) },
+            ],
             InviteEmailOutcome::Failed { reply: Some(450) },
+        ),
+        (
+            vec![
+                Delivery::Transient { reply: Some(450) },
+                Delivery::Accepted { reply: 250 },
+            ],
+            InviteEmailOutcome::Sent { reply: 250 },
         ),
         (
             vec![Delivery::Unreachable, Delivery::Unreachable],

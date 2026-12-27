@@ -32,7 +32,7 @@ impl Limits {
     /// The bounds the tools held before an embedder could choose them.
     pub const DEFAULT: Self = Self {
         // limit: TL01
-        default_timeout: Duration::from_secs(10),
+        default_timeout: Duration::from_secs(60),
         // limit: TL02
         max_yield: Duration::from_secs(30),
         // limit: TL10

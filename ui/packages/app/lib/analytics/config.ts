@@ -9,8 +9,7 @@ export type AnalyticsConfig = Readonly<{
 export function resolveConfig(env: Record<string, string | undefined>): AnalyticsConfig {
   const key = (env.NEXT_PUBLIC_POSTHOG_KEY ?? "").trim();
   const host = parseHost(env.NEXT_PUBLIC_POSTHOG_HOST);
-  const enabled = boolFromEnv(env.NEXT_PUBLIC_POSTHOG_ENABLED, key.length > 0) && key.length > 0;
-  return Object.freeze({ key, host, enabled });
+  return Object.freeze({ key, host, enabled: key.length > 0 });
 }
 
 // Static dot-access literals are required so Next.js / Turbopack inlines
@@ -19,7 +18,6 @@ export function resolveConfig(env: Record<string, string | undefined>): Analytic
 export const PUBLIC_ANALYTICS_CONFIG: AnalyticsConfig = resolveConfig({
   NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
   NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
-  NEXT_PUBLIC_POSTHOG_ENABLED: process.env.NEXT_PUBLIC_POSTHOG_ENABLED,
 });
 
 function parseHost(value: string | undefined): string {
@@ -38,10 +36,4 @@ function parseHost(value: string | undefined): string {
   } catch {
     return POSTHOG_DEFAULT_HOST;
   }
-}
-
-function boolFromEnv(value: string | undefined, fallback: boolean): boolean {
-  if (value == null || value === "") return fallback;
-  const normalized = value.trim().toLowerCase();
-  return !(normalized === "0" || normalized === "false" || normalized === "off" || normalized === "no");
 }

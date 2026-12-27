@@ -293,3 +293,72 @@ fn test_an_api_base_that_is_not_a_url_is_refused_at_construction() {
         ProviderMetadata::new("not a url", secret(), TIMEOUT, DIRECT).expect_err("not a URL");
     assert_eq!(refused, MetadataUnwritten::Unreachable);
 }
+
+/// Serves a scripted sequence of HTTP status codes, returning how many
+/// requests arrived.
+async fn serve_sequence(statuses: Vec<u16>) -> (String, tokio::task::JoinHandle<usize>) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a loopback port");
+    let base = format!("http://{}", listener.local_addr().expect("a bound address"));
+
+    let handle = tokio::spawn(async move {
+        let mut served = 0usize;
+        for status in statuses {
+            let Ok((mut socket, _peer)) = listener.accept().await else {
+                break;
+            };
+            served += 1;
+            let mut request = Vec::with_capacity(REQUEST_BUFFER_BYTES);
+            let mut byte = [0_u8; 1];
+            while socket.read_exact(&mut byte).await.is_ok() {
+                request.extend_from_slice(&byte);
+                if request.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let head = String::from_utf8_lossy(&request).into_owned();
+            let declared = head
+                .lines()
+                .find_map(|line| {
+                    line.strip_prefix("content-length: ")
+                        .or_else(|| line.strip_prefix("Content-Length: "))
+                })
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if declared > 0 {
+                let mut body = vec![0_u8; declared];
+                drop(socket.read_exact(&mut body).await);
+            }
+            let response =
+                format!("HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            drop(socket.write_all(response.as_bytes()).await);
+            drop(socket.shutdown().await);
+        }
+        served
+    });
+
+    (base, handle)
+}
+
+/// Transient 5xx/429 responses on the idempotent metadata PATCH retry up to
+/// three attempts and succeed once the provider recovers; persistent outages
+/// stop after three attempts.
+#[test]
+fn test_transient_writeback_errors_retry_up_to_three_attempts() {
+    block_on(async {
+        let (base, server) = serve_sequence(vec![500, 429, 200]).await;
+        let writer = ProviderMetadata::new(base, secret(), TIMEOUT, DIRECT).expect("a client");
+        let outcome = writer.write_signup(&subject(), TENANT, SCOPES).await;
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(server.await.expect("server finishes"), 3);
+
+        let (base, server) = serve_sequence(vec![503, 503, 503]).await;
+        let writer = ProviderMetadata::new(base, secret(), TIMEOUT, DIRECT).expect("a client");
+        let outcome = writer.write_signup(&subject(), TENANT, SCOPES).await;
+        assert_eq!(outcome, Err(MetadataUnwritten::Unreachable));
+        assert_eq!(server.await.expect("server finishes"), 3);
+    });
+}

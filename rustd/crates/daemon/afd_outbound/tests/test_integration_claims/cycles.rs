@@ -63,18 +63,28 @@ async fn an_unknown_connector_is_abandoned_unaddressable() {
     ledger.cleanup().await;
 }
 
-/// A delivery whose every inline attempt ends retryably is marked failed, and
-/// a claim that runs after it never offers it again: no retry (Indy, Nov 21,
-/// 2026).
+/// A delivery whose inline attempts end retryably backs off durably across
+/// multiple passes before being abandoned once the durable pass ceiling is
+/// reached; after abandonment, no later wake retries it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failed_delivery_is_marked_failed_and_not_retried() {
+async fn a_failed_delivery_backs_off_durably_then_abandons_at_ceiling() {
     let ledger = Ledger::create().await;
     let lane = ledger.lane().await;
     let event = ledger.owe(&lane, "failed").await;
     let (bus, server) = afd_bus::test_util::detached().expect("a detached bus");
     let poster = Recorder::failing(event.clone());
     let token = CancellationToken::new();
-    let worker = tokio::spawn(ledger.worker_on(bus, &poster).await.run(token.clone()));
+    let durable_passes = 2_i64;
+    let policy = afd_outbound::retry::RetryPolicy::DEFAULT
+        .with_durable_passes(durable_passes)
+        .with_durable_delay(Duration::from_millis(150));
+    let worker = tokio::spawn(
+        ledger
+            .worker_on(bus, &poster)
+            .await
+            .with_retries(policy)
+            .run(token.clone()),
+    );
 
     let row = ledger.until(&event, |row| row.abandoned).await;
     // A later answer and its ping make the worker claim again.
@@ -85,12 +95,19 @@ async fn a_failed_delivery_is_marked_failed_and_not_retried() {
     token.cancel();
     worker.await.expect("the worker stops");
 
-    assert_eq!(row.attempt_count, 1, "one cycle counted");
-    assert!(!row.delivered, "a failed answer is not delivered");
-    assert_eq!(poster.attempts_of(&event), LADDER, "the ladder ran once");
+    assert_eq!(row.attempt_count, durable_passes, "every durable pass ran");
+    assert!(!row.delivered, "an abandoned answer is not delivered");
+    assert_eq!(
+        poster.attempts_of(&event),
+        LADDER * usize::try_from(durable_passes).expect("small positive pass count"),
+        "the inline ladder ran on each durable pass"
+    );
     let after = ledger.row(&event).await;
-    assert_eq!(after.attempt_count, 1, "no second cycle was counted");
-    assert!(after.abandoned && !after.delivered, "it stays failed");
+    assert_eq!(
+        after.attempt_count, durable_passes,
+        "no pass ran after abandonment"
+    );
+    assert!(after.abandoned && !after.delivered, "it stays abandoned");
     ledger.cleanup().await;
 }
 

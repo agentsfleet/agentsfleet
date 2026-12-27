@@ -31,7 +31,7 @@ pub(crate) mod verifier;
 mod verify;
 pub(crate) mod verify_platform;
 
-pub(crate) use self::verify::verified;
+pub(crate) use self::verify::{bounded_replay_id, verified};
 pub(crate) use self::verify_platform::{
     verified_app, verified_app_event_delivery, verified_app_events,
 };

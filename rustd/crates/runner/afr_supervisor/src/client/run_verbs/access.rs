@@ -51,12 +51,14 @@ impl ControlPlane {
             }
             TriggerCall::List => {
                 let path = fenced(&collection, fencing_token, Page::default());
-                self.send(Verb::TriggerList, path, None).await
+                self.retrying(|| self.send(Verb::TriggerList, path.clone(), None))
+                    .await
             }
             TriggerCall::Remove { trigger } => {
                 let path = member(&collection, trigger, None);
                 let path = fenced(&path, fencing_token, Page::default());
-                self.send(Verb::TriggerRemove, path, None).await
+                self.retrying(|| self.send(Verb::TriggerRemove, path.clone(), None))
+                    .await
             }
         }
     }

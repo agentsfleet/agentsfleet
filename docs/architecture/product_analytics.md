@@ -102,7 +102,7 @@ Switching browsers or clearing storage can count someone twice.
 The source describes the link and says nothing about sign-in status.
 
 The app builds the standalone script with the dashboard's public PostHog settings.
-Without a project key or with `NEXT_PUBLIC_POSTHOG_ENABLED=false`, it builds an empty script.
+Without a project key, it builds an empty script.
 The offline game and the design reference send no Orbit events.
 
 ### Website events

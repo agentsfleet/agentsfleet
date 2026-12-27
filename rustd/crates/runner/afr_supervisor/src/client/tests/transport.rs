@@ -74,7 +74,11 @@ async fn the_http_client_classifies_every_status_class() {
         .await
         .unwrap_err();
     let throttled = api
-        .send(call(Verb::Mint, "/status/429", None))
+        .send(call(Verb::Mint, "/status/429-after-3", None))
+        .await
+        .unwrap_err();
+    let timeout = api
+        .send(call(Verb::Me, "/status/408", None))
         .await
         .unwrap_err();
     let lost = api
@@ -94,7 +98,13 @@ async fn the_http_client_classifies_every_status_class() {
         gateway.code(),
         af_core::error_code::INTERNAL_OPERATION_FAILED
     );
-    assert!(busy.is_retryable() && gateway.is_retryable() && throttled.is_retryable());
+    assert!(
+        busy.is_retryable()
+            && gateway.is_retryable()
+            && throttled.is_retryable()
+            && timeout.is_retryable()
+    );
+    assert_eq!(throttled.retry_after(), Some(Duration::from_secs(3)));
     assert_eq!(lost.refusal_code(), Some(af_core::error_code::RUN_LOST));
     assert!(!lost.is_retryable());
     assert!(unauthorized.is_unauthorized());

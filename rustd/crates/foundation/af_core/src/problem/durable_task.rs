@@ -38,9 +38,9 @@ pub(super) const DURABLE_TASK: &[Problem] = &[
         code: error_code::DURABLE_TASK_LIMIT_EXHAUSTED,
         status: 429,
         title: "Durable task limit reached",
-        hint: "A checkpoint storage ceiling or a task counter is exhausted.",
+        hint: "A checkpoint storage ceiling is exhausted.",
         user_message: Some(
-            "This durable task reached a storage or counter limit. Progress has been retained.",
+            "This durable task reached a checkpoint storage limit. Progress has been retained.",
         ),
     },
     Problem {

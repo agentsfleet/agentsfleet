@@ -223,7 +223,8 @@ impl af_egress::Transport for SlowPage {
 async fn a_local_read_can_spend_only_the_time_left_after_extraction() {
     let mut fixture = RunFixture::new();
     fixture.policy.network_policy.http_egress = HttpEgress::Public;
-    for (delay, expected_connections) in [(11, 1), (13, 0), (14, 0)] {
+    let fetch_budget = af_egress::Limits::DEFAULT.request_timeout;
+    for (delay, expected_connections) in [(28, 1), (30, 0), (31, 0)] {
         let mut verbs = Verbs::new(Err(WebUnanswered::LocalReadPermitted));
         verbs.delay = std::time::Duration::from_secs(delay);
         let run = fixture.run_reaching(&verbs);
@@ -237,10 +238,33 @@ async fn a_local_read_can_spend_only_the_time_left_after_extraction() {
             unreachable!("the page reader exceeded its deadline")
         };
         assert_eq!(refused.detail, super::super::READ_DEADLINE_EXCEEDED);
-        assert_eq!(start.elapsed(), verbs.web_timeout());
+        assert_eq!(start.elapsed(), fetch_budget);
         assert_eq!(transport.0.load(Ordering::SeqCst), expected_connections);
         assert_eq!(verbs.calls.load(Ordering::SeqCst), 1);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_local_fallback_is_not_clamped_to_the_daemon_web_timeout() {
+    let mut fixture = RunFixture::new();
+    fixture.policy.network_policy.http_egress = HttpEgress::Public;
+    let mut verbs = Verbs::new(Err(WebUnanswered::LocalReadPermitted));
+    // Longer than `Verbs::web_timeout()` (13 s), leaving enough of the 30 s
+    // egress budget for the 3 s local fallback read to succeed.
+    verbs.delay = std::time::Duration::from_secs(15);
+    let run = fixture.run_reaching(&verbs);
+    let transport = SlowPage::default();
+    run.calls.open(CALL, 8);
+    let start = tokio::time::Instant::now();
+    let result = Egressed::new(Some(&transport), &run)
+        .fetch(CALL, UNKNOWN)
+        .await;
+    let Ok((page, _origin)) = result else {
+        unreachable!("local fallback within the 30 s egress budget must succeed")
+    };
+    assert_eq!(page.body, "too late");
+    assert!(start.elapsed() > verbs.web_timeout());
+    assert_eq!(transport.0.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

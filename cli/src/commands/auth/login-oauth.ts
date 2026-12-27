@@ -17,7 +17,7 @@ import { AUTH_CLI_CONFIG_PATH } from "../../lib/api-paths.ts";
 import { isRecord, isString } from "../../lib/guards.ts";
 import { decodeTokenPayload } from "../../program/auth-token.ts";
 import { HttpClient } from "../../services/http-client.ts";
-import { isSafeEndpointUrl, isSafeSameOrigin } from "./login-oauth-endpoint.ts";
+import { isSafeEndpointUrl } from "./login-oauth-endpoint.ts";
 
 export interface CliOAuthConfig {
   readonly issuer: string;
@@ -219,83 +219,6 @@ export const exchangeAuthCode = (
       return Effect.fail(
         oauthAuthError(oauthErrorDetail(body, `OAuth token exchange failed (HTTP ${status})`)),
       );
-    }),
-  );
-};
-
-export const refreshIdToken = (
-  fetchFn: FetchImpl,
-  params: {
-    readonly issuer: string;
-    readonly clientId: string;
-    readonly refreshToken: string;
-    readonly tokenEndpoint?: string | null;
-  },
-): Effect.Effect<OAuthTokens, AuthError> => {
-  if (!isSafeEndpointUrl(params.issuer)) {
-    return Effect.fail(oauthAuthError("stored OAuth issuer URL is unsafe"));
-  }
-  if (params.tokenEndpoint && !isSafeSameOrigin(params.tokenEndpoint, params.issuer)) {
-    return Effect.fail(oauthAuthError("stored OAuth token endpoint URL is unsafe"));
-  }
-  const tokenUrl = params.tokenEndpoint
-    ? trimSlash(params.tokenEndpoint)
-    : `${trimSlash(params.issuer)}/oauth/token`;
-  return Effect.tryPromise({
-    try: () =>
-      postOAuthForm(fetchFn, tokenUrl, {
-        grant_type: "refresh_token",
-        client_id: params.clientId,
-        refresh_token: params.refreshToken,
-      }),
-    catch: (err) =>
-      oauthAuthError(
-        `OAuth session refresh failed: ${err instanceof Error ? err.message : String(err)}`,
-      ),
-  }).pipe(
-    Effect.flatMap(({ status, body }) => {
-      const tokens = extractOAuthTokens(status, body);
-      if (tokens !== null) return Effect.succeed(tokens);
-      return Effect.fail(
-        oauthAuthError(oauthErrorDetail(body, `OAuth session refresh failed (HTTP ${status})`)),
-      );
-    }),
-  );
-};
-
-export const revokeRefreshToken = (
-  fetchFn: FetchImpl,
-  params: {
-    readonly issuer: string;
-    readonly clientId: string;
-    readonly refreshToken: string;
-    readonly revocationEndpoint?: string | null;
-  },
-): Effect.Effect<string | null> => {
-  if (!isSafeEndpointUrl(params.issuer)) {
-    return Effect.succeed("stored OAuth issuer URL is unsafe");
-  }
-  if (params.revocationEndpoint && !isSafeSameOrigin(params.revocationEndpoint, params.issuer)) {
-    return Effect.succeed("stored OAuth revocation endpoint URL is unsafe");
-  }
-  const revokeUrl = params.revocationEndpoint
-    ? trimSlash(params.revocationEndpoint)
-    : `${trimSlash(params.issuer)}/oauth/token/revoke`;
-  return Effect.tryPromise({
-    try: () =>
-      postOAuthForm(fetchFn, revokeUrl, {
-        client_id: params.clientId,
-        token: params.refreshToken,
-        token_type_hint: "refresh_token",
-      }),
-    catch: (err) => (err instanceof Error ? err.message : String(err)),
-  }).pipe(
-    Effect.match({
-      onSuccess: ({ status, body }) =>
-        status >= 200 && status < 300
-          ? null
-          : oauthErrorDetail(body, `OAuth token revoke failed (HTTP ${status})`),
-      onFailure: (message) => message,
     }),
   );
 };

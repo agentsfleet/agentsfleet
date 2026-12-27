@@ -51,6 +51,28 @@ pub const fn classify_http_status(status: u16) -> Verdict {
     }
 }
 
+/// Parses a numeric `Retry-After` delta-seconds header (RFC 9110 §10.2.3).
+#[must_use]
+pub(crate) fn parse_retry_after(headers: &http::HeaderMap) -> Option<Duration> {
+    headers
+        .get(http::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(Duration::from_secs)
+}
+
+/// Attaches a vendor `Retry-After` hint to a retryable verdict.
+#[must_use]
+pub(crate) const fn with_retry_after(verdict: Verdict, retry_after: Option<Duration>) -> Verdict {
+    match (verdict, retry_after) {
+        (Verdict::Retryable, Some(wait)) => Verdict::RetryAfter(wait),
+        (other, _) => other,
+    }
+}
+
 /// Some list endpoints acknowledge an empty collection with HTTP 204.
 pub(crate) async fn optional_comment_page<T: serde::de::DeserializeOwned>(
     request: reqwest::RequestBuilder,
@@ -64,7 +86,11 @@ pub(crate) async fn optional_comment_page<T: serde::de::DeserializeOwned>(
         .send()
         .await
         .map_err(|_transport| Verdict::Retryable)?;
-    let verdict = classify_http_status(response.status().as_u16());
+    let retry_after = parse_retry_after(response.headers());
+    let verdict = with_retry_after(
+        classify_http_status(response.status().as_u16()),
+        retry_after,
+    );
     if verdict != Verdict::Delivered {
         return Err(verdict);
     }
@@ -108,4 +134,27 @@ pub fn log_failed(
 #[must_use]
 pub fn elapsed_ms(started: std::time::Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_retry_after_reads_delta_seconds_and_ignores_invalid() {
+        let mut headers = http::HeaderMap::new();
+        assert_eq!(parse_retry_after(&headers), None);
+
+        headers.insert(
+            http::header::RETRY_AFTER,
+            http::HeaderValue::from_static(" 45 "),
+        );
+        assert_eq!(parse_retry_after(&headers), Some(Duration::from_secs(45)));
+
+        headers.insert(
+            http::header::RETRY_AFTER,
+            http::HeaderValue::from_static("not-a-number"),
+        );
+        assert_eq!(parse_retry_after(&headers), None);
+    }
 }

@@ -24,15 +24,12 @@ describe("website analytics", () => {
     resetAnalyticsForTests();
     mockedPosthog.init.mockReset();
     mockedPosthog.capture.mockReset();
-    (globalThis as { __UZ_ANALYTICS_CONFIG__?: unknown }).__UZ_ANALYTICS_CONFIG__ = {
-      enabled: true,
-      key: "phc_test_key",
-      host: "https://us.i.posthog.com",
-    };
+    vi.stubEnv("VITE_POSTHOG_KEY", "phc_test_key");
+    vi.stubEnv("VITE_POSTHOG_HOST", "https://us.i.posthog.com");
   });
 
   afterEach(() => {
-    delete (globalThis as { __UZ_ANALYTICS_CONFIG__?: unknown }).__UZ_ANALYTICS_CONFIG__;
+    vi.unstubAllEnvs();
   });
 
   it("emits signup_started with privacy-safe allowlisted properties", async () => {
@@ -110,13 +107,9 @@ describe("website analytics", () => {
     }
   });
 
-  it("does not emit when analytics is disabled", async () => {
+  it("does not emit when VITE_POSTHOG_KEY is unset", async () => {
     resetAnalyticsForTests();
-    (globalThis as { __UZ_ANALYTICS_CONFIG__?: unknown }).__UZ_ANALYTICS_CONFIG__ = {
-      enabled: false,
-      key: "phc_test_key",
-      host: "https://us.i.posthog.com",
-    };
+    vi.stubEnv("VITE_POSTHOG_KEY", undefined);
 
     trackNavigationClicked({ source: "agents_cta_docs", surface: "cta_block" });
     await flushAnalyticsForTests();
@@ -125,13 +118,9 @@ describe("website analytics", () => {
     expect(mockedPosthog.capture).not.toHaveBeenCalled();
   });
 
-  it("treats enabled=true with empty key as disabled", async () => {
+  it("does not emit when VITE_POSTHOG_KEY is empty or whitespace", async () => {
     resetAnalyticsForTests();
-    (globalThis as { __UZ_ANALYTICS_CONFIG__?: unknown }).__UZ_ANALYTICS_CONFIG__ = {
-      enabled: true,
-      key: "",
-      host: "https://us.i.posthog.com",
-    };
+    vi.stubEnv("VITE_POSTHOG_KEY", "   ");
 
     trackSignupStarted({ source: "hero_primary", surface: "hero", mode: "humans" });
     await flushAnalyticsForTests();
@@ -217,11 +206,14 @@ describe("website analytics", () => {
     expect(mockedPosthog.capture).toHaveBeenLastCalledWith(EVENT_NAVIGATION_CLICKED, expect.objectContaining({ source: "cli_install_guide" }));
   });
 
-  it("falls back to import.meta.env when no global config is present", async () => {
-    delete (globalThis as { __UZ_ANALYTICS_CONFIG__?: unknown }).__UZ_ANALYTICS_CONFIG__;
-    initAnalytics();
+  it("defaults api_host when VITE_POSTHOG_HOST is unset", async () => {
+    vi.stubEnv("VITE_POSTHOG_HOST", undefined);
+    trackNavigationClicked({ source: "header_nav_docs", surface: "header" });
     await flushAnalyticsForTests();
-    expect(mockedPosthog.init).not.toHaveBeenCalled();
+    expect(mockedPosthog.init).toHaveBeenCalledWith(
+      "phc_test_key",
+      expect.objectContaining({ api_host: "https://us.i.posthog.com" }),
+    );
   });
 
   it("recovers from an init failure without rejecting and retries on the next event", async () => {

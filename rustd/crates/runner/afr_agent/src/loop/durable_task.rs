@@ -6,12 +6,11 @@
 //! answers, slice yields, and publication boundaries.
 
 use af_wire::decision::GoalNext;
-use af_wire::durable_task::DurableTaskDisposition;
+use af_wire::durable_task::{DurableTaskDisposition, DurableTaskReport};
 use guffbolt::{Budget, Message, Step};
 
 use super::durable_task_evidence::Unassessed;
-use super::durable_task_inputs::last_assistant_answer;
-pub(super) use super::durable_task_inputs::{changed_head, reply};
+pub(super) use super::durable_task_inputs::{changed_head, last_assistant_answer, reply};
 use super::stopped::{EVIDENCE_UNAVAILABLE, NO_GOAL_CHECK, SUMMARY_CUT, TIME_SPENT, unjudged};
 use super::{Ending, Harness};
 use crate::decision::{goal::Judged, is_cut};
@@ -49,6 +48,13 @@ pub(super) enum AssessedMark {
 pub(super) struct DurableTask {
     /// Whether the last step ended the run because the model's reply was cut.
     pub(super) reply_cut: bool,
+    /// Whether the slice's working budget expired mid-work after inputs were
+    /// taken, so the run should yield cleanly as `Continue` instead of
+    /// hard-blocking as an unverified failure (`DT05`).
+    pub(super) slice_overrun: bool,
+    /// Whether `before_model` finished taking task state and answering inputs
+    /// at least once during this slice.
+    work_started: bool,
 }
 
 impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
@@ -63,7 +69,11 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     fn budget_spent(&mut self, root: &mut Harness<'s, 'run>) {
         // An interrupted group never carries a prior group's completion authority.
         root.durable_task_report = None;
-        root.stops_for(root.out_of_time);
+        if self.work_started && !root.stop.is_cancelled() && root.out_of_time == TIME_SPENT {
+            self.slice_overrun = true;
+        } else {
+            root.stops_for(root.out_of_time);
+        }
     }
 
     async fn before_model(
@@ -82,6 +92,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         if let Err(failure) = taken.await {
             return Some(root.unread(&failure));
         }
+        self.work_started = true;
         if root.durable_task_yield_due() {
             let last_answer = last_assistant_answer(&root.transcript);
             return Some(
@@ -127,6 +138,24 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
 }
 
 impl Harness<'_, '_> {
+    /// Builds a continuation report when a slice runs out of time mid-work so
+    /// the daemon keeps the durable task `Ready` for its next slice instead of
+    /// hard-blocking it as unverified (`DT05`).
+    pub(super) fn slice_yield_report(&self) -> Option<DurableTaskReport> {
+        if self.off_head {
+            return None;
+        }
+        let task = self.task.as_ref()?.inputs.current_durable_task.as_ref()?;
+        Some(DurableTaskReport {
+            durable_task: crate::decision::version(task),
+            disposition: DurableTaskDisposition::Continue,
+            decision_call_id: None,
+            checkpoint_id: None,
+            covered_input_sequence: self.incorporated_input_sequence,
+            effect_watermark: self.confirmed_effect_watermark,
+        })
+    }
+
     /// Takes the task's new inputs, then its confirmed effects, until neither
     /// read finds an input the run has not taken.
     async fn take_task_state(&mut self) -> crate::Result<()> {

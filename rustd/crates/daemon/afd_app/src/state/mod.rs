@@ -164,8 +164,7 @@ impl Verified {
     }
 }
 
-/// Signs a state binding `workspace` and `subject`, valid for `ttl`: the
-/// deployment's `[auth] oauth_state_ttl_minutes`.
+/// Signs a state binding `workspace` and `subject`, valid for `ttl`.
 ///
 /// `nonce` is supplied rather than drawn here: this half is pure, so a suite
 /// can pin the exact bytes a state carries, and the entropy draw is the

@@ -91,7 +91,7 @@ impl DurableTaskRefusal {
             Self::TreeDiffers => {
                 "The files GitHub would hold after this change are not the files that were tested. Nothing was published."
             }
-            Self::LimitExhausted => "a checkpoint storage ceiling or task counter is exhausted",
+            Self::LimitExhausted => "a checkpoint storage ceiling is exhausted",
             Self::DecisionUnavailable => {
                 "the fleet cannot currently obtain a funded reviewed decision"
             }

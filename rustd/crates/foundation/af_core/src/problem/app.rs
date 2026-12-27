@@ -100,7 +100,7 @@ pub(super) const APP: &[Problem] = &[
         code: error_code::PROVIDER_PLATFORM_KEY_MISSING,
         status: 500,
         title: "Platform model key not configured",
-        hint: "No platform default model is configured. An operator must set one via PUT /admin/platform-keys first.",
+        hint: "No platform default model is configured. An operator must set one via PUT /v1/admin/platform-keys first.",
         user_message: Some(
             "Platform defaults aren't set up on this deployment yet. Keep your current provider for now, or contact support.",
         ),

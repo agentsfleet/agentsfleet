@@ -42,7 +42,7 @@ pub struct TurnRun<'a> {
 pub(crate) const TRANSFER: std::time::Duration = std::time::Duration::from_mins(15);
 /// How long a restoring checkpoint is pinned, by default.
 // limit: FS13
-pub(crate) const PIN: std::time::Duration = std::time::Duration::from_mins(2);
+pub(crate) const PIN: std::time::Duration = std::time::Duration::from_mins(30);
 /// How long a settled turn's checkpoint is kept, by default.
 pub(crate) const RETENTION: std::time::Duration = af_core::timing::TURN_RETENTION;
 /// How long an uncommitted upload is kept, by default.

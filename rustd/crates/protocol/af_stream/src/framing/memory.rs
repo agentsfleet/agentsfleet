@@ -3,14 +3,9 @@
 use af_core::env::EnvSource;
 use af_wire::protocol::{CONTROL_MESSAGE_BYTES_MAX, MESSAGE_BYTES_MAX};
 use garde::{Unvalidated, Validate};
-use serde::{Deserialize, Serialize};
 
 use crate::{Result, error::ErrorKind};
 
-/// Total control-frame memory for receive and send, in mebibytes.
-pub const CONTROL_MEMORY_ENV: &str = "AGENTSFLEET_RUNNER_CONTROL_MEMORY_MIB";
-/// Total work, report and activity frame memory for receive and send, in mebibytes.
-pub const DATA_MEMORY_ENV: &str = "AGENTSFLEET_RUNNER_DATA_MEMORY_MIB";
 const MIB: usize = 1024 * 1024;
 /// Total control-frame bytes for both directions across one daemon replica.
 pub const CONTROL_BUFFER_BYTES_ENV: &str = "AGENTSFLEET_RUNNER_CONTROL_BUFFER_BYTES";
@@ -18,13 +13,10 @@ pub const CONTROL_BUFFER_BYTES_ENV: &str = "AGENTSFLEET_RUNNER_CONTROL_BUFFER_BY
 pub const DATA_BUFFER_BYTES_ENV: &str = "AGENTSFLEET_RUNNER_DATA_BUFFER_BYTES";
 // Each direction gets half a budget, and each half must hold one maximum frame
 // of its kind, or a frame that size would wait for room its pool never has.
-const CONTROL_MIN_MIB: usize = 12;
-const DATA_MIN_MIB: usize = 2 * MESSAGE_BYTES_MAX / MIB;
+const CONTROL_MIN_BYTES: usize = 12 * MIB;
+const DATA_MIN_BYTES: usize = 2 * MESSAGE_BYTES_MAX;
 // A pool is one tokio semaphore of bytes, which holds no more permits than this.
 const MAX_BYTES: usize = tokio::sync::Semaphore::MAX_PERMITS;
-const MAX_MIB: usize = MAX_BYTES / MIB;
-const CONTROL_MIN_BYTES: usize = CONTROL_MIN_MIB * MIB;
-const DATA_MIN_BYTES: usize = DATA_MIN_MIB * MIB;
 const _: () = assert!(CONTROL_MIN_BYTES >= 2 * CONTROL_MESSAGE_BYTES_MAX);
 const _: () = assert!(DATA_MIN_BYTES >= 2 * MESSAGE_BYTES_MAX && DATA_MIN_BYTES <= MAX_BYTES);
 
@@ -35,33 +27,12 @@ struct BufferBytes {
     bytes: usize,
 }
 
-const DEFAULT_CONTROL_MIB: usize = 16;
-const DEFAULT_DATA_MIB: usize = DATA_MIN_MIB;
+const DEFAULT_CONTROL_BYTES: usize = 16 * MIB;
+const DEFAULT_DATA_BYTES: usize = DATA_MIN_BYTES;
 // A default is a valid configuration, never a replacement for a failed parse.
-const _: () = assert!(DEFAULT_CONTROL_MIB >= CONTROL_MIN_MIB && DEFAULT_CONTROL_MIB <= MAX_MIB);
-const _: () = assert!(DEFAULT_DATA_MIB >= DATA_MIN_MIB && DEFAULT_DATA_MIB <= MAX_MIB);
-
-/// Raw settings can also be deserialized from a configuration document before validation.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-pub struct MemorySettings {
-    /// Both directions need room for a maximum control frame.
-    #[garde(range(min = CONTROL_MIN_MIB, max = MAX_MIB))]
-    pub control_mib: usize,
-    /// Both directions need room for a maximum work or report frame, so a
-    /// large valid report never waits for an impossible reservation.
-    #[garde(range(min = DATA_MIN_MIB, max = MAX_MIB))]
-    pub data_mib: usize,
-}
-
-impl Default for MemorySettings {
-    fn default() -> Self {
-        Self {
-            control_mib: DEFAULT_CONTROL_MIB,
-            data_mib: DEFAULT_DATA_MIB,
-        }
-    }
-}
+const _: () =
+    assert!(DEFAULT_CONTROL_BYTES >= CONTROL_MIN_BYTES && DEFAULT_CONTROL_BYTES <= MAX_BYTES);
+const _: () = assert!(DEFAULT_DATA_BYTES >= DATA_MIN_BYTES && DEFAULT_DATA_BYTES <= MAX_BYTES);
 
 /// Private fields guarantee that every allocation consumes already-validated limits.
 #[derive(Debug, Clone, Copy)]
@@ -73,21 +44,9 @@ pub struct MemoryLimits {
 impl Default for MemoryLimits {
     fn default() -> Self {
         Self {
-            control_bytes: DEFAULT_CONTROL_MIB * MIB,
-            data_bytes: DEFAULT_DATA_MIB * MIB,
+            control_bytes: DEFAULT_CONTROL_BYTES,
+            data_bytes: DEFAULT_DATA_BYTES,
         }
-    }
-}
-
-impl TryFrom<MemorySettings> for MemoryLimits {
-    type Error = crate::Error;
-
-    fn try_from(settings: MemorySettings) -> Result<Self> {
-        let settings = Unvalidated::new(settings).validate()?;
-        Ok(Self {
-            control_bytes: settings.control_mib * MIB,
-            data_bytes: settings.data_mib * MIB,
-        })
     }
 }
 
@@ -108,15 +67,13 @@ impl MemoryLimits {
             control_bytes: read_bytes(
                 env,
                 CONTROL_BUFFER_BYTES_ENV,
-                CONTROL_MEMORY_ENV,
-                DEFAULT_CONTROL_MIB,
+                DEFAULT_CONTROL_BYTES,
                 CONTROL_MIN_BYTES,
             )?,
             data_bytes: read_bytes(
                 env,
                 DATA_BUFFER_BYTES_ENV,
-                DATA_MEMORY_ENV,
-                DEFAULT_DATA_MIB,
+                DEFAULT_DATA_BYTES,
                 DATA_MIN_BYTES,
             )?,
         })
@@ -126,8 +83,7 @@ impl MemoryLimits {
 fn read_bytes(
     env: &(impl EnvSource + ?Sized),
     byte_setting: &'static str,
-    mib_setting: &'static str,
-    fallback_mib: usize,
+    default_bytes: usize,
     floor: usize,
 ) -> Result<usize> {
     let bytes = match env.get(byte_setting) {
@@ -135,32 +91,29 @@ fn read_bytes(
             setting: byte_setting,
             source,
         })?,
-        None => read(env, mib_setting, fallback_mib)?.saturating_mul(MIB),
+        None => default_bytes,
     };
     let count = Unvalidated::new(BufferBytes { bytes }).validate_with(&floor)?;
     Ok(count.bytes)
 }
 
-fn read(env: &(impl EnvSource + ?Sized), setting: &'static str, default: usize) -> Result<usize> {
-    env.get(setting).map_or(Ok(default), |raw| {
-        raw.parse()
-            .map_err(|source| ErrorKind::MemorySetting { setting, source }.into())
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{MIB, MemoryLimits, MemorySettings};
+    use super::{CONTROL_BUFFER_BYTES_ENV, DATA_BUFFER_BYTES_ENV, MIB, MemoryLimits};
     use crate::Budget;
+    use af_core::env::MapEnv;
     use af_wire::protocol::StreamKind;
 
     /// A deployment can change the total without coupling incoming and outgoing reservations.
     #[test]
     fn configured_memory_is_partitioned_between_independent_directions() -> crate::Result<()> {
-        let limits = MemoryLimits::try_from(MemorySettings {
-            control_mib: 24,
-            data_mib: 64,
-        })?;
+        let control = (24 * MIB).to_string();
+        let data = (64 * MIB).to_string();
+        let env = MapEnv::from_pairs([
+            (CONTROL_BUFFER_BYTES_ENV, control.as_str()),
+            (DATA_BUFFER_BYTES_ENV, data.as_str()),
+        ]);
+        let limits = MemoryLimits::from_env(&env)?;
         let (incoming, outgoing) = Budget::duplex(limits);
         assert_eq!(incoming.available(StreamKind::Control), 12 * MIB);
         assert_eq!(outgoing.available(StreamKind::Control), 12 * MIB);
@@ -169,52 +122,10 @@ mod tests {
         Ok(())
     }
 
-    /// Too little memory would wait forever for a reservation larger than its
-    /// entire pool; more than a semaphore holds cannot be a pool.
-    #[test]
-    fn impossible_memory_settings_are_refused() -> crate::Result<()> {
-        // The data floor holds one 32 MiB frame in each direction.
-        for (control, data) in [(0, 0), (11, 63), (usize::MAX, usize::MAX)] {
-            for (settings, field) in [
-                (
-                    MemorySettings {
-                        control_mib: control,
-                        data_mib: 64,
-                    },
-                    "control_mib",
-                ),
-                (
-                    MemorySettings {
-                        control_mib: 16,
-                        data_mib: data,
-                    },
-                    "data_mib",
-                ),
-            ] {
-                let failure = MemoryLimits::try_from(settings)
-                    .err()
-                    .ok_or(crate::error::ErrorKind::Protocol)?;
-                assert_eq!(failure.reason(), crate::Reason::Protocol);
-                assert_eq!(
-                    failure.code(),
-                    af_core::error_code::INTERNAL_OPERATION_FAILED
-                );
-                let bounds = std::error::Error::source(&failure)
-                    .and_then(|source| source.downcast_ref::<garde::Report>())
-                    .ok_or(crate::error::ErrorKind::Protocol)?;
-                assert!(bounds.iter().any(|(path, _)| path.to_string() == field));
-            }
-        }
-        Ok(())
-    }
-
     /// An operator who omits the settings gets the documented 16 MiB and 64 MiB budgets.
     #[test]
     fn unset_settings_resolve_to_the_documented_defaults() -> crate::Result<()> {
-        let settings = MemorySettings::default();
-        assert_eq!((settings.control_mib, settings.data_mib), (16, 64));
-        let limits =
-            MemoryLimits::from_env(&af_core::env::MapEnv::from_pairs([("UNRELATED", "1")]))?;
+        let limits = MemoryLimits::from_env(&MapEnv::from_pairs([("UNRELATED", "1")]))?;
         assert_eq!(
             (limits.control_bytes, limits.data_bytes),
             (16 * MIB, 64 * MIB)
@@ -225,12 +136,8 @@ mod tests {
     /// A non-numeric value names its setting rather than falling back to a default.
     #[test]
     fn a_nonnumeric_setting_is_refused_by_name() -> crate::Result<()> {
-        for setting in [
-            super::DATA_MEMORY_ENV,
-            super::CONTROL_BUFFER_BYTES_ENV,
-            super::DATA_BUFFER_BYTES_ENV,
-        ] {
-            let env = af_core::env::MapEnv::from_pairs([(setting, "lots")]);
+        for setting in [CONTROL_BUFFER_BYTES_ENV, DATA_BUFFER_BYTES_ENV] {
+            let env = MapEnv::from_pairs([(setting, "lots")]);
             let refused = MemoryLimits::from_env(&env)
                 .err()
                 .ok_or(crate::error::ErrorKind::Protocol)?;
@@ -262,7 +169,6 @@ mod byte_tests {
         let env = MapEnv::from_pairs([
             (CONTROL_BUFFER_BYTES_ENV, "16777216"),
             (DATA_BUFFER_BYTES_ENV, "150994945"),
-            (super::CONTROL_MEMORY_ENV, "invalid"),
         ]);
         let limits = MemoryLimits::from_env(&env)?;
         assert_eq!(limits.control_bytes, 16_777_216);

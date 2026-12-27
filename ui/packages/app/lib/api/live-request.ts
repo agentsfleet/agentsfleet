@@ -15,6 +15,7 @@ const UNREADABLE = "We couldn’t load this response. Please try again shortly."
 const UNCONFIRMED = "The request could not be confirmed. Retry the same operation.";
 const EMPTY = "The response was empty";
 const RATE_LIMIT_CODE = "UZ-API-001";
+const TRANSIENT_GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 const RETRY_AFTER_PATTERN = /^\d+(?:\.\d+)?$/;
 // not a limit: fallback pause matching DM01's 1 s Retry-After when header is omitted
 const RATE_LIMIT_FALLBACK_DELAY_MS = 1_000;
@@ -83,7 +84,17 @@ function retryAfterMsOf(response: Response): number {
   return Number.isFinite(seconds) ? seconds * 1_000 : RATE_LIMIT_FALLBACK_DELAY_MS;
 }
 
-async function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
+/** Retry wait in ms for a transient 429 (`UZ-API-001`) or 502/503/504, or `null` when not retryable. */
+export function transientRetryDelayMs(response: Response, errorCode?: string): number | null {
+  const retryable =
+    (response.status === 429 && errorCode === RATE_LIMIT_CODE) ||
+    TRANSIENT_GATEWAY_STATUSES.has(response.status);
+  if (!retryable) return null;
+  const delayMs = retryAfterMsOf(response);
+  return delayMs <= MAX_RETRY_AFTER_MS ? delayMs : null;
+}
+
+export async function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   if (ms <= 0) return;
   await new Promise<void>((resolve, reject) => {
@@ -110,7 +121,7 @@ export function requestErrorMessage(cause: unknown): string {
 
 /** The daemon answered no; a retry of the same request gets the same answer. */
 export function definiteRefusal(cause: unknown): boolean {
-  return cause instanceof RequestFailed && cause.status >= 400 && cause.status < 500 && cause.status !== 408;
+  return cause instanceof RequestFailed && cause.status >= 400 && cause.status < 500 && cause.status !== 408 && cause.status !== 429;
 }
 
 async function readJson(response: Response, signal: AbortSignal): Promise<unknown> {

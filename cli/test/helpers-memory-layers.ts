@@ -44,7 +44,6 @@ export const configLayer = (
     dashboardUrl: "https://dash.test.local",
     accessToken: Option.some(Redacted.make("tok_unit")),
     jsonMode,
-    deviceAuth: false,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
     ...overrides,

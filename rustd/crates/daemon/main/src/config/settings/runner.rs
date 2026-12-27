@@ -4,7 +4,7 @@
 use garde::Validate;
 use serde::Deserialize;
 
-use crate::config::tuning::{CONTROL_MESSAGE_MIB_MAX, MESSAGE_MIB_MAX, RunnersTuning};
+use crate::config::tuning::RunnersTuning;
 
 #[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
@@ -28,12 +28,7 @@ pub(in crate::config) struct Runner {
 impl From<&Runner> for RunnersTuning {
     fn from(runner: &Runner) -> Self {
         Self {
-            max_message_mib: runner.stream.max_message_mib,
-            max_control_message_mib: runner.stream.max_control_message_mib,
             turns_per_assignment_pass: runner.scheduling.turns_per_assignment_pass,
-            max_subscription_repair_backoff_seconds: runner
-                .scheduling
-                .max_subscription_repair_backoff_seconds,
         }
     }
 }
@@ -51,31 +46,13 @@ pub(in crate::config) struct Listener {
     pub max_udp_payload_bytes: Option<usize>,
 }
 
-#[derive(Deserialize, Validate)]
+#[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct Stream {
     #[garde(dive)]
     pub control: ControlBuffer,
     #[garde(dive)]
     pub data: DataBuffer,
-    /// Largest message on the runner link; sent to runners when they connect.
-    #[garde(range(min = 1, max = MESSAGE_MIB_MAX))]
-    pub max_message_mib: u32,
-    /// Largest control message on the runner link; sent to runners when they connect.
-    #[garde(range(min = 1, max = CONTROL_MESSAGE_MIB_MAX))]
-    pub max_control_message_mib: u32,
-}
-
-impl Default for Stream {
-    fn default() -> Self {
-        let runners = RunnersTuning::default();
-        Self {
-            control: ControlBuffer::default(),
-            data: DataBuffer::default(),
-            max_message_mib: runners.max_message_mib,
-            max_control_message_mib: runners.max_control_message_mib,
-        }
-    }
 }
 
 #[derive(Default, Deserialize, Validate)]
@@ -115,9 +92,6 @@ pub(in crate::config) struct Scheduling {
     /// Waiting turns considered per assignment pass.
     #[garde(range(min = 1))]
     pub turns_per_assignment_pass: usize,
-    /// Longest wait between two repairs of the daemon's bus subscriptions.
-    #[garde(range(min = 1))]
-    pub max_subscription_repair_backoff_seconds: u32,
 }
 
 impl Default for Scheduling {
@@ -126,8 +100,6 @@ impl Default for Scheduling {
         Self {
             max_concurrent_recovery_assignments: None,
             turns_per_assignment_pass: runners.turns_per_assignment_pass,
-            max_subscription_repair_backoff_seconds: runners
-                .max_subscription_repair_backoff_seconds,
         }
     }
 }

@@ -9,22 +9,21 @@ const capture = z.looseObject({event: z.string(), properties: z.record(z.string(
 const ingest = z.object({batch: z.array(capture)});
 const PROJECT = "phc_orbit_test";
 
-async function buildScript(host: string, key: string, enabled: string) {
+async function buildScript(host: string, key: string) {
   const {stdout} = await promisify(execFile)("bun", ["scripts/build-orbit.mjs"], {
-    env: {...process.env, AGENTSFLEET_UI_ENV_FILE: "", NEXT_PUBLIC_POSTHOG_KEY: key,
-      NEXT_PUBLIC_POSTHOG_ENABLED: enabled, NEXT_PUBLIC_POSTHOG_HOST: host},
+    env: {...process.env, AGENTSFLEET_UI_ENV_FILE: "", NEXT_PUBLIC_POSTHOG_KEY: key, NEXT_PUBLIC_POSTHOG_HOST: host},
     timeout: 20_000,
   });
   return stdout;
 }
 
-test("Orbit ships no analytics when disabled or missing a key", async () => {
-  expect(await buildScript("", PROJECT, "false")).toBe("");
-  expect(await buildScript("", "", "true")).toBe("");
+test("Orbit ships no analytics when missing a key", async () => {
+  expect(await buildScript("", "")).toBe("");
+  expect(await buildScript("", "   ")).toBe("");
 });
 
 test("Orbit counts visits and whole games with an anonymous browser ID", async ({page, chatProbe}) => {
-  const script = await buildScript(chatProbe + "/posthog", PROJECT, "true");
+  const script = await buildScript(chatProbe + "/posthog", PROJECT);
   const download = Promise.withResolvers<void>();
   await page.route("**/orbit-analytics.js", async route => {
     await download.promise;

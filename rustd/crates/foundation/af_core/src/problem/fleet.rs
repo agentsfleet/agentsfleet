@@ -335,7 +335,7 @@ pub(super) const FLEET: &[Problem] = &[
         // this surface is down, so a client backs off rather than failing.
         status: 503,
         title: "Saved memory unavailable",
-        hint: "The memory backend is unreachable; the fleet falls back to ephemeral workspace memory. Check MEMORY_RUNTIME_URL.",
+        hint: "The memory backend is unreachable; the fleet falls back to ephemeral workspace memory. Check database connectivity and `[memory.hybrid]` settings.",
         user_message: None,
     },
     Problem {

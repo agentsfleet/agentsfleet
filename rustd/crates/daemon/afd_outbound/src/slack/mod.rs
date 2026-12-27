@@ -260,9 +260,15 @@ impl SlackPoster {
                 return failed(job, "slack_post_transport_failed", Verdict::Retryable);
             };
             let status = response.status().as_u16();
+            let retry_after = crate::marker::parse_retry_after(response.headers());
             let payload = response.text().await.unwrap_or_default();
-            let verdict = classify(status, &payload)
-                .unwrap_or_else(|(reason, verdict)| failed(job, reason, verdict));
+            let verdict = classify(status, &payload).unwrap_or_else(|(reason, verdict)| {
+                failed(
+                    job,
+                    reason,
+                    crate::marker::with_retry_after(verdict, retry_after),
+                )
+            });
             if verdict != Verdict::Delivered {
                 return verdict;
             }

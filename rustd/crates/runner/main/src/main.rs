@@ -49,6 +49,10 @@ use self::host::OrExit as _;
 const DEFAULT_LEVEL: LevelFilter = LevelFilter::INFO;
 /// Logged when a second SIGINT or SIGTERM ends a drain the first one began.
 const EVENT_STOP_FORCED: &str = "runner_stop_forced";
+/// Maximum wait for detached blocking tasks when tearing down the Tokio runtime
+/// so shutdown never hangs past systemd's stop budget.
+// not a limit: matches daemon blocking-pool shutdown grace inside systemd TimeoutStopSec
+const BLOCKING_SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The runner's command line.
 #[derive(Debug, Parser)]
@@ -161,8 +165,7 @@ fn supervise(args: RunArgs, settings: &config::Settings) -> Result<ExitCode, Exi
     let (config, home) = afr_supervisor::boot_without_sweep(&ProcessEnv).or_exit()?;
     let config = config
         .with_runtime(settings.supervisor)
-        .with_tuning(settings.tuning)
-        .with_build_cache(settings.build_cache.clone());
+        .with_tuning(settings.tuning);
     let host = args.engine.boot(&home, settings)?;
     home.sweep_staging().or_exit()?;
     serve_host(host, &config, home, settings)
@@ -186,10 +189,12 @@ fn serve_host(
     let (engine, probe, warm_pool) = (host.engine, host.probe, host.warm_pool);
     let agent = host::agent(settings)?;
     let runtime = tokio::runtime::Runtime::new().map_err(|error| host::io_failed(&error))?;
-    runtime
+    let result = runtime
         .block_on(serve(config, home, engine, agent, probe, warm_pool))
         .map(|()| ExitCode::SUCCESS)
-        .or_exit()
+        .or_exit();
+    runtime.shutdown_timeout(BLOCKING_SHUTDOWN_GRACE);
+    result
 }
 
 /// Serves runs, `warm_pool` sandboxes started ahead, until a signal or the daemon says stop.

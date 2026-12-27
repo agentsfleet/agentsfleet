@@ -37,14 +37,13 @@ beforeEach(() => {
   resetAnalyticsForTests();
   sdk.init.mockReset();
   sdk.capture.mockReset();
-  (globalThis as { __UZ_ANALYTICS_CONFIG__?: unknown }).__UZ_ANALYTICS_CONFIG__ = {
-    enabled: true, key: ["phc", "synthetic", "fixture"].join("_"), host: "https://us.i.posthog.com",
-  };
+  vi.stubEnv("VITE_POSTHOG_KEY", ["phc", "synthetic", "fixture"].join("_"));
+  vi.stubEnv("VITE_POSTHOG_HOST", "https://us.i.posthog.com");
 });
 afterEach(() => {
   resetAnalyticsForTests();
   vi.restoreAllMocks();
-  delete (globalThis as { __UZ_ANALYTICS_CONFIG__?: unknown }).__UZ_ANALYTICS_CONFIG__;
+  vi.unstubAllEnvs();
 });
 
 describe("website click attribution", () => {

@@ -131,17 +131,16 @@ describe("non-TTY login fast-fails", () => {
   });
 
   // --force skips the D20 idempotency gate (makeStubbedStateDir pre-seeds a
-  // credential), so the run reaches the token resolve, where a non-TTY shell
-  // with no token aborts. Ending the child's stdin gives that read an EOF
-  // instead of a hang. The API is never contacted — the abort precedes it.
-  function spawnNonTtyLogin(): ChildProcessWithoutNullStreams {
+  // credential), so a bare non-TTY `login` reaches the terminal check and
+  // aborts without contacting the API. Ending stdin gives EOF rather than a hang.
+  function spawnNonTtyLogin(extraArgs: ReadonlyArray<string> = []): ChildProcessWithoutNullStreams {
     if (!stateDir) throw new Error("fixtures not initialised");
     const env = composeEnv({
       AGENTSFLEET_API_URL: UNROUTABLE_API_URL,
       AGENTSFLEET_STATE_DIR: stateDir.dir,
       NO_COLOR: "1",
     });
-    const child = spawnFleetctl(["login", "--device-auth", "--force"], { env });
+    const child = spawnFleetctl(["login", "--force", ...extraArgs], { env });
     child.stdin.end();
     return child;
   }
@@ -158,6 +157,13 @@ describe("non-TTY login fast-fails", () => {
       !/login_url|verification_url|user_code|127\.0\.0\.1/i.test(result.stdout),
       `device flow must not start: ${result.stdout}`,
     );
+  });
+
+  it("allows --device-auth in a non-TTY shell (reaches API instead of refusing stdin)", async () => {
+    const result = await waitForExit(spawnNonTtyLogin(["--device-auth"]));
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /NETWORK_UNREACHABLE/, `expected device-auth to dial API: ${result.stderr}`);
+    assert.doesNotMatch(result.stderr, /interactive terminal/, `must not refuse non-TTY for --device-auth: ${result.stderr}`);
   });
 
   it("leaves a pre-existing credentials.json untouched", async () => {

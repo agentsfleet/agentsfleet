@@ -5,7 +5,7 @@ import { guardedHandler } from "./guarded-handler.ts";
 import { whoamiEffect } from "../../commands/auth/whoami.ts";
 import { logoutEffect } from "../../commands/auth/logout.ts";
 import { loginEffectFromFlags } from "../../commands/auth/login.ts";
-import { forceFlag, logoutAllFlag } from "./flags.ts";
+import { forceFlag } from "./flags.ts";
 
 // What logout actually does, at its true scope: it revokes THIS machine's
 // credential and aborts unfinished sign-ins. Other machines stay signed in,
@@ -31,9 +31,9 @@ const loginCommand = Command.make("login", {
   ),
 );
 
-const logoutCommand = Command.make("logout", { all: logoutAllFlag }).pipe(
+const logoutCommand = Command.make("logout").pipe(
   Command.withDescription(LOGOUT_DESCRIPTION),
-  guardedHandler(({ all }) => logoutEffect({ all })),
+  guardedHandler(() => logoutEffect()),
 );
 
 const whoamiCommand = Command.make("whoami").pipe(

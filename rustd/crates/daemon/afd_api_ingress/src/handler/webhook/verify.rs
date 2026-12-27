@@ -98,7 +98,7 @@ pub(crate) async fn verified<D: IngressPlane>(
         Verdict::Verified => {
             // Svix signs this identifier. Other recipes authenticate the body.
             let replay_id = if family == Family::SvixV1 {
-                id.unwrap_or_default().to_owned()
+                bounded_replay_id(id.unwrap_or_default())
             } else {
                 afd_ingress::replay_id(&body)
             };
@@ -164,6 +164,19 @@ pub(crate) struct ProvenApp {
     pub(crate) body: Bytes,
 }
 
+/// Caps an external delivery identifier at the 64-byte SHA-256 hex digest
+/// width by hashing longer identifiers deterministically so untrusted headers
+/// can never overflow Postgres's B-tree index on `producer_key`.
+pub(crate) fn bounded_replay_id(raw: &str) -> String {
+    // not a limit: SHA-256 hex digest width; longer external IDs are deterministically hashed, never refused
+    const SHA256_HEX_LEN: usize = af_crypto::digest::SHA256_LEN * 2;
+    if raw.len() > SHA256_HEX_LEN {
+        afd_ingress::replay_id(raw.as_bytes())
+    } else {
+        raw.to_owned()
+    }
+}
+
 /// The wall's own refusal, rendered.
 ///
 /// The code and the sentence both come from [`WallRefusal`] rather than from
@@ -172,4 +185,24 @@ pub(crate) struct ProvenApp {
 /// `scheme_matrix` suite pins it.
 pub(super) fn wall(refusal: WallRefusal) -> Refusal {
     Refusal::coded(refusal.code(), refusal.detail())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bounded_replay_id;
+
+    #[test]
+    fn bounded_replay_id_keeps_short_ids_and_hashes_oversized_ids() {
+        let short = "msg_01920000";
+        assert_eq!(bounded_replay_id(short), short);
+
+        let exact = "x".repeat(64);
+        assert_eq!(bounded_replay_id(&exact), exact);
+
+        let oversized = "x".repeat(65);
+        let hashed = bounded_replay_id(&oversized);
+        assert_eq!(hashed.len(), 64);
+        assert_eq!(hashed, afd_ingress::replay_id(oversized.as_bytes()));
+        assert_eq!(bounded_replay_id(&oversized), hashed);
+    }
 }

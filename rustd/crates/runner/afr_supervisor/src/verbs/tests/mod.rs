@@ -112,10 +112,10 @@ async fn a_refusal_keeps_its_code() {
     );
 }
 
-/// An `agentsfleetd` that answers 5xx is out of reach, and the call is not
-/// retried: the model decides whether to try again.
-#[tokio::test]
-async fn an_unavailable_daemon_is_unreachable_after_one_attempt() {
+/// An `agentsfleetd` that answers 5xx on an idempotent read retries across the
+/// daemon attempt budget and then answers unreachable.
+#[tokio::test(start_paused = true)]
+async fn an_unavailable_daemon_is_unreachable_after_retrying_idempotent_reads() {
     let (plane, mut calls) = plane(|call| Answer::Fail(error::unavailable(call.verb, 503)));
     let run = Uuid7::parse(RUN_ID).unwrap();
     let host = Host::new();
@@ -128,7 +128,7 @@ async fn an_unavailable_daemon_is_unreachable_after_one_attempt() {
         &host.decisions,
     );
     assert_eq!(verbs.schedules(LIST).await, Err(Unanswered::Unreachable));
-    assert_eq!(crate::test_support::drain(&mut calls).len(), 1);
+    assert_eq!(crate::test_support::drain(&mut calls).len(), 5);
 }
 
 #[tokio::test]

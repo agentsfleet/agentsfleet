@@ -168,7 +168,6 @@ fn scripted_lessee(home: &StorageHome) -> Lessee {
         deliveries: tokio::sync::Notify::new(),
         staging: home.staging(),
         limits: Limits::default(),
-        park_resume_timeout: crate::config::PARK_RESUME_TIMEOUT,
         parks: crate::parks::Parks::start(clock()),
         clock: clock(),
         halt: Halt::new(CancellationToken::new()),

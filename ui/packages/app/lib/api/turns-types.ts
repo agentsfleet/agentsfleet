@@ -1,8 +1,6 @@
 // The live-frame vocabulary and the same-origin stream URLs the streaming layer shares. Dependency-free on purpose: client components read these
 // without pulling the transport.
 
-import type { ListPage } from "./list-walk";
-
 export type TurnsQuery = {
   cursor?: string;
   actor?: string;
@@ -97,22 +95,6 @@ export function streamFleetTurnsUrl(workspaceId: string, fleetId: string): strin
   );
 }
 
-// Same-origin URL for the reconnect backfill list. Intercepted by the Next
-// Route Handler at app/live/.../turns/route.ts (the non-stream sibling
-// of streamFleetTurnsUrl's handler), which injects the Bearer token
-// server-side. The opts type carries exactly the keys that handler forwards
-// upstream — anything wider would be silently dropped at the proxy.
-export function backfillFleetTurnsUrl(
-  workspaceId: string,
-  fleetId: string,
-  opts?: Pick<TurnsQuery, "cursor" | "since" | "limit">,
-): string {
-  return (
-    `/live/v1/workspaces/${encodeURIComponent(workspaceId)}` +
-    `/fleets/${encodeURIComponent(fleetId)}/turns${buildQuery(opts)}`
-  );
-}
-
 // Same-origin URL for one turn's saved row, bodies included. Intercepted by
 // the Route Handler at app/live/.../turns/[turnId]/route.ts, which injects
 // the Bearer token server-side.
@@ -129,27 +111,6 @@ export function fleetTurnDetailUrl(workspaceId: string, fleetId: string, turnId:
 export function fleetTurnItemUrl(workspaceId: string, fleetId: string, turnId: string, callId: string): string {
   return `${fleetTurnDetailUrl(workspaceId, fleetId, turnId)}/items/${encodeURIComponent(callId)}`;
 }
-
-// Same-origin URL for listing cross-turn async subagents of one fleet.
-export function fleetSubagentsUrl(workspaceId: string, fleetId: string): string {
-  return (
-    `/live/v1/workspaces/${encodeURIComponent(workspaceId)}` +
-    `/fleets/${encodeURIComponent(fleetId)}/subagents`
-  );
-}
-
-export type SubagentSummary = {
-  conversation_id: string;
-  parent_lane_id: string;
-  role: string;
-  workspace_mode: string;
-  status: string;
-  model_override?: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
-export type SubagentListResponse = ListPage<SubagentSummary>;
 
 export type SubagentLiveFrame<Counters> =
   | ({

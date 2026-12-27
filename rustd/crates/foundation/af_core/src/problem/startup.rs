@@ -8,7 +8,7 @@ pub(super) const STARTUP: &[Problem] = &[
         code: error_code::STARTUP_ENV_CHECK,
         status: 500,
         title: "Required settings missing",
-        hint: "Required environment variables are missing. Run 'agentsfleetd doctor' to see which ones.",
+        hint: "Required environment variables are missing. Check the startup error log for the missing setting name.",
         // Pre-listen: this is reported to the product analytics and to stderr,
         // never as an HTTP response, so there is no dashboard to render a
         // sentence into.
@@ -32,7 +32,7 @@ pub(super) const STARTUP: &[Problem] = &[
         code: error_code::STARTUP_BUS_CONNECT,
         status: 500,
         title: "Event service unavailable",
-        hint: "The message bus is unreachable. Check that NATS_URL is set and a NATS seed accepts connections. Run 'agentsfleetd doctor' to verify.",
+        hint: "The message bus is unreachable. Check that NATS_URL is set and a NATS seed accepts connections.",
         user_message: None,
     },
     Problem {

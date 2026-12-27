@@ -1,6 +1,7 @@
 import { MAX_RETRY_AFTER_MS } from "@/lib/api/errors";
 import { FRAME_KIND } from "@/lib/api/turns-types";
-import { cancelResponseBody, directRawFetch, isDirectBrowserApiEligible } from "@/lib/auth/browser-api";
+import { cancelResponseBody, directRawFetch, isDirectBrowserApiEligible, readProblemFields } from "@/lib/auth/browser-api";
+import { ERROR_CODE } from "@/lib/errors";
 import { attachRecoveryListeners, FAST_RECONNECT_ATTEMPTS, retryDelayMs } from "./fleet-stream-reconnect";
 import { createSseParser } from "./sse-parser";
 import { HEARTBEAT_EVENT, StreamRecoveryWindow } from "./stream-recovery-window";
@@ -10,7 +11,7 @@ export const CHAT_CONNECTION_STATUS = {
 } as const;
 export type ChatConnectionStatus = typeof CHAT_CONNECTION_STATUS[keyof typeof CHAT_CONNECTION_STATUS];
 
-// Bounded Retry-After floor for 503 UZ-API-002 stream capacity refusals.
+// Bounded Retry-After floor for 429 / 503 stream capacity refusals.
 const MIN_RETRY_AFTER_MS = 1_000;
 
 type StreamHandle = Readonly<{ close: () => void }>;
@@ -120,13 +121,20 @@ export class ChatConnection {
         return;
       }
       if (res.status === 403) {
-        void cancelResponseBody(res);
-        this.options.onFrame(FRAME_KIND.ACCESS_REVOKED, "");
-        if (current()) { this.close(); this.#report(CHAT_CONNECTION_STATUS.REVOKED); }
+        const problem = readProblemFields(await res.json().catch(() => null));
+        if (!current()) return;
+        if (problem.error_code === ERROR_CODE.AUTH_FORBIDDEN) {
+          this.options.onFrame(FRAME_KIND.ACCESS_REVOKED, "");
+          if (current()) { this.close(); this.#report(CHAT_CONNECTION_STATUS.REVOKED); }
+          return;
+        }
+        this.#failed();
         return;
       }
       if (!res.ok || !res.body) {
-        const retryAfterMs = res.status === 503 ? parseRetryAfterMs(res.headers.get("retry-after")) : undefined;
+        const retryAfterMs = res.status === 429 || res.status === 503
+          ? parseRetryAfterMs(res.headers.get("retry-after"))
+          : undefined;
         void cancelResponseBody(res);
         this.#failed(retryAfterMs);
         return;

@@ -1,5 +1,6 @@
 //! Message picture attachments sniff their format from bytes, resize down to
-//! 2048 px before weighing, and refuse pictures still over 5 MiB or non-images.
+//! 2048 px and auto-compress as JPEG to fit the 5 MiB Base64 wire ceiling, and
+//! refuse non-images.
 
 use ::image::codecs::jpeg::JpegEncoder;
 use ::image::{ExtendedColorType, ImageEncoder as _, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
@@ -9,6 +10,10 @@ use guffbolt::tools::files::image::message_image;
 
 use super::IMAGE_MAX;
 use super::image::{MAX_SIDE, encoded, picture};
+
+fn base64_len(raw: usize) -> usize {
+    raw.div_ceil(3) * 4
+}
 
 /// A large JPEG photo over the 5 MiB bound is resized to fit 2048 px before
 /// weighing, so a real camera photo reaches the model.
@@ -41,22 +46,23 @@ fn a_photo_over_the_byte_bound_is_resized_before_it_is_weighed() {
         jpeg.len()
     );
 
-    let attached = message_image(jpeg.into()).expect("resized photo fits under 5 MiB");
+    let attached = message_image(jpeg.into()).expect("resized photo fits under 5 MiB Base64");
     assert_eq!(attached.media_type, MediaType::Jpeg);
     assert!(
-        attached.data.len() <= IMAGE_MAX,
-        "fitted photo stays under 5 MiB: {} bytes",
-        attached.data.len()
+        base64_len(attached.data.len()) <= IMAGE_MAX,
+        "fitted photo stays under 5 MiB Base64: {} raw ({} base64)",
+        attached.data.len(),
+        base64_len(attached.data.len())
     );
     let decoded = ::image::load_from_memory_with_format(&attached.data, ImageFormat::Jpeg)
         .expect("fitted JPEG decodes");
     assert_eq!(decoded.width().max(decoded.height()), MAX_SIDE);
 }
 
-/// A picture that still exceeds 5 MiB at 2048 px is refused with
-/// `FILE_TOO_LARGE`.
+/// A 2048x2048 PNG over 5 MiB is automatically re-encoded as JPEG so its
+/// Base64 payload fits the 5 MiB Messages wire ceiling (`CH09`).
 #[test]
-fn a_picture_still_too_heavy_once_resized_is_refused() {
+fn a_heavy_2048_png_is_auto_compressed_under_the_base64_wire_cap() {
     let mut state = 0x9e37_79b9_u32;
     let pixels = RgbaImage::from_fn(MAX_SIDE, MAX_SIDE, |_x, _y| {
         state ^= state << 13;
@@ -71,11 +77,45 @@ fn a_picture_still_too_heavy_once_resized_is_refused() {
         png.len()
     );
 
-    let refused = message_image(png.into()).expect_err("heavy 2048x2048 PNG is refused");
-    assert_eq!(refused.error_code, Some(code::FILE_TOO_LARGE));
-    assert_eq!(
-        refused.text,
-        "[file_too_large] An attached image exceeds 5 MiB"
+    let attached = message_image(png.into()).expect("heavy 2048x2048 PNG auto-compresses");
+    assert_eq!(attached.media_type, MediaType::Jpeg);
+    assert!(
+        base64_len(attached.data.len()) <= IMAGE_MAX,
+        "auto-compressed JPEG stays within 5 MiB Base64: {} raw ({} base64)",
+        attached.data.len(),
+        base64_len(attached.data.len())
+    );
+    ::image::load_from_memory_with_format(&attached.data, ImageFormat::Jpeg)
+        .expect("auto-compressed JPEG decodes");
+}
+
+/// A <=2048px PNG between 3.76 MiB and 5.00 MiB raw would exceed 5 MiB after
+/// Base64 encoding on the wire (`CH09`); it is auto-compressed as JPEG instead
+/// of passing through raw.
+#[test]
+fn a_raw_png_over_the_base64_threshold_is_auto_compressed() {
+    let mut state = 0x9e37_79b9_u32;
+    let pixels = RgbaImage::from_fn(1400, 750, |_x, _y| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        Rgba(state.to_le_bytes())
+    });
+    let png = encoded(&pixels, MediaType::Png);
+    assert!(
+        png.len() <= IMAGE_MAX && base64_len(png.len()) > IMAGE_MAX,
+        "source PNG must fall in the 3.76..=5.00 MiB Base64 danger zone: {} raw ({} base64)",
+        png.len(),
+        base64_len(png.len())
+    );
+
+    let attached = message_image(png.into()).expect("danger-zone PNG auto-compresses");
+    assert_eq!(attached.media_type, MediaType::Jpeg);
+    assert!(
+        base64_len(attached.data.len()) <= IMAGE_MAX,
+        "fitted JPEG stays under 5 MiB Base64: {} raw ({} base64)",
+        attached.data.len(),
+        base64_len(attached.data.len())
     );
 }
 
@@ -89,7 +129,7 @@ fn bytes_that_are_not_a_picture_are_refused() {
 }
 
 #[test]
-fn a_small_picture_passes_through_and_oversized_scaled_gif_is_refused() {
+fn a_small_picture_passes_through_and_heavy_scaled_gif_auto_compresses() {
     let png = encoded(&picture(3, 2), MediaType::Png);
     let attached = message_image(png.clone().into()).expect("valid PNG passes through");
     assert_eq!(attached.media_type, MediaType::Png);
@@ -113,6 +153,11 @@ fn a_small_picture_passes_through_and_oversized_scaled_gif_is_refused() {
     let gif = encoded(&pixels, MediaType::Gif);
     assert!(gif.len() <= IMAGE_MAX, "unscaled GIF fits: {}", gif.len());
 
-    let refused = message_image(gif.into()).expect_err("scaled PNG exceeds 5 MiB");
-    assert_eq!(refused.error_code, Some(code::FILE_TOO_LARGE));
+    let attached = message_image(gif.into()).expect("heavy scaled GIF auto-compresses");
+    assert_eq!(attached.media_type, MediaType::Jpeg);
+    assert!(
+        base64_len(attached.data.len()) <= IMAGE_MAX,
+        "auto-compressed GIF fits within 5 MiB Base64: {} base64",
+        base64_len(attached.data.len())
+    );
 }

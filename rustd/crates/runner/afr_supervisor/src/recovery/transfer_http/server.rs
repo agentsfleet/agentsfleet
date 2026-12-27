@@ -25,7 +25,7 @@ use tokio::{
 use tokio_rustls::TlsAcceptor;
 
 const HOST: &str = "checkpoint.fixture.test";
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Reply {
     status: StatusCode,
     body: Vec<u8>,
@@ -33,8 +33,10 @@ struct Reply {
     headers: HeaderMap,
     payloads: BTreeMap<String, Vec<u8>>,
     barrier: Option<Arc<Barrier>>,
-    /// The request, counted from one, answered `503` whatever else is set.
+    /// The request, counted from one, answered `412` from that point on.
     refuse: Option<usize>,
+    /// Per-request status overrides (1-indexed) before falling back to `status`.
+    sequence: Vec<StatusCode>,
 }
 pub(in crate::recovery) struct Seen {
     pub(in crate::recovery) method: Method,
@@ -68,11 +70,26 @@ impl Server {
                 body,
                 chunked,
                 headers,
-                payloads: BTreeMap::new(),
-                barrier: None,
-                refuse: None,
+                ..Reply::default()
             },
             1,
+        )
+        .await
+    }
+
+    /// Answers the first requests with `statuses`, then answers `200 OK` with `body`.
+    pub(in crate::recovery) async fn failing_then(
+        statuses: Vec<StatusCode>,
+        body: Vec<u8>,
+    ) -> Result<Self> {
+        let expected = statuses.len() + 1;
+        Self::configured(
+            Reply {
+                body,
+                sequence: statuses,
+                ..Reply::default()
+            },
+            expected,
         )
         .await
     }
@@ -83,13 +100,8 @@ impl Server {
         let expected = payloads.len();
         Self::configured(
             Reply {
-                status: StatusCode::OK,
-                body: Vec::new(),
-                chunked: false,
-                headers: HeaderMap::new(),
                 payloads,
-                barrier: None,
-                refuse: None,
+                ..Reply::default()
             },
             expected,
         )
@@ -103,7 +115,7 @@ impl Server {
     }
 
     /// As [`Server::simultaneous`], answering the `refuse`th request, counted
-    /// from one, with `503`.
+    /// from one, with `412`.
     pub(in crate::recovery) async fn refusing(
         payloads: BTreeMap<String, Vec<u8>>,
         refuse: Option<usize>,
@@ -111,13 +123,10 @@ impl Server {
         let expected = payloads.len();
         Self::configured(
             Reply {
-                status: StatusCode::OK,
-                body: Vec::new(),
-                chunked: false,
-                headers: HeaderMap::new(),
                 payloads,
                 barrier: Some(Arc::new(Barrier::new(expected))),
                 refuse,
+                ..Reply::default()
             },
             expected,
         )
@@ -172,19 +181,7 @@ impl Server {
     }
 
     pub(in crate::recovery) async fn put_sink() -> Result<Self> {
-        Self::configured(
-            Reply {
-                status: StatusCode::OK,
-                body: Vec::new(),
-                chunked: false,
-                headers: HeaderMap::new(),
-                payloads: BTreeMap::new(),
-                barrier: None,
-                refuse: None,
-            },
-            0,
-        )
-        .await
+        Self::configured(Reply::default(), 0).await
     }
 
     pub(in crate::recovery) async fn finish_puts(mut self) -> Result<BTreeMap<String, Vec<u8>>> {
@@ -236,18 +233,26 @@ async fn serve(
                 let number = requests.fetch_add(1, Ordering::SeqCst) + 1;
                 let (reply, sender) = (reply.clone(), sender.clone());
                 async move {
-                    let status = if reply.refuse == Some(number) {
-                        StatusCode::SERVICE_UNAVAILABLE
+                    let status = if let Some(&override_status) =
+                        reply.sequence.get(number.saturating_sub(1))
+                    {
+                        override_status
+                    } else if reply.refuse.is_some_and(|at| number >= at) {
+                        StatusCode::PRECONDITION_FAILED
                     } else if request.uri().path() == "/must-not-follow" {
                         StatusCode::OK
                     } else {
                         reply.status
                     };
-                    let body = reply
-                        .payloads
-                        .get(request.uri().path())
-                        .cloned()
-                        .unwrap_or(reply.body);
+                    let body = if status.is_success() {
+                        reply
+                            .payloads
+                            .get(request.uri().path())
+                            .cloned()
+                            .unwrap_or(reply.body)
+                    } else {
+                        Vec::new()
+                    };
                     if let Some(barrier) = &reply.barrier {
                         barrier.wait().await;
                     }

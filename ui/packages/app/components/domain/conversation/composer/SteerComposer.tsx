@@ -129,7 +129,7 @@ function useRestoreRefusedTextOnMount(
     if (restoredFor.current === onRestored) return;
     restoredFor.current = onRestored;
     const newest = unresolved.at(-1);
-    if (newest === undefined || newest.hasFiles) return;
+    if (newest === undefined || newest.hasFiles || newest.uploadIds?.length) return;
     const composer = aui.composer();
     if (!composer.getState().isEmpty) return;
     composer.setText(newest.text);

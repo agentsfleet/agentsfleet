@@ -11,11 +11,6 @@ pub(crate) enum Parking {
     RefusesPark,
     /// Parks, then refuses the resume; the engine destroys the sandbox.
     RefusesResume,
-    /// Parks and resumes, but its guest agent never answers again, as one that
-    /// died while parked would.
-    ResumesSilent,
-    /// Parks and resumes, but its guest agent fails every listing after.
-    ResumesBroken,
     /// Parks, then refuses the addresses its next run's hosts resolved
     /// to, as a kernel refusing the swap would.
     RefusesReallow,

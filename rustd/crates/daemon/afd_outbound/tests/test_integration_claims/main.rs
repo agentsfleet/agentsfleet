@@ -72,7 +72,16 @@ async fn a_failing_head_is_marked_failed_and_its_lane_moves_on() {
     }
     let poster = Recorder::failing(head.clone());
     let token = CancellationToken::new();
-    let worker = tokio::spawn(ledger.worker(&poster).await.run(token.clone()));
+    let policy = afd_outbound::retry::RetryPolicy::DEFAULT
+        .with_durable_passes(2)
+        .with_durable_delay(std::time::Duration::from_millis(100));
+    let worker = tokio::spawn(
+        ledger
+            .worker(&poster)
+            .await
+            .with_retries(policy)
+            .run(token.clone()),
+    );
 
     ledger.until_delivered(6).await;
     token.cancel();

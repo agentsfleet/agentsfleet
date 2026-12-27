@@ -1,10 +1,10 @@
 // Tests for the same-origin turn detail proxy route handler at
 // app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/turns/[turnId].
 //
-// The one-turn sibling of backfill-route.test.ts: same Clerk trust boundary
-// (cookie-authed browser → Bearer-only backend), but one turn's saved row,
-// streamed through. Coverage pins the auth, path guarding and
-// error-passthrough behavior the chat's stall and replay reads depend on.
+// Same Clerk trust boundary as sse-route.test.ts (cookie-authed browser →
+// Bearer-only backend), streaming one turn's saved row through. Coverage pins
+// the auth, path guarding and error-passthrough behavior the chat's stall and
+// replay reads depend on.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -124,6 +124,23 @@ describe("turn detail route handler — upstream errors", () => {
     const res = await GET(makeReq(), paramsOf(WS, FLEET, TURN_ID));
     expect(res.status).toBe(500);
     expect(res.headers.get(HEADER_CONTENT_TYPE)).toBe(CONTENT_TYPE_TEXT);
+  });
+
+  it("returns 502 when the upstream fetch rejects and falls back on empty or unreadable error bodies", async () => {
+    getTokenFn.mockResolvedValue(TOKEN);
+    fetchSpy.mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+    const unreachable = await GET(makeReq(), paramsOf(WS, FLEET, TURN_ID));
+    expect(unreachable.status).toBe(502);
+    expect(unreachable.headers.get(HEADER_CACHE_CONTROL)).toBe(NO_STORE);
+    expect(await unreachable.json()).toEqual({ error: "Upstream unreachable" });
+
+    const broken = new Response(null, { status: 503 });
+    Object.defineProperty(broken, "text", { value: () => Promise.reject(new Error("read failed")) });
+    fetchSpy.mockResolvedValueOnce(broken);
+    const unreadable = await GET(makeReq(), paramsOf(WS, FLEET, TURN_ID));
+    expect(unreadable.status).toBe(503);
+    expect(unreadable.headers.get(HEADER_CONTENT_TYPE)).toBe(CONTENT_TYPE_TEXT);
+    expect(await unreadable.text()).toBe("Upstream error 503");
   });
 
 });

@@ -71,7 +71,7 @@ pub(super) fn failed(job: &Outgoing, event: &'static str, verdict: Verdict) -> V
     let fleet_id = job.fleet_id.as_str();
     let reason = match verdict {
         Verdict::Delivered | Verdict::Permanent => "permanent",
-        Verdict::Retryable => "retryable",
+        Verdict::Retryable | Verdict::RetryAfter(_) => "retryable",
     };
     tracing::warn!(error_code, workspace_id, fleet_id, reason, event);
     verdict

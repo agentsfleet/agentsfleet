@@ -258,6 +258,10 @@ async fn a_deferring_host_keeps_its_turn_for_four_extra_pages_then_yields() -> T
         asked_nothing_more(&mut host).await,
         "a sixth page was asked for"
     );
+    assert!(
+        wake.recovery().is_some(),
+        "yielding at EXTRA_PAGES_PER_HOST must leave recovery pending"
+    );
     stop.cancel();
     scheduler.await?;
     Ok(())

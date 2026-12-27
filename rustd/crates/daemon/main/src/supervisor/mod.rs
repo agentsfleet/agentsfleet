@@ -38,8 +38,7 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-/// Shared wall-clock shutdown deadline for all supervised tasks once cancelled,
-/// when `[server] background_task_join_timeout_seconds` names nothing else.
+/// Shared wall-clock shutdown deadline for all supervised tasks once cancelled.
 ///
 /// A deadline at the call site, per Invariant 4, and it exists because the
 /// alternative is worse: a task that ignores its token would hang shutdown
