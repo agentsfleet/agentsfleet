@@ -101,11 +101,35 @@ function assertHouseShape(r: Rejection, label: string): void {
     `${label}: rejection reached the network; stderr=${r.stderr}`);
 }
 
+const SUBPROCESS_CONCURRENCY = 8;
+
+async function mapLimit<T, R>(
+  items: ReadonlyArray<T>,
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < items.length) {
+      const idx = next++;
+      results[idx] = await fn(items[idx]!);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 describe("missing required positional", () => {
+  const results = new Map<string, Rejection>();
+  beforeAll(async () => {
+    const entries = await mapLimit(REQUIRES_POSITIONAL_ARG, SUBPROCESS_CONCURRENCY, async (row) => [row.args.join(" "), await reject(row.args)] as const);
+    for (const [k, v] of entries) results.set(k, v);
+  });
   for (const row of REQUIRES_POSITIONAL_ARG) {
     const label = row.args.join(" ");
-    it(`"${label}" rejects in the house shape`, async () => {
-      const r = await reject(row.args);
+    it(`"${label}" rejects in the house shape`, () => {
+      const r = results.get(label)!;
       assertHouseShape(r, label);
       const expected = row.missingArgName;
       assert.ok(r.detailLine.includes(expected),
@@ -115,60 +139,85 @@ describe("missing required positional", () => {
 });
 
 describe("missing option value", () => {
+  const results = new Map<string, Rejection>();
+  beforeAll(async () => {
+    const entries = await mapLimit(MISSING_OPTION_VALUE, SUBPROCESS_CONCURRENCY, async (args) => [args.join(" "), await reject(args)] as const);
+    for (const [k, v] of entries) results.set(k, v);
+  });
   for (const args of MISSING_OPTION_VALUE) {
     const label = args.join(" ");
-    it(`"${label}" rejects in the house shape`, async () => {
-      assertHouseShape(await reject(args), label);
+    it(`"${label}" rejects in the house shape`, () => {
+      assertHouseShape(results.get(label)!, label);
     });
   }
 });
 
 describe("missing required option", () => {
+  const results = new Map<string, Rejection>();
+  beforeAll(async () => {
+    const entries = await mapLimit(MISSING_REQUIRED_OPTION, SUBPROCESS_CONCURRENCY, async (args) => [args.join(" "), await reject(args)] as const);
+    for (const [k, v] of entries) results.set(k, v);
+  });
   for (const args of MISSING_REQUIRED_OPTION) {
     const label = args.join(" ");
-    it(`"${label}" rejects in the house shape`, async () => {
-      assertHouseShape(await reject(args), label);
+    it(`"${label}" rejects in the house shape`, () => {
+      assertHouseShape(results.get(label)!, label);
     });
   }
 });
 
 describe("handler-validated required flag", () => {
+  const results = new Map<string, Rejection>();
+  beforeAll(async () => {
+    const entries = await mapLimit(HANDLER_VALIDATED_REQUIRED_FLAG, SUBPROCESS_CONCURRENCY, async (args) => [args.join(" "), await reject(args)] as const);
+    for (const [k, v] of entries) results.set(k, v);
+  });
   for (const args of HANDLER_VALIDATED_REQUIRED_FLAG) {
     const label = args.join(" ");
-    it(`"${label}" rejects in the same shape every other row uses`, async () => {
-      assertHouseShape(await reject(args), label);
+    it(`"${label}" rejects in the same shape every other row uses`, () => {
+      assertHouseShape(results.get(label)!, label);
     });
   }
 });
 
 describe("malformed identifier", () => {
+  const results = new Map<string, Rejection>();
+  beforeAll(async () => {
+    const entries = await mapLimit(MALFORMED_ID_INVOCATIONS, SUBPROCESS_CONCURRENCY, async (args) => [args.join(" "), await reject(args)] as const);
+    for (const [k, v] of entries) results.set(k, v);
+  });
   for (const args of MALFORMED_ID_INVOCATIONS) {
     const label = args.join(" ");
-    it(`"${label}" is rejected client-side in the house shape`, async () => {
-      assertHouseShape(await reject(args), label);
+    it(`"${label}" is rejected client-side in the house shape`, () => {
+      assertHouseShape(results.get(label)!, label);
     });
   }
 });
 
 describe("invalid-format identifier — client-side rejection with validator stems", () => {
-  for (const row of REQUIRES_IDENTIFIER) {
-    if (!row.validatesClient) continue;
+  const cases = REQUIRES_IDENTIFIER.filter((row) => row.validatesClient).flatMap((row) => {
     const samples = row.idKind === "api_key" ? INVALID_API_KEY_ID_SAMPLES : INVALID_ID_SAMPLES;
-    for (const sample of samples) {
-      const label = `${row.args.join(" ")} ${sample}`;
-      it(`"${label}" rejects client-side without touching the network`, async () => {
-        const result = await runFleetctl([...row.args, sample, "--json"], { env: env() });
-        assert.notEqual(result.code, 0, `${label}: expected non-zero exit`);
-        assert.ok(!CONNECTION_MARKERS.test(result.stderr), `${label}: reached network: ${result.stderr}`);
-        const checked = row.idKind === "api_key"
-          ? validateRequiredApiKeyId(sample, row.argName)
-          : validateRequiredId(sample, row.argName);
-        assert.equal(checked.ok, false, `${label}: validator unexpectedly accepted "${sample}"`);
-        const liveStem = checked.message;
-        assert.ok(result.stdout.includes(liveStem) || result.stderr.includes(liveStem),
-          `${label}: expected validator stem "${liveStem}"; got stdout=${result.stdout} stderr=${result.stderr}`);
-      });
-    }
+    return samples.map((sample) => ({ row, sample, label: `${row.args.join(" ")} ${sample}` }));
+  });
+  const results = new Map<string, Awaited<ReturnType<typeof runFleetctl>>>();
+  beforeAll(async () => {
+    const entries = await mapLimit(cases, SUBPROCESS_CONCURRENCY, async ({ row, sample, label }) =>
+      [label, await runFleetctl([...row.args, sample, "--json"], { env: env() })] as const);
+    for (const [k, v] of entries) results.set(k, v);
+  });
+  for (const { row, sample, label } of cases) {
+    it(`"${label}" rejects client-side without touching the network`, () => {
+      const result = results.get(label)!;
+      assert.notEqual(result.code, 0, `${label}: expected non-zero exit`);
+      assert.ok(!CONNECTION_MARKERS.test(result.stderr), `${label}: reached network: ${result.stderr}`);
+      const checked = row.idKind === "api_key"
+        ? validateRequiredApiKeyId(sample, row.argName)
+        : validateRequiredId(sample, row.argName);
+      assert.equal(checked.ok, false, `${label}: validator unexpectedly accepted "${sample}"`);
+      const liveStem = checked.message;
+      assert.ok(result.stdout.includes(liveStem) || result.stderr.includes(liveStem),
+        `${label}: expected validator stem "${liveStem}"; got stdout=${result.stdout} stderr=${result.stderr}`);
+    });
   }
 });
 
@@ -189,10 +238,30 @@ describe("unknown command", () => {
 });
 
 describe("group nodes print help that survives a pipe", () => {
+  const bareResults = new Map<string, Awaited<ReturnType<typeof runFleetctl>>>();
+  const jsonResults = new Map<string, Awaited<ReturnType<typeof runFleetctl>>>();
+  const helpResults = new Map<string, Awaited<ReturnType<typeof runFleetctl>>>();
+  beforeAll(async () => {
+    const jobs = GROUP_NODES.flatMap((args) => {
+      const label = args.join(" ");
+      return [
+        { kind: "bare" as const, label, argv: [...args] },
+        { kind: "json" as const, label, argv: [...args, "--json"] },
+        { kind: "help" as const, label, argv: [...args, "--help"] },
+      ];
+    });
+    const out = await mapLimit(jobs, SUBPROCESS_CONCURRENCY, async (job) =>
+      [job, await runFleetctl(job.argv, { env: env() })] as const);
+    for (const [job, res] of out) {
+      if (job.kind === "bare") bareResults.set(job.label, res);
+      else if (job.kind === "json") jsonResults.set(job.label, res);
+      else helpResults.set(job.label, res);
+    }
+  });
   for (const args of GROUP_NODES) {
     const label = args.join(" ");
-    it(`"${label}" writes help to stdout at exit 0`, async () => {
-      const result = await runFleetctl([...args], { env: env() });
+    it(`"${label}" writes help to stdout at exit 0`, () => {
+      const result = bareResults.get(label)!;
       assert.equal(result.code, 0, `${label}: expected exit 0; stderr=${result.stderr}`);
       assert.ok(result.stdout.length > 0, `${label}: help body did not reach stdout`);
       assert.match(result.stdout, /usage/i, `${label}: stdout carries no usage banner`);
@@ -202,16 +271,16 @@ describe("group nodes print help that survives a pipe", () => {
     // Regression: resolving this from the argv shape instead of from
     // the previous parser's help path sent the body to stderr the moment any
     // global flag was present.
-    it(`"${label}" writes help to stdout with a global flag present`, async () => {
-      const result = await runFleetctl([...args, "--json"], { env: env() });
+    it(`"${label}" writes help to stdout with a global flag present`, () => {
+      const result = jsonResults.get(label)!;
       assert.equal(result.code, 0, `${label} --json: expected exit 0; stderr=${result.stderr}`);
       assert.ok(result.stdout.length > 0, `${label} --json: help body did not reach stdout`);
       assert.equal(result.stderr.trim(), "", `${label} --json: help leaked to stderr`);
     });
 
-    it(`"${label} --help" matches the bare invocation`, async () => {
-      const bare = await runFleetctl([...args], { env: env() });
-      const flagged = await runFleetctl([...args, "--help"], { env: env() });
+    it(`"${label} --help" matches the bare invocation`, () => {
+      const bare = bareResults.get(label)!;
+      const flagged = helpResults.get(label)!;
       assert.equal(flagged.code, 0, `${label} --help: expected exit 0`);
       assert.equal(flagged.stdout, bare.stdout,
         `${label}: bare and --help bodies differ`);

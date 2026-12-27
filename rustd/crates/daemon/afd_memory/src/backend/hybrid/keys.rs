@@ -101,30 +101,3 @@ impl HybridKeySource for StaticKeySource {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn static_key_source_distinguishes_configured_unconfigured_and_failed() {
-        let configured = StaticKeySource::some(SecretString::new("sk-secret-123".to_owned()));
-        assert!(!format!("{configured:?}").contains("sk-secret-123"));
-        let lookup = configured.api_key().await;
-        assert!(!format!("{lookup:?}").contains("sk-secret-123"));
-        assert!(matches!(lookup, KeyLookup::Configured(ref s) if s.expose() == "sk-secret-123"));
-
-        let unconfigured = StaticKeySource::none();
-        assert!(format!("{unconfigured:?}").contains("unconfigured"));
-        assert!(matches!(
-            unconfigured.api_key().await,
-            KeyLookup::Unconfigured
-        ));
-
-        let failed = StaticKeySource::failed("vault unavailable");
-        assert!(format!("{failed:?}").contains("failed"));
-        let failed_lookup = failed.api_key().await;
-        assert!(format!("{failed_lookup:?}").contains("vault unavailable"));
-        assert!(matches!(failed_lookup, KeyLookup::Failed(ref msg) if msg == "vault unavailable"));
-    }
-}

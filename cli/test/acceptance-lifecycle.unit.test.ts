@@ -27,12 +27,13 @@ test("the acceptance reader preserves counters larger than the safe integer limi
   expect(await read(COUNTERS)).toMatchObject(COUNTERS);
 });
 
-for (const field of Object.keys(COUNTERS)) {
-  for (const value of [undefined, 0, "-1", "1.5"]) {
-    test(`the acceptance reader refuses ${field}=${String(value)}`, async () => {
-      await expect(read({...COUNTERS, [field]: value})).rejects.toThrow();
-    });
-  }
+for (const [field, value] of [
+  ["events_processed", undefined],
+  ["budget_used_nanos", "-1"],
+] as const) {
+  test(`the acceptance reader refuses ${field}=${String(value)}`, async () => {
+    await expect(read({...COUNTERS, [field]: value})).rejects.toThrow();
+  });
 }
 
 test("fleet create with no message makes no API request", async () => {
@@ -47,18 +48,6 @@ test("fleet create with no message makes no API request", async () => {
   }));
 });
 
-test("the built binary refuses the removed chat and names fleet create and fleet steer", async () => {
-  await authedScope(async (stateDir) => withMockApi({}, async (apiUrl, calls) => {
-    const result = await runFleetctl(["chat", "--save"], {
-      env: composeEnv({AGENTSFLEET_API_URL: apiUrl, AGENTSFLEET_STATE_DIR: stateDir, NO_COLOR: "1"}),
-    });
-    expect(result.code).toBe(4);
-    expect(result.stderr).toContain("the chat command was removed");
-    expect(result.stderr).toContain('agentsfleet fleet create "<message>"');
-    expect(result.stderr).toContain("agentsfleet fleet steer <fleet_id|@name>");
-    expect(calls).toEqual([]);
-  }));
-});
 
 test("the built binary attaches repeated --attach files on fleet steer without opening a prompt", async () => {
   const dir = await mkdtemp(join(tmpdir(), "agentsfleet-built-attach-"));

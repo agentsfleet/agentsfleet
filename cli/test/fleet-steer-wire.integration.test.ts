@@ -22,7 +22,7 @@ const stale = frame("turn_complete", {...done, final_reply: BAD});
 async function run(open: () => Response, saved: unknown = {...done, response_text: SAVED}) {
   const rec = makeRecorder();
   const result = await Effect.runPromiseExit(steerEffectFromArgs(FLEET_ID, "go", {}, {
-    stdin: streamFrom([], false), stdout: nullOutput(),
+    stdin: streamFrom([], false), stdout: nullOutput(), pollIntervalMs: 1,
     streamGet: (url, headers, cb, options) => streamGet(url, headers, cb, {...options, fetchImpl: async () => open()}),
   }).pipe(Effect.provide(makeLayer(rec, <T>(input: HttpRequestInput) =>
     (input.method === POST ? {turn_id: TURN_ID} : saved) as T))));

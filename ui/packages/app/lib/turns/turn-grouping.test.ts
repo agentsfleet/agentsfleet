@@ -52,12 +52,6 @@ describe("groupThreadTurns", () => {
     expect(entries).toMatchObject([{kind: "single", turn: before}, {kind: "group", turns: [after, repeat]}]);
   });
 
-  it("leaves a lone delivery as its own row", () => {
-    const entries = groupThreadTurns(run(1));
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.kind).toBe("single");
-  });
-
   it("needs a real repeat before it collapses anything", () => {
     // One is a turn; the threshold is where "again" starts.
     expect(groupThreadTurns(run(MIN_GROUP_RUN - 1))[0]?.kind).toBe("single");

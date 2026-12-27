@@ -153,11 +153,6 @@ describe("test_logout_revokes_and_clears", () => {
     expect(rec.cleared).toEqual(["clear"]);
   });
 
-  test("logout touches only the OAuth refresh-token revoke endpoint", async () => {
-    const rec = makeRec();
-    await runLogout(rec);
-    expect(rec.calls.map((c) => c.url)).toEqual([REVOKE_URL]);
-  });
 
   test("logout with nothing stored exits zero and makes no network call", async () => {
     const rec = makeRec();

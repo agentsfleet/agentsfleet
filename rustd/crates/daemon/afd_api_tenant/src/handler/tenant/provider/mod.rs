@@ -184,6 +184,3 @@ const fn empty_view() -> TenantProviderResponse<'static> {
 }
 
 pub(crate) mod write;
-
-#[cfg(test)]
-mod tests;

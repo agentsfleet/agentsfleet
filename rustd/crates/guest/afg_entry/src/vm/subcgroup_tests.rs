@@ -257,6 +257,16 @@ async fn run_orphan_kill_proof(
     assert_eq!(status.status, ProcessState::Exited);
     assert_eq!(status.exit_code, None);
 
+    // `wait_exited` observes the main child's exit; `cgroup.kill` reaping the
+    // detached `setsid` grandchild and removing the sub-cgroup dir completes
+    // asynchronously right after. Wait briefly before asserting cleanup.
+    let cleanup_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while (proc_dir.exists() || test_kill_process(orphan_pid).is_ok())
+        && tokio::time::Instant::now() < cleanup_deadline
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
     assert!(
         !proc_dir.exists(),
         "sub-cgroup dir must be removed after cgroup.kill"

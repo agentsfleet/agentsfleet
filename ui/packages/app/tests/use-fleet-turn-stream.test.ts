@@ -207,14 +207,6 @@ describe("useFleetTurnStream", () => {
     expect(result.current.turns[0]!.outcome).toBe(OUTCOME.COMPLETED);
   });
 
-  it("a stranded turn cannot report the whole fleet as working", () => {
-    // The hook exposes no aggregate running flag at all. That flag was read by
-    // the composer's old hold, so one run that never completed silently turned
-    // the console read-only.
-    const { result } = mount();
-    expect("isRunning" in result.current).toBe(false);
-  });
-
   it("appendOptimistic + reconcileOptimistic swaps the temp id for the real one", async () => {
     const { result } = mount();
     let tempId = "";

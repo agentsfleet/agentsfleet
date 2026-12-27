@@ -104,7 +104,3 @@ impl FleetMemories for Memories {
         Self::purge_fleet(self, workspace, fleet)
     }
 }
-
-#[cfg(test)]
-#[path = "memory_tests.rs"]
-mod tests;

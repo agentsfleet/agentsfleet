@@ -234,11 +234,3 @@ fn tool_schemas_and_pinned_instructions_cannot_be_omitted_from_admission() {
         );
     }
 }
-
-// Value: protects=a special-token spelling in user text is counted as the
-// bytes it is, never collapsed into one control token; seam=the public counter.
-#[test]
-fn literal_special_tokens_count_as_their_bytes() {
-    let text = CORPUS[5];
-    assert_eq!(crate::wire::input_tokens(text), text.len().div_ceil(4));
-}

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, screen, within } from "@testing-library/react";
 
 import { GUIDANCE, OUTCOME, TURN_STATUS } from "@/lib/turns/turn-summary";
@@ -7,6 +7,13 @@ import { turn, renderDialogWithBody } from "./helpers/turn-details-dialog-fixtur
 vi.mock("@/app/(dashboard)/w/[workspaceId]/fleets/actions", async () =>
   (await import("./helpers/turn-details-dialog-served")).fleetActionsMock(),
 );
+
+// Pre-warm the next/dynamic markdown chunk before the first test so cold
+// react-markdown module loading under parallel Vitest workers cannot race
+// Testing Library's default 1000ms findByText timeout.
+beforeAll(async () => {
+  await import("@/components/domain/shared/chat/FleetMarkdown");
+});
 
 afterEach(() => {
   cleanup();

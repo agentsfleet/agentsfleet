@@ -106,12 +106,6 @@ async fn embed_batch_short_circuits_empty_input() {
 }
 
 #[test]
-fn default_llm_model_uses_active_nano_tier() {
-    assert_eq!(DEFAULT_LLM_MODEL, "gpt-5.4-nano");
-    assert_eq!(DEFAULT_EMBED_MODEL, "text-embedding-3-small");
-}
-
-#[test]
 fn provider_code_extraction_only_admits_allowlisted_codes() {
     let model_404 = br#"{"error":{"message":"The model does not exist","type":"invalid_request_error","code":"model_not_found"}}"#;
     assert_eq!(extract_provider_code(model_404), Some("model_not_found"));

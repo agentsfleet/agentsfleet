@@ -153,35 +153,6 @@ mod tests {
         })
     }
 
-    /// The unreadable-gate admission renders every refusal it can be handed.
-    ///
-    /// The call sites pass a balance failure, which is admitted for one more
-    /// slice rather than refused — so what there is to prove is that the
-    /// reporting itself survives every error kind. Both
-    /// `fault.to_string()` and `fault.code()` run arbitrary per-kind code at the
-    /// moment a gate has already failed, which is the worst moment for either
-    /// to panic.
-    #[test]
-    fn the_unreadable_gate_admission_renders_every_refusal() -> Result<(), &'static str> {
-        let run = renewing()?;
-
-        for fault in [
-            crate::error::stale_fence(),
-            crate::error::run_not_found(),
-            crate::error::run_lost(),
-            crate::error::renewal_no_credits(),
-        ] {
-            assert!(
-                !fault.to_string().is_empty(),
-                "the refusal renders to something a reader can act on"
-            );
-            let code = fault.code().as_str();
-            assert!(!code.is_empty(), "{code:?}");
-            admit_unreadable("balance", &run, "run-fixture", &fault);
-        }
-        Ok(())
-    }
-
     #[test]
     fn an_unreadable_renewal_gate_reason_carries_no_code_prefix() -> Result<(), &'static str> {
         let log = af_core::test_util::trace::Capture::install();

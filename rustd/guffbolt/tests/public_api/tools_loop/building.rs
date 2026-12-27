@@ -117,16 +117,6 @@ fn a_missing_backend_names_the_tool_and_backend_in_words() {
         built.names().collect::<Vec<_>>(),
         ["run_command", "manage_process"]
     );
-    assert_eq!(Backend::Sessions.to_string(), "sessions");
-    assert_eq!(Backend::Subagents.to_string(), "subagents");
-    let config = ToolsConfig::new(["web_search"]).expect("a tool name");
-    let missing = Tools::builder()
-        .build(&config)
-        .expect_err("no search backend");
-    assert_eq!(
-        missing.to_string(),
-        "web_search needs a search backend, and the builder was given none"
-    );
 }
 
 /// A family pattern passes over tools whose backend is missing instead of

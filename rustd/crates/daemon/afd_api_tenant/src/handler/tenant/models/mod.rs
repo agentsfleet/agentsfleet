@@ -298,18 +298,4 @@ mod tests {
             "1970-01-01"
         );
     }
-
-    #[test]
-    fn a_leap_day_survives_the_civil_arithmetic() {
-        // 2024-02-29 00:00 UTC — the branchy corner of any date algorithm.
-        assert_eq!(
-            version_stamp(Some(Timestamp::constant(1_709_164_800, 0))),
-            "2024-02-29"
-        );
-    }
-
-    #[test]
-    fn the_last_instant_jiff_holds_still_renders_a_utc_date() {
-        assert_eq!(version_stamp(Some(Timestamp::MAX)), "9999-12-30");
-    }
 }

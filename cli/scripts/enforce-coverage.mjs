@@ -43,15 +43,24 @@ function requireCommands() {
   }
 }
 
+function unitTestFiles() {
+  return [...new Bun.Glob("test/**/*.test.{js,ts}").scanSync({ cwd: CLI_DIR })].sort();
+}
+
 function runTests() {
   // Delete any prior lcov.info first. parseSummary grades from that file, so a
   // run that exits 0 without rewriting it (a dropped reporter, a bun path
   // change) must fail on a missing file, never grade a stale green.
   rmSync(join(CLI_DIR, "coverage", "lcov.info"), { force: true });
+  // Run only *.test.{js,ts} under coverage; *.spec.ts acceptance suites run
+  // once in test:acceptance:deterministic:run rather than twice. Default
+  // NO_COLOR=1 so interactive TTY runs match piped CI output deterministically.
   // --timeout 30000: spawn-based help-e2e / PTY tests flake at bun's 5s default
   // under parallel test-lane load; give the built-binary spawns realistic time.
-  const result = spawnSync("bun", ["test", "--coverage", "--timeout", "30000"], {
+  const files = unitTestFiles();
+  const result = spawnSync("bun", ["test", "--coverage", "--timeout", "30000", ...files], {
     cwd: CLI_DIR,
+    env: { ...process.env, NO_COLOR: process.env.NO_COLOR ?? "1" },
     // Inherited, because a pipe held here is cut when this script exits and the
     // failing test's output is lost.
     stdio: ["ignore", "inherit", "inherit"],

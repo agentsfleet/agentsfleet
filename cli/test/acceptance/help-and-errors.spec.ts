@@ -28,11 +28,15 @@ import {
 
 describe("help triplet", () => {
   const invocations: ReadonlyArray<ReadonlyArray<string>> = [[], ["help"], ["-h"], ["--help"]];
+  let results: Awaited<ReturnType<typeof runFleetctl>>[] = [];
 
-  it("all four forms exit 0 and contain the help banner", async () => {
-    const results = await Promise.all(
+  beforeAll(async () => {
+    results = await Promise.all(
       invocations.map((args) => runFleetctl(args, { env: emptyEnv() })),
     );
+  });
+
+  it("all four forms exit 0 and contain the help banner", () => {
     invocations.forEach((args, i) => {
       const r = results[i];
       if (!r) throw new Error(`missing result index ${i}`);
@@ -41,10 +45,7 @@ describe("help triplet", () => {
     });
   });
 
-  it("all four forms emit byte-identical stripped stdout", async () => {
-    const results = await Promise.all(
-      invocations.map((args) => runFleetctl(args, { env: emptyEnv() })),
-    );
+  it("all four forms emit byte-identical stripped stdout", () => {
     const stripped = results.map((r) => stripAnsi(r.stdout));
     const first = stripped[0];
     if (first === undefined) throw new Error("no help invocations recorded");
@@ -94,9 +95,15 @@ describe("--version", () => {
 
 describe("unknown commands", () => {
   let stubState: StubbedStateDir | null = null;
+  const groupResults = new Map<string, Awaited<ReturnType<typeof expectInvalidSubcommand>>>();
 
   beforeAll(async () => {
     stubState = await makeStubbedStateDir();
+    const env = emptyEnv({ AGENTSFLEET_STATE_DIR: stubState.dir });
+    const entries = await Promise.all(
+      COMMAND_GROUPS.map(async (group) => [group, await expectInvalidSubcommand(group, env)] as const),
+    );
+    for (const [group, result] of entries) groupResults.set(group, result);
   });
 
   afterAll(async () => {
@@ -116,11 +123,8 @@ describe("unknown commands", () => {
   // surfaces as ECONNREFUSED — the dispatcher's "unknown action" branch
   // fires before any network attempt.
   for (const group of COMMAND_GROUPS) {
-    it(`unknown subcommand on "${group}" exits non-zero (no network)`, async () => {
-      if (!stubState) throw new Error("stubState not initialised");
-      const env = emptyEnv({ AGENTSFLEET_STATE_DIR: stubState.dir });
-      const result = await expectInvalidSubcommand(group, env);
-      assertNoConnectionError(result, [group, "pogo"]);
+    it(`unknown subcommand on "${group}" exits non-zero (no network)`, () => {
+      assertNoConnectionError(groupResults.get(group)!, [group, "pogo"]);
     });
   }
 });
@@ -163,9 +167,16 @@ describe("provider catalogue closes --provider (real binary)", () => {
 });
 
 describe("auth guard short-circuits before any network call", () => {
+  const results = new Map<string, Awaited<ReturnType<typeof runFleetctl>>>();
+  beforeAll(async () => {
+    const entries = await Promise.all(
+      AUTH_REQUIRED_REPRESENTATIVE.map(async (args) => [args.join(" "), await runFleetctl(args, { env: emptyEnv() })] as const),
+    );
+    for (const [k, v] of entries) results.set(k, v);
+  });
   for (const args of AUTH_REQUIRED_REPRESENTATIVE) {
-    it(`"${args.join(" ")}" exits 1 with "not authenticated", no ECONNREFUSED`, async () => {
-      const result = await runFleetctl(args, { env: emptyEnv() });
+    it(`"${args.join(" ")}" exits 1 with "not authenticated", no ECONNREFUSED`, () => {
+      const result = results.get(args.join(" "))!;
       assert.equal(result.code, 1, `expected exit 1; got ${result.code}; stderr=${result.stderr}`);
       const merged = `${result.stderr}\n${result.stdout}`.toLowerCase();
       assert.match(merged, /not authenticated|authentication required|please.*log/);
@@ -232,8 +243,8 @@ describe("help DX surfaces (real binary)", () => {
     for (const command of ["fleet", "workspace", "secrets", "usage"]) {
       assert.match(out, new RegExp(`^\\s+${command}\\s`, "m"), `help missing "${command}" command`);
     }
-    // Fleet verbs moved under `fleet`, and `chat` is gone; the root lists none of them.
-    for (const moved of ["status", "steer", "memory", "chat"]) {
+    // Fleet verbs moved under `fleet`; the root lists none of them.
+    for (const moved of ["status", "steer", "memory"]) {
       assert.doesNotMatch(out, new RegExp(`^\\s+${moved}\\s`, "m"), `root help still lists "${moved}"`);
     }
     // Env vars are documented externally; help carries a one-line pointer.

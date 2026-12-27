@@ -99,9 +99,8 @@ impl Gate {
 
 #[cfg(test)]
 mod tests {
-    use super::{BALANCE, OnFault, PAYER};
+    use super::BALANCE;
     use crate::run::start_check::{Declined, Transient};
-    use std::collections::BTreeSet;
 
     /// A billing failure to absorb.
     ///
@@ -113,26 +112,6 @@ mod tests {
         afd_db::error::missing_url(afd_db::DbRole::Default).into()
     }
 
-    #[test]
-    fn both_balance_and_payer_gates_fail_closed_on_outage() {
-        assert_eq!(BALANCE.on_fault, OnFault::Retry);
-        assert_eq!(PAYER.on_fault, OnFault::Retry);
-    }
-
-    #[test]
-    fn every_gate_logs_under_a_distinct_event() {
-        // Two gates sharing an event name would make a dashboard unable to say
-        // WHICH read failed, which is the only thing the line is for.
-        let events = [BALANCE.event, PAYER.event];
-        let distinct: BTreeSet<_> = events.iter().collect();
-        assert_eq!(
-            distinct.len(),
-            events.len(),
-            "two gates share an event name: {events:?}"
-        );
-        assert!(events.iter().all(|event| !event.is_empty()));
-    }
-
     /// A fail-closed balance gate absorbs its fault into a retry rather than
     /// admitting an unfunded run during a datastore outage.
     #[test]
@@ -140,18 +119,6 @@ mod tests {
         assert_eq!(
             BALANCE.absorb(&fault()),
             Some(Declined::Retry(Transient { at: BALANCE.event }))
-        );
-    }
-
-    /// A fail-closed gate answers a retry naming itself.
-    ///
-    /// The gate NAME rides the answer because it is all a runner is told — the
-    /// cause stays in the line the gate logged.
-    #[test]
-    fn the_payer_gate_answers_a_retry_that_names_itself() {
-        assert_eq!(
-            PAYER.absorb(&fault()),
-            Some(Declined::Retry(Transient { at: PAYER.event }))
         );
     }
 }

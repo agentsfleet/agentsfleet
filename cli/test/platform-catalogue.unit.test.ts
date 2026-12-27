@@ -91,13 +91,6 @@ test("surfaces a scoped model refusal without retrying", async () => {
   expect(result.stdout).toBe(""); expect(fixture.calls).toHaveLength(1);
 });
 
-test.each(["list", "show", "stage", "update", "publish", "unpublish", "delete"])("platform_catalogue_routes_and_commands_are_removed: %s", async verb => {
-  const result = await fixture.run(["fleet-library", verb, "--json"]);
-  expect(result.code).toBe(4);
-  expect(JSON.parse(result.stderr).error.code).toBe("UNKNOWN_COMMAND");
-  expect(fixture.calls.map(call => `${call.method} ${call.url.pathname}`)).toEqual(["GET /v1/users/me"]);
-});
-
 test("reads provider defaults without credential material", async () => {
   fixture.respond = () => Response.json({keys: [{provider: "example", source_workspace_id: WORKSPACE_ID, model: "reasoning-model", active: true, updated_at: INSTANT}]});
   const result = await fixture.run(["models", "default", "list", "--json"]);

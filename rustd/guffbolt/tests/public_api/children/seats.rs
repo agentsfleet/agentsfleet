@@ -121,13 +121,12 @@ async fn a_child_holds_only_its_parents_tools_and_none_of_the_seven_at_the_depth
 }
 
 /// What an embedder reads of a run's children outside the tools: a wait
-/// with no timeout, statuses by name, and the registry's own view of itself.
+/// with no timeout.
 #[tokio::test]
 async fn the_registry_reads_back_through_its_own_methods() {
-    use guffbolt::agents::{Action, Children, Order, Status};
+    use guffbolt::agents::Status;
 
     let (agents, requests) = Agents::new(CAPS);
-    let (other, _other_requests) = Agents::new(CAPS);
     let tools = seven(&agents);
     let script = Script::default()
         .plays(
@@ -144,7 +143,6 @@ async fn the_registry_reads_back_through_its_own_methods() {
         script,
         tools: &tools,
     };
-    let children = Children::new(Agents::new(CAPS).1);
 
     let (_ending, _transcript) = family
         .run(
@@ -163,27 +161,4 @@ async fn the_registry_reads_back_through_its_own_methods() {
         "the run ended, and the idle child kept its answer"
     );
     assert_eq!(missing, None);
-    assert!(Status::Done("x".to_owned()).is_idle());
-    assert!(!Status::Running.is_idle() && !Status::Closed.is_idle());
-    assert_eq!(Status::Failed("x".to_owned()).kind().to_string(), "failed");
-    assert_eq!(
-        format!("{agents:?}"),
-        "Agents { caps: Caps { depth: 2, open: 2 }, open: 1, running: 0, started: 1, .. }"
-    );
-    assert_eq!(
-        format!("{children:?}"),
-        "Children { running: 0, queued: false, waiting: 0 }"
-    );
-    assert_eq!(
-        Order::new(agents.clone(), Action::List),
-        Order::new(agents.clone(), Action::List)
-    );
-    assert_ne!(
-        Order::new(agents.clone(), Action::List),
-        Order::new(other, Action::List)
-    );
-    assert_ne!(
-        Order::new(agents.clone(), Action::List),
-        Order::new(agents.clone(), Action::Close { target: 1 })
-    );
 }

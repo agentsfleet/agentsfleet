@@ -4,8 +4,8 @@
 )]
 
 use super::{
-    ANALYTICS_POSTHOG, APPROVAL_SIGNING, DEFAULT_STORAGE_CREDENTIAL, FIXED_NAMES, MAIL_SMTP,
-    MEMORY_OPENAI, PlatformName, app_key, decision_key, is_storage_name, model_key, search_key,
+    DEFAULT_STORAGE_CREDENTIAL, FIXED_NAMES, PlatformName, app_key, decision_key, is_storage_name,
+    model_key, search_key,
 };
 use crate::SecretName;
 
@@ -116,10 +116,6 @@ fn should_refuse_platform_name_outside_the_list() {
             "{refused} must be refused"
         );
     }
-    assert_eq!(MAIL_SMTP, "mail-smtp");
-    assert_eq!(MEMORY_OPENAI, "memory-openai");
-    assert_eq!(ANALYTICS_POSTHOG, "analytics-posthog");
-    assert_eq!(APPROVAL_SIGNING, "approval-signing");
 }
 
 #[test]

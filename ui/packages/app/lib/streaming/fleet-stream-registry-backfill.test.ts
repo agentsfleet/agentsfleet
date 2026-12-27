@@ -139,23 +139,6 @@ describe("fleet-stream-registry — backfill", () => {
     a();
   });
 
-  it("keys the backfill off the last server turn, skipping a newer browser-made row", async () => {
-    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
-    const a = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
-    const es0 = sourceAt(0);
-    es0.open();
-    es0.heartbeat();
-    es0.fail();
-    appendOptimistic(Z_A, "steer sent mid-outage", "steer:k@e2e.com");
-    vi.advanceTimersByTime(RECONNECT_ADVANCE_MS);
-    const es1 = sourceAt(1);
-    es1.open();
-    es1.heartbeat();
-    await flushBackfill();
-    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toContain(SEED_OVERLAP_ROW.turn_id);
-    a();
-  });
-
   it("ignores a malformed backfill body whose items is not an array", async () => {
     fetchSpy.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ items: "nope" }) });
     const a = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});

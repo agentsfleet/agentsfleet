@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "./errors";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -176,15 +175,5 @@ describe("listTenantWorkspaces", () => {
       fetchMock.mockResolvedValueOnce(okResponse(page));
       await expect(listTenantWorkspaces(TOKEN)).rejects.toThrow(/invalid/);
     }
-  });
-
-  it("throws ApiError on 401", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 401,
-      json: async () => ({ detail: "unauthorized", error_code: "UZ-AUTH-001" }),
-    });
-    const { listTenantWorkspaces } = await import("./workspaces");
-    await expect(listTenantWorkspaces("bad")).rejects.toBeInstanceOf(ApiError);
   });
 });

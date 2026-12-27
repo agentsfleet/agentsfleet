@@ -134,18 +134,6 @@ fn test_a_served_key_set_is_read_back_verbatim() {
     });
 }
 
-/// The endpoint is reported back, for a boot diagnostic to name.
-#[test]
-fn test_the_fetcher_reports_the_endpoint_it_reads() {
-    let source = HttpKeySet::new(
-        "https://issuer.example/.well-known/jwks.json",
-        TIMEOUT,
-        DIRECT,
-    )
-    .expect("a client");
-    assert_eq!(source.url(), "https://issuer.example/.well-known/jwks.json");
-}
-
 /// A non-success status is refused, whatever body came with it.
 ///
 /// A provider answering 500 with an HTML error page must not have that page

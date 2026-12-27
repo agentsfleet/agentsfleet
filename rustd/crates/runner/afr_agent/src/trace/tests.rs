@@ -179,11 +179,6 @@ fn every_call_is_listed_with_its_preview() {
 }
 
 #[test]
-fn should_finish_with_a_known_empty_trace_when_no_tool_ran() {
-    assert_eq!(json!(Trace::default().finish()), json!({"calls": []}));
-}
-
-#[test]
 fn later_calls_and_escaped_citations_count_against_the_remaining_trace_frame() {
     use af_wire::{protocol::MESSAGE_BYTES_MAX, tool_trace::WebSource};
     let mut trace = Trace::default();

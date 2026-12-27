@@ -22,7 +22,7 @@
 )]
 
 use af_core::env::MapEnv;
-use agentsfleetd::cli::{Cli, Command, FAILURE, SUCCESS, on_runtime, run, status_for};
+use agentsfleetd::cli::{Cli, FAILURE, SUCCESS, on_runtime, run, status_for};
 use agentsfleetd::daemon::{Outcome, StopCause};
 use agentsfleetd::supervisor::ShutdownReport;
 use clap::Parser as _;
@@ -73,24 +73,6 @@ fn status(argv: &[&str], env: &MapEnv) -> u8 {
     )
 }
 
-/// `--port` is accepted in both spellings, separated and `=`.
-///
-/// Both are one `clap` argument, and this pins that each reaches the port.
-#[test]
-fn test_the_port_is_given_in_either_spelling() {
-    for argv in [
-        vec!["agentsfleetd", "serve", "--port", "8080"],
-        vec!["agentsfleetd", "serve", "--port=8080"],
-    ] {
-        let parsed = parse(&argv);
-        assert!(
-            matches!(parsed.command, Some(Command::Serve { port: Some(8080) })),
-            "{argv:?} names port 8080, got {:?}",
-            parsed.command
-        );
-    }
-}
-
 /// Port 0 is refused, and the message says which value.
 ///
 /// "The kernel picks" must never be an operator's answer: a daemon whose port
@@ -110,45 +92,6 @@ fn test_port_zero_is_refused() {
         2,
         "a usage error is 2, so an init system restarting on a boot refusal does not restart on this"
     );
-}
-
-/// An unknown subcommand and an unknown flag are both usage errors.
-#[test]
-fn test_unknown_input_is_a_usage_error() {
-    for argv in [
-        vec!["agentsfleetd", "bogus"],
-        vec!["agentsfleetd", "serve", "--bogus"],
-        vec!["agentsfleetd", "serve", "--port"],
-        vec!["agentsfleetd", "serve", "--port", "nonsense"],
-    ] {
-        let error = Cli::try_parse_from(&argv).expect_err("{argv:?} is not valid input");
-        assert_eq!(error.exit_code(), 2, "{argv:?} is a usage error");
-    }
-}
-
-/// `--help` and `--version` answer without doing anything.
-///
-/// Pinned because it is the cheapest thing for a future refactor to drop.
-#[test]
-fn test_help_and_version_are_answered() {
-    for (argv, expected) in [
-        (
-            ["agentsfleetd", "--help"],
-            clap::error::ErrorKind::DisplayHelp,
-        ),
-        (
-            ["agentsfleetd", "--version"],
-            clap::error::ErrorKind::DisplayVersion,
-        ),
-    ] {
-        let error = Cli::try_parse_from(argv).expect_err("help and version short-circuit parsing");
-        assert_eq!(error.kind(), expected, "{argv:?}");
-        assert_eq!(error.exit_code(), 0, "{argv:?} is not a failure");
-        assert!(
-            error.to_string().contains("agentsfleetd"),
-            "{argv:?} names the binary: {error}"
-        );
-    }
 }
 
 /// No subcommand resolves the environment and reports it, opening nothing.

@@ -11,8 +11,8 @@ use guffbolt::tools::memory::{
     Forgot, Memory, MemoryFuture, MemoryRefused, MemoryStore, Reach, Recollection, Remembered,
 };
 use guffbolt::tools::{
-    Backend, Context, ContextTool, Handler, LocalChannel, LocalMemory, LocalScheduler, Schema,
-    ToolsConfig, Typed, Wake, code,
+    Context, ContextTool, Handler, LocalChannel, LocalMemory, LocalScheduler, Schema, ToolsConfig,
+    Typed, Wake, code,
 };
 use guffbolt::{CallRef, Describe, DriveState, Ending, Plain, ToolOutput, Tools};
 use serde_json::{Value, json};

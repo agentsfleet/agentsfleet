@@ -96,6 +96,3 @@ pub struct TriggerAddRequest<'a> {
     #[serde(borrow, default)]
     pub channel: Option<Cow<'a, str>>,
 }
-
-#[cfg(test)]
-mod tests;

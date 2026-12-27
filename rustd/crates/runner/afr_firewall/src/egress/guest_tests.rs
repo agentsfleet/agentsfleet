@@ -3,38 +3,9 @@
     reason = "test module: a precondition that fails should fail the test loudly"
 )]
 
-use std::fs::{self, File};
-use std::os::fd::AsRawFd as _;
+use std::fs;
 
 use super::{GuestNamespace, disable_ipv6, ioctl_result, remove_namespace};
-
-/// A namespace names the path it is bound at and holds the descriptor it
-/// was opened by.
-#[test]
-fn test_a_namespace_names_its_path_and_holds_its_descriptor() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("netns");
-    let file = File::open("/dev/null").unwrap();
-    let held = file.as_raw_fd();
-
-    let namespace = GuestNamespace {
-        path: path.clone(),
-        file,
-        removed: false,
-    };
-
-    assert_eq!(namespace.path(), path);
-    assert_eq!(namespace.fd().as_raw_fd(), held);
-    namespace.remove().unwrap();
-
-    // Dropping an unreleased namespace logs and continues when unbind fails.
-    let invalid = GuestNamespace {
-        path: dir.path().join("n".repeat(300)),
-        file: File::open("/dev/null").unwrap(),
-        removed: false,
-    };
-    drop(invalid);
-}
 
 /// A namespace that cannot be made never clobbers a pre-existing file and
 /// leaves nothing at an uncreated path.

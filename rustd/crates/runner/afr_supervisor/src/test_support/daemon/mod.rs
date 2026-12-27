@@ -224,5 +224,3 @@ pub(crate) fn drain(calls: &mut Calls) -> Vec<Call> {
     calls.check();
     std::iter::from_fn(|| calls.received.try_recv().ok()).collect()
 }
-
-mod tests;

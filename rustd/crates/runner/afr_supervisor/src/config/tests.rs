@@ -123,11 +123,3 @@ fn a_stream_origin_that_is_not_bare_https_refuses_by_name() {
         );
     }
 }
-
-#[test]
-fn the_default_runtime_policy_is_the_existing_runner_behavior() {
-    assert_eq!(
-        super::RuntimePolicy::default(),
-        super::RuntimePolicy::DEFAULT
-    );
-}

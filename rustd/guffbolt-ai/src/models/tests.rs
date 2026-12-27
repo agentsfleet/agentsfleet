@@ -12,7 +12,7 @@ use crate::Inputs;
 use crate::Kind;
 #[cfg(feature = "minimax")]
 use crate::Model as _;
-#[cfg(any(feature = "minimax", feature = "gemini", feature = "fireworks"))]
+#[cfg(any(feature = "minimax", feature = "gemini", feature = "ollama"))]
 use crate::providers;
 
 #[cfg(feature = "minimax")]
@@ -211,16 +211,6 @@ fn an_added_row_is_served_and_still_checked() {
     assert!(refused.is_invalid_request(), "{refused:?}");
 }
 
-#[cfg(feature = "blazeinfer")]
-#[test]
-fn blazeinfer_is_a_builtin_chat_provider_with_the_deployment_key_variable() {
-    let models = Models::builtin();
-    let provider = models.provider("blazeinfer").unwrap();
-    assert_eq!(provider.base_url(), "https://blaze.e2enetworks.net/v1");
-    assert_eq!(provider.key_variable(), "BLAZE_API_KEY");
-    assert_eq!(provider.specs().unwrap(), Vec::<Spec>::new());
-}
-
 #[test]
 fn a_custom_provider_reads_its_own_key_variable() {
     let provider =
@@ -242,24 +232,6 @@ fn a_custom_provider_reads_its_own_key_variable() {
     assert_eq!(model.route().base_url(), "https://example.com/v1");
 }
 
-#[cfg(feature = "fireworks")]
-#[test]
-fn fireworks_serves_open_weight_models_without_added_rows() {
-    let rows = providers::fireworks().specs().unwrap();
-    let models = Models::builtin();
-    for row in rows {
-        let model = models
-            .connect_with_key("fireworks", &row.id, "fixture-key")
-            .unwrap();
-        assert_eq!(model.route().api(), crate::wire::Api::Chat);
-        assert_eq!(model.route().context_tokens(), row.context_tokens);
-    }
-    let kimi = models
-        .get("fireworks", "accounts/fireworks/models/kimi-k3")
-        .unwrap();
-    assert_eq!(kimi.context_tokens, 1_048_576);
-}
-
 // Value: a local server's key is optional: unset, the model still connects,
 // read through the process environment.
 #[cfg(feature = "ollama")]
@@ -273,25 +245,6 @@ fn an_optional_key_unset_still_connects() {
 
     assert_eq!(unkeyed.route().base_url(), "http://localhost:11434");
     assert_eq!(read.route().base_url(), "http://localhost:11434");
-}
-
-#[test]
-fn a_transport_build_error_retains_the_clients_cause() {
-    use std::error::Error as _;
-
-    let error = reqwest::ClientBuilder::new()
-        .user_agent("not a valid\nheader")
-        .build()
-        .map_err(crate::Error::client)
-        .unwrap_err();
-
-    assert_eq!(error.to_string(), "the default transport cannot be built");
-    assert!(
-        error
-            .source()
-            .and_then(|source| source.downcast_ref::<reqwest::Error>())
-            .is_some_and(reqwest::Error::is_builder)
-    );
 }
 
 #[cfg(feature = "minimax")]

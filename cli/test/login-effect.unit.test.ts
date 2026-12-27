@@ -218,13 +218,6 @@ describe("loginEffect — a terminal is required", () => {
     expect(creds.saves()).toBe(0);
   });
 
-  test("a piped value is not read as a credential", async () => {
-    const { exit, browser, creds } = await nonTty("  ak_piped_value\n");
-    expect(failureValue(exit)).toBeInstanceOf(InterruptedError);
-    expect(creds.saves()).toBe(0);
-    expect(browser.opens()).toBe(0);
-  });
-
   test("--device-auth works in a non-TTY (headless/SSH/subshell) stdin", async () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(

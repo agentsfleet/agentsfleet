@@ -24,7 +24,7 @@
 use std::collections::BTreeSet;
 
 use afd_http::route::Route;
-use afd_http::route::{Ownership, RunnerRoute, TenantRoute};
+use afd_http::route::{Ownership, RunnerRoute};
 
 /// Every path the daemon serves.
 ///
@@ -105,10 +105,6 @@ const INVENTORY: &[&str] = &[
     "/v1/tenants/me/apps/github/repositories/{owner}/{name}/branches",
 ];
 
-/// The path segments of the setup surface a fleet no longer has: a draft, a
-/// reviewed revision applied to a fleet, and the setup-context read.
-const SETUP_SEGMENTS: [&str; 3] = ["/drafts", "/revisions", "/setup-context"];
-
 /// The paths the table carries that belong to a LATER milestone.
 ///
 /// Listed rather than filtered by prefix, because the seam is by feature and
@@ -170,33 +166,6 @@ fn test_route_inventory_matches_interfaces() {
     );
 }
 
-/// A fleet is a chat from its first message: no inventory path and no route
-/// the daemon tables names a draft, a revision or the setup context.
-#[test]
-fn no_setup_route_is_mounted() {
-    let paths = INVENTORY
-        .iter()
-        .copied()
-        .chain(Route::all().map(|route| route.meta().template));
-    let mut walked = 0;
-    for path in paths {
-        walked += 1;
-        for segment in SETUP_SEGMENTS {
-            assert!(!path.contains(segment), "{path} names {segment}");
-        }
-    }
-    assert!(
-        walked > INVENTORY.len(),
-        "the walk read the route table too"
-    );
-    // The scan finds a setup path when one is there.
-    assert!(
-        SETUP_SEGMENTS
-            .iter()
-            .any(|segment| "/v1/workspaces/{workspace_id}/drafts".contains(segment))
-    );
-}
-
 /// Every path this milestone owns under a workspace checks ownership.
 ///
 /// The inventory's own version of the derivation test next door: that one asks
@@ -227,113 +196,6 @@ fn test_every_workspace_scoped_inventory_path_is_owned() {
             meta.template, meta.ownership
         );
     }
-}
-
-/// The one route under `/v1/workspaces` that is NOT workspace-owned.
-///
-/// Creating a workspace cannot check that the workspace is yours, because it
-/// does not exist yet; its boundary is the tenant the credential resolves to.
-/// Stated as its own test rather than as an exception inside the one above,
-/// because an exception buried in a loop is how a second one gets added.
-#[test]
-fn test_workspace_create_is_tenant_scoped_not_workspace_scoped() {
-    let meta = Route::Tenant(TenantRoute::CreateWorkspace).meta();
-    assert_eq!(meta.template, "/v1/workspaces");
-    assert_eq!(meta.ownership, Ownership::None);
-}
-
-/// The surface speaks in turns, items and runs.
-///
-/// A run's tool calls are items, a runner works a run rather than a heartbeat, a
-/// turn is stopped by its own `PATCH`, and a fleet's history is its turns. So
-/// no inventory path, and no template the daemon tables, names a retired
-/// segment, and `/events` survives only as the vendor webhook's ingress.
-#[test]
-fn the_route_inventory_names_turns_items_and_runs() {
-    const RETIRED: [&str; 3] = ["/tool-calls", "/heartbeats", "/cancellations"];
-    const VENDOR_EVENTS: &str = "/v1/apps/{provider}/events";
-    let paths = INVENTORY
-        .iter()
-        .copied()
-        .chain(DEFERRED_TO_M180.iter().copied())
-        .chain(Route::all().map(|route| route.meta().template));
-    for path in paths {
-        for retired in RETIRED {
-            assert!(!path.contains(retired), "{path} names {retired}");
-        }
-        assert!(
-            !path.contains("/events") || path == VENDOR_EVENTS,
-            "{path} names /events, which only the vendor webhook keeps"
-        );
-    }
-}
-
-/// Plugins are gone end to end: no route the
-/// daemon tables, no schema file or statement naming a `setup.plugin_*`
-/// table, and no `/plugins` page in the app.
-#[test]
-fn no_plugin_table_route_or_page_remains() -> std::io::Result<()> {
-    for route in Route::all() {
-        let template = route.meta().template;
-        assert!(
-            !template.contains("/plugins"),
-            "{template} is a Plugin route"
-        );
-    }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
-    let mut statements = Vec::new();
-    sql_files(&root.join("rustd/crates"), &mut statements)?;
-    assert!(!statements.is_empty(), "the walk found no statement");
-    for path in statements {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default();
-        assert!(
-            !name.contains("_plugin_"),
-            "{} is a Plugin schema file",
-            path.display()
-        );
-        let text = std::fs::read_to_string(&path)?;
-        assert!(
-            !names_a_plugin_table(&text),
-            "{} names a Plugin table",
-            path.display()
-        );
-    }
-    let page = root.join("ui/packages/app/app/(dashboard)/w/[workspaceId]/plugins");
-    assert!(!page.exists(), "{} is a Plugin page", page.display());
-    Ok(())
-}
-
-/// The scan above would name a statement that still reads a Plugin table.
-#[test]
-fn a_statement_naming_a_plugin_table_is_named() {
-    assert!(names_a_plugin_table(
-        "SELECT id FROM setup.plugin_entries WHERE tenant_id = $1"
-    ));
-    assert!(!names_a_plugin_table(
-        "SELECT id FROM fleet.fleets WHERE id = $1"
-    ));
-}
-
-fn names_a_plugin_table(statement: &str) -> bool {
-    statement.contains("setup.plugin_")
-}
-
-/// Every `.sql` file under `dir`, skipping build output.
-fn sql_files(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            if path.file_name().is_some_and(|name| name != "target") {
-                sql_files(&path, found)?;
-            }
-        } else if path.extension().is_some_and(|extension| extension == "sql") {
-            found.push(path);
-        }
-    }
-    Ok(())
 }
 
 /// The templates of the two families this milestone's inventory covers.

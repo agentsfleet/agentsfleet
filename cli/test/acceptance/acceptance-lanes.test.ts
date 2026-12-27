@@ -53,14 +53,24 @@ describe("CLI acceptance lane membership", () => {
   it("keeps the live lane deadline after the shared unit preload runs", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "agentsfleet-live-deadline-"));
     try {
-      await Bun.write(path.join(directory, "bunfig.toml"), Bun.file(path.join(CLI_ROOT, "bunfig.toml")));
+      const realConfig = await Bun.file(path.join(CLI_ROOT, "bunfig.toml")).text();
+      expect(realConfig).toContain("./test/setup.ts");
+      // Stand-in unit preload with a 100ms default so crossing it proves the
+      // live preload runs AFTER bunfig.toml's preload and restores the 120s
+      // budget — without burning 16 real seconds on every unit run.
+      await Bun.write(
+        path.join(directory, "unit-preload.ts"),
+        'import { setDefaultTimeout } from "bun:test";\nsetDefaultTimeout(100);\n',
+      );
+      await Bun.write(
+        path.join(directory, "bunfig.toml"),
+        realConfig.replace("./test/setup.ts", "./unit-preload.ts"),
+      );
       await symlink(path.join(CLI_ROOT, "test"), path.join(directory, "test"), "dir");
       const fixture = path.join(directory, "deadline.test.ts");
-      // The real unit preload sets 15s. Crossing it proves the live preload
-      // restores the lane's existing 120s budget, beyond a source-string check.
       await Bun.write(fixture, [
         'import { it } from "bun:test";',
-        'it("live setup outlasts the unit deadline", async () => { await Bun.sleep(16_000); });',
+        'it("live setup outlasts the unit deadline", async () => { await Bun.sleep(300); });',
       ].join("\n"));
       const child = Bun.spawn([...acceptanceTestCommand("live", [fixture])], {
         cwd: directory,
@@ -90,7 +100,7 @@ describe("CLI acceptance lane membership", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  }, 45_000);
+  });
 
   it("runs every acceptance spec the live list does not name in the deterministic lane", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "agentsfleet-lane-tree-"));

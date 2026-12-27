@@ -66,11 +66,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The three shards restore the `rustd-unit` key that warm-cache.yml saves whole
-  # from main. They never save: a shard that saved first would write a partial
-  # dependency set under the shared key, and the others could not add theirs.
+  # The three shards restore the `rustd-unit-v2` key that warm-cache.yml saves
+  # whole from main with matching `CARGO_PROFILE_*_DEBUG=0` flags, so every
+  # shard reuses the warm dependency tree without disk bloat or a cold rebuild.
+  # They never save: a shard that saved first would write a partial dependency
+  # set under the shared key, and the others could not add theirs.
   test-unit-rustd-runner:
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -79,7 +84,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd
-          shared-key: rustd-unit
+          shared-key: rustd-unit-v2
           save-if: false
       # The unit lane runs through cargo-nextest; the version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
@@ -91,6 +96,9 @@ jobs:
 
   test-unit-rustd-daemon:
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -99,7 +107,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd
-          shared-key: rustd-unit
+          shared-key: rustd-unit-v2
           save-if: false
       # The unit lane runs through cargo-nextest; the version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
@@ -114,7 +122,6 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_BUILD_JOBS: '2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -123,17 +130,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd
-          shared-key: rustd-unit
+          shared-key: rustd-unit-v2
           save-if: false
       # The unit lane runs through cargo-nextest; the version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-nextest@0.9.152
-      # Restored build artifacts can fill the runner when the dependency graph changes.
-      # Keep downloaded registry sources, then build this shard from a clean target.
-      - name: Clear restored Rust build artifacts
-        run: cargo clean --manifest-path rustd/Cargo.toml
       - name: Test the daemon's library crates
         run: make test-unit-rust-daemon-libs
 
@@ -151,6 +154,9 @@ jobs:
 
   lint-rustd:
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -159,7 +165,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd
-          shared-key: rustd-lint
+          shared-key: rustd-lint-v2
           save-if: true
       # lint-rustd fails on unused dependencies through `cargo shear`; the
       # version matches CARGO_SHEAR_VERSION in make/quality.mk.

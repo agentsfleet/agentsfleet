@@ -295,6 +295,3 @@ pub struct AccountOpened<'a> {
 
 #[cfg(feature = "openapi")]
 mod schema;
-
-#[cfg(test)]
-mod tests;

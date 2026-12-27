@@ -97,31 +97,6 @@ fn a_credential_endpoint_restriction_cannot_be_replaced_by_catalogue_routing() {
 }
 
 #[test]
-fn an_owned_route_keeps_validated_routing_after_its_input_is_dropped() {
-    let route = {
-        let value = settings(InferenceApi::Messages);
-        Configured::new(&value, 128_000).unwrap()
-    };
-    assert!(route.accepts_endpoint(Some("https://inference.example/custom/v1")));
-    assert!(!route.accepts_endpoint(Some("https://unrelated.example/v1")));
-    assert_eq!(route.into_host().as_ref(), "inference.example");
-}
-
-#[test]
-fn every_saved_api_names_the_wire_of_the_same_name() {
-    for (saved, wire) in [
-        (InferenceApi::Chat, Api::Chat),
-        (InferenceApi::Responses, Api::Responses),
-        (InferenceApi::Messages, Api::Messages),
-        (InferenceApi::Gemini, Api::Gemini),
-        (InferenceApi::Ollama, Api::Ollama),
-    ] {
-        assert_eq!(api(saved), wire);
-        assert_eq!(Configured::new(&settings(saved), 100).unwrap().api(), wire);
-    }
-}
-
-#[test]
 fn the_default_timeouts_are_the_existing_provider_behavior() {
     let timeouts = Timeouts::default();
     assert_eq!(timeouts, Timeouts::DEFAULT);

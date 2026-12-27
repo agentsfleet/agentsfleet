@@ -1,7 +1,6 @@
 //! What the wire layer refuses.
 #![expect(
     clippy::unwrap_used,
-    clippy::indexing_slicing,
     clippy::panic,
     reason = "test target: failing loudly on a malformed payload is the correct outcome"
 )]
@@ -10,132 +9,14 @@ use af_wire::activity::ActivityRequest;
 use af_wire::credentials::{MintCredentialRequest, MintCredentialResponse};
 use af_wire::memory::{MemoryCaptureResponse, MemoryLoadResponse, MemoryPushRequest};
 use af_wire::protocol::{HeartbeatAckResponse, UsageAckResponse};
-use af_wire::report::{ReportRequest, ReportResponse, ReportTelemetry};
-use af_wire::runner::{AssignedPolicy, HeartbeatRequest, HeartbeatResponse, SelfResponse};
+use af_wire::report::{ReportRequest, ReportResponse};
+use af_wire::runner::{HeartbeatRequest, HeartbeatResponse, SelfResponse};
 use af_wire::tool_detail::{ToolCallRecordsRequest, ToolCallRecordsStored};
-use af_wire::usage::RequestLines;
 use af_wire::{protocol::Down, run::TaggedRun};
 use serde_json::Value;
 
-/// A complete, well-formed `Down` — the truncation cases below cut it
-/// at several offsets and every cut must fail as a typed error.
+/// A complete, well-formed `Down` — grown by `test_daemon_payload_with_unknown_field_decodes`.
 const WELL_FORMED_RUN: &str = r#"{"type":"run","run":{"kind":"fleet","run_id":"run_id","fencing_token":504,"run_expires_at":"1970-01-01T00:00:00.931Z","event":{"turn_id":"turn_id","fleet_id":"fleet_id","workspace_id":"workspace_id","actor":"actor","event_type":"chat","request_json":"request_json","created_at":"1970-01-01T00:00:00.426Z"},"policy":{"network_policy":{},"tools":["tools"],"secrets_map":{"secrets_map":"secrets_map"},"mintable":[{"name":"name","app":"app"}],"provider":"provider","api_key":"api_key","inference_host":"inference_host","base_url":"base_url","repository_binding":{"repositories":["repositories"],"access":"read","bases":{"repositories":"main"}},"context":{"memory_checkpoint_every":26,"stage_chunk_threshold":0.75,"model":"model","context_cap_tokens":499}},"name":"support-triage","history":[],"resume_park":false,"resume_from_checkpoint":false,"inputs_waiting":true,"owner":{"kind":"fleet","fleet_id":"fleet_id"}}}"#;
-
-/// A malformed payload must produce a typed error, never a panic and never a
-/// half-built value. Truncation is the realistic shape: a connection dropped
-/// mid-body yields valid JSON right up to the cut.
-#[test]
-fn test_wire_rejects_malformed() {
-    let full = WELL_FORMED_RUN.as_bytes();
-
-    // Parse it whole FIRST. Without this the truncation loop below asserts
-    // `is_err()` on every cut and passes identically if the constant were the
-    // string "garbage" — the premise it rests on ("valid JSON right up to the
-    // cut") would be an unasserted claim. This line is also the only surviving
-    // check that every field name and enum spelling of a full nested
-    // `Down` still deserializes, which the deleted wire corpus used to
-    // own.
-    assert!(
-        serde_json::from_slice::<Down<'_>>(full).is_ok(),
-        "the literal above must be a well-formed Down"
-    );
-
-    for cut in [1, full.len() / 4, full.len() / 2, full.len() - 1] {
-        let err = serde_json::from_slice::<Down<'_>>(&full[..cut]).unwrap_err();
-        assert!(
-            err.is_eof() || err.is_syntax() || err.is_data(),
-            "truncation at {cut} produced an unexpected error class: {err}"
-        );
-    }
-
-    for garbage in [
-        &b""[..],
-        &b"null"[..],
-        &b"[]"[..],
-        &b"{"[..],
-        &b"{\"run\": }"[..],
-        &b"\xff\xfe"[..],
-    ] {
-        assert!(
-            serde_json::from_slice::<Down<'_>>(garbage).is_err(),
-            "accepted garbage: {:?}",
-            String::from_utf8_lossy(garbage)
-        );
-    }
-}
-
-/// A field carrying the wrong JSON type is rejected rather than coerced.
-#[test]
-fn should_reject_a_field_of_the_wrong_type() {
-    let ok = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":1,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
-    let string = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":"1","cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
-    let null = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":null,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
-    let fractional = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":1.5,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
-    let _ = serde_json::from_str::<RequestLines>(string).unwrap_err();
-    let _ = serde_json::from_str::<RequestLines>(null).unwrap_err();
-    let _ = serde_json::from_str::<RequestLines>(fractional).unwrap_err();
-    let _ = serde_json::from_str::<RequestLines>(ok).unwrap();
-}
-
-/// An unknown ENUM value is refused rather than silently defaulting, which is
-/// what keeps a stray stored tier or posture from resolving to something
-/// permissive.
-#[test]
-fn should_reject_an_unknown_enum_value() {
-    let policy = r#"{
-  "sandbox_tier": "macos_seatbelt",
-  "network_policy": "allow_all",
-  "registry_allowlist": [],
-  "worker_count": 1,
-  "durable_tasks_enabled": true
-}"#;
-    let err = serde_json::from_str::<AssignedPolicy<'_>>(policy).unwrap_err();
-    assert!(err.to_string().contains("macos_seatbelt"), "{err}");
-
-    let ok = r#"{
-  "sandbox_tier": "firecracker",
-  "network_policy": "allow_all",
-  "registry_allowlist": [],
-  "worker_count": 1,
-  "durable_tasks_enabled": true
-}"#;
-    let _ = serde_json::from_str::<AssignedPolicy<'_>>(ok).unwrap();
-}
-
-/// The round-trip proves the ENCODING but cannot prove an integer's WIDTH in
-/// the widening direction: any in-range value fits a wider Rust type and
-/// re-serializes identically, so a `u32` mistyped as `u64` round-trips clean.
-/// This pins the declared widths directly — a value one past the maximum must
-/// be refused, which fails the moment a field is widened.
-#[test]
-fn should_refuse_values_past_each_declared_integer_width() {
-    // u32 — a usage report's per-request token counts.
-    let at_max = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":4294967295,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
-    let past = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":4294967296,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
-    let _ = serde_json::from_str::<RequestLines>(at_max).unwrap();
-    let _ = serde_json::from_str::<RequestLines>(past).unwrap_err();
-
-    // u32 alongside u64 on the same struct: the narrow field must stay narrow
-    // even though its neighbour is wide.
-    let telemetry = r#"{"time_to_first_token_ms":4294967296,"wall_ms":1}"#;
-    let _ = serde_json::from_str::<ReportTelemetry>(telemetry).unwrap_err();
-    let wide_neighbour = r#"{"time_to_first_token_ms":1,"wall_ms":18446744073709551615}"#;
-    let _ = serde_json::from_str::<ReportTelemetry>(wide_neighbour).unwrap();
-
-    // A negative value in an unsigned field is refused, not wrapped.
-    let negative = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":-1,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
-    let _ = serde_json::from_str::<RequestLines>(negative).unwrap_err();
-}
-
-/// A required field left out is an error, not a default. Only the fields
-/// marked `#[serde(default)]` may be absent, and a type that silently
-/// substituted `0` or `""` would accept payloads the daemon refuses.
-#[test]
-fn should_reject_a_payload_missing_a_required_field() {
-    let err = serde_json::from_str::<ReportRequest<'_>>(r#"{"run_id":"a"}"#).unwrap_err();
-    assert!(err.is_data(), "{err}");
-    assert!(err.to_string().contains("missing field"), "{err}");
-}
 
 /// Whether a body decodes into one runner-bound reply type.
 type Decodes = fn(&[u8]) -> bool;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { listModelEntriesActionMock, listSecretsActionMock, createModelEntryActionMock, replaceSecretActionMock, createSecretActionMock, entry, registry, renderTable } from "./helpers/models-registry-fixtures";
 
@@ -14,11 +14,11 @@ async function open(user: User) {
   return dialog;
 }
 
-async function fill(user: User, dialog: ReturnType<typeof within>) {
-  await user.type(dialog.getByLabelText("Provider"), "anthropic");
-  await user.type(dialog.getByLabelText("Model"), MODEL_ID);
-  await user.type(dialog.getByLabelText("Key name"), SAVED.name);
-  await user.type(dialog.getByLabelText("API key"), crypto.randomUUID());
+async function fill(_user: User, dialog: ReturnType<typeof within>) {
+  fireEvent.change(dialog.getByLabelText("Provider"), {target: {value: "anthropic"}});
+  fireEvent.change(dialog.getByLabelText("Model"), {target: {value: MODEL_ID}});
+  fireEvent.change(dialog.getByLabelText("Key name"), {target: {value: SAVED.name}});
+  fireEvent.change(dialog.getByLabelText("API key"), {target: {value: crypto.randomUUID()}});
 }
 
 function registration() {
@@ -65,8 +65,8 @@ describe("Models registry stored secrets", () => {
     const first = await open(user);
     await user.click(first.getByRole("button", {name: "Cancel"}));
     const reopened = await open(user);
-    await user.type(reopened.getByLabelText("Provider"), SAVED.provider);
-    await user.type(reopened.getByLabelText("Model"), MODEL_ID);
+    fireEvent.change(reopened.getByLabelText("Provider"), {target: {value: SAVED.provider}});
+    fireEvent.change(reopened.getByLabelText("Model"), {target: {value: MODEL_ID}});
     await user.click(reopened.getByRole("radio", {name: "Use saved key"}));
     await user.click(reopened.getByRole("combobox", {name: "Saved key"}));
     await user.click(screen.getByRole("option", {name: SAVED.name}));

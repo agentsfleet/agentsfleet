@@ -249,19 +249,6 @@ fn a_child_saved_running_is_restored_interrupted_and_a_closed_one_holds_no_seat(
     );
 }
 
-#[test]
-fn a_state_with_a_field_it_does_not_know_is_refused() {
-    let refused = serde_json::from_value::<DriveState>(json!({
-        "answers": [], "completed_steps": 0, "turns": 3
-    }))
-    .expect_err("an unknown field");
-
-    assert!(
-        refused.to_string().starts_with("unknown field `turns`"),
-        "{refused}"
-    );
-}
-
 /// A pause proves one run's children quiet; another run's save refuses it.
 #[tokio::test]
 async fn a_pause_from_another_run_saves_nothing() {

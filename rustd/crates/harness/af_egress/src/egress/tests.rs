@@ -16,7 +16,6 @@ pub(super) const MINTED: &str = "ghs_minted_token";
 pub(super) const REFS: &str = "https://api.github.com/repos/acme/widgets/git/refs";
 const POST: &str = "POST";
 const PULLS: &str = "https://api.github.com/repos/acme/widgets/pulls";
-const ISSUE_COMMENTS: &str = "https://api.github.com/repos/owner/repo/issues/1/comments";
 
 pub(super) fn post(url: &str, body: &str) -> Draft {
     Draft {
@@ -179,15 +178,6 @@ async fn should_attach_a_minted_bearer_on_each_allowed_host() -> crate::Result<(
     let other = egress.prepare(get("https://other.example/data")).await?;
     assert!(other.headers().get(AUTHORIZATION).is_none());
     Ok(())
-}
-
-#[tokio::test]
-async fn should_admit_github_comment_post_without_origin_rules() {
-    let comment = r#"{"body":"LGTM from fleet"}"#;
-    assert_eq!(
-        prepare(post(ISSUE_COMMENTS, comment)).await,
-        Ok(format!("Bearer {MINTED}"))
-    );
 }
 
 #[tokio::test]

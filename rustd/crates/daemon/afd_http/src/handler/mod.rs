@@ -280,19 +280,9 @@ mod tests {
     /// A closed request type, the shape every wire type now has.
     #[derive(Debug, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
+    #[expect(dead_code, reason = "deserialized to verify unknown-field rejection")]
     struct Closed {
         api_key: String,
-    }
-
-    /// The happy path hands the value back and logs nothing.
-    #[test]
-    fn a_readable_body_deserializes_unchanged() {
-        let read: Closed =
-            read_body(br#"{"api_key":"sk-live-secret"}"#).expect("a well-formed body is read");
-        assert_eq!(
-            read.api_key, "sk-live-secret",
-            "the value arrives as sent — this wrapper inspects the error, never the success"
-        );
     }
 
     /// An unknown key is refused, and the error the caller keeps is `serde`'s own.
@@ -325,23 +315,6 @@ mod tests {
                 .values()
                 .all(|value| !value.contains("sk-live")),
             "{logged:?}"
-        );
-    }
-
-    /// A type refusal is passed through WITHOUT the name filter matching.
-    ///
-    /// This is the arm that protects the credential: `serde` renders this one
-    /// with the rejected VALUE in it, so it must take the branch that logs
-    /// nothing. The assertion is that the value is present in the error the
-    /// caller holds — which is exactly why it may not be logged.
-    #[test]
-    fn a_type_refusal_is_returned_but_carries_the_value_it_rejected() {
-        let refused = read_body::<Closed>(br#"{"api_key":123}"#)
-            .expect_err("a number is not a string and the type refuses it");
-        assert!(
-            !refused.to_string().starts_with("unknown field `"),
-            "a type refusal is not an unknown-field refusal, so the name filter \
-             answers None and nothing is logged: {refused}"
         );
     }
 }

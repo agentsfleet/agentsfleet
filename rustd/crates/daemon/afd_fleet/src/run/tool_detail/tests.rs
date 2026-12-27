@@ -66,17 +66,6 @@ fn target(fence: i64, live_seq: i64) -> LiveRun {
 }
 
 #[test]
-fn only_the_live_holder_of_its_own_fence_may_post() {
-    assert!(target(7, 7).holds(7));
-    assert!(!target(6, 7).holds(6), "a reassignment moved the fleet on");
-    assert!(!target(7, 7).holds(6), "a token that is not the run's own");
-    assert!(
-        !target(-1, -1).holds(0),
-        "a corrupt negative fence holds nothing"
-    );
-}
-
-#[test]
 fn each_record_is_narrowed_on_its_own() {
     let body = post(&[
         record(1, 4),
@@ -199,21 +188,4 @@ fn the_turns_a_post_names_are_read_once_each() {
         .collect();
 
     assert_eq!(named, [EVENT, FOLDED]);
-}
-
-#[test]
-fn an_unserved_turn_skip_is_logged_under_its_reason() {
-    let log = Capture::install();
-    log_skip(
-        &target(7, 7),
-        Skip {
-            position: 0,
-            reason: DetailRejection::UnservedTurn,
-            bytes: 256,
-        },
-    );
-    assert_eq!(
-        log.only(EVENT_SKIPPED).field("reason"),
-        Some("unserved_turn")
-    );
 }

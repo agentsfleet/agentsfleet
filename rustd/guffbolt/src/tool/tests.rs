@@ -6,7 +6,7 @@ use std::future::ready;
 
 use serde_json::{Value, json};
 
-use guffbolt_ai::{Media, MediaType, ToolSpec};
+use guffbolt_ai::ToolSpec;
 
 use super::{Describe, ErrorCode, Tool, ToolFuture, ToolOutput, Tools};
 
@@ -123,32 +123,6 @@ fn a_failed_output_leads_with_its_code_and_a_code_equals_its_spelling() {
         Some(ErrorCode::new("sandbox_unavailable"))
     );
     assert_eq!(failed.exit_code, None);
-}
-
-#[test]
-fn every_code_the_harness_answers_is_spelled_as_the_model_reads_it() {
-    let spelled = [
-        (ErrorCode::NOT_OFFERED, "tool_not_offered"),
-        (ErrorCode::OUTPUT_LIMIT_REACHED, "output_limit_reached"),
-        (ErrorCode::INTERRUPTED, "interrupted"),
-        (ErrorCode::CHILD_CAP_REACHED, "child_cap_reached"),
-        (ErrorCode::CHILD_TOOL_NOT_HELD, "child_tool_not_held"),
-        (ErrorCode::CHILD_NOT_FOUND, "child_not_found"),
-    ];
-
-    for (code, spelling) in spelled {
-        assert_eq!(code.as_str(), spelling);
-        assert_eq!(code.to_string(), spelling);
-    }
-}
-
-#[test]
-fn a_media_part_rides_the_output_it_was_attached_to() {
-    let media = Media::new(MediaType::Webp, b"RIFF".as_slice().into());
-
-    let output = ToolOutput::succeeded("attached").with_media(media.clone());
-
-    assert_eq!(output.media, [media]);
 }
 
 #[test]

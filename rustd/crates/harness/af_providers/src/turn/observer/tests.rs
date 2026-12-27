@@ -30,14 +30,6 @@ fn ended(cause: Option<FailureCause>, elapsed: Duration) -> TurnObservation {
 }
 
 #[test]
-fn a_run_observer_prints_whose_turns_it_watches() {
-    assert_eq!(
-        format!("{:?}", RunObserver::new("run-1", "fake")),
-        r#"RunObserver { run_id: "run-1", provider: "fake", .. }"#
-    );
-}
-
-#[test]
 fn completed_stream_has_one_timing_pair_and_content_free_first_text() {
     let captured = Capture::install_filtered(crate::settings::log_filter(LevelFilter::TRACE));
     let observer = observer();

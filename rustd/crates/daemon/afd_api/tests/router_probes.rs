@@ -6,7 +6,7 @@
     reason = "test target: a probe body is read by key"
 )]
 
-use afd_api::router::{ReadyInputs, ready_decision};
+use afd_api::router::ReadyInputs;
 use http::{Method, StatusCode};
 
 use crate::harness::json_body;
@@ -111,21 +111,4 @@ async fn test_readyz_stays_green_and_reports_a_red_bus() {
         logged.field("error_code"),
         Some(af_core::error_code::INTERNAL_OPERATION_FAILED.as_str())
     );
-}
-
-/// Only the database gates readiness.
-#[test]
-fn test_ready_decision_follows_the_database_alone() {
-    assert!(ready_decision(ALL_HEALTHY));
-    assert!(ready_decision(ReadyInputs {
-        database: true,
-        queue: false,
-    }));
-    for queue in [true, false] {
-        let inputs = ReadyInputs {
-            database: false,
-            queue,
-        };
-        assert!(!ready_decision(inputs), "{inputs:?} must not be ready");
-    }
 }

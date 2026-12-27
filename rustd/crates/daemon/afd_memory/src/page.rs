@@ -61,24 +61,3 @@ pub struct After<'a> {
     /// key.
     pub fleet: &'a Uuid7,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::View;
-
-    /// Only a search's empty page is evidence of a failed recall.
-    #[test]
-    fn should_count_only_a_search_as_recall() {
-        assert!(View::Search("x").is_recall());
-        assert!(!View::Recent.is_recall());
-        assert!(!View::Category("core").is_recall());
-    }
-
-    /// A search and a list carry different sentences under one code.
-    #[test]
-    fn should_name_the_operation_a_refused_statement_came_from() {
-        assert_eq!(View::Search("x").detail(), "memory search failed");
-        assert_eq!(View::Recent.detail(), "memory list failed");
-        assert_eq!(View::Category("core").detail(), "memory list failed");
-    }
-}

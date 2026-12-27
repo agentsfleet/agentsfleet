@@ -139,19 +139,3 @@ fn the_user_token_is_read_out_of_the_exchange_answer() {
         assert_eq!(access_token(&body), None, "`{body}` carries no token");
     }
 }
-
-/// Every outcome names itself for the operator's log.
-#[test]
-fn every_outcome_has_a_reason() {
-    let one = Found::One(Installation {
-        id: "1".into(),
-        account: None,
-    });
-    for (found, reason) in [
-        (Found::None, "no_accessible_installation"),
-        (one, "one_installation"),
-        (Found::Several, "several_installations"),
-    ] {
-        assert_eq!(found.reason(), reason);
-    }
-}

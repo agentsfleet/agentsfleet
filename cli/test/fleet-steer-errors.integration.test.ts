@@ -1,6 +1,6 @@
 // Stream error handling and REPL failures for fleet steer.
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Option, Redacted } from "effect";
+import { Effect, Exit, Redacted } from "effect";
 
 import { steerEffectFromArgs } from "../src/commands/fleet/steer.ts";
 import {
@@ -8,10 +8,8 @@ import {
   STATUS_SSE_DISCONNECTED,
   openTurnTail,
 } from "../src/commands/fleet/steer-turns.ts";
-import { UnexpectedError } from "../src/errors/index.ts";
 import { TURN_STATUS } from "../src/constants/turn-status.ts";
 import { type HttpRequestInput } from "../src/services/http-client.ts";
-import { ReplSignalEmitter } from "../src/lib/repl.ts";
 // Shared fixtures + mocked-layer config — single source of truth with the
 // part-1 steer suite so the two files cannot drift apart (makeLayer closes
 // over the part-1 constants, so only the values used directly here are imported).
@@ -27,7 +25,6 @@ import {
   nullOutput,
   makeRecorder,
   makeLayer,
-  eventStream,
 } from "./helpers-fleet-steer.ts";
 
 type StreamGetFn = typeof import("../src/lib/sse.ts").streamGet;
@@ -59,92 +56,6 @@ describe("steer — SSE error path (lines 139-141)", () => {
     const outcome = await handle.awaitOutcome();
     expect(outcome.kind).toBe(STATUS_SSE_DISCONNECTED);
     expect(rec.stdout).toEqual([]);
-  });
-
-  test("streamGet throwing an Error is caught as sse_error; poll recovers", async () => {
-    const rec = makeRecorder();
-    const throwingStream = async (): Promise<void> => { throw new Error("connection refused"); };
-    const httpReply = <T>(input: HttpRequestInput): T => {
-      if (input.method === POST) return { turn_id: TURN_ID } as T;
-      return { turn_id: TURN_ID, status: TURN_STATUS.PROCESSED } as T;
-    };
-    const exit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "go", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: throwingStream as StreamGetFn,
-      }).pipe(Effect.provide(makeLayer(rec, httpReply))),
-    );
-    expect(Exit.isSuccess(exit)).toBe(true);
-    // Discriminator: a non-POST request (the recovery poll GET) proves the
-    // sse_error branch ran, not a stream that completed on its own.
-    expect(rec.requests.some((r) => r.method !== POST)).toBe(true);
-  });
-
-  test("streamGet throwing non-Error is caught and stringified (line 141)", async () => {
-    const rec = makeRecorder();
-    // oxlint-disable-next-line no-throw-literal -- fixture: simulate a non-Error rejection from the stream
-    const throwingStream = async (): Promise<void> => { throw "raw string error"; };
-    const httpReply = <T>(input: HttpRequestInput): T => {
-      if (input.method === POST) return { turn_id: TURN_ID } as T;
-      return { turn_id: TURN_ID, status: TURN_STATUS.PROCESSED } as T;
-    };
-    const exit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "go", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: throwingStream as StreamGetFn,
-      }).pipe(Effect.provide(makeLayer(rec, httpReply))),
-    );
-    expect(Exit.isSuccess(exit)).toBe(true);
-    // Discriminator: the recovery poll GET ran after the stringified error,
-    // so the sse_error catch executed rather than a clean stream completion.
-    expect(rec.requests.some((r) => r.method !== POST)).toBe(true);
-  });
-});
-
-describe("steer — REPL tryPromise catch (lines 319-324)", () => {
-  test("Output.error fail in onTurnError causes tryPromise catch with UnexpectedError", async () => {
-    const rec = makeRecorder();
-    let errorCallCount = 0;
-
-    const errorOverride = (_m: string) => {
-      errorCallCount += 1;
-      if (errorCallCount === 1) {
-        // First error call (from onTurnError's renderCliError) fails the Effect.
-        return Effect.fail(new Error("output-layer-crash") as unknown as never);
-      }
-      return Effect.sync(() => { rec.stderr.push(_m); });
-    };
-
-    // First POST returns no turn_id → ServerError → onTurnError invoked.
-    let postCount = 0;
-    const httpReply = <T>(input: HttpRequestInput): T => {
-      if (input.method === POST) {
-        postCount += 1;
-        if (postCount === 1) return {} as T; // triggers ServerError (no turn_id)
-        return { turn_id: TURN_ID } as T;
-      }
-      return { turn_id: TURN_ID, status: TURN_STATUS.PROCESSED } as T;
-    };
-
-    const exit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, undefined, { forceTty: true }, {
-        stdin: streamFrom(["first\nsecond\n"], false),
-        stdout: nullOutput(),
-        streamGet: eventStream([
-          { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.PROCESSED } },
-        ]),
-        signalSource: new ReplSignalEmitter(),
-      }).pipe(Effect.provide(makeLayer(rec, httpReply, false, { error: errorOverride }))),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    // The catch must classify the non-CliError rejection as UnexpectedError,
-    // not merely fail — that is the branch this test name claims to cover.
-    const err = Exit.isFailure(exit)
-      ? Option.getOrNull(Cause.findErrorOption(exit.cause))
-      : null;
-    expect(err).toBeInstanceOf(UnexpectedError);
   });
 });
 

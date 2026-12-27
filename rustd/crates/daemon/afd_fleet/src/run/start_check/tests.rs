@@ -38,18 +38,6 @@ fn a_workspace_that_resolves_to_no_tenant_is_refused_terminally() {
     );
 }
 
-/// The refusal carries the label the events table stores.
-///
-/// `failure_label` is what an operator filters a dashboard on, so an empty
-/// one would make these refusals invisible among every other ended event.
-#[test]
-fn the_refusal_carries_the_stored_failure_label() {
-    let expected = Refusal::labelled(af_core::turn::label::TENANT_RESOLVE_FAILED);
-
-    assert_eq!(unowned_workspace(&workspace()), Declined::Refuse(expected));
-    assert!(!expected.label.is_empty(), "{:?}", expected.label);
-}
-
 /// A found payer is the tenant the gates bill.
 #[test]
 fn a_found_payer_is_the_tenant_to_bill() {

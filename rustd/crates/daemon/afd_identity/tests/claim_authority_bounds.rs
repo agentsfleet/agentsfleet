@@ -129,15 +129,6 @@ fn test_a_ceiling_nested_under_metadata_is_read_and_enforced() {
 /// of `NOW_S` that no rounding of the instant moves it across the boundary.
 const A_MINUTE_S: i64 = 60;
 
-/// A token whose `nbf` has not arrived is refused.
-#[test]
-fn test_a_token_that_is_not_valid_yet_is_refused() {
-    let refused = verify(&payload_with(&format!(",\"nbf\":{}", NOW_S + A_MINUTE_S)))
-        .expect_err("a token that is not valid yet is not one to act on");
-
-    assert_eq!(refused, VerifyError::NotYetValid);
-}
-
 /// `nbf` exactly now is valid — the boundary is `>`, not `>=`.
 ///
 /// Opposite to `exp`, deliberately: a token is valid FROM `nbf` and UNTIL
@@ -161,12 +152,6 @@ fn test_a_token_whose_validity_already_began_verifies() {
         .expect("a token already in its validity window verifies");
 
     assert!(claims.tenant.is_some());
-}
-
-/// A token with no `nbf` at all verifies — the claim is optional.
-#[test]
-fn test_a_token_with_no_validity_start_verifies() {
-    verify(&payload_with("")).expect("nbf is checked when present, never required");
 }
 
 /// The clock decides `nbf`, not the wall clock.

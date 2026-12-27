@@ -102,8 +102,13 @@ fn asked(leaf: &tempfile::TempDir) -> String {
 /// A client of a guest agent serving `root`, every process it starts placed
 /// in `tenant`'s leaf, and each method the client calls, in the order the
 /// guest agent is sent them: a relay between the two reads every call's line
-/// on its way.
-fn tapped(root: &Path, tenant: Arc<Tenant>) -> (Client, Arc<Mutex<Vec<String>>>) {
+/// on its way. When `stall_method` is named, matching calls are recorded and
+/// held unanswered so deadline tests do not race an immediate guest reply.
+fn tapped_with_stall(
+    root: &Path,
+    tenant: Arc<Tenant>,
+    stall_method: Option<&'static str>,
+) -> (Client, Arc<Mutex<Vec<String>>>) {
     let (ours, relayed) = std::os::unix::net::UnixStream::pair().unwrap();
     let (relaying, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
     let server = afg_agent::streamed(on_runtime(theirs)).with_tenant(tenant);
@@ -119,12 +124,20 @@ fn tapped(root: &Path, tenant: Arc<Tenant>) -> (Client, Arc<Mutex<Vec<String>>>)
         while let Ok(Some(line)) = lines.next_line().await {
             let call: serde_json::Value = serde_json::from_str(&line).unwrap();
             let method = call.get("method").and_then(serde_json::Value::as_str);
-            heard.lock().unwrap().push(method.unwrap().to_owned());
+            let name = method.unwrap().to_owned();
+            heard.lock().unwrap().push(name.clone());
+            if stall_method == Some(name.as_str()) {
+                std::future::pending::<()>().await;
+            }
             let line = format!("{line}\n");
             to_agent.write_all(line.as_bytes()).await.unwrap();
         }
     });
     (Client::connected(ours, Sizes::DEFAULT).unwrap(), called)
+}
+
+fn tapped(root: &Path, tenant: Arc<Tenant>) -> (Client, Arc<Mutex<Vec<String>>>) {
+    tapped_with_stall(root, tenant, None)
 }
 
 /// An allowed plan changed to another hands the guest the new allowlist's
@@ -153,9 +166,11 @@ async fn an_allowed_plan_changed_to_another_sends_the_new_hosts_file() {
 async fn a_sync_past_its_deadline_fails_the_park() {
     let root = tempfile::tempdir().unwrap();
     let (leaf, tenant) = tenant(true);
-    let (client, _called) = tapped(root.path(), tenant);
+    let (client, _called) = tapped_with_stall(root.path(), tenant, Some("fs/sync"));
 
-    let outran = synced(&client, Duration::ZERO).await.unwrap_err();
+    let outran = synced(&client, Duration::from_millis(25))
+        .await
+        .unwrap_err();
 
     assert_eq!(
         outran.told(),

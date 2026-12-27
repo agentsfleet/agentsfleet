@@ -193,13 +193,6 @@ it("prioritizes earliest next wake-up, hides expired entries and labels unnamed 
   expect(screen.getAllByRole("group")).toHaveLength(3);
 });
 
-it("ignores a read rejection after the fleet has unmounted", async () => {
-  const pending = Promise.withResolvers<Response>(); vi.stubGlobal("fetch", vi.fn(() => pending.promise));
-  const view = mount(); fireEvent.click(screen.getByRole("button", {name: "Edit wake-up"}));
-  view.unmount(); await act(async () => pending.reject(new Error("Connection closed")));
-  expect(screen.queryByRole("alert")).toBeNull(); expect(mocks.refresh).not.toHaveBeenCalled();
-});
-
 it.each([
   {before: "active", after: "paused", action: "Pause wake-up", confirmed: "Resume wake-up"},
   {before: "paused", after: "active", action: "Resume wake-up", confirmed: "Pause wake-up"},

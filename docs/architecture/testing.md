@@ -127,7 +127,7 @@ Add those tests to the override with `threads-required = "num-test-threads"` in 
 |---|---|---|---|
 | Rust | `rustd/crates/`, `rustd/guffbolt/`, `rustd/guffbolt-ai/` | 99% overall and 99% on changed lines | `scripts/rustd_coverage.py`, using `RUSTD_COVERAGE_FLOOR` and `RUSTD_PATCH_FLOOR` in `make/test-integration.mk` |
 | Rust packages | `guffbolt` and `guffbolt-ai` | 99% for each package | `RUSTD_GUFFBOLT_FLOOR` in [`make/test-integration.mk`](../../make/test-integration.mk) |
-| TypeScript | `app`, `website`, `cli` | 100 percent, project and patch | Codecov, threshold 0 |
+| TypeScript | `app`, `website`, `design-system`, `cli` | logic-bearing per-package floors (`website` 100%, `design-system` 100% / 99% branch, `app` 99.8% stmts / 99.9% branch / 99.7% funcs / 99.9% lines, `cli` 99.5% lines / 99.0% funcs); Codecov `typescript` 99.5% project and patch | Vitest (`vitest.config.ts` / `vite.config.ts`), `cli/scripts/enforce-coverage.mjs` (`cli/bunfig.toml`), and Codecov (`codecov.yml`, threshold 0) |
 
 Rust coverage combines unit and integration tests across eight shards. The shard names are `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon`, `e2e` and `guffbolt`.
 

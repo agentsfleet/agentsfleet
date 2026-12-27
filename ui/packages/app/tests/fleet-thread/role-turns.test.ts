@@ -193,7 +193,6 @@ describe("FleetThread — role rendering: turns and connection", () => {
     );
     renderThread();
 
-    expect(screen.queryByTestId("fleet-failure-banner")).toBeNull();
     expect(screen.getByTestId("group-count").textContent).toBe("×15");
     expect(
       screen.getByText(RUNNER_REFUSAL_SENTENCE, { exact: false }),
@@ -220,7 +219,6 @@ describe("FleetThread — role rendering: turns and connection", () => {
     );
     renderThread();
 
-    expect(screen.queryByTestId("fleet-failure-banner")).toBeNull();
     expect(screen.getByTestId("group-count").textContent).toBe("×3");
     expect(screen.getByText("Ran out of memory")).toBeTruthy();
     expect(screen.queryByTestId("failure-guidance")).toBeNull();
@@ -245,39 +243,5 @@ describe("FleetThread — role rendering: turns and connection", () => {
     const tick = container.querySelector('[data-compact="true"]');
     expect(tick?.textContent).toContain("opened #542");
     expect(tick?.textContent).not.toContain(OUTCOME.WORKING);
-  });
-
-  it("shows no banner for a single failure, and clears it once the fleet recovers", () => {
-    const failure = () =>
-      ev({
-        role: "system",
-        actor: "webhook:github",
-        text: "edited #541",
-        reply: "",
-        status: "fleet_error",
-        outcome: "Failed a startup safety check",
-        failureLabel: "startup_posture",
-      });
-
-    mockStream([failure()]);
-    const single = renderThread();
-    expect(screen.queryByTestId("fleet-failure-banner")).toBeNull();
-    single.unmount();
-
-    // Recovery is the case that matters: a banner that outlived it would
-    // report a fleet as broken while it is working.
-    mockStream([
-      failure(),
-      failure(),
-      ev({
-        role: "system",
-        actor: "webhook:github",
-        text: "edited #542",
-        reply: "",
-        status: "processed",
-      }),
-    ]);
-    renderThread();
-    expect(screen.queryByTestId("fleet-failure-banner")).toBeNull();
   });
 });

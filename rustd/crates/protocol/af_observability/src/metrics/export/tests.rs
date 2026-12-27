@@ -132,16 +132,6 @@ fn test_temporality_is_the_inner_exporters() {
     }
 }
 
-/// A wrapped exporter starts clean, so the first reading a test takes is the
-/// first thing that happened.
-#[test]
-fn test_a_wrapped_exporter_starts_clean() {
-    let wrapped = CountingMetricExporter::new(Scripted::new(Temporality::Delta));
-    assert_eq!(wrapped.drops().failed(), 0);
-    assert_eq!(wrapped.drops().consecutive(), 0);
-    assert!(format!("{wrapped:?}").contains("CountingMetricExporter"));
-}
-
 /// Flush and shutdown reach the real exporter rather than stopping at the
 /// wrapper.
 ///

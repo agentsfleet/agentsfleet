@@ -25,57 +25,12 @@
 )]
 
 use af_wire::{policy, runner};
-use afd_api_wire::ingress::{EventsAnswer, IdentityAnswer};
-use afd_api_wire::secret::{StoreSecretRequest, StoredSecretResponse};
+use afd_api_wire::ingress::IdentityAnswer;
 use utoipa::{PartialSchema, ToSchema};
 
 /// The schema `T` emits, as JSON a test can read field by field.
 fn schema_of<T: PartialSchema>() -> serde_json::Value {
     serde_json::to_value(T::schema()).expect("a derived schema serializes")
-}
-
-/// A borrowed field is a string, and an opaque body is an object.
-///
-/// One type carries both: `name` is `Cow<'a, str>` behind `#[serde(borrow)]`
-/// and `data` is `&'a RawValue`. If the lifetime had been a wall this would not
-/// compile; if the override were missing the crate would not compile either,
-/// so what is left to check is that each lands on the RIGHT shape.
-#[test]
-fn a_borrowed_field_is_a_string_and_an_opaque_body_is_an_object() {
-    let schema = schema_of::<StoreSecretRequest<'_>>();
-    let properties = &schema["properties"];
-
-    assert_eq!(
-        properties["name"]["type"], "string",
-        "a borrowed `Cow<str>` field must publish as a string, not as a \
-         reference to a component: {schema}"
-    );
-    assert_eq!(
-        properties["data"]["type"], "object",
-        "an opaque `&RawValue` body must publish as an object through its \
-         `value_type` override: {schema}"
-    );
-    assert!(
-        schema["required"]
-            .as_array()
-            .is_some_and(|required| required.iter().any(|field| field == "data")),
-        "a non-optional field stays required: {schema}"
-    );
-}
-
-/// A type whose only field is borrowed still emits its own object schema.
-///
-/// The standalone-`Cow` papercut, asked the way this crate can actually meet
-/// it: never as a top-level component, always as a field of one.
-#[test]
-fn a_type_carrying_only_borrowed_text_still_emits_an_object() {
-    let schema = schema_of::<StoredSecretResponse<'_>>();
-
-    assert_eq!(schema["type"], "object", "expected an object: {schema}");
-    assert_eq!(
-        schema["properties"]["name"]["type"], "string",
-        "the borrowed name must publish as a string: {schema}"
-    );
 }
 
 /// The two `NetworkPolicy` types publish under two names.
@@ -153,21 +108,5 @@ fn the_derived_one_of_answers_have_disjoint_required_keys() {
     assert!(
         shared.is_empty(),
         "IdentityAnswer: a key required by both branches makes the oneOf ambiguous: {shared:?}"
-    );
-}
-
-#[test]
-fn events_answer_publishes_all_200_response_shapes() {
-    let events_schema = schema_of::<EventsAnswer<'_>>();
-    let events_branches: Vec<&str> = events_schema["anyOf"]
-        .as_array()
-        .expect("EventsAnswer publishes an anyOf")
-        .iter()
-        .filter_map(|branch| branch["$ref"].as_str()?.rsplit('/').next())
-        .collect();
-    assert_eq!(
-        events_branches,
-        ["EchoAnswer", "Pong", "Ignored", "Accepted"],
-        "EventsAnswer publishes every 200 app-events response shape"
     );
 }

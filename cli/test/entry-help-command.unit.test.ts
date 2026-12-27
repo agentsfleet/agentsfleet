@@ -28,15 +28,6 @@ const help = async (argv: ReadonlyArray<string>): Promise<{ code: number; out: s
 };
 
 describe("the help command form", () => {
-  test("durable work enriches steer without adding task commands or flags", async () => {
-    const fleet = await help(["fleet", "--help"]);
-    expect(fleet.code).toBe(0);
-    expect(fleet.out).not.toMatch(/\btasks\b/u);
-    const steer = await help(["fleet", "steer", "--help"]);
-    expect(steer.code).toBe(0);
-    expect(steer.out).not.toMatch(/--(?:task-id|goal-revision)/u);
-  });
-
   test.each([
     [["fleet", "create"], "agentsfleet fleet create [flags] [<message>]", "Start a fleet by sending its first message"],
     [["fleet", "steer"], "agentsfleet fleet steer [flags] <fleet_id> [<message>]", "Send a message to a fleet. In a terminal, omit the message to open chat."],

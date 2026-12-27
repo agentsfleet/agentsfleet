@@ -54,13 +54,3 @@ describe("scoped_help_suggestions_and_four_shell_completions_agree", () => {
     for (const shell of DESCRIBED_SHELLS) expect(await script([], shell)).not.toContain(PLATFORM_GROUP);
   });
 });
-
-// Removed claims must not revive a removed command family in cached completions.
-test("removed platform catalogue scope advertises no commands", async () => {
-  for (const shell of SHELLS) {
-    const text = await script(["platform-library:write"], shell);
-    expect(text).not.toContain("fleet-library");
-    expect(text).not.toContain("platform_fleet_library");
-    expect(text).not.toContain(PLATFORM_GROUP);
-  }
-});

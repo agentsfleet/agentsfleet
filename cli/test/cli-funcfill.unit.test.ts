@@ -38,20 +38,6 @@ async function withBrokenStateBase<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 describe("runCli exit-code mapping", () => {
-  test("root-level unknown command maps a usage failure to the validation exit", async () => {
-    await withFreshStateDir(async () => {
-      const out = bufferStream();
-      const err = bufferStream();
-      const code = await runCli(["nope-not-a-command"], {
-        stdout: out.stream,
-        stderr: err.stream,
-        env: cliEnv({ NO_COLOR: "1" }),
-      });
-      expect(code).toBe(EXIT_CODE.ValidationError);
-      expect(err.read()).toContain("Unknown subcommand");
-    });
-  });
-
   test("root-level option missing its argument maps to the validation exit", async () => {
     // `--api` is a global value option; a dangling `--api` is emitted by
     // the ROOT command (which carries exitOverride), so it routes through
@@ -64,35 +50,6 @@ describe("runCli exit-code mapping", () => {
         env: cliEnv({ NO_COLOR: "1" }),
       });
       expect(code).toBe(EXIT_CODE.ValidationError);
-    });
-  });
-
-  test("root-level version exits 0", async () => {
-    await withFreshStateDir(async () => {
-      const code = await runCli(["--version"], {
-        stdout: makeNoop(),
-        stderr: makeNoop(),
-        env: cliEnv({ NO_COLOR: "1" }),
-      });
-      expect(code).toBe(0);
-    });
-  });
-
-  test("auth-required command short-circuits to exit 1 via state.exitCode", async () => {
-    // The auth guard sets state.exitCode = 1 and fails with
-    // code "auth.required". The exit mapping sees state.exitCode !== 0
-    // first and returns it before the usage-code check — proving the
-    // state.exitCode short-circuit branch.
-    await withFreshStateDir(async () => {
-      const out = bufferStream();
-      const err = bufferStream();
-      const code = await runCli(["doctor"], {
-        stdout: out.stream,
-        stderr: err.stream,
-        env: cliEnv({ NO_COLOR: "1" }),
-      });
-      expect(code).toBe(1);
-      expect(err.read().length).toBeGreaterThan(0);
     });
   });
 

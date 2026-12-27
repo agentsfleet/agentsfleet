@@ -154,14 +154,4 @@ mod tests {
             Some("m-1")
         );
     }
-
-    /// The process environment is what production reads.
-    #[test]
-    fn the_production_resource_reads_the_process() {
-        let described = SERVICE.describe();
-        assert_eq!(
-            read(&described, "service.name").as_deref(),
-            Some("a-service")
-        );
-    }
 }

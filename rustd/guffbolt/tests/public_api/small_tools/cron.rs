@@ -159,34 +159,3 @@ fn due_refuses_a_kept_timer_whose_expression_no_longer_reads() {
         "{refused}"
     );
 }
-
-#[test]
-fn every_backend_has_the_name_a_refusal_reads() {
-    let names: Vec<String> = [
-        Backend::Env,
-        Backend::Sessions,
-        Backend::Outbound,
-        Backend::Memory,
-        Backend::Scheduler,
-        Backend::Channel,
-        Backend::Notifier,
-        Backend::Agents,
-    ]
-    .iter()
-    .map(ToString::to_string)
-    .collect();
-
-    assert_eq!(
-        names,
-        [
-            "env",
-            "sessions",
-            "outbound",
-            "memory",
-            "scheduler",
-            "channel",
-            "notifier",
-            "agents"
-        ]
-    );
-}

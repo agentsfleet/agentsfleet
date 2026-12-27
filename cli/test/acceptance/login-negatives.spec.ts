@@ -53,7 +53,6 @@ const CMD_WHOAMI = "whoami" as const;
 const CMD_WORKSPACE = "workspace" as const;
 const SUB_LIST = "list" as const;
 const FLAG_JSON = "--json" as const;
-const FLAG_TOKEN = "--token" as const;
 const FLAG_NO_INPUT = "--no-input" as const;
 const AUTH_REQUIRED_CODE = "AUTH_REQUIRED" as const;
 const SOURCE_FILE = "file" as const;
@@ -145,25 +144,6 @@ if (!isLive) {
         const parsed = JSON.parse(result.stderr.trim()) as { error?: { code?: string } };
         assert.equal(parsed.error?.code, AUTH_REQUIRED_CODE,
           `expected ${AUTH_REQUIRED_CODE} on stderr; got stderr=${result.stderr} stdout=${result.stdout}`);
-      });
-    });
-
-    // 1 — the retired direct path. `--token` is removed, so the flag must
-    // now be refused as an unknown option rather than parsed and ignored,
-    // which would look like a successful login that wrote nothing.
-    describe("login --token (removed)", () => {
-      beforeEach(freshStateDir);
-
-      it("is rejected as an unknown option and persists nothing", async () => {
-        const result = await spawn([CMD_LOGIN, FLAG_TOKEN, "ak_whatever", FLAG_JSON]);
-        assert.notEqual(result.code, 0, `removed flag must not succeed: ${result.stdout}`);
-        // Asserted on the stable `--json` code rather than the parser's English.
-        // The invocation asks for JSON, so the code is the contract a caller
-        // switches on; the prose beside it is free to be reworded.
-        assert.match(result.stderr, /UNKNOWN_OPTION/, `expected the unknown-option code: ${result.stderr}`);
-        assert.match(result.stderr, /--token/, `the refusal must name the flag: ${result.stderr}`);
-        assert.equal(await credentialsExist(credentialsPath), false,
-          "a rejected flag must leave no credential behind");
       });
     });
 

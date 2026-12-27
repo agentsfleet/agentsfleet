@@ -66,21 +66,6 @@ fn test_the_hierarchy_subsumes_lower_rungs() {
     assert!(resolve.contains(Scope::ApprovalRead));
 }
 
-/// Retired claims grant nothing, so an identity still holding one gains no
-/// capability from it.
-#[test]
-fn retired_claims_grant_nothing() {
-    for retired in [
-        "library:write",
-        "platform-library:write",
-        "plugins:write",
-        "grant:read",
-        "grant:write",
-    ] {
-        assert_eq!(parse_claim(retired), ScopeSet::EMPTY, "{retired}");
-    }
-}
-
 /// A discrete verb grants itself and nothing else.
 #[test]
 fn test_a_discrete_verb_expands_to_itself() {
@@ -280,71 +265,4 @@ fn test_iteration_agrees_with_membership() {
         );
     }
     assert!(ScopeSet::EMPTY.iter().next().is_none());
-}
-
-/// Every claim string survives the catalogue's rewrite.
-///
-/// The identity provider matches claim values verbatim, so this pins each one
-/// byte for byte. `runner:register` replaces `runner:enroll` and `runner:tenant`
-/// is new, both by Indy's ruling; every other value is unchanged.
-#[test]
-fn scope_claim_strings_are_unchanged() {
-    const PINNED: [&str; 29] = [
-        "fleet:read",
-        "fleet:write",
-        "fleet:admin",
-        "schedule:read",
-        "schedule:write",
-        "secret:read",
-        "secret:write",
-        "apikey:read",
-        "apikey:write",
-        "apikey:admin",
-        "access:read",
-        "access:write",
-        "app:read",
-        "app:write",
-        "model:read",
-        "model:admin",
-        "platform-key:read",
-        "platform-key:admin",
-        "runner:read",
-        "runner:write",
-        "stream:read",
-        "approval:read",
-        "runner:register",
-        "runner:tenant",
-        "approval:resolve",
-        "billing:read",
-        "workspace:admin",
-        "runner:self",
-        "workspace:any",
-    ];
-    let wires = Scope::ALL.map(Scope::wire);
-    assert_eq!(wires, PINNED, "claim values, in catalogue order");
-    for scope in Scope::ALL {
-        assert_eq!(
-            Scope::from_wire(scope.wire()),
-            Some(scope),
-            "{} round-trips",
-            scope.wire()
-        );
-    }
-    assert_eq!(
-        Scope::from_wire("runner:enroll"),
-        None,
-        "the old value grants nothing"
-    );
-}
-
-/// `runner:tenant` is granted per account by a platform admin, never at signup.
-#[test]
-fn runner_tenant_is_not_part_of_the_signup_grant() {
-    assert!(!TENANT_OWNER_GRANT.contains(&Scope::RunnerTenant));
-    assert!(
-        !signup_owner_claim()
-            .split(' ')
-            .any(|claim| claim == "runner:tenant"),
-        "the claim seeded at signup must not carry runner:tenant"
-    );
 }

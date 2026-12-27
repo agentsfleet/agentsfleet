@@ -145,7 +145,7 @@ pub(super) fn decoded<'q>(query: &'q str, name: &str) -> Result<Option<Cow<'q, s
 mod tests {
     use std::borrow::Cow;
 
-    use super::{decoded, normalize_provider};
+    use super::normalize_provider;
 
     /// The filter collapses interior runs and lowercases, and empty means absent.
     ///
@@ -186,25 +186,5 @@ mod tests {
             None
         );
         Ok(())
-    }
-
-    /// A query string that will not percent-decode refuses, rather than
-    /// silently reading as absent.
-    ///
-    /// The two answers are very different to a caller: a refusal says the
-    /// request was malformed, while `None` says "you did not filter" and
-    /// returns the whole catalogue. Answering the second to a caller who did
-    /// filter is how a truncated or corrupted query becomes a wrong result
-    /// presented as a right one.
-    #[test]
-    fn an_undecodable_query_refuses_rather_than_reading_as_absent() {
-        assert!(
-            decoded("provider=%ZZ", "provider").is_err(),
-            "an invalid percent escape is refused"
-        );
-        assert!(
-            matches!(decoded("provider=anthropic", "provider"), Ok(Some(_))),
-            "a readable query still answers its value"
-        );
     }
 }

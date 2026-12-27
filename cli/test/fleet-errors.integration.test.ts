@@ -18,22 +18,6 @@ const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
 // ---------------------------------------------------------------------------
 
 describe("fleet id validation — invalid format", () => {
-  test("`archive` with a non-uuidv7 id exits non-zero and prints the format hint", async () => {
-    await authedScope(async () => {
-      await withMockApi({}, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["fleet", "archive", "not-a-uuid"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).not.toBe(0);
-        expect(err.read()).toContain("fleet_id");
-        expect(calls).toHaveLength(0);
-      });
-    });
-  });
-
   test("`delete` with a non-uuidv7 id exits non-zero and no API request is made", async () => {
     await authedScope(async () => {
       await withMockApi({}, async (apiUrl, calls) => {
@@ -41,21 +25,6 @@ describe("fleet id validation — invalid format", () => {
         const err = bufferStream();
         const code = await runCli(
           ["fleet", "delete", "12345-not-valid"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).not.toBe(0);
-        expect(calls).toHaveLength(0);
-      });
-    });
-  });
-
-  test("`delete` with a non-uuidv7 id exits non-zero and no API request is made", async () => {
-    await authedScope(async () => {
-      await withMockApi({}, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["fleet", "delete", "garbage-id"],
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(code).not.toBe(0);

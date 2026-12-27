@@ -1,9 +1,6 @@
 // Unit coverage for the steer event tail (openTurnTail): the pre-id buffer
-// (replay order, foreign/id-less drop, nothing dropped past the retired
-// frame and byte caps), the post-promote
-// live path, tail lifecycle on success / late error / abort, and the
-// subscription-ready gate. Split from fleet-steer-linecov.unit.test.ts when
-// that file crossed the size cap.
+// (replay order, foreign/id-less drop), the post-promote live path, tail
+// lifecycle on success / late error / abort, and the subscription-ready gate.
 
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit, Redacted } from "effect";
@@ -16,7 +13,6 @@ import {
   STATUS_COMPLETE,
   STATUS_SSE_DISCONNECTED,
   openTurnTail,
-  TAIL_OPEN_MAX_WAIT_MS,
 } from "../src/commands/fleet/steer-turns.ts";
 import { TURN_STATUS } from "../src/constants/turn-status.ts";
 import type { HttpRequestInput } from "../src/services/http-client.ts";
@@ -260,14 +256,14 @@ describe("steer — a tail that never becomes ready is closed and the poll decid
         stdin: streamFrom([], false),
         stdout: nullOutput(),
         streamGet: neverReady,
+        tailOpenMaxWaitMs: 25,
       }).pipe(Effect.provide(makeLayer(rec, httpReply))),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(rec.requests.some((r) => r.method !== POST)).toBe(true);
     expect(rec.stdout.join("\n")).toContain(`${TURN_ID} ${TURN_STATUS.PROCESSED}`);
     expect(streamSignals[0]?.aborted).toBe(true);
-    // Longer than the wait it proves: at the same ten seconds, a slow machine lost the race.
-  }, TAIL_OPEN_MAX_WAIT_MS + 5_000);
+  });
 });
 
 // ── Already-aborted signal at tail open ───────────────────────────────────

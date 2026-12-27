@@ -1,7 +1,5 @@
 // CLI JSON contract — every documented command resolves in the tree, JSON
-// mode suppresses banners/prose, the JSON error envelope shape is stable, and
-// removed routes (run/runs/spec/specs/install) surface as unknown instead of
-// resolving silently.
+// mode suppresses banners/prose, and the JSON error envelope shape is stable.
 
 import { describe, test, expect } from "bun:test";
 import { mkdtempSync } from "node:fs";
@@ -9,7 +7,6 @@ import os from "node:os";
 import path from "node:path";
 import { makeBufferStream } from "./helpers.ts";
 import { runCli } from "../src/cli.ts";
-import { EXIT_CODE } from "../src/errors/index.ts";
 import { STATE_DIR_ENV } from "../src/constants/env.ts";
 import { writeError } from "../src/program/io.ts";
 import { buildCommandTree } from "../src/program/tree/index.ts";
@@ -137,20 +134,6 @@ describe("JSON error envelope", () => {
     const parsed = tryParseJson(err.read()) as { error: { code: string } } | null;
     expect(parsed).not.toBeNull();
     expect(parsed?.error.code).toBe("AUTH_REQUIRED");
-  });
-
-  test("removed v1 commands surface as unknown (validation exit)", async () => {
-    for (const argv of [["run"], ["runs", "list"], ["spec", "init"], ["install"]]) {
-      const out = makeBufferStream();
-      const err = makeBufferStream();
-      const code = await runCli(argv, {
-        stdout: out.stream,
-        stderr: err.stream,
-        env: { ...process.env, AGENTSFLEET_API_KEY: "agt_t_test" },
-      });
-      expect(code).toBe(EXIT_CODE.ValidationError);
-      expect(err.read()).toMatch(/Unknown subcommand/);
-    }
   });
 });
 

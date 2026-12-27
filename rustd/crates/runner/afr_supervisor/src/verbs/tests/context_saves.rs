@@ -48,7 +48,7 @@ async fn a_context_save_refused_over_the_stream_keeps_its_code() {
 
 /// A save carries the run's own fence whatever the loop named, and one the
 /// daemon could not take is unreachable.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_context_save_carries_the_run_fence_and_an_unavailable_one_is_unreachable() {
     let (plane, mut calls) = plane(|call| Answer::Fail(error::unavailable(call.verb, 503)));
     let run = Uuid7::parse(RUN_ID).unwrap();

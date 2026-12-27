@@ -3,8 +3,6 @@
 
 use super::*;
 
-const CHILD_ROOT: &str = "AFR_GIT_FIXTURE_CHILD_ROOT";
-
 fn checkout_request(head: &str) -> crate::workspace_clone::Request<'_> {
     crate::workspace_clone::Request {
         scope: ID,
@@ -65,55 +63,6 @@ async fn initial_repository_capture_requires_the_exact_fresh_checkout_head() -> 
             if *detail == "fresh task checkout expected head is invalid"
     ));
     Ok(())
-}
-
-#[test]
-fn scratch_git_helpers_ignore_inherited_repository_environment() -> Result<()> {
-    if let Some(root) = af_core::env::optional(&af_core::env::ProcessEnv, CHILD_ROOT) {
-        let root = std::path::PathBuf::from(root.as_ref());
-        test_support::repository(&root);
-        assert!(root.join(".git").is_dir());
-        return Ok(());
-    }
-    let root = tempfile::tempdir()?;
-    let sentinel = root.path().join("sentinel");
-    let scratch = root.path().join("scratch");
-    test_support::repository(&sentinel);
-    let original = test_support::head(&sentinel, "HEAD");
-    let index = std::fs::read(sentinel.join(".git/index"))?;
-    let output = child_fixture(&scratch, &sentinel)?;
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
-    assert!(scratch.join(".git/index").is_file());
-    assert_eq!(test_support::head(&sentinel, "HEAD"), original);
-    assert_eq!(std::fs::read(sentinel.join(".git/index"))?, index);
-    assert_eq!(
-        std::fs::read(sentinel.join("README.md"))?,
-        test_support::FIRST_README.as_bytes()
-    );
-    Ok(())
-}
-
-fn child_fixture(
-    scratch: &std::path::Path,
-    sentinel: &std::path::Path,
-) -> Result<std::process::Output> {
-    let (_, module) = module_path!()
-        .split_once("::")
-        .ok_or_else(|| error::config("fixture test module is missing"))?;
-    let name = format!("{module}::scratch_git_helpers_ignore_inherited_repository_environment");
-    Ok(std::process::Command::new(std::env::current_exe()?)
-        .args(["--exact", &name, "--nocapture"])
-        .env(CHILD_ROOT, scratch)
-        .env("GIT_DIR", sentinel.join(".git"))
-        .env("GIT_WORK_TREE", sentinel)
-        .env("GIT_INDEX_FILE", sentinel.join(".git/index"))
-        .output()?)
 }
 
 #[tokio::test]

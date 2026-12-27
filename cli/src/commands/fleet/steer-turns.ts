@@ -116,10 +116,11 @@ const makePreIdBuffer = (signal: AbortSignal): PreIdBuffer => {
 const boundedReady = (
   opened: Promise<void>,
   finished: Promise<unknown>,
+  maxWaitMs: number = TAIL_OPEN_MAX_WAIT_MS,
 ): (() => Promise<TailReadiness>) => () => {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const bounded = new Promise<TailReadiness>((resolve) => {
-    timer = setTimeout(() => resolve(TAIL_TIMED_OUT), TAIL_OPEN_MAX_WAIT_MS);
+    timer = setTimeout(() => resolve(TAIL_TIMED_OUT), maxWaitMs);
   });
   return Promise.race([
     opened.then((): TailReadiness => TAIL_OPENED),
@@ -141,6 +142,7 @@ export const openTurnTail = (
   token: Redacted.Redacted<string>,
   streamGet: StreamGetFn,
   signal?: AbortSignal,
+  tailOpenMaxWaitMs: number = TAIL_OPEN_MAX_WAIT_MS,
 ): Effect.Effect<TurnTailHandle, never, CliConfig | Output> =>
   Effect.gen(function* () {
     const config = yield* CliConfig;
@@ -177,7 +179,7 @@ export const openTurnTail = (
     return Object.freeze({
       presentation,
       restoreReply: reply.complete,
-      awaitReady: boundedReady(opened, finished),
+      awaitReady: boundedReady(opened, finished, tailOpenMaxWaitMs),
       // A buffered turn_complete wins over a late stream error — the answer
       // is already known, so no redundant poll.
       awaitOutcome: (): Promise<SteerOutcome> =>

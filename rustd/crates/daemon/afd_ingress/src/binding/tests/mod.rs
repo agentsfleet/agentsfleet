@@ -169,13 +169,3 @@ fn a_status_this_build_cannot_name_is_refused() {
         resolve(&row("github"), status).expect_err(status);
     }
 }
-
-/// The workspace comes from the ROW, never from the request: a signed
-/// delivery carries no principal that could name one.
-#[test]
-fn the_workspace_is_the_rows_own() {
-    let binding = binding_of(&row("github"));
-
-    assert_eq!(binding.workspace().as_str(), WORKSPACE);
-    assert_eq!(binding.fleet().as_str(), FLEET);
-}

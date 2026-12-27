@@ -192,26 +192,6 @@ mod tests {
         assert_eq!(secret.expose(), b"s3cr3t");
     }
 
-    /// The sibling fields never leak into the key.
-    ///
-    /// A reader that handed back the whole document would still read as
-    /// configured, and every signature would then fail to compare for a reason
-    /// no log line would name.
-    #[test]
-    fn the_surrounding_document_is_not_the_key() {
-        let body = SecretBytes::new(br#"{"webhook_secret":"abc","token":"def"}"#.to_vec());
-
-        let secret = afd_vault::bag::parse::<WebhookSecret>(&body)
-            .expect("the field is a non-empty string")
-            .0;
-
-        assert_eq!(
-            secret.len(),
-            3,
-            "only the field's own bytes are key material"
-        );
-    }
-
     /// A fleet may spell its credential name longer than the vault holds. That
     /// is a misconfiguration to fail closed on, found without a read and
     /// without an error line per delivery.

@@ -9,10 +9,10 @@
 )]
 
 use afd_auth::principal::Subject;
+use afd_identity::ProviderSecret;
 use afd_identity::capability::ClaimSource;
 use afd_identity::error::ClaimUnavailable;
 use afd_identity::provider::{ProviderClaims, UNPROVISIONED_CLAIM, USER_MAX_RESPONSE_BYTES};
-use afd_identity::{ProviderClaims as _Reexported, ProviderSecret};
 
 const DIRECT: &afd_identity::Transport = &afd_identity::Transport::Direct;
 
@@ -338,11 +338,4 @@ fn test_an_api_base_that_is_not_a_url_is_refused_at_construction() {
     let refused =
         ProviderClaims::new("not a url", secret(), TIMEOUT, DIRECT).expect_err("not a URL");
     assert_eq!(refused, ClaimUnavailable::Unreachable);
-}
-
-/// The type is reachable from the crate root, which is how a host wires it.
-#[test]
-fn test_the_claim_reader_is_exported_from_the_crate_root() {
-    let _: fn(String, ProviderSecret, std::time::Duration, &afd_identity::Transport) -> _ =
-        _Reexported::new;
 }

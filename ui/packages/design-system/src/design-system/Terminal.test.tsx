@@ -3,31 +3,6 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import Terminal from "./Terminal";
 
 describe("Terminal", () => {
-  it("renders the command inside a <pre><code>", () => {
-    const { container } = render(<Terminal>echo hi</Terminal>);
-    const pre = container.querySelector("pre");
-    expect(pre).toBeInTheDocument();
-    expect(pre?.textContent).toContain("echo hi");
-  });
-
-  it("switches to success colors with green=true", () => {
-    const { container } = render(<Terminal green>x</Terminal>);
-    const pre = container.querySelector("pre");
-    expect(pre?.className).toContain("text-success");
-    const wrapper = container.firstElementChild as HTMLElement | null;
-    expect(wrapper?.className).toContain("border-success");
-  });
-
-  it("renders the terminal-window chrome with three muted dot affordances", () => {
-    const { container } = render(<Terminal>x</Terminal>);
-    // The chrome is the first child of the wrapper; it carries three
-    // <span> dot elements for the window-control affordance.
-    const chrome = container.firstElementChild?.firstElementChild as HTMLElement | null;
-    expect(chrome).toBeTruthy();
-    const dotContainer = chrome?.querySelector("span[aria-hidden='true']");
-    expect(dotContainer?.children.length).toBe(3);
-  });
-
   it("does not render a copy button by default", () => {
     render(<Terminal>x</Terminal>);
     expect(screen.queryByTestId("copy-btn")).not.toBeInTheDocument();

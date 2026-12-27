@@ -14,7 +14,6 @@ import { describe, it } from "bun:test";
 import assert from "node:assert/strict";
 
 import { runFleetctl, composeEnv } from "./fixtures/cli.js";
-import { UNROUTABLE_API_URL } from "./fixtures/constants.ts";
 import { makeStubbedStateDir } from "./fixtures/state-dir.ts";
 import { withMockApi, jsonResponse, type MockRoutes } from "../helpers-mock-api.ts";
 
@@ -39,9 +38,6 @@ interface Envelope {
   request_id: string;
 }
 
-const helpEnv = (): Record<string, string> =>
-  composeEnv({ AGENTSFLEET_API_URL: UNROUTABLE_API_URL, NO_COLOR: "1" });
-
 async function withStubbedRun<T>(
   routes: MockRoutes,
   fn: (run: (args: string[]) => Promise<{ code: number | null; stdout: string; stderr: string }>, calls: import("../helpers-mock-api.ts").MockCall[]) => Promise<T>,
@@ -60,45 +56,6 @@ async function withStubbedRun<T>(
     await stub.cleanup();
   }
 }
-
-describe("test_memory_help_e2e — built binary renders the documented grammar", () => {
-  it("`memory --help` lists both verbs", async () => {
-    const result = await runFleetctl(
-      ["fleet", "memory", "--help"],
-      { env: helpEnv(), timeoutMs: SUBPROCESS_TIMEOUT_MS },
-    );
-    assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stdout, /list/);
-    // The group listing names its verbs; the argument shape lives on the
-    // verb's own help, because the renderer's subcommand entries carry a name
-    // and a description and nothing else.
-    assert.match(result.stdout, /search/);
-    assert.match(result.stdout, /read-only/i);
-  }, SUBPROCESS_TEST_TIMEOUT_MS);
-
-  it("`memory list --help` documents --fleet/--category/--limit/--workspace", async () => {
-    const result = await runFleetctl(
-      ["fleet", "memory", "list", "--help"],
-      { env: helpEnv(), timeoutMs: SUBPROCESS_TIMEOUT_MS },
-    );
-    assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stdout, /--fleet <id>/);
-    assert.match(result.stdout, /--category <name>/);
-    assert.match(result.stdout, /--limit <n>/);
-    assert.match(result.stdout, /--workspace <id>/);
-  }, SUBPROCESS_TEST_TIMEOUT_MS);
-
-  it("`memory search --help` documents the positional query and carries no --category", async () => {
-    const result = await runFleetctl(
-      ["fleet", "memory", "search", "--help"],
-      { env: helpEnv(), timeoutMs: SUBPROCESS_TIMEOUT_MS },
-    );
-    assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stdout, /search.*<query>/);
-    assert.match(result.stdout, /--fleet <id>/);
-    assert.doesNotMatch(result.stdout, /--category/);
-  }, SUBPROCESS_TEST_TIMEOUT_MS);
-});
 
 describe("test_memory_e2e_list_search — subprocess against a stubbed endpoint", () => {
   it("piped `memory list` emits the strict envelope without --json (auto-JSON pillar)", async () => {

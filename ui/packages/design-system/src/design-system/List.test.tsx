@@ -49,15 +49,6 @@ describe("List", () => {
     expect(el.className).toContain("list-disc");
   });
 
-  it("merges a custom className", () => {
-    const { container } = render(
-      <List className="custom-x">
-        <ListItem>x</ListItem>
-      </List>,
-    );
-    expect((container.firstChild as HTMLElement).className).toContain("custom-x");
-  });
-
   it("defaults role='list' on the host (Safari VoiceOver list-none guard)", () => {
     const { container: ul } = render(<List variant="plain"><ListItem>x</ListItem></List>);
     expect((ul.firstChild as HTMLElement).getAttribute("role")).toBe("list");
@@ -88,23 +79,6 @@ describe("List", () => {
     const cls = (container.firstChild as HTMLElement).className;
     expect(cls).toContain("border-b");
     expect(cls).toContain("border-border");
-  });
-
-  it("renders an empty <ul> for a children-less List (no crash, no spurious markup)", () => {
-    const { container } = render(<List>{[]}</List>);
-    const el = container.firstChild as HTMLElement;
-    expect(el.tagName).toBe("UL");
-    expect(el.children.length).toBe(0);
-  });
-
-  it("ListItem renders <li> and forwards className", () => {
-    const { container } = render(
-      <ul>
-        <ListItem className="custom-li">x</ListItem>
-      </ul>,
-    );
-    const li = container.querySelector("li");
-    expect(li?.className).toContain("custom-li");
   });
 
   describe("ListItem bullet variants", () => {

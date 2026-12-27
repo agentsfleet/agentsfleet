@@ -95,11 +95,31 @@ class LauncherTests(unittest.TestCase):
                         FAKE_EVENTS=str(self.base / "events"), FAKE_COMMON=str(self.common), FAKE_NATIVE=str(self.native),
                         ENCRYPTION_MASTER_KEY="test-key", AGENTSFLEET_RUSTD_ENV_FILE=str(self.base / "absent"))
     def tearDown(self):
+        killed = []
         for record in (self.base / "state-home/agentsfleet").glob("dev-*/worktrees/*/daemon.pid"):
-            pid = record.read_text().splitlines()[0]
-            command = subprocess.run(["ps", "-ww", "-p", pid, "-o", "command="], capture_output=True, text=True).stdout.strip()
+            raw = record.read_text().splitlines()[0]
+            if not raw.isdigit():
+                continue
+            pid = int(raw)
+            command = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout.strip()
             if str(record.parent / "build/debug/agentsfleetd") in command:
-                os.kill(int(pid), signal.SIGTERM)
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                    killed.append(pid)
+                except ProcessLookupError:
+                    pass
+        deadline = time.monotonic() + 5
+        while killed and time.monotonic() < deadline:
+            alive = []
+            for pid in killed:
+                try:
+                    os.kill(pid, 0)
+                    alive.append(pid)
+                except ProcessLookupError:
+                    pass
+            killed = alive
+            if killed:
+                time.sleep(0.05)
         self.tmp.cleanup()
     def run_dev(self, action, repo=0, env=None, expected=0, infra=False):
         action = "infra-" + action if infra else action
@@ -266,7 +286,7 @@ class LauncherTests(unittest.TestCase):
         for i in [0, 1]:
             port = int(self.run_dev("url", i).stdout.strip().rsplit(":", 1)[1])
             self.assertEqual(self.run_dev("runner-env", i, env=env).stdout.splitlines(), [
-                f"AGENTSFLEET_API_URL=http://192.0.2.10:{port}", f"AGENTSFLEET_RUNNER_STREAM_URL=https://192.0.2.10:{port + 10003}",
+                f"AGENTSFLEET_API_URL=http://192.0.2.10:{port}", f"AGENTSFLEET_RUNNER_STREAM_URL=https://192.0.2.10:{port + 5003}",
                 f"RUNNER_STORAGE_HOME=/var/lib/agentsfleet-runner/worktrees/{self.shared().name.rsplit('-', 1)[1]}/{self.run_dev('identity', i).stdout.strip()}"])
         self.assertIn("AGENTSFLEET_API_URL=http://example.test\nAGENTSFLEET_RUNNER_STREAM_URL=https://example.test:",
                       self.run_dev("runner-env", env=dict(self.env, AGENTSFLEET_API_URL="http://example.test")).stdout)

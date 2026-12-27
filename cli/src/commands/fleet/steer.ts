@@ -104,6 +104,11 @@ export interface SteerOptions {
 // exist before the daemon can publish the turn's first frame. Acquire/release
 // structurally guarantees the tail closes on every exit — success, typed
 // failure, or defect — so no path (present or future) can leak the stream.
+interface SteerTimings {
+  readonly tailOpenMaxWaitMs?: number | undefined;
+  readonly pollIntervalMs?: number | undefined;
+}
+
 export const steerTurnEffect = (
   wsId: string,
   fleetId: string,
@@ -112,9 +117,10 @@ export const steerTurnEffect = (
   streamGet: StreamGetFn,
   signal?: AbortSignal,
   files: ReadonlyArray<AttachedFile> = [],
+  timings: SteerTimings = {},
 ): Effect.Effect<void, CliError, TurnServices> =>
   Effect.acquireUseRelease(
-    openTurnTail(wsId, fleetId, token, streamGet, signal),
+    openTurnTail(wsId, fleetId, token, streamGet, signal, timings.tailOpenMaxWaitMs),
     (tail) => {
       const payload = { message, operation_id: uuidv7() };
       return steerTurnWithTail(
@@ -124,6 +130,7 @@ export const steerTurnEffect = (
         token,
         tail,
         signal,
+        timings.pollIntervalMs,
       );
     },
     (tail) => Effect.promise(() => tail.close()),
@@ -136,6 +143,7 @@ const steerTurnWithTail = (
   token: Redacted.Redacted<string>,
   tail: TurnTailHandle,
   signal?: AbortSignal,
+  pollIntervalMs?: number,
 ): Effect.Effect<void, CliError, TurnServices> =>
   Effect.gen(function* () {
     const http = yield* HttpClient;
@@ -172,7 +180,7 @@ const steerTurnWithTail = (
     }
     // A folded message keeps its own turn: the run it joined answers it
     // there when that run reports, so the CLI waits on the message's own id.
-    yield* settleTurn(tail, readiness, wsId, fleetId, { ...post, turn_id: post.turn_id }, token, signal);
+    yield* settleTurn(tail, readiness, wsId, fleetId, { ...post, turn_id: post.turn_id }, token, signal, pollIntervalMs);
   });
 
 // Waits out the turn's outcome, then prints it. The poll stops short of a terminal status only when the caller's
@@ -185,6 +193,7 @@ const settleTurn = (
   turn: AdmittedTurn,
   token: Redacted.Redacted<string>,
   signal?: AbortSignal,
+  pollIntervalMs?: number,
 ): Effect.Effect<void, CliError, TurnServices> =>
   Effect.gen(function* () {
     const output = yield* Output;
@@ -192,7 +201,7 @@ const settleTurn = (
     // for instead of a silent terminal; the spinner clears before the reply prints.
     const outcome = yield* Effect.scoped(Effect.gen(function* () {
       yield* output.progress(`Waiting for a runner to answer turn ${turn.turn_id}`);
-      return yield* resolveSteerOutcome(tail, readiness, wsId, fleetId, turn.turn_id, token, signal);
+      return yield* resolveSteerOutcome(tail, readiness, wsId, fleetId, turn.turn_id, token, signal, pollIntervalMs);
     }));
     if (signal?.aborted || outcome.kind !== STATUS_COMPLETE) return yield* failSteerInterrupted();
     const settled = yield* reconcileWaitingOutcome(
@@ -202,7 +211,7 @@ const settleTurn = (
       outcome,
       token,
       (trace) => tail.presentation.tools.history(trace),
-      (nextId) => pollTurnTerminal(wsId, fleetId, nextId, token, signal, tail.presentation),
+      (nextId) => pollTurnTerminal(wsId, fleetId, nextId, token, signal, tail.presentation, pollIntervalMs),
       signal,
     );
     if (signal?.aborted || settled.outcome.kind !== STATUS_COMPLETE) return yield* failSteerInterrupted();
@@ -225,11 +234,12 @@ const resolveSteerOutcome = (
   turnId: string,
   token: Redacted.Redacted<string>,
   signal?: AbortSignal,
+  pollIntervalMs?: number,
 ): Effect.Effect<RenderableSteerOutcome, CliError, CliConfig | HttpClient | Output> =>
   Effect.gen(function* () {
     if (readiness === TAIL_TIMED_OUT) {
       yield* Effect.promise(() => tail.close());
-      return yield* pollTurnTerminal(wsId, fleetId, turnId, token, signal, tail.presentation);
+      return yield* pollTurnTerminal(wsId, fleetId, turnId, token, signal, tail.presentation, pollIntervalMs);
     }
     tail.deliverTurnId(turnId);
     const streamOutcome = yield* Effect.promise(() => tail.awaitOutcome());
@@ -237,7 +247,7 @@ const resolveSteerOutcome = (
       return streamOutcome;
     }
     if (signal?.aborted) return yield* failSteerInterrupted();
-    return yield* pollTurnTerminal(wsId, fleetId, turnId, token, signal, tail.presentation);
+    return yield* pollTurnTerminal(wsId, fleetId, turnId, token, signal, tail.presentation, pollIntervalMs);
   });
 
 const failTerminalOutcome = (
@@ -342,13 +352,17 @@ export const steerEffectFromArgs = (
     // Once, before any tail opens: the prompt's every turn and a single message
     // both go to the fleet a `@name` names.
     const target = yield* resolveSteerTarget(wsId, fleetId, token);
+    const timings: SteerTimings = {
+      tailOpenMaxWaitMs: deps.tailOpenMaxWaitMs,
+      pollIntervalMs: deps.pollIntervalMs,
+    };
     if (interactive) {
       return yield* promptTurns(
-        (line, signal) => steerTurnEffect(wsId, target, line, token, streamGet, signal),
+        (line, signal) => steerTurnEffect(wsId, target, line, token, streamGet, signal, [], timings),
         readFleetAddress(fleetId)?.name,
         { ...deps, stdin },
       );
     }
 
-    yield* steerTurnEffect(wsId, target, singleMessage, token, streamGet, undefined, files);
+    yield* steerTurnEffect(wsId, target, singleMessage, token, streamGet, undefined, files, timings);
   });

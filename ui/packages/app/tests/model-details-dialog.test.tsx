@@ -38,13 +38,6 @@ function makeEntry(overrides: Partial<TenantModelEntry> = {}): TenantModelEntry 
   };
 }
 
-// Description terms in document order. The dialog renders each <dt> inside the
-// DialogContent portal (appended to document.body), so query the document, not
-// the render container.
-function termTexts(): string[] {
-  return Array.from(document.querySelectorAll("dt")).map((dt) => dt.textContent?.trim() ?? "");
-}
-
 afterEach(() => cleanup());
 
 describe("ModelDetailsDialog", () => {
@@ -53,44 +46,6 @@ describe("ModelDetailsDialog", () => {
     const label = screen.getByText("Input / cached input / output ($/1M)");
     expect(label.parentElement?.textContent).toContain("Unknown");
     expect(screen.getByText("Ollama")).toBeTruthy();
-  });
-  it("test_details_row_order_no_kind", () => {
-    renderDialog(makeEntry());
-
-    // Kind and Has key are gone entirely — neither as a term nor anywhere else.
-    expect(screen.queryByText("Kind")).toBeNull();
-    expect(screen.queryByText(/has key/i)).toBeNull();
-
-    // With base_url set, the description terms are exactly these, in this order.
-    expect(termTexts()).toEqual(["Provider", "Model", "Key name", "Workspace", "Endpoint", "Context cap (tokens)", "Input / cached input / output ($/1M)"]);
-  });
-
-  it("test_details_row_order_no_kind_without_base_url", () => {
-    // Endpoint appears only when base_url is set; drop it and the term vanishes.
-    renderDialog(makeEntry({ base_url: undefined }));
-    expect(termTexts()).toEqual(["Provider", "Model", "Key name", "Workspace", "Context cap (tokens)", "Input / cached input / output ($/1M)"]);
-  });
-
-  it("test_secret_ref_row_label", () => {
-    renderDialog(makeEntry({ secret_ref: "pioneer" }));
-
-    const term = screen.getByText("Key name");
-    expect(term.tagName).toBe("DT");
-    // The value sits in the sibling <dd> of the same row group.
-    const value = term.parentElement?.querySelector("dd");
-    expect(value?.textContent).toBe("pioneer");
-  });
-
-  it("test_vault_badge_reflects_has_key", () => {
-    renderDialog(makeEntry({ has_key: true }));
-    expect(screen.getByText("Key stored")).toBeTruthy();
-    expect(screen.queryByText("Key unavailable")).toBeNull();
-
-    cleanup();
-
-    renderDialog(makeEntry({ has_key: false }));
-    expect(screen.getByText("Key unavailable")).toBeTruthy();
-    expect(screen.queryByText("Key stored")).toBeNull();
   });
 
   it("test_added_time_relative_in_header", () => {
@@ -103,10 +58,6 @@ describe("ModelDetailsDialog", () => {
     expect(timeEl).not.toBeNull();
     expect(timeEl?.getAttribute("datetime")).toBeTruthy();
     expect(timeEl?.textContent).toMatch(/ago|just now|in \d/);
-
-    // Creation is header context now, not a description row.
-    expect(termTexts()).not.toContain("Created");
-    expect(screen.queryByText("Created")).toBeNull();
   });
 
   it("test_time_invalid_timestamp_dash", () => {

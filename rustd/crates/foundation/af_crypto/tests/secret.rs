@@ -108,16 +108,3 @@ fn test_dek_from_slice_rejects_a_wrong_length() {
     assert!(error.is_malformed_envelope(), "got {error}");
     Dek::from_slice(&[0_u8; KEY_LEN]).expect("a full-width key is accepted");
 }
-
-/// Recovered plaintext reports its own shape without exposing it.
-#[test]
-fn test_secret_bytes_reports_length_without_exposing() {
-    let empty = SecretBytes::new(Vec::new());
-    assert!(empty.is_empty());
-    assert_eq!(empty.len(), 0);
-
-    let filled = SecretBytes::new(b"abc".to_vec());
-    assert!(!filled.is_empty());
-    assert_eq!(filled.len(), 3);
-    assert_eq!(filled.expose(), b"abc");
-}

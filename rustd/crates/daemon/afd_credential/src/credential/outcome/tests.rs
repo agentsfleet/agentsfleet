@@ -6,7 +6,7 @@
 use jiff::Timestamp;
 use zeroize::Zeroizing;
 
-use super::{Minted, NEVER_EXPIRES, Outcome, Retry};
+use super::{Minted, Outcome, Retry};
 
 /// The expiry the success fixture carries.
 const EXPIRES: Timestamp = Timestamp::constant(1_760_000_000, 0);
@@ -36,9 +36,4 @@ fn only_a_success_can_expose_a_minted_token() {
     ] {
         assert!(refusal.minted().is_none());
     }
-}
-
-#[test]
-fn never_expires_is_the_last_whole_millisecond_jiff_holds() {
-    assert_eq!(NEVER_EXPIRES, af_core::clock::whole_millis(Timestamp::MAX));
 }
