@@ -215,22 +215,28 @@ async fn pending(
     if plan.abandoned || head != plan.expected_head_id {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
-    custody(owner, plan, pin).await?;
+    custody_at(owner, plan, pin, pin.checked_at)?;
     manifest(owner, plan, body).await?;
     let writer = owner.current.id.clone();
     let fence = owner.current.fence;
     let ids = folds::validate(owner, body.folds, Some((&writer, fence))).await?;
     let sealed = root::seal(store, owner, plan, body.root).await?;
     readable(owner, plan, pin, body.root, (body.manifest, body.folds)).await?;
-    custody(owner, plan, pin).await?;
+    let now = owner.fresh().await?;
+    custody_at(owner, plan, pin, now)?;
     write(owner, &plan.id, &sealed, body.manifest, (&ids, body.folds)).await?;
     swap(owner, plan).await?;
-    pins::release(owner, pin).await?;
-    custody(owner, plan, pin).await
+    let released_at = pins::release(owner, pin).await?;
+    custody_at(owner, plan, pin, released_at)
 }
 
-async fn custody(owner: &mut TurnRunGuard<'_>, plan: &Plan, pin: &pins::Pin) -> Result<()> {
-    let now = owner.fresh().await?;
+fn custody_at(
+    owner: &TurnRunGuard<'_>,
+    plan: &Plan,
+    pin: &pins::Pin,
+    now: jiff::Timestamp,
+) -> Result<()> {
+    let now = owner.check_live(now)?;
     if !pin.live(now) || plan.expires_at <= now {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }

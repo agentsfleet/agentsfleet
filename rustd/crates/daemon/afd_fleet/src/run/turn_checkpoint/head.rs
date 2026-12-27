@@ -43,7 +43,7 @@ impl TurnCheckpoints {
         let mut owner = TurnRunGuard::lock(runs, &mut connection, run).await?;
         let checkpoint_turn_id = owner.current.turn_id.clone();
         let Some(id) = allocation::head(&mut owner).await? else {
-            owner.commit().await?;
+            owner.commit_checked().await?;
             transaction::recycle(connection);
             return Ok((checkpoint_turn_id, None));
         };

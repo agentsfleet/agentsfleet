@@ -131,13 +131,9 @@ impl<'a> TurnRunGuard<'a> {
         })
     }
 
-    /// Every subsequent lock wait is followed by this database-clock proof.
-    pub(super) async fn fresh(&mut self) -> Result<jiff::Timestamp> {
-        let now: jiff_sqlx::Timestamp = sqlx::query_scalar(include_str!("sql/fresh_clock.sql"))
-            .fetch_one(&mut *self.tx)
-            .await
-            .map_err(query("read post-lock turn clock"))?;
-        let now = now.to_jiff();
+    /// Verifies that a post-lock database clock instant still falls within
+    /// both the run and thread leases.
+    pub(super) fn check_live(&self, now: jiff::Timestamp) -> Result<jiff::Timestamp> {
         if !live(
             self.current.run_expires_at,
             self.current.thread_expires_at,
@@ -146,6 +142,16 @@ impl<'a> TurnRunGuard<'a> {
             return Err(run_lost());
         }
         Ok(now)
+    }
+
+    /// Every subsequent lock wait without an inline post-lock clock is
+    /// followed by this database-clock proof.
+    pub(super) async fn fresh(&mut self) -> Result<jiff::Timestamp> {
+        let now: jiff_sqlx::Timestamp = sqlx::query_scalar(include_str!("sql/fresh_clock.sql"))
+            .fetch_one(&mut *self.tx)
+            .await
+            .map_err(query("read post-lock turn clock"))?;
+        self.check_live(now.to_jiff())
     }
 
     pub(super) async fn commit(mut self) -> Result<()> {
