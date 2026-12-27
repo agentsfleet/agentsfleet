@@ -7066,7 +7066,7 @@ document.addEventListener('click', async event => {
   const button = event.target.closest('[data-setup-copy],[data-setup-manual]');
   if (!button) return;
   if (button.hasAttribute('data-setup-manual')) {
-    dialog('Manual setup', '<p>For development, paste this URL in your app’s remote MCP server field.</p><code>https://mcp-dev.agentsfleet.net/mcp</code>');
+    dialog('Manual setup', '<p>For production, paste this URL in your app’s remote MCP server field.</p><code>https://mcp.agentsfleet.net/mcp</code>');
     return;
   }
   const text = 'Connect me to agentsfleet in this app using https://agentsfleet.net/agents. Let me approve access and choose a fleet. Then ask it “What can you help me with?” and show me its reply.';

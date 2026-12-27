@@ -40,3 +40,28 @@ test("blocked clipboard exposes the full mobile prompt for manual copying", asyn
   await expect(prompt).toContainText("and show me its reply.");
   expect(await prompt.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test("large text keeps the copy confirmation and manual setup inside the page", async ({page}) => {
+  const resource = "https://mcp.agentsfleet.net/mcp";
+  await page.context().grantPermissions(["clipboard-write"]);
+  await page.route("**/agents/discovery", route => route.fulfill({json: {resource}}));
+  await page.setViewportSize({width: 320, height: 844});
+  await page.goto("/agents");
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "200%";
+    await document.fonts.ready;
+  });
+  await page.getByRole("button", {name: "Copy setup prompt"}).click();
+  const message = page.getByText(/Setup prompt copied/);
+  await expect(message).toBeVisible();
+  const manual = page.locator("#manual");
+  await manual.locator("summary").first().click();
+  await manual.getByRole("button", {name: "Claude Code"}).click();
+  await expect(manual.locator("[data-options] code")).toContainText(resource);
+  for (const width of [320, 390, 540, 768]) {
+    await page.setViewportSize({width, height: 844});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const statusBottom = await message.evaluate(el => el.getBoundingClientRect().bottom);
+    expect(statusBottom).toBeLessThanOrEqual(await manual.evaluate(el => el.getBoundingClientRect().top));
+  }
+});

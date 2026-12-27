@@ -15,7 +15,7 @@ a:focus-visible { outline: 3px solid #37855a; outline-offset: 4px; box-shadow: 0
 .wordmark img { width: 2.1rem; height: 2.1rem; }
 .back { font-size: .94rem; font-weight: 600; }
 main { padding-block: clamp(2.8rem, 6vw, 5.7rem); }
-.guide-intro, .guide-body { max-width: 48rem; margin-inline: auto; }
+.guide-intro, .guide-body { container-type: inline-size; max-width: 48rem; margin-inline: auto; }
 h1, h2 { text-wrap: balance; }
 h1 { max-width: 17ch; font-size: clamp(2.8rem, 5.4vw, 5.15rem); font-weight: 550; letter-spacing: -.06em; line-height: 1.04; }
 .lead { max-width: 57ch; margin-top: 1.25rem; color: #435a4e; font-size: clamp(1.08rem, 1.7vw, 1.3rem); }
@@ -37,18 +37,13 @@ code { overflow-wrap: anywhere; font: .92em/1.55 var(--ff-mono); }
 .guide-intro img { display: block; margin: -1rem auto 1rem; }
 .guide-intro h1 { margin: auto; font-size: clamp(2.6rem, 5vw, 4.35rem); }
 .guide-intro .lead { margin: 1.25rem auto 1.8rem; max-width: 44ch; }
-.setup-prompt { display: flex; align-items: center; gap: .85rem; width: 100%; max-width: 36rem; margin: auto; padding: .4rem .4rem .4rem .65rem; background: white; border: 1px solid #d2ddd5; border-radius: 3rem; box-shadow: 0 2px 4px #142d2010, 0 9px 26px #142d2009; position: relative; }
+.setup-prompt { display: flex; align-items: center; gap: .85rem; width: 100%; max-width: min(36rem, 100%); margin: auto; padding: .4rem .4rem .4rem .65rem; background: white; border: 1px solid #d2ddd5; border-radius: 3rem; box-shadow: 0 2px 4px #142d2010, 0 9px 26px #142d2009; position: relative; }
 .setup-prompt > svg { flex: none; }
 .setup-prompt .copy-action { flex: none; }
 .setup-prompt .copy-action output:not(:empty) { position: absolute; inset: 100% 0 auto; line-height: 1.35; }
 .setup-prompt:has(output:not(:empty)) { margin-bottom: 2.5rem; }
 .setup-prompt:has([data-copy-error], button[hidden]) { border-radius: 1.3rem; flex-wrap: wrap; justify-content: center; padding: 1rem; }
 .setup-prompt:has([data-copy-error], button[hidden]) p { display: block; flex-basis: 100%; white-space: normal; mask-image: none; user-select: all; }
-@media (max-width: 32rem) {
-  .setup-prompt { width: fit-content; max-width: 100%; }
-  .setup-prompt p { display: none; }
-  .setup-prompt:has(output:not(:empty)) { margin-bottom: 3.6rem; }
-}
 .setup-prompt p { text-align: left; min-width: 0; font: .9rem/1.6 var(--ff-mono); white-space: nowrap; overflow: hidden; mask-image: linear-gradient(to right, black 80%, transparent); overflow-wrap: anywhere; }
 button { border-radius: .65rem; border: 1px solid #c7d5cb; font: inherit; font-weight: 650; background: white; color: #154835; cursor: pointer; min-height: 2.75rem; padding: .55rem .95rem; }
 button:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; }
@@ -65,7 +60,7 @@ summary { cursor: pointer; padding-block: 1rem; color: #275c42; font-weight: 680
 .app-choices button:not([hidden]) { flex-direction: column; gap: .4rem; padding: .75rem .15rem; font-size: .85rem; line-height: 1.2; color: #172b23; }
 .app-choices button svg { width: 1.4rem; height: 1.4rem; }
 .app-choices [aria-pressed=true] { background: #e5f4e9; border-color: #15533e; box-shadow: inset 0 0 0 1px #15533e; }
-@media(max-width: 44rem) { .app-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (width < 40rem) { .app-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 [data-options] { margin-top: .75rem; }
 .command { border: 1px solid #c7d5cb; background: white; padding: .65rem 1rem; border-radius: .9rem; display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-top: 1rem; }
 .command code { min-width: 0; }
@@ -77,9 +72,23 @@ summary { cursor: pointer; padding-block: 1rem; color: #275c42; font-weight: 680
   .command button { width: 100%; }
   #terminal .command code { font-size: .8125rem; letter-spacing: -.02em; }
 }
-@media(max-width: 23rem) {
-  .setup-prompt { gap: .5rem; }
+#manual > summary { text-align: center; text-decoration: underline; text-underline-offset: .22rem; margin-bottom: .25rem; }
+/* Text zoom reduces the available space in ems even on a wide viewport. */
+@container (width < 32rem) {
+  .setup-prompt { width: fit-content; }
+  .setup-prompt p { display: none; }
+  .setup-prompt:has(output:not(:empty)) { margin-bottom: 3.6rem; }
+}
+@container (width < 20rem) {
   .setup-prompt > svg { width: 3.25rem; }
+  .setup-prompt { gap: .5rem; }
   .setup-prompt button { padding-inline: .75rem; }
 }
-#manual > summary { text-align: center; text-decoration: underline; text-underline-offset: .22rem; margin-bottom: .25rem; }
+@container (width < 17rem) {
+  .setup-prompt { flex-direction: column; padding: .5rem; border-radius: 1.3rem; }
+  .setup-prompt .copy-action { max-width: 100%; }
+  .setup-prompt button { width: 100%; padding-inline: .5rem; }
+  .setup-prompt .copy-action output:not(:empty) { position: static; }
+  .setup-prompt:has(output:not(:empty)) { margin-bottom: 0; }
+  .app-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
