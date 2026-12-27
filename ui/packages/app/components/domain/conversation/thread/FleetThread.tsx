@@ -121,8 +121,8 @@ function OwnedFleetThread(props: FleetThreadProps) {
   );
 }
 
-function useThreadStream({workspaceId, fleetId, initial, historyCursor, viewer}: FleetThreadProps) {
-  const stream = useFleetTurnStream(workspaceId, fleetId, initial);
+function useThreadStream({workspaceId, fleetId, initial, historyCursor, viewer, archived}: FleetThreadProps) {
+  const stream = useFleetTurnStream(workspaceId, fleetId, initial, !archived);
   // FleetThread keys this owner and its pending sends by the resolved viewer.
   const subject = viewer;
   const {workTurns} = stream;

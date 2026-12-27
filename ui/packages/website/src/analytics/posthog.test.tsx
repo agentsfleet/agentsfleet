@@ -29,6 +29,8 @@ describe("website analytics", () => {
   });
 
   afterEach(() => {
+    resetAnalyticsForTests();
+    vi.useRealTimers();
     vi.unstubAllEnvs();
   });
 
@@ -263,5 +265,32 @@ describe("website analytics", () => {
     } finally {
       delete (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback;
     }
+  });
+
+  it("defers the Safari setTimeout fallback by 1500ms instead of running at 0ms", async () => {
+    vi.useFakeTimers();
+    delete (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback;
+    initAnalytics();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockedPosthog.init).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(mockedPosthog.init).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await flushAnalyticsForTests();
+    expect(mockedPosthog.init).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a pending Safari fallback timeout when resetAnalyticsForTests runs before it fires", async () => {
+    vi.useFakeTimers();
+    delete (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback;
+    initAnalytics();
+    resetAnalyticsForTests();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushAnalyticsForTests();
+    expect(mockedPosthog.init).not.toHaveBeenCalled();
   });
 });

@@ -35,3 +35,9 @@ it("renders the server's cost without opening a stream, then updates and clears 
   expect(screen.queryByText(/latest run/)).toBeNull();
   expect(FakeEventSource.instances).toHaveLength(1);
 });
+
+it("keeps the server's cost without opening a stream inside a non-live archived provider", () => {
+  render(<FleetStreamProvider live={false}><FleetRunCost {...PROPS} initial={INITIAL} /></FleetStreamProvider>);
+  expect(screen.getByText("$0.34 latest run")).toBeTruthy();
+  expect(FakeEventSource.instances).toHaveLength(0);
+});

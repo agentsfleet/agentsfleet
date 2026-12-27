@@ -294,3 +294,19 @@ it("keeps ordinary chat free of the metrics strip and reveals approvals when att
   expect(screen.queryByRole("link", {name: /approvals/})).toBeNull();
   expect(fetchSpy).not.toHaveBeenCalled();
 });
+
+it("opens zero live streams for an archived fleet while keeping history reconciliation working", async () => {
+  render(view(summary({ status: STATUS_ARCHIVED }), [turn()], SummaryProbe));
+  expect(FakeEventSource.instances).toHaveLength(0);
+  expect(screen.getByText("Archived")).toBeTruthy();
+  expect(screen.getByText(String(INITIAL_TOKENS))).toBeTruthy();
+
+  act(() => {
+    reconcileServerRows(FLEET_ID, [
+      turn({ turn_id: "evt_earlier", tokens: COMPLETED_TOKENS, created_at: new Date(SEED_AT + 1).toISOString() }),
+    ]);
+  });
+  expect(await screen.findByText(String(COMPLETED_TOKENS))).toBeTruthy();
+  expect(FakeEventSource.instances).toHaveLength(0);
+  expect(fetchSpy).not.toHaveBeenCalled();
+});

@@ -144,3 +144,27 @@ it("keeps one replacement when the status observer retries immediately", async (
   await vi.advanceTimersByTimeAsync(2000);
   expect(FakeEventSource.instances).toHaveLength(2);
 });
+
+it("pauses reconnect timers while the tab is hidden and reconnects immediately when visible", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(1);
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  visibility.mockReturnValue("hidden");
+
+  const callbacks = setup();
+  expect(FakeEventSource.instances).toHaveLength(1);
+  FakeEventSource.instances[0]!.fail();
+
+  // Over 60s in a hidden tab, zero background reconnect attempts fire.
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(FakeEventSource.instances).toHaveLength(1);
+  expect(callbacks.onStatus).toHaveBeenLastCalledWith(CHAT_CONNECTION_STATUS.RECONNECTING);
+
+  // Returning to the tab triggers an immediate reconnect via recovery listeners.
+  visibility.mockReturnValue("visible");
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(FakeEventSource.instances).toHaveLength(2);
+  FakeEventSource.instances[1]!.open();
+  FakeEventSource.instances[1]!.heartbeat();
+  expect(callbacks.onOpen).toHaveBeenLastCalledWith(true);
+  expect(callbacks.onStatus).toHaveBeenLastCalledWith(CHAT_CONNECTION_STATUS.LIVE);
+});

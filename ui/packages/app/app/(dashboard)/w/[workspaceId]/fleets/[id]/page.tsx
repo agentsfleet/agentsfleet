@@ -17,7 +17,10 @@ import { FleetHeader } from "./components/FleetHeader";
 import { buildRunSummary } from "@/lib/turns/run-summary";
 import { FleetViewedTracker } from "./components/FleetViewedTracker";
 import { namedMembers } from "@/lib/turns/sender-names";
+import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
 import type { FleetDetail } from "@/lib/types";
+import type { FleetListSeed } from "@/components/domain/fleet/FleetListsProvider";
+import type { FleetSettingsValue } from "@/components/domain/fleet/FleetSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -70,7 +73,8 @@ export default async function FleetDetailPage({
   const {content, latestRun, models} = await loadChatView(workspaceId, fleet, viewData, viewer);
   return <div data-fleet-workspace className="flex h-full min-h-0 flex-1 flex-col overflow-clip">
     <FleetViewedTracker fleetId={fleet.id} status={fleet.status} />
-    <FleetWorkspace account={account} workspace={workspaceId} fleet={{...fields, ...lists}} models={models} viewer={viewer}>
+    <FleetWorkspace account={account} workspace={workspaceId} fleet={workspaceFleetOf(fields, lists)} models={models} viewer={viewer}
+      archived={fleet.status === AGENTSFLEET_STATUS.ARCHIVED}>
       <FleetHeader workspaceId={workspaceId} fleet={fleet} canGrant={scopes.has(SCOPE.FLEET_WRITE)} latestRun={latestRun}
         exhaustedAt={billing?.is_exhausted ? billing.exhausted_at : undefined} />
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-clip">{content}</div>
@@ -119,4 +123,11 @@ async function loadChatView(
       senderNames={namedMembers(members ?? [])}
     />,
   };
+}
+
+function workspaceFleetOf(
+  {id, name, etag, model_ref, http_egress, package_domains}: FleetSettingsValue & {id: string},
+  lists: FleetListSeed,
+): FleetSettingsValue & FleetListSeed & {id: string} {
+  return {id, name, etag, model_ref, http_egress, package_domains, ...lists};
 }
