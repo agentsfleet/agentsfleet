@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-09
+verified: 2026-12-27
 executable: false
 ---
 
@@ -9,14 +9,12 @@ executable: false
 
 ## What it is
 
-A build waits for a worker even though several runners look idle.
-Check [which hosts can take that build](#assignment-cost) before adding another runner.
-If the build finished but its result arrived late, start with [API and database load](#what-binds-first).
+For queued work, check [runner eligibility](#assignment-cost). For late results, check [API and database load](#what-binds-first).
 
 | Fact | Value | Source |
 |---|---|---|
 | Bus connections | One NATS connection per replica, bound by the machine's file descriptors | `afd_bus::nats::connect` |
-| Idle scheduler statements | None: every background task (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `app:outbound`) sleeps on NATS wake + exact next-due deadline (0 idle SQL queries/min) | `afd_gateway/src/scheduler/mod.rs`, `afd_cron/src/timer/dispatcher.rs` |
+| Idle workers | Timers, memory ingestion, checkpoint maintenance and outbound delivery wait for a wake signal or their next deadline. | [Worker wake conditions](concurrency.md#daemon-tasks) |
 | Per-replica ceilings | Server-Sent Events (SSE) streams and API requests in flight; each refuses past its ceiling | [Tuning for performance](./config_reference.md#tuning-for-performance) |
 | Workers per runner host | 1 by default, as many as the host's memory and disk admit | `worker_count`; `DEFAULT_WORKERS` in `af_core/src/limits.rs` |
 | What binds first | API replicas and Postgres writes on the run and report path | [What binds first](#what-binds-first) |

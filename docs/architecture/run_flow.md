@@ -1,201 +1,104 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-26
+verified: 2026-12-27
 executable: false
 ---
 
-# Run flow: one pull request, end to end
+# Run flow: a pull request and its reply
 
-You open a pull request (PR). A fleet replies with its number.
-How did it know the number, and why didn’t its own comment start another run?
-
-Follow [`envoy`](../../tests/fixtures/fleets/envoy.json) from the first message to the next push.
+Open a pull request (PR) on `agentsfleet/linkwarden`. The [`envoy` fixture](../../tests/fixtures/fleets/envoy.json) should reply once on that PR with its number.
 
 ## What it is
 
-Here the workspace has connected GitHub and installed the [GitHub App](apps.md#github-app-from-install-to-a-routed-event) on `agentsfleet/linkwarden`.
-The fleet asks for read access and subscribes to events from that repository.
+The [live test](../../cli/test/acceptance/journeys/envoy-live.spec.ts) starts with a GitHub App installation connected to the account.
+Its first message tells `envoy` which repository to watch.
 
-| Part | Value in the fixture |
+| Check | Expected result |
 |---|---|
-| First message | Subscribe to `pull_request` and `issue_comment` for the chosen repository. Reply on GitHub with the pull request number. |
-| Access | The existing workspace connection lets the fleet request read access to this repository. |
-| Trigger it adds | Kind `app_event`, source `github`, events `pull_request` and `issue_comment` |
-| What it pins | Reply where the request came from and avoid responding to the fleet’s own replies. |
-| What a run proves | Opening a PR wakes the fleet once. Its reply appears on the PR and names the number. |
+| Access | GitHub is available on the first turn. No access card is pending. |
+| Subscription | One `app_event` trigger for `github` with `pull_request` and `issue_comment` on `agentsfleet/linkwarden` |
+| Delivery | The PR creates one turn. The comment names the PR and carries the turn marker. |
+| Echo | GitHub sends the comment back. The fleet stays idle. |
 
 ## Why it exists
 
-A webhook can reach the daemon without producing a comment. Trace the event through three steps.
-
-1. Did the event match a fleet?
-2. Did the [runner](runner_execution.md) finish?
-3. Did the [reply](data_flow.md#outbound-deliveries) reach GitHub?
-
-The acceptance suite checks this path with a real GitHub event.
+A successful webhook response confirms receipt. To find a missing comment, check the subscription, the turn and the outbound delivery separately.
 
 ## How it behaves
 
 ### 1. The first message shapes the fleet
 
-```text
-Person            agentsfleetd                    Runner (model)
-  |-- first message -->|                                |
-  |                    | fleet + thread + turn 1        |
-  |                    |-- run 1 ---------------------->|
-  |                    |<-- request_access github ------| scope: linkwarden, read
-  |                    | card approved by connection:github
-  |                    | grant approved                 |
-  |                    |                                | run 1 ends waiting
-  |                    | answer turn (continuation)     |
-  |                    |-- run 2 ---------------------->|
-  |                    |<-- trigger_add app_event ------| PR + issue comments
-  |                    |<-- memory_store core ----------| "say its number"
-  |<-- answer ---------| turn settles processed         |
-```
+The daemon [creates the fleet, chat thread and first turn together](data_flow.md#create-and-recovery).
+The runner can call `trigger_add` immediately. The [subscription](user_flow.md#wakes-on) selects events for this fleet.
 
-1. The person sends the first message on **New fleet**. One transaction writes the fleet, its thread and turn 1 ([create and recovery](data_flow.md#create-and-recovery)).
-2. The first run calls `request_access` for `github`. It names the repository and asks for read access.
-3. The daemon saves an [access card](user_flow.md#access) and marks the turn `waiting`.
-4. A person started the turn and nobody revoked the grant. The workspace connection approves the request.
-5. The daemon starts a new turn with the grant. The fleet adds an `app_event` trigger and saves its reply instructions in pinned memory.
-
-The [trigger](user_flow.md#wakes-on) names `repositories: ["agentsfleet/linkwarden"]` and `events: ["pull_request", "issue_comment"]`.
-Without a GitHub connection, `trigger_add` refuses the request.
+The GitHub installation determines which repositories the app can access.
+A [fleet restriction](user_flow.md#access) blocks delivery even if the trigger still exists.
 
 ### 2. A pull request opens
 
-A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed event to `POST /v1/apps/github/events`.
+GitHub posts to `POST /v1/apps/github/events`.
+The daemon checks the signature against the raw body before reading event fields.
 
-1. The daemon checks the body against `app-github.webhook_secret` before reading any field.
-2. It maps `installation.id` to the workspace through `app.connections`.
-3. It builds a [`PullRequestDigest`](../../rustd/crates/daemon/afd_api_wire/src/ingress/mod.rs). This summary includes the repository, PR number, action and commit.
-4. It finds the active fleets whose `app_event` row names the repository and admits the event. `envoy` matches.
-5. It writes one queued turn per matching fleet, keyed `{fleet}:github:{event_id}`, then answers 202 `{matched, enqueued}`.
+1. Look up `installation.id` in [`app.connections`](../../rustd/crates/daemon/afd_ingress/src/sql/select_install_workspace.sql) to find the account.
+2. Find [active subscribers](../../rustd/crates/daemon/afd_ingress/src/sql/select_app_subscribers.sql) across its workspaces. Filter by provider, repository, event and restrictions.
+3. Queue a turn for each match. The HTTP 202 response reports `matched` and `enqueued` separately.
 
-The daemon records `github-app` as the sender. For `pull_request` and `issue_comment`, it sets `reply_provider` to `github`.
-The `reply_address` holds `repository`, `number` and `installation_id`.
-
-`GitHubPoster` uses that address to post the final answer as a comment.
-It adds a hidden marker for the turn. When GitHub sends the bot’s comment back, the daemon drops the echo and records `app_self_loop_dropped`.
-
-The subscription covers every `pull_request` action. The daemon filters events on the fleet’s own repair branch to avoid a loop.
+For `pull_request` and `issue_comment`, the daemon saves `github-app` as the actor and `github` as the reply provider.
+The reply address includes `repository`, `number` and `installation_id`.
 
 ### 3. One run, end to end
 
 ```text
-GitHub                  agentsfleetd                          agentsfleet-runner
-  | PR opened              |                                       |
-  |-- signed POST -------->| check signature, route to envoy       |
-  |<-- 202 ----------------| queued turn + wake                    |
-  |                        | assign: fence + 1, turn received,     |
-  |                        | balance, grants -> policy:            |
-  |                        |   repository read access for          |
-  |                        |   agentsfleet/linkwarden              |
-  |                        |-- Down::Run {digest, policy} -------->|
-  |                        |                                       | sandbox; clone linkwarden
-  |                        |                                       | from the host side
-  |                        |<-- memory window ---------------------|
-  |                        |                                       | prompt: identity and harness facts
-  |                        |                                       |  + guidance for offered tools
-  |                        |                                       |  + pinned memory
-  |                        |                                       | user turn: digest JSON
-  |                        |<-- activity frames -------------------| model answers with
-  |                        |                                       | the PR's number
-  |                        |<-- report ----------------------------|
-  |                        | settle processed, answer saved,       |
-  |                        | reply queued for GitHub               |
+GitHub                agentsfleetd                         Runner
+  |--- signed event ---->|                                    |
+  |<-- 202 --------------| save turn and signal ready work    |
+  |                      |--- Down::Run (digest, policy) ---->|
+  |                      |<-- activity and final report ------|
+  |                      | save answer and queue delivery     |
+  |<-- PR comment -------|                                    |
+  |--- issue_comment --->| recognize own reply and stop       |
 ```
 
-The [daemon](data_flow.md#assignment-and-the-fence) reads the fleet’s grants and builds an `ExecutionPolicy`.
-Its `RepositoryBinding` tells the runner which repository the fleet can read.
+The [event digest](../../rustd/crates/daemon/afd_api_wire/src/ingress/mod.rs) already includes the PR number.
+The model can answer without fetching the PR. The daemon saves the answer and queues the [outbound delivery](data_flow.md#outbound-deliveries) together.
 
-The runner clones the repository into the workspace from outside the sandbox. The clone token stays outside.
-The fleet’s network settings still apply to requests from its tools.
-
-The prompt starts with the fleet’s identity and fixed instructions.
-The runner adds guidance for the available tools and the fleet’s pinned memory. A child sees guidance only for its own tools.
-
-The runner checks saved summaries against the fixed part of the prompt.
-Changing the available tools leaves that part intact. See [how the runner builds a prompt](capabilities.md).
-
-The runner labels the first message as a webhook delivery.
-The event summary has no `message` field, so the runner passes the summary as JSON.
-The daemon saves the sender and event type so later requests keep that label.
-
-The summary already contains `number`. The model can answer without fetching the pull request again.
-
-The daemon marks the turn `processed` and queues the comment for GitHub.
-The reply also appears in the fleet’s chat. The dashboard receives `turn_complete` when the turn ends.
+`GitHubPoster` adds a hidden turn marker to the comment. The daemon drops the returning bot comment and records `app_self_loop_dropped`.
 
 ### 4. What the run may do
 
-| Request | Outcome |
+Tool requests use the runner's [network rules](runner_execution.md#network-egress) and the [installation's permissions](apps.md#github-app-from-install-to-a-routed-event).
+The daemon delivers the final comment separately.
+
+| Failure | What to check |
 |---|---|
-| HTTPS request to `api.github.com` | **Public internet** (on for new fleets) admits public HTTPS hosts; **Packages** includes `api.github.com` in `PACKAGE_MANAGER_DOMAINS`; with both off, outbound hosts are blocked. |
-| Request to an unlisted host when `http_egress = restricted` | Refused with `[host_not_allowed]` before it leaves the runner |
-| Plain `http://` or private/loopback IP | Refused with `[https_required]` or `[blocked_address]` before transport |
-
-Reaching the host is only the first check.
-The runner requests a token at `POST /v1/runners/me/credentials/mint` with its current `fencing_token`.
-If another runner has taken over, the daemon returns HTTP 409 with `UZ-RUN-005`.
-
-GitHub checks the [token’s permissions](apps.md#github-app-from-install-to-a-routed-event) for each request.
-Permission to read a pull request does not imply permission to submit a review.
-The daemon delivers the fleet’s final comment separately.
-
-When a run needs to wait for a delay or recurring schedule, the model calls the unified `schedule` tool (`POST /v1/runners/me/runs/{run_id}/timers`).
-For a one-shot wait, the tool returns `ToolOutput::yield_turn` and the loop settles with `Ending::Sleeping`.
-
-The daemon writes a `loops.timers` row and releases the runner slot immediately at zero token cost.
-When `fire_at` arrives (or a matching early-cancel message arrives first via `admit_one.sql`), `TimerDispatcher` either admits the follow-up `timer_fire` turn or cancels the armed row atomically.
+| `[host_not_allowed]` | Check the fleet's internet and package settings for the requested host. |
+| `[https_required]` or `[blocked_address]` | Use an HTTPS URL on a public address. |
+| HTTP 409 `UZ-RUN-005` during token minting | Check [assignment](data_flow.md#assignment-and-the-fence). The previous runner no longer owns the turn. |
 
 ### 5. What happens while a fleet waits
 
-When a parent calls `invoke_subagent`, the daemon opens an independent child row in `loops.threads` and returns `conversation_id` at once.
-The parent can then end its turn and sleep at zero tokens.
-
-When the child settles, asks a question or fails to boot, the daemon inserts a `[Source: subagent]` `subagent_message` into the parent's `loops.active_turns`.
-That message carries any `share` diff overlay, and the same transaction cancels matching sleep timers.
-If parallel children exhaust the shared wallet, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
+The webhook turn can finish before GitHub receives the comment.
+If chat shows the answer, check `loops.done_app_turns` for delivery status before replaying the event.
 
 ### 6. The next push
 
-When someone pushes to an open PR, GitHub sends a `pull_request` event with action `synchronize`. The event creates a separate turn.
+GitHub sends another `pull_request` event with action `synchronize`.
+It gets its own turn and queues behind any current run on the same lane.
+Only [eligible inputs](../../rustd/crates/daemon/afd_fleet/src/run/sql/run/assign_inputs.sql) can join a running chat.
 
-| If the fleet's run is | The new turn |
-|---|---|
-| Idle | Starts a run of its own |
-| Live | Queues, then runs on its own once the live run reports |
-
-An eligible chat message can reach a run in progress.
-A GitHub event always gets its own turn. See [the input selection rules](../../rustd/crates/daemon/afd_fleet/src/run/sql/run/assign_inputs.sql).
-
-The scheduler prefers the last runner when possible.
-A runner that [kept the sandbox](runner_fleet.md#capacity-and-parked-sandboxes) checks this fleet first. Other runners skip the fleet while that reservation lasts.
-
-| Carried to the next run | Not carried |
-|---|---|
-| Fleet memory: up to 256 KiB, with every `core` entry first ([memory](memory.md)) | The previous run's answer, for an event-triggered run |
-| The parked sandbox, while its park lasts and its key matches | A sandbox whose park ended |
-
-A chat run receives the thread’s completed turns and their tool calls.
-A run that starts from a GitHub event does not receive that history.
+An event run gets the new digest and [fleet memory](memory.md). It does not replay chat history.
+The scheduler can reuse a [parked sandbox](runner_fleet.md#capacity-and-parked-sandboxes) while its reservation and key still match.
 
 ## Limits
 
-- A `workflow_run` event has no automatic reply destination. Pull requests and issue comments can receive a reply on GitHub.
-- Network access alone cannot authorize a review. Check the GitHub token and the destination for the reply.
-- GitHub never redelivers a failed event on its own. An event lost before its turn commits wakes nothing ([apps](apps.md#limits)).
-- Renaming the repository stops routing until the fleet's row names the new name.
-- If a runner stops, the replacement starts from the last [checkpoint](checkpoints.md). Later actions can repeat.
-- The [runner host](runner_execution.md) sets the sandbox size. An individual run cannot override it.
+- `workflow_run` lacks a GitHub reply destination. Check the event type before looking for a comment.
+- After a repository rename, update the trigger to match the new name.
+- GitHub does not retry a failed delivery on its own. Check that the daemon saved the turn before requesting redelivery.
+- A replacement runner may repeat actions after its last [checkpoint](checkpoints.md).
 
 ## Related pages
 
-- [Fleets](user_flow.md): access, triggers and talking to a fleet.
-- [Data flow](data_flow.md): intake, assignment, reports and deliveries for every producer.
-- [Apps](apps.md): the GitHub App and how a delivery finds its fleets.
-- [Runner runtime](runner_execution.md): the sandbox, egress rules and repository writes.
-- [Durable tasks](durable_tasks.md): work on an existing PR that continues across runs.
+- [App installation and event routing](apps.md#github-app-from-install-to-a-routed-event)
+- [Publishing a change to a pull request](durable_tasks.md#publishing-to-a-pull-request)
+- [Subagent messages](thread_model.md#loopssubagent_roles-and-cross-turn-subagents) and [timers](thread_model.md#loopstimers)

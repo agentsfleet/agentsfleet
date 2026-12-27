@@ -1,14 +1,13 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-26
+verified: 2026-12-27
 executable: false
 ---
 
 # Context lifecycle: compacting a conversation near the model's window
 
-Why can you still see a failed test in chat when the fleet seems to have forgotten its output?
-A summary may replace the original output in the model's next request.
+Chat retains the original test output. The runner may send a summary to the model when the next request would exceed its context window.
 
 ## What it is
 
@@ -71,10 +70,8 @@ If the summary request passes 90 percent of the longest prompt the model takes, 
 It leaves the rest intact for later compaction.
 If no complete group fits, the planner returns a window error without sending a request.
 
-The runner sends one request to the selected conversation model with tools off.
-A dropped connection reopens it like any other call, only before any reply or usage arrives.
-It quotes the previous summary and the selected groups as JSON.
-The summary module in `af_context` supplies fixed instructions.
+The runner sends the conversation model fixed instructions from `af_context`, the previous summary and the selected groups as JSON.
+It disables tools and retries a dropped connection only before receiving any reply or usage.
 
 The instructions ask for the goal, constraints, decisions, completed and remaining work, exact references and unresolved failures.
 The model must return only the expected JSON fields.
@@ -85,20 +82,20 @@ It cannot tell whether the summary left out a detail like the failing test's exa
 
 ### When the provider says the request is too long
 
-A provider may still refuse a request as longer than its model reads.
-If no part of the reply was shown, the runner takes the whole window as that request's size, compacts, and sends the call once more.
+If the provider rejects a long request before any reply appears, the runner counts it as a full window.
+It compacts the input and retries once.
 
-A summary request refused for its length is planned once more over fewer groups.
-Either way, a second refusal ends the turn and names the provider's status.
+For a summary request, the runner retries with fewer groups. A second refusal ends the turn with the provider status.
 
 ### When compaction fails
 
-A provider failure during the summary call is reported as itself, exactly as on any other call.
-A dropped connection is `transport_loss`, and a refusal names its status.
-Any other failure names the guard that refused, with no failure class:
-"the conversation could not be compacted to fit the model's context window: summary".
-The guard is `window`, `stale`, `stale_fence`, `cancelled`, `summary`, `document` or `boundary`.
-`agentsfleet fleet turns` shows it in the turn's failure detail.
+Check `agentsfleet fleet turns` for the failure detail. A dropped connection reports `transport_loss`. A provider refusal includes the status.
+
+Local failures name the guard without a failure class. The guard can be `window`, `stale`, `stale_fence`, `cancelled`, `summary`, `document` or `boundary`.
+
+```text
+the conversation could not be compacted to fit the model's context window: summary
+```
 
 ### Measuring tokens
 
@@ -106,8 +103,8 @@ The guard is `window`, `stale`, `stale_fence`, `cancelled`, `summary`, `document
 It measures the request in the format the provider receives, including tool definitions and data for replaying earlier responses.
 The runner does this locally for all models without running a tokenizer or asking the provider to count tokens.
 
-Four bytes a token runs low on JSON and on most scripts but Latin, and it counts nothing for an image.
-So after each model call the runner takes the input the provider reported in place of its own estimate of that call (`Load` in `afr_agent/src/loop/context/load.rs`).
+The estimate misses images and can undercount JSON and non-Latin scripts.
+After each call, `Load` in `afr_agent/src/loop/context/load.rs` uses the provider’s reported input count for that call.
 
 Text the next request adds counts as estimated.
 A shorter request, such as one for a summary, is measured in the same proportion.

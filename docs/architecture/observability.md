@@ -1,18 +1,15 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-27
 executable: false
 ---
 
 # Observability: where each signal goes, and what bounds it
 
-> Read this when a run stalls, a chart looks wrong or you need to add a log, trace or metric.
-> See [the index](./README.md) and [product analytics](./product_analytics.md).
+Check Grafana for failures and latency, [PostHog](./product_analytics.md) for feature use and Postgres for charges.
 
 ## What it is
-
-For `agentsfleet` operational issues, use Grafana to investigate failures and latency. Use PostHog to understand feature use and Postgres to verify charges.
 
 | Path | Carries | Lands in | Reader |
 |---|---|---|---|

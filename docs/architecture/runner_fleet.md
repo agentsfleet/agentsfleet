@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-27
 executable: false
 ---
 
@@ -231,7 +231,8 @@ The gateway can make eight recovery assignments at once by default (`[runner.sch
 
 ### Fleet configuration freshness
 
-For every run, the daemon [builds the policy](../../rustd/crates/daemon/afd_fleet/src/policy/build/mod.rs) from `fleet.fleets` and the fleet's approved grants. Every replica sees edits on the next run without a reload. A run in progress keeps its original policy.
+Each assignment [rebuilds the policy](../../rustd/crates/daemon/afd_fleet/src/policy/build/mod.rs) from current settings and [effective access](user_flow.md#access).
+A live run keeps its policy, but the daemon checks restrictions again before issuing a token.
 
 ### Run history
 

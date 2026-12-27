@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-27
 executable: false
 ---
 
@@ -30,9 +30,7 @@ For a failed build, check whether the runner rejected the assignment, failed to 
 
 ## Why it exists
 
-A fleet can install packages, run build scripts and tests, or run Python that a model writes. Each sandbox has its own kernel to isolate programs from different tenants on the same host.
-
-The supervisor runs the agent loop outside the sandbox. It keeps model keys, runner tokens and newly issued credentials out of the guest. Even a command triggered by malicious instructions cannot read those credentials from the sandbox.
+Each sandbox has its own kernel to isolate programs on a shared host. The supervisor keeps model keys, runner tokens and new credentials outside the guest.
 
 ## How it behaves
 
@@ -121,10 +119,10 @@ If the model calls a tool outside the policy, the call fails and the run continu
 |---|---|---|
 | `http_request` | Supervisor, through the run's egress guard | A host's one sign-in attaches automatically (`token`, `basic`, or custom `headers`); a host with several needs `secret` to name one; cross-origin redirects never gain a sign-in |
 | `web_fetch` | Supervisor or daemon | Hosts named in the run policy are read locally. A public fleet sends other HTTPS pages to Parallel Extract. |
-| `notify` | Daemon, through a fenced run verb (`POST /v1/runners/me/runs/{run_id}/notifications`) | Offered only when the workspace holds a `pushover` connection and the system workspace holds `app-pushover`; neither key reaches the runner or model; claimed once per turn under `run::effect`; not gated by `http_egress` |
+| `notify` | Daemon, through a fenced run verb (`POST /v1/runners/me/runs/{run_id}/notifications`) | Offered only when the account has an unrestricted `pushover` connection and the system workspace holds `app-pushover`; neither key reaches the runner or model; claimed once per turn under `run::effect`; not gated by `http_egress` |
 | `web_search` | Daemon, through a fenced run verb | Every model uses the same function tool. A public fleet searches through Parallel Fast first, with Exa as fallback. |
 | `memory_store`, `memory_recall`, `memory_list`, `memory_forget` | Supervisor | Only an explicit `core` category is pinned into later prompts |
-| `request_access` | Supervisor, through a fenced run verb | A name the run already holds is answered in the runner, with no request. A new request pauses the asking turn. An existing pending request or an already approved grant lets the turn continue. |
+| `request_access` | Supervisor and daemon | An available name needs no card. A new [restoration request](user_flow.md#access) pauses the turn. An open request reuses its card. |
 | `ask_user` | Supervisor | Ends the run waiting on a question; a checkpoint is saved first |
 | `trigger_add`, `trigger_list`, `trigger_remove` | Supervisor, through fenced run verbs | Needs a connected provider and a signing secret ([wakes on](user_flow.md#wakes-on)) |
 | `task_start`, `task_input`, `task_control` | Supervisor, through task verbs | Only on a task-capable runner; automated events can also start a task |
@@ -404,11 +402,11 @@ The run carries model keys and references to approved fleet secrets. The supervi
 
 To [fetch a repository](../../rustd/crates/runner/afr_supervisor/src/workspace_clone/mod.rs), the supervisor sends a one-hour token for that repository in an in-memory header. The clone configuration contains only the plain URL. The supervisor sends the [checkout](../../rustd/crates/runner/afr_supervisor/src/run_loop/checkout.rs) from a temporary host directory through `import`, keeping the token outside the sandbox.
 
-The supervisor mints a connected app's bearer token on first call to an `allowed_hosts` entry via `POST /v1/runners/me/credentials/mint`. It attaches static `custom_secret` sign-ins by canonical host (`{token}`, `{username, password}`, or `{headers}`). The daemon checks the fleet's current grants.
+The supervisor mints a connected app's bearer token on first call to an `allowed_hosts` entry via `POST /v1/runners/me/credentials/mint`. It attaches static `custom_secret` sign-ins by canonical host (`{token}`, `{username, password}`, or `{headers}`). The daemon checks current restrictions before minting.
 
 The network guard refuses caller headers colliding with a sign-in (`credential_header_conflict`). It masks minted tokens, stored secret fields, custom header values, and derived Basic auth strings in responses.
 
-Revoking a grant blocks the next run and the next token request from using that grant. A live run keeps any token it already received.
+Restrictions apply to the next run and token request. A live run keeps tokens it already received.
 
 `message` and `schedule` mask minted tokens before text leaves the runner. The daemon then masks the fleet's static secrets before posting to Slack or storing a schedule.
 
@@ -496,7 +494,10 @@ The runner uses its configured file concurrency and retries each transfer indepe
 Delivery does not alter the answer outcome.
 
 Each transfer uses `POST /v1/runners/me/runs/{run_id}/artifacts` with the current fence.
-The daemon reuses the checkpoint storage client and purge queue. A generated file occupies one private object, separate from checkpoint data and from uploads loaded into later guests. Files over 8 MiB use native multipart upload.
+The daemon uses the checkpoint storage client and purge queue.
+It stores each generated file separately from checkpoints and input uploads.
+
+Files over 8 MiB use native multipart upload.
 
 
 - If `browser_open` and `browser` are missing, check that both the fleet and its Firecracker assignment allow public access. The verified toolbox must include Chromium and its renderer sandbox helper. Models whose `inputs` list accepts images can also [request a PNG screenshot](../../rustd/crates/runner/afr_agent/src/offer/mod.rs) with `screenshot`.
@@ -514,6 +515,6 @@ The daemon reuses the checkpoint storage client and purge queue. A generated fil
 - [Runner fleet](runner_fleet.md): registration, policy, tiers and failure recovery
 - [Runner protocol](runner_protocol.md): the stream, heartbeats and report delivery
 - [Checkpoints](checkpoints.md): what a replacement runner restores
-- [Access](user_flow.md#access): where a grant and its secret hosts come from
+- [Access](user_flow.md#access): which credentials a fleet can use
 - [Configuration reference](config_reference.md): runner keys such as `[sandbox]`, `[tools]` and `[firecracker]`
 - [Observability](observability.md): runner metrics and logs

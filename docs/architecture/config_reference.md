@@ -12,12 +12,8 @@ executable: false
 
 ## What it is
 
-This page is the one place that states every limit in `agentsfleet` and every key of its two configuration files.
-A limit is a number that can refuse, cut, end, expire or drop something a person, a fleet or an app does.
-If a number does one of those and is not here, treat that as a defect.
-
-The daemon, `agentsfleetd`, and the runner, `agentsfleet-runner`, each read one TOML file.
-You can omit any key, and both programs then use the default this page states.
+`agentsfleetd` and `agentsfleet-runner` each read one TOML file. Omitted keys use the defaults below.
+Both programs reject invalid settings at startup.
 
 | Name on this page | File named by | Parser |
 |---|---|---|
@@ -37,21 +33,11 @@ max_connections = 10
 
 ## Why it exists
 
-A limit stays in the code when a provider, a transport, the operating system or Postgres forces it.
-It also stays when Indy, the owner, named its number.
-A row whose cause reads "nothing" is an exception to question, and it says why it is still here.
+The [limits review](../v2/reviews/limits-plan.md) records why each bound remains.
+A comment such as `// limit: DT01` ties a constant to its row.
 
-[The limits plan](../v2/reviews/limits-plan.md) records what was removed on Dec 25, 2026, and why.
-
-A check keeps this page true.
-In the code, the comment above a limit names its row, as `// limit: DT01`.
-`bun scripts/checks/limits.ts`, which `make lint-source` runs, writes the last column of these tables from those comments.
-
-It fails when a limit has no row, when a row has no limit, or when a row says another number than the code holds.
-Run it with `--write` after you change a number, then correct the row's own words.
-
-Both programs use tested defaults when you omit the file, so change only what your deployment needs.
-They reject invalid values at startup, so a typo cannot silently change a limit.
+`make lint-source` checks for missing rows, unused rows and mismatched values.
+After changing a constant, run `bun scripts/checks/limits.ts --write` to refresh the source column. Then update the explanation.
 
 ## How to read it
 
@@ -558,7 +544,7 @@ The app shortens what it shows and says so each time.
 Tool output shows 3 lines, and 200 when opened; a call shows 120 characters; a table shows 25, 50 or 100 rows.
 A message over 1,000 characters shows its first 600, and a chat opens with its newest 20 turns; one click shows the rest.
 
-An account that is still opening after 90 s says that it takes longer than usual, offers **Try again**, and keeps polling every 30 s in the background (AP09).
+After 90 seconds, account setup offers **Try again** and continues polling every 30 seconds (AP09).
 
 ## Command line
 

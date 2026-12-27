@@ -1,21 +1,17 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-27
+verified: 2026-12-27
 executable: false
 ---
 
 # Rust ownership: which crate owns which mechanism
 
-A push times out. The retry library can tell you when to try again. Which part of the code can tell you whether GitHub already accepted the commit?
-
-This page separates what a library handles from decisions your code still needs to make.
-See the [Rust standard](../../.orly/standards/languages/rust.md) for the project rules.
+A retry library can schedule another attempt. The caller must first check whether the provider accepted the previous write. See the [Rust standard](../../.orly/standards/languages/rust.md).
 
 ## What it is
 
 If you’re building an agent, start with the [Guffbolt guide](../../rustd/guffbolt/GUIDE.md).
-To change how the runner uses a model or tool, find the owner of that step below.
 
 | Behavior | Crate or module | What the caller decides |
 |---|---|---|

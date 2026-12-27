@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: operator
-verified: 2026-12-20
+verified: 2026-12-27
 executable: false
 ---
 
@@ -162,7 +162,11 @@ Every `Down::Run` carries one turn of a fleet's thread. Its payload holds the fl
 
 When `inputs_waiting` is true, the runner checks for later messages to include before its first model call. A false value lets it skip that request.
 
-Current-turn uploads arrive in `RunPayload.uploads`, and earlier-turn uploads arrive in each history turn's `Turn.uploads`. Each entry carries `id`, `name`, `media_type`, `size_bytes`, `sha256` and an optional signed HTTPS download `url` valid for the 15-minute restore transfer window (`FS11`) plus one hour (`FETCH_WINDOW`, `FS12`). When link signing fails, the daemon omits `url` rather than failing the assignment.
+`RunPayload.uploads` carries current files. Each earlier turn has its own `Turn.uploads`.
+Every entry includes `id`, `name`, `media_type`, `size_bytes` and `sha256`.
+
+A signed HTTPS `url` lasts for the 15-minute restore window (`FS11`) plus one hour (`FETCH_WINDOW`, `FS12`).
+If signing fails, the daemon omits the URL and continues the assignment.
 
 The runner downloads each missing file under the 20 MiB ceiling and checks its exact byte length and Secure Hash Algorithm 256-bit (SHA-256) digest.
 It skips files already present in the sandbox at matching size and writes missing files to `/workspace/.agentsfleet/uploads/<upload_id>/<name>`.

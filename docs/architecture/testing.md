@@ -1,18 +1,15 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-30
+verified: 2026-12-27
 executable: false
 ---
 
 # Testing: which lane proves which change
 
-> Read this to choose a `make` target, investigate a failure or check that a new test actually runs.
-> See [the index](./README.md) and [test rules](../../.orly/standards/tests.md).
+Use the repository target for each claim. A package test only checks that package. See the [test rules](../../.orly/standards/tests.md).
 
 ## What it is
-
-Choose the command that covers your change. The repository checks lint, unit tests, integration tests and version consistency separately.
 
 | Claim | Target | Needs live datastores | Continuous Integration (CI) workflow |
 |---|---|---|---|
@@ -21,8 +18,8 @@ Choose the command that covers your change. The repository checks lint, unit tes
 | integration | `make test-integration` | Postgres and NATS | `test-integration-rustd.yml`, which runs it as coverage shards |
 | version | `make check-version` | no | `lint.yml` |
 
-Use a package command such as `cargo nextest run -p af_wire` or `bun run test` to investigate a failure.
-Then run the corresponding repository target to check the rest of the change (TEST-LANE in the tests standard).
+For a fixture change, compare [the four fleet definitions](../../tests/fixtures/fleets/README.md) with both acceptance suites.
+[Command-line cases](../../cli/test/acceptance/journeys/) and [browser checks](../../ui/packages/app/tests/prime-fleets-fixture.test.ts) read the same JSON.
 
 ## Why it exists
 

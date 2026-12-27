@@ -1,14 +1,13 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-23
+verified: 2026-12-27
 executable: false
 ---
 
 # API resources: fleets, their access and the run verbs
 
-> To choose a route, start with who sends the request. A person and a running fleet have different permissions.
-> See [`README.md`](./README.md) for related services.
+Choose a route by caller. People manage a workspace or fleet. Runners act on a single assigned run.
 
 ## What it is
 
@@ -22,18 +21,12 @@ These calls are the run verbs.
 | `F` | `W/fleets/{fleet_id}` | a person or an API key |
 | `L` | `/v1/runners/me/runs/{run_id}` | a runner, for one run it holds |
 
-The daemon creates identifiers in UUIDv7 format.
-The repository includes `public/openapi.json`, which comes from the route definitions in code.
-That file lists all routes, including the fleet routes and run verbs below.
-
-Find request and response types in `af_wire` and `afd_api_wire`.
-The route definitions live in `rustd/crates/daemon/afd_http/src/route/`.
+The daemon issues UUIDv7 identifiers. [OpenAPI](../../public/openapi.json) lists the [routes](../../rustd/crates/daemon/afd_http/src/route/).
+Request and response types live in `af_wire` and `afd_api_wire`.
 
 ## Why it exists
 
-Your first message creates a fleet.
-The fleet can add schedules and triggers and ask for access during a run.
-You can review its work, steer it, approve requests and remove access through workspace routes.
+A fleet can request access during a run. Only a caller with `approval:resolve` can lift a restriction.
 
 ## How it behaves
 
@@ -52,7 +45,7 @@ Checkout repositories use `fleet:read` and `fleet:write`.
 
 ### Example: creating a fleet
 
-The example omits authorization headers. The body names no model, so the fleet takes the workspace's selected model.
+The example omits authorization headers. Without `model_ref`, the daemon uses the account’s selected model or the platform default.
 
 ```http
 POST /v1/workspaces/0199a801-1000-7000-8000-000000000001/fleets
@@ -182,7 +175,8 @@ A model change writes one `model_changed` turn.
 An archived fleet refuses the edit with `409 UZ-AGT-020`.
 
 To keep the fleet's history, set `status` to `archived`.
-`DELETE F` permanently deletes a fleet in any state, including its turns, runs, approvals, restrictions, repositories, triggers, and memory.
+
+`DELETE F` cancels live work and removes the fleet, chat, files, settings and memory. [Billing records and settled runs survive](postgres_schemas.md#deletion-matrix).
 Deletion requires `fleet:admin` and `If-Match`.
 
 A person's text can join the current chat run if it belongs to the same conversation and no earlier message blocks it.
@@ -199,7 +193,7 @@ Omitting the key creates a new message on every request.
 `PATCH F/schedules/{id}` requires `If-Match` and returns `400` for an `override` body.
 After `DELETE F/triggers/{id}`, the trigger's webhook URL returns `404`.
 
-`POST F/access-restrictions` opts a fleet out of one workspace app, host-bound secret, or MCP server.
+`POST F/access-restrictions` blocks an account app, workspace secret or remote server on one fleet.
 `DELETE F/access-restrictions/{id}` lifts the restriction and atomically approves any open `access_restore` card.
 
 A live run [keeps the access it already has](./user_flow.md#access).

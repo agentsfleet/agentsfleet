@@ -1,14 +1,13 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-26
+verified: 2026-12-27
 executable: false
 ---
 
 # Checkpoints
 
-> The runner stopped halfway through a test. [What can its replacement recover?](#restore-on-a-replacement-runner)
-> See [runner recovery](./runner_fleet.md#failure-recovery-model) for reassignment and the [architecture index](./README.md) for related topics.
+A [replacement runner](./runner_fleet.md#failure-recovery-model) can [restore the last complete checkpoint](#restore-on-a-replacement-runner). Work after that save may repeat.
 
 ## What it is
 
@@ -31,8 +30,7 @@ With it off, the daemon skips interrupted chat turns that have a committed check
 
 ## Why it exists
 
-Without a checkpoint, [the next runner](runner_fleet.md#failure-recovery-model) starts the turn from its original message.
-With recovery enabled, the replacement can start from the last complete save.
+Without a checkpoint, the next runner starts from the original message.
 
 Suppose a task pushed a change to a pull request just before the runner failed.
 If the last checkpoint predates that push, the replacement may repeat the work.

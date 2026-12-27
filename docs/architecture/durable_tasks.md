@@ -1,14 +1,13 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-26
+verified: 2026-12-27
 executable: false
 ---
 
 # Durable tasks: one objective kept going across runs
 
-A person asks the fleet to fix the null-cart error until the checks on pull request (PR) 88 pass.
-What keeps the repair moving while GitHub runs the tests, and who decides when to stop?
+A durable task keeps working toward an objective across runs. Follow a repair on pull request (PR) 88 while GitHub runs its checks.
 
 ## What it is
 
@@ -17,7 +16,7 @@ The fleet's model turns the request into completion statements, each a question 
 A separate decision model evaluates those questions as work progresses.
 
 Each attempt starts with a continuation turn, a request to take the next step on the task.
-The fleet keeps its chat, memory, access grants and triggers.
+The fleet keeps its chat, memory, restrictions and triggers.
 You can ask for an update in chat while the repair runs in its own queue, or lane.
 
 | Fact | Value | Source |
@@ -42,11 +41,7 @@ Rows run beside each other; each row holds at most one active run at a time.
 
 ## Why it exists
 
-The checks on PR 88 might take longer than a single run.
-An ordinary chat turn ends when its run ends.
-A task keeps its objective, limits and progress in Postgres so another runner can pick up the work.
-
-A greeting, a status question or a request the fleet can answer in one turn needs no task.
+A runner can leave while checks run. Postgres keeps the objective, limits and progress so another runner can continue the repair.
 
 ## How it behaves
 
@@ -185,8 +180,7 @@ The daemon checks the head again after saving the wait, then rechecks GitHub at 
 It clears the wait if the pull request closes or the head changes.
 A person can also send new instructions in chat, which the fleet can pass through `task_input` to end the wait.
 
-Each attempt uses the grants in effect when the daemon assigns it.
-If someone grants or revokes access during a wait, the change applies to the next run.
+Each attempt uses the fleet’s [effective access](user_flow.md#access) at assignment, including changes made during a wait.
 A message or late event cannot reopen a `done` or `cancelled` task.
 
 ### Goal evaluation
@@ -313,19 +307,17 @@ It supplies the commit it expects in `expectedHeadOid`, so GitHub can refuse the
 
 | Mode | When | What the publisher may do |
 |---|---|---|
-| Existing pull request | The fleet's GitHub grant covers an open same-repository pull request | Append commits to that pull request's branch |
+| Existing pull request | The GitHub installation covers an open pull request in the same repository and the fleet can access GitHub | Append commits to that pull request's branch |
 | Turn-owned branch | Otherwise | One branch and one draft pull request |
 
 The publisher refuses changes to fork heads, default branches and protected target branches.
 It also refuses force pushes, merges and deployments.
 When linking a task to a pull request, the daemon reads the request, branch and latest commit without inspecting workflow files.
 
-**Granting write access also allows changes to GitHub workflows.**
+**Check workflow permissions before allowing writes.**
 The fleet's write token includes `workflows: write` when the account allows it.
 Without it, the daemon refuses a change to a workflow file before sending anything, and says how to allow it.
 GitHub runs the repository's workflows on commits the fleet pushes, with any secrets those workflows load.
-
-The repository owner accepts that risk by granting write access, just as for a person with push access.
 
 Only ordinary files with mode `100644` can change.
 Symlinks, submodule changes and other file modes block publication, and the refusal names the file.
@@ -457,4 +449,4 @@ Related APIs can also return fleet, request and runner errors.
 - [How usage affects a wallet](./billing.md)
 - [Monitoring task events](./observability.md) with `dt_transition`, `dt_decision_recorded`, `dt_decision_funding_refused` and `dt_effect_uncertain`
 - [The task panel in fleet chat](./web_app.md)
-- [GitHub grants](./apps.md) and why durable task runs get read-only access while the daemon publishes commits
+- [GitHub installation permissions](./apps.md) and why durable task runs get read-only access while the daemon publishes commits

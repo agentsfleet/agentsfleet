@@ -1,14 +1,13 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-23
+verified: 2026-12-27
 executable: false
 ---
 
 # Web app: how the dashboard is built
 
-> When you add a dashboard feature, decide where the server reads data and which parts need browser interaction.
-> Find related services in [`README.md`](./README.md) and dashboard routes in [API resources](./api_resources.md).
+The dashboard reads initial data on the server. Interactive controls use the [API routes](./api_resources.md) below.
 
 ## What it is
 
@@ -50,7 +49,7 @@ Short-lived Clerk JSON Web Token (JWT) reads stay isolated inside `AuthSessionKe
 `agentsfleetd` enables strict single-origin CORS with no cookies on only eleven browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
 
 This design removes the extra Next.js server hop for interactive mutations, steers and multipart file uploads up to 20 MiB per file.
-Client bundles stay small, and server-side rendering (SSR) frames appear while data loads.
+The server can render the page while data loads.
 
 Non-canonical origins (`localhost`, preview deployments) fall back synchronously to same-origin Server Actions and `/live/v1/...` for text-only requests.
 Browser requests carrying files use only the direct API path and never fall back to the `/live` proxy.
@@ -167,11 +166,11 @@ In the routes below, `F` stands for the [fleet's API path](./api_resources.md#wh
 | List | Reads | A person's action |
 |---|---|---|
 | **Wakes on** | `GET F/schedules` and `GET F/triggers` | remove a schedule or trigger |
-| **Can access** | effective workspace apps, host-bound secrets, and MCP servers from `GET F/access` | **Restrict** sends `POST F/access-restrictions`; **Allow** sends `DELETE F/access-restrictions/{id}` |
+| **Can access** | available account apps, host-bound workspace secrets and MCP servers from `GET F/access` | **Restrict** sends `POST F/access-restrictions`; **Allow** sends `DELETE F/access-restrictions/{id}` |
 | **Repositories** | checkout repositories from `GET F/repositories` | remove sends `DELETE F/repositories/{id}` |
 | **Remembers** | pinned entries from `GET F/memories?category=core` | remove sends `DELETE F/memories/{key}` |
 
-The fleet inherits its workspace's connected apps, host-bound secrets, and enabled MCP servers automatically.
+The fleet inherits [account apps and enabled servers, plus host-bound workspace secrets](user_flow.md#access).
 If you restrict a resource on a fleet, `request_access` can ask to [restore it](user_flow.md#access).
 
 The chat then shows an access-restore card with **Approve** and **Deny**.

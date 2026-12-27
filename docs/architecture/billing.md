@@ -1,15 +1,13 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-27
 executable: false
 ---
 
 # Billing: how an account pays for its fleets' runs
 
-> A build can return `202 Accepted` and still fail for lack of credit.
-> [Check the turn's failure reason](#when-the-balance-runs-out) or [trace a charge](#the-usage-report).
-> See the [architecture index](./README.md) for related topics.
+`202 Accepted` confirms intake. If a turn fails before assignment, [check the balance](#when-the-balance-runs-out) or [trace the charge](#the-usage-report).
 
 ## What it is
 
@@ -31,9 +29,8 @@ A statement-level Postgres `AFTER INSERT` trigger (`billing.usage_events_settle(
 
 ## Why it exists
 
-One signed integer that drains synchronously on every settled usage event is the simplest money model a person can predict and an operator can verify.
-There are no plan tiers, no reservation tables, and no background settlement lag.
-A refill is a grant that adds to `balance_nanos`; a future paid plan would be a larger grant, never a branch in pricing.
+The daemon updates `balance_nanos` when it records each charge. A refill adds credit to the same balance.
+Operators can compare wallet changes with the usage ledger without waiting for a background job.
 
 ## How it behaves
 

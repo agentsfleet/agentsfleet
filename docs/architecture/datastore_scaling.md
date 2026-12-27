@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-27
 executable: false
 ---
 
@@ -9,8 +9,8 @@ executable: false
 
 ## What it is
 
-A runner can miss a notification about a build that the API already accepted.
-To find that build, [check the queue in Postgres](#the-hot-active-turns-and-ready-lane-queue).
+If a runner misses a notification, [look up the accepted turn in Postgres](#the-hot-active-turns-and-ready-lane-queue).
+
 The NATS message bus carries notifications and keeps no history.
 
 `agentsfleetd` stores durable records in Postgres.
@@ -32,9 +32,7 @@ The daemon uses Core NATS with JetStream, its key-value store and its object sto
 
 ## Why it exists
 
-A lost bus node must cost latency, never accepted work or an owed reply.
-Keeping every fact in Postgres makes that true.
-A viewer backfills from `loops.active_turns` and `loops.done_turns`, and a worker claims from `loops.done_app_turns`.
+A missing signal can delay work. Viewers recover turns from `loops.active_turns` and `loops.done_turns`. Workers claim outstanding replies from `loops.done_app_turns`.
 
 ## How it behaves
 

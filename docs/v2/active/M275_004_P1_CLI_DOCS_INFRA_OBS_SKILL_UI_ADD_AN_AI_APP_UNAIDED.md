@@ -104,7 +104,8 @@ The approved design may add rows. Update this table before the first edit.
 | `.github/workflows/deploy-dev-verify.yml` | EDIT, approved | §5: the check after a deploy |
 | `playbooks/operations/mcp_server/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT, only where a step proves wrong | §5 |
 | `README.md` | EDIT | §1: sign up from the quick start and copy the AI app prompt |
-| The separate `agentsfleet/docs` repository | EDIT | §1: welcome page and README, §3: CLI pages and changelog, §5: guide before production |
+| `docs/architecture/*.md`, `docs/architecture/data_model.html`, `tests/fixtures/fleets/README.md` | EDIT | Owner requested a full review of architecture prose, fleet behavior and fixture examples |
+| The separate `agentsfleet/docs` repository | EDIT | Review all current guides against the runtime and examples.  §1: welcome page and README, §3: CLI pages and changelog, §5: guide before production |
 
 ## Applicable Rules
 
@@ -388,3 +389,7 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 04:35 PM IST (11:05 AM UTC)): "move your version to 0.585 and push in the PR" — context: Use 0.585.0 for PR #974. This supersedes the earlier 0.570.0 release choice. Indy retains the production handoff.
 - > Owner (Indy, Dec 27, 2026: 04:38 PM IST (11:08 AM UTC)): "Also in your  agentsfleet/README.md and the docs/README.md ensure we change the ..." — context: Put the setup entry point in both repository READMEs.
 - > Owner (Indy, Dec 27, 2026: 04:38 PM IST (11:08 AM UTC)): "Also in your PR i expect the README.md to change from the Get Early Access to create or signup or what ever pointing to app.agentsfleet.net (when this merges the production will be ready)" — context: Use Sign up with the dashboard URL for launch. Keep the PR unmerged for Indy.
+- > Owner (Indy, Dec 27, 2026: 04:46 PM IST (11:16 AM UTC)): "Ensure you do a full scale review of the docs/architechture, my friend looked at it and said they architechture md files could be shorted a bit, has slop (what is slop the documentation - i urge you to scour the internet to find what is slop in documentation) and avoid all those, and the fleets, agents fixtures must not have drifted be the truth. Update in the same PR." — context: Review architecture Markdown against runtime, schema, tests and the four fixture fleets. Keep this work on #974.
+- > Owner (Indy, Dec 27, 2026: 04:46 PM IST (11:16 AM UTC)): "Do the same in the docs repo as well and update in the same PR" — context: Review the companion docs on the branch linked to #974.
+- > Owner (Indy, Dec 27, 2026: 04:50 PM IST (11:20 AM UTC)): "also update the data_model.html by doing a thorough review" — context: Compare the HTML reference with the live schema definitions and row types. No schema changes.
+- > Owner (Indy, Dec 27, 2026: 05:01 PM IST (11:31 AM UTC)): "Keep the changelog - when you get to that." — context: Do not change changelog.mdx during this review.

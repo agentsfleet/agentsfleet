@@ -7,8 +7,7 @@ executable: false
 
 # Memory: what a fleet remembers across runs
 
-A fleet saved the release branch yesterday. Why does it need to look it up again?
-The database can hold more notes than a run loads, and only some categories go straight into the prompt.
+Postgres keeps the fleet’s saved notes across runs. A run loads only the entries selected for its prompt or returned by a search.
 
 ## What it is
 
@@ -34,9 +33,7 @@ Writing `staging` under the same key replaces the earlier value.
 
 ## Why it exists
 
-A different runner might handle the next deployment.
-To make the saved branch available there, `agentsfleetd` keeps the fleet's memory in Postgres.
-Each run loads a selection of entries and sends changes back to the daemon.
+A new runner can recover a saved release branch by reading the fleet’s notes, even after the previous sandbox disappears.
 
 ## How it behaves
 

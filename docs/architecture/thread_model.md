@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-27
 executable: false
 ---
 
@@ -12,23 +12,22 @@ Find the turn in chat, then use its `turn_id` to [look up the tool call](#loopsi
 
 ## What it is
 
-A conversation or task runs on a **lane** (`loops.threads`). Each input is a **turn** staged in `loops.active_turns` and archived into append-only `loops.done_turns` on settlement.
+A **lane** is one row in [`loops.threads`](../../rustd/crates/daemon/afd_db/schema/20261108123200_loops_threads.sql).
+Each lane has its own assignment counter and can hold one active attempt.
 
-Each try at answering a turn is an **attempt** (`loops.runs`), and each tool call an attempt makes is an **item** (`loops.items`).
-Each answer owed to a chat destination is a **delivery** (`loops.done_app_turns`).
+| Lane | ID | Purpose |
+|---|---|---|
+| `chat` | Fleet ID | One conversation per fleet |
+| `task` | Durable task ID | Work that can continue alongside chat |
+| `subagent` | New UUIDv7 with `parent_thread_id` | A delegated helper within the same fleet |
 
-Runtime loop tables (`threads`, `runs`, `active_turns`, `done_turns`, `items`, `done_app_turns`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) live in the `loops` schema. Runner liveness (`connections`, `parks`) lives in the `runner` schema.
-This page holds their vocabulary and their key design.
-
-Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
+A **turn** is an input, an **attempt** is one run to answer it, and an **item** records a tool call.
+`loops.done_app_turns` tracks replies owed to an app.
 
 ## Why it exists
 
-One fleet owns a chat lane (`thread_type = 'chat'`), optional task lanes (`thread_type = 'task'`) and subagent lanes (`thread_type = 'subagent'`), sharing one scheduler and fencing model.
-Each `loops.threads` row holds at most one active attempt (`active_run_id`) and advertises ready work via `ready_at`.
-Separating `loops.active_turns` (pruned on settlement) from append-only `loops.done_turns` keeps scheduling scans compact while preserving work across process or bus loss.
-
-Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.
+The scheduler scans `ready_at` for waiting work. Moving completed turns from `loops.active_turns` to `loops.done_turns` keeps that scan small.
+Postgres retains the result if a process or bus node fails.
 
 ## How it behaves
 
@@ -47,7 +46,7 @@ Concurrent assigners claim disjoint rows with `FOR NO KEY UPDATE SKIP LOCKED`.
 
 Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`, keyed by `thread_id`, `fillfactor = 70`), keeping runner affinity decoupled from the hot lane row.
 When an eligible chat run finishes `processed` or `sleeping`, `agentsfleet-runner` syncs the guest filesystem and stops the Firecracker monitor.
-The host keeps the ext4 `/workspace` disk image locally until `expires_at` ([parking between runs](runner_execution.md#parking-between-runs)).
+The host keeps the ext4 `/workspace` disk image locally until `expires_at` ([parking between runs](runner_execution.md#workspace-between-runs)).
 
 Durable tasks never park their local disk.
 The next chat turn routes back to that runner and mounts the warm disk without fetching a Cloudflare R2 checkpoint.
@@ -55,12 +54,30 @@ Runs whose policy includes no sandbox tools (`needs_sandbox() == false`) skip Fi
 
 ### loops.subagent_roles and cross-turn subagents
 
-Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_loops_subagent_roles.sql`), scoped by `root_thread_id` with unique `(root_thread_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). A role is a name and a prompt. `invoke_subagent` may name one in `type_name`; without it the child starts from its task prompt alone.
+In the [`scout` fixture](../../tests/fixtures/fleets/scout.json), `define_subagent` saves a role and `invoke_subagent` starts a child.
+`send_message` addresses an existing child. `manage_subagents` controls its lifetime.
 
-- **Tools and caps.** A child receives its parent's tools, MCP servers, and secrets, minus durable-task tools and nesting tools at depth `2`. A `model_override` outside the parent's policy is refused (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
-- **Workspace isolation.** `inherit` opens a disposable clone with read-only repository access, inherited by every descendant. `branch` keeps an independent branch and checkpoint lineage. `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the parent via runner-mediated patch merge.
-- **Transactional wakeup.** Child settlement, `Ending::Waiting` or boot failure inserts a fenced `subagent_message` into the parent's `loops.active_turns` and cancels matching `loops.timers`.
-- **Recursive cancellation and billing.** `manage_subagents(kill | kill_all)` walks descendants with a recursive Common Table Expression (CTE) and emits `Down::Cancel`. Child `billing.usage_events` debit `billing.wallets` via `billing.usage_events_settle()` and roll up into the task's `used_model_nanos`.
+| Check | Result |
+|---|---|
+| Duplicate `(root_thread_id, name)` in `loops.subagent_roles` | HTTP 409 `UZ-SUBAGENT-002`. Choose another role name. |
+| `type_name` omitted | Start with the task prompt alone. |
+| `model_override` outside the parent policy | HTTP 403 `UZ-SUBAGENT-003`. Use an allowed model. |
+| More than 8 open children across levels or depth above 2 | HTTP 400 `UZ-SUBAGENT-001`. Wait for a child or use a shallower parent. |
+
+A child inherits its parent’s tools, remote servers and secrets, excluding durable task tools. At depth 2 it also loses nesting tools.
+
+| Workspace mode | Repository behavior |
+|---|---|
+| `inherit` | Disposable read-only clone. Descendants keep the restriction. |
+| `branch` | Independent branch and checkpoint history. |
+| `share` | The runner merges a patch from `agentsfleet/subagent/<child_id>` into the parent workspace. |
+
+A child that finishes, waits for input or fails to start wakes its parent.
+The same transaction enqueues `subagent_message` and cancels matching timers.
+The [wire event type](../../rustd/crates/protocol/af_wire/src/turn/mod.rs) is `subagent_msg`.
+
+`kill` and `kill_all` walk descendants and send `Down::Cancel`.
+Child usage debits the same wallet and counts toward the task’s `used_model_nanos`.
 
 ### loops.active_turns and loops.done_turns
 

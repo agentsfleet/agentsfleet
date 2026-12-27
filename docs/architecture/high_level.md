@@ -1,26 +1,19 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-11
+verified: 2026-12-27
 executable: false
 ---
 
 # How `agentsfleet` fits together
 
-The build is green. A customer still can’t export a large file.
-Follow a fleet as it reproduces the failure, prepares a fix and checks the next release.
+The daemon saves work in Postgres and assigns it to runners. A fleet can respond to commits and timers after you close the browser.
 
 ## What it is
 
-A [fleet](user_flow.md#what-a-fleet-is-made-of) is an agent with a name, a conversation and memory.
-Your first message creates the fleet. Its permissions decide which tools and services it can use.
-
-Close the browser and the fleet can still respond to a new commit or a timer.
-`agentsfleetd`, the service we call the daemon, saves each request and assigns work to a runner.
-
-The runner uses [Guffbolt](../../rustd/guffbolt/GUIDE.md) to ask the model what to do next.
-It checks tool requests and runs commands in an isolated sandbox.
-The dashboard and command line both talk to the daemon.
+Your first message creates a [fleet](user_flow.md#what-a-fleet-is-made-of) with its own chat and memory.
+The dashboard and command line send requests to `agentsfleetd`.
+The runner uses [Guffbolt](../../rustd/guffbolt/GUIDE.md) to call the model, checks tool requests and runs commands in a sandbox.
 
 | Question | Answer |
 |---|---|
@@ -28,14 +21,11 @@ The dashboard and command line both talk to the daemon.
 | What carries live signals? | Core NATS sends live messages within one region. It keeps no history. ([deployment](datastore_scaling.md#deployment)) |
 | What wakes a fleet? | A person's message, a schedule, a signed webhook, or a connected app event (GitHub, Slack, Linear, Jira, Zoho Desk) |
 | Can a fleet answer during a repair? | Yes. The chat and the repair use separate queues called lanes. They can run at the same time. |
-| What can a fleet touch? | Its tools, approved workspace connections and secrets. The network policy limits destinations. Remote Model Context Protocol (MCP) servers require `allow_all`. |
+| What can a fleet touch? | Its tools, unrestricted account apps and host-bound workspace secrets. The network policy limits destinations. Remote Model Context Protocol (MCP) servers require `allow_all`. |
 
 ## Why it exists
 
-The person who reports a timeout may leave before the fix ships.
-The fleet needs a record of the failing input, the tested commit and the version that reached production.
-
-The daemon keeps that record across runs. Your team decides who may push a patch and who can deploy it.
+The person who reported an export timeout may leave before the fix ships. The fleet can keep the failing input, tested commit and deployed version across runs.
 
 ## How it behaves
 
@@ -82,7 +72,7 @@ The watching fleet can ask another fleet to investigate the failing example and 
 Start a new repair for the regression, then repeat the same test after the next deployment.
 The six checks end the watch unless someone schedules more.
 
-The [`dispatcher` test fleet](../../tests/fixtures/fleets/dispatcher.json) exercises scheduled work, webhook delivery, delegation and status reporting from GitHub to Slack.
+The [`dispatcher` fixture](../../tests/fixtures/fleets/dispatcher.json) sets timers, registers `owl-post` and asks `scout` for a reply. Its release task reads GitHub and reports to Slack.
 The example above combines these capabilities with a team's own tests, release pipeline and monitoring access.
 
 ### The pieces

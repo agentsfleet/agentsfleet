@@ -1,15 +1,13 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-26
+verified: 2026-12-27
 executable: false
 ---
 
 # Data flow
 
-You mentioned a fleet in Slack, but the thread has no reply.
-Did the fleet receive the message, finish the work or get stuck sending the answer?
-Follow the turn through three Postgres tables to find out.
+For a missing Slack reply, check the active turn, the saved result and the outbound delivery in that order.
 
 ## What it is
 
@@ -23,9 +21,9 @@ For Slack, look for the matching `loops.done_app_turns` row to check delivery.
 
 | Question | Answer |
 |---|---|
-| Where does every input go? | One `loops.active_turns` row, written by one of eleven producers |
-| How is a retried input kept from running twice? | Each row is unique on `(producer, producer_key)`, and a repeat returns the first turn |
-| How many runs can a fleet have at once? | One chat run plus one active run per durable task, each fenced on its own `loops.threads` row |
+| Where does every input go? | One `loops.active_turns` row per accepted input |
+| How is a retried input kept from running twice? | The [thread key](thread_model.md#loopsactive_turns-and-loopsdone_turns) includes `producer` and `producer_key`. A matching replay returns the first turn. |
+| How many runs can a fleet have at once? | One active attempt per chat, task or subagent lane. Each lane has its own fence. |
 | What carries the wake-ups? | Core NATS, the message bus; a lost signal costs latency, never work |
 | What happens to a person's message sent while a run is live? | It folds into a live chat run, or starts a chat run while only task runs are live |
 | What happens when a run asks a person something? | The turn settles `waiting`, and the person's answer writes a new turn |
@@ -183,15 +181,12 @@ Postgres cascades and deletes all `fleet.schedules` and `loops.timers` rows in t
 4. Lock the fleet's `loops.threads` row and its oldest turn with `SKIP LOCKED`. A locked oldest turn blocks the turns behind it.
 5. In one statement, raise the thread's `fencing_token`, stamp it on the turn as `run_fence`, and open the turn (`received`). The same statement expires a lapsed prior run.
 6. Resolve the payer's balance. An empty wallet settles the turn `balance_exhausted` with no run.
-7. Build the run's policy from the fleet row and its approved grants, then insert the `loops.runs` row under the new fence.
+7. Build the [run policy](capabilities.md#the-runs-policy) from current settings and access. Insert `loops.runs` under the new fence.
 8. Push `Down::Run` on the runner's stream ([runner protocol](runner_protocol.md)).
 
-Only assignment writes `fencing_token`, so each `loops.threads` lane (chat or active task) holds at most one active attempt.
+Only assignment writes `fencing_token`, so each `loops.threads` lane holds at most one active attempt.
 If a runner disappears, its turn stays open until the run expires.
 The next assignment retries the same turn under a higher fence and keeps the same billing IDs.
-
-The daemon builds a fresh policy on every assignment.
-A model change, setting or grant takes effect on the next run.
 
 ### Reports and folded messages
 
@@ -229,21 +224,15 @@ A message the run claimed but the model never read stays in the queue for a late
 
 ### Waiting on a person
 
-When a run asks a question or calls `request_access` for an unapproved credential, the daemon marks its turn `waiting`.
-A card links the question to that turn.
-The fleet can handle later turns while it waits.
+A new question or `access_restore` card closes the turn as `waiting`. The fleet can handle other turns.
+For an unrestricted resource, [`request_access` returns immediately](user_flow.md#access).
 
-If the workspace already has a connection for the app, that connection resolves the card during `request_access`.
-The run ends in `waiting` without a message or a fallback question card.
-The daemon wakes runners for the answer turn.
+Answering the card creates a `question_answer` turn with actor `continuation:<waiting_turn_id>`.
+`resumes_turn_id` links back to the closed turn.
 
-A person's answer or the connection's approval creates a new `question_answer` turn.
-The actor is `continuation:<waiting_turn_id>`, and `resumes_turn_id` points back to the question.
-The original turn stays closed.
-
-Nothing expires a gate. An unanswered one reads `pending` and stays answerable, however long it waits ([access](user_flow.md#access)).
-
-A person's new chat message or a Stop of the asking turn closes an open question as `archived` and tells open chats with `gate_resolved`. An access card stays open: its grant is a person's to decide.
+A pending card has no timeout.
+A new chat message or **Stop** archives an open question and sends `gate_resolved` to viewers.
+A request to restore access stays open until someone decides it or removes the restriction.
 
 Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB, waking on failure or when all checks settle. A `wait_recheck` timer, set at [growing intervals](config_reference.md#durable-tasks-and-the-goal-check), commits its claim before calling GitHub outside any transaction (`CNX`).
 

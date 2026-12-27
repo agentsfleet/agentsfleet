@@ -1,50 +1,39 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-27
 executable: false
 ---
 
 # User flow: what a fleet is and how it starts
 
-You ask a fleet to watch a release. The next morning, it reports a failing check.
-
-Which message started the work? Why could the fleet read the repository, and who could let it push a fix?
-
-Follow the [example fleets](../../tests/fixtures/fleets/README.md) below or [trace one pull request](run_flow.md).
-To try the product, start with [your first fleet](https://docs.agentsfleet.net/fleets/overview) or [install the command line](https://docs.agentsfleet.net/cli/install).
+A fleet is a long-lived agent in one workspace. Its first message creates the fleet, its chat thread and its first turn.
+[Trace a GitHub reply](run_flow.md) or [create your first fleet](https://docs.agentsfleet.net/quickstart).
 
 ## What it is
 
-A fleet is a long-lived AI agent in a workspace. A person starts it with one message, and it keeps working after the chat closes.
-
-| Question | Answer |
-|---|---|
-| How does a fleet start? | A person's first message creates it, in the browser or with `agentsfleet fleet create` |
-| What does it start with? | A name, a model, and a conversation. It starts without its own restrictions, repositories, triggers, or schedules. |
-| How does it get access? | Every fleet automatically inherits its workspace's connected apps, host-bound secrets, and enabled MCP servers unless explicitly restricted per fleet. |
-| What wakes it? | Messages, plus the triggers and schedules it adds when a person asks |
-| Who can see it? | Every member of its workspace, from the moment it exists |
-| What bounds its spending? | The payer's balance ([billing](billing.md)) |
+Every workspace member can see the fleet.
+A chat, a timer or an event can start work after the browser closes.
+The [account balance](billing.md) limits spending across fleets.
 
 ### What a fleet is made of
 
 | Part | Where it lives | Who sets it |
 |---|---|---|
 | Name | `fleet.fleets.name`, unique in the workspace | The create body, else `fleet-` and the last 12 hex digits of its ID; a person can rename it |
-| Model | `fleet.fleets.tenant_model_id` | The create body, else the workspace's selected model; a person changes it ([models](models.md)) |
-| Thread | `loops.threads`, whose ID is the fleet's | Written with the fleet; every message, delivery and schedule fire is a turn on it ([thread model](thread_model.md)) |
+| Model | `fleet.fleets.tenant_model_id` | The create body, else the account's selected model; a person changes it ([models](models.md)) |
+| Chat lane | `loops.threads`, keyed by fleet ID | Written with the fleet; every message, delivery and schedule fire is a turn on it ([thread model](thread_model.md)) |
 | Pinned memory | `memory.entries`, category `core` | The fleet, with `memory_store`, when a person asks, as for "Always link the evidence"; every later prompt carries it ([memory](memory.md)) |
-| Access restrictions | `fleet.access_restrictions` | Empty by default; optional per-fleet opt-out of a workspace app, host-bound secret, or MCP server ([Access](#access)) |
-| Repositories | `fleet.repositories` | Optional provider-agnostic checkout list (`github`, `gitlab`) and base branch ([Access](#access)) |
+| Access restrictions | `fleet.access_restrictions` | Empty by default. Each row blocks one app, host-bound secret or remote server ([Access](#access)) |
+| Repositories | `fleet.repositories` | Checkout list and base branches ([Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
 | Schedules | `fleet.schedules` and `loops.timers` | A person can create a schedule. The fleet can set its own timer with `schedule` ([schedules](data_flow.md#schedules)) |
 | Network | `fleet.fleets.http_egress` and `package_domains` | New fleets start with **Public internet** on (`public`). A person or an API key with `fleet:write` can turn it off, or allow only **Packages**. See [network access](runner_execution.md#network-egress). |
 
 ## Why it exists
 
-You can start a fleet with a message, then give it more work as you learn what it needs.
-A saved instruction like “watch this repository” can guide the next run. The runner still checks [permissions](capabilities.md) before it lets a tool act.
+A fleet can remember “watch this repository” across runs.
+Each run still needs [permission](capabilities.md) to call GitHub.
 
 ## How it behaves
 
@@ -57,61 +46,46 @@ The [command-line guide](https://docs.agentsfleet.net/cli/flags) lists the flags
 
 ### Access
 
-Every fleet inherits its workspace's connected apps, host-bound secrets, and enabled Model Context Protocol (MCP) servers on Turn 1.
-There are zero approval cards and zero `request_access` hops.
+The daemon [builds a policy](capabilities.md#the-runs-policy) for each run.
+It starts with the resources below and removes anything restricted on this fleet.
 
-When the workspace holds reachable sign-ins or MCP servers, the run lists them under `## Workspace apps` via `WorkspaceCapabilities`.
-It prints `Signed in to: <host> (<name>), ...` plus enabled `mcp_servers`.
-Secret values never appear in this list.
+| Resource | Who shares it |
+|---|---|
+| Connected app or enabled Model Context Protocol (MCP) server | Fleets across the [account](apps.md) |
+| Secret bound to a host | Fleets in the workspace that holds the secret |
+| Repository checkout | The configured fleet. A checkout does not expand the GitHub installation's permissions. |
 
-GitHub runs mint short-lived tokens at the installation's authorized scope, narrowed internally to `read` for read-only subagents and read-only durable tasks.
-Optional checkout repositories live in `fleet.repositories` as plain configuration (`github` and `gitlab`) with no approval cards.
+The prompt lists available sign-ins and servers under **Workspace apps**. It omits secret values.
 
-A person can opt one fleet out of any workspace app, host-bound secret, or MCP server under **Can access**.
-Use **Restrict**, `POST F/access-restrictions`, or `agentsfleet fleet access restrict`.
+Use **Can access → Restrict** or `agentsfleet fleet access restrict` to block a resource on one fleet.
+The next run and token request see the restriction. A running process can still hold a token it received earlier.
 
-Restricting one fleet leaves other fleets unchanged.
-A live run keeps credentials it already received, and the restriction takes effect on the next mint and run.
+The [`smith` fixture](../../tests/fixtures/fleets/smith.json) exercises both inherited and restricted access to `sandbox-secret`.
+[`request_access`](../../rustd/crates/daemon/afd_fleet/src/run/access/mod.rs) checks the named resource before opening a card.
 
-Only if a fleet needs a resource that was explicitly restricted on it does the fleet call `request_access({name})`:
+| Resource state | Result |
+|---|---|
+| Available | Return `Covered` and continue. |
+| Missing, disconnected or missing a required host | Refuse the request. Connect the app or fix the secret first. |
+| Restricted | Open or reuse one `access_restore` card. A new card ends the run in `waiting`. |
 
-```text
-Run                     agentsfleetd                         Person
- |-- request_access ------>|                                    |
- |   {name}                | is it restricted on this fleet?    |
- |<-- [kind] sentence -----| refused (not connected / unknown)  |
- |<-- covered -------------| not restricted: already available  |
- |                         | restricted: one access_restore     |
- |                         | card raised ---------------------->|
- |   run ends waiting      |<------------- Approve or Deny -----|
- |                         | Approve deletes restriction &      |
- |                         | resumes; Deny keeps restriction    |
- |<== new run resumes, holding the resource or knowing no ======|
-```
+**Approve** removes the restriction. **Deny** keeps it and allows a later request.
+Either decision starts a [continuation](data_flow.md#waiting-on-a-person).
 
-**Who decides.** Deciding through `POST …/approvals/{id}/approve|deny` or lifting a restriction (`DELETE F/access-restrictions/{id}`) requires `approval:resolve`.
-Lifting a restriction directly atomically approves any open `access_restore` card and resumes the waiting turn.
+Removing the restriction directly also approves any pending card for it in the same transaction.
 
-- **Approve** deletes the `fleet.access_restrictions` row so future runs inherit the resource again.
-- **Deny** leaves the restriction in place; a later `request_access` raises a fresh card.
-
-Either answer starts a [new turn](data_flow.md#waiting-on-a-person) to continue the work.
-
-The daemon records `fleet_access_changed` for each request, approval, denial, restriction, and restoration. See [product analytics](product_analytics.md).
-
-The [policy for each run](capabilities.md#the-runs-policy) combines workspace connections, host-bound secrets, and enabled MCP servers minus `fleet.access_restrictions`, plus configured checkout repositories from `fleet.repositories`.
+Both decisions and direct restoration require `approval:resolve`.
+See [access routes](api_resources.md) and [`fleet_access_changed`](product_analytics.md).
 
 ### Wakes on
 
-A new message can wake a fleet. A trigger tells it which outside events to watch.
-A schedule can start work even if nobody sends a message and no event arrives.
-
-The fleet uses `trigger_add` to save a rule in `fleet.triggers`. Here are three examples.
+`trigger_add` saves a rule in `fleet.triggers`. [Schedules](data_flow.md#schedules) use separate timers.
 
 | Kind | `source` | Fields | One per fleet | The turn it writes |
 |---|---|---|---|---|
 | `webhook` | The sender's lowercase name, never `approval` or `github` | `events`, `verifier_scheme`, `verifier_header`, `secret_name` | Per source | Actor `webhook:<source>`, from `POST /v1/webhooks/{fleet_id}/{source}` |
 | `app_event` | `github` | `repositories`, `events` | One | Actor `github-app` ([GitHub App](apps.md#github-app-from-install-to-a-routed-event)) |
+| `app_event` | `linear`, `jira` or `zoho` | Provider event names from [`envoy`](../../tests/fixtures/fleets/envoy.json) | Per source | Issue, comment or ticket event |
 | `mention` | `slack` | `channel`, a Slack channel ID | One | Actor `slack:<team_id>:<user>` ([Slack mentions](slack_mentions.md)) |
 
 A webhook row's signature follows one of the [signing recipes](apps.md#webhook-signing-recipes). The fleet page shows its URL to register with the sender.
@@ -122,7 +96,7 @@ The daemon checks that the runner still holds the assignment before it allows a 
 
 If `trigger_add` fails, read the reason it returns to the model. Check these four conditions.
 
-- Has the workspace connected the provider for an `app_event` or `mention`?
+- Has the account connected the provider for an `app_event` or `mention`?
 - Does `secret_name` match a secret in the workspace vault?
 - Does the webhook use the reserved source `approval` or `github`?
 - Does this fleet already have a trigger with the same kind and source?
@@ -130,8 +104,7 @@ If `trigger_add` fails, read the reason it returns to the model. Check these fou
 A person lists rows with `agentsfleet fleet triggers list` and removes one with `agentsfleet fleet triggers delete`.
 Each add or remove writes the operator log `trigger_changed`.
 
-The daemon matches `fleet.triggers` within the destination `workspace_id`.
-A trigger stops delivering events while that service is restricted on the fleet.
+The daemon [matches app events across the account](apps.md#github-app-from-install-to-a-routed-event) and skips fleets that restrict the provider.
 
 ### Talking to it
 
@@ -151,33 +124,25 @@ A person reaches any fleet by name, written `@<NAME>`. The CLI and dashboard loo
 When a message is sent to another fleet, the dashboard keeps the current chat open and shows a receipt with **Open chat** for the recipient.
 In Slack, the first word after the bot names the fleet ([Slack mentions](slack_mentions.md)).
 
-A fleet can ask another fleet in the same workspace for help with `fleet_steer`.
-The sender gets a receipt immediately. The other fleet can send an answer back later.
-
-The [`dispatcher` and `scout` test fleets](../../tests/fixtures/fleets/README.md) demonstrate the two messages with a simple question.
+[`dispatcher`](../../tests/fixtures/fleets/dispatcher.json) uses `fleet_activity` to find [`scout`](../../tests/fixtures/fleets/scout.json) in the same workspace.
+Both are independent fleets. [Delegating to a subagent](thread_model.md#loopssubagent_roles-and-cross-turn-subagents) instead opens a child lane within one fleet.
 
 ```text
-person in the dispatcher chat: "Ask scout for today's word and tell me what it said."
-
-dispatcher      fleet_activity()                              finds scout's ID
-                fleet_steer(<SCOUT_ID>, "what is today's word?")
-                answers at once: "asked scout"                it does not wait
-scout           runs under its own restrictions; its message begins
-                [from fleet dispatcher, fleet_id <ID>; ...]
-                fleet_steer(<DISPATCHER_ID>, "today's word is ...")
-dispatcher      wakes for a second run: "scout said ..."
+Person -> dispatcher   "Ask scout for today's word and tell me what she said."
+dispatcher -> scout    fleet_steer sends the question and returns a receipt
+scout -> dispatcher    fleet_steer sends the answer in a separate turn
+dispatcher -> person   reports the word
 ```
 
-The daemon records `fleet:<fleet_id>` as the sender. The message starts a separate turn.
-To check another fleet’s status without sending a message, call `fleet_activity()`.
+The receiver sees `fleet:<fleet_id>` as the sender and uses its own permissions.
+A receipt confirms delivery of the question. The answer can arrive later.
 
 ## Limits
 
 - An unknown `@<NAME>` stops the send. The message never falls back to the open chat.
-- You can create a fleet before connecting workspace apps. Once connected, existing fleets inherit access automatically.
 - Each fleet can have one trigger per kind and source. Connected services determine which sources it can use.
 - Any fleet can message any active fleet in its workspace. There is no separate limit on the chain of messages. The shared balance limits spending.
-- A message carries text. The receiving fleet uses its own permissions, so treat instructions forwarded from outside sources with care.
+- Treat forwarded text as outside input. The sender cannot lend the receiver its credentials.
 - A GitHub trigger with no repository receives nothing. [Connecting Slack](slack_mentions.md) leaves the choice of fleet to you.
 
 ## Related pages

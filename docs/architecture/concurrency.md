@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: contributor
-verified: 2026-12-09
+verified: 2026-12-27
 executable: false
 ---
 
@@ -9,18 +9,14 @@ executable: false
 
 ## What it is
 
-A deployment hangs after the daemon stops accepting requests.
-Which worker is still running, and what can wake it?
-The [daemon](#daemon-tasks) and [runner](#runner-tasks) tables show who starts each task, what it shares and how it stops.
+If shutdown stalls, find the worker’s owner, stop signal and wake condition in the [daemon](#daemon-tasks) or [runner](#runner-tasks) table.
 
 Both `agentsfleetd` and `agentsfleet-runner` use Tokio, Rust's asynchronous runtime.
 [Data flow](./data_flow.md) traces messages through channels and the NATS message bus.
 
 ## Why it exists
 
-Closing the database pool while a worker still needs it can interrupt shutdown.
-Two workers that lock the same rows in opposite orders can each end up waiting for the other.
-Before adding a task, identify its owner, its stop signal and its [lock order](#row-lock-and-advisory-lock-order).
+Close workers before their database pool. Acquire shared rows in [the same order](#row-lock-and-advisory-lock-order) to avoid deadlocks.
 
 ## How it behaves
 

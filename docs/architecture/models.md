@@ -1,18 +1,16 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-24
+verified: 2026-12-27
 executable: false
 ---
 
 # Models: which model a fleet uses, and whose key pays for it
 
-> Read this when a fleet uses an unexpected model or you need to trace a token charge.
-> See [the index](./README.md), [billing](./billing.md) and the [provider setup guide](https://docs.agentsfleet.net/fleets/model-providers).
+Use `model_ref` to identify the provider key and [who pays for tokens](./billing.md). See the [setup guide](https://docs.agentsfleet.net/fleets/model-providers) to change providers.
 
 ## What it is
 
-Each fleet has a model reference, `model_ref`, that determines who pays the provider for tokens.
 The daemon stores the owner's model identifier in `fleet.fleets.tenant_model_id`.
 For the platform default, the database stores `NULL` and the API returns `platform-default`.
 
@@ -27,12 +25,12 @@ Each catalogue entry matches one exact `(provider, model_name)` pair. See [Postg
 
 | Question | Answer | Where |
 |---|---|---|
-| What does a new fleet get? | The body's `model_ref`, else the workspace's selected model | the create in `afd_fleet_lifecycle` |
+| What does a new fleet get? | The request’s `model_ref`, then the [account selection](../../rustd/crates/daemon/afd_fleet_lifecycle/src/creation/sql/default_model.sql), then `platform-default` | the create in `afd_fleet_lifecycle` |
 | Where does the key go? | To the runner's supervisor, outside the sandbox | `ExecutionPolicy.api_key` |
 
 ## Why it exists
 
-A team can use the platform model for one fleet and its own provider account for another. The daemon looks up the fleet's model before each run. Changing a provider endpoint takes a catalogue edit without a new deployment.
+The daemon resolves the model before each run. A catalog edit can change a provider endpoint without a deployment.
 
 ## How it behaves
 

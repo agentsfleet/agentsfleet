@@ -1,15 +1,13 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-16
+verified: 2026-12-27
 executable: false
 ---
 
 # Releases: build once, ship the same bytes
 
-A release tag points to a different commit than the one you tested. Can you still ship it?
-
-Yes, when both commits hold the same files. A release is keyed by the source tree, so it finds the build that was tested and ships those bytes. It never recompiles.
+A release reuses the tested build when the tagged commit has the same source tree. The commit IDs can differ.
 
 ## What it is
 

@@ -1,19 +1,17 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-27
 executable: false
 ---
 
 # Capabilities: what a fleet is told, and what its run enforces
 
-Can a pinned instruction give a fleet permission to push a fix to GitHub? The runner still requires a grant for that repository.
+The model chooses a tool from the prompt. The supervisor checks each call against the run’s policy, even when a pinned instruction requests it.
 
 ## What it is
 
-The model reads the prompt, memories and conversation to decide which tools to call.
-The runner's supervisor checks each call against the access policy for that run.
-It can refuse a call even when the model follows the instructions exactly.
+The daemon sends the instructions and the policy separately.
 
 | Part | What it carries | Who enforces it |
 |---|---|---|
@@ -55,8 +53,7 @@ The fleet has no separate job description.
 
 ### The run's policy
 
-`afd_fleet::policy` builds an `ExecutionPolicy` from the fleet record and its approved grants.
-The daemon sends the policy with the run.
+`afd_fleet::policy` builds an `ExecutionPolicy` from the fleet settings and [effective access](user_flow.md#access).
 The runner's supervisor checks which tools, credentials and network destinations the run can use.
 
 The [tool catalog](./runner_execution.md#tool-catalog) lists the published tools and four subagent tools.
@@ -89,7 +86,7 @@ A trigger describes what can wake the fleet. The turn records what actually happ
 | Field | Where it lives | Values | What it tags |
 |---|---|---|---|
 | `kind` | `fleet.triggers.trigger_type`, one row per trigger | `webhook`, `app_event`, `mention` | How the fleet gets woken, as added with `trigger_add` |
-| `event_type` | `kind` in `loops.active_turns` or `loops.done_turns`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation` | What one turn is |
+| `event_type` | `kind` in `loops.active_turns` or `loops.done_turns`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation`, `subagent_msg` | What one turn is |
 
 A fleet can receive a `chat` turn without a trigger.
 Schedules live separately from triggers and produce `cron` turns.
@@ -97,8 +94,7 @@ When a person answers a question or responds to an access card, the answer creat
 
 ### Guarantees around every tool call
 
-A run inherits eligible workspace connections and static secrets unless someone revoked them for that fleet.
-GitHub also requires a repository grant.
+The [GitHub installation](apps.md#github-app-from-install-to-a-routed-event) limits accessible repositories. Adding a checkout cannot expand that set.
 The runner sends a [stored secret](user_flow.md#access) only to its configured `host`.
 
 Two fleet settings control [outbound network access](runner_execution.md#network-egress).
@@ -124,8 +120,7 @@ The daemon and supervisor protect credentials throughout the run.
 The daemon [checks the payer's funds](billing.md#how-a-run-is-charged) before a turn can run.
 It refuses the turn with `balance_exhausted` if the wallet is missing or the balance is empty.
 
-When a run [asks a person](data_flow.md#waiting-on-a-person) a question or requests access, it ends in a waiting state.
-The answer starts a continuation turn.
+A new question or access restoration card [pauses the turn](data_flow.md#waiting-on-a-person). An available resource needs no card.
 
 ## Limits
 
@@ -142,4 +137,4 @@ The answer starts a continuation turn.
 - [Available tools](./runner_execution.md#tool-catalog) and [outbound network access](./runner_execution.md#network-egress)
 - [Assignment and the checks that reject stale writes](data_flow.md#assignment-and-the-fence)
 - [Memory categories and loading limits](./memory.md) and [how the runner shortens long conversations](./context_lifecycle.md)
-- [Grants, triggers and credentials](./apps.md) and [how to verify webhook signatures](apps.md#webhook-signing-recipes)
+- [Connections, triggers and credentials](./apps.md) and [how to verify webhook signatures](apps.md#webhook-signing-recipes)
