@@ -2,6 +2,8 @@
 -- (`idx_threads_ready_schedule`), joining `fleet.fleets` (`SQL-ONEFACT` for `required_tags`),
 -- claiming one disjoint eligible lane, opening its oldest `loops.active_turns` head turn, and
 -- metering any lapsed predecessor attempt in one transaction with zero candidate collisions.
+-- Pre-probes `idx_threads_ready_schedule` unlocked so idle polls take zero row locks and gates
+-- downstream CTEs on their prerequisite CTE so empty or fresh claims skip unused table scans.
 --
 -- $1 runner · $2 active fleet status · $3 run ttl · $4 offline_after · $5 active runner status ·
 -- $6 active run status · $7 expired run status · $8 durable task capability ·
@@ -9,8 +11,11 @@
 -- $12 checkpoint resume enabled · $13 question_answer producer ·
 -- $14 ms_per_sec · $15 run_nanos_per_sec · $16 runtime line kind · $17 max_runtime_ms ·
 -- $18 runtime line id · $19 active_connection_id · $20 parked fleet ids · $21 wake hint lane id ·
--- $22 thread_type 'chat' · $23 thread_type 'task' · $24 lane status 'running'
-WITH host AS MATERIALIZED (
+-- $22 thread_type 'chat' · $23 thread_type 'task' · $24 lane status 'running' ·
+-- $25 lane status 'cancelled'
+WITH has_ready AS MATERIALIZED (
+  SELECT 1 FROM loops.threads WHERE ready_at IS NOT NULL LIMIT 1
+), host AS MATERIALIZED (
   SELECT id, platform_owned, tenant_id,
          (durable_tasks_enabled AND COALESCE(capability_report @> jsonb_build_object($8::text, true), false)) AS durable_task_capable,
          (durable_tasks_enabled AND COALESCE(capability_report @> jsonb_build_object($8::text, true), false)
@@ -19,7 +24,8 @@ WITH host AS MATERIALIZED (
               THEN COALESCE(ARRAY(SELECT jsonb_array_elements_text(labels)), '{}'::text[])
               ELSE '{}'::text[] END AS tags
   FROM runner.runners
-  WHERE id = $1 AND cordon IS NULL
+  WHERE EXISTS (SELECT 1 FROM has_ready)
+    AND id = $1 AND cordon IS NULL
   -- Before any lane, the order a starting run takes them in. A lane another claim just won
   -- stays locked here though it is passed over, so waiting for the host after it could deadlock.
   FOR KEY SHARE
@@ -32,11 +38,12 @@ WITH host AS MATERIALIZED (
            i.checked_at + $3::interval
          ) AS hold_until
   FROM instant i
-  WHERE $19::uuid IS NULL
-     OR EXISTS (
-       SELECT 1 FROM runner.connections c
-       WHERE c.id = $19::uuid AND c.closed_at IS NULL AND c.heartbeat_expires_at > i.checked_at
-     )
+  WHERE EXISTS (SELECT 1 FROM host)
+    AND ($19::uuid IS NULL
+         OR EXISTS (
+           SELECT 1 FROM runner.connections c
+           WHERE c.id = $19::uuid AND c.closed_at IS NULL AND c.heartbeat_expires_at > i.checked_at
+         ))
 ), claimed_lane AS MATERIALIZED (
   SELECT l.id, l.fleet_id, l.workspace_id, l.tenant_id, l.thread_type,
          l.parent_thread_id, l.role_name, l.model_override, l.workspace_mode, l.subagent_spec,
@@ -50,7 +57,8 @@ WITH host AS MATERIALIZED (
   CROSS JOIN host h
   CROSS JOIN conn_ok
   LEFT JOIN runner.parks pk ON pk.thread_id = l.id AND l.thread_type = $22
-  WHERE l.ready_at IS NOT NULL
+  WHERE EXISTS (SELECT 1 FROM host)
+    AND l.ready_at IS NOT NULL
     AND l.active_run_id IS NULL
     AND l.active_connection_id IS NULL
     AND l.status <> $25
@@ -98,7 +106,8 @@ WITH host AS MATERIALIZED (
   SELECT a.id
   FROM loops.active_turns a
   JOIN claimed_lane cl ON cl.id = a.thread_id
-  WHERE (cl.thread_type <> $23 OR EXISTS (
+  WHERE EXISTS (SELECT 1 FROM claimed_lane)
+    AND (cl.thread_type <> $23 OR EXISTS (
     SELECT 1 FROM fleet.tasks t
     WHERE t.id = a.durable_task_id AND t.generation = a.durable_task_generation
       AND t.fleet_id = cl.fleet_id AND t.workspace_id = cl.workspace_id
@@ -109,6 +118,7 @@ WITH host AS MATERIALIZED (
   SELECT a.id
   FROM loops.active_turns a
   JOIN head h ON h.id = a.id
+  WHERE EXISTS (SELECT 1 FROM head)
   FOR UPDATE OF a SKIP LOCKED
 ), won_lane AS (
   UPDATE loops.threads s
@@ -135,7 +145,7 @@ WITH host AS MATERIALIZED (
       opened_at = COALESCE(a.opened_at, now()),
       updated_at = now()
   FROM locked l, won_lane
-  WHERE a.id = l.id
+  WHERE a.id = l.id AND EXISTS (SELECT 1 FROM won_lane)
   RETURNING WITH (OLD AS prior)
             a.id, a.thread_id, a.fleet_id, a.workspace_id, a.actor, a.kind AS event_type,
             a.request_json::text AS request_json, a.created_at, a.durable_task_id,
@@ -169,6 +179,7 @@ WITH host AS MATERIALIZED (
   FROM loops.runs l
   JOIN stamped a ON a.id = l.turn_id AND l.thread_id = a.thread_id
   LEFT JOIN runner.connections c ON c.id = l.active_connection_id
+  WHERE EXISTS (SELECT 1 FROM stamped)
   ORDER BY l.fencing_token DESC LIMIT 1
   FOR NO KEY UPDATE OF l
 ), bumped AS (
@@ -180,6 +191,7 @@ WITH host AS MATERIALIZED (
       updated_at = now()
   FROM prior_run p
   WHERE l.id = p.id AND l.status = $6
+    AND EXISTS (SELECT 1 FROM prior_run)
   RETURNING l.id, l.runner_id, p.tenant_id, p.workspace_id, p.fleet_id, p.turn_id,
             p.posture, p.provider, p.model, p.created_at, p.last_metered_at, p.metered_until
 ), bumped_measured AS MATERIALIZED (
@@ -205,6 +217,7 @@ WITH host AS MATERIALIZED (
   FROM bumped_measured m
   CROSS JOIN claimed_lane cl
   WHERE m.d_ms > 0
+    AND EXISTS (SELECT 1 FROM bumped_measured)
   ON CONFLICT (run_id, kind, seq) DO NOTHING
   RETURNING charged_nanos
 ), counters AS (
@@ -213,8 +226,10 @@ WITH host AS MATERIALIZED (
            + COALESCE((SELECT sum(charged_nanos) FROM bumped_runtime), 0)::bigint AS budget_used_nanos
   FROM stamped a
   LEFT JOIN fleet.activity_counters k ON k.fleet_id = a.fleet_id
+  WHERE EXISTS (SELECT 1 FROM stamped)
 ), catalogue AS MATERIALIZED (
-  SELECT c.number FROM model.revision c WHERE c.id = 1
+  SELECT c.number FROM model.revision c
+  WHERE c.id = 1 AND EXISTS (SELECT 1 FROM stamped)
 ), platform AS MATERIALIZED (
   SELECT s.id AS platform_secret_id,
          encode(sha256(convert_to(jsonb_build_array(
@@ -222,7 +237,8 @@ WITH host AS MATERIALIZED (
          )::text, 'UTF8')), 'hex') AS platform_secret_digest
   FROM model.platform_defaults p
   JOIN vault.secrets s ON s.workspace_id = p.source_workspace_id
-  WHERE p.active AND s.meta_has_key AND s.meta_provider = p.provider
+  WHERE EXISTS (SELECT 1 FROM stamped)
+    AND p.active AND s.meta_has_key AND s.meta_provider = p.provider
   ORDER BY p.provider LIMIT 1
 )
 SELECT cl.id AS thread_id, cl.thread_type, cl.parent_thread_id, cl.role_name, cl.model_override,
