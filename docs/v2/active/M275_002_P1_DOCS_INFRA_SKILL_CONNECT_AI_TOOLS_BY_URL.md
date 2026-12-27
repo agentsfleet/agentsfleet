@@ -245,7 +245,7 @@ The public guide, `https://docs.agentsfleet.net/ai-apps`, is written from these 
 | `aft-readiness` | G.2 keeps an MCP server "active in `$WORKSPACE`" | the server belongs to the organization; the repository and the secret stay with the workspace |
 | `aft-readiness` | H.2 connects an MCP server and calls it from one workspace | a fleet in each of the two workspaces calls it |
 
-**`aft-ui-audit` moves to `M275_004`,** with the pages it would audit. That work also waits for the `chore/aft-ui-audit-live` branch, which changes the same four files.
+**`aft-ui-audit` moves to `M275_004`,** with the pages it would audit.
 
 | Skill | Gains |
 |---|---|
@@ -390,3 +390,4 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 03:57 AM IST (10:27 PM UTC)): "ensure the version is updated by + 0.10 (pull from latest main if another PR was merge), babysit _ version updated again to 0.10 of what in main" — context: Said on the night of Dec 26, 2026. Replaces the fixed 0.460.0. Pull requests 967, 968 and 966 took 0.460.0, 0.470.0 and 0.480.0 on main first, so this branch is 0.490.0
 - > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "Yes signed off, arent they all ready done, in fly.toml you added [mcp] or so?" [trigger: deploy/] — context: Asked to approve two deploy edits: the MCP hostname in both tunnels' config.yml, and a check after each deploy. The [mcp] resource_url was already set; the tunnel rule was not. The rule goes in now and the check follows once development answers
 - > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "why two PRs?" — context: Asked about M275_004's two pull requests. It is one PR now, because the hostname can open first and registration opens after that PR deploys
+- > Owner (Indy, Dec 27, 2026: 09:40 AM IST (04:10 AM UTC)): "this is no longer valid" — context: Said about M275_004 section 4 waiting for the chore/aft-ui-audit-live branch. That branch no longer exists here or on GitHub and no pull request came from it, so the wait is gone. The section itself stays

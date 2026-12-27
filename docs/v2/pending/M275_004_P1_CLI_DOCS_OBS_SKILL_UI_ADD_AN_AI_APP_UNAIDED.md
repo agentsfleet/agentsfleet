@@ -92,7 +92,7 @@ The approved design may add rows. Update this table before the first edit.
 | `docs/human_app.html` | EDIT | §1, §2: the design reference that the browser suite compares with |
 | `cli/src/**`, `cli/test/**` | EDIT, with the owner's approval | §3: the command, and clearer help for `agentsfleet mcp` |
 | `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md` | EDIT | §2: consent serves more than the CLI |
-| `.agents/skills/aft-ui-audit/**` | EDIT | §4, after the `chore/aft-ui-audit-live` branch merges |
+| `.agents/skills/aft-ui-audit/**` | EDIT | §4: the audit covers the new pages |
 | The separate `agentsfleet/docs` repository | EDIT | §3: the CLI pages and the changelog |
 
 ## Applicable Rules
@@ -189,7 +189,7 @@ Today `agentsfleet mcp --help` reads "Connect and manage remote HTTPS MCP server
 
 ### §4 — The audit covers what people see
 
-`aft-ui-audit` runs `oauth-facade.spec.ts` and `ai-apps.spec.ts`, and `--width` accepts `375`. Read the skill again after `chore/aft-ui-audit-live` merges, because that branch changes the same files.
+`aft-ui-audit` runs `oauth-facade.spec.ts` and `ai-apps.spec.ts`, and `--width` accepts `375`.
 
 - **Dimension 4.1** — the audit reaches the new pages → Test `the audit runs the ai app pages` (unit, `audit.test.ts`): the suite pattern matches both specs and nothing under `acceptance/`; `--width 375` is accepted and `--width 376` is refused
 
