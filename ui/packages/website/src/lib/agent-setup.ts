@@ -1,4 +1,4 @@
-import { AI_APPS, aiAppValue, publishedResource } from "@agentsfleet/design-system/ai-setup";
+import { AI_APPS, aiAppValue, readResource } from "@agentsfleet/design-system/ai-setup";
 
 export function bindSetup(root: Document) {
   for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-copy]")) {
@@ -21,12 +21,17 @@ export function bindSetup(root: Document) {
   const hint = options?.querySelector("[data-hint]");
   const code = options?.querySelector("code");
   if (!manual || !options || !select || !hint || !code) return;
+  let pending: AbortController | undefined;
+  root.defaultView?.addEventListener("pagehide", () => pending?.abort());
   manual.ontoggle = async () => {
+    pending?.abort();
     if (!manual.open || !options.hidden) return;
+    pending = new AbortController();
+    const { signal } = pending;
     try {
-      const result = await fetch("/agents/discovery", { credentials: "omit" });
-      const resource = result.ok && publishedResource(await result.json());
-      if (!resource) return;
+      const result = await fetch("/agents/discovery", { credentials: "omit", signal });
+      const resource = await readResource(result);
+      if (signal.aborted || !resource) return;
       const update = () => {
         const app = AI_APPS[select.selectedIndex];
         hint.textContent = app.hint;

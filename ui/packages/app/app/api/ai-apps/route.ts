@@ -1,4 +1,4 @@
-import { publishedResource } from "@agentsfleet/design-system/ai-setup";
+import { readResource } from "@agentsfleet/design-system/ai-setup";
 import { API_ORIGIN } from "@/lib/api/client";
 
 // An independent request keeps an unresponsive server out of dashboard
@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     });
     if (response.status === 404) return new Response(null, {status: 404});
     if (!response.ok) return unreadable("unreachable");
-    const resource = publishedResource(await response.json().catch(() => null));
+    const resource = await readResource(response);
     return resource ? Response.json({resource}) : unreadable("malformed");
   } catch {
     return unreadable("unreachable");
@@ -18,6 +18,6 @@ export async function GET(request: Request) {
 }
 
 function unreadable(reason: "unreachable" | "malformed") {
-  process.stderr.write(JSON.stringify({event: "mcp_address_unreadable", reason}) + "\n");
+  process.stderr.write(JSON.stringify({level: "warn", event: "mcp_address_unreadable", reason}) + "\n");
   return new Response(null, {status: 502});
 }

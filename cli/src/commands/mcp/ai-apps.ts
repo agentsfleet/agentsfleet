@@ -1,7 +1,14 @@
 import { Effect } from "effect";
-import { ServerError, ValidationError } from "../../errors/index.ts";
+import { NetworkError, ServerError, ValidationError } from "../../errors/index.ts";
 import { HttpClient } from "../../services/http-client.ts";
 import { Output, OUTPUT_FORMAT } from "../../services/output.ts";
+
+const DISCOVERY_PATH = "/.well-known/oauth-protected-resource";
+const UNREADABLE = "The CLI could not read the AI app address.";
+const CHECK_API = "Check the API selected with --api and try again.";
+const UNKNOWN_APP = "Unknown AI app.";
+const INVALID_ADDRESS = "The server published an invalid AI app address.";
+const NO_ADDRESS = "This server publishes no AI app address.";
 
 const applications = new Map([
   ["other", "Paste this URL into your app’s remote MCP server field. For app-specific help, run agentsfleet ai-apps --help."],
@@ -15,23 +22,24 @@ const applications = new Map([
 export const aiAppsEffect = (app = "other") => Effect.gen(function* () {
   const hint = applications.get(app);
   if (!hint) return yield* Effect.fail(new ValidationError({
-    detail: "Unknown AI app.", suggestion: "Choose " + [...applications.keys()].join(", ") + ".",
+    detail: UNKNOWN_APP, suggestion: "Choose " + [...applications.keys()].join(", ") + ".",
   }));
   const http = yield* HttpClient;
   const output = yield* Output;
-  const document = yield* http.request({ path: "/.well-known/oauth-protected-resource" }).pipe(
-    Effect.mapError(error => new ValidationError({
-      detail: error instanceof ServerError && error.status === 404
-        ? "This server publishes no AI app address." : "The CLI could not read the AI app address.",
-      suggestion: "Check the API selected with --api and try again.",
-    })),
+  const document = yield* http.request({ path: DISCOVERY_PATH }).pipe(
+    Effect.mapError(error => error instanceof NetworkError
+      ? new NetworkError({detail: UNREADABLE, suggestion: CHECK_API, url: DISCOVERY_PATH, transient: error.transient})
+      : new ServerError({
+          detail: error.status === 404 ? NO_ADDRESS : UNREADABLE,
+          suggestion: CHECK_API, code: "discovery_unavailable", status: error.status, requestId: null, transient: error.transient,
+        })),
   );
   const resource = document && typeof document === "object" && "resource" in document ? document.resource : null;
   if (typeof resource !== "string" || !/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?\/mcp$/.test(resource) ||
       !URL.canParse(resource) || new URL(resource).href !== resource ||
       new URL(resource).hostname.split(".").some(label => !label || label.startsWith("-") || label.endsWith("-"))) {
     return yield* Effect.fail(new ValidationError({
-      detail: "The server published an invalid AI app address.",
+      detail: INVALID_ADDRESS,
       suggestion: "Ask the server administrator to check discovery.",
     }));
   }

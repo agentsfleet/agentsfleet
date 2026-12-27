@@ -99,7 +99,7 @@ The approved design may add rows. Update this table before the first edit.
 | `ui/packages/app/tests/**` | EDIT | §1, §2: unit and browser proofs, with their probe pages |
 | `docs/human_app.html` | EDIT | §1, §2: the design reference that the browser suite compares with |
 | `cli/src/**`, `cli/test/**` | EDIT, with the owner's approval | §3: the command, and clearer help for `agentsfleet mcp` |
-| `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md` | EDIT | §2: consent serves more than the CLI |
+| `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md`, `docs/architecture/config_reference.md` | EDIT | §2: consent serves more than the CLI |
 | `.agents/skills/aft-ui-audit/**` | EDIT | §4: the audit covers the new pages |
 | `.github/workflows/deploy-dev-verify.yml` | EDIT, approved | §5: the check after a deploy |
 | `playbooks/operations/mcp_server/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT, only where a step proves wrong | §5 |
@@ -262,7 +262,11 @@ Evidence gathered after the merge goes into comments on this spec's PR, with no 
 
 ## Interfaces
 
-No HTTP interface changes. The discovery document is `M275_001`'s, and the dashboard and CLI only read it. §3 adds a public command once the owner names it.
+The daemon's public discovery document stays unchanged. The dashboard adds `GET /api/ai-apps`, which returns only the validated `resource` on success. It returns `404` for an unpublished address and `502` for an unreadable document.
+
+The website reads `GET /agents/discovery` through a rewrite to hosted discovery. The dashboard prompt names its own deployment, so an agent never substitutes the hosted server.
+
+`agentsfleet ai-apps [app] [--json]` accepts `claude`, `claude-code`, `cursor`, `chatgpt`, `vscode` or `other` (default). JSON success returns only `{"resource":"https://mcp.example.test/mcp"}`. Text includes the value to copy and the next step.
 
 ## Failure Modes
 

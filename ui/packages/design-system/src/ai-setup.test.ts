@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { aiAppValue, publishedResource } from "./ai-setup";
+import { aiAppValue, publishedResource, readResource } from "./ai-setup";
 
 it("shows only the published address", async () => {
   const url = "https://mcp-dev.example.test/mcp";
@@ -12,4 +12,22 @@ it("shows only the published address", async () => {
     "http://x/mcp", "https://a@b/mcp", "https://:443/mcp", url + "\n", url + "?x",
     url + "/..", url + "#", "https://x$(id)/mcp", "https://bad_name/mcp", "https://x..y/mcp",
   ].map(resource => ({ resource }))]) expect(publishedResource(invalid)).toBeNull();
+});
+
+it("reads chunked discovery within the OAuth response limit", async () => {
+  const resource = "https://mcp.example.test/mcp";
+  expect(await readResource(Response.json({resource}))).toBe(resource);
+  expect(await readResource(new Response(null))).toBeNull();
+  expect(await readResource(new Response("broken"))).toBeNull();
+  expect(await readResource(new Response("", {status: 503}))).toBeNull();
+  let cancelled = false;
+  const response = new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(1024 * 1024));
+      controller.enqueue(new Uint8Array(1));
+    },
+    cancel() { cancelled = true; },
+  }));
+  expect(await readResource(response)).toBeNull();
+  expect(cancelled).toBe(true);
 });

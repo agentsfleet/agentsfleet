@@ -175,7 +175,10 @@ Run checks 1, 2 and 3 once the hostname is open. Run 4 to 7 once any app can ask
    ```
 
 6. `agentsfleet login` still completes.
-7. Indy signs in with a previously unseen CIMD app, such as Amp. Check its identity host on the consent page. After approval, send a message to a chosen fleet with `post_fleet_message` and read its reply with `get_fleet_turn`. Save the turn ID without tokens.
+7. Check a previously unseen CIMD app, such as Amp.
+   1. Sign in and check its identity host on the consent page.
+   2. After approval, send a message to a chosen fleet with `post_fleet_message`.
+   3. Read its reply with `get_fleet_turn` and save the turn ID without tokens.
 
 ## Stop new sign-ins
 

@@ -52,6 +52,8 @@ This page owns CLI login transport and threat boundaries. [Authentication](./AUT
 ## What the approval screen shows
 
 Browser consent also serves AI apps. It shows the source of the app name as described in [authentication](AUTH.md).
+
 Device verification keeps the CLI title and code check. Clerk supplies no identity source for a device request.
+
 Both views use “Unknown app” for a missing name and show “Stay signed in until you disconnect” once.
 This disclosure leaves the submitted scope and the verification code unchanged.

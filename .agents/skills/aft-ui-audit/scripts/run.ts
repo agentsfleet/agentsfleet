@@ -92,7 +92,11 @@ function provenance(file: string) {
   return {commit: git("log", "-1", "--format=%H", "--", file), edited: !!git("status", "--porcelain", "--", file)};
 }
 
-export async function config(v: ParsedFlags): Promise<Options> {
+export function auditWidths(width?: string) {
+  return width ? [Number(z.enum(["1440", "390", "375", "320"]).parse(width))] : [1440, 390, 320];
+}
+
+async function config(v: ParsedFlags): Promise<Options> {
   const {mode, target} = resolveMode(v, process.env.AFT_UI_AUDIT_WORKSPACE);
   if (v.map && mode !== "workspace") throw new Error("--map requires live workspace mode (--workspace or --target)");
   const cases = v.map
@@ -101,7 +105,7 @@ export async function config(v: ParsedFlags): Promise<Options> {
   const reference = resolve(v.reference ?? join(ROOT, "docs/human_app.html"));
   const manifest = await inventory(reference);
   const selected = select(manifest, v.fleet, v.case);
-  const widths = v.width ? [Number(z.enum(["1440", "390", "375", "320"]).parse(v.width))] : [1440, 390, 320];
+  const widths = auditWidths(v.width);
   const parent = resolve(v.out ?? DIR);
   mkdirSync(parent, {recursive: true});
   const output = mkdtempSync(join(parent, new Date().toISOString().replaceAll(":", "-") + "-"));

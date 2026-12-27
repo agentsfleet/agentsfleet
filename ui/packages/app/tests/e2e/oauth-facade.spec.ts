@@ -41,7 +41,7 @@ for (const theme of ["light", "dark"] as const) {
       const box = await card.boundingBox();
       expect(box!.x).toBeGreaterThan(0);
       expect(box!.x + box!.width).toBeLessThan(page.viewportSize()!.width);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
       const reference = await page.context().newPage();
       await reference.setViewportSize(page.viewportSize()!);
       const referenceView = type === "device" ? "cli-device-approval" : "cli-browser-approval";
@@ -106,6 +106,6 @@ for (const kind of ["metadata", "unknown"]) {
     await expect(card.getByText(/A fleet can act with the apps and secrets/)).toBeVisible();
     await expect(card.getByText("Stay signed in until you disconnect")).toBeVisible();
     await expect(card.getByRole("button", {name: "Deny"})).toBeEnabled();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
   });
 }

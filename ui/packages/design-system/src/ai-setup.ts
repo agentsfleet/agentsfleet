@@ -20,6 +20,37 @@ export function publishedResource(value: unknown): string | null {
   return parsed.href === url && parsed.hostname.split(".").every(label => label && !label.startsWith("-") && !label.endsWith("-")) ? url : null;
 }
 
+// Match the existing OAuth reply ceiling, even for chunked discovery.
+// limit: CL03
+const MAX_OAUTH_RESPONSE_BYTES = 1024 * 1024;
+
+export async function readResource(response: Response): Promise<string | null> {
+  if (!response.ok || !response.body) return null;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_OAUTH_RESPONSE_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  try {
+    return publishedResource(JSON.parse(text + decoder.decode()));
+  } catch {
+    return null;
+  }
+}
+
 export function aiAppValue(app: AiApp, resource: string): string {
   if (app === "claude_code") return `claude mcp add --scope user --transport http agentsfleet ${resource}`;
   if (app === "cursor") return `"agentsfleet": {"url": "${resource}"}`;

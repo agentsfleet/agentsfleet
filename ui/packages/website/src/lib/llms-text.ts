@@ -6,7 +6,7 @@ export function buildLlmsText(page: Document, baseUrl: string): string {
   const signupHref = signup?.getAttribute("href");
   const blocks = page.querySelectorAll(
     'a[data-source="hero_signup"], main h1, main h2, main h3:not(.job-panel h3), .job-panel, main p, main dt, main dd, main summary, main figcaption, ' +
-    ".exchange-trips li, .operations li, .edge-label, .work-apps, .fleet-screen img",
+    ".exchange-trips li, .operations li, #terminal .command code, .edge-label, .work-apps, .fleet-screen img",
   );
   // The visual layout starts each job with its input. Markdown starts each section with its heading.
   const content = Array.from(blocks).flatMap((block) =>

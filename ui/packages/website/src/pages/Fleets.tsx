@@ -17,83 +17,103 @@ export default function Fleets({ signup = DEFAULT_WAITLIST_URL }: { signup?: str
         </div>
       </header>
       <div className="guide-body">
-        <details id="manual">
-          <summary>Manual setup</summary>
-          <p>Use this if your app asks for a Model Context Protocol (MCP) server URL or cannot run setup prompts.</p>
-          <div data-options="" hidden>
-            <label>AI app <select>{AI_APPS.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}</select></label>
-            <p data-hint="" />
-            <div className="command"><code /><CopyAction label="Copy" success="Copied" /></div>
-          </div>
-          <p data-fallback="">Run <code>agentsfleet ai-apps</code> in the terminal to see the published address. If your server has no address, AI app access is unavailable.</p>
+        <ManualSetup />
+        <TerminalSetup />
+        <WorkspaceGuide signup={signup} />
+      </div>
+    </>
+  );
+}
 
-          <p>Check the app name, identity source, destination and permissions. Deny unexpected requests.
-            Then ask your app to list your fleets. Choose one and ask it “What can you help me with?”</p>
-          <details>
-            <summary>Instructions for coding agents</summary>
-            <p>Use browser sign-in for the hosted MCP service. Do not ask for an API key or install a command-line tool.
-              If the setup prompt specifies a deployment, use only its MCP server. Otherwise read <code>resource</code> from <a href="https://api.agentsfleet.net/.well-known/oauth-protected-resource">https://api.agentsfleet.net/.well-known/oauth-protected-resource</a>.
-              Stop if absent or invalid. Accept only an HTTPS host with the exact path <code>/mcp</code>, without credentials, query or fragment.</p>
-            <p>Reuse an existing matching connection. Otherwise show the user the proposed change. With their approval,
-              add agentsfleet as a remote HTTP server in this app, preserving other entries. Hosted sign-in requires
-              a Client ID Metadata Document (CIMD). Open the app’s OAuth flow and wait for the user to approve.</p>
-            <p>Call <code>list_tenant_workspaces</code> and <code>list_fleets</code>. Let the user choose the workspace and fleet.
-              If none exists, point them to New fleet. If read-only, offer to read an existing turn. Otherwise use
-              <code> post_fleet_message</code> once with the selected IDs, the requested question and a fresh <code>operation_id</code>.
-              Reuse that ID on retries. Read <code>get_fleet_turn</code> with <code>folded_into_turn_id</code> if present,
-              otherwise <code>turn_id</code>. Wait for completion and show the actual reply or explain the failure.</p>
-          </details>
-        </details>
-        <section id="terminal" aria-labelledby="terminal-title">
-          <h2 id="terminal-title"><TerminalWindowIcon aria-hidden="true" /> Use the terminal</h2>
-          <p>Install the agentsfleet command-line tool in your shell.</p>
-          <div className="command"><code>curl -fsSL https://agentsfleet.dev | bash</code><CopyAction label="Copy" success="Installer copied" /></div>
-          <p>Then run <code>agentsfleet ai-apps</code> for the server URL. Installation alone gives no app access.</p>
-        </section>
-        <section>
-          <h2>Building your own integration?</h2>
+function WorkspaceGuide({signup}: {signup: string}) {
+  return (
+    <>
+      <section>
+        <h2>Building your own integration?</h2>
           <p>The workspace API below uses separate credentials. Keep them out of chats and MCP settings.</p>
         <p>
           Need a workspace? Ask your teammate to open{" "}
           <a href={signup} data-source="agent_guide_signup" target="_blank" rel="noopener noreferrer">{SIGNUP_LABEL}</a>{" "}
           to request access. Once you have access, create a fleet and start with a task that needs no connected apps.
         </p>
-        </section>
-        <section id="handoff" aria-labelledby="handoff-title">
-          <h2 id="handoff-title">When to use a fleet</h2>
-          <p>
-            Choose a fleet that already has the instructions, tools, or history the job needs. The other agent can
-            read the reply when it is ready.
-          </p>
-          <p>
-            Your fleet reuses its approved access. If another fleet starts work that needs more access, a
-            person reviews the request in the fleet conversation. <a href="https://docs.agentsfleet.net/fleets/approvals">How approvals work</a>
-          </p>
-        </section>
-        <section id="authorization" aria-labelledby="authorization-title">
-          <h2 id="authorization-title">Connect to your workspace</h2>
-          <p>
-            Use your workspace ID and an API key authorized for that workspace. Set the <code>Authorization</code>{" "}
-            header to <code>Bearer &lt;api_key&gt;</code> on requests to <code>https://api.agentsfleet.net</code>.
-            Sending a message needs <code>fleet:write</code>. Reading the reply needs <code>fleet:read</code>.
-          </p>
-        </section>
-        <ConversationGuide />
-        <section id="saved-memory" aria-labelledby="saved-memory-title">
-          <h2 id="saved-memory-title">Read saved notes</h2>
-          <p>
-            With read access, list saved notes or search their keys and contents using <code>query</code>. To save
-            an instruction, send your fleet a message.
-          </p>
-          <ul className="operations">
-            <li>
-              <strong>Read or search saved memory</strong>{" "}
-              <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories"}</code>
-            </li>
-          </ul>
-        </section>
-      </div>
+      </section>
+      <section id="handoff" aria-labelledby="handoff-title">
+        <h2 id="handoff-title">When to use a fleet</h2>
+        <p>
+          Choose a fleet that already has the instructions, tools, or history the job needs. The other agent can
+          read the reply when it is ready.
+        </p>
+        <p>
+          Your fleet reuses its approved access. If another fleet starts work that needs more access, a
+          person reviews the request in the fleet conversation. <a href="https://docs.agentsfleet.net/fleets/approvals">How approvals work</a>
+        </p>
+      </section>
+      <section id="authorization" aria-labelledby="authorization-title">
+        <h2 id="authorization-title">Connect to your workspace</h2>
+        <p>
+          Use your workspace ID and an API key authorized for that workspace. Set the <code>Authorization</code>{" "}
+          header to <code>Bearer &lt;api_key&gt;</code> on requests to <code>https://api.agentsfleet.net</code>.
+          Sending a message needs <code>fleet:write</code>. Reading the reply needs <code>fleet:read</code>.
+        </p>
+      </section>
+      <ConversationGuide />
+      <section id="saved-memory" aria-labelledby="saved-memory-title">
+        <h2 id="saved-memory-title">Read saved notes</h2>
+        <p>
+          With read access, list saved notes or search their keys and contents using <code>query</code>. To save
+          an instruction, send your fleet a message.
+        </p>
+        <ul className="operations">
+          <li>
+            <strong>Read or search saved memory</strong>{" "}
+            <code>{"GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories"}</code>
+          </li>
+        </ul>
+      </section>
     </>
+  );
+}
+
+function ManualSetup() {
+  return (
+    <details id="manual">
+      <summary>Manual setup</summary>
+      <p>Use this if your app asks for a Model Context Protocol (MCP) server URL or cannot run setup prompts.</p>
+      <div data-options="" hidden>
+        <label>AI app <select>{AI_APPS.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}</select></label>
+        <p data-hint="" />
+        <div className="command"><code /><CopyAction label="Copy" success="Copied" /></div>
+      </div>
+      <p data-fallback="">Run <code>agentsfleet ai-apps</code> in the terminal to see the published address. If your server has no address, AI app access is unavailable.</p>
+
+      <p>Check the app name, identity source, destination and permissions. Deny unexpected requests.
+        Then ask your app to list your fleets. Choose one and ask it “What can you help me with?”</p>
+      <details>
+        <summary>Instructions for coding agents</summary>
+        <p>Use browser sign-in for the hosted MCP service. Do not ask for an API key or install a command-line tool.
+          If the setup prompt specifies a deployment, use only its MCP server. Otherwise read <code>resource</code> from <a href="https://api.agentsfleet.net/.well-known/oauth-protected-resource">https://api.agentsfleet.net/.well-known/oauth-protected-resource</a>.
+          Stop if absent or invalid. Accept only an HTTPS host with the exact path <code>/mcp</code>, without credentials, query or fragment.</p>
+        <p>Reuse an existing matching connection. Otherwise show the user the proposed change. With their approval,
+          add agentsfleet as a remote HTTP server in this app, preserving other entries. Hosted sign-in requires
+          a Client ID Metadata Document (CIMD). Open the app’s OAuth flow and wait for the user to approve.</p>
+        <p>Call <code>list_tenant_workspaces</code> and <code>list_fleets</code>. Let the user choose the workspace and fleet.
+          If none exists, point them to New fleet. If read-only, offer to read an existing turn. Otherwise use
+          <code> post_fleet_message</code> once with the selected IDs, the requested question and a fresh <code>operation_id</code>.
+          Reuse that ID on retries. Read <code>get_fleet_turn</code> with <code>folded_into_turn_id</code> if present,
+          otherwise <code>turn_id</code>. Wait for completion and show the actual reply or explain the failure.</p>
+      </details>
+    </details>
+  );
+}
+
+function TerminalSetup() {
+  return (
+    <section id="terminal" aria-labelledby="terminal-title">
+      <h2 id="terminal-title"><TerminalWindowIcon aria-hidden="true" /> Use the terminal</h2>
+      <p>Install the agentsfleet command-line tool in your shell.</p>
+      <div className="command"><code>curl -fsSL https://agentsfleet.dev | bash</code><CopyAction label="Copy" success="Installer copied" /></div>
+      <p>Then run <code>agentsfleet ai-apps</code> for the server URL. Installation alone gives no app access.</p>
+    </section>
   );
 }
 

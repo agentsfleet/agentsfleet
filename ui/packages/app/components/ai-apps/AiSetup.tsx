@@ -6,7 +6,7 @@ import {
   Button, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger,
   SelectValue, Tooltip, TooltipContent, TooltipTrigger,
 } from "@agentsfleet/design-system";
-import { AI_APPS, SETUP_PROMPT, aiAppValue, publishedResource, type AiApp } from "@agentsfleet/design-system/ai-setup";
+import { AI_APPS, SETUP_PROMPT, aiAppValue, readResource, type AiApp } from "@agentsfleet/design-system/ai-setup";
 import { CopyIcon } from "@phosphor-icons/react/ssr";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
@@ -19,8 +19,8 @@ export function AiSetupProvider({children}: {children: ReactNode}) {
   useEffect(() => {
     const controller = new AbortController();
     void fetch("/api/ai-apps", {signal: controller.signal})
-      .then(response => response.ok ? response.json() : null)
-      .then(data => setResource(publishedResource(data)))
+      .then(readResource)
+      .then(setResource)
       .catch(() => setResource(null));
     return () => controller.abort();
   }, []);
@@ -38,17 +38,8 @@ export function AiSetup({collapsed, inline}: {collapsed?: boolean; inline?: bool
   return <SetupAction resource={resource} collapsed={collapsed} />;
 }
 
-function SetupAction({resource, collapsed, inline, manual = false}: {
-  resource: string; collapsed?: boolean; inline?: boolean; manual?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [details, setDetails] = useState(manual);
+function useSetupCopy() {
   const [status, setStatus] = useState("");
-  const [app, setApp] = useState<typeof AI_APPS[number]>(AI_APPS[0]);
-  const prompt = `${SETUP_PROMPT} Use only this deployment’s MCP server: ${resource}`;
-  const value = details ? aiAppValue(app.id, resource) : prompt;
-  const label = app.id === "cursor" ? "Copy configuration" : app.id === "claude_code" ? "Copy command" : "Copy server URL";
-
   async function copy(text: string, target: AiApp, message: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -59,6 +50,20 @@ function SetupAction({resource, collapsed, inline, manual = false}: {
     setStatus(message);
     captureProductEvent(EVENTS.ai_app_setup_used, {app: target});
   }
+
+  return {status, setStatus, copy};
+}
+
+function SetupAction({resource, collapsed, inline, manual = false}: {
+  resource: string; collapsed?: boolean; inline?: boolean; manual?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState(manual);
+  const {status, setStatus, copy} = useSetupCopy();
+  const [app, setApp] = useState<typeof AI_APPS[number]>(AI_APPS[0]);
+  const prompt = `${SETUP_PROMPT} Use only this deployment’s MCP server: ${resource}`;
+  const value = details ? aiAppValue(app.id, resource) : prompt;
+  const label = app.id === "cursor" ? "Copy configuration" : app.id === "claude_code" ? "Copy command" : "Copy server URL";
 
   const trigger = <PopoverTrigger asChild>
     <Button type="button" variant={inline ? "link" : "ghost"}

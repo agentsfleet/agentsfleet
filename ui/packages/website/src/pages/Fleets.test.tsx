@@ -74,3 +74,29 @@ it("shows the copy result and only valid manual values", async () => {
     else Reflect.deleteProperty(navigator, "clipboard");
   }
 });
+
+it("cancels discovery when leaving or closing manual setup", async () => {
+  render(<Fleets />);
+  const first = Promise.withResolvers<Response>();
+  const read = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(new Promise(() => {}));
+  vi.stubGlobal("fetch", read);
+  try {
+    bindSetup(document);
+    const toggle = screen.getByText("Manual setup");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const signal = read.mock.calls[0][1].signal;
+    fireEvent.click(toggle);
+    await waitFor(() => expect(signal.aborted).toBe(true));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    const stale = Response.json({resource: "https://old.example.test/mcp"});
+    first.resolve(stale);
+    await waitFor(() => expect(stale.bodyUsed).toBe(true));
+    expect(screen.queryByRole("combobox")).toBeNull();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(read.mock.calls[1][1].signal.aborted).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

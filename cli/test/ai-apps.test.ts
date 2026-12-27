@@ -15,6 +15,7 @@ async function invoke(args: string[], body: unknown = { resource }, status = 200
       stdout: out.stream, stderr: err.stream,
       fetchImpl: asFetchOverride(async (url, init) => {
         requests.push(url);
+        if (status === 0) throw new Error("secret");
         expect(new Headers(init?.headers).has("authorization")).toBe(false);
         return { ok: status === 200, status, statusText: "", headers: makeHeaders([]), text: async () => JSON.stringify(body) };
       }),
@@ -38,12 +39,13 @@ test("prints the published address", async () => {
 test("says when no address is published", async () => {
   for (const [body, status, reason] of [
     [{resource: "https://127.1/mcp"}, 200, "invalid"], [{resource: "https://MCP.Example.TEST:443/mcp"}, 200, "invalid"],
-    [{}, 404, "no AI app address"], [{}, 403, "could not read"], [null, 200, "invalid"],
+    [{}, 0, "could not read"], [{detail: "secret"}, 404, "no AI app address"], [{}, 403, "could not read"], [null, 200, "invalid"],
     [{ resource: "https://test$(secret)/mcp" }, 200, "invalid"], [{ resource: 42 }, 200, "invalid"],
     [{ resource: "https://example.test/mcp?secret" }, 200, "invalid"], [{resource: "https://x..test/mcp"}, 200, "invalid"],
   ] as const) {
     const result = await invoke(["ai-apps", "--json"], body, status);
-    expect(result.code).not.toBe(0);
+    expect(result.code).toBe(status === 0 ? 2 : status === 200 ? 4 : 3);
+    expect(result.err).toContain(status === 200 ? "administrator" : "--api");
     expect(result.err).toContain(reason);
     expect(result.err).not.toContain("secret");
     expect(result.out).toBe("");

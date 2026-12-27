@@ -24,7 +24,9 @@ Use [observability](./observability.md) to investigate a failed run and [billing
 
 The dashboard sends `ai_app_setup_used` after a successful copy.
 Its only event field is `app`, one of `claude`, `claude_code`, `cursor`, `chatgpt`, `vscode` or `other`.
+
 The general setup prompt uses `other`. A clipboard refusal sends nothing.
+
 The outgoing event drops SDK identity, workspace, session and URL fields and uses a new anonymous ID for each copy.
 The event measures setup attempts. It cannot establish that an app has access.
 

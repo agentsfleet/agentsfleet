@@ -172,13 +172,14 @@ export function sanitizeOutgoingEvent<T>(event: T): T | null {
     // The SDK enriches events with person, session, route and workspace fields.
     // Count successful setup actions without linking any two to the same user.
     if (event.event === EVENTS.ai_app_setup_used && isPlainRecord(props)) {
-      delete event.$set;
-      delete event.$set_once;
-      Object.assign(event, { properties: {
+      const clean = { ...event };
+      for (const key of Object.keys(clean)) {
+        if (key !== "event" && key !== "uuid" && key !== "timestamp") delete clean[key];
+      }
+      return { ...clean, properties: {
         token: props.token, distinct_id: crypto.randomUUID(), $process_person_profile: false,
         $ip: null, app: props.app,
-      } });
-      return event;
+      } };
     }
     if (!scrubRecordInPlace(props)) return null;
     if (isPlainRecord(props)) {

@@ -1,14 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { SETUP_PROMPT } from "@agentsfleet/design-system/ai-setup";
 import { GET } from "@/app/api/ai-apps/route";
 import { AiSetupProvider, AiSetup } from "@/components/ai-apps/AiSetup";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 
 vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: vi.fn() }));
 const resource = "https://mcp-dev.example.test/mcp";
-const prompt = SETUP_PROMPT + " Use only this deployment’s MCP server: " + resource;
+const prompt = "Connect me to agentsfleet in this app using https://agentsfleet.net/agents. Let me approve access and choose a fleet. Then ask it “What can you help me with?” and show me its reply. Use only this deployment’s MCP server: " + resource;
 const request = new Request("https://app.example/api/ai-apps");
 
 afterEach(() => {
@@ -32,7 +31,7 @@ it("logs why the address could not be read", async () => {
   expect(log).not.toHaveBeenCalled();
   for (const reason of ["malformed", "malformed", "unreachable", "unreachable"]) {
     expect((await GET(request)).status).toBe(502);
-    expect(log).toHaveBeenLastCalledWith(JSON.stringify({event: "mcp_address_unreadable", reason}) + "\n");
+    expect(log).toHaveBeenLastCalledWith(JSON.stringify({level: "warn", event: "mcp_address_unreadable", reason}) + "\n");
   }
   expect(log).toHaveBeenCalledTimes(4);
 });
