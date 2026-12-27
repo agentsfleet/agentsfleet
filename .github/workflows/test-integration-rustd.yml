@@ -40,9 +40,24 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: detect
+        uses: ./.github/actions/ci-changes
+        with:
+          workflow-file: .github/workflows/test-integration-rustd.yml
+
   # The shard list lives in make/test-integration.mk once; the matrix
   # reads it, so a shard added there is measured here without a second edit.
   plan:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     outputs:
       shards: ${{ steps.shards.outputs.shards }}
@@ -178,6 +193,8 @@ jobs:
   # rebuilt all three concurrently on every miss and collided saving the same
   # cache keys.
   kernel-prepare:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     name: coverage (kernel-prepare)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -223,6 +240,8 @@ jobs:
   # uniform `--all-features` graph, and unblocks its downstream KVM matrix as
   # soon as its own half finishes.
   kernel-build-sandbox:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     name: coverage (kernel-build-sandbox)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -265,6 +284,8 @@ jobs:
           compression-level: 1
 
   kernel-build-kvm:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     name: coverage (kernel-build-kvm)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -605,30 +626,47 @@ jobs:
   # once over the union, one Codecov upload. It runs when a shard failed too,
   # and fails in turn, so a red shard is a red lane rather than a skipped check.
   test-integration-rustd:
-    needs: [plan, shard, kernel-sandbox, kernel-kvm]
+    needs: [changes, plan, shard, kernel-sandbox, kernel-kvm]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every shard measured
-        if: needs.shard.result != 'success' || needs.kernel-sandbox.result != 'success' || needs.kernel-kvm.result != 'success'
+      - name: Verify change detection and shard completion
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUST_GATE: ${{ needs.changes.outputs.rust }}
+          SHARD_RESULT: ${{ needs.shard.result }}
+          SANDBOX_RESULT: ${{ needs.kernel-sandbox.result }}
+          KVM_RESULT: ${{ needs.kernel-kvm.result }}
         run: |
-          echo "✗ [rustd] a coverage report did not finish (shards: ${{ needs.shard.result }}, kernel-sandbox: ${{ needs.kernel-sandbox.result }}, kernel-kvm: ${{ needs.kernel-kvm.result }}); the floor is not graded over part of the lane"
-          exit 1
+          [ "$CHANGES_RESULT" = "success" ] || { echo "✗ [rustd] changes job finished '$CHANGES_RESULT'"; exit 1; }
+          if [ "$RUST_GATE" = "false" ]; then
+            echo "✓ [rustd] no Rust-affecting changes; integration and kernel coverage skipped"
+            exit 0
+          fi
+          [ "$RUST_GATE" = "true" ] || { echo "✗ [rustd] invalid rust gate '$RUST_GATE'"; exit 1; }
+          if [ "$SHARD_RESULT" != "success" ] || [ "$SANDBOX_RESULT" != "success" ] || [ "$KVM_RESULT" != "success" ]; then
+            echo "✗ [rustd] a coverage report did not finish (shards: $SHARD_RESULT, kernel-sandbox: $SANDBOX_RESULT, kernel-kvm: $KVM_RESULT); the floor is not graded over part of the lane"
+            exit 1
+          fi
       # Depth 2: a pull request checks out GitHub's merge commit, whose first
       # parent is the base the patch floor measures from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.rust == 'true'
         with:
           fetch-depth: 2
       - name: Collect the shards' reports
+        if: needs.changes.outputs.rust == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: rustd-lcov-*
           path: rustd
           merge-multiple: true
       - name: Grade the line and patch floors over every shard
+        if: needs.changes.outputs.rust == 'true'
         run: make test-coverage-merge RUSTD_PATCH_BASE="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
       - name: Upload Rust coverage to Codecov
+        if: needs.changes.outputs.rust == 'true'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

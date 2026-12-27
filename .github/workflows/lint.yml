@@ -12,7 +12,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      website: ${{ steps.detect.outputs.website }}
+      installer: ${{ steps.detect.outputs.installer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: detect
+        uses: ./.github/actions/ci-changes
+        with:
+          workflow-file: .github/workflows/lint.yml
+
   lint-website:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,6 +63,8 @@ jobs:
         run: make -j4 lint-app lint-design-system lint-cli
 
   lint-agentsfleet-sh:
+    needs: changes
+    if: needs.changes.outputs.installer == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,7 +147,34 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
-    needs: [lint-website, lint-apps-designsystem-cli, lint-agentsfleet-sh, check-gh-actions-valid, safety-gates]
+    needs: [changes, lint-website, lint-apps-designsystem-cli, lint-agentsfleet-sh, check-gh-actions-valid, safety-gates]
+    if: ${{ !cancelled() }}
     steps:
       - name: Preserve legacy lint check name
-        run: echo "All lint lanes passed"
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEBSITE_GATE: ${{ needs.changes.outputs.website }}
+          WEBSITE_RESULT: ${{ needs.lint-website.result }}
+          INSTALLER_GATE: ${{ needs.changes.outputs.installer }}
+          INSTALLER_RESULT: ${{ needs.lint-agentsfleet-sh.result }}
+          APPS_RESULT: ${{ needs.lint-apps-designsystem-cli.result }}
+          ACTIONS_RESULT: ${{ needs.check-gh-actions-valid.result }}
+          SAFETY_RESULT: ${{ needs.safety-gates.result }}
+        run: |
+          check_always() {
+            [ "$2" = "success" ] || { echo "✗ $1 finished '$2'"; exit 1; }
+          }
+          check_gated() {
+            case "$2" in
+              true) [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              false) [ "$3" = "skipped" ] || [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              *) echo "✗ $1 received invalid gate '$2' (result=$3)"; exit 1 ;;
+            esac
+          }
+          check_always changes "$CHANGES_RESULT"
+          check_always lint-apps-designsystem-cli "$APPS_RESULT"
+          check_always check-gh-actions-valid "$ACTIONS_RESULT"
+          check_always safety-gates "$SAFETY_RESULT"
+          check_gated lint-website "$WEBSITE_GATE" "$WEBSITE_RESULT"
+          check_gated lint-agentsfleet-sh "$INSTALLER_GATE" "$INSTALLER_RESULT"
+          echo "All active lint lanes passed"

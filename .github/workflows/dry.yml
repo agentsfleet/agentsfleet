@@ -12,7 +12,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.detect.outputs.app }}
+      website: ${{ steps.detect.outputs.website }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: detect
+        uses: ./.github/actions/ci-changes
+        with:
+          workflow-file: .github/workflows/dry.yml
+
   dry-website:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,6 +39,8 @@ jobs:
         run: make dry-website
 
   dry-app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     name: dry-app (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     strategy:
@@ -50,7 +68,25 @@ jobs:
 
   dry:
     runs-on: ubuntu-latest
-    needs: [dry-website, dry-app]
+    needs: [changes, dry-website, dry-app]
+    if: ${{ !cancelled() }}
     steps:
-      - name: All dry lanes green
-        run: echo "All dry lanes passed"
+      - name: Fail unless every active dry lane succeeded
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEBSITE_GATE: ${{ needs.changes.outputs.website }}
+          WEBSITE_RESULT: ${{ needs.dry-website.result }}
+          APP_GATE: ${{ needs.changes.outputs.app }}
+          APP_RESULT: ${{ needs.dry-app.result }}
+        run: |
+          [ "$CHANGES_RESULT" = "success" ] || { echo "✗ changes finished '$CHANGES_RESULT'"; exit 1; }
+          check_gated() {
+            case "$2" in
+              true) [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              false) [ "$3" = "skipped" ] || [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              *) echo "✗ $1 received invalid gate '$2' (result=$3)"; exit 1 ;;
+            esac
+          }
+          check_gated dry-website "$WEBSITE_GATE" "$WEBSITE_RESULT"
+          check_gated dry-app "$APP_GATE" "$APP_RESULT"
+          echo "All active dry lanes passed"
