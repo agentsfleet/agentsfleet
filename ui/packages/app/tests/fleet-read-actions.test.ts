@@ -15,7 +15,7 @@ it("reads fleet memories with the server credential and returns only response da
   const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({items: [], next_cursor: null}));
   vi.stubGlobal("fetch", fetch);
   const result = await listFleetMemoriesAction(WORKSPACE, FLEET);
-  expect(result).toEqual({ok: true, data: {items: []}});
+  expect(result).toEqual({ok: true, data: {items: [], next_cursor: null}});
   expect(fetch).toHaveBeenCalledOnce();
   const [url, init] = fetch.mock.calls[0] ?? [];
   expect(url).toBe(`/backend/v1/workspaces/${WORKSPACE}/fleets/${FLEET}/memories`);

@@ -10,7 +10,7 @@ import {
   type FleetStatusUpdate,
 } from "@/lib/api/fleets";
 import { getFleetTurn as apiGetFleetTurn, type TurnDetail } from "@/lib/api/turns";
-import { forgetMemory as apiForgetMemory, setMemoryAccess as apiSetMemoryAccess, listAllMemories } from "@/lib/api/memory";
+import { forgetMemory as apiForgetMemory, setMemoryAccess as apiSetMemoryAccess, listMemories } from "@/lib/api/memory";
 import type {
   MemoryAccess,
 } from "@/lib/types";
@@ -78,6 +78,6 @@ export async function setMemoryAccessAction(
   return withToken((t) => apiSetMemoryAccess(workspaceId, fleetId, change, t));
 }
 
-export async function listFleetMemoriesAction(workspaceId: string, fleetId: string) {
-  return withToken(token => listAllMemories(workspaceId, fleetId, token));
+export async function listFleetMemoriesAction(workspaceId: string, fleetId: string, cursor: string | null = null) {
+  return withToken(token => listMemories(workspaceId, fleetId, token, cursor));
 }

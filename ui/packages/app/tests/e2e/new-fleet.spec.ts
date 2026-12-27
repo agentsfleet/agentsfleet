@@ -189,13 +189,25 @@ test("a rename refreshes the fleet label and sidebar, and saved memories preserv
   });
   await page.route(url => url.pathname === CREATE_PATH, route => route.request().method() !== "GET" ? route.fallback() :
     route.fulfill({json: {items: [{...FLEET_DETAIL, id: NEW_FLEET.id, name}], total: null, next_cursor: null}}));
+  const changes: unknown[] = [];
+  let reading = true;
+  await page.route(`**${resource}/memory-access`, async route => {
+    const request = route.request();
+    const change = request.postDataJSON();
+    changes.push({method: request.method(), change});
+    reading = change.read;
+    await route.fulfill({json: change});
+  });
   const requested = Promise.withResolvers<void>();
-  await page.route(url => url.pathname === `${resource}/memories` && url.search === "", async route => {
+  const cursors: (string | null)[] = [];
+  await page.route(url => url.pathname === `${resource}/memories` && !url.searchParams.has("category"), async route => {
+    const cursor = new URL(route.request().url()).searchParams.get("starting_after");
+    cursors.push(cursor);
     await requested.promise;
     const memory = {category: "core", updated_at: FLEET_DETAIL.updated_at};
-    await route.fulfill({json: {items: [
+    await route.fulfill({json: {next_cursor: cursor || !reading ? null : "first:page", items: [cursor ?
+      {...memory, key: "release-notes", content: "Check the release notes.", visibility: "workspace", writer_fleet_id: FLEET_ID} :
       {...memory, key: "support-queue", content: "Use the support queue.", visibility: "fleet", writer_fleet_id: NEW_FLEET.id},
-      {...memory, key: "release-notes", content: "Check the release notes.", visibility: "workspace", writer_fleet_id: FLEET_ID},
     ]}});
   });
 
@@ -220,18 +232,39 @@ test("a rename refreshes the fleet label and sidebar, and saved memories preserv
 
   await actions.click();
   const menu = page.getByRole("menu");
-  for (const description of ["Use memories from other fleets.", "Let other fleets use what it shares."]) {
-    const lines = await menu.getByText(description).evaluate(element => element.clientHeight / parseFloat(getComputedStyle(element).lineHeight));
-    expect(lines).toBeLessThan(1.1);
-  }
+  await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(0);
+  expect(cursors).toEqual([]);
   await menu.getByRole("menuitem", {name: "Saved memories"}).click();
   const memories = page.getByRole("dialog", {name: "Saved memories"});
-  await expect(memories.getByRole("status").locator("svg")).toBeVisible();
+  await expect(memories.getByText("Loading saved memories")).toBeVisible();
+  await expect(memories.getByRole("switch")).toHaveCount(1);
+  const sharing = memories.getByRole("switch", {name: "Share memories"});
+  await expect(sharing).toBeChecked();
+  expect(changes).toEqual([]);
+  const before = await memories.boundingBox();
   requested.resolve();
   await expect(memories.getByRole("region", {name: "Saved by this fleet"}).getByText("Use the support queue.")).toBeVisible();
+  expect(cursors).toEqual([null]);
+  expect(await memories.boundingBox()).toEqual(before);
+  await memories.getByRole("button", {name: "Show more memories"}).click();
   const shared = memories.getByRole("region", {name: "Shared by other fleets"});
   await expect(shared.getByText("Check the release notes.")).toBeVisible();
   await expect(shared.getByRole("button")).toHaveCount(0);
+  expect(cursors).toEqual([null, "first:page"]);
+  const more = memories.getByRole("button", {name: "Show more memories"});
+  await expect(more).toHaveCount(0);
+  await sharing.click();
+  await expect(sharing).not.toBeChecked();
+  await expect(shared).toHaveCount(0);
+  await expect(memories.getByText("Use the support queue.")).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await sharing.press("Space");
+  await expect(sharing).toBeChecked();
+  await expect(more).toBeVisible();
+  expect(changes).toEqual([
+    {method: "PATCH", change: {read: false, publish: false}},
+    {method: "PATCH", change: {read: true, publish: true}},
+  ]);
   await page.keyboard.press("Escape");
   await expect(actions).toBeFocused();
   await expect(composer).toHaveValue("Keep this draft.");

@@ -1,5 +1,4 @@
 import { request } from "./client";
-import { walkList } from "./list-walk";
 import { QUERY_STARTING_AFTER } from "./paging";
 import type { MemoryAccess, MemoryEntry } from "../types";
 
@@ -30,20 +29,6 @@ export async function listMemories(
     { method: "GET" },
     token,
   );
-}
-
-// The memory panel renders the fleet's whole memory, not the first bounded
-// read — memory entries accumulate per execution, so one page can silently
-// truncate. Walks next_cursor to the end via the shared list walk.
-export async function listAllMemories(
-  workspaceId: string,
-  fleetId: string,
-  token: string,
-): Promise<{ items: MemoryEntry[] }> {
-  const walked = await walkList<MemoryEntry>("memory list", (cursor) =>
-    listMemories(workspaceId, fleetId, token, cursor),
-  );
-  return { items: walked.items };
 }
 
 // DELETE …/fleets/{id}/memories/{key} — the operator's correction path when a

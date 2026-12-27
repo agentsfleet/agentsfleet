@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-26
+verified: 2026-12-27
 executable: false
 ---
 
@@ -42,11 +42,17 @@ Each run loads a selection of entries and sends changes back to the daemon.
 
 ### Scope and sharing
 
-Each entry belongs to one fleet in one workspace.
-Only fleets with **Read shared memories** in that workspace can read another fleet's shared entries.
-Each entry names its writer, and only the writer can replace or remove it.
+Open **Fleet actions → Saved memories** to see what the fleet remembers.
+Choose **Show more memories** to load older entries.
 
-**Share memories** lets a fleet publish entries in its workspace.
+The **Share memories** switch lets this fleet use other fleets' shared memories and share new memories in the same workspace.
+Turning it off stops both actions and leaves existing entries unchanged.
+Fleets with one permission keep it until someone changes the setting.
+
+The API tracks the two permissions separately.
+Only fleets with read access can use another fleet's shared entries.
+Each entry names its writer, and only the writer can replace or remove it.
+A fleet with publish access can share new entries.
 
 - To share a note, the writer must also set `visibility: shared` in the `memory_store` call.
   Otherwise, the note stays private.
