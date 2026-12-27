@@ -15,7 +15,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 24, 2026
 
-**Status:** IN_PROGRESS (`§1` DONE; `§2` and `§3` PENDING)
+**Status:** IN_PROGRESS, every Dimension DONE
 
 **Priority:** P1, no unknown app can use our server through Rauthy until this ships, because Rauthy signs their tokens with `EdDSA`
 
@@ -81,12 +81,12 @@ Test                                      Rauthy container          agentsfleetd
 | `rustd/crates/daemon/afd_identity/src/{jwt.rs,jwks/key_set.rs,jwks/verifier.rs}` | EDIT, with the owner's approval | §1: a second algorithm |
 | `rustd/crates/daemon/afd_identity/tests/{key_set_parsing.rs,key_policy.rs,support/signing.rs,jwks_verify_negative_paths/header_and_keys.rs}` | EDIT | §1: unit proofs |
 | `docker-compose.yml` | EDIT | §2: any app, one person, consent |
-| `rustd/crates/daemon/main/tests/integration_mcp_tokens/{mod,rauthy}.rs` | EDIT | §3: the shared Rauthy client |
-| `rustd/crates/daemon/main/tests/integration_mcp_tokens/unseen_apps.rs` | CREATE | §3: a person signs in from each kind of app |
-| `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/mock_clerk.rs` | EDIT | §3: the person's scopes |
+| `rustd/crates/daemon/main/tests/test_integration_mcp_tokens/rauthy/{client,lane,mod,self_hosted}.rs` | EDIT | §3: the shared Rauthy client |
+| `rustd/crates/daemon/main/tests/test_integration_mcp_tokens/rauthy/{browser,unseen_apps}.rs` | CREATE | §3: a person signs in from each kind of app |
 | `rustd/Cargo.toml`, `rustd/Cargo.lock`, `rustd/crates/daemon/main/Cargo.toml` | EDIT, with the owner's approval | §3: `spow`, for tests alone |
 | `rustd/crates/daemon/afd_auth/src/verifier.rs` | EDIT, with the owner's approval | §1: the comment on `UnsupportedAlgorithm` |
-| `docs/AUTH.md`, `docs/architecture/rust-ownership.md` | EDIT | §1, §2: both algorithms, which keys are refused, and Rauthy's settings |
+| `docs/AUTH.md`, `docs/architecture/rust-ownership.md` | EDIT | §1: both algorithms, and which keys are refused |
+| `docs/SELF_HOSTED.md` | EDIT | §2: Rauthy's settings for operators |
 
 No changelog entry: nothing a reader can observe changes while the product still needs Clerk.
 
@@ -131,6 +131,8 @@ A provider that publishes no Ed25519 key, such as Clerk, sees no change: an `EdD
 
 ### §2 — The lane's Rauthy admits any app and always asks
 
+**As built on Dec 27, 2026,** where the text below was written for Rauthy 0.38.4: the lane runs 0.38.5. The person is created through Rauthy's own API by `create_verified_user`, so no `rauthy-users` config exists. The operators' table is in `docs/SELF_HOSTED.md`, which owns self-hosting.
+
 These variables join the `rauthy` service. Each was set on a throwaway 0.38.4 container on Dec 24, 2026, which then behaved as §3 says.
 
 | Variable | Value | Why |
@@ -159,9 +161,11 @@ Rauthy requires an `id` of 24 letters and digits, and the token's `sub` is that 
 
 `docs/AUTH.md` gains the table above for operators, with three changes. The address is the operator's own `[mcp] resource_url`. The rate-limit row gives Rauthy's default and what it stops, and no value. The last two rows are left out, and the page says never to set the two `DANGER` variables on a Rauthy others can reach.
 
-- **Dimension 2.1** — the lane's Rauthy advertises both ways → Test `rauthy_advertises_both_ways_in` (integration, real Rauthy): its metadata holds `client_id_metadata_document_supported: true` and a `registration_endpoint`
+- **Dimension 2.1 [DONE]** — the lane's Rauthy advertises both ways → Test `rauthy_advertises_both_ways_in` (integration, real Rauthy): its metadata holds `client_id_metadata_document_supported: true` and a `registration_endpoint`
 
 ### §3 — A person signs in from an app nobody approved
+
+**As built on Dec 27, 2026:** `browser.rs` plays the browser and `unseen_apps.rs` holds the tests. The daemon runs in Rauthy mode and reads the person from its own database, so `mock_clerk.rs` does not change. `spow` is 0.8.2, because Rauthy 0.38.5 asks for the second version of its puzzle, which 0.7 cannot solve.
 
 Both kinds of app are described by one object, as the Dec 24, 2026 run sent it:
 
@@ -186,10 +190,10 @@ The document's address is `http://host.docker.internal:<port>/<random>/app.json`
 
 `spow` 0.7 is the crate Rauthy itself uses. It is a development dependency of `agentsfleetd` only.
 
-- **Dimension 3.1** — an app that publishes who it is connects → Test `an_app_with_a_published_identity_signs_in` (integration, real Rauthy): `list_fleets` returns the person's fleet, and `/v1/users/me` answers `401` to the same token
-- **Dimension 3.2** — an app that registers itself connects → Test `an_app_registers_itself_and_signs_in` (integration, real Rauthy): registration answers `201` with no approval, and the same two calls answer the same way
-- **Dimension 3.3** — nobody is let in unasked → Test `an_unseen_app_gets_no_code_without_consent` (integration, real Rauthy): a login that leaves consent out answers `400` and no code, for both kinds of app
-- **Dimension 3.4** — a token cannot be aimed elsewhere → Test `an_app_cannot_ask_for_another_address` (integration, real Rauthy): asking for `https://elsewhere.fixture.test/mcp` returns a `302` to the app with `error=invalid_target`, for both kinds of app
+- **Dimension 3.1 [DONE]** — an app that publishes who it is connects → Test `an_app_with_a_published_identity_signs_in` (integration, real Rauthy): `list_fleets` returns the person's fleet, and `/v1/users/me` answers `401` to the same token
+- **Dimension 3.2 [DONE]** — an app that registers itself connects → Test `an_app_registers_itself_and_signs_in` (integration, real Rauthy): registration answers `201` with no approval, and the same two calls answer the same way
+- **Dimension 3.3 [DONE]** — nobody is let in unasked → Test `an_unseen_app_gets_no_code_without_consent` (integration, real Rauthy): a login that leaves consent out answers `400` and no code, for both kinds of app
+- **Dimension 3.4 [DONE]** — a token cannot be aimed elsewhere → Test `an_app_cannot_ask_for_another_address` (integration, real Rauthy): asking for `https://elsewhere.fixture.test/mcp` returns a `302` to the app with `error=invalid_target`, for both kinds of app
 
 ## Interfaces
 
@@ -226,15 +230,15 @@ S2 and S3 run first, because they write the logs that R1 to R4 read.
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | Both kinds of app sign in (§3) | `grep -c -e "PASS .*an_app_with_a_published_identity_signs_in" -e "PASS .*an_app_registers_itself_and_signs_in" .tmp/rustd-integration.log` | `2` | P0 | |
-| R2 | A person is always asked (§3) | `grep -c "PASS .*an_unseen_app_gets_no_code_without_consent" .tmp/rustd-integration.log` | `1` | P0 | |
-| R3 | A token cannot be aimed elsewhere (§3) | `grep -c "PASS .*an_app_cannot_ask_for_another_address" .tmp/rustd-integration.log` | `1` | P0 | |
-| R4 | The header never chooses the check (§1) | `grep -c "PASS .*a_header_must_name_its_keys_algorithm" .tmp/rustd-unit-daemon-libs.log` | `1` | P0 | |
-| S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
-| S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
-| S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
-| S4 | Declared version check green | `make check-version` | exit 0 | P0 | |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| R1 | Both kinds of app sign in (§3) | `grep -c -e "PASS .*an_app_with_a_published_identity_signs_in" -e "PASS .*an_app_registers_itself_and_signs_in" .tmp/rustd-integration.log` | `2` | P0 | ✅ `2` |
+| R2 | A person is always asked (§3) | `grep -c "PASS .*an_unseen_app_gets_no_code_without_consent" .tmp/rustd-integration.log` | `1` | P0 | ✅ `1` |
+| R3 | A token cannot be aimed elsewhere (§3) | `grep -c "PASS .*an_app_cannot_ask_for_another_address" .tmp/rustd-integration.log` | `1` | P0 | ✅ `1` |
+| R4 | The header never chooses the check (§1) | `grep -c "PASS .*a_header_must_name_its_keys_algorithm" .tmp/rustd-unit-daemon-libs.log` | `1` | P0 | ✅ `1` |
+| S1 | Declared lint green | `make lint-all` | exit 0 | P0 | ✅ the final `orly gate pr` in the PR's Session Notes |
+| S2 | Declared unit green | `make test-unit` | exit 0 | P0 | ✅ the same run |
+| S3 | Declared integration green | `make test-integration` | exit 0 | P0 | ✅ the same run |
+| S4 | Declared version check green | `make check-version` | exit 0 | P0 | ✅ the same run |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` |
 
 ## Dead Code Sweep
 
@@ -284,5 +288,8 @@ S2 and S3 run first, because they write the logs that R1 to R4 read.
   - The daemon was not part of either run. Dimensions 3.1 and 3.2 are its first proof.
 - **Evidence from source** — At `v0.38.4`, `Client::try_from_ephemeral` takes the algorithm from the app's document and otherwise the enum's default, which is `EdDSA`.
 - **Model reviews** — This spec answers the three Rauthy Blockers from the `M275_002` review: no person, no login steps, and no route from the container to the test. A fresh reviewer (claude-opus-5-6) then read it: 1 Blocker, 7 Majors and 4 Nits, all applied. The standards reviewer found 1 Major and 3 Nits. All were applied but one Nit: §2 keeps its table of variables, because each value was measured and has no other home until the compose file changes.
-- **Open blockers** — `§1` (`EdDSA` in verifier) is approved and `DONE` (Owner Indy, Dec 24, 2026: `"I want the Rauthy to be worked on in there and pushed too"`, `"then can you update the M275_003 by moving the spec to active and update the done parts when you ship"`). `§2`–`§3` remain open; `spow` for the login puzzle in `§3` still requires the owner's decision and a separate follow-up.
+- **Open blockers** — `§1` (`EdDSA` in verifier) is approved and `DONE` (Owner Indy, Dec 24, 2026: `"I want the Rauthy to be worked on in there and pushed too"`, `"then can you update the M275_003 by moving the spec to active and update the done parts when you ship"`). `§2` and `§3` were built on Dec 27, 2026, with `spow` on the owner's word below. None is open.
+- **Proof that the tests can fail** — Dec 27, 2026, on the lane's real Rauthy: with `CONSENT_ENABLE=false` and a second address allowed, four of the five failed, one of them on a code handed out unasked (`202` against `400`). With both ways in switched off, all five failed. Restored, all 13 Rauthy tests passed.
 - **Deferrals and transfers** — none.
+- > Owner (Indy, Dec 27, 2026: 10:12 AM IST (04:42 AM UTC)): "Yes but what is this test library" [trigger: rustd/Cargo.toml] — context: Approves spow as a test-only dependency of agentsfleetd, asked as: spow, a small test-only library that solves Rauthy's login puzzle, so please give me a yes on that. Version 0.8.2, which Rauthy 0.38.5 uses, with its client feature alone
+- > Owner (Indy, Dec 27, 2026: 10:12 AM IST (04:42 AM UTC)): "why is this in M275_004 stupid crap shoudl that be in the M275_003 that gets verified and pushed in this PR that is what i want" — context: About the Rauthy sign-in tests, after they were moved to M275_004. Sections 2 and 3 are built in M275_002's pull request, and this spec closes with it

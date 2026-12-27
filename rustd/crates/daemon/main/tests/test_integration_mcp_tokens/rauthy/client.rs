@@ -288,7 +288,7 @@ impl Rauthy {
         .await
     }
 
-    async fn post_token(&self, form: &[(&str, &str)]) -> (StatusCode, Value) {
+    pub(super) async fn post_token(&self, form: &[(&str, &str)]) -> (StatusCode, Value) {
         let resp = self
             .client
             .post(format!("{}/oidc/token", self.base))

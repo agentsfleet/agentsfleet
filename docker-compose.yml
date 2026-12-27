@@ -158,6 +158,32 @@ services:
       # A client's own token names it as the person, as a real one names a user.
       CLIENT_CREDENTIALS_MAP_SUB: "true"
       BOOTSTRAP_DIR: /app/bootstrap
+      # Any AI app may ask for access, by publishing its identity (ephemeral) or
+      # by registering itself (dynamic), and a person is always asked.
+      ENABLE_EPHEMERAL_CLIENTS: "true"
+      ENABLE_DYN_CLIENT_REG: "true"
+      CONSENT_ENABLE: "true"
+      EPHEMERAL_CLIENTS_ALLOWED_RESOURCES: https://mcp.fixture.test/mcp
+      DYN_CLIENT_ALLOWED_RESOURCES: https://mcp.fixture.test/mcp
+      EPHEMERAL_CLIENTS_ALLOWED_SCOPES: &app-scopes |-
+        openid
+        fleet:read
+        fleet:write
+      EPHEMERAL_CLIENTS_DEFAULT_SCOPES: *app-scopes
+      DYN_CLIENT_ALLOWED_SCOPES: *app-scopes
+      DYN_CLIENT_DEFAULT_SCOPES: *app-scopes
+      # Claude's own document names a flow Rauthy lacks.
+      EPHEMERAL_CLIENTS_IGNORE_UNKNOWN_AUTH_FLOWS: "true"
+      # Rauthy's default is one registration an hour from each address.
+      DYN_CLIENT_RATE_LIMIT_REG: 1s
+      # The least Rauthy allows; each login solves one.
+      POW_DIFFICULTY: "10"
+      # This lane only: a test serves its app's document from this machine,
+      # over plain HTTP.
+      HTTP_DANGER_UNENCRYPTED: "true"
+      EPHEMERAL_CLIENTS_DANGER_ALLOW_PRIVATE_ADDRESSES: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     configs:
       - source: rauthy-keys
         target: /app/bootstrap/api_keys.json

@@ -11,7 +11,7 @@ use super::daemon::{RauthyDaemon, jwt_header, own_database, seed_subject_fleet};
 use crate::test_integration_mcp_tokens::{RESOURCE, SERVED, fleets_in};
 
 /// Calls an MCP tool on a `RauthyDaemon`.
-async fn call_mcp(
+pub(super) async fn call_mcp(
     daemon: &RauthyDaemon,
     token: &str,
     tool: &str,
@@ -43,16 +43,8 @@ async fn assert_disallowed_and_wrong_audience_resources_refused(
     workspace_id: &str,
 ) {
     // Disallowed resource is rejected by Rauthy on both /oidc/authorize and /oidc/token.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "no-redirect HTTP client inspects Rauthy's 302 error=invalid_target Location header"
-    )]
-    let no_redirect = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .expect("no-redirect client");
-    let authz = no_redirect
+    let authz = rauthy
+        .client
         .get(format!(
             "{}/oidc/authorize?client_id={}&redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb&response_type=code&scope=openid%20fleet:read&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&resource=https%3A%2F%2Fevil.example%2Fmcp",
             rauthy.base, client_id
