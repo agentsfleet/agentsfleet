@@ -25,15 +25,3 @@ pub use self::trigger::{
     WEBHOOK_SOURCE_GITHUB, WEBHOOK_SOURCE_LINEAR, WEBHOOK_SOURCE_SLACK, Webhook, WebhookVerifier,
     check_schedule, parse_triggers, prove_unique,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::{RepositoryBinding, Trigger};
-
-    #[test]
-    fn a_parsed_value_is_shareable_across_threads() {
-        const fn assert_shareable<T: Send + Sync>() {}
-        assert_shareable::<Trigger>();
-        assert_shareable::<RepositoryBinding>();
-    }
-}

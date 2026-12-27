@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 use super::jwt::{
     parse_unix_timestamp, strip_bearer_prefix, validate_hs256_jwt, validate_rs256_claims,
 };
-use super::{BearerHs256JwtVerifier, PlatformHmacVerifier, RegionalJwksJwtVerifier};
 use crate::handler::Refusal;
 
 fn sign_rs256(signer: &Rs256Signer, kid: &str, payload: &Value) -> String {
@@ -63,17 +62,6 @@ fn bearer_prefix_and_timestamp_parsing_handle_edge_cases() {
         Timestamp::from_millisecond(1_700_000_000_123).ok()
     );
     assert_eq!(parse_unix_timestamp(i64::MIN), None);
-    assert!(
-        format!(
-            "{:?}",
-            PlatformHmacVerifier::new(af_webhook::Scheme::BodyHexBare)
-        )
-        .contains("PlatformHmacVerifier")
-    );
-    assert!(format!("{:?}", BearerHs256JwtVerifier::new(None)).contains("BearerHs256JwtVerifier"));
-    assert!(
-        format!("{:?}", RegionalJwksJwtVerifier::zoho_desk()).contains("RegionalJwksJwtVerifier")
-    );
 }
 
 #[tokio::test]

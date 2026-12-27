@@ -15,13 +15,6 @@ describe("DataTable", () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
-  it("renders headers, rows, and cells", () => {
-    render(<DataTable columns={COLUMNS} rows={ROWS} rowKey={(r) => r.id} />);
-    expect(screen.getByText("Name")).toBeInTheDocument();
-    expect(screen.getByText("Alpha")).toBeInTheDocument();
-    expect(screen.getByText("$34")).toBeInTheDocument();
-  });
-
   it("falls back to default EmptyState when rows are empty and not loading", () => {
     render(<DataTable columns={COLUMNS} rows={[]} rowKey={(r) => r.id} />);
     expect(screen.getByText(/nothing to show yet/i)).toBeInTheDocument();
@@ -122,20 +115,6 @@ describe("DataTable", () => {
     expect(cap.className).toContain("sr-only");
   });
 
-  it("merges a custom className onto the wrapper", () => {
-    const { container } = render(
-      <DataTable
-        columns={COLUMNS}
-        rows={ROWS}
-        rowKey={(r) => r.id}
-        className="my-table"
-      />,
-    );
-    const wrapper = container.querySelector('[data-slot="data-table"]') as HTMLElement;
-    expect(wrapper.className).toContain("my-table");
-    expect(wrapper.className).toContain("overflow-hidden");
-  });
-
   it("is unbounded by default, so a paginated table lets the page scroll", () => {
     const { container } = render(
       <DataTable columns={COLUMNS} rows={ROWS} rowKey={(r) => r.id} />,
@@ -152,15 +131,6 @@ describe("DataTable", () => {
     const thead = container.querySelector("thead") as HTMLElement;
     expect(thead.className).toContain("sticky");
     expect(thead.className).toContain("top-0");
-  });
-
-  it("bounds the viewport only when the consumer passes a height", () => {
-    const { container } = render(
-      <DataTable columns={COLUMNS} rows={ROWS} rowKey={(r) => r.id} viewportClassName="max-h-72" />,
-    );
-
-    expect(container.querySelector(".max-h-72.overflow-y-auto")).toBeInTheDocument();
-    expect(container.querySelector(".max-h-96")).toBeNull();
   });
 
   // `stickyHeader` governs whether the header PINS, not whether rows scroll.

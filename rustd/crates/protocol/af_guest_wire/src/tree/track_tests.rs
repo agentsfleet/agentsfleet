@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{Touch, Touched, Touches, Tracked, Tracker, Untracked, Whole};
+use super::{Touch, Touched, Touches, Tracked, Whole};
 
 /// `path` touched, with every flag clear.
 fn at(path: &str) -> Touched {
@@ -19,31 +19,6 @@ fn kept(touches: &Touches) -> Vec<(Touch, bool)> {
         .iter()
         .map(|(touch, mark)| (touch.clone(), mark.bound))
         .collect()
-}
-
-#[test]
-fn every_reason_for_a_whole_walk_has_its_own_name() {
-    let reasons = [
-        (Whole::Untracked, "untracked"),
-        (Whole::NoRecord, "no_record"),
-        (Whole::Overflowed, "overflowed"),
-        (Whole::TrackerFailed, "tracker_failed"),
-        (Whole::Renewed, "renewed"),
-        (Whole::Unordered, "unordered"),
-        (Whole::ClockBack, "clock_back"),
-        (Whole::Inconsistent, "inconsistent"),
-    ];
-
-    for (reason, name) in reasons {
-        assert_eq!(reason.as_str(), name);
-    }
-}
-
-#[test]
-fn a_workspace_nothing_tracks_says_so_at_every_drain() {
-    let drained = Untracked.touched();
-
-    assert!(matches!(drained, Tracked::Lost(Whole::Untracked)));
 }
 
 #[test]

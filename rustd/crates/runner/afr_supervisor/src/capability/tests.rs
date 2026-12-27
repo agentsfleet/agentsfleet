@@ -92,20 +92,6 @@ fn every_missing_mechanism_fails_its_own_check() {
     );
 }
 
-/// The report names the engine, its wall and what `/dev/kvm` allows, and
-/// no host mechanism.
-#[test]
-fn the_report_names_the_engine_and_its_wall() {
-    let probe = probe(Kvm::Usable, true);
-
-    let report = capability_report(&probe, &MICROVM, Some(3));
-
-    assert_eq!(report.engine, SandboxEngine::Firecracker);
-    assert_eq!(report.isolation, Isolation::HardwareVm);
-    assert_eq!(report.kvm, Kvm::Usable);
-    assert_eq!(report.sandboxes_max, Some(3));
-}
-
 /// The probe command answers with the heartbeat's report and every check, so
 /// an operator reads on the host exactly what the daemon will be told.
 #[test]

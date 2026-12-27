@@ -7,6 +7,10 @@ name: warm-cache
 # the shared `rustd-unit-v2` cache is saved there for pull requests to restore.
 #
 # It compiles and never runs a test: a second test run on main buys nothing.
+# `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` match
+# `test-unit-rustd.yml` and `test-integration-rustd.yml`: stripping DWARF halves
+# `target/debug` on the runner disk and speeds cache restore/save without
+# weakening any unit assertion.
 on:
   push:
     branches: [main]
@@ -199,7 +203,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: rustd-coverage-e2e-u24
+          shared-key: rustd-coverage-e2e-u24-v2
           save-if: true
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
@@ -233,7 +237,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: rustd-coverage-runner-u24
+          shared-key: rustd-coverage-runner-u24-v2
           save-if: true
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:

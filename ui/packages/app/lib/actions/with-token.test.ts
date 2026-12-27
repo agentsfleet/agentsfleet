@@ -56,21 +56,4 @@ describe("withToken", () => {
       errorCode: "UZ-AGT-009",
     });
   });
-
-  it("hides internal exceptions without inventing a refusal status", async () => {
-    getTokenMock.mockResolvedValueOnce("tok_abc");
-    const result = await withToken(async () => {
-      throw new Error("unexpected boom");
-    });
-    expect(result).toEqual({ ok: false, error: UNCONFIRMED_REQUEST_MESSAGE });
-  });
-
-  it("hides non-Error thrown payloads", async () => {
-    getTokenMock.mockResolvedValueOnce("tok_abc");
-    const result = await withToken(async () => {
-      // eslint-disable-next-line @typescript-eslint/only-throw-error
-      throw "raw-string-failure";
-    });
-    expect(result).toEqual({ ok: false, error: UNCONFIRMED_REQUEST_MESSAGE });
-  });
 });

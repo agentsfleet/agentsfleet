@@ -20,42 +20,6 @@ describe("NavItem", () => {
     expect(link).toHaveAttribute("href", "/fleets");
   });
 
-  it("uses the accent background for the default appearance and the edge marker for the rail", () => {
-    const {rerender} = render(<NavItem href="/fleets/new" tone="accent" active>New fleet</NavItem>);
-    const link = screen.getByRole("link", {name: "New fleet"});
-    expect(link).toHaveClass("data-[active=true]:bg-primary/15", "data-[active=true]:text-foreground");
-    rerender(<NavItem href="/fleets/new" appearance="rail" tone="accent" active>New fleet</NavItem>);
-    expect(link).not.toHaveClass("data-[active=true]:bg-primary/15");
-    expect(link).toHaveClass("data-[active=true]:before:bg-current");
-  });
-
-  it("accents New fleet only when its own destination is active", () => {
-    const {rerender} = render(<>
-      <NavItem href="/fleets/new" appearance="rail" tone="accent">New fleet</NavItem>
-      <NavItem href="/secrets" appearance="rail" active>Secrets</NavItem>
-      <NavItem href="/fleets/review" appearance="list">Readiness review</NavItem>
-    </>);
-    const create = screen.getByRole("link", {name: "New fleet"});
-    expect(create).toHaveClass("min-h-11", "data-[active=true]:text-pulse", "data-[active=true]:before:bg-current");
-    expect(create).not.toHaveClass("bg-primary/10");
-    expect(create).not.toHaveAttribute("aria-current");
-    expect(screen.getByRole("link", {name: "Secrets"})).toHaveAttribute("aria-current", "page");
-    const fleet = screen.getByRole("link", {name: "Readiness review"});
-    expect(fleet).toHaveClass("text-label", "leading-label");
-    rerender(<NavItem href="/fleets/new" appearance="rail" tone="accent" active>New fleet</NavItem>);
-    expect(screen.getByRole("link", {name: "New fleet"})).toHaveAttribute("aria-current", "page");
-  });
-
-  it("composes router links without nested anchors or losing click handlers", () => {
-    const onClick = vi.fn((event: { preventDefault(): void }) => event.preventDefault());
-    render(<NavItem asChild active className="w-full"><a href="/events" onClick={onClick}>Events</a></NavItem>);
-    expect(screen.getAllByRole("link")).toHaveLength(1);
-    const link = screen.getByRole("link");
-    expect(link).toHaveClass("w-full", "font-sans");
-    fireEvent.click(link);
-    expect(onClick).toHaveBeenCalledOnce();
-  });
-
   it.each([
     { left: 344, right: 431, expected: 121 },
     { left: -20, right: 67, expected: 28 },

@@ -29,27 +29,43 @@ it("covers the runner offer and chat registry with a visible receipt or a privac
   expect(covered.sort()).toEqual([...inventory].sort());
 });
 
-it.each(visible)("renders five distinct outcomes for $name in the Fleet transcript", tool => {
-  const input = {name: tool.name, args: readToolArgs(tool.arguments)};
-  const turn = ev({id: "tool-outcomes", role: "user", actor: "steer:operator", status: "received",
-    text: "Compare the activity receipts.", tools: [
-      call({...input, callId: "success", exitCode: 0}),
-      call({...input, callId: "failure", status: "failed"}),
-      call({...input, callId: "interrupt", status: "interrupted"}),
-      call({...input, callId: "unknown", status: undefined}),
-      running({...input, callId: "active"}),
-    ]});
-  mockStream([turn]);
+it("renders five distinct outcomes for every visible tool in the Fleet transcript", () => {
+  type ToolInput = {name: string; args: ReturnType<typeof readToolArgs>};
+  const specs = [
+    {id: "t-succeeded", state: "succeeded", status: "Success", make: (input: ToolInput, callId: string) => call({...input, callId, exitCode: 0})},
+    {id: "t-failed", state: "failed", status: "Failed", make: (input: ToolInput, callId: string) => call({...input, callId, status: "failed"})},
+    {id: "t-interrupted", state: "interrupted", status: "Interrupted", make: (input: ToolInput, callId: string) => call({...input, callId, status: "interrupted"})},
+    {id: "t-settled", state: "settled", status: "Outcome unavailable", make: (input: ToolInput, callId: string) => call({...input, callId, status: undefined})},
+    {id: "t-running", state: "running", status: "Running", make: (input: ToolInput, callId: string) => running({...input, callId})},
+  ] as const;
+  mockStream(specs.map(spec => ev({
+    id: spec.id,
+    role: "user",
+    actor: "steer:operator",
+    status: "received",
+    text: `Compare ${spec.state} receipts.`,
+    tools: visible.map(tool => spec.make({name: tool.name, args: readToolArgs(tool.arguments)}, `${tool.name}:${spec.state}`)),
+  })));
   const {container} = renderThread();
-  fireEvent.click(screen.getByRole("button", {name: /^Tool activity:/}));
-  const rows = [...container.querySelectorAll<HTMLElement>("li[data-tool]")];
-  expect(rows.map(row => row.dataset.tool)).toEqual(Array(5).fill(tool.name));
-  expect(rows.map(row => row.dataset.state)).toEqual(["succeeded", "failed", "interrupted", "settled", "running"]);
-  for (const [index, status] of ["Success", "Failed", "Interrupted", "Outcome unavailable", "Running"].entries()) {
-    expect(within(rows[index]!).getByRole("button", {name: new RegExp(status + "$")})).toBeTruthy();
+  for (const toggle of screen.getAllByRole("button", {name: /^Tool activity:/})) {
+    fireEvent.click(toggle);
   }
-  const extra = additionalToolCases.find(item => item.name === tool.name);
-  if (extra) expect(within(rows[0]!).getByRole("button").textContent).toContain(extra.label);
+  const rows = [...container.querySelectorAll<HTMLElement>("li[data-tool]")];
+  expect(rows).toHaveLength(visible.length * specs.length);
+  for (const [specIndex, spec] of specs.entries()) {
+    const slice = rows.slice(specIndex * visible.length, (specIndex + 1) * visible.length);
+    expect(slice.map(row => row.dataset.tool)).toEqual(visible.map(tool => tool.name));
+    expect(slice.map(row => row.dataset.state)).toEqual(Array(visible.length).fill(spec.state));
+    for (const [toolIndex, tool] of visible.entries()) {
+      const row = slice[toolIndex];
+      if (!row) throw new Error(`Missing row for ${tool.name} (${spec.state})`);
+      expect(within(row).getByRole("button", {name: new RegExp(spec.status + "$")})).toBeTruthy();
+      if (spec.state === "succeeded") {
+        const extra = additionalToolCases.find(item => item.name === tool.name);
+        if (extra) expect(within(row).getByRole("button").textContent).toContain(extra.label);
+      }
+    }
+  }
 });
 
 it("settles every visible tool in one processed turn while retaining every attempted operation", () => {

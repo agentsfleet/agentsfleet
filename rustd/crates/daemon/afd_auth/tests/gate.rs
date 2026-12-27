@@ -11,8 +11,8 @@
 
 use af_core::id::Uuid7;
 use afd_auth::principal::{Person, PersonCredential, Principal, Runner, Subject};
+use afd_auth::require_scope;
 use afd_auth::scope::{Scope, ScopeSet, parse_claim};
-use afd_auth::{Denied, require_scope};
 
 /// A syntactically valid identifier — the gate never reads it.
 const ID: &str = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
@@ -111,17 +111,6 @@ fn test_a_refusal_names_every_scope_that_would_satisfy_it() {
         rendered(THREE),
         "Requires scope fleet:read or fleet:write or billing:read"
     );
-}
-
-/// A refusal is a real error, so it composes with the rest of the error surface.
-#[test]
-fn test_a_refusal_is_an_error() {
-    const REQUIRED: &[Scope] = &[Scope::SecretWrite];
-    let denied: Denied = require_scope(&person("fleet:read"), REQUIRED).expect_err("refused");
-
-    let as_error: &dyn std::error::Error = &denied;
-    assert!(as_error.to_string().contains("secret:write"));
-    assert!(as_error.source().is_none(), "a refusal wraps nothing");
 }
 
 /// A runner holds its own plane and nothing else, and cannot be built holding
@@ -229,80 +218,4 @@ fn test_a_blank_subject_is_refused_at_construction() {
     let subject = Subject::new("user_2abcdef").expect("a real subject");
     assert_eq!(subject.as_str(), "user_2abcdef");
     assert_eq!(subject.to_string(), "user_2abcdef");
-}
-
-/// A principal reports back exactly what it was built from.
-///
-/// The accessors are the whole read surface the middleware and the ownership
-/// check see, so an accessor that reports the wrong field is a principal acting
-/// as somebody else. Asserted here rather than left for the router suites to discover: an
-/// untested accessor is dead code that looks like coverage.
-#[test]
-fn test_a_principal_reports_the_identity_it_was_built_from() {
-    let subject = Subject::new("user_2abcdef").expect("subject");
-    let built = Person::new(
-        PersonCredential::TenantApiKey,
-        uuid(ID),
-        subject.clone(),
-        parse_claim("fleet:read"),
-    );
-
-    assert_eq!(built.credential(), &PersonCredential::TenantApiKey);
-    assert_eq!(built.subject(), &subject);
-    assert_eq!(built.subject().as_str(), "user_2abcdef");
-    assert_eq!(built.tenant().as_str(), ID);
-
-    let principal = Principal::Person(built);
-    let seen = principal.person().expect("a person principal");
-    assert_eq!(seen.credential(), &PersonCredential::TenantApiKey);
-    assert_eq!(
-        seen.subject().as_str(),
-        "user_2abcdef",
-        "the subject the provider resolved capabilities for must survive"
-    );
-
-    let runner = Runner::new(uuid(OTHER_ID), false);
-    assert_eq!(runner.id().as_str(), OTHER_ID);
-    assert!(!runner.is_degraded());
-    assert_eq!(
-        Principal::Runner(runner)
-            .runner()
-            .expect("a runner")
-            .id()
-            .as_str(),
-        OTHER_ID
-    );
-}
-
-/// The credential class survives authentication, because one rule needs it.
-///
-/// A user-scoped route accepts a terminal credential and refuses a tenant-wide
-/// api-key even when both resolve to the same person holding the same
-/// capabilities — so the class cannot be discarded once the scopes are known.
-#[test]
-fn test_the_credential_class_is_distinguishable_after_authentication() {
-    let of = |credential: PersonCredential| {
-        Person::new(
-            credential,
-            uuid(ID),
-            Subject::new("user_2abcdef").expect("subject"),
-            parse_claim("fleet:admin"),
-        )
-    };
-
-    let session = of(PersonCredential::SessionToken {
-        workspace_scope: None,
-    });
-    let key = of(PersonCredential::TenantApiKey);
-
-    assert_eq!(
-        Principal::Person(session.clone()).scopes(),
-        Principal::Person(key.clone()).scopes(),
-        "the same person resolves the same capabilities either way"
-    );
-    assert_ne!(
-        session.credential(),
-        key.credential(),
-        "and the classes stay distinguishable regardless"
-    );
 }

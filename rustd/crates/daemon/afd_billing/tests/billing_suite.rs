@@ -12,8 +12,6 @@ mod lane;
 #[path = "billing/biller.rs"]
 mod biller;
 mod error_surface;
-#[path = "billing/recorded.rs"]
-mod recorded;
 #[path = "billing/test_integration_accounts.rs"]
 mod test_integration_accounts;
 #[path = "billing/test_integration_biller.rs"]

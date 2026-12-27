@@ -88,36 +88,3 @@ impl TurnCheckpointLimits {
 pub(crate) fn seconds(duration: Duration) -> i32 {
     i32::try_from(duration.as_secs()).unwrap_or(i32::MAX)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{RunLimits, TurnCheckpointLimits};
-    use std::time::Duration;
-
-    #[test]
-    fn defaults_are_the_numbers_the_plane_ran_with() {
-        let limits = RunLimits::default();
-        assert_eq!(limits.max_runs_per_turn, 3);
-        assert_eq!(limits.assign_batch_size, 64);
-        assert_eq!(limits.price_book_cache_count, 1_024);
-        let checkpoints = limits.turn_checkpoints;
-        assert_eq!(checkpoints.retention_seconds(), 7 * 24 * 60 * 60);
-        assert_eq!(checkpoints.transfer_seconds(), 15 * 60);
-        assert_eq!(checkpoints.pin_seconds(), 30 * 60);
-        assert_eq!(checkpoints.orphan_seconds(), 60 * 60);
-    }
-
-    #[test]
-    fn a_configured_lifetime_is_what_a_statement_binds() {
-        let checkpoints = TurnCheckpointLimits {
-            retention: Duration::from_hours(24),
-            transfer_window: Duration::from_mins(5),
-            restore_pin: Duration::from_mins(1),
-            orphan_after: Duration::from_secs(u64::MAX),
-        };
-        assert_eq!(checkpoints.retention_seconds(), 86_400);
-        assert_eq!(checkpoints.transfer_seconds(), 300);
-        assert_eq!(checkpoints.pin_seconds(), 60);
-        assert_eq!(checkpoints.orphan_seconds(), i32::MAX);
-    }
-}

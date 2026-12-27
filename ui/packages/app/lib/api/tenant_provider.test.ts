@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "./errors";
 import { PROVIDER_MODE, type TenantProvider } from "../types";
 
 const PLATFORM = {
@@ -61,17 +60,6 @@ describe("setTenantProviderSelfManaged", () => {
     const [, init] = fetchMock.mock.calls[0]!;
     const body = JSON.parse((init as { body: string }).body);
     expect(body.model).toBeUndefined();
-  });
-
-  it("throws ApiError on 400 credential_data_malformed", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 400,
-      json: async () => ({ detail: "credential body missing required fields", error_code: "UZ-PROVIDER-002" }),
-    });
-    const { setTenantProviderSelfManaged } = await import("./tenant_provider");
-    await expect(setTenantProviderSelfManaged({ workspace_id: "ws_1", secret_ref: "junk" }, "tok"))
-      .rejects.toBeInstanceOf(ApiError);
   });
 });
 

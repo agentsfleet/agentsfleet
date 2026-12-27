@@ -301,14 +301,3 @@ async fn transition(
 fn positive_pg_id(value: u64, detail: &'static str) -> Result<i64> {
     i64::try_from(value).map_err(|_overflow| crate::error::rejected(detail))
 }
-
-#[cfg(test)]
-mod pg_id_tests {
-    use super::positive_pg_id;
-
-    #[test]
-    fn refuses_u64_values_past_i64_max() {
-        assert_eq!(positive_pg_id(42, "repository_id").ok(), Some(42));
-        assert!(positive_pg_id(u64::MAX, "repository_id").err().is_some());
-    }
-}

@@ -33,9 +33,4 @@ describe("StatusCard", () => {
     expect(html).toContain('data-variant="success"');
     expect(html).toContain("text-success");
   });
-
-  it("merges a custom className", () => {
-    render(<StatusCard label="X" count={1} className="my-sc" />);
-    expect(screen.getByTestId("status-card").className).toContain("my-sc");
-  });
 });

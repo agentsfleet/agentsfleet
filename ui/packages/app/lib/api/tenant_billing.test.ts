@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "./errors";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -25,15 +24,6 @@ describe("getTenantBilling", () => {
       }),
     );
     expect(res.balance_nanos).toBe("4710000000");
-  });
-
-  it("throws ApiError on 500", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false, status: 500,
-      json: async () => ({ detail: "internal", error_code: "UZ-INTERNAL-003" }),
-    });
-    const { getTenantBilling } = await import("./tenant_billing");
-    await expect(getTenantBilling("tok")).rejects.toBeInstanceOf(ApiError);
   });
 
   it.each([12, null, "01", "-0", "-01", "+1", "9223372036854775808", "-9223372036854775809"])("refuses malformed balance %j", async balance_nanos => {

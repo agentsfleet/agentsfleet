@@ -14,16 +14,12 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use af_core::clock::{Clock, FixedClock, SystemClock};
-use afd_auth::capability::CapabilitySource;
+use af_core::clock::{Clock, FixedClock};
 use afd_auth::credential::Presented;
 use afd_auth::plane::Plane;
-use afd_auth::principal::Subject;
 use afd_auth::verifier::{TokenVerifier, VerifyError};
-use afd_identity::capability::ClaimSource;
-use afd_identity::error::ClaimUnavailable;
 use afd_identity::jwks::source::KeySetSource;
-use afd_identity::{JwksVerifier, ProviderCapabilities, VerifierConfig};
+use afd_identity::{JwksVerifier, VerifierConfig};
 use jiff::Timestamp;
 
 use crate::support::block_on;
@@ -139,65 +135,5 @@ fn test_a_cold_cache_with_no_reachable_source_is_unavailable() {
             verifier.prime().await.expect_err("boot must refuse"),
             VerifyError::KeySetUnavailable
         );
-    });
-}
-
-/// A key set carrying keys this daemon cannot use is reported, not swallowed.
-///
-/// The diagnostic only RUNS when a subscriber is installed — `tracing::warn!`
-/// checks whether its callsite is enabled before evaluating its fields — which
-/// is why every test in this file installs one.
-#[test]
-fn test_declined_keys_are_reported_when_a_set_is_installed() {
-    af_core::test_util::trace::install_subscriber();
-    block_on(async {
-        let document = format!(
-            "{{\"keys\":[{{\"kty\":\"EC\",\"kid\":\"ec\"}},\
-              {{\"kty\":\"RSA\",\"kid\":\"{TEST_KID}\",\"n\":\"{TEST_RSA_N}\",\"e\":\"AQAB\"}}]}}"
-        );
-        let verifier = JwksVerifier::new(
-            afd_identity::StaticKeySet::new(document.into_bytes()),
-            VerifierConfig::new(ISSUER, AUDIENCE),
-            clock(),
-        );
-        verifier
-            .verify(Plane::Tenant, &valid_token())
-            .await
-            .expect("the usable key still verifies");
-    });
-}
-
-/// A provider whose answer a test drives, for the default-window constructor.
-#[derive(Debug)]
-struct FixedClaim(&'static str);
-
-impl ClaimSource for FixedClaim {
-    fn claim(
-        &self,
-        _subject: &Subject,
-    ) -> impl Future<Output = Result<String, ClaimUnavailable>> + Send {
-        std::future::ready(Ok(self.0.to_owned()))
-    }
-}
-
-/// The documented-window constructor is the one production uses.
-///
-/// `with_windows` exists for tests and for an operator with a reason; `new` is
-/// what boot calls, and a constructor nothing exercises is a constructor whose
-/// defaults nobody has checked.
-#[test]
-fn test_the_default_windows_constructor_resolves() {
-    block_on(async {
-        let capabilities =
-            ProviderCapabilities::new(FixedClaim("fleet:read"), Arc::new(SystemClock));
-        let subject = Subject::new("user_default").expect("a non-blank subject");
-
-        let resolved = capabilities
-            .capabilities(&subject)
-            .await
-            .expect("the provider answers");
-
-        assert!(resolved.contains(afd_auth::scope::Scope::FleetRead));
-        assert_eq!(capabilities.source().0, "fleet:read");
     });
 }

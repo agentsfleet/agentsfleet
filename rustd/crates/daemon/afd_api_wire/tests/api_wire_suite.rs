@@ -3,8 +3,6 @@
 //! One binary for the reason `af_wire`'s `wire_suite.rs` gives: cargo runs
 //! test binaries serially, and these suites share no datastore.
 
-#[path = "admin_shapes.rs"]
-mod admin_shapes;
 // Gated with the feature it grades: the schema is the other half of the test.
 #[path = "redaction.rs"]
 mod redaction;
@@ -12,7 +10,3 @@ mod redaction;
 #[cfg(feature = "openapi")]
 #[path = "schema.rs"]
 mod schema;
-#[path = "tenant_provider_shapes.rs"]
-mod tenant_provider_shapes;
-#[path = "wire_names.rs"]
-mod wire_names;

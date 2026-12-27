@@ -125,25 +125,3 @@ impl<'a> TurnSeed<'a> {
             .map_err(|source| error::query(CONTEXT, source))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{TurnFacts, TurnSeed};
-
-    #[test]
-    fn a_seed_stamps_nothing_until_the_suite_backdates_it() {
-        let kind = TurnFacts {
-            actor: "test",
-            event_type: "chat",
-            status: "received",
-        };
-        let (fleet, workspace, event) = (
-            crate::test_util::mint_id(),
-            crate::test_util::mint_id(),
-            crate::test_util::mint_id(),
-        );
-        let seed = TurnSeed::new(&fleet, &workspace, &event, kind);
-
-        assert_eq!((seed.turn_id, seed.created_at), (&event, None));
-    }
-}

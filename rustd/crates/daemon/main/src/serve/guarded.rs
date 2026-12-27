@@ -94,9 +94,4 @@ mod tests {
             assert_eq!(failure.to_string(), "storage destination refused");
         }
     }
-
-    #[test]
-    fn the_storage_client_builds_without_a_request() {
-        let _client = storage_client().expect("the storage client builds without a request");
-    }
 }

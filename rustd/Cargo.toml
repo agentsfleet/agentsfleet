@@ -1359,6 +1359,62 @@ while_float = "deny"
 # inspection. Flip to 2 locally when you need that.
 debug = 1
 
+# Keep workspace crates at opt-level = 0 for fast incremental builds and exact
+# coverage mapping, while optimizing heavy pure-CPU third-party codecs, regex,
+# and hashing crates used by unit tests (e.g. large image/GIF encode/decode and
+# 1M-char glob refusal in guffbolt, 32-192 MiB JSON/SHA-256/Base64 payloads in
+# af_stream/afr_agent/afr_supervisor/afd_gateway/afd_fleet).
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.gif]
+opt-level = 3
+[profile.dev.package.color_quant]
+opt-level = 3
+[profile.dev.package.weezl]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.moxcms]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.globset]
+opt-level = 3
+[profile.dev.package.regex]
+opt-level = 3
+[profile.dev.package.regex-syntax]
+opt-level = 3
+[profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.blake3]
+opt-level = 3
+[profile.dev.package.base64]
+opt-level = 3
+[profile.dev.package.hex]
+opt-level = 3
+[profile.dev.package.serde_json]
+opt-level = 3
+
 [profile.release]
 # opt-level 3, not 'z': this is a server binary whose cost is CPU per request,
 # not bytes on disk.

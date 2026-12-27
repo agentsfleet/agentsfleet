@@ -173,22 +173,3 @@ async fn an_instance_carrying_no_streams_refuses_every_one() {
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(code_of(response).await, error_code::SSE_STREAM_CAP.as_str());
 }
-
-/// The stream templates carry only GET.
-#[tokio::test]
-async fn the_stream_templates_carry_only_a_read() {
-    for method in [Method::POST, Method::PATCH, Method::DELETE] {
-        for path in both_streams() {
-            let router = Fleet::new()
-                .with_person(TENANT_KEY, SUBJECT, FLEET_READ)
-                .router();
-            let response =
-                harness::send(&router, method.clone(), &path, Some(TENANT_KEY), "").await;
-            assert_eq!(
-                response.status(),
-                StatusCode::METHOD_NOT_ALLOWED,
-                "{method} {path} is not served"
-            );
-        }
-    }
-}

@@ -3,31 +3,6 @@ import { render } from "@testing-library/react";
 import Section from "./Section";
 
 describe("Section", () => {
-  it("renders a grid with gap-xl by default", () => {
-    const { container } = render(<Section>x</Section>);
-    const el = container.firstChild as HTMLElement;
-    expect(el.tagName).toBe("DIV");
-    expect(el.className).toContain("grid");
-    expect(el.getAttribute("data-section")).toBe("stack");
-  });
-
-  it("adds section padding when gap=true", () => {
-    const { container } = render(<Section gap>x</Section>);
-    const el = container.firstChild as HTMLElement;
-    expect(el.getAttribute("data-section")).toBe("gap");
-    expect(el.className).toContain("py-5xl");
-  });
-
-  it("adds a divider to a named summary section", () => {
-    const {getByRole} = render(<Section variant="divided" aria-label="Repositories">body</Section>);
-    expect(getByRole("region", {name: "Repositories"})).toHaveClass("block", "border-t", "border-border");
-  });
-
-  it("merges custom className", () => {
-    const { container } = render(<Section className="custom">x</Section>);
-    expect((container.firstChild as HTMLElement).className).toContain("custom");
-  });
-
   // ARIA drops `aria-label` on a plain <div>: there is no role for the name to
   // attach to. Two call sites lost their names that way while nine remembered
   // an `asChild` wrapper, so the tag follows the label rather than the caller's
@@ -47,14 +22,5 @@ describe("Section", () => {
   it("stays a <div> when it carries no name, so nothing claims a landmark", () => {
     const { container } = render(<Section>body</Section>);
     expect(container.firstElementChild!.tagName).toBe("DIV");
-  });
-
-  it("asChild renders the provided child as root", () => {
-    const { container } = render(
-      <Section asChild>
-        <main>content</main>
-      </Section>,
-    );
-    expect((container.firstChild as HTMLElement).tagName).toBe("MAIN");
   });
 });

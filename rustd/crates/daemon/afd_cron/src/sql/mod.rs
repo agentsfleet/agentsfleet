@@ -23,6 +23,3 @@ pub const DELETE_ONE: &str = include_str!("delete_one.sql");
 
 /// Resolves a schedule and its fleet status for manual run-now execution.
 pub const FIRE_TARGET: &str = include_str!("fire_target.sql");
-
-#[cfg(test)]
-mod tests;

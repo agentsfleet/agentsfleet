@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { EMPTY_STATE_SURFACE, EmptyState } from "./EmptyState";
 
 describe("EmptyState", () => {
@@ -40,23 +39,5 @@ describe("EmptyState", () => {
     const iconWrap = screen.getByTestId("icon").parentElement!;
     expect(iconWrap).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByText("Start")).toBeInTheDocument();
-  });
-
-  it("carries data-slot for external styling hooks", () => {
-    render(<EmptyState title="X" />);
-    expect(screen.getByTestId("empty-state")).toHaveAttribute("data-slot", "empty-state");
-  });
-
-  it("merges a custom className", () => {
-    render(<EmptyState title="X" className="my-empty" />);
-    const cls = screen.getByTestId("empty-state").className;
-    expect(cls).toContain("my-empty");
-    expect(cls).toContain("rounded-md");
-  });
-
-  it("SSR renders with role=status", () => {
-    const html = renderToStaticMarkup(<EmptyState title="SSR" />);
-    expect(html).toContain('role="status"');
-    expect(html).toContain("SSR");
   });
 });

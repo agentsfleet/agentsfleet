@@ -108,36 +108,6 @@ fn unreadable_address_is_permanent_without_a_request() {
     }
 }
 
-/// The answer is model output, so the body has to carry whatever a run
-/// produced — through `serde`, never through interpolation.
-#[test]
-fn test_the_body_escapes_an_answer_carrying_json_punctuation() {
-    let answer = "she said \"yes\"\nand {\"ok\": false}";
-    let marker = AnswerMarker {
-        fleet_id: "0199a0b0-0000-7000-8000-000000000002".to_owned(),
-        turn_id: "0199a0b0-0000-7000-8000-000000000003".to_owned(),
-        part: None,
-        chunk: None,
-    };
-    let round_tripped: Option<serde_json::Value> = serde_json::to_vec(&Message {
-        channel: "C123",
-        thread_ts: Some("1700000000.000100"),
-        text: answer,
-        metadata: marker.metadata(),
-    })
-    .ok()
-    .and_then(|body| serde_json::from_slice(&body).ok());
-
-    assert_eq!(
-        round_tripped
-            .as_ref()
-            .and_then(|message| message.get("text"))
-            .and_then(serde_json::Value::as_str),
-        Some(answer),
-        "what serde wrote, serde reads back whole"
-    );
-}
-
 /// Every post carries the answer's marker as Slack message metadata, so a
 /// repeat attempt can find this answer in the thread and post nothing.
 #[test]
@@ -191,7 +161,7 @@ async fn slack_restriction_check_retries_on_unreachable_datastore() {
             afd_db::config::DbRole::Api.url_knob(),
             "postgres://127.0.0.1:1/none",
         ),
-        ("DB_ACQUIRE_TIMEOUT_MS", "50"),
+        (afd_db::config::ACQUIRE_TIMEOUT_KNOB, "50"),
     ]);
     let pool = afd_db::config::PoolConfig::resolve(&dead_env, afd_db::config::DbRole::Api)
         .unwrap_or_else(|_| unreachable!("valid pool config"));

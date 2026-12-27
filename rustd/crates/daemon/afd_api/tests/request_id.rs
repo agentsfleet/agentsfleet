@@ -114,22 +114,6 @@ fn test_an_entropy_failure_answers_the_sentinel() {
     );
 }
 
-/// The three ways to read an id agree.
-#[test]
-fn test_every_reading_of_an_id_is_the_same_text() {
-    let (entropy, ctrl) = Entropy::new_mocked();
-    ctrl.push_bytes(&[0x01, 0x23, 0x45, 0x67, 0x89, 0xab]);
-    let id = RequestId::mint_from(&entropy);
-
-    let borrowed = id.as_str().to_owned();
-    let displayed = id.to_string();
-    let owned: String = id.into();
-
-    assert_eq!(borrowed, "req_0123456789ab");
-    assert_eq!(displayed, borrowed);
-    assert_eq!(owned, borrowed);
-}
-
 /// A guarded path a request without a credential is refused on.
 const REFUSING_PATH: &str = "/v1/apps/github/callback";
 

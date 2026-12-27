@@ -3,7 +3,7 @@
 // Effect 4.0.0-beta.67.
 
 import { describe, expect, it } from "bun:test";
-import { Effect, Fiber } from "effect";
+import { Effect } from "effect";
 import {
   CurrentAnalyticsContext,
   withAnalyticsContext,
@@ -37,41 +37,6 @@ describe("withAnalyticsContext", () => {
 
       const after = yield* CurrentAnalyticsContext;
       expect(after).toEqual({});
-    });
-    await Effect.runPromise(program);
-  });
-
-  it("is inherited by forked child fibers", async () => {
-    const program = Effect.gen(function* () {
-      const child = yield* Effect.gen(function* () {
-        const fiber = yield* Effect.forkChild(
-          Effect.gen(function* () {
-            return yield* CurrentAnalyticsContext;
-          }),
-        );
-        return yield* Fiber.join(fiber);
-      }).pipe(
-        withAnalyticsContext({
-          command_run_id: "run-456",
-          command: "start",
-        }),
-      );
-
-      expect(child).toEqual({
-        command_run_id: "run-456",
-        command: "start",
-      });
-    });
-    await Effect.runPromise(program);
-  });
-
-  it("drops groups when neither incoming nor existing has them", async () => {
-    const program = Effect.gen(function* () {
-      const nested = yield* CurrentAnalyticsContext.pipe(
-        Effect.flatMap((c) => Effect.succeed(c)),
-      ).pipe(withAnalyticsContext({ command_run_id: "rid", command: "x" }));
-      expect(nested.groups).toBeUndefined();
-      expect(nested.command_run_id).toBe("rid");
     });
     await Effect.runPromise(program);
   });

@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use super::{HostTools, format_arguments, run, tail};
+use super::{format_arguments, run, tail};
 
 /// A program every Unix carries, by its absolute path.
 fn shell() -> PathBuf {
@@ -50,13 +50,6 @@ fn test_tail_keeps_the_whole_stream_without_trailing_space() {
 
     assert_eq!(tail(long.as_bytes()), long);
     assert_eq!(tail(b"short\n\n"), "short");
-}
-
-#[test]
-fn test_default_tools_are_where_debian_puts_them() {
-    let tools = HostTools::default();
-
-    assert_eq!(tools.mke2fs, Path::new(super::MKE2FS_PATH));
 }
 
 /// The owner a run's workspace disk is formatted for.

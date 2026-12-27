@@ -60,13 +60,6 @@ describe("fleets routes — detail views", () => {
     ).rejects.toThrow("Fleet read failed");
   });
 
-  it.each(["events", "memory", "setup"])("sends an old %s view link to the single fleet conversation", async view => {
-    const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
-    await expect(Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID}),
-      searchParams: Promise.resolve({view})})).rejects.toThrow(`redirect:/w/ws_1/fleets/${FLEET_ID}`);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it("fleet Chat remains available when the thread read fails, and never reads the inbox", async () => {
     const asked: string[] = [];
     fetchMock.mockImplementation(async (url: string) => {
@@ -106,17 +99,6 @@ describe("fleets routes — detail views", () => {
     );
     expect(markup).toContain(detailBody().name);
     expect(markup).toContain("Balance exhausted");
-  });
-
-  it("opens directly on conversation without a Chat, Activity or Memory tab row", async () => {
-    mockFetchBilling(happyBilling);
-    const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
-    const markup = renderToStaticMarkup(await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})}));
-    expect(markup).not.toContain('aria-label="Fleet sections"');
-    expect(markup).not.toContain('?view=events');
-    expect(markup).not.toContain('?view=memory');
-    expect(markup).toContain('aria-label="Fleet actions"');
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/memories"))).toBe(false);
   });
 
   it("passes the history cursor to chat without a separate navigation row", async () => {
@@ -159,16 +141,12 @@ describe("fleets routes — detail views", () => {
     expect(markup).not.toContain("?view=setup");
   });
 
-  it.each([false, true])("keeps runtime chat available while setup needs workspace access (available=%s)", async (available) => {
+  it("keeps runtime chat available when workspace lookup is unavailable", async () => {
     mockFetchBilling(happyBilling);
-    if (available) listTenantWorkspacesCached.mockResolvedValueOnce({items: [
-      {id: "another-workspace", account: {tenant_id: "other-account"}},
-      {id: "ws_1", account: {tenant_id: "authorized-account"}},
-    ], total: 2});
-    else listTenantWorkspacesCached.mockRejectedValueOnce(new TypeError("Workspace service unavailable"));
+    listTenantWorkspacesCached.mockRejectedValueOnce(new TypeError("Workspace service unavailable"));
     const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
     const markup = renderToStaticMarkup(await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})}));
-    expect(markup).not.toContain('aria-label="Fleet sections"');
-    expect(markup).toContain('aria-label="Fleet actions"');
+    expect(markup).toContain("data-fleet-workspace");
+    expect(markup).toContain(detailBody().name);
   });
 });

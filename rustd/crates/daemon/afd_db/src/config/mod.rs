@@ -27,7 +27,8 @@ use af_core::env::{EnvSource, optional};
 const POOL_SIZE_KNOB: &str = "DATABASE_POOL_SIZE";
 /// The warm floor, overridable for a host that wants a different one.
 const MIN_POOL_SIZE_KNOB: &str = "DATABASE_MIN_POOL_SIZE";
-pub(crate) const ACQUIRE_TIMEOUT_KNOB: &str = "DATABASE_ACQUIRE_TIMEOUT_MS";
+/// Environment variable overriding the pool acquire timeout in milliseconds.
+pub const ACQUIRE_TIMEOUT_KNOB: &str = "DATABASE_ACQUIRE_TIMEOUT_MS";
 
 /// Which connection a piece of work belongs on.
 ///

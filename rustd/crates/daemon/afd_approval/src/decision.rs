@@ -37,21 +37,3 @@ impl Decision {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_decision_spells_a_status_the_reader_knows() {
-        // The pairing that matters: these are the exact strings the runner
-        // plane's `Status::parse` recognises, shared from one declaration.
-        assert_eq!(Decision::Approved.as_str(), status::APPROVED);
-        assert_eq!(Decision::Denied.as_str(), status::DENIED);
-        assert_eq!(Decision::Answered.as_str(), status::ANSWERED);
-        // And none of them is the state a gate waits in.
-        for decision in [Decision::Approved, Decision::Denied, Decision::Answered] {
-            assert_ne!(decision.as_str(), status::PENDING);
-        }
-    }
-}

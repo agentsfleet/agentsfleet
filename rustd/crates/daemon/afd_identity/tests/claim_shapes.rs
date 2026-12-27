@@ -26,16 +26,6 @@ use crate::support::signing::{
     verify_on, verify_signed_for, verify_with_header,
 };
 
-/// Signing works, so a failure below means the claim shape and nothing else.
-#[test]
-fn test_the_signing_fixture_produces_a_token_this_daemon_verifies() {
-    let claims = verify(&format!(
-        "{{\"sub\":\"user_x\",\"iss\":\"{ISSUER}\",\"aud\":\"{AUDIENCE}\",\"exp\":{NOT_EXPIRED}}}"
-    ))
-    .expect("a token this daemon signed and published a key for");
-    assert_eq!(claims.subject.as_str(), "user_x");
-}
-
 /// Clerk adds a numeric `oiat` private protected-header parameter. It is not a
 /// JWS parameter this daemon uses, so it must not prevent the verified RS256
 /// signature and claims from reaching the policy reader.

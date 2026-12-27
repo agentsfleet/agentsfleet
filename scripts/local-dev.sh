@@ -5,8 +5,8 @@ set -euo pipefail
 DEV_INFRA_PORT_START=10000
 DEV_INFRA_SLOTS=500
 DEV_INFRA_STRIDE=16
-DEV_DAEMON_PORT_START=30000
-DEV_DAEMON_PORT_COUNT=9000
+DEV_DAEMON_PORT_START=18000
+DEV_DAEMON_PORT_COUNT=2000
 DEV_INFRA_LOCK_ATTEMPTS=1800
 DEV_BUILD_LOCK_ATTEMPTS=6000
 DEV_PROCESS_LOCK_ATTEMPTS=9000
@@ -44,7 +44,7 @@ PY
 
 dev_owned_process() {
   [ -s "$DEV_PID_FILE" ] || return 1
-  local pid started command state
+  local expected_port="${1:-}" pid started command state port
   pid="$(sed -n '1p' "$DEV_PID_FILE")"
   case "$pid" in ''|*[!0-9]*) dev_fail 'invalid daemon process record' ;; esac
   kill -0 "$pid" 2>/dev/null || return 1
@@ -52,8 +52,13 @@ dev_owned_process() {
   case "$state" in *Z*) return 1 ;; esac
   started="$(dev_process_stamp "$pid")" || return 1
   command="$(ps -ww -p "$pid" -o command=)" || return 1
-  [ "$started" = "$(sed -n '2p' "$DEV_PID_FILE")" ] && \
-    [ "$command" = "$DEV_BINARY serve --port $DEV_PORT" ] && return 0
+  port="${command#"$DEV_BINARY serve --port "}"
+  if [ "$started" = "$(sed -n '2p' "$DEV_PID_FILE")" ] && [ "$port" != "$command" ]; then
+    case "$port" in
+      ''|*[!0-9]*) ;;
+      *) if [ -z "$expected_port" ] || [ "$port" = "$expected_port" ]; then return 0; else return 1; fi ;;
+    esac
+  fi
   # A normal exit can change the command to a zombie between the snapshots.
   state="$(ps -p "$pid" -o stat=)" || return 1
   case "$state" in *Z*) return 1 ;; esac
@@ -181,7 +186,7 @@ dev_launch() {
     fi
     sleep 0.2
   done
-  dev_owned_process || dev_fail "daemon refused boot; read $DEV_LOG"
+  dev_owned_process "$DEV_PORT" || dev_fail "daemon refused boot; read $DEV_LOG"
   printf 'API: %s\nLogs: %s\nNamespace: %s\n' "$DEV_URL" "$DEV_LOG" "$DEV_ID"
 }
 
@@ -200,7 +205,7 @@ dev_install_binary() (
 )
 
 dev_up() {
-  if ! dev_owned_process; then dev_port_available; fi
+  if ! dev_owned_process "$DEV_PORT"; then dev_port_available; fi
   dev_infrastructure database
   dev_load_environment
   dev_install_binary

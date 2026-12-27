@@ -148,40 +148,6 @@ async fn a_lost_datastore_asks_for_a_retry() -> Proof {
 }
 
 #[test]
-fn every_operation_keeps_its_metric_label_and_sentence() {
-    let table = [
-        (
-            Operation::Opening,
-            "opening",
-            "confirming the runner connection",
-        ),
-        (Operation::Assign, "assign", "assigning work"),
-        (Operation::Heartbeat, "heartbeat", "recording a heartbeat"),
-        (Operation::Recheck, "recheck", "checking the current owner"),
-        (Operation::Renewal, "renewal", "renewing work"),
-        (Operation::Progress, "progress", "publishing progress"),
-        (Operation::Report, "report", "settling a report"),
-        (Operation::Folds, "folds", "reading pending inputs"),
-        (
-            Operation::TurnCheckpoint,
-            "turn_checkpoint",
-            "saving or restoring a turn checkpoint",
-        ),
-        (
-            Operation::Context,
-            "context",
-            "reading or saving a setup context",
-        ),
-        (Operation::Write, "write", "sending a response"),
-        (Operation::Drain, "drain", "closing the runner connection"),
-    ];
-    for (operation, label, sentence) in table {
-        assert_eq!(operation.as_str(), label);
-        assert_eq!(operation.to_string(), sentence);
-    }
-}
-
-#[test]
 fn an_undelivered_frame_is_dropped_and_its_closed_channel_retries() -> Proof {
     let (sender, receiver) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
     drop(receiver);

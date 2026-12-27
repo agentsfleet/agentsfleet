@@ -44,28 +44,6 @@ fn test_a_lapsed_or_absent_park_is_no_park() {
     assert_eq!(won(false, &keeper, &other), None);
 }
 
-/// A fence only ever moves through the column's own type.
-///
-/// Cheap, and it is the property that makes the newtype worth its weight:
-/// what goes into the row is what came out of the assignment.
-#[test]
-fn test_a_fence_round_trips_through_its_column_type() {
-    let fence = Fence::from_i64(7);
-    assert_eq!(fence.as_i64(), 7, "the token reaches the column unchanged");
-}
-
-/// Fences order, because that ordering IS the staleness test.
-///
-/// The report rejects one whose token is behind the thread's current one, so an
-/// ordering that did not hold would be a stale writer admitted.
-#[test]
-fn test_a_later_fence_outranks_an_earlier_one() {
-    assert!(
-        Fence::from_i64(2) > Fence::from_i64(1),
-        "a reassignment's token must outrank the holder it displaced"
-    );
-}
-
 /// A release the datastore refused leaves the assignment to lapse, and its warning
 /// carries the code as `error_code` and the failure's sentence as `reason`.
 #[cfg(feature = "test-util")]

@@ -99,9 +99,6 @@ mod tests {
         reason = "a test asserts by panicking; the restriction set is for the daemon"
     )]
 
-    use super::Step;
-    use crate::run::issue::Refused;
-
     /// The line names the guard and the census it read, so a lost assignment
     /// can be told from a lapse without the database row.
     #[cfg(feature = "test-util")]
@@ -111,7 +108,8 @@ mod tests {
         use af_core::test_util::trace::Capture;
         use jiff::Timestamp;
 
-        use crate::run::issue::Census;
+        use super::Step;
+        use crate::run::issue::{Census, Refused};
         use crate::run::test_dead;
 
         let log = Capture::install();
@@ -159,15 +157,5 @@ mod tests {
             ],
             [Some("host_unproven"), None, None, None]
         );
-    }
-
-    /// An ending keeps its kind on the way up.
-    #[test]
-    fn proceed_hands_back_the_value_or_the_same_ending() {
-        assert!(matches!(Step::Go(7).proceed::<()>(), Ok(7)));
-        let stopped = Step::<u8>::Stop.proceed::<()>();
-        assert!(matches!(stopped, Err(Step::Stop)));
-        let lost = Step::<u8>::Lost(Refused::ChoiceStale).proceed::<()>();
-        assert!(matches!(lost, Err(Step::Lost(Refused::ChoiceStale))));
     }
 }

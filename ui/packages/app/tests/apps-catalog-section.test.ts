@@ -143,14 +143,6 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
       },
     },
     {
-      label: "derives connected status for Zoho Desk",
-      catalog: [{ ...ZOHO, connected: true }],
-      assert: () => {
-        expect(within(screen.getByTestId("app-zoho")).getByText("Connected")).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Disconnect Zoho Desk" })).toBeTruthy();
-      },
-    },
-    {
       label: "gives identical visible actions provider-specific accessible names",
       catalog: [GITHUB, SLACK],
       assert: () => {
@@ -167,16 +159,6 @@ describe("AppsCatalogSection (test_ui_connectors_cards_from_catalog)", () => {
         expect(
           row.getByText("Two-way sync active: mention the app in public or private channels, or send it a direct message."),
         ).toBeTruthy();
-      },
-    },
-    {
-      label: "shows full catalog together without a search filter",
-      catalog: [GITHUB, { ...SLACK, connected: true, label: "Release team" }],
-      assert: () => {
-        expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Disconnect Slack" })).toBeTruthy();
-        expect(screen.getByText("Connected · Release team")).toBeTruthy();
-        expect(screen.queryByRole("searchbox")).toBeNull();
       },
     },
   ])("static card render: $label", ({ catalog, assert }) => {

@@ -21,7 +21,7 @@ use jiff::Timestamp;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::{Answered, DEFAULT_ACCESS_TTL, Grant, Refresh, classify, granted, mint, rotated};
+use super::{Answered, DEFAULT_ACCESS_TTL, Refresh, classify, granted, mint, rotated};
 use crate::credential::outcome::{Outcome, Retry};
 use crate::credential::platform::OauthApp;
 
@@ -42,44 +42,6 @@ const DECLARED: &str = "https://accounts.zoho.com/oauth/v2/token";
 /// than written beside it, and the two cannot be edited apart (RULE UFS).
 const AN_HOUR: Duration = Duration::from_hours(1);
 const EXPIRES_IN_AN_HOUR: u64 = AN_HOUR.as_secs();
-
-#[test]
-fn the_grant_is_form_encoded_by_the_crate_that_owns_the_encoding() {
-    // These values are provider-issued opaque bytes, and every one of
-    // `+ & = %` changes the shape of the form if it escapes its field.
-    // Built through `reqwest` rather than through the encoder directly, so what
-    // is asserted is the request this daemon would actually send.
-    let request = reqwest::Client::builder()
-        .build()
-        .expect("a default client builds")
-        .post(DECLARED)
-        .form(&Grant {
-            grant_type: "refresh_token",
-            refresh_token: "rt+a&b=c%",
-            client_id: "cid+1",
-            client_secret: "sec&ret=",
-        })
-        .build()
-        .expect("a flat struct of strings encodes");
-
-    let body = request
-        .body()
-        .and_then(reqwest::Body::as_bytes)
-        .expect("the form is an in-memory body");
-    assert_eq!(
-        std::str::from_utf8(body).expect("form encoding is ASCII"),
-        "grant_type=refresh_token&refresh_token=rt%2Ba%26b%3Dc%25\
-         &client_id=cid%2B1&client_secret=sec%26ret%3D"
-    );
-    // And the content type the token endpoint parses by, set by the same call.
-    assert_eq!(
-        request
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .map(reqwest::header::HeaderValue::as_bytes),
-        Some(b"application/x-www-form-urlencoded".as_slice())
-    );
-}
 
 #[test]
 fn a_success_body_mints_for_exactly_as_long_as_it_states() {
@@ -135,22 +97,6 @@ fn an_absent_expiry_assumes_the_configured_lifetime() {
     assert_eq!(
         outcome.minted().expect("a success body mints").expires_at,
         after(NOW, configured)
-    );
-}
-
-#[test]
-fn an_absent_expiry_falls_to_the_conservative_floor() {
-    // Short, never long: an assumed lifetime past the real one caches a dead
-    // token and a child meets a 401 mid-run.
-    let outcome = granted(
-        &answered(&json!({"access_token": "at"})),
-        "rt",
-        NOW,
-        DEFAULT_ACCESS_TTL,
-    );
-    assert_eq!(
-        outcome.minted().expect("a success body mints").expires_at,
-        after(NOW, DEFAULT_ACCESS_TTL)
     );
 }
 

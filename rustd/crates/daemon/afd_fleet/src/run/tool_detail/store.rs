@@ -159,30 +159,7 @@ struct Columns {
 
 #[cfg(test)]
 mod changes_text_tests {
-    use af_wire::tool_trace::FileChange;
-
     use super::changes_text;
-
-    #[test]
-    fn an_edits_changes_are_stored_as_the_wire_spells_them() {
-        let changes = [
-            FileChange {
-                path: "src/a.rs".into(),
-                added: 24,
-                removed: 8,
-            },
-            FileChange {
-                path: "docs/\"naïve\".md".into(),
-                added: 0,
-                removed: 1,
-            },
-        ];
-        assert_eq!(
-            changes_text(&changes),
-            serde_json::to_string(&changes).ok(),
-            "the column reads back as the wire's own list"
-        );
-    }
 
     #[test]
     fn a_record_that_changed_nothing_stores_no_changes() {

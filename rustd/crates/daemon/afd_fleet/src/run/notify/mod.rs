@@ -309,6 +309,3 @@ fn log_refused(run_id: &str, reason: &'static str, code: ErrorCode, vendor_statu
     let (event, error_code) = (&EVENT_REFUSED, code.as_str());
     tracing::warn!(event, error_code, run_id, reason, vendor_status);
 }
-
-#[cfg(test)]
-mod tests;

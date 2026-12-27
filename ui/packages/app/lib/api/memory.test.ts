@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "./errors";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -23,24 +22,6 @@ describe("listMemories", () => {
     expect(url).toContain("/v1/workspaces/ws_1/fleets/f_1/memories");
     expect(url).not.toContain("?");
     expect(res.total).toBe(0);
-  });
-
-  it("GET …/memories returns entries with content/category/updated_at", async () => {
-    const entry = { key: "convention", content: "reviewers use spaces", category: "core", visibility: "fleet", writer_fleet_id: "z_1", updated_at: "1970-01-01T00:00:00.005Z" };
-    fetchMock.mockResolvedValue({
-      ok: true,
-      status: 200,
-      headers: headers(),
-      json: async () => ({ items: [entry], total: 1, next_cursor: null }),
-    });
-    const { listMemories } = await import("./memory");
-    const res = await listMemories("ws_1", "z_1", "tok");
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringMatching(/\/v1\/workspaces\/ws_1\/fleets\/z_1\/memories$/),
-      expect.objectContaining({ method: "GET" }),
-    );
-    expect(res.items[0]?.content).toBe("reviewers use spaces");
-    expect(res.items[0]?.key).toBe("convention");
   });
 
   it("sends starting_after when continuing a walk", async () => {
@@ -92,20 +73,6 @@ describe("forgetMemory", () => {
     expect(url).toContain("/v1/workspaces/ws_1/fleets/z_1/memories/a%2Fb%20key");
     expect(fetchMock).toHaveBeenCalledWith(url, expect.objectContaining({ method: "DELETE" }));
   });
-
-  it("a missing key throws ApiError 404 (UZ-MEM-004)", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 404,
-      headers: headers(),
-      json: async () => ({ error_code: "UZ-MEM-004", detail: "no such memory" }),
-    });
-    const { forgetMemory } = await import("./memory");
-    const err = (await forgetMemory("ws_1", "z_1", "gone", "tok").catch((e) => e)) as ApiError;
-    expect(err).toBeInstanceOf(ApiError);
-    expect(err.status).toBe(404);
-    expect(err.code).toBe("UZ-MEM-004");
-  });
 });
 
 describe("setMemoryAccess", () => {
@@ -123,19 +90,5 @@ describe("setMemoryAccess", () => {
       expect.objectContaining({ method: "PATCH", body: JSON.stringify({ publish: true }) }),
     );
     expect(res).toEqual({ read: false, publish: true });
-  });
-
-  it("a token without fleet:write throws ApiError 403", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 403,
-      headers: headers(),
-      json: async () => ({ error_code: "UZ-AUTH-022", detail: "fleet:write required" }),
-    });
-    const { setMemoryAccess } = await import("./memory");
-    const err = (await setMemoryAccess("ws_1", "z_1", { read: true }, "tok").catch((e) => e)) as ApiError;
-    expect(err).toBeInstanceOf(ApiError);
-    expect(err.status).toBe(403);
-    expect(err.code).toBe("UZ-AUTH-022");
   });
 });

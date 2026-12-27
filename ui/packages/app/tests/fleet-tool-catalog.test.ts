@@ -20,26 +20,30 @@ function renderTrace(trace: ReturnType<typeof savedToolTrace>) {
   fireEvent.click(screen.getByRole("button", {name: /^Tool activity:/}));
 }
 
-it.each(catalogToolCases)("renders saved $name arguments and outcome in Fleet chat", tool => {
-  renderTrace(savedToolTrace([tool]));
-  const [cell] = cells();
-  if (!cell) throw new Error(`Missing tool cell for ${tool.name}`);
-  expect(cell.dataset.tool).toBe(tool.name);
-  expect(cell.querySelector("[data-command-heading]")?.textContent).toContain(tool.label);
-  expect(cell.querySelector("[data-tool-bullet]")).toBeTruthy();
-  expect(cell.querySelector("[data-tool-duration]")).toBeNull();
-  fireEvent.click(within(cell).getByRole("button"));
-  const content = cell.textContent ?? "";
-  expect(content).not.toContain("{}");
-  for (const line of STRUCTURED_OUTPUT.has(tool.name) ? [STRUCTURED_OUTPUT.get(tool.name) ?? ""] : tool.output.slice(0, 3)) {
-    if (line.startsWith("Status: ") || line === leftRunning(67) || tool.changes) continue;
-    expect(content).toContain(line.trim());
+it("renders saved catalog tool arguments and outcomes in Fleet chat", () => {
+  renderTrace(savedToolTrace(catalogToolCases));
+  const rendered = cells();
+  expect(rendered).toHaveLength(catalogToolCases.length);
+  for (const [index, tool] of catalogToolCases.entries()) {
+    const cell = rendered[index];
+    if (!cell) throw new Error(`Missing tool cell for ${tool.name}`);
+    expect(cell.dataset.tool).toBe(tool.name);
+    expect(cell.querySelector("[data-command-heading]")?.textContent).toContain(tool.label);
+    expect(cell.querySelector("[data-tool-bullet]")).toBeTruthy();
+    expect(cell.querySelector("[data-tool-duration]")).toBeNull();
+    fireEvent.click(within(cell).getByRole("button"));
+    const content = cell.textContent ?? "";
+    expect(content).not.toContain("{}");
+    for (const line of STRUCTURED_OUTPUT.has(tool.name) ? [STRUCTURED_OUTPUT.get(tool.name) ?? ""] : tool.output.slice(0, 3)) {
+      if (line.startsWith("Status: ") || line === leftRunning(67) || tool.changes) continue;
+      expect(content).toContain(line.trim());
+    }
+    if (Object.keys(tool.arguments).length === 0) expect(within(cell).queryByRole("button", {name: "Recorded input"})).toBeNull();
+    if (tool.name === "http_request") expect(within(cell).getByText("HTTP 200", {exact: true})).toBeTruthy();
+    if (tool.name === "run_command") expect(within(cell).getByText(/recorded · session 67/)).toBeTruthy();
+    if (tool.changes) expect([...cell.querySelectorAll("[data-changed-file]")].map(file => file.textContent))
+      .toEqual(tool.changes.map(file => file.path));
   }
-  if (Object.keys(tool.arguments).length === 0) expect(within(cell).queryByRole("button", {name: "Recorded input"})).toBeNull();
-  if (tool.name === "http_request") expect(within(cell).getByText("HTTP 200", {exact: true})).toBeTruthy();
-  if (tool.name === "run_command") expect(within(cell).getByText(/recorded · session 67/)).toBeTruthy();
-  if (tool.changes) expect([...cell.querySelectorAll("[data-changed-file]")].map(file => file.textContent))
-    .toEqual(tool.changes.map(file => file.path));
 });
 
 it("replays Linkwarden’s captured approval and restore sequence in order", () => {
@@ -75,26 +79,31 @@ it("puts the native upstream error status and recorded failure in one footer", (
   expect(cell.textContent).not.toContain("upstream_status");
 });
 
-it.each([
-  ["list_mcp_resources", 'docs: {"uri":"docs://guide","name":"Guide"}', "docs · docs://guide · Guide", "1 resource"],
-  ["list_mcp_resource_templates", 'docs: {"uriTemplate":"docs://{id}","name":"Page"}', "docs · docs://{id} · Page", "1 template"],
-  ["list_mcp_resources", 'docs: {"uri":"docs://guide"}', "docs · docs://guide", "1 resource"],
-  ["list_mcp_resources", "Unavailable", "Unavailable", ""],
-  ["list_mcp_resources", "docs: null", "docs: null", ""],
-  ["list_mcp_resources", 'docs: {"uri":""}', 'docs: {"uri":""}', ""],
-  ["list_mcp_resources", "docs: incomplete", "docs: incomplete", ""],
-])("keeps %s compact and counts only readable results (%s)", (name, line, text, count) => {
-  renderTrace(savedToolTrace([{name, label: "", arguments: {server: "docs"}, output: [line]}]));
-  const [cell] = cells();
-  if (!cell) throw new Error("Missing resource list");
-  fireEvent.click(within(cell).getByRole("button"));
-  expect(cell.querySelector("[data-command-heading]")?.textContent).toContain("docs");
-  expect(cell.querySelector("[data-dashboard-panel]")).toBeNull();
-  const rows = [...cell.querySelectorAll("[data-compact-result] p")].map(p => p.textContent);
-  expect(rows).toEqual(count ? [text, count] : [text]);
-  expect(!!within(cell).queryByRole("button", {name: "Show all"})).toBe(!!count);
-  expect(within(cell).queryByText("Recorded input")).toBeNull();
-  expect(within(cell).getByRole("button", {name: "Copy output"})).toBeTruthy();
+it("keeps MCP resource lists compact and counts only readable results", () => {
+  const cases = [
+    ["list_mcp_resources", 'docs: {"uri":"docs://guide","name":"Guide"}', "docs · docs://guide · Guide", "1 resource"],
+    ["list_mcp_resource_templates", 'docs: {"uriTemplate":"docs://{id}","name":"Page"}', "docs · docs://{id} · Page", "1 template"],
+    ["list_mcp_resources", 'docs: {"uri":"docs://guide"}', "docs · docs://guide", "1 resource"],
+    ["list_mcp_resources", "Unavailable", "Unavailable", ""],
+    ["list_mcp_resources", "docs: null", "docs: null", ""],
+    ["list_mcp_resources", 'docs: {"uri":""}', 'docs: {"uri":""}', ""],
+    ["list_mcp_resources", "docs: incomplete", "docs: incomplete", ""],
+  ] as const;
+  renderTrace(savedToolTrace(cases.map(([name, line]) => ({name, label: "", arguments: {server: "docs"}, output: [line]}))));
+  const rendered = cells();
+  expect(rendered).toHaveLength(cases.length);
+  for (const [index, [, , text, count]] of cases.entries()) {
+    const cell = rendered[index];
+    if (!cell) throw new Error("Missing resource list");
+    fireEvent.click(within(cell).getByRole("button"));
+    expect(cell.querySelector("[data-command-heading]")?.textContent).toContain("docs");
+    expect(cell.querySelector("[data-dashboard-panel]")).toBeNull();
+    const rows = [...cell.querySelectorAll("[data-compact-result] p")].map(p => p.textContent);
+    expect(rows).toEqual(count ? [text, count] : [text]);
+    expect(!!within(cell).queryByRole("button", {name: "Show all"})).toBe(!!count);
+    expect(within(cell).queryByText("Recorded input")).toBeNull();
+    expect(within(cell).getByRole("button", {name: "Copy output"})).toBeTruthy();
+  }
 });
 
 it("counts a complete resource list but never counts a cut or paginated preview", () => {

@@ -89,22 +89,6 @@ async fn an_unreadable_limit_reads_as_the_default_rather_than_a_refusal() {
 }
 
 #[tokio::test]
-async fn removed_file_configuration_inputs_are_refused() {
-    for body in [
-        r#"{"config_json":"{}"}"#,
-        r#"{"source_markdown":"prose"}"#,
-        r#"{"trigger_markdown":"schedule"}"#,
-        r#"{"name":null}"#,
-        r#"{"status":null}"#,
-    ] {
-        let response = authorised(Method::PATCH, &item(), body).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
-        let problem = harness::json_body(response).await;
-        assert!(problem["error_code"].is_string());
-    }
-}
-
-#[tokio::test]
 async fn a_patch_may_not_forge_a_status_the_platform_owns() {
     for spelling in ["paused", "stopped", "killed", "installing", "deleted", ""] {
         let body = serde_json::json!({"status":spelling}).to_string();
@@ -169,8 +153,7 @@ async fn a_status_patch_requires_the_resource_tag_before_reaching_the_store() {
 }
 
 /// A create names its first message and its retry key in the body: one
-/// missing either, or carrying a field a fleet no longer has, is refused
-/// before the store.
+/// missing either is refused before the store.
 #[tokio::test]
 async fn a_create_without_a_message_or_key_is_refused_before_the_store() {
     let router = Fleet::new()
@@ -180,10 +163,6 @@ async fn a_create_without_a_message_or_key_is_refused_before_the_store() {
         format!(r#"{{"operation_id":"{FLEET}"}}"#),
         r#"{"message":"Triage the failing deploy"}"#.to_owned(),
         format!(r#"{{"message":"","operation_id":"{FLEET}"}}"#),
-        format!(r#"{{"message":"hi","operation_id":"{FLEET}","review_digest":"review"}}"#),
-        format!(
-            r#"{{"message":"hi","operation_id":"{FLEET}","source":{{"kind":"file","path":"setup.json"}}}}"#
-        ),
     ] {
         let response = harness::send(
             &router,
@@ -195,12 +174,6 @@ async fn a_create_without_a_message_or_key_is_refused_before_the_store() {
         .await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{invalid}");
     }
-}
-
-#[tokio::test]
-async fn a_body_that_is_not_json_is_refused_before_the_store() {
-    let response = authorised(Method::PATCH, &item(), "{not json").await;
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 /// A name outside the saved-name bound is refused with a

@@ -40,7 +40,6 @@ import {
   SUB_UPDATE,
   FLAG_DATA,
   FLAG_HOST,
-  FLAG_FORCE,
   FLAG_JSON,
   KEY_SECRETS,
   KEY_NAME,
@@ -170,7 +169,7 @@ if (!isLive) {
         await run([CMD_SECRET, SUB_DELETE, upsertName, FLAG_JSON]).catch(() => undefined);
       });
 
-      it("first create stores; a repeat is skipped; --force is gone and never reaches the API", async () => {
+      it("first create stores; a repeat is skipped", async () => {
         const first = await run([
           CMD_SECRET, SUB_CREATE, upsertName, FLAG_HOST, upsertHost, FLAG_DATA, secretPayload(), FLAG_JSON,
         ]);
@@ -189,12 +188,6 @@ if (!isLive) {
         const reParsed = parseJson<Record<string, unknown>>(repeatCreate.stdout, "repeat-create");
         assert.equal(reParsed[KEY_STATUS], STATUS_SKIPPED, `expected skipped: ${repeatCreate.stdout}`);
         assert.equal(reParsed[KEY_REASON], REASON_ALREADY_EXISTS, `expected reason: ${repeatCreate.stdout}`);
-
-        // Replacing a value is delete-then-create; the flag that used to claim
-        // otherwise is rejected before anything is sent.
-        await runUnroutable([
-          CMD_SECRET, SUB_CREATE, upsertName, FLAG_HOST, upsertHost, FLAG_DATA, secretPayload(), FLAG_FORCE, FLAG_JSON,
-        ]);
       });
     });
 

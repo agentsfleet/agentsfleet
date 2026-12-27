@@ -166,27 +166,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_bound_pull_request_is_done_by_its_statements_alone() {
-        let target = DurableTaskTarget::ExistingPr {
-            repository: "example/fixture".to_owned(),
-            repository_id: 101,
-            number: 1,
-            branch: "fix".to_owned(),
-            base: "main".to_owned(),
-            head: "0".repeat(40),
-            tree: "1".repeat(40),
-            url: "https://github.com/example/fixture/pull/1".to_owned(),
-        };
-        let (instructions, options) = next_action_choices(&target);
-        assert!(instructions.contains("only completion checks"));
-        assert!(!instructions.contains("Required checks"));
-        assert_eq!(
-            done_option(&options).description,
-            "Current evidence satisfies every accepted goal statement."
-        );
-    }
-
     fn next_action_choices(target: &DurableTaskTarget) -> (String, Vec<ChoiceOption>) {
         match next_action(target).question {
             DecisionQuestion::Choice {

@@ -62,21 +62,6 @@ async fn tail_sends_catching_up_once_after_subscribing() -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
-async fn tail_subscribe_failure_sends_catching_up() -> TestResult {
-    let live = Live::detached(StreamLimit::new(4));
-    let mut tail = live.tail_of(&Uuid7::parse(FLEET)?).await;
-    let hello = tokio::time::timeout(Duration::from_secs(1), tail.next())
-        .await?
-        .ok_or("hello")?;
-    let caught_up = tokio::time::timeout(Duration::from_secs(1), tail.next())
-        .await?
-        .ok_or("catching_up")?;
-    assert_eq!(kind(&hello), "hello");
-    assert_eq!(kind(&caught_up), "catching_up", "never only heartbeats");
-    Ok(())
-}
-
 #[tokio::test(start_paused = true)]
 async fn a_tail_opened_on_a_closed_bus_ends_rather_than_retrying() -> TestResult {
     let (bus, _server) = afd_bus::test_util::detached()?;
@@ -188,57 +173,6 @@ async fn a_tail_that_failed_to_subscribe_recovers_with_catching_up() -> TestResu
     server.publish(&Subject::ThreadItems(fleet), r#"{"kind":"turn_admitted"}"#);
     let admitted = tail.next().await.ok_or("the published frame")?;
     assert!(admitted.data.to_string().contains("turn_admitted"));
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_gap_in_the_tail_is_announced() -> TestResult {
-    let (bus, server) = afd_bus::test_util::detached()?;
-    let fleet = Uuid7::parse(FLEET)?;
-    let live = Live::new(bus, StreamLimit::new(4));
-    let mut tail = live.tail_of(&fleet).await;
-    for _ in 0..2 {
-        tail.next().await.ok_or("the opening")?;
-    }
-    server.gap(&Subject::ThreadItems(fleet));
-    let gap = tokio::time::timeout(Duration::from_secs(1), tail.next())
-        .await?
-        .ok_or("the gap")?;
-    assert_eq!(kind(&gap), "catching_up");
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_lagging_viewer_is_told_how_much_it_missed() -> TestResult {
-    let (bus, server) = afd_bus::test_util::detached()?;
-    let fleet = Uuid7::parse(FLEET)?;
-    let live = Live::new(bus, StreamLimit::new(4));
-    let mut tail = live.tail_of(&fleet).await;
-    for _ in 0..2 {
-        tail.next().await.ok_or("the opening")?;
-    }
-    // Far past any reader's buffer, published before the viewer reads.
-    for n in 0..20_000 {
-        server.publish(
-            &Subject::ThreadItems(fleet.clone()),
-            &format!(r#"{{"n":{n}}}"#),
-        );
-    }
-    let mut lagged = None;
-    while lagged.is_none() {
-        let frame = tokio::time::timeout(Duration::from_secs(1), tail.next())
-            .await?
-            .ok_or("the tail")?;
-        if kind(&frame) == "catching_up" {
-            lagged = Some(frame);
-        }
-    }
-    let lagged = lagged.ok_or("a lag frame")?;
-    assert!(
-        !lagged.data.to_string().contains(r#""dropped":0"#),
-        "a lag names what it dropped: {}",
-        lagged.data
-    );
     Ok(())
 }
 

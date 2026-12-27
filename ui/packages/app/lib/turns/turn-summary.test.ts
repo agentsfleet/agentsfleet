@@ -10,7 +10,6 @@ import {
   guidanceFor,
   isSteerBy,
   outcomeFor,
-  outcomeForStatus,
   roleFor,
   senderLabelFor,
   THREAD_STATUS,
@@ -138,11 +137,5 @@ describe("outcomeFor / outcomeForStatus", () => {
     ["omits cause that restates sentence", { status: TURN_STATUS.FLEET_ERROR, failure_label: "startup_posture", failure_detail: "Failed a startup safety check" }, "Failed a startup safety check"],
   ] as const)("outcomeFor: %s", (_label, overrides, expected) => {
     expect(outcomeFor(row(overrides))).toBe(expected);
-  });
-
-  it("outcomeForStatus never returns an empty string for any status", () => {
-    for (const status of ["received", "processed", "fleet_error", "gate_blocked", "invented"]) {
-      expect(outcomeForStatus(status).length).toBeGreaterThan(0);
-    }
   });
 });

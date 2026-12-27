@@ -53,8 +53,6 @@ openapi = ["dep:utoipa"]
 test-util = []
 
 [dev-dependencies]
-# Pins every route template in one reviewed snapshot.
-insta.workspace = true
 # Checks the published nanos patterns against the strings serde writes.
 regex.workspace = true
 serde_json.workspace = true

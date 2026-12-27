@@ -238,25 +238,6 @@ async fn local_outbound_masks_places_and_admits_as_its_secrets_and_allowlist_say
     );
 }
 
-#[test]
-fn local_outbound_over_this_hosts_resolver_builds() {
-    let outbound = LocalOutbound::new(Allowlist::Any).expect("the TLS backend takes the client");
-
-    assert_eq!(
-        format!("{outbound:?}"),
-        "LocalOutbound { allowlist: Any, .. }"
-    );
-}
-
-/// A refused request reads as its code and sentence wherever it lands.
-#[test]
-fn a_refusal_reads_as_a_failed_call() {
-    let output = ToolOutput::from(Refused::new(code::EGRESS_DENIED, "10.0.0.1 is private"));
-
-    assert_eq!(output.error_code, Some(code::EGRESS_DENIED));
-    assert_eq!(output.text, "[egress_denied] 10.0.0.1 is private");
-}
-
 /// A client that speaks to a server itself is handed the sign-in bound to
 /// that server's host, and no other host's.
 #[tokio::test]

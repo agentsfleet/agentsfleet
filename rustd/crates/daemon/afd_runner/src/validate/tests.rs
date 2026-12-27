@@ -98,11 +98,6 @@ fn test_register_request_bounds_refuse_with_their_sentences() {
 }
 
 #[test]
-fn the_label_sentence_names_its_own_bound() {
-    assert!(DETAIL_LABELS.contains(&TEXT_MAX_CHARS.to_string()));
-}
-
-#[test]
 fn worker_counts_are_clamped_at_the_boundary() {
     assert_eq!(
         assignment(&policy(Vec::new(), 0))

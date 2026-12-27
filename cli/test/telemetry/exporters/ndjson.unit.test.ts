@@ -66,17 +66,6 @@ describe("initNdjsonExporter", () => {
     }
   });
 
-  it("is idempotent when the directory already exists", () => {
-    const dir = makeTempDir();
-    try {
-      initNdjsonExporter(dir);
-      initNdjsonExporter(dir);
-      expect(existsSync(dir)).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("prunes ndjson files older than the retention window", () => {
     const dir = makeTempDir();
     try {

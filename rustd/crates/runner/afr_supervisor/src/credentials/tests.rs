@@ -91,7 +91,7 @@ async fn a_run_mint_answers_the_minted_token() {
 /// Builds the failure the fake daemon answers a mint with.
 type Failure = fn() -> crate::Error;
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_run_mint_names_the_status_or_the_unreached_daemon() {
     let run_id = Uuid7::parse(RUN_ID).unwrap();
     let cases: [(Failure, &str); 2] = [

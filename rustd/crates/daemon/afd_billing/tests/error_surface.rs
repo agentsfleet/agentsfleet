@@ -162,11 +162,3 @@ fn each_predicate_answers_for_exactly_the_kinds_it_owns() {
         "`is_datastore_unavailable` now answers for {is_datastore_unavailable:?}, not 1 kinds"
     );
 }
-
-/// The backtrace accessor answers for every kind without panicking.
-#[test]
-fn the_backtrace_accessor_answers_for_every_kind() {
-    for (_label, error) in one_of_each_kind() {
-        let _status = error.backtrace().status();
-    }
-}

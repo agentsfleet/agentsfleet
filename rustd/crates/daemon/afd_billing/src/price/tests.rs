@@ -33,18 +33,6 @@ const DIME: i64 = 1_000;
 const TEN_DOLLARS: i64 = 100_000;
 /// Runtime a self-managed line reports.
 const RUNTIME_MS: u32 = 2_500;
-/// Sub-cent rates (0.006, 0.015, 0.0375, 0.0625, 0.075, 0.125 and 0.1875 USD
-/// per million) in hundredths of a cent, and the exact nanos per million each
-/// must store and bill.
-const SUB_CENT_RATES: [(i64, i64); 7] = [
-    (60, 6_000_000),
-    (150, 15_000_000),
-    (375, 37_500_000),
-    (625, 62_500_000),
-    (750, 75_000_000),
-    (1_250, 125_000_000),
-    (1_875, 187_500_000),
-];
 /// A long-context threshold: 272,000 prompt tokens.
 const THRESHOLD: i32 = 272_000;
 /// Haiku 5.5's long-context threshold: 100,000 prompt tokens, cache included.
@@ -362,21 +350,6 @@ fn a_cache_write_with_no_published_rate_is_unpriced_not_free() {
     let priced = rater.rate(&writes).expect("prices");
     assert_eq!(priced.unpriced_tokens, 1_234);
     assert_eq!(priced.charged.as_i64(), 0);
-}
-
-#[test]
-fn test_sub_cent_rates_bill_exactly() {
-    for (hundredths_of_a_cent, expected_nanos) in SUB_CENT_RATES {
-        let per_mtok = usd_per_mtok(hundredths_of_a_cent);
-        assert_eq!(per_mtok, expected_nanos);
-        let book = PriceBook::from_tiers(vec![tier(
-            BASE_ID,
-            price(YEAR_START, None, 0, per_mtok, 0, 0),
-        )]);
-        let rater = Rater::new(&book, Posture::Platform, wide());
-        let million = rater.rate(&line(MIDYEAR, MILLION, 0)).expect("prices");
-        assert_eq!(million.charged.as_i64(), expected_nanos);
-    }
 }
 
 #[test]

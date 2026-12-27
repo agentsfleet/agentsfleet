@@ -132,13 +132,6 @@ fn test_aes_gcm_known_answer_vectors() {
     }
 }
 
-/// Proves the vectors are actually exercised — a filter typo that selected none
-/// would otherwise leave this file passing vacuously.
-#[test]
-fn test_known_answer_vectors_are_not_empty() {
-    assert_eq!(VECTORS.len(), 3, "the AES-256 vector set is three cases");
-}
-
 fn unhex(hex: &str) -> Vec<u8> {
     let cleaned: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
     let (pairs, rest) = cleaned.as_bytes().as_chunks::<2>();

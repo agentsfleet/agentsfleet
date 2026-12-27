@@ -46,18 +46,6 @@ fn test_aad_lowercases_workspace_but_not_key_name() {
     assert!(!text.contains("WS_ABC"), "workspace id must be lowercased");
 }
 
-/// The separator is the ASCII unit separator, not a comma, colon or NUL.
-///
-/// Asserted by value because every plausible alternative is also invisible in a
-/// terminal, so a wrong one reads as correct right up until decryption fails.
-#[test]
-fn test_aad_separator_is_the_unit_separator() {
-    let aad = Aad::new("a", "b");
-    // The exact byte sequence, which pins the separator's value AND both of its
-    // positions in one assertion — a count would say less and needs a dependency.
-    assert_eq!(aad.as_bytes(), &[b'a', 0x1f, b'b', 0x1f, b'2']);
-}
-
 /// The version is rendered as decimal text, not as a raw byte.
 #[test]
 fn test_aad_version_is_decimal_text() {

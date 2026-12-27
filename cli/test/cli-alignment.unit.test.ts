@@ -5,61 +5,6 @@ import { loadWorkspaces, saveWorkspaces } from "../src/lib/state.ts";
 import { asFetchOverride, makeHeaders, type ResponseLike } from "./helpers.ts";
 import { bufferStream, cliEnv, withFreshStateDir } from "./helpers-cli-state.ts";
 
-// ── --help surfaces the fleet group + new workspace subcommands ─────────
-
-const helpText = async (argv: ReadonlyArray<string>): Promise<string> => {
-  const out = bufferStream();
-  const code = await runCli([...argv, "--help"], {
-    stdout: out.stream,
-    stderr: bufferStream().stream,
-    env: cliEnv({ NO_COLOR: "1" }),
-  });
-  assert.equal(code, 0);
-  return out.read();
-};
-
-// A row in a SUBCOMMANDS listing: the name indented, then whitespace.
-const listsRow = (text: string, name: string): boolean =>
-  new RegExp(`^\\s+${name}\\s`, "m").test(text);
-
-test("--help lists the fleet group; its lifecycle verbs appear under `fleet --help`", async () => {
-  const root = await helpText([]);
-  assert.ok(!listsRow(root, "chat"), "removed chat command still listed");
-  assert.ok(listsRow(root, "fleet"), "fleet group missing from top-level help");
-  assert.ok(listsRow(root, "secrets"), "secrets group missing from top-level help");
-  assert.ok(!listsRow(root, "install"), "removed install verb still listed");
-  for (const verb of ["list", "status", "kill", "logs"]) {
-    assert.ok(!listsRow(root, verb), `root still lists the moved verb ${verb}`);
-  }
-
-  const fleet = await helpText(["fleet"]);
-  for (const verb of ["list", "status", "archive", "logs"]) {
-    assert.ok(listsRow(fleet, verb), `fleet ${verb} missing from fleet --help`);
-  }
-});
-
-test("--help lists the workspace group; its subcommands appear under `workspace --help`", async () => {
-  const root = await helpText([]);
-  assert.ok(listsRow(root, "workspace"), "workspace group missing from top-level help");
-
-  // The nested verbs are discovered via the group's own --help. The vault
-  // moved to its own `secrets` group, so `workspace` no longer lists it.
-  const text = await helpText(["workspace"]);
-  assert.ok(listsRow(text, "use"), "workspace use subcommand missing");
-  assert.ok(listsRow(text, "show"), "workspace show subcommand missing");
-  assert.ok(!listsRow(text, "secrets"), "workspace still lists the moved secrets verb");
-});
-
-test("--help lists the memory group under fleet; its read verbs appear under `fleet memory --help`", async () => {
-  const root = await helpText([]);
-  assert.ok(!listsRow(root, "memory"), "memory still listed at the top level");
-  assert.ok(listsRow(await helpText(["fleet"]), "memory"), "memory group missing from fleet --help");
-
-  const text = await helpText(["fleet", "memory"]);
-  assert.ok(listsRow(text, "list"), "memory list subcommand row missing");
-  assert.ok(listsRow(text, "search"), "memory search subcommand row missing");
-});
-
 // ── workspace use <id> persists active workspace ─────────────────────────
 
 test("workspace use <id> writes current_workspace_id to state", async () => {

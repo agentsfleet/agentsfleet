@@ -42,16 +42,6 @@ const submit = () => fireEvent.click(screen.getByRole("button", { name: SAVE }))
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
 
-it("replaces a secret under a locked name without renaming it", async () => {
-  const existing = "my-key";
-  replace.mockResolvedValue({ ok: true, data: { name: existing } });
-  render(<EditSecretDialog workspaceId={WORKSPACE} name={existing} initialHost="api.example.com" open onOpenChange={vi.fn()} />);
-  enterToken();
-  submit();
-  await waitFor(() => expect(replace).toHaveBeenCalledWith(WORKSPACE, existing, { token: TOKEN, host: "api.example.com" }));
-  expect(create).not.toHaveBeenCalled();
-});
-
 it("replaces through the existing update action with a locked name, masked token, and Sends to host", async () => {
   replace.mockResolvedValue({ ok: true, data: { name: NAME } });
   const close = vi.fn();

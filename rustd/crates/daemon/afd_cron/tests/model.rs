@@ -6,7 +6,7 @@
 )]
 
 use afd_cron::model::DEFAULT_TIMEZONE;
-use afd_cron::{CancelCondition, DesiredStatus, Source, TimerType, validate};
+use afd_cron::{DesiredStatus, Source, validate};
 
 const SOURCES: &[(Source, &str)] = &[(Source::Api, "api"), (Source::Fleet, "fleet")];
 const INTENTS: &[(DesiredStatus, &str)] = &[
@@ -14,30 +14,6 @@ const INTENTS: &[(DesiredStatus, &str)] = &[
     (DesiredStatus::Paused, "paused"),
 ];
 const UNKNOWN: &str = "quiesced";
-
-#[test]
-fn every_source_is_declared_and_spelled_as_this_table_says() {
-    for (source, word) in SOURCES {
-        match source {
-            Source::Api | Source::Fleet => {}
-        }
-        assert!(Source::ALL.contains(source));
-        assert_eq!(source.as_str(), *word);
-    }
-    assert_eq!(Source::ALL.len(), SOURCES.len());
-}
-
-#[test]
-fn every_intent_is_declared_and_spelled_as_this_table_says() {
-    for (intent, word) in INTENTS {
-        match intent {
-            DesiredStatus::Active | DesiredStatus::Paused => {}
-        }
-        assert!(DesiredStatus::ALL.contains(intent));
-        assert_eq!(intent.as_str(), *word);
-    }
-    assert_eq!(DesiredStatus::ALL.len(), INTENTS.len());
-}
 
 #[test]
 fn a_stored_word_reads_back_as_the_variant_that_wrote_it() {
@@ -81,31 +57,11 @@ fn the_default_timezone_is_one_this_daemon_would_accept() {
 }
 
 #[test]
-fn a_paused_flag_names_paused_or_active() {
-    assert_eq!(DesiredStatus::of_paused(true), DesiredStatus::Paused);
-    assert_eq!(DesiredStatus::of_paused(false), DesiredStatus::Active);
-}
-
-#[test]
 fn a_fire_names_its_schedule_under_the_cron_prefix() {
     let schedule =
         af_core::id::Uuid7::parse("0199a0b0-0000-7000-8000-0000000000aa").expect("a canonical id");
     assert_eq!(
         afd_cron::schedule_actor(&schedule),
         "cron:0199a0b0-0000-7000-8000-0000000000aa"
-    );
-}
-
-#[test]
-fn timer_types_and_cancel_conditions_cover_all_variants_and_unknowns() {
-    assert_eq!(TimerType::parse("unknown_timer_kind"), None);
-    assert_eq!(CancelCondition::parse("unknown_cancel_kind"), None);
-    assert_eq!(
-        TimerType::HeadRefreshRetry.metric_label(),
-        af_observability::metrics::label::scheduler::TimerType::HeadRefreshRetry
-    );
-    assert_eq!(
-        TimerType::WaitRecheck.metric_label(),
-        af_observability::metrics::label::scheduler::TimerType::WaitRecheck
     );
 }

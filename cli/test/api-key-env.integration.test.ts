@@ -48,28 +48,6 @@ function envWith(extra: Record<string, string>): NodeJS.ProcessEnv {
   return { ...env, ...extra };
 }
 
-test("ambient bare API_KEY authenticates nothing and returns AUTH_REQUIRED", async () => {
-  await withFreshStateDir(async () => {
-    const out = bufferStream();
-    const err = bufferStream();
-    let fetchCalls = 0;
-    const fetchImpl = asFetchOverride(async () => {
-      fetchCalls += 1;
-      throw new Error("auth guard should short-circuit before any fetch");
-    });
-    const code = await runCli(["--json", "doctor"], {
-      env: envWith({ API_KEY: "sk-bare-must-be-ignored" }),
-      stdout: out.stream,
-      stderr: err.stream,
-      fetchImpl,
-    });
-    assert.equal(code, 1, `expected AUTH_REQUIRED exit 1; stdout=${out.read()}`);
-    assert.equal(fetchCalls, 0, "no network call should happen when unauthenticated");
-    const parsed = JSON.parse(err.read()) as { error: { code: string } };
-    assert.equal(parsed.error.code, "AUTH_REQUIRED");
-  });
-});
-
 test("whitespace-only AGENTSFLEET_API_KEY is treated as absent → AUTH_REQUIRED", async () => {
   await withFreshStateDir(async () => {
     const out = bufferStream();

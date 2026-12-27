@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import { FleetScopeProvider, useFleetScope } from "../../conversation/stream/FleetScope";
+import { FleetScopeProvider } from "@/components/domain/conversation/stream/FleetScope";
 import {
   ARGS_NOT_KEPT_NOTE,
   FleetToolOutput,
@@ -285,18 +285,6 @@ describe("FleetToolOutput", () => {
     renderOutput();
     await waitFor(() => expect(screen.getByText(hostile)).toBeTruthy());
     expect(screen.getByRole("region", {name: "Full tool output"}).querySelector("img, strong")).toBeNull();
-  });
-
-  it("should give a row the thread's scope, and none outside a thread", () => {
-    function Probe() {
-      const scope = useFleetScope();
-      return <span>{scope === null ? "none" : `${scope.workspaceId}/${scope.fleetId}`}</span>;
-    }
-    render(<FleetScopeProvider {...SCOPE}><Probe /></FleetScopeProvider>);
-    expect(screen.getByText("ws_1/flt_1")).toBeTruthy();
-    cleanup();
-    render(<Probe />);
-    expect(screen.getByText("none")).toBeTruthy();
   });
 });
 

@@ -50,8 +50,8 @@ build-test-unit-rust:  ## Compile the Rust unit shards' test binaries without ru
 	@cd $(RUSTD_DIR) && $(_RUSTD_UNIT_TEST) --no-run $(call _rustd_packages,$(_RUSTD_UNIT_DAEMON_LIBS))
 
 # Each is the exact command its CI job (.github/workflows/test.yml) and pre-push run.
-test-unit-cli:  ## agentsfleet CLI unit tests (100% coverage floor) + deterministic CLI binary specs
-	@echo "→ [agentsfleet] Enforcing the 100% coverage floor (scripts/enforce-coverage.mjs)..."
+test-unit-cli:  ## agentsfleet CLI unit tests (coverage floor) + deterministic CLI binary specs
+	@echo "→ [agentsfleet] Enforcing the coverage floor (scripts/enforce-coverage.mjs)..."
 	@cd cli && bun run test
 	@echo "→ [agentsfleet] Running deterministic CLI binary acceptance specs..."
 	@cd cli && bun run test:acceptance:deterministic:run

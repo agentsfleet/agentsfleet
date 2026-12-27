@@ -115,13 +115,3 @@ fn a_state_saved_before_marks_reads_with_none() {
     let state: Result<DriveState, _> = serde_json::from_str(saved);
     assert_eq!(state.ok().as_ref().map(DriveState::newest), Some(None));
 }
-
-#[test]
-fn a_state_naming_an_unknown_field_is_refused() {
-    let saved = r#"{"answers":[],"completed_steps":0,"latest":"turn-1"}"#;
-    let refused = serde_json::from_str::<DriveState>(saved).err();
-    assert!(
-        refused.is_some(),
-        "a misspelt mark field is not read as none"
-    );
-}

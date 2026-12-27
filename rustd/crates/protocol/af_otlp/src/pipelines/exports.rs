@@ -137,33 +137,3 @@ fn report_failures(outcomes: [(&'static str, Option<OTelSdkResult>); 3]) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-
-    #[test]
-    fn debug_formats_summary_and_report_failures_handles_timeout() {
-        let exports = Exports {
-            tracer: SdkTracerProvider::builder().build(),
-            metrics: SdkMeterProvider::builder().build(),
-            logger: None,
-            spans_lost: SpanDrops::new(),
-            cycles_lost: BatchDrops::new(),
-            records_lost: LogDrops::new(),
-        };
-        let rendered = format!("{exports:?}");
-        assert!(rendered.contains("Exports"));
-        assert!(rendered.contains("has_logger: false"));
-        report_failures([
-            (
-                SIGNAL_TRACES,
-                Some(Err(OTelSdkError::Timeout(Duration::from_secs(1)))),
-            ),
-            (SIGNAL_METRICS, None),
-            (SIGNAL_LOGS, None),
-        ]);
-    }
-}

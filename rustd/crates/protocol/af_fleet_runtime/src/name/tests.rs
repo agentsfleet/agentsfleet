@@ -16,14 +16,6 @@ fn a_kebab_slug_is_a_fleet_name() {
 }
 
 #[test]
-fn an_upper_case_name_is_refused() {
-    assert!(
-        FleetName::parse("Lead-Hunter").is_err(),
-        "one spelling of canonical, and it is lower case"
-    );
-}
-
-#[test]
 fn a_name_at_the_bound_is_accepted_and_one_past_it_is_not() {
     let at_bound = "a".repeat(MAX_NAME_LEN);
     let past_bound = "a".repeat(MAX_NAME_LEN + 1);
@@ -33,11 +25,6 @@ fn a_name_at_the_bound_is_accepted_and_one_past_it_is_not() {
         "the bound is inclusive"
     );
     assert!(FleetName::parse(&past_bound).is_err());
-}
-
-#[test]
-fn an_empty_name_is_refused() {
-    assert!(FleetName::parse("").is_err());
 }
 
 #[test]

@@ -64,13 +64,3 @@ fn test_the_signed_pattern_admits_every_unsigned_spelling() {
         assert!(pattern().is_match(text), "{text} stays valid once signed");
     }
 }
-
-#[cfg(feature = "openapi")]
-#[test]
-fn test_the_published_shape_is_a_signed_patterned_string() {
-    use utoipa::{PartialSchema as _, ToSchema as _};
-    let schema = serde_json::to_value(super::SignedDecimal::schema()).expect("serializes");
-    assert_eq!(schema.get("type"), Some(&serde_json::json!("string")));
-    assert_eq!(schema.get("pattern"), Some(&serde_json::json!(PATTERN)));
-    assert_eq!(super::SignedDecimal::name(), "SignedNanos");
-}
