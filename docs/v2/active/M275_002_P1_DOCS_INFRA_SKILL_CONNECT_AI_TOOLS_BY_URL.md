@@ -162,7 +162,7 @@ A token carries the two fleet scopes and never more than the person holds. It re
 
 Claude, Cursor and an app Clerk has never seen must sign in before this spec closes. This PR merges first, because it opens nothing by itself. Evidence gathered later lands in the PR that closes the spec. A refusal from any other app is fixed in a change of its own.
 
-- **Dimension 1.1** — the provider is set up as written → Test `provider_settings_are_published` (manual): after §2 step 3, `clerk agents mcp check` passes its four checks on development. The development issuer's metadata shows CIMD, `S256` and a `registration_endpoint`. Metadata does not show the scope, refresh and page settings, so the owner's screenshot of each lands in the PR beside it. A signed-out request to `/oauth/authorize` leads to our own sign-in page, and `agentsfleet login` still completes
+- **Dimension 1.1** — the provider is set up as written → Test `provider_settings_are_published` (manual): after §2 step 4, `clerk agents mcp check` passes its four checks on development. The development issuer's metadata shows CIMD, `S256` and a `registration_endpoint`. Metadata does not show the scope, refresh and page settings, so the owner's screenshot of each lands in the PR beside it. A signed-out request to `/oauth/authorize` leads to our own sign-in page, and `agentsfleet login` still completes
 - **Dimension 1.2** — an app nobody here approved can sign in → Test `an_unseen_app_signs_in` (manual): on development, the owner signs in from the MCP Inspector, which registers itself. It reaches our consent page, and after **Allow** it sends a message with `post_fleet_message` and reads the reply with `get_fleet_turn`. Its screenshot lands in the PR without the token
 - **Dimension 1.3** — admission closes → Test `closed_admission_refuses_new_apps` (manual, by the owner): on development, with **Publish DCR support** alone off, a self-registering app is refused and one that publishes its identity still signs in. With both settings changed, an app that signed in before is refused too. `agentsfleet login` completes each time. The owner restores both, and a screenshot of each refusal lands in the PR
 
@@ -187,14 +187,15 @@ Both ends are anchored. A bare `/mcp` would also match `/v1/workspaces/{workspac
 
 | Step | Action | Who | What the public sees |
 |---|---|---|---|
-| 1 | Save §1's settings on this environment | Owner | Nothing |
-| 2 | Confirm `https://api-dev.agentsfleet.net/mcp` answers `401` | Agent | Already true after `M275_001`; the Host check stops any use there |
-| 3 | Add the hostname and its path expression to the tunnel, with its DNS record | Owner | **The server is open** |
-| 4 | Run the public check, then sign in from the apps in Dimensions 1.2, 2.4 and 5.1 | CI, then owner | Nothing more |
+| 1 | Confirm `https://api-dev.agentsfleet.net/mcp` answers `401` | Agent | Already true after `M275_001`; the Host check stops any use there |
+| 2 | Add the hostname and its path expression to the tunnel, with its DNS record | Owner | The address answers `401`, and no new app can sign in |
+| 3 | Merge and deploy `M275_004`'s PR | Codex, then owner | The approval page says who is asking |
+| 4 | Save §1's settings on this environment | Owner | **The server is open to any app** |
+| 5 | Run the public check, then sign in from the apps in Dimensions 1.2, 2.4 and 5.1 | Agent, then owner | Nothing more |
 
-**To close the server, remove the hostname and its DNS record.** The API is untouched. `M275_004`'s PR merges after step 3 on development, because its page would otherwise show an address that does not resolve. To hide that address later, unset `[mcp] resource_url` and deploy.
+**To close the server, remove the hostname and its DNS record.** The API is untouched. `M275_004`'s PR merges after step 2 on development, because its page would otherwise show an address that does not resolve. To hide that address later, unset `[mcp] resource_url` and deploy.
 
-**Before step 3, find out which settings the tunnel obeys.** Both tunnels were created in Cloudflare's dashboard and start with a token and a `config.yml`. The moment Cloudflare sends such a tunnel routes from the dashboard, they replace every rule in `config.yml`; the file counts only until then (`UpdateConfig` in `cloudflared`'s `orchestrator.go`).
+**Before step 2, find out which settings the tunnel obeys.** Both tunnels were created in Cloudflare's dashboard and start with a token and a `config.yml`. The moment Cloudflare sends such a tunnel routes from the dashboard, they replace every rule in `config.yml`; the file counts only until then (`UpdateConfig` in `cloudflared`'s `orchestrator.go`).
 
 The owner opens the tunnel's **Routes** page:
 
@@ -205,9 +206,9 @@ The whole expression goes into the **Path** field, `^/` included, whatever the f
 
 That deploy is a step of its own. Both deploy workflows restart a stopped tunnel and never redeploy a running one, so merging a changed `config.yml` alone does nothing.
 
-The public check runs inline in the existing workflows and adds no script. It fails when the hostname has no address record. It is added once development answers, because until then it would fail every deploy.
+The public check runs inline in the existing workflows and adds no script. It fails when the hostname has no address record. It is added once registration is open on development, because it also reads Clerk's settings and would fail every deploy until then.
 
-**In production, step 3 comes before the daemon's first deploy.** Its `[mcp] resource_url` is already set, so that deploy opens the server, and the dashboard never shows an address that does not resolve. Step 1 waits for the web app that carries `M275_004`'s consent page. Steps 2 and 4 follow it. The tunnel's rule is merged before the development run that qualifies the release, because a later edit changes the tag's source tree. A value in the file beats the environment, so no secret can unset it: removing the hostname is the fast way to close the server, and a new image is the other. The founding playbook for the first production deploy gains these steps, and `release.yml` carries the same check.
+**In production, step 2 comes before the daemon's first deploy.** Its `[mcp] resource_url` is already set, so that deploy publishes the address, and the dashboard never shows one that does not resolve. Step 1 follows that deploy. Step 4 waits for the web app that carries `M275_004`'s consent page, and step 5 follows it. The tunnel's rule is merged before the development run that qualifies the release, because a later edit changes the tag's source tree. A value in the file beats the environment, so no secret can unset it: removing the hostname is the fast way to close the server, and a new image is the other. The founding playbook for the first production deploy gains these steps. The check in `release.yml` covers the `401`, the discovery document and the `404`s. It leaves out Clerk's settings, because registration opens after that deploy.
 
 > Owner (Indy, Dec 24, 2026): "Yes to Dev MCP Address, in prod add mcp.agentsfleet.net/mcp" — context: asked whether to set the development address; the first draft left production unset until a release.
 
@@ -295,7 +296,7 @@ The provider settings are made once in each environment, because each has its ow
 | Hostname exposes the API | security | a loose tunnel path | `404` outside the three MCP paths | `mcp_host_serves_only_mcp` |
 | CIMD or DCR switched off | failure | a changed provider setting | the check after each deploy fails and names the missing field | `public_mcp_check` |
 | A skill skips a closed server | failure | an environment prepared without the hostname | `aft-env` stops and names the hostname | `aft_env_stops_when_the_server_is_closed` |
-| The opening goes wrong | failure | any fault after step 3 | the hostname is removed and the API is untouched | `hostname_removal_leaves_the_api` |
+| The opening goes wrong | failure | any fault after step 2 | the hostname is removed and the API is untouched | `hostname_removal_leaves_the_api` |
 
 ## Invariants
 
@@ -349,7 +350,7 @@ N/A: no files deleted.
 5. **What we build** — A playbook, a hostname, a guide and the skill checks that prove them.
 6. **What we do NOT build** — A connected-apps page or directory listings, for the reasons above.
 7. **Fit with existing features** — The same daemon and tunnel carry it. The API hostname does not change.
-8. **Surface order** — `M275_004` §2 ships the approval page, then the hostname and registration open, then the rest of `M275_004` ships.
+8. **Surface order** — The hostname opens, then `M275_004`'s PR ships, then registration opens.
 9. **Dashboard restraint** — None here: `M275_004` owns it.
 10. **Confused-user next step** — The guide covers sign-in, refusals and disconnecting for that app.
 

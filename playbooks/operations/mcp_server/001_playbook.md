@@ -25,9 +25,6 @@ For a fleet calling another company's MCP server, see [MCP provider onboarding](
 
 ## Before you begin
 
-> **Warning:** Never let apps ask for access while the consent page still calls an unnamed app "agentsfleet CLI". A person could approve a stranger's app by mistake.
-
-- The deployed web app shows the consent page that names an app's publisher and marks a self-chosen name as unchecked.
 - `deploy/fly/<TUNNEL_APP>/config.yml` on `main` holds the MCP rule, above the `http_status:404` line. If it does not, merge it first. `<TUNNEL_APP>` and the hostname come from the table above, and `<ENV>` is `dev` or `prod`:
 
   ```yaml
@@ -49,7 +46,45 @@ The command prints nothing.
 
 ## Steps
 
+### Open the hostname
+
+This comes first and is safe alone: the address answers `401`, and no new app can sign in.
+
+> **Warning:** A route added in the wrong place takes the API off the internet. Finish step 1 before you change anything in Cloudflare.
+
+1. Open the tunnel's **Routes** page in Cloudflare and look for the environment's API hostname.
+2. Follow the one case that matches:
+   - [The API hostname is listed](#the-api-hostname-is-listed), so Cloudflare's dashboard decides.
+   - [The API hostname is not listed](#the-api-hostname-is-not-listed), so `config.yml` decides.
+
+#### The API hostname is listed
+
+1. Add the MCP hostname on the **Routes** page, with the service and the whole path from the rule above. Without the path, the hostname also serves every `/v1` route.
+
+Cloudflare creates the DNS record.
+
+#### The API hostname is not listed
+
+Add nothing on the **Routes** page. A first route there replaces every rule in `config.yml`.
+
+1. Deploy the tunnel app from `main`. The deploy workflows never redeploy a running tunnel, so merging the rule alone changes nothing:
+
+   ```bash
+   flyctl deploy "deploy/fly/$TUNNEL_APP" --app "$TUNNEL_APP" --wait-timeout 60
+   ```
+
+   ```text
+   <varies>
+   ```
+
+2. Confirm that `$API_URL/readyz` still answers `200`.
+3. In Cloudflare's DNS settings, add a proxied `CNAME` record from the MCP hostname to `<TUNNEL_ID>.cfargotunnel.com`. `<TUNNEL_ID>` is on the tunnel's overview page.
+
 ### Let any app ask for access
+
+> **Warning:** Never start this while the consent page still calls an unnamed app "agentsfleet CLI". A person could approve a stranger's app by mistake.
+
+Start once the deployed web app's consent page names an app's publisher and marks a self-chosen name as unchecked.
 
 > **Warning:** Step 2 can turn on audience claims and Client ID Metadata Documents (CIMD). Both apply to every OAuth client of the Clerk instance, including our own command-line interface (CLI).
 
@@ -84,39 +119,9 @@ The command prints nothing.
 Clerk discourages open registration, because anyone can create a client without signing in.
 Indy chose it on 2026-12-24 so that every app can connect. A client holds no access until a person selects **Allow**.
 
-### Open the hostname
-
-> **Warning:** A route added in the wrong place takes the API off the internet. Finish step 1 before you change anything in Cloudflare.
-
-1. Open the tunnel's **Routes** page in Cloudflare and look for the environment's API hostname.
-2. Follow the one case that matches:
-   - [The API hostname is listed](#the-api-hostname-is-listed), so Cloudflare's dashboard decides.
-   - [The API hostname is not listed](#the-api-hostname-is-not-listed), so `config.yml` decides.
-
-#### The API hostname is listed
-
-1. Add the MCP hostname on the **Routes** page, with the service and the whole path from the rule above. Without the path, the hostname also serves every `/v1` route.
-
-Cloudflare creates the DNS record.
-
-#### The API hostname is not listed
-
-Add nothing on the **Routes** page. A first route there replaces every rule in `config.yml`.
-
-1. Deploy the tunnel app from `main`. The deploy workflows never redeploy a running tunnel, so merging the rule alone changes nothing:
-
-   ```bash
-   flyctl deploy "deploy/fly/$TUNNEL_APP" --app "$TUNNEL_APP" --wait-timeout 60
-   ```
-
-   ```text
-   <varies>
-   ```
-
-2. Confirm that `$API_URL/readyz` still answers `200`.
-3. In Cloudflare's DNS settings, add a proxied `CNAME` record from the MCP hostname to `<TUNNEL_ID>.cfargotunnel.com`. `<TUNNEL_ID>` is on the tunnel's overview page.
-
 ## Verify it works
+
+Run checks 1, 2, 3 and 6 once the hostname is open. Run 4, 5 and 7 once any app can ask for access.
 
 1. The server asks for sign-in:
 

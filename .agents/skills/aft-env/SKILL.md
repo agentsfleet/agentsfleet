@@ -387,3 +387,4 @@ The playbook's check 5 needs Clerk CLI 4.5.0 or later, signed in and linked to o
    `Could not resolve host` means the hostname has no DNS record.
 3. Run the playbook's [checks 3 to 5](../../../playbooks/operations/mcp_server/001_playbook.md#verify-it-works).
    Report each failing check by name, and never change a Clerk or Cloudflare setting yourself.
+   Checks 4 and 5 fail until the owner lets apps ask for access. Report that as not open yet, not as a fault.

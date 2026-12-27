@@ -21,7 +21,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Categories:** CLI, DOCS, OBS, SKILL, UI
 
-**Batch:** B3, after `M275_002`'s first Pull Request (PR) merges. One PR for every section
+**Batch:** B3, after `M275_002`'s first Pull Request (PR) merges. A single PR holds all four Sections
 
 **Depends on:** `M275_001`, which publishes the address, and `M275_002`, whose hostname must answer before this PR merges
 
@@ -76,7 +76,7 @@ Claude uses your fleets:      Claude ---->  agentsfleet's server     this spec
 4. `cli/src/commands/mcp/mcp.ts` — the commands for the opposite direction, and the CLI's form.
 5. `docs/AUTH.md` — "AI apps over MCP": what an app's token can do.
 6. `rustd/crates/daemon/afd_api/src/mcp/discovery.rs` — the document that publishes the address.
-7. `playbooks/operations/mcp_server/001_playbook.md` — how the server opens, and why §2 comes first.
+7. `playbooks/operations/mcp_server/001_playbook.md` — how the server opens, and why registration waits for §2.
 
 ## Files Changed (blast radius)
 
@@ -261,7 +261,7 @@ N/A: no files deleted.
 
 ## Decomposition & alternatives (patch vs refactor)
 
-- **Chosen shape:** one spec for what people see, apart from `M275_002`, which opens the server. It is one PR. The hostname can open first, because no new app can sign in until registration opens. Registration opens once this PR's approval page is deployed. Before the first production deploy, someone tries R5, the guide answers (R4), and an app nobody has signed in from leaves the page.
+- **Chosen shape:** one spec for what people see, apart from `M275_002`, which opens the server. It is one PR. The hostname can open first, because no new app can sign in until registration opens. Registration opens once this PR's approval page is deployed. R4 and R5 need real sign-ins, so this spec stays `IN_PROGRESS` after its PR. The PR that closes `M275_002` grades both and removes any app nobody has signed in from. That closing PR needs the owner's word, because the milestone's PR budget is spent by then.
 - **Alternatives considered:** keeping the rejected section and improving it. The owner chose a new design.
 - **Patch-vs-refactor verdict:** a **patch**, because nothing existing changes shape.
 
@@ -269,7 +269,7 @@ N/A: no files deleted.
 
 - **Consults** — Source revision `8801363786`.
 - **Evidence** — Dec 27, 2026: `mcp-dev.agentsfleet.net` had no address record, and the guide's URL answered `404`. `claude mcp add --help` gives `local` as its default scope. `agentsfleet mcp --help` was read from the CLI built at 0.460.0.
-- **Model reviews** — none yet. The reviews of the rejected section left four open points, all covered above: the merge order (R2 and R4), and in §1 a stalled read, a failed read that nothing logs, and the search box's label.
+- **Model reviews** — none yet. The reviews of the rejected section left four open points, all covered above: the merge order (R2), and in §1 a stalled read, a failed read that nothing logs, and the search box's label.
 - **Open blockers** — the owner's approval of §1's design, §3's command and §2's edits to the sign-in pages.
 - **Deferrals and transfers** — received from `M275_002`: its §3, §4, Dimension 6.5, and R4 and R7, which are R1 and R6 here.
 - > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "dont merge your PR, since what you built in the UI is crap. And i will have codex redo it in my morning ensure you babysit and proceed. I want to know the problem statement for the UI and CLI so chatgpt codex an take over after yours is merged. So move the ui out of your scope." — context: The dashboard section, the consent page, the CLI and the aft-ui-audit row moved from M275_002 to M275_004
