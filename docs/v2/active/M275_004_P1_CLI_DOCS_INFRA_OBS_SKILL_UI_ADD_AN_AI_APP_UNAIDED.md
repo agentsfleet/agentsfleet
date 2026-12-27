@@ -103,7 +103,8 @@ The approved design may add rows. Update this table before the first edit.
 | `.agents/skills/aft-ui-audit/**` | EDIT | §4: the audit covers the new pages |
 | `.github/workflows/deploy-dev-verify.yml` | EDIT, approved | §5: the check after a deploy |
 | `playbooks/operations/mcp_server/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT, only where a step proves wrong | §5 |
-| The separate `agentsfleet/docs` repository | EDIT | §3: the CLI pages and the changelog; §5: the guide, landed before the first production deploy |
+| `README.md` | EDIT | §1: sign up from the quick start and copy the AI app prompt |
+| The separate `agentsfleet/docs` repository | EDIT | §1: welcome page and README, §3: CLI pages and changelog, §5: guide before production |
 
 ## Applicable Rules
 
@@ -385,3 +386,5 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 04:06 PM IST (10:36 AM UTC)): "is everything polished, the mcp for production is mcp.agentsfleet.net/mcp" — context: Production samples and docs use the configured production endpoint. Product controls still read discovery. Check doubled text at narrow widths.
 - > Owner (Indy, Dec 27, 2026: 04:09 PM IST (10:39 AM UTC)): "is it cursor or grok build" — context: Naming question. The vendor renamed Cursor to Grok Build on 2026-11-30. Use Grok Build in setup with former-name guidance. Keep the vendor’s .cursor/mcp.json path. Use grok-build as the only CLI spelling.
 - > Owner (Indy, Dec 27, 2026: 04:35 PM IST (11:05 AM UTC)): "move your version to 0.585 and push in the PR" — context: Use 0.585.0 for PR #974. This supersedes the earlier 0.570.0 release choice. Indy retains the production handoff.
+- > Owner (Indy, Dec 27, 2026: 04:38 PM IST (11:08 AM UTC)): "Also in your  agentsfleet/README.md and the docs/README.md ensure we change the ..." — context: Put the setup entry point in both repository READMEs.
+- > Owner (Indy, Dec 27, 2026: 04:38 PM IST (11:08 AM UTC)): "Also in your PR i expect the README.md to change from the Get Early Access to create or signup or what ever pointing to app.agentsfleet.net (when this merges the production will be ready)" — context: Use Sign up with the dashboard URL for launch. Keep the PR unmerged for Indy.

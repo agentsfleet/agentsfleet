@@ -25,9 +25,15 @@ You control its tools and can use the platform model or connect your own model p
 
 ## Quick start
 
-[Try agentsfleet](https://accounts.agentsfleet.net/waitlist) · [Create a fleet in the dashboard](https://docs.agentsfleet.net/quickstart) · [Open the dashboard](https://app.agentsfleet.net)
+[Sign up](https://app.agentsfleet.net) · [Create your first fleet](https://docs.agentsfleet.net/quickstart) · [Connect your AI app](https://agentsfleet.net/agents)
 
-[Read the docs as Markdown](https://docs.agentsfleet.net/llms.txt) · [Send work through the API](https://docs.agentsfleet.net/api-reference/introduction)
+Already have a fleet? Copy this prompt into Claude, ChatGPT or Grok Build.
+
+```text
+Connect me to agentsfleet in this app using https://agentsfleet.net/agents. Let me approve access and choose a fleet. Then ask it “What can you help me with?” and show me its reply.
+```
+
+[Manual setup](https://docs.agentsfleet.net/ai-apps#set-up-an-app-by-hand) · [Use the terminal](https://agentsfleet.net/agents#terminal) · [Read the docs as Markdown](https://docs.agentsfleet.net/llms.txt) · [Send work through the API](https://docs.agentsfleet.net/api-reference/introduction)
 
 ## Built with
 
