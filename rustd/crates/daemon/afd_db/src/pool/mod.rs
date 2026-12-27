@@ -89,6 +89,8 @@ pub struct Db {
     /// bootstrap it on a lazy pool, and does not report it back either.
     min_connections: u32,
     waiting: Arc<AtomicU64>,
+    #[cfg(feature = "test-util")]
+    acquires: Arc<AtomicU64>,
 }
 
 impl Db {
@@ -145,6 +147,8 @@ impl Db {
             max_connections,
             min_connections,
             waiting: Arc::new(AtomicU64::new(0)),
+            #[cfg(feature = "test-util")]
+            acquires: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -174,6 +178,7 @@ impl Db {
             max_connections: config.max_connections(),
             min_connections: config.min_connections(),
             waiting: Arc::new(AtomicU64::new(0)),
+            acquires: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -271,6 +276,14 @@ impl Db {
         Arc::ptr_eq(&self.waiting, &other.waiting)
     }
 
+    /// Successful [`Self::acquire`] count on this pool instance alone, isolated
+    /// from sibling tests sharing a single-process test binary.
+    #[cfg(feature = "test-util")]
+    #[must_use]
+    pub fn acquires(&self) -> u64 {
+        self.acquires.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Closes the pool and waits for its connections to drain.
     ///
     /// Named rather than left to `Drop`: closing is asynchronous, `Drop` cannot
@@ -292,5 +305,7 @@ mod tests {
         let second = unreachable_db();
         assert!(first.same_pool(&cloned));
         assert!(!first.same_pool(&second));
+        assert_eq!(first.acquires(), 0);
+        assert_eq!(cloned.acquires(), 0);
     }
 }

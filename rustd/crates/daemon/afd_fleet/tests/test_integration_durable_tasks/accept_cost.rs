@@ -3,10 +3,6 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use af_observability::metrics::declared::database;
-use af_observability::metrics::label::database::{AcquireOutcome, PoolRole};
-use af_observability::semconv::{LABEL_OUTCOME, LABEL_ROLE};
-use af_observability::test_util::Capture;
 use af_wire::durable_task::{DurableTaskBindingItem, DurableTaskBindingsInput};
 use afd_bus::{Received, Subject};
 use afd_db::test_util::statements::{Window, counted_database};
@@ -14,16 +10,6 @@ use afd_fleet::durable_task::DurableTaskLifecycle as _;
 
 use super::fixture::Case;
 use super::task_tools::valid;
-
-fn api_acquires(metrics: &Capture) -> u64 {
-    metrics.histogram_count(
-        database::POOL_ACQUIRE_DURATION.wire_name(),
-        &[
-            (LABEL_ROLE, PoolRole::Api.as_str()),
-            (LABEL_OUTCOME, AcquireOutcome::Acquired.as_str()),
-        ],
-    )
-}
 
 async fn next_task_changed(tail: &mut afd_bus::Subscription) -> (String, u64) {
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -55,11 +41,11 @@ async fn next_task_changed(tail: &mut afd_bus::Subscription) -> (String, u64) {
 async fn bind_fresh_and_replay(
     case: &Case,
     owner: &afd_db::Db,
-    metrics: &Capture,
     tail: &mut afd_bus::Subscription,
 ) -> Uuid7 {
+    let pool = &case.held.fixtures.database;
     let plan = case.plan("accept-cost-fresh", 1);
-    let acq_before = api_acquires(metrics);
+    let acq_before = pool.acquires();
     let window = Window::open(owner).await;
     let fresh = case
         .tasks
@@ -67,7 +53,7 @@ async fn bind_fresh_and_replay(
         .await
         .expect("fresh bind succeeds");
     let fresh_ran = window.close().await;
-    let fresh_acquires = api_acquires(metrics) - acq_before;
+    let fresh_acquires = pool.acquires() - acq_before;
 
     assert!(!fresh.replayed);
     let task_id = fresh
@@ -81,7 +67,7 @@ async fn bind_fresh_and_replay(
     assert_eq!(fresh_ran.total(), 14, "{:?}", fresh_ran.statements());
     assert_eq!(fresh_acquires, 5);
 
-    let acq_before = api_acquires(metrics);
+    let acq_before = pool.acquires();
     let window = Window::open(owner).await;
     let replayed = case
         .tasks
@@ -89,7 +75,7 @@ async fn bind_fresh_and_replay(
         .await
         .expect("replay bind succeeds");
     let replay_ran = window.close().await;
-    let replay_acquires = api_acquires(metrics) - acq_before;
+    let replay_acquires = pool.acquires() - acq_before;
     assert!(replayed.replayed);
     assert_eq!(replayed.items, fresh.items);
     assert_eq!(replay_ran.calls_containing("runner.checkpoints"), 0);
@@ -101,10 +87,10 @@ async fn bind_fresh_and_replay(
 async fn steer_once(
     case: &Case,
     owner: &afd_db::Db,
-    metrics: &Capture,
     task_id: &Uuid7,
     text: &str,
 ) -> (u64, u64, u64) {
+    let pool = &case.held.fixtures.database;
     let steer_source = case.assigned_source().await;
     let steer_input = DurableTaskBindingsInput {
         fencing_token: case.run().fencing_token,
@@ -115,7 +101,7 @@ async fn steer_once(
             text: text.to_owned(),
         }],
     };
-    let acq_before = api_acquires(metrics);
+    let acq_before = pool.acquires();
     let window = Window::open(owner).await;
     let steered = case
         .tasks
@@ -123,7 +109,7 @@ async fn steer_once(
         .await
         .expect("steer accept succeeds");
     let ran = window.close().await;
-    let acquires = api_acquires(metrics) - acq_before;
+    let acquires = pool.acquires() - acq_before;
     assert!(!steered.replayed);
     (
         acquires,
@@ -134,7 +120,6 @@ async fn steer_once(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_durable_task_accept_publishes_version_without_follow_up_read() {
-    let metrics = Capture::install();
     let (lane, owner) = counted_database().await;
     let case = Case::create(&lane).await;
     let mut tail = case
@@ -145,11 +130,10 @@ async fn test_durable_task_accept_publishes_version_without_follow_up_read() {
         .await
         .expect("tail subscribes");
 
-    let task_id = bind_fresh_and_replay(&case, &owner, &metrics, &mut tail).await;
+    let task_id = bind_fresh_and_replay(&case, &owner, &mut tail).await;
     let (first_acquires, first_sql, first_reads) = steer_once(
         &case,
         &owner,
-        &metrics,
         &task_id,
         "focus on the regression test first",
     )
@@ -161,7 +145,6 @@ async fn test_durable_task_accept_publishes_version_without_follow_up_read() {
     let (second_acquires, second_sql, second_reads) = steer_once(
         &case,
         &owner,
-        &metrics,
         &task_id,
         "also keep the test fixture isolated",
     )

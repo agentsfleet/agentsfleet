@@ -2,10 +2,6 @@
 
 use std::borrow::Cow;
 
-use af_observability::metrics::declared::database;
-use af_observability::metrics::label::database::{AcquireOutcome, PoolRole};
-use af_observability::semconv::{LABEL_OUTCOME, LABEL_ROLE};
-use af_observability::test_util::Capture;
 use af_wire::memory::{MemoryDelta, Visibility};
 use af_wire::turn::TurnKind;
 use afd_db::config::DbRole;
@@ -14,16 +10,6 @@ use afd_db::test_util::statements::{self, Window};
 use super::chat::{ASKED_LATER, Chat, FIRST_ANSWER, FIRST_MESSAGE, FOLLOW_UP, first_turn};
 use crate::report_seed::SLICE;
 use crate::support::Fixtures;
-
-fn api_acquires(metrics: &Capture) -> u64 {
-    metrics.histogram_count(
-        database::POOL_ACQUIRE_DURATION.wire_name(),
-        &[
-            (LABEL_ROLE, PoolRole::Api.as_str()),
-            (LABEL_OUTCOME, AcquireOutcome::Acquired.as_str()),
-        ],
-    )
-}
 
 fn learned() -> Vec<MemoryDelta<'static>> {
     vec![
@@ -97,7 +83,6 @@ async fn seed_follow_up_turn(chat: &Chat) -> (af_core::id::Uuid7, afd_fleet::run
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_assign_context_shares_one_pool_checkout_sequentially() {
-    let metrics = Capture::install();
     let fixtures = Fixtures::create_isolated().await;
     let owner = fixtures.open(DbRole::Migrator).await;
     statements::install(&owner).await;
@@ -105,7 +90,7 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
     let (follow_up_id, assigned) = seed_follow_up_turn(&chat).await;
 
     let plane = chat.fixtures.plane();
-    let acquires_before = api_acquires(&metrics);
+    let acquires_before = chat.fixtures.database.acquires();
     let window = Window::open(&owner).await;
     let answer = plane
         .assign_selected(assigned, &chat.runner, chat.fixtures.after(SLICE * 2))
@@ -113,7 +98,7 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
         .expect("follow-up run issues")
         .expect("assigned payload");
     let ran = window.close().await;
-    let acquires = api_acquires(&metrics) - acquires_before;
+    let acquires = chat.fixtures.database.acquires() - acquires_before;
 
     assert_follow_up_payload(&answer, &follow_up_id);
     // `load_assignment_context` runs 5 DB reads here (compaction, finished_before,

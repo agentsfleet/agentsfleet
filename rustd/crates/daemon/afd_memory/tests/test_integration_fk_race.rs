@@ -24,7 +24,7 @@ use jiff::Timestamp;
 use tokio::sync::{Barrier, Notify};
 use tokio_util::sync::CancellationToken;
 
-use crate::test_integration_hybrid::start_stub;
+use crate::test_integration_hybrid::{INGEST_QUEUE_LOCK, start_stub};
 use crate::test_integration_ingest_wake::{IsolatedFixture, scrubbed_turn};
 
 const AT: Timestamp = Timestamp::constant(1_765_000_000, 0);
@@ -202,6 +202,7 @@ impl MemoryBackend for CountingBackend {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_integration_worker_drains_over_batch_limit() {
+    let _guard = INGEST_QUEUE_LOCK.lock().await;
     let fixture = IsolatedFixture::create().await;
     let memories = Memories::new(fixture.database.clone(), Entropy::new());
     let now = af_core::clock::now();
@@ -243,6 +244,7 @@ async fn test_integration_worker_drains_over_batch_limit() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_integration_worker_stops_on_mid_drain_cancel() {
+    let _guard = INGEST_QUEUE_LOCK.lock().await;
     let fixture = IsolatedFixture::create().await;
     let memories = Memories::new(fixture.database.clone(), Entropy::new());
     memories

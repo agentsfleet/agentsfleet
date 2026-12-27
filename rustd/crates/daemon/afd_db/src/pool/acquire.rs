@@ -62,6 +62,11 @@ impl Db {
             first => first,
         };
         observed.answered(&result);
+        #[cfg(feature = "test-util")]
+        if result.is_ok() {
+            self.acquires
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         result
     }
 

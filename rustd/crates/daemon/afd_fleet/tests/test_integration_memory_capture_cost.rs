@@ -9,29 +9,22 @@ use std::borrow::Cow;
 
 use af_core::error_code;
 use af_crypto::entropy::Entropy;
-use af_observability::metrics::declared::{database, memory};
-use af_observability::metrics::label::database::{AcquireOutcome, PoolRole};
-use af_observability::semconv::{LABEL_OUTCOME, LABEL_ROLE};
+use af_observability::metrics::declared::memory;
 use af_observability::test_util::Capture;
 use af_wire::memory::{MemoryDelta, MemoryPushRequest, Visibility};
 use afd_db::config::DbRole;
 use afd_db::test_util::statements::{self, Window};
 use afd_fleet::run::RunService;
 use afd_memory::Memories;
+use tokio::sync::Mutex;
 
 use crate::report_seed::{Held, held, held_in, hold_another};
 use crate::support::Fixtures;
 use crate::test_integration_report_memory::report;
 
-fn api_acquires(metrics: &Capture) -> u64 {
-    metrics.histogram_count(
-        database::POOL_ACQUIRE_DURATION.wire_name(),
-        &[
-            (LABEL_ROLE, PoolRole::Api.as_str()),
-            (LABEL_OUTCOME, AcquireOutcome::Acquired.as_str()),
-        ],
-    )
-}
+/// Serializes tests in this file that assert exact process-wide `memory_push_failures_total`
+/// deltas under single-process `libtest` coverage runs.
+static PUSH_METRIC_LOCK: Mutex<()> = Mutex::const_new(());
 
 fn push_failures(metrics: &Capture) -> u64 {
     metrics.sum(memory::MEMORY_PUSH_FAILURES_TOTAL.wire_name(), &[])
@@ -92,6 +85,7 @@ async fn run_report_window(owner: &afd_db::Db, plane: &RunService, run: &Held) -
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
+    let _guard = PUSH_METRIC_LOCK.lock().await;
     let metrics = Capture::install();
     let fixtures = Fixtures::create_isolated().await;
     let owner = fixtures.open(DbRole::Migrator).await;
@@ -99,14 +93,14 @@ async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
     let run = held_in(fixtures).await;
     let plane = run.fixtures.plane();
 
-    let acq_before = api_acquires(&metrics);
+    let acq_before = run.fixtures.database.acquires();
     let fail_before = push_failures(&metrics);
     let ran = run_report_window(&owner, &plane, &run).await;
     assert_eq!(push_failures(&metrics) - fail_before, 0);
     // Eliminates the unlocked `self.fenced` checkout/query in `capture_for`:
     // api checkouts drop 7 -> 6, total SQL drops 12 -> 11, loops.runs drops 5 -> 4.
     assert_eq!(
-        api_acquires(&metrics) - acq_before,
+        run.fixtures.database.acquires() - acq_before,
         6,
         "{:?}",
         ran.statements()
@@ -141,6 +135,7 @@ async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_capture_for_preserves_run_not_found_refusals() {
+    let _guard = PUSH_METRIC_LOCK.lock().await;
     let metrics = Capture::install();
     let run: Held = held().await;
     let (_other_run, other_fleet) = hold_another(&run).await;
@@ -176,6 +171,7 @@ async fn test_capture_for_preserves_run_not_found_refusals() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_capture_for_preserves_stale_fence_refusals() {
+    let _guard = PUSH_METRIC_LOCK.lock().await;
     let metrics = Capture::install();
     let run: Held = held().await;
     let plane = run.fixtures.plane();
@@ -209,6 +205,7 @@ async fn test_capture_for_preserves_stale_fence_refusals() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_capture_for_counts_push_failed_on_write_fault() {
+    let _guard = PUSH_METRIC_LOCK.lock().await;
     let metrics = Capture::install();
     let fault_run = held().await;
     let (entropy, fault) = Entropy::new_mocked();
