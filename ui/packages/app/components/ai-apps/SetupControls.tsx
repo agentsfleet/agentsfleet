@@ -89,15 +89,12 @@ function SetupAction({resource, inline, manual = false}: {
       <TooltipContent side="right">{COPY_LABEL}</TooltipContent>
     </Tooltip>}
     <PopoverContent aria-label="AI app setup" align={inline ? "center" : "start"} sideOffset={10}
-      className="ph-no-capture grid max-h-[var(--radix-popover-content-available-height)] w-[23rem] gap-4 overflow-y-auto rounded-2xl p-4">
+      className="ph-no-capture grid max-h-[var(--radix-popover-content-available-height)] w-92 gap-4 overflow-y-auto rounded-2xl p-4">
       {details && <>
         <AppChoices selected={app.id} choose={item => {setApp(item); setStatus("");}} />
         <p className="leading-relaxed text-muted-foreground">{app.hint}</p>
       </>}
-      <output className="flex items-start gap-2 font-medium leading-normal empty:hidden">
-        {status && status !== COPY_FAILURE && <CheckCircleIcon aria-hidden="true" size={18} className="mt-px shrink-0 text-primary" />}
-        {status}
-      </output>
+      <CopyStatus status={status} />
       <code className="select-all rounded-lg border border-border bg-muted p-3 font-mono text-label leading-relaxed wrap-anywhere">{value}</code>
       {details ? <Button type="button" onClick={() => void copy(value, app.id, "Copied")}>
         <CopyIcon aria-hidden="true" />{label}
@@ -106,6 +103,13 @@ function SetupAction({resource, inline, manual = false}: {
       </Button>}
     </PopoverContent>
   </Popover>;
+}
+
+function CopyStatus({status}: {status: string}) {
+  return <output className="flex items-start gap-2 font-medium leading-normal empty:hidden">
+    {status && status !== COPY_FAILURE && <CheckCircleIcon aria-hidden="true" size={18} className="mt-px shrink-0 text-primary" />}
+    {status}
+  </output>;
 }
 
 function AppChoices({selected, choose}: {selected: AiApp; choose: (item: typeof AI_APPS[number]) => void}) {

@@ -81,6 +81,7 @@ function ManualSetup() {
   return (
     <details id="manual">
       <summary>Manual setup</summary>
+      <p>Use these steps if your app asks for a Model Context Protocol (MCP) server.</p>
       <div data-options="" hidden>
         <fieldset className="app-choices">
           <legend>Choose your app</legend>
