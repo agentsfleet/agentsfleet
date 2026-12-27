@@ -98,7 +98,7 @@ A fourth surface, **inbound webhooks**, does not use Bearer at all (HMAC-signed 
 
 A fifth surface, the **runner token** (`agt_r`), is the first *machine* principal: a host-resident `agentsfleet-runner` whose principal holds no tenant identity. Same Bearer wire shape and DB-hash lookup, but its own trust plane (`Plane::Runner`). The same guard layer therefore refuses it on every tenant route (see *Runner token* below).
 
-A sixth surface, an **AI app** such as Claude or Cursor, acts for a person who consented to it. See §AI apps over MCP.
+A sixth surface, an **AI app** such as Claude or Grok Build, acts for a person who consented to it. See §AI apps over MCP.
 
 A tenant can register a runner of its own. Its owner is a column on the runner's row, and the token carries no claim for it.
 

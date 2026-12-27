@@ -82,7 +82,7 @@ it("the setup event carries only the app", async () => {
     expect(screen.getByText(resource)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", {name: "Copy server URL"}));
     await waitFor(() => expect(write).toHaveBeenLastCalledWith(resource));
-    fireEvent.click(screen.getByRole("button", {name: "Cursor"}));
+    fireEvent.click(screen.getByRole("button", {name: "Grok Build"}));
     fireEvent.click(screen.getByRole("button", {name: "Copy configuration"}));
     await waitFor(() => expect(captureProductEvent).toHaveBeenLastCalledWith("ai_app_setup_used", {app: "cursor"}));
     expect(write).toHaveBeenLastCalledWith('"agentsfleet": {"url": "' + resource + '"}');

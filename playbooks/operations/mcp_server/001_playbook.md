@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-A person adds `agentsfleet` to an AI app, such as Claude or Cursor, by pasting one address.
+A person adds `agentsfleet` to an AI app, such as Claude or Grok Build (formerly Cursor), by pasting one address.
 The app then calls our Model Context Protocol (MCP) server, and the person decides on our consent page.
 
 This playbook opens that server in one environment, checks it and closes it again.

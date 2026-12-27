@@ -35,7 +35,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Goal (testable):** A first-time user connects their AI app and reads a fleet's reply, starting from the dashboard or the terminal, without asking anyone.
 
-**Problem:** `agentsfleet` runs AI agents called fleets, and people work with them in our dashboard or terminal. `M275_001` built a server that lets Claude, Cursor or another AI app reach those fleets too, over the Model Context Protocol (MCP). `M275_002` wrote how to open it, and §5 opens it. Even then, nobody could find out how:
+**Problem:** `agentsfleet` runs AI agents called fleets, and people work with them in our dashboard or terminal. `M275_001` built a server that lets Claude, Grok Build or another AI app reach those fleets too, over the Model Context Protocol (MCP). `M275_002` wrote how to open it, and §5 opens it. Even then, nobody could find out how:
 
 1. **Nothing says it is possible.** Neither the dashboard nor the command-line interface (CLI) shows the address or mentions it.
 2. **The words point the wrong way.** **MCP servers** in **Apps & tools**, and `agentsfleet mcp add`, both give a fleet someone else's tools. A person who wants their fleets inside Claude finds these first, and they do the opposite.
@@ -48,7 +48,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | Person | Starts | Needs |
 |---|---|---|
 | Uses Claude or ChatGPT, not a developer | the dashboard | to know what to paste, and where, in one look |
-| Uses Claude Code or Cursor | the terminal or the dashboard | one command or one setting that works the first time |
+| Uses Claude Code or Grok Build | the terminal or the dashboard | one command or one setting that works the first time |
 | Came to connect Notion to a fleet | **Apps & tools** | not to be misled by the new feature |
 | Did not start any of this | the approval page, from a link | to see that a stranger is asking, and say no |
 
@@ -171,7 +171,7 @@ These facts hold whatever the design:
 |---|---|
 | Claude | Paste the address at `https://claude.ai/customize/connectors` |
 | Claude Code | `claude mcp add --scope user --transport http agentsfleet <address>`. Without `--scope user` it covers one folder |
-| Cursor | An `mcp.json` entry, `{"mcpServers": {"agentsfleet": {"url": "<address>"}}}`. Pasted over an existing file, it removes the person's other servers |
+| Grok Build (formerly Cursor) | An `mcp.json` entry, `{"mcpServers": {"agentsfleet": {"url": "<address>"}}}`. Pasted over an existing file, it removes the person's other servers |
 | ChatGPT, Visual Studio Code, any other app | The address, where the app asks for a remote MCP server |
 
 A named app stays only once someone has signed in from it. The public guide will be at `https://docs.agentsfleet.net/ai-apps`, one heading for each app, and §5 owns it.
@@ -254,7 +254,7 @@ Evidence gathered after the merge goes into comments on this spec's PR, with no 
 - **Dimension 5.5** — the hostname exposes nothing else → Test `mcp_host_serves_only_mcp` (the same step): `/v1/users/me`, `/v1/workspaces/x/mcp-servers`, `/mcp/x` and `/healthz` on the MCP hostname each return `404`
 - **Dimension 5.6** — the undo works → Test `hostname_removal_leaves_the_api` (manual, by the owner): with the hostname removed, it stops answering and `api-dev` `/readyz` stays green. The owner then restores it
 - **Dimension 5.7** — `aft-env` notices a closed server → Test `aft_env_stops_when_the_server_is_closed` (manual): run while Dimension 5.6 has the hostname removed, step 7 fails and names the hostname. It passes once the owner restores it
-- **Dimension 5.8** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual, by the owner): they paste the address into Claude and Cursor, send a message from each and read the reply
+- **Dimension 5.8** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual, by the owner): they paste the address into Claude and Grok Build, send a message from each and read the reply
 - **Dimension 5.9** — the other apps people use sign in → Test `known_apps_sign_in` (manual, by the owner): one attempt each from Claude Code, ChatGPT and Visual Studio Code. A screenshot shows the answered tool call, or Clerk's refusal. A refusal is fixed in a change of its own
 - **Dimension 5.10** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
 - **Dimension 5.11** — Track J of `aft-readiness` holds → Test `track_j_passes_on_development` (manual): the comment carries the turn identifier of the reply, the read-only person's tool list without `post_fleet_message`, and the `UZ-AUTH-001` refusal
@@ -266,7 +266,7 @@ The daemon's public discovery document stays unchanged. The dashboard adds `GET 
 
 The website reads `GET /agents/discovery` through a rewrite to hosted discovery. The dashboard prompt names its own deployment, so an agent never substitutes the hosted server.
 
-`agentsfleet ai-apps [app] [--json]` accepts `claude`, `claude-code`, `cursor`, `chatgpt`, `vscode` or `other` (default). JSON success returns only `{"resource":"https://mcp.example.test/mcp"}`. Text includes the value to copy and the next step.
+`agentsfleet ai-apps [app] [--json]` accepts `claude`, `claude-code`, `grok-build` (alias `cursor`), `chatgpt`, `vscode` or `other` (default). JSON success returns only `{"resource":"https://mcp.agentsfleet.net/mcp"}`. Text includes the value to copy and the next step.
 
 ## Failure Modes
 
@@ -309,7 +309,7 @@ The website reads `GET /agents/discovery` through a rewrite to hosted discovery.
 | R6 | The audit reaches the new pages (§4) | `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts` | exit 0 | P0 | |
 | R7 | The hostname serves only MCP (§5) | `curl -s -o /dev/null -w "%{http_code}" https://mcp-dev.agentsfleet.net/v1/workspaces/x/mcp-servers` | `404` | P0 | |
 | R8 | Apps publish their identity (§5) | `bash -c 'mkdir -p .tmp && curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.code_challenge_methods_supported \| index(\"S256\") != null)" .tmp/issuer.json'` | `true` | P0 | |
-| R9 | The owner connected Claude, Cursor and an app Clerk had never seen (§5) | `gh pr view <SPEC_PR> --json comments --jq ".comments[].body"` | three screenshots, each with a fleet's reply | P0 | |
+| R9 | The owner connected Claude, Grok Build and an app Clerk had never seen (§5) | `gh pr view <SPEC_PR> --json comments --jq ".comments[].body"` | three screenshots, each with a fleet's reply | P0 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
@@ -325,7 +325,7 @@ N/A: no files deleted.
 - **Rauthy.** `M275_003` proved the same sign-in there, by test.
 - **Production.** The founding playbook for the first production deploy opens it.
 - **`aft-readiness`'s other new cases.** They run in its next run, because they spend money and the owner names that budget.
-- **Listing in Claude's, Cursor's or ChatGPT's directories.** Each vendor reviews separately, after real use. The research may recommend one.
+- **Listing in Claude's, Grok Build's or ChatGPT's directories.** Each vendor reviews separately, after real use. The research may recommend one.
 - **A page listing connected apps with a disconnect button.** The provider interface it needs was not found documented.
 - **One-click install links,** until a vendor documents one again.
 
@@ -383,3 +383,4 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 03:55 PM IST (10:25 AM UTC)): "and the design you showed me above has mcp.example.com which is incorrect?" — context: Preview with the verified development address. Retain discovery as the only source in product code.
 - > Owner (Indy, Dec 27, 2026: 03:58 PM IST (10:28 AM UTC)): "also would the documentation (docs) repo will need an update too? use the inspiration from others to do so" — context: Prepare the companion guide, linked from the docs home and CLI, with one setup prompt, per-app alternatives and a first reply check. Publish only after real sign-ins.
 - > Owner (Indy, Dec 27, 2026: 04:06 PM IST (10:36 AM UTC)): "is everything polished, the mcp for production is mcp.agentsfleet.net/mcp" — context: Production samples and docs use the configured production endpoint. Product controls still read discovery. Check doubled text at narrow widths.
+- > Owner (Indy, Dec 27, 2026: 04:09 PM IST (10:39 AM UTC)): "is it cursor or grok build" — context: Naming question. The vendor renamed Cursor to Grok Build on 2026-11-30. Use Grok Build in setup with former-name guidance. Keep cursor as a compatible command argument and analytics value.

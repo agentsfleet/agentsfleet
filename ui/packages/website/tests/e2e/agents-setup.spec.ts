@@ -21,6 +21,10 @@ for (const width of [320, 390, 1440]) {
     await expect(manual.getByRole("button", { pressed: true })).toHaveText("Claude Code");
     await manual.getByRole("button", {name: "Copy"}).click();
     await expect.poll(clipboard).toBe("claude mcp add --scope user --transport http agentsfleet " + resource);
+    await manual.getByRole("button", {name: "Grok Build"}).click();
+    await expect(manual.locator("[data-hint]")).toContainText(".cursor/mcp.json");
+    await manual.getByRole("button", {name: "Copy"}).click();
+    await expect.poll(clipboard).toBe('"agentsfleet": {"url": "' + resource + '"}');
     await page.getByRole("region", {name: "Use the terminal"}).getByRole("button", {name: "Copy"}).click();
     await expect.poll(clipboard).toBe("curl -fsSL https://agentsfleet.dev | bash");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

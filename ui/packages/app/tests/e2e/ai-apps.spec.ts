@@ -37,7 +37,7 @@ for (const width of [320, 390, 1440]) {
     for (const [app, value] of [
       ["Other app", resource], ["Claude", resource],
       ["Claude Code", "claude mcp add --scope user --transport http agentsfleet " + resource],
-      ["Cursor", '"agentsfleet": {"url": "' + resource + '"}'],
+      ["Grok Build", '"agentsfleet": {"url": "' + resource + '"}'],
       ["ChatGPT", resource], ["VS Code", resource],
     ] as const) {
       const choice = panel.getByRole("button", {name: app, exact: true});
