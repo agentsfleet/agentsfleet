@@ -17,6 +17,7 @@
 
 import { describe, it, beforeAll, afterAll } from "bun:test";
 import assert from "node:assert/strict";
+import os from "node:os";
 import { runFleetctl, composeEnv } from "./fixtures/cli.js";
 import { UNROUTABLE_API_URL } from "./fixtures/constants.ts";
 import { makeStubbedStateDir, type StubbedStateDir } from "./fixtures/state-dir.ts";
@@ -44,7 +45,11 @@ const FIX_LINE = /^(suggestion|usage)\s{2,}(.+)$/;
 // which is a command name, not evidence of a socket.
 const CONNECTION_MARKERS = /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|fetch failed/i;
 const EXIT_VALIDATION = EXIT_CODE.ValidationError;
-const SUBPROCESS_CONCURRENCY = 8;
+const SUBPROCESS_CONCURRENCY = Math.max(2, Math.min(8, os.availableParallelism()));
+// `test/setup.ts` calls `setDefaultTimeout(15_000)`, which overrides
+// `run-lane.ts`'s `--timeout` for hooks. Batched subprocess hooks need
+// explicit headroom on 4-vCPU runners while 4 spec files run concurrently.
+const BATCH_HOOK_TIMEOUT_MS = 120_000;
 
 // A syntactically valid but never-honoured credential. The auth guard runs
 // BEFORE handler-side argument validation, so an empty state directory would
@@ -132,7 +137,7 @@ describe("missing required positional", () => {
   beforeAll(async () => {
     const entries = await mapLimit(REQUIRES_POSITIONAL_ARG, SUBPROCESS_CONCURRENCY, async (row) => [row.args.join(" "), await reject(row.args)] as const);
     for (const [k, v] of entries) results.set(k, v);
-  });
+  }, BATCH_HOOK_TIMEOUT_MS);
   for (const row of REQUIRES_POSITIONAL_ARG) {
     const label = row.args.join(" ");
     it(`"${label}" rejects in the house shape`, () => {
@@ -150,7 +155,7 @@ describe("missing option value", () => {
   beforeAll(async () => {
     const entries = await mapLimit(MISSING_OPTION_VALUE, SUBPROCESS_CONCURRENCY, async (args) => [args.join(" "), await reject(args)] as const);
     for (const [k, v] of entries) results.set(k, v);
-  });
+  }, BATCH_HOOK_TIMEOUT_MS);
   for (const args of MISSING_OPTION_VALUE) {
     const label = args.join(" ");
     it(`"${label}" rejects in the house shape`, () => {
@@ -164,7 +169,7 @@ describe("missing required option", () => {
   beforeAll(async () => {
     const entries = await mapLimit(MISSING_REQUIRED_OPTION, SUBPROCESS_CONCURRENCY, async (args) => [args.join(" "), await reject(args)] as const);
     for (const [k, v] of entries) results.set(k, v);
-  });
+  }, BATCH_HOOK_TIMEOUT_MS);
   for (const args of MISSING_REQUIRED_OPTION) {
     const label = args.join(" ");
     it(`"${label}" rejects in the house shape`, () => {
@@ -178,7 +183,7 @@ describe("handler-validated required flag", () => {
   beforeAll(async () => {
     const entries = await mapLimit(HANDLER_VALIDATED_REQUIRED_FLAG, SUBPROCESS_CONCURRENCY, async (args) => [args.join(" "), await reject(args)] as const);
     for (const [k, v] of entries) results.set(k, v);
-  });
+  }, BATCH_HOOK_TIMEOUT_MS);
   for (const args of HANDLER_VALIDATED_REQUIRED_FLAG) {
     const label = args.join(" ");
     it(`"${label}" rejects in the same shape every other row uses`, () => {
@@ -192,7 +197,7 @@ describe("malformed identifier", () => {
   beforeAll(async () => {
     const entries = await mapLimit(MALFORMED_ID_INVOCATIONS, SUBPROCESS_CONCURRENCY, async (args) => [args.join(" "), await reject(args)] as const);
     for (const [k, v] of entries) results.set(k, v);
-  });
+  }, BATCH_HOOK_TIMEOUT_MS);
   for (const args of MALFORMED_ID_INVOCATIONS) {
     const label = args.join(" ");
     it(`"${label}" is rejected client-side in the house shape`, () => {
@@ -211,7 +216,7 @@ describe("invalid-format identifier — client-side rejection with validator ste
     const entries = await mapLimit(cases, SUBPROCESS_CONCURRENCY, async ({ row, sample, label }) =>
       [label, await runFleetctl([...row.args, sample, "--json"], { env: env() })] as const);
     for (const [k, v] of entries) results.set(k, v);
-  });
+  }, BATCH_HOOK_TIMEOUT_MS);
   for (const { row, sample, label } of cases) {
     it(`"${label}" rejects client-side without touching the network`, () => {
       const result = requireEntry(results, label);
@@ -264,7 +269,7 @@ describe("group nodes print help that survives a pipe", () => {
       else if (job.kind === "json") jsonResults.set(job.label, res);
       else helpResults.set(job.label, res);
     }
-  });
+  }, BATCH_HOOK_TIMEOUT_MS);
   for (const args of GROUP_NODES) {
     const label = args.join(" ");
     it(`"${label}" writes help to stdout at exit 0`, () => {
