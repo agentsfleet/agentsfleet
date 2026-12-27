@@ -100,8 +100,8 @@ async function checkMemories(page: Page, isMobile: boolean, {changes, requested,
   await expect(date).toHaveAttribute("aria-label", /^Updated /);
   await expect(date).toHaveText(/Dec 1[56], 2026/);
   expect(await memories.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-  const y = (await date.boundingBox())!.y;
-  expect(Math.abs((await label.boundingBox())!.y - y)).toBeLessThan(6);
+  const y = await date.evaluate(node => node.getBoundingClientRect().y);
+  expect(Math.abs(await label.evaluate(node => node.getBoundingClientRect().y) - y)).toBeLessThan(6);
   if (!isMobile) await checkDate(page);
   expect(await memories.boundingBox()).toEqual(before);
   await memories.getByRole("button", {name: "Show more memories"}).click();
@@ -128,7 +128,7 @@ async function checkMemories(page: Page, isMobile: boolean, {changes, requested,
 async function checkDate(page: Page) {
   const date = page.getByRole("dialog").locator("time").first();
   const text = page.getByText("Use the support queue.", {exact: true});
-  expect(Math.abs((await text.boundingBox())!.y - (await date.boundingBox())!.y)).toBeLessThan(6);
+  expect(Math.abs(await text.evaluate(node => node.getBoundingClientRect().y) - await date.evaluate(node => node.getBoundingClientRect().y))).toBeLessThan(6);
   const tooltip = page.getByRole("tooltip");
   await date.hover();
   await expect(tooltip).toHaveText(/^Updated Dec 1[56], 2026.*[0-9]:[0-9]{2}/);

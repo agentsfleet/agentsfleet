@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@agentsfleet/design-system";
+import { FLEET_DETAIL } from "@/tests/helpers/fleet-fixtures";
 import { FleetActions } from "./FleetActions";
 import { useMemorySharing } from "./MemorySharing";
 
@@ -111,7 +112,7 @@ it("permits retry after transport loss and blocks overlapping saves", async () =
   expect(sharing().getAttribute("aria-disabled")).toBe("true");
   await user.click(sharing());
   expect(save.mock.calls).toHaveLength(1);
-  read.mockResolvedValueOnce({memory_access: OFF});
+  read.mockResolvedValueOnce({...FLEET_DETAIL, memory_access: OFF});
   pending.reject(new Error("Connection lost"));
   await screen.findByRole("alert");
   await user.click(sharing());
@@ -277,7 +278,7 @@ it.each([401, 403, 404])("clears private memories when the next page returns %s"
 // why_new=the earlier transport test exercises a rejected write; seam=action and fleet read; no_claim=server durability.
 it("checks a lost response without repeating a committed change", async () => {
   save.mockRejectedValueOnce(new Error("Disconnected"));
-  read.mockResolvedValueOnce({memory_access: ON});
+  read.mockResolvedValueOnce({...FLEET_DETAIL, memory_access: ON});
   const user = userEvent.setup({delay: null});
   render(menu()); await browse(user);
   await user.click(sharing());
@@ -290,8 +291,8 @@ it("checks a lost response without repeating a committed change", async () => {
 // Value: protects=an unknown outcome can be checked securely; fails_when=check writes again or shows a guessed result;
 // why_new=no prior failed read after a save; seam=action and fleet read; no_claim=the server status.
 it("shows an unconfirmed setting until a read succeeds", async () => {
-  save.mockResolvedValueOnce({ok: false, status: 503});
-  read.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({memory_access: ON});
+  save.mockResolvedValueOnce({ok: false, status: 503, error: "Unavailable"});
+  read.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({...FLEET_DETAIL, memory_access: ON});
   const user = userEvent.setup({delay: null});
   render(menu()); await browse(user);
   await user.click(sharing());
