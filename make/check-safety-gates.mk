@@ -74,5 +74,9 @@ check-deploy-safety: check-runner-collector-admission  ## shellcheck + every *_t
 	@bash deploy/local/linux_test.sh
 
 check-runner-collector-admission:  ## Prove the root-only receiver boundary in an isolated network namespace
-	@docker build --tag agentsfleet-runner-collector-admission-test --file deploy/baremetal/runner-collector-admission.Dockerfile deploy/baremetal
+	@if [ "$${ADMISSION_IMAGE_CACHED:-0}" = "1" ] && docker image inspect agentsfleet-runner-collector-admission-test >/dev/null 2>&1; then \
+	  echo "✓ [deploy-safety] reusing cached agentsfleet-runner-collector-admission-test image"; \
+	else \
+	  docker build --tag agentsfleet-runner-collector-admission-test --file deploy/baremetal/runner-collector-admission.Dockerfile deploy/baremetal; \
+	fi
 	@docker run --rm --network=none --cap-add=NET_ADMIN --env NO_PROXY=127.0.0.1,localhost --mount "type=bind,src=$(CURDIR),dst=/repository,readonly" agentsfleet-runner-collector-admission-test

@@ -4,7 +4,7 @@ name: warm-cache
 # shards save only on it. No workflow ran a pull request's selections on main,
 # so a new branch started every Rust lane from a cold cache. This job runs on
 # main and compiles the unit shards' test binaries without executing them, so
-# the shared `rustd-unit` cache is saved there for pull requests to restore.
+# the shared `rustd-unit-v2` cache is saved there for pull requests to restore.
 #
 # It compiles and never runs a test: a second test run on main buys nothing.
 on:
@@ -207,10 +207,15 @@ jobs:
       - name: Compile e2e and daemon instrumented dependencies without running tests
         working-directory: rustd
         run: |
-          coverage_env="$(cargo llvm-cov show-env --sh)"; eval "$coverage_env"
-          export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
-          cargo test --no-run --locked --all-features -p af_e2e -p agentsfleetd
-          cargo build --locked --all-features --bin agentsfleetd --bin agentsfleet-recovery-fixture
+          (
+            coverage_env="$(cargo llvm-cov show-env --sh)"; eval "$coverage_env"
+            export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+            cargo test --no-run --locked --all-features -p af_e2e -p agentsfleetd
+            cargo build --locked --all-features --bin agentsfleetd --bin agentsfleet-recovery-fixture
+          )
+          # Prune workspace test binaries from target/llvm-cov-target before rust-cache saves
+          # so the cached archive carries only third-party instrumented dependencies.
+          cargo llvm-cov clean --locked --workspace
 
   warm-rustd-coverage-runner:
     runs-on: ubuntu-24.04
@@ -236,10 +241,13 @@ jobs:
       - name: Compile runner, guest and guffbolt instrumented dependencies without running tests
         working-directory: rustd
         run: |
-          coverage_env="$(cargo llvm-cov show-env --sh)"; eval "$coverage_env"
-          export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
-          cargo test --no-run --locked --all-features -p agentsfleet_runner -p afg_agent -p afg_entry -p guffbolt -p guffbolt-ai
-          cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-runner --example kernel_lane
+          (
+            coverage_env="$(cargo llvm-cov show-env --sh)"; eval "$coverage_env"
+            export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+            cargo test --no-run --locked --all-features -p agentsfleet_runner -p afg_agent -p afg_entry -p guffbolt -p guffbolt-ai
+            cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-runner --example kernel_lane
+          )
+          cargo llvm-cov clean --locked --workspace
 
   # Warm the one shared Playwright Chromium cache (~307 MiB) keyed by OS + arch +
   # Playwright version so every PR browser lane (dry, dry-smoke, acceptance, and
@@ -251,3 +259,29 @@ jobs:
       - uses: ./.github/actions/setup-bun-playwright
         with:
           working-directory: ui/packages/app
+
+  # Warm the receiver-admission Docker image cache read by lint.yml / safety-gates
+  # so first-push PRs skip the ~40s apt-get image build.
+  warm-admission-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore cached receiver-admission Docker image
+        id: admission-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/admission-image.tar.gz
+          key: admission-image-v1-${{ hashFiles('deploy/baremetal/runner-collector-admission.Dockerfile') }}
+      - name: Build and export receiver-admission Docker image on cache miss
+        if: steps.admission-cache.outputs.cache-hit != 'true'
+        run: |
+          docker build --tag agentsfleet-runner-collector-admission-test \
+            --file deploy/baremetal/runner-collector-admission.Dockerfile deploy/baremetal
+          docker save agentsfleet-runner-collector-admission-test | gzip -1 > "$RUNNER_TEMP/admission-image.tar.gz"
+      - name: Save receiver-admission Docker image cache on a miss
+        if: steps.admission-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/admission-image.tar.gz
+          key: ${{ steps.admission-cache.outputs.cache-primary-key }}
