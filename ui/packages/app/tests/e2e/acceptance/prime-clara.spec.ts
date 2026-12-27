@@ -18,11 +18,12 @@ import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
 import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
+import { artifactPath, ArtifactSchema } from "@/lib/api/turn-download";
 import { fixtureSubject, signedInContext } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { Accepted, awaitTerminalTurn } from "./fixtures/chat-walk";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
-import { assertPassed, classifyTerminalTurn, TURN_KIND_CHAT } from "./fixtures/execution";
+import { assertPassed, classifyTerminalTurn, readTerminalTurn, TURN_KIND_CHAT } from "./fixtures/execution";
 import { createFixtureFleet } from "./fixtures/fleet-create";
 import { expectSidebarFleetState } from "./fixtures/lifecycle";
 import { workspaceHref } from "./fixtures/nav";
@@ -217,18 +218,24 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     const calls = browserTurn.tool_calls?.calls ?? [];
     const opened = calls.findIndex((call) => call.name === "browser_open" && call.status === "succeeded");
     const clicked = calls.findIndex((call) => call.name === "browser" && call.status === "succeeded" && call.arguments.action === "click");
-    const shot = calls.findIndex((call) => call.name === "screenshot" && call.status === "succeeded");
+    const shot = calls.findLastIndex((call) => call.name === "screenshot" && call.status === "succeeded");
     expect(opened).toBeGreaterThanOrEqual(0);
     expect(clicked).toBeGreaterThan(opened);
     expect(shot).toBeGreaterThan(clicked);
     expect(calls[clicked]?.sources).toContainEqual({ url: DESTINATION, title: TITLE });
     expect(browserTurn.response_text).toContain(TITLE);
-    const file = browserTurn.artifacts?.find((item) => item.reference === "/workspace/screenshot.png");
-    if (!file?.available) throw new Error("The browser turn did not publish the requested PNG");
 
+    const turnId = browserTurn.turn_id;
     await page.reload();
-    const link = page.getByRole("log", { name: "Chat" }).getByRole("link", { name: "Save as… screenshot.png" });
-    await expect(link).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
+    const link = page.getByRole("log", { name: "Chat" })
+      .getByRole("link", { name: "Save as… screenshot.png", exact: true })
+      .and(page.locator(`a[href*="/turns/${turnId}/artifacts/"]`));
+    await expect(link).toBeVisible({ timeout: ANSWER_TIMEOUT_MS });
+    const href = await link.getAttribute("href");
+    const delivered = await readTerminalTurn(PRIME_PERSON, workspaceId, fleetId, { turn_id: turnId });
+    const file = ArtifactSchema.array().parse(delivered?.artifacts).find((item) =>
+      href === `/live${artifactPath({ workspaceId, fleetId, turnId, artifactId: item.id })}`);
+    if (!file?.available) throw new Error("The browser turn did not publish the requested PNG");
     const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
     expect(download.suggestedFilename()).toBe("screenshot.png");
     const bytes = readFileSync(await download.path());

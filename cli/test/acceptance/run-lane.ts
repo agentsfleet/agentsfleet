@@ -20,10 +20,12 @@ const TERMINAL_OUTCOME = {
 
 export const BUN_TEST_TIMEOUT_MS = 120_000;
 const PREFLIGHT_TIMEOUT_MS = 120_000;
-// Strict timeout ladder: BUN_TEST_TIMEOUT_MS (120s) < prime-sam-live combined
-// setup+step budget (600s + 792s = 1392s) < FILE_PROCESS_TIMEOUT_MS (1500s)
-// < CI workflow job timeout (35m).
-export const FILE_PROCESS_TIMEOUT_MS = 1_500_000;
+// Strict timeout ladder: BUN_TEST_TIMEOUT_MS (120s) < FILE_PROCESS_TIMEOUT_MS
+// (900s) < smallest CI acceptance-cli job timeout (`deploy-dev-acceptance.yml:153`
+// `timeout-minutes: 20` = 1200s; `post-release.yml:89` `timeout-minutes: 25` =
+// 1500s), so run-lane.ts reaps a wedged spec and revokes cached sessions before
+// CI cancels the job.
+export const FILE_PROCESS_TIMEOUT_MS = 900_000;
 const SUMMARY_TAIL_MAX_CHARACTERS = 64 * 1024;
 const PREFLIGHT_ENTRYPOINT = "test/acceptance/global-setup.ts";
 const LIVE_TEARDOWN_PRELOAD = "./test/acceptance/global-teardown.ts";

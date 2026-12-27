@@ -188,6 +188,7 @@ describe("CLI acceptance lane membership", () => {
 
   it("kills timed-out child processes with SIGKILL and returns exit code 124", async () => {
     expect(FILE_PROCESS_TIMEOUT_MS).toBeGreaterThan(BUN_TEST_TIMEOUT_MS);
+    expect(FILE_PROCESS_TIMEOUT_MS).toBeLessThan(20 * 60_000);
     const result = await executeAndStream(["bun", "-e", "await Bun.sleep(10_000);"], 150);
     expect(result.exitCode).toBe(124);
   });
