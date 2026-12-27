@@ -316,11 +316,11 @@ impl sqlx::error::DatabaseError for StubDbError {
 fn db_err_classifies_sqlstate_codes() {
     assert!(matches!(
         super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("53300")))),
-        crate::BackendError::Datastore { refused: false, .. }
+        BackendError::Datastore { refused: false, .. }
     ));
     assert!(matches!(
         super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("22P02")))),
-        crate::BackendError::Datastore { refused: true, .. }
+        BackendError::Datastore { refused: true, .. }
     ));
     // A read-only server during a failover, and a privilege missing after a
     // deploy: neither is the turn's fault, so neither gives it up.
