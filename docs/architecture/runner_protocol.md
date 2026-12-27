@@ -136,6 +136,14 @@ The daemon reuses that `runner.connections` row in place so live attempts retain
 A clean restart omits `connection_id`.
 When a new connection replaces the old one, the daemon expires the previous connection's attempts and closes its socket with `UZ-RUN-021`.
 
+Both [expiry](../../rustd/crates/daemon/afd_runner/src/connections/reap_expired.sql) and [restart](../../rustd/crates/daemon/afd_runner/src/connections/reap_superseded.sql) find threads through two links.
+A thread can still point to the old connection, or an active run on that connection can name the thread.
+The daemon locks those threads in order and releases only those the old connection still owns.
+
+If another worker takes over during cleanup, the new run keeps its thread.
+The daemon meters the old run up to the earlier of heartbeat expiry and connection closure.
+Repeating cleanup leaves the wallet balance unchanged.
+
 Archive and delete save the cancellation before sending it. `Down::HeartbeatAck.cancel_attempts` and reconnect carry that saved decision if an immediate `Down::Cancel` frame is lost. Revoking or rotating a token fences new grants before the old socket notices.
 
 During a daemon drain, the daemon stops assigning runs and answers accepted requests. It then sends `go_away` and closes. The runner reconnects with its `connection_id` and pending results still in memory.

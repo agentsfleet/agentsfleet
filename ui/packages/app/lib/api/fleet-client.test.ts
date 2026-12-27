@@ -14,7 +14,10 @@ function stub(...answers: Response[]): Call[] {
   vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {calls.push({path, init}); return queue.shift() ?? response({}, 500);}));
   return calls;
 }
-const memory = (key: string, category: string, writer = FLEET_ID) => ({key, content: `${key} — 東京 🦉`, category, updated_at: "2026-11-24T10:00:00Z", visibility: "fleet", writer_fleet_id: writer});
+const memory = (key: string, category: string, writer = FLEET_ID) => ({
+  key, content: `${key} — 東京 🦉`, category, updated_at: "2026-11-24T10:00:00Z",
+  visibility: writer === FLEET_ID ? "fleet" : "workspace", writer_fleet_id: writer,
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("creating a fleet from its first message", () => {
@@ -84,13 +87,34 @@ describe("the lists beside a fleet's chat", () => {
     expect(await readSchedules(WORKSPACE, FLEET_ID, signal())).toEqual([SCHEDULE, later]);
     expect(calls.map(call => call.path)).toEqual(["", "?starting_after=a", "?starting_after=b"].map(query => `${BASE}/${FLEET_ID}/schedules${query}`));
   });
-  it("walks every memory page and keeps only this fleet's own core entries", async () => {
+  it("requests core entries on every page and keeps only this fleet's own pins", async () => {
+    const owner = signal();
     const calls = stub(
-      response({items: [memory("evidence", "core"), memory("note", "note")], total: 4, next_cursor: "note"}),
-      response({items: [memory("shared", "core", OTHER_FLEET), memory("links", "core")], total: 4, next_cursor: null}),
+      response({items: [memory("evidence", "core"), memory("shared/+", "core", OTHER_FLEET)], total: 2, next_cursor: `2026-11-24T09:59:00Z:${OTHER_FLEET}:shared/+`}),
+      response({items: [memory("note", "note"), memory("links", "core")], total: 2, next_cursor: `2026-11-24T09:58:00Z:${FLEET_ID}:links`}),
+      response({items: [], total: 0, next_cursor: null}),
     );
-    expect((await readPinnedMemory(WORKSPACE, FLEET_ID, signal())).map(entry => entry.key)).toEqual(["evidence", "links"]);
-    expect(calls.map(call => call.path)).toEqual([`${BASE}/${FLEET_ID}/memories`, `${BASE}/${FLEET_ID}/memories?starting_after=note`]);
+    expect((await readPinnedMemory(WORKSPACE, FLEET_ID, owner)).map(entry => entry.key)).toEqual(["evidence", "links"]);
+    const path = `${BASE}/${FLEET_ID}/memories?category=core`;
+    expect(calls.map(call => call.path)).toEqual([
+      path,
+      `${path}&starting_after=2026-11-24T09%3A59%3A00Z%3A${OTHER_FLEET}%3Ashared%2F%2B`,
+      `${path}&starting_after=2026-11-24T09%3A58%3A00Z%3A${FLEET_ID}%3Alinks`,
+    ]);
+    for (const call of calls) expect(call.init.signal).toBe(owner);
+  });
+  it("rejects a dropped page and retries the filtered list from the beginning", async () => {
+    const dropped = new TypeError("connection interrupted");
+    const current = memory("current", "core");
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(response({items: [memory("stale", "core")], total: 1, next_cursor: `2026-11-24T09:59:00Z:${FLEET_ID}:stale`}))
+      .mockRejectedValueOnce(dropped)
+      .mockResolvedValueOnce(response({items: [current], total: 1, next_cursor: null}));
+    vi.stubGlobal("fetch", fetchPage);
+    await expect(readPinnedMemory(WORKSPACE, FLEET_ID, signal())).rejects.toMatchObject({name: "RequestFailed", status: 502, cause: dropped});
+    expect(await readPinnedMemory(WORKSPACE, FLEET_ID, signal())).toEqual([current]);
+    const path = `${BASE}/${FLEET_ID}/memories?category=core`;
+    expect(fetchPage.mock.calls.map(([url]) => url)).toEqual([path, `${path}&starting_after=2026-11-24T09%3A59%3A00Z%3A${FLEET_ID}%3Astale`, path]);
   });
   it("refuses a memory list that repeats its cursor", async () => {
     stub(response({items: [], total: 0, next_cursor: "same"}), response({items: [], total: 0, next_cursor: "same"}));
