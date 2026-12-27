@@ -21,7 +21,7 @@ import { directVoidOrAction } from "@/lib/auth/browser-api";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 import { EVENTS } from "@/lib/analytics/events";
 import { presentErrorString } from "@/lib/errors";
-import { MemorySharing, type Sharing } from "./MemorySharing";
+import { MemorySharing, type Sharing, warnMemoryRequest } from "./MemorySharing";
 import {
   MEMORY_EMPTY_DESCRIPTION,
   MEMORY_EMPTY_TITLE,
@@ -176,7 +176,10 @@ function MemoryBrowser({workspaceId, fleetId, canForget}: {workspaceId: string; 
       }
       if (next) seen.current.add(next);
       setState(prev => ({status: "ready", entries: [...prev.entries, ...items], cursor: next}));
-    }).catch(() => fail("Saved memories could not be loaded."));
+    }).catch(() => {
+      if (current) warnMemoryRequest("list");
+      fail("Saved memories could not be loaded.");
+    });
     return () => {current = false;};
   }, [workspaceId, fleetId, cursor, status]);
   const load = () => setState({entries, cursor, status: "loading"});

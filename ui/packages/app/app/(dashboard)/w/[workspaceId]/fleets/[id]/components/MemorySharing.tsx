@@ -3,10 +3,16 @@
 import type { MemoryAccess } from "@/lib/types";
 import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Button, Label, Switch } from "@agentsfleet/design-system";
+import { EVENTS, type EventProps } from "@/lib/analytics/events";
+import { captureProductEvent } from "@/lib/analytics/posthog";
 import { isDefiniteRefusal } from "@/lib/api/errors";
 import { readFleetDetail } from "@/lib/api/fleet-client";
 import { presentErrorString } from "@/lib/errors";
 import { setMemoryAccessAction } from "@/app/(dashboard)/w/[workspaceId]/fleets/actions";
+
+export function warnMemoryRequest(operation: EventProps[typeof EVENTS.fleet_memory_request_failed]["operation"]) {
+  captureProductEvent(EVENTS.fleet_memory_request_failed, {level: "warn", operation});
+}
 
 export type Sharing = ReturnType<typeof useMemorySharing>;
 
@@ -53,7 +59,10 @@ export function useMemorySharing(workspaceId: string, fleetId: string, initial: 
     inFlight.current = true; setSaving(true); setNotice(null);
     try {
       if (enabled !== undefined) {
-        const result = await setMemoryAccessAction(workspaceId, fleetId, {read: enabled, publish: enabled}).catch(() => null);
+        const result = await setMemoryAccessAction(workspaceId, fleetId, {read: enabled, publish: enabled}).catch(() => {
+          warnMemoryRequest("save");
+          return null;
+        });
         if (result?.ok) {setAccess(result.data); return;}
         if (result && isDefiniteRefusal(result.status)) {
           if (latest.current !== initial) setAccess(latest.current);
@@ -67,7 +76,10 @@ export function useMemorySharing(workspaceId: string, fleetId: string, initial: 
       if (enabled !== undefined && (detail.memory_access.read !== enabled || detail.memory_access.publish !== enabled)) {
         setNotice("Memory sharing didn’t change. Try again.");
       }
-    } catch {setAccess(undefined);}
+    } catch {
+      if (!signal.aborted) warnMemoryRequest("confirm");
+      setAccess(undefined);
+    }
     finally {inFlight.current = false; setSaving(false);}
   };
   return {access: initial ? access : undefined, editable: !!initial, notice, saving, change};

@@ -2,15 +2,18 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@agentsfleet/design-system";
+import { EVENTS } from "@/lib/analytics/events";
 import { FLEET_DETAIL } from "@/tests/helpers/fleet-fixtures";
 import { FleetActions } from "./FleetActions";
 import { useMemorySharing } from "./MemorySharing";
 
+const capture = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/analytics/posthog", () => ({captureProductEvent: capture}));
 const {save, list, refresh, read} = vi.hoisted(() => ({save: vi.fn(), list: vi.fn(), refresh: vi.fn(), read: vi.fn()}));
 vi.mock("@/lib/api/fleet-client", () => ({readFleetDetail: read}));
 vi.mock("../../actions", () => ({setMemoryAccessAction: save, listFleetMemoriesAction: list, forgetMemoryAction: vi.fn()}));
 vi.mock("next/navigation", () => ({useRouter: () => ({refresh})}));
-beforeEach(() => {read.mockReset(); save.mockReset(); list.mockReset().mockResolvedValue({ok: true, data: {total: null, items: [], next_cursor: null}}); refresh.mockReset();});
+beforeEach(() => {capture.mockReset(); read.mockReset(); save.mockReset(); list.mockReset().mockResolvedValue({ok: true, data: {total: null, items: [], next_cursor: null}}); refresh.mockReset();});
 afterEach(cleanup);
 const OFF = {read: false, publish: false};
 const ON = {read: true, publish: true};
@@ -24,6 +27,13 @@ async function browse(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", {name: "Fleet actions"}));
   await user.click(screen.getByRole("menuitem", {name: "Saved memories"}));
   await screen.findByRole("dialog", {name: "Saved memories"});
+}
+
+async function openMemories() {
+  const user = userEvent.setup({delay: null});
+  render(menu());
+  await browse(user);
+  return user;
 }
 
 it("opens one memory setting without loading or sharing anything from the fleet menu", async () => {
@@ -42,8 +52,7 @@ it("opens one memory setting without loading or sharing anything from the fleet 
 
 it("changes both permissions in one save and preserves the result when reopened", async () => {
   save.mockResolvedValueOnce({ok: true, data: ON}).mockResolvedValueOnce({ok: true, data: OFF});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await browse(user);
+  const user = await openMemories();
   await user.click(sharing());
   expect(sharing().getAttribute("aria-checked")).toBe("true");
   expect(save).toHaveBeenCalledExactlyOnceWith("workspace", "fleet", ON);
@@ -58,8 +67,7 @@ it("changes both permissions in one save and preserves the result when reopened"
 
 it("changes sharing with the keyboard while keeping the dialog open", async () => {
   save.mockResolvedValue({ok: true, data: ON});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await browse(user);
+  const user = await openMemories();
   sharing().focus();
   await user.keyboard(" ");
   await waitFor(() => expect(sharing().getAttribute("aria-checked")).toBe("true"));
@@ -85,8 +93,7 @@ it.each([
 
 it.each([403, 409])("keeps the previous permission and shows a refused save (%i)", async status => {
   save.mockResolvedValue({ok: false, status, error: "Memory change refused"});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await browse(user);
+  const user = await openMemories();
   await user.click(sharing());
   expect((await screen.findByRole("alert")).textContent).toContain("Memory change refused");
   expect(sharing().getAttribute("aria-checked")).toBe("false");
@@ -95,8 +102,7 @@ it.each([403, 409])("keeps the previous permission and shows a refused save (%i)
 
 it("uses the scope recovery message instead of a raw action error", async () => {
   save.mockResolvedValue({ok: false, status: 403, errorCode: "UZ-AUTH-022", error: "Internal grant implementation detail"});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await browse(user);
+  const user = await openMemories();
   await user.click(sharing());
   expect((await screen.findByRole("alert")).textContent).toContain("You need an additional scope");
   expect(screen.getByRole("alert").textContent).not.toContain("Internal grant");
@@ -106,8 +112,7 @@ it("uses the scope recovery message instead of a raw action error", async () => 
 it("permits retry after transport loss and blocks overlapping saves", async () => {
   const pending = Promise.withResolvers<unknown>();
   save.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ok: true, data: ON});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await browse(user);
+  const user = await openMemories();
   await user.click(sharing());
   expect(sharing().getAttribute("aria-disabled")).toBe("true");
   await user.click(sharing());
@@ -165,9 +170,7 @@ it("lets a viewer open saved memories without exposing permission changes", asyn
 
 it("keeps memory loading failure visible and retries without closing the conversation", async () => {
   list.mockResolvedValueOnce({ok: false, error: "Memories unavailable"}).mockResolvedValueOnce({ok: true, data: {total: null, items: [], next_cursor: null}});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await user.click(screen.getByRole("button", {name: "Fleet actions"}));
-  await user.click(screen.getByRole("menuitem", {name: "Saved memories"}));
+  const user = await openMemories();
   expect((await screen.findByRole("alert")).textContent).toContain("Memories unavailable");
   await user.click(screen.getByRole("button", {name: "Try again"}));
   expect(await screen.findByText("No saved memories yet")).toBeTruthy();
@@ -178,10 +181,9 @@ it("keeps memory loading failure visible and retries without closing the convers
 it("shows transport loss as a loading error and permits retry in the same dialog", async () => {
   list.mockRejectedValueOnce(new TypeError("Connection lost"))
     .mockResolvedValueOnce({ok: true, data: {total: null, items: [], next_cursor: null}});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await user.click(screen.getByRole("button", {name: "Fleet actions"}));
-  await user.click(screen.getByRole("menuitem", {name: "Saved memories"}));
+  const user = await openMemories();
   expect((await screen.findByRole("alert")).textContent).toContain("Saved memories could not be loaded.");
+  expect(capture.mock.calls).toEqual([[EVENTS.fleet_memory_request_failed, {level: "warn", operation: "list"}]]);
   expect(screen.queryByText("No saved memories yet")).toBeNull();
   const dialog = screen.getByRole("dialog");
   await user.click(screen.getByRole("button", {name: "Try again"}));
@@ -195,9 +197,7 @@ it("shows transport loss as a loading error and permits retry in the same dialog
 it.each(["resolve", "reject"])("ignores a previous memories request after closing and reopening (%s)", async completion => {
   const pending = Promise.withResolvers<unknown>();
   list.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ok: true, data: {total: null, items: [], next_cursor: null}});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await user.click(screen.getByRole("button", {name: "Fleet actions"}));
-  await user.click(screen.getByRole("menuitem", {name: "Saved memories"}));
+  const user = await openMemories();
   const loading = (await screen.findByText("Loading saved memories")).closest('[role="status"]');
   expect(loading?.getAttribute("aria-busy")).toBe("true");
   expect(loading?.querySelector("svg")).toBeTruthy();
@@ -279,11 +279,11 @@ it.each([401, 403, 404])("clears private memories when the next page returns %s"
 it("checks a lost response without repeating a committed change", async () => {
   save.mockRejectedValueOnce(new Error("Disconnected"));
   read.mockResolvedValueOnce({...FLEET_DETAIL, memory_access: ON});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await browse(user);
+  const user = await openMemories();
   await user.click(sharing());
   await waitFor(() => expect(sharing().getAttribute("aria-checked")).toBe("true"));
   expect(read).toHaveBeenCalledWith("workspace", "fleet", expect.any(AbortSignal));
+  expect(capture.mock.calls).toEqual([[EVENTS.fleet_memory_request_failed, {level: "warn", operation: "save"}]]);
   expect(save).toHaveBeenCalledOnce();
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -293,10 +293,10 @@ it("checks a lost response without repeating a committed change", async () => {
 it("shows an unconfirmed setting until a read succeeds", async () => {
   save.mockResolvedValueOnce({ok: false, status: 503, error: "Unavailable"});
   read.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({...FLEET_DETAIL, memory_access: ON});
-  const user = userEvent.setup({delay: null});
-  render(menu()); await browse(user);
+  const user = await openMemories();
   await user.click(sharing());
   const check = await screen.findByRole("button", {name: "Check again"});
+  expect(capture.mock.calls).toEqual([[EVENTS.fleet_memory_request_failed, {level: "warn", operation: "confirm"}]]);
   expect(screen.queryByRole("switch")).toBeNull();
   await user.click(check);
   expect(sharing().getAttribute("aria-checked")).toBe("true");
@@ -331,4 +331,17 @@ it("drops shared rows and pending pages when a viewer loses shared access", asyn
   await act(async () => pending.resolve(firstPage));
   expect(screen.queryByText(first.content)).toBeNull();
   expect(list.mock.calls.map(call => call[2])).toEqual([null, "older", null]);
+});
+
+// Value: protects=normal navigation stays out of failure reporting; fails_when=an aborted read reports an outage;
+// why_new=other transport tests keep the fleet mounted; seam=read cancellation; no_claim=delivery to analytics.
+it("does not report a cancelled sharing check after leaving the fleet", async () => {
+  const pending = Promise.withResolvers<unknown>();
+  read.mockReturnValueOnce(pending.promise);
+  const hook = renderHook(() => useMemorySharing("workspace", "fleet", OFF));
+  const check = hook.result.current.change();
+  hook.unmount();
+  pending.reject(new Error("Navigation"));
+  await check;
+  expect(capture).not.toHaveBeenCalled();
 });

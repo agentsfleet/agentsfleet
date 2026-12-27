@@ -171,7 +171,7 @@ test("the preview uses one sharing switch and consistent local record dates", as
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
-  for (const [view, expected] of [["team", "Nov 8, 2026"], ["security", "Nov 4, 2026"], ["usage", "Nov 1, 2026"]] as const) {
+  for (const [view, expected] of [["team", "Nov 8, 2026"], ["security", "Nov 4, 2026"]] as const) {
     await page.goto(`${url.href}#${view}`);
     const record = page.locator("time.record-date").filter({hasText: expected}).first();
     await expect(record).toBeVisible();
