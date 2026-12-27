@@ -35,7 +35,13 @@ The Windows PowerShell installer (`install.ps1`) is a separate follow-up and is 
 
 ### Exit codes
 
-`0` ok · `1` network/DNS · `2` invalid options, invalid version, npm installation failure or CLI launch failure · `3` prefix not writable · `5` Node, npm or supported Bun unavailable.
+| Code | Meaning |
+|------|---------|
+| 0 | The installed command launched. |
+| 1 | The registry or DNS was unreachable. |
+| 2 | An option or version was invalid, npm failed, or the command could not launch. |
+| 3 | The prefix was unwritable. |
+| 5 | Node, npm or a supported Bun version was unavailable. |
 
 ## Testing locally
 

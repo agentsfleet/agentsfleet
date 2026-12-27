@@ -20,6 +20,11 @@ fn parent_never_infers_patch_success_from_an_incoming_diff() {
     let pending = prompt(&run).instructions;
     assert!(pending.contains("no patch applied"));
     assert!(!pending.contains("merged"));
+}
+
+#[test]
+fn failure_explains_which_patch_can_be_recovered() {
+    let run = parent();
     let failed = [vec![
         ApplyFailed {
             path: "repo-a/child.patch".into(),

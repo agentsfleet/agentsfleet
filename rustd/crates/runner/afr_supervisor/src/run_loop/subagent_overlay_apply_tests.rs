@@ -42,39 +42,49 @@ async fn apply_overlay_writes_notice_instead_of_git_apply_for_truncated_overlay(
     );
 }
 
-#[tokio::test]
-async fn apply_overlay_rejects_traversal_id_and_deletes_patch_via_agent_api() {
-    assert!(is_safe_lane_component("019f-abc_123"));
-    assert!(!is_safe_lane_component("../escape"));
-    assert!(!is_safe_lane_component(""));
-
-    let repo = vec!["repo".to_owned()];
-    let dot = vec![".".to_owned()];
-
-    let unsafe_agent = ScriptedAgent::new(vec![]);
-    let bad = ShareOverlay {
-        child_lane_id: Cow::Borrowed("../escape"),
+fn child_patch() -> ShareOverlay<'static> {
+    ShareOverlay {
+        child_lane_id: Cow::Borrowed("lane-1"),
         role: Cow::Borrowed("worker"),
         branch: Cow::Borrowed("b"),
         checkpoint_id: None,
         diff_patch: Some(Cow::Borrowed("diff --git a/x b/x\n")),
-    };
-    assert_eq!(
-        apply_overlay(&unsafe_agent, &repo, &bad).await,
-        Vec::<OverlayOutcome>::new()
-    );
-    assert!(unsafe_agent.written.lock().unwrap().is_empty());
+    }
+}
 
+#[tokio::test]
+async fn traversal_and_missing_patches_never_write_files() {
+    assert!(is_safe_lane_component("019f-abc_123"));
+    assert!(!is_safe_lane_component("../escape"));
+    assert!(!is_safe_lane_component(""));
+    let repo = vec!["repo".to_owned()];
+    let agent = ScriptedAgent::new(vec![]);
+    let traversal = ShareOverlay {
+        child_lane_id: Cow::Borrowed("../escape"),
+        ..child_patch()
+    };
+    let absent = ShareOverlay {
+        diff_patch: None,
+        ..child_patch()
+    };
+    for skipped in [traversal, absent] {
+        assert_eq!(
+            apply_overlay(&agent, &repo, &skipped).await,
+            Vec::<OverlayOutcome>::new()
+        );
+    }
+    assert!(agent.written.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn clean_application_removes_the_staged_patch() {
+    let repo = vec!["repo".to_owned()];
     let ok_agent = ScriptedAgent::new(vec![
         (Ending::Exited(0), Vec::new()),
         (Ending::Exited(0), Vec::new()),
     ]);
-    let good = ShareOverlay {
-        child_lane_id: Cow::Borrowed("lane-1"),
-        ..bad
-    };
     assert_eq!(
-        apply_overlay(&ok_agent, &repo, &good).await,
+        apply_overlay(&ok_agent, &repo, &child_patch()).await,
         vec![OverlayOutcome::Applied("repo".into())]
     );
     assert_eq!(
@@ -85,28 +95,12 @@ async fn apply_overlay_rejects_traversal_id_and_deletes_patch_via_agent_api() {
         *ok_agent.deleted.lock().unwrap(),
         vec!["repo/.agentsfleet_overlay_lane-1.patch"]
     );
-
-    let none_patch = ShareOverlay {
-        diff_patch: None,
-        ..good
-    };
-    assert_eq!(
-        apply_overlay(&ok_agent, &dot, &none_patch).await,
-        Vec::<OverlayOutcome>::new()
-    );
-    assert_eq!(ok_agent.written.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
 async fn failed_staging_skips_git_and_conflicts_keep_the_recovery_patch() {
     let dot = vec![".".to_owned()];
-    let good = ShareOverlay {
-        child_lane_id: Cow::Borrowed("lane-1"),
-        role: Cow::Borrowed("worker"),
-        branch: Cow::Borrowed("b"),
-        checkpoint_id: None,
-        diff_patch: Some(Cow::Borrowed("diff --git a/x b/x\n")),
-    };
+    let good = child_patch();
     // Failed write_file logs and returns without spawning git apply.
     let _capture = af_core::test_util::trace::Capture::install();
     let mut write_fail = ScriptedAgent::new(vec![]);
