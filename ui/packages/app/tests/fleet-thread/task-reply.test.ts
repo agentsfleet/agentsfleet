@@ -1,6 +1,7 @@
 import { cloneElement } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { DurableTaskId } from "@/lib/api/tasks";
 import { splitTaskReply, taskQuote } from "@/lib/task-quote";
 import { detail, summary } from "../helpers/task-reads";
 import { ev, mockStream, postSteerMock, renderThread, threadElement } from "./harness";
@@ -111,7 +112,7 @@ it("keeps an unrelated draft separate when the task send is refused late", async
 });
 
 it("keeps a one-line quote for file-only replies and normalizes a multiline task name", () => {
-  const quote = taskQuote({id: task.id, title: "  Launch   🚀\n  (phase 2) "});
+  const quote = taskQuote({id: DurableTaskId.parse(task.id), title: "  Launch   🚀\n  (phase 2) "});
   const stored = `> ${quote.text}`;
   expect(splitTaskReply(stored, true)).toEqual({id: task.id, title: "Launch 🚀 (phase 2)", text: ""});
   expect(splitTaskReply(stored)).toBeUndefined();

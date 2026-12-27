@@ -3,6 +3,7 @@
 import { createContext, use } from "react";
 import { Button } from "@agentsfleet/design-system";
 import { ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
+import { DurableTaskId } from "@/lib/api/tasks";
 import { taskQuote } from "@/lib/task-quote";
 import { useQuoteReply } from "../shared/chat/ChatQuote";
 import { useFleetTask } from "./FleetTaskProvider";
@@ -22,7 +23,7 @@ export function TaskReplyButton(props: Props) {
 }
 
 function Reply({taskId, title, messageId}: Props) {
-  const reply = useQuoteReply(taskQuote({id: taskId, title}, messageId));
+  const reply = useQuoteReply(taskQuote({id: DurableTaskId.parse(taskId), title}, messageId));
   return <Button type="button" aria-description={title} variant="link" size="compact" className="px-0" {...reply}>
     <ChatCircleTextIcon aria-hidden="true" />Reply to task
   </Button>;

@@ -2,7 +2,7 @@ import type { TurnUpload } from "@/lib/api/message-files";
 import { readDurableTaskActivityHistory, type DurableTaskActivityHistory } from "../task-activity";
 import type { TurnDetail, TurnRow } from "@/lib/api/turns";
 import type { ContextProgress } from "../context-progress";
-import { z } from "zod";
+import { DurableTaskId } from "@/lib/api/tasks";
 import { readNanos } from "@/lib/api/nanos";
 import { FLEET_ACTIVITY } from "@/lib/turns/fleet-activity";
 import {
@@ -205,7 +205,6 @@ export function closeReasoningSpan(turn: FleetTurn, nowMs: number): FleetTurn {
 
 /// The payload stand-in for a turn whose body is not on hand — a live frame
 /// carries none, and a list row no longer does either.
-const TaskId = z.uuidv7();
 export const EMPTY_PAYLOAD = "{}";
 
 // A durable row becomes a rendered turn: the trigger (from the actor + request
@@ -248,8 +247,8 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
 
 /** History, backfill and inline completions carry the same pair. Never reuse a title across IDs. */
 export function turnTask(row: Pick<TurnRow, "durable_task_id" | "durable_task_title">, prior?: FleetTurn) {
-  const id = row.durable_task_id;
-  if (!id || !TaskId.safeParse(id).success) return {};
+  const id = row.durable_task_id && DurableTaskId.safeParse(row.durable_task_id).data;
+  if (!id) return {};
   const title = text(row.durable_task_title) || (prior?.durableTaskId === id ? prior.durableTaskTitle : undefined);
   return {durableTaskId: id, durableTaskTitle: title};
 }

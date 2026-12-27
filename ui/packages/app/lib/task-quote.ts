@@ -1,16 +1,16 @@
-import { z } from "zod";
-
-const taskId = z.uuidv7();
+import type { z } from "zod";
+import { DurableTaskId } from "./api/tasks";
 
 /** A readable native quote. Only the fleet can choose to call task_input. */
-export function taskQuote({id, title}: {id: string; title: string}, messageId = `task:${id}`) {
+export function taskQuote({id, title}: {id: z.infer<typeof DurableTaskId>; title: string}, messageId = `task:${id}`) {
   return {messageId, text: `Task: ${title.replace(/\s+/gu, " ").trim()} (${id})`};
 }
 
 export function readTaskQuote(text?: string) {
   if (!text?.startsWith("Task: ")) return;
   const match = /^Task: (.+) \(([^()]+)\)$/u.exec(text);
-  if (match?.[1] && match[2] && taskId.safeParse(match[2]).success) return {title: match[1], id: match[2]};
+  const id = match && DurableTaskId.safeParse(match[2]).data;
+  if (match?.[1] && id) return {title: match[1], id};
 }
 
 export function splitTaskReply(text: string, hasUploads = false) {
