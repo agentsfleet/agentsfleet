@@ -317,16 +317,16 @@ async fn image_refuses_a_wire_without_images_and_a_file_that_is_not_one() {
     let blind = desk.tools(false);
     let tools = desk.tools(true);
 
-    const NOT_IMG: &str = "is not a PNG, JPEG, GIF or WebP image";
+    let not_img = "is not a PNG, JPEG, GIF or WebP image";
     let no_wire = call(&blind, "image", json!({"path": "p.png"})).await;
     assert_eq!(
         no_wire.text,
         "[image_input_unavailable] this model's wire takes no image in a tool result"
     );
     for (path, expected) in [
-        ("t.txt", format!("[not_an_image] t.txt {NOT_IMG}")),
-        ("riff.wav", format!("[not_an_image] riff.wav {NOT_IMG}")),
-        ("empty.png", format!("[not_an_image] empty.png {NOT_IMG}")),
+        ("t.txt", format!("[not_an_image] t.txt {not_img}")),
+        ("riff.wav", format!("[not_an_image] riff.wav {not_img}")),
+        ("empty.png", format!("[not_an_image] empty.png {not_img}")),
         (
             "big.png",
             "[file_too_large] big.png is longer than 8388608 bytes".to_owned(),

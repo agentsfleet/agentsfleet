@@ -318,27 +318,29 @@ test("a parent abort after tail open stops the stream without rendering a reply"
 });
 
 test("invalid, sub-millisecond, and overflowing timer overrides fall back to safe defaults", async () => {
+  const queuedReply = <T>(): T => ({ turn_id: TURN_ID, status: TURN_STATUS.QUEUED }) as T;
   for (const bad of [0, 0.5, -1, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
     const rec = makeRecorder();
     const pending: typeof import("../src/lib/sse.ts").streamGet = (_u, _h, _c, opts) =>
       new Promise<void>((resolve) => {
-        setTimeout(() => opts?.onOpen?.(), 15);
-        opts?.signal?.addEventListener("abort", () => resolve(), { once: true });
+        const openTimer = setTimeout(() => opts?.onOpen?.(), 15);
+        opts?.signal?.addEventListener("abort", () => { clearTimeout(openTimer); resolve(); }, { once: true });
       });
     const handle = await Effect.runPromise(
       openTurnTail(WS_ID, FLEET_ID, Redacted.make(TOKEN), pending, undefined, bad).pipe(
         Effect.provide(makeLayer(rec)),
       ),
     );
-    expect(await handle.awaitReady()).toBe("tail_opened");
-    await handle.close();
+    try {
+      expect(await handle.awaitReady()).toBe("tail_opened");
+    } finally {
+      await handle.close();
+    }
 
     const pollRec = makeRecorder();
-    const ctrl = new AbortController();
-    setTimeout(() => ctrl.abort(), 35);
     const outcome = await Effect.runPromise(
-      pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), ctrl.signal, undefined, bad).pipe(
-        Effect.provide(makeLayer(pollRec, () => ({ turn_id: TURN_ID, status: TURN_STATUS.QUEUED }) as never)),
+      pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), AbortSignal.timeout(35), undefined, bad).pipe(
+        Effect.provide(makeLayer(pollRec, queuedReply)),
       ),
     );
     expect(outcome.kind).toBe("timeout");

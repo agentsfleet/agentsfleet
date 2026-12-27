@@ -56,7 +56,7 @@ dev_owned_process() {
   if [ "$started" = "$(sed -n '2p' "$DEV_PID_FILE")" ] && [ "$port" != "$command" ]; then
     case "$port" in
       ''|*[!0-9]*) ;;
-      *) if [ -z "$expected_port" ] || [ "$port" = "$expected_port" ]; then return 0; fi ;;
+      *) if [ -z "$expected_port" ] || [ "$port" = "$expected_port" ]; then return 0; else return 1; fi ;;
     esac
   fi
   # A normal exit can change the command to a zombie between the snapshots.

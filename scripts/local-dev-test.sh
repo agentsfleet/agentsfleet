@@ -171,11 +171,12 @@ class LauncherTests(unittest.TestCase):
         new_port = int(self.run_dev("url").stdout.strip().rsplit(":", 1)[1])
         with socket.socket() as occupied:
             occupied.bind(("0.0.0.0", new_port))
-            self.run_dev("up", expected=1)
+            self.assertIn("daemon port is occupied", self.run_dev("up", expected=1).stderr)
         os.kill(old_pid, 0)
-        self.run_dev("down")
-        self.assertFalse((self.state() / "daemon.pid").exists())
-        self.assertFalse(_pid_alive(old_pid))
+        self.run_dev("up")
+        new_pid = int((self.state() / "daemon.pid").read_text().splitlines()[0])
+        self.assertNotEqual(new_pid, old_pid); self.assertFalse(_pid_alive(old_pid))
+        self.run_dev("down"); self.assertFalse((self.state() / "daemon.pid").exists())
     def test_shutdown_retains_ownership_when_environment_changes(self):
         other = self.base / "other-temp"
         other.mkdir()

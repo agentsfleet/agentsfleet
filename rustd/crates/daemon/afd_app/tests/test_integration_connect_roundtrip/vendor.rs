@@ -202,12 +202,34 @@ impl RequestFraming {
     fn is_complete(self, bytes: &[u8]) -> bool {
         match self {
             Self::ContentLength(total) => bytes.len() >= total,
-            Self::Chunked { body_start } => bytes
-                .get(body_start..)
-                .unwrap_or_default()
-                .windows(5)
-                .any(|window| window == b"0\r\n\r\n"),
+            Self::Chunked { body_start } => {
+                chunked_body_complete(bytes.get(body_start..).unwrap_or_default())
+            }
         }
+    }
+}
+
+fn chunked_body_complete(mut rest: &[u8]) -> bool {
+    loop {
+        let Some(line_end) = rest.windows(2).position(|window| window == b"\r\n") else {
+            return false;
+        };
+        let size_line = std::str::from_utf8(rest.get(..line_end).unwrap_or_default()).unwrap_or("");
+        let size_hex = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(size) = usize::from_str_radix(size_hex, 16) else {
+            return true;
+        };
+        let Some(after_line) = rest.get(line_end + 2..) else {
+            return false;
+        };
+        if size == 0 {
+            return after_line.starts_with(b"\r\n")
+                || after_line.windows(4).any(|window| window == b"\r\n\r\n");
+        }
+        let Some(next) = after_line.get(size + 2..) else {
+            return false;
+        };
+        rest = next;
     }
 }
 

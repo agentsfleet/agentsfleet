@@ -12,6 +12,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { gradeLcov } from "./lcov-grade.mjs";
+import { unitTestFiles } from "./unit-test-files.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const CLI_DIR = dirname(dirname(SELF));
@@ -43,17 +44,6 @@ function requireCommands() {
   }
 }
 
-function unitTestFiles() {
-  const files = [...new Bun.Glob("test/**/*.{test,spec}.{js,ts}").scanSync({ cwd: CLI_DIR })]
-    .filter((file) => !(file.startsWith("test/acceptance/") && file.endsWith(".spec.ts")))
-    .sort();
-  if (files.length === 0) {
-    console.error("enforce-coverage: no unit test files matched under test/");
-    process.exit(2);
-  }
-  return files;
-}
-
 function runTests() {
   // Delete any prior lcov.info first. parseSummary grades from that file, so a
   // run that exits 0 without rewriting it (a dropped reporter, a bun path
@@ -66,7 +56,13 @@ function runTests() {
   // Default NO_COLOR=1 so interactive TTY runs match piped CI output deterministically.
   // --timeout 30000: spawn-based help-e2e / PTY tests flake at bun's 5s default
   // under parallel test-lane load; give the built-binary spawns realistic time.
-  const files = unitTestFiles();
+  let files;
+  try {
+    files = unitTestFiles(CLI_DIR);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(2);
+  }
   const result = spawnSync("bun", ["test", "--coverage", "--timeout", "30000", ...files], {
     cwd: CLI_DIR,
     env: { ...process.env, NO_COLOR: process.env.NO_COLOR ?? "1" },

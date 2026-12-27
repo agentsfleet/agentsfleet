@@ -19,6 +19,7 @@ import {
 } from "./run-lane.ts";
 import { resolveLiveAcceptancePreflight } from "./global-setup.ts";
 import { extractLoginUrl } from "./fixtures/pty.ts";
+import { unitTestFiles } from "../../scripts/unit-test-files.mjs";
 
 const CLI_ROOT = path.resolve(import.meta.dir, "..", "..");
 const NEW_SPEC = "test/acceptance/brand-new.spec.ts";
@@ -199,18 +200,25 @@ describe("CLI acceptance lane membership", () => {
     expect(result.exitCode).toBe(124);
   });
 
-  it("partitions every test file cleanly across unit coverage, deterministic acceptance, and live acceptance", () => {
+  it("partitions every test file cleanly across unit coverage, deterministic acceptance, and live acceptance", async () => {
     const all = [...new Bun.Glob("test/**/*.{test,spec}.{js,ts}").scanSync({ cwd: CLI_ROOT })].sort();
     const acceptanceSpecs = new Set([
       ...deterministicAcceptanceFiles(CLI_ROOT),
       liveExecutionPlan().handshake,
       ...liveExecutionPlan().units.flat(),
     ]);
-    const unitCoverage = all.filter((file) => !(file.startsWith("test/acceptance/") && file.endsWith(".spec.ts")));
+    const unitCoverage = unitTestFiles(CLI_ROOT);
     expect(unitCoverage).toContain("test/acceptance/acceptance-lanes.test.ts");
     expect(unitCoverage).toContain("test/login.acceptance.spec.ts");
     expect(unitCoverage.filter((file) => acceptanceSpecs.has(file))).toEqual([]);
     expect([...new Set([...unitCoverage, ...acceptanceSpecs])].sort()).toEqual(all);
+
+    const emptyRoot = await mkdtemp(path.join(os.tmpdir(), "agentsfleet-empty-cli-"));
+    try {
+      expect(() => unitTestFiles(emptyRoot)).toThrow("no unit test files matched");
+    } finally {
+      await rm(emptyRoot, { recursive: true, force: true });
+    }
   });
 
   it("extracts login URLs from human and colon-delimited output", () => {
