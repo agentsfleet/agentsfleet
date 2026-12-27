@@ -140,7 +140,7 @@ Then say what each of our own places should do about it, and why. "Nothing" is a
 | The dashboard | says nothing about AI apps |
 | `agentsfleet` in the terminal | says nothing; `agentsfleet mcp` means the other direction |
 | `docs.agentsfleet.net` | no guide yet (§5) |
-| `agentsfleet.net`, the website | its pages never mention it; only `llms.txt` lists `POST /mcp`, for machines |
+| `agentsfleet.net`, the website | neither its pages nor its `llms.txt` mention it, and `ui/packages/website/src/lib/llms-text.test.ts` refuses the word MCP in the homepage's text |
 | `agentsfleet.dev` | serves the installer script at its root and nothing else. `curl -fsSL https://agentsfleet.dev \| bash` must keep working |
 
 The owner reads the findings with the design. Both cover two questions: will people find it, and can they finish without help?

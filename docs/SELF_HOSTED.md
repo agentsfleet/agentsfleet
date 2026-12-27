@@ -71,9 +71,10 @@ These settings also admit an app that Rauthy has never seen, such as Claude or C
 | `ENABLE_EPHEMERAL_CLIENTS` | `true` | Admits an app that publishes who it is at a web address. |
 | `ENABLE_DYN_CLIENT_REG` | `true` | Admits an app that registers itself. Leave it off to admit only apps that publish who they are. |
 | `EPHEMERAL_CLIENTS_ALLOWED_RESOURCES`, `DYN_CLIENT_ALLOWED_RESOURCES` | your `MCP_RESOURCE_URL` | The address an app may ask for. Empty by default, which refuses every app that declares no address itself. |
-| `EPHEMERAL_CLIENTS_ALLOWED_SCOPES`, `EPHEMERAL_CLIENTS_DEFAULT_SCOPES`, `DYN_CLIENT_ALLOWED_SCOPES`, `DYN_CLIENT_DEFAULT_SCOPES` | `openid`, `fleet:read` and `fleet:write`, one on each line | What an app may ask for, and what it gets when it asks for nothing. |
+| `EPHEMERAL_CLIENTS_ALLOWED_SCOPES`, `DYN_CLIENT_ALLOWED_SCOPES` | `openid`, `fleet:read` and `fleet:write`, one on each line | What an app may ask for. |
+| `EPHEMERAL_CLIENTS_DEFAULT_SCOPES`, `DYN_CLIENT_DEFAULT_SCOPES` | `openid` | Rauthy adds these to whatever an app asks for. A fleet scope here would let an app that asks only to read send messages too. |
 | `EPHEMERAL_CLIENTS_IGNORE_UNKNOWN_AUTH_FLOWS` | `true` | Accepts an app whose document names a flow Rauthy lacks, as Claude's does. |
-| `DYN_CLIENT_RATE_LIMIT_REG` | your choice | By default, each address may register one app an hour, which stops a flood of registrations. |
+| `DYN_CLIENT_RATE_LIMIT_REG` | a wait with its unit, such as `10m` | How long one network address waits between two registrations, which stops a flood of them. The default is `1h`. |
 
 An app that publishes who it is gets no refresh token from Rauthy `0.38.5`, so the person signs in again when its token expires.
 

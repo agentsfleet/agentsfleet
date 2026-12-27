@@ -8,17 +8,27 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
+use backon::{ConstantBuilder, Retryable as _};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
 use super::browser::{AccessRequest, CALLBACK, random_text, redirect};
 use super::client::{CreatedUser, Rauthy};
 use super::daemon::{RauthyDaemon, jwt_header, own_database, seed_subject_fleet};
-use super::self_hosted::call_mcp;
-use crate::test_integration_mcp_tokens::{RESOURCE, SERVED, fleets_in};
+use super::self_hosted::{call_mcp, tool_refusal};
+use crate::test_integration_mcp_tokens::{BOTH_SCOPES, RESOURCE, SERVED, fleets_in, refusal};
 
 /// The lane takes one registration a second, and tests may run at once.
-const REGISTERED_WITHIN: Duration = Duration::from_secs(30);
+const REGISTRATION_TURN: Duration = Duration::from_secs(1);
+
+/// More turns than there are tests that register.
+const REGISTRATION_TURNS: usize = 30;
+
+/// What an app asks for to read fleets.
+const READ: &[&str] = &["openid", "fleet:read"];
+
+/// What an app asks for to read fleets and send them messages.
+const READ_AND_WRITE: &[&str] = &["openid", "fleet:read", "fleet:write"];
 
 /// How an app describes itself, whichever way it does so.
 fn description() -> Value {
@@ -69,6 +79,12 @@ impl Drop for PublishedApp {
     }
 }
 
+/// One attempt at registering an app.
+async fn ask_to_register(rauthy: &Rauthy, endpoint: &str) -> reqwest::Result<reqwest::Response> {
+    let request = rauthy.client.post(endpoint).json(&description());
+    request.send().await?.error_for_status()
+}
+
 /// Registers an app with nobody's approval and answers its identifier.
 async fn register(rauthy: &Rauthy) -> String {
     let discovery = rauthy.discovery().await;
@@ -76,24 +92,14 @@ async fn register(rauthy: &Rauthy) -> String {
         .get("registration_endpoint")
         .and_then(Value::as_str)
         .expect("a registration endpoint");
-    let registered = async {
-        loop {
-            let answer = rauthy
-                .client
-                .post(endpoint)
-                .json(&description())
-                .send()
-                .await
-                .expect("POST registration");
-            if answer.status() != StatusCode::TOO_MANY_REQUESTS {
-                break answer;
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-    };
-    let answer = tokio::time::timeout(REGISTERED_WITHIN, registered)
+    let turns = ConstantBuilder::new()
+        .with_delay(REGISTRATION_TURN)
+        .with_max_times(REGISTRATION_TURNS);
+    let answer = (|| ask_to_register(rauthy, endpoint))
+        .retry(turns)
+        .when(|refused| refused.status() == Some(StatusCode::TOO_MANY_REQUESTS))
         .await
-        .expect("a turn to register");
+        .expect("an app registers itself");
     assert_eq!(answer.status(), StatusCode::CREATED);
     let app: Value = answer.json().await.expect("the registered app");
     app.get("client_id")
@@ -132,29 +138,29 @@ impl Scene {
         }
     }
 
+    /// An app's request for `scopes` on this daemon's MCP server.
+    fn request<'a>(&'a self, client_id: &'a str, scopes: &'a [&'a str]) -> AccessRequest<'a> {
+        AccessRequest::new(&self.rauthy, client_id, RESOURCE, scopes)
+    }
+
+    async fn list_fleets(&self, token: &str) -> reqwest::Response {
+        let arguments = json!({ "workspace_id": self.workspace.as_str() });
+        call_mcp(&self.daemon, token, "list_fleets", arguments).await
+    }
+
     /// The app acts as the person on the MCP server, and nowhere else.
     async fn assert_reaches_only_mcp(&self, client_id: &str) {
-        let tokens = AccessRequest::new(&self.rauthy, client_id, RESOURCE)
-            .allowed_by(&self.person)
+        let token = self
+            .request(client_id, READ_AND_WRITE)
+            .allowed_by(&self.person, READ_AND_WRITE)
             .await;
-        let token = tokens
-            .get("access_token")
-            .and_then(Value::as_str)
-            .expect("access_token");
-        let algorithm = jwt_header(token);
         assert_eq!(
-            algorithm.get("alg").and_then(Value::as_str),
+            jwt_header(&token).get("alg").and_then(Value::as_str),
             Some("EdDSA"),
             "what Rauthy signs with when nobody chose"
         );
 
-        let listed = call_mcp(
-            &self.daemon,
-            token,
-            "list_fleets",
-            json!({ "workspace_id": self.workspace.as_str() }),
-        )
-        .await;
+        let listed = self.list_fleets(&token).await;
         assert_eq!(listed.status(), StatusCode::OK);
         assert_eq!(fleets_in(listed).await, [self.fleet.as_str()]);
 
@@ -162,11 +168,24 @@ impl Scene {
             .daemon
             .client
             .get(format!("{}/v1/users/me", self.daemon.base))
-            .bearer_auth(token)
+            .bearer_auth(&token)
             .send()
             .await
             .expect("GET /v1/users/me");
         assert_eq!(at_api.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// The app sees the person's fleets and cannot send them a message.
+    async fn assert_only_reads(&self, token: &str) {
+        let listed = self.list_fleets(token).await;
+        assert_eq!(fleets_in(listed).await, [self.fleet.as_str()]);
+        let arguments = json!({
+            "workspace_id": self.workspace.as_str(),
+            "fleet_id": self.fleet.as_str(),
+            "request_body": { "message": "hi" },
+        });
+        let sent = call_mcp(&self.daemon, token, "post_fleet_message", arguments).await;
+        assert_eq!(tool_refusal(sent).await, "UZ-AUTH-022");
     }
 
     async fn close(self) {
@@ -214,7 +233,7 @@ async fn an_unseen_app_gets_no_code_without_consent() {
     let published = PublishedApp::start().await;
     let registered = register(&rauthy).await;
     for client_id in [&published.client_id, &registered] {
-        AccessRequest::new(&rauthy, client_id, RESOURCE)
+        AccessRequest::new(&rauthy, client_id, RESOURCE, READ_AND_WRITE)
             .consent_asked(&person)
             .await;
     }
@@ -228,7 +247,8 @@ async fn an_app_cannot_ask_for_another_address() {
     let published = PublishedApp::start().await;
     let registered = register(&rauthy).await;
     for client_id in [&published.client_id, &registered] {
-        let answer = AccessRequest::new(&rauthy, client_id, "https://elsewhere.fixture.test/mcp")
+        let elsewhere = "https://elsewhere.fixture.test/mcp";
+        let answer = AccessRequest::new(&rauthy, client_id, elsewhere, READ_AND_WRITE)
             .open()
             .await;
         assert_eq!(answer.status(), StatusCode::FOUND);
@@ -245,4 +265,40 @@ async fn an_app_cannot_ask_for_another_address() {
         );
     }
     rauthy.delete_client(&registered).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_gets_no_more_than_it_asked_for_and_was_allowed() {
+    let scene = Scene::open().await;
+    let published = PublishedApp::start().await;
+    let registered = register(&scene.rauthy).await;
+    for client_id in [&published.client_id, &registered] {
+        for asked in [READ, READ_AND_WRITE] {
+            let request = scene.request(client_id, asked);
+            let token = request.allowed_by(&scene.person, READ).await;
+            scene.assert_only_reads(&token).await;
+        }
+    }
+    scene.rauthy.delete_client(&registered).await;
+    scene.close().await;
+}
+
+/// Nobody is asked to allow such an app, because it can do nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_that_asks_for_no_fleet_scope_is_told_which_to_ask_for() {
+    let scene = Scene::open().await;
+    let app = PublishedApp::start().await;
+    let request = scene.request(&app.client_id, &["openid"]);
+    let token = request.signed_in_by(&scene.person).await;
+
+    let (status, code, challenge) = refusal(scene.list_fleets(&token).await).await;
+
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::FORBIDDEN, "UZ-AUTH-022")
+    );
+    let challenge = challenge.expect("what to ask for");
+    assert!(challenge.contains("insufficient_scope"), "{challenge}");
+    assert!(challenge.contains(BOTH_SCOPES), "{challenge}");
+    scene.close().await;
 }

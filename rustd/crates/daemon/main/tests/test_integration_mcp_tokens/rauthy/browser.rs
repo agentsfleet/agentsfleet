@@ -15,9 +15,6 @@ use super::client::{CreatedUser, Rauthy};
 /// address Rauthy sends the browser to.
 pub(super) const CALLBACK: &str = "http://127.0.0.1:9777/callback";
 
-/// What every app here asks for, and what the person agrees to.
-const SCOPES: [&str; 3] = ["openid", "fleet:read", "fleet:write"];
-
 /// The login page's element that holds the token its form sends back.
 const CSRF_ELEMENT: &str = "<template id=\"tpl_csrf_token\">";
 
@@ -28,11 +25,12 @@ pub(super) fn random_text() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// One app's request for access to `resource`.
+/// One app's request for `scopes` on `resource`.
 pub(super) struct AccessRequest<'a> {
     rauthy: &'a Rauthy,
     client_id: &'a str,
     resource: &'a str,
+    scopes: &'a [&'a str],
     verifier: String,
 }
 
@@ -44,11 +42,17 @@ struct LoginPage<'a> {
 }
 
 impl<'a> AccessRequest<'a> {
-    pub(super) fn new(rauthy: &'a Rauthy, client_id: &'a str, resource: &'a str) -> Self {
+    pub(super) fn new(
+        rauthy: &'a Rauthy,
+        client_id: &'a str,
+        resource: &'a str,
+        scopes: &'a [&'a str],
+    ) -> Self {
         Self {
             rauthy,
             client_id,
             resource,
+            scopes,
             verifier: random_text(),
         }
     }
@@ -65,7 +69,7 @@ impl<'a> AccessRequest<'a> {
                 ("client_id", self.client_id),
                 ("redirect_uri", CALLBACK),
                 ("response_type", "code"),
-                ("scope", &SCOPES.join(" ")),
+                ("scope", &self.scopes.join(" ")),
                 ("code_challenge", &self.challenge()),
                 ("code_challenge_method", "S256"),
                 ("resource", self.resource),
@@ -106,13 +110,25 @@ impl<'a> AccessRequest<'a> {
         self.login_page().await.consent_asked(person).await
     }
 
-    /// The tokens the app holds after the person signs in and allows it.
-    pub(super) async fn allowed_by(&self, person: &CreatedUser) -> Value {
+    /// The access token the app holds after the person signs in and allows it
+    /// `accepted` of what it asked for.
+    pub(super) async fn allowed_by(&self, person: &CreatedUser, accepted: &[&str]) -> String {
         let page = self.login_page().await;
         let content = page.consent_asked(person).await;
-        let answer = page.submit(person, Some(&content)).await;
-        assert_eq!(answer.status(), StatusCode::ACCEPTED, "consent is accepted");
-        let callback = redirect(&answer).expect("the app's callback");
+        let answer = page.submit(person, Some((&content, accepted))).await;
+        self.redeem(&answer).await
+    }
+
+    /// The access token of an app that asked for nothing a person must allow.
+    pub(super) async fn signed_in_by(&self, person: &CreatedUser) -> String {
+        let answer = self.login_page().await.submit(person, None).await;
+        self.redeem(&answer).await
+    }
+
+    /// Swaps the code Rauthy sent back for a token, as the app itself does.
+    async fn redeem(&self, answer: &reqwest::Response) -> String {
+        assert_eq!(answer.status(), StatusCode::ACCEPTED, "the person is in");
+        let callback = redirect(answer).expect("the app's callback");
         let (_, code) = callback
             .query_pairs()
             .find(|(name, _)| name == "code")
@@ -130,6 +146,10 @@ impl<'a> AccessRequest<'a> {
             .await;
         assert_eq!(status, StatusCode::OK, "the app redeems its code: {tokens}");
         tokens
+            .get("access_token")
+            .and_then(Value::as_str)
+            .expect("access_token")
+            .to_owned()
     }
 }
 
@@ -150,8 +170,13 @@ impl LoginPage<'_> {
             .to_owned()
     }
 
-    /// Sends the form, with the consent whose content the person was shown.
-    async fn submit(&self, person: &CreatedUser, consent: Option<&str>) -> reqwest::Response {
+    /// Sends the form. `consent` names the content the person was shown and
+    /// the scopes they accept.
+    async fn submit(
+        &self,
+        person: &CreatedUser,
+        consent: Option<(&str, &[&str])>,
+    ) -> reqwest::Response {
         let request = self.request;
         let mut form = json!({
             "email": person.email,
@@ -159,15 +184,15 @@ impl LoginPage<'_> {
             "pow": self.proof_of_work().await,
             "client_id": request.client_id,
             "redirect_uri": CALLBACK,
-            "scopes": SCOPES,
+            "scopes": request.scopes,
             "code_challenge": request.challenge(),
             "code_challenge_method": "S256",
             "resource": request.resource,
         });
-        if let (Some(form), Some(content)) = (form.as_object_mut(), consent) {
+        if let (Some(form), Some((content, accepted))) = (form.as_object_mut(), consent) {
             form.insert(
                 "consent".to_owned(),
-                json!({ "content_hash": content, "accepted_scopes": SCOPES }),
+                json!({ "content_hash": content, "accepted_scopes": accepted }),
             );
         }
         request

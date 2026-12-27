@@ -169,9 +169,11 @@ services:
         openid
         fleet:read
         fleet:write
-      EPHEMERAL_CLIENTS_DEFAULT_SCOPES: *app-scopes
       DYN_CLIENT_ALLOWED_SCOPES: *app-scopes
-      DYN_CLIENT_DEFAULT_SCOPES: *app-scopes
+      # Rauthy adds every default scope to what an app asks for, so a fleet
+      # scope here would let an app that asks only to read send messages.
+      EPHEMERAL_CLIENTS_DEFAULT_SCOPES: openid
+      DYN_CLIENT_DEFAULT_SCOPES: openid
       # Claude's own document names a flow Rauthy lacks.
       EPHEMERAL_CLIENTS_IGNORE_UNKNOWN_AUTH_FLOWS: "true"
       # Rauthy's default is one registration an hour from each address.
