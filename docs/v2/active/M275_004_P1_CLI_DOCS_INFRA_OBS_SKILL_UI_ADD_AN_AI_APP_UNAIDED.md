@@ -94,7 +94,7 @@ The approved design may add rows. Update this table before the first edit.
 | `ui/packages/design-system/src/ai-setup.ts`, `ui/packages/design-system/src/ai-app-icon.tsx`, `ui/packages/design-system/package.json`, `ui/packages/design-system/src/ai-setup.test.ts` | EDIT | share the approved setup prompt and manual values |
 | `.agents/skills/aft-readiness/**`, `.agents/skills/aft-env/**` | EDIT | hosted identity and sign-in checks |
 | `./VERSION`, `rustd/Cargo.toml`, `rustd/Cargo.lock`, `cli/package.json`, `cli/bun.lock`, `cli/assets/**` | EDIT | release 0.570.0 |
-| `ui/packages/app/lib/analytics/events.ts`, `ui/packages/app/lib/analytics/auth-privacy.ts`, `docs/architecture/product_analytics.md` | EDIT | §1: one event |
+| `ui/packages/app/lib/analytics/events.ts`, `ui/packages/app/lib/analytics/auth-privacy.ts`, `ui/packages/app/lib/analytics/outgoing.ts`, `ui/packages/app/lib/analytics/analytics-client.ts`, `ui/packages/app/lib/analytics/posthog.ts`, `docs/architecture/product_analytics.md` | EDIT | §1: one event |
 | `ui/packages/app/app/oauth/OAuthShell.tsx`, `ui/packages/app/app/oauth/{consent,device}/page.tsx` | EDIT, with the owner's approval | §2: who is asking |
 | `ui/packages/app/tests/**` | EDIT | §1, §2: unit and browser proofs, with their probe pages |
 | `docs/human_app.html` | EDIT | §1, §2: the design reference that the browser suite compares with |
