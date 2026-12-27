@@ -89,10 +89,11 @@ The approved design may add rows. Update this table before the first edit.
 | `ui/packages/app/app/(dashboard)/settings/apps/**` | EDIT | §1: where the feature lives, unless the design moves it |
 | `ui/packages/website/**`, `public/llms.txt`, `ui/agentsfleet.dev/**` | EDIT, only what the approved findings ask for | §1: where people look first |
 | `docs/v2/active/M275_004_P1_CLI_DOCS_INFRA_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED.md` | EDIT | active brief and owner evidence |
+| `ui/packages/app/components/domain/fleet/NewFleetChat.tsx` | EDIT | discover setup alongside starter prompts |
 | `ui/packages/app/components/layout/**`, `ui/packages/app/components/ai-apps/**`, `ui/packages/app/app/api/ai-apps/**`, `ui/packages/app/lib/ai-apps/**`, `ui/packages/app/app/(dashboard)/layout.tsx` | EDIT | signed-in setup and isolated discovery |
 | `ui/packages/design-system/src/ai-setup.ts`, `ui/packages/design-system/package.json`, `ui/packages/design-system/src/ai-setup.test.ts` | EDIT | share the approved setup prompt and manual values |
 | `.agents/skills/aft-readiness/**`, `.agents/skills/aft-env/**` | EDIT | hosted identity and sign-in checks |
-| `VERSION`, `rustd/Cargo.toml`, `rustd/Cargo.lock`, `cli/package.json`, `cli/bun.lock`, `cli/assets/**` | EDIT | release 0.570.0 |
+| `./VERSION`, `rustd/Cargo.toml`, `rustd/Cargo.lock`, `cli/package.json`, `cli/bun.lock`, `cli/assets/**` | EDIT | release 0.570.0 |
 | `ui/packages/app/lib/analytics/events.ts`, `docs/architecture/product_analytics.md` | EDIT | §1: one event |
 | `ui/packages/app/app/oauth/OAuthShell.tsx`, `ui/packages/app/app/oauth/{consent,device}/page.tsx` | EDIT, with the owner's approval | §2: who is asking |
 | `ui/packages/app/tests/**` | EDIT | §1, §2: unit and browser proofs, with their probe pages |
