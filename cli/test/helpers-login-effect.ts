@@ -143,14 +143,13 @@ export const deniedDeviceFetch: FetchImpl = async (url: string | URL | Request) 
 };
 
 export const makeConfig = (
-  over: Partial<{ jsonMode: boolean; deviceAuth: boolean; fetchImpl: FetchImpl }> = {},
+  over: Partial<{ jsonMode: boolean; fetchImpl: FetchImpl }> = {},
 ): Layer.Layer<CliConfig> =>
   Layer.succeed(CliConfig, {
     apiUrl: "https://api.test.local",
     dashboardUrl: OAUTH_APP_URL,
     accessToken: Option.none(),
     jsonMode: false,
-    deviceAuth: true,
     fetchImpl: deniedDeviceFetch,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",

@@ -14,9 +14,10 @@ use crate::run::sql as run_sql;
 use crate::run::store::Runs;
 
 use super::rollup::{RollupOutcome, SettleNotice};
-use super::{CancelTarget, LaneLineage, MAX_SHARE_OVERLAYS, sql};
+use super::{CancelTarget, LaneLineage, MAX_SHARE_OVERLAYS, SHARE_OVERLAYS_TOTAL_MAX_BYTES, sql};
 
 const CONTEXT_OVERLAYS: &str = "load subagent share overlays";
+const OVERLAY_TRUNCATED_HEADER: &str = "# AGENTSFLEET_OVERLAY_TRUNCATED";
 
 #[derive(Debug, sqlx::FromRow)]
 struct ActiveAttemptRow {
@@ -48,7 +49,10 @@ impl Runs {
                 overlays.push(into_owned_overlay(parsed));
             }
         }
-        Ok(overlays)
+        Ok(bound_share_overlays(
+            overlays,
+            SHARE_OVERLAYS_TOTAL_MAX_BYTES,
+        ))
     }
 
     /// Builds and applies the parent wakeup + durable-task rollup for a settling
@@ -162,5 +166,91 @@ fn into_owned_overlay(overlay: ShareOverlay<'_>) -> ShareOverlay<'static> {
         diff_patch: overlay
             .diff_patch
             .map(|value| Cow::Owned(value.into_owned())),
+    }
+}
+
+fn truncated_overlay_notice(branch: &str) -> String {
+    format!(
+        "{OVERLAY_TRUNCATED_HEADER}\n\
+         # Repository: (branch {branch})\n\
+         # Subagent overlay omitted because pending overlays exceeded the 8 MiB frame budget; inspect branch {branch} to reconcile."
+    )
+}
+
+/// Bounds cumulative `diff_patch` bytes across pending `share` overlays so a
+/// parent wakeup frame stays well below `MESSAGE_BYTES_MAX`.
+///
+/// Any overlay whose patch would push cumulative bytes past `max_total_bytes`
+/// keeps its branch metadata and receives a truncation notice in place of the
+/// raw patch so the parent always sees the warning and never drops work silently.
+pub(crate) fn bound_share_overlays(
+    overlays: Vec<ShareOverlay<'static>>,
+    max_total_bytes: usize,
+) -> Vec<ShareOverlay<'static>> {
+    let mut remaining = max_total_bytes;
+    overlays
+        .into_iter()
+        .map(|mut overlay| {
+            if let Some(patch) = &overlay.diff_patch {
+                if patch.len() <= remaining {
+                    remaining = remaining.saturating_sub(patch.len());
+                } else {
+                    overlay.diff_patch =
+                        Some(Cow::Owned(truncated_overlay_notice(&overlay.branch)));
+                }
+            }
+            overlay
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use af_wire::subagent_verb::ShareOverlay;
+
+    use super::{OVERLAY_TRUNCATED_HEADER, SHARE_OVERLAYS_TOTAL_MAX_BYTES, bound_share_overlays};
+
+    #[test]
+    fn bound_share_overlays_truncates_overflow_patches_with_notice() {
+        let patch_size = 4 * 1024 * 1024;
+        let overlays: Vec<ShareOverlay<'static>> = (0..8)
+            .map(|index| ShareOverlay {
+                child_lane_id: Cow::Owned(format!("child-{index}")),
+                role: Cow::Owned(format!("worker-{index}")),
+                branch: Cow::Owned(format!("agentsfleet/subagent/child-{index}")),
+                checkpoint_id: None,
+                diff_patch: Some(Cow::Owned("a".repeat(patch_size))),
+            })
+            .collect();
+
+        let bounded = bound_share_overlays(overlays, SHARE_OVERLAYS_TOTAL_MAX_BYTES);
+        assert_eq!(bounded.len(), 8, "overflow overlays must never be dropped");
+
+        let mut total_patch_bytes = 0_usize;
+        for (index, overlay) in bounded.iter().enumerate() {
+            let patch = overlay.diff_patch.as_deref().unwrap_or_default();
+            total_patch_bytes += patch.len();
+            if index < 2 {
+                assert_eq!(patch.len(), patch_size, "overlay {index} fits within 8 MiB");
+            } else {
+                assert!(
+                    patch.starts_with(OVERLAY_TRUNCATED_HEADER),
+                    "overlay {index} must carry truncation notice"
+                );
+                assert!(
+                    patch.contains(overlay.branch.as_ref()),
+                    "overlay {index} notice must name its branch"
+                );
+            }
+        }
+
+        // Two full 4 MiB patches plus six short notices stay far under MESSAGE_BYTES_MAX.
+        assert!(
+            total_patch_bytes < SHARE_OVERLAYS_TOTAL_MAX_BYTES + 6 * 512,
+            "total patch bytes {total_patch_bytes} exceeded budget + notice overhead"
+        );
+        assert!(total_patch_bytes < af_wire::protocol::MESSAGE_BYTES_MAX);
     }
 }

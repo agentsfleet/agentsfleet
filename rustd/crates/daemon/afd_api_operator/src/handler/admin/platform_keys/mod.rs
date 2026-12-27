@@ -32,7 +32,7 @@ const DETAIL_WORKSPACE_UNKNOWN: &str =
     "source_workspace_id does not reference an existing workspace";
 const DETAIL_SOURCE_NOT_SYSTEM_WORKSPACE: &str = "source_workspace_id must be the system workspace";
 const DETAIL_MODEL_UNKNOWN: &str =
-    "model is not a priced catalogue row for this provider; add it to /admin/models first";
+    "model is not a priced catalogue row for this provider; add it to /v1/admin/models first";
 
 /// Lists all active and inactive metadata without reading vault bytes.
 #[cfg_attr(feature = "openapi", utoipa::path(

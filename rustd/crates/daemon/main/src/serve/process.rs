@@ -23,14 +23,13 @@ pub async fn run<F>(config: BootConfig, port: u16, signal: F) -> Result<Outcome,
 where
     F: Future<Output = ()> + Send,
 {
-    let server = config.runtime.operations.tuning.server;
     // Arm the shutdown signal future immediately before boot begins so a SIGTERM
     // or SIGINT arriving during startup registers its OS handler on tick 1 and
     // transitions cleanly into graceful shutdown once boot finishes.
     tokio::pin!(signal);
     let mut signaled_during_boot = false;
     let (supervisor, booted) = {
-        let boot = boot_supervised(config, port, server.task_join_timeout);
+        let boot = boot_supervised(config, port);
         tokio::pin!(boot);
         loop {
             tokio::select! {
@@ -52,7 +51,6 @@ where
         }
     };
     let outcome = Daemon::new(supervisor)
-        .with_drain_timeout(server.drain_timeout)
         .draining(booted.drain.clone())
         .run(booted.serving_failed.cancelled(), shutdown)
         .await;
@@ -71,9 +69,8 @@ where
 async fn boot_supervised(
     config: BootConfig,
     port: u16,
-    join_timeout: std::time::Duration,
 ) -> Result<(Supervisor, Booted), BootFailure> {
-    let mut supervisor = Supervisor::new().with_join_timeout(join_timeout);
+    let mut supervisor = Supervisor::new();
     // Not `?`, for [`super::open`]'s reason one stage later. Once `super::open_telemetry` has
     // handed the exporters over, the thing that delivers them is a supervised
     // task waiting on the cancellation token — and a supervisor that is dropped

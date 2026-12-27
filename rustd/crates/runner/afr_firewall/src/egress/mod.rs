@@ -46,6 +46,7 @@ use self::kernel::{Host, Kernel};
 pub use self::lock::own_host;
 use self::rules::Policy;
 use self::scope::Scope;
+pub use self::slot::SLOTS;
 
 /// Whether the host forwards IPv4 between its links: an allowlisted sandbox's
 /// traffic is forwarded from its link to the host's.

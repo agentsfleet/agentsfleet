@@ -29,10 +29,6 @@ pub(in crate::config) struct SandboxTuning {
     /// Processes and threads one run's tenant processes may hold at once.
     #[garde(range(min = 1, max = PIDS_MAX_MAX))]
     pub pids_max: u32,
-    /// How long a resumed parked sandbox's guest agent has to answer before the
-    /// park is given up for a fresh sandbox.
-    #[garde(range(min = 1))]
-    pub park_resume_timeout_seconds: u64,
 }
 
 impl Default for SandboxTuning {
@@ -45,7 +41,6 @@ impl Default for SandboxTuning {
             ready_timeout_seconds: afr_engine::DEFAULT_READY_TIMEOUT.as_secs(),
             cpu_millicores: limits.cpu_millis,
             pids_max: limits.pids,
-            park_resume_timeout_seconds: afr_supervisor::config::PARK_RESUME_TIMEOUT.as_secs(),
         }
     }
 }
@@ -59,11 +54,6 @@ impl SandboxTuning {
             pids: self.pids_max,
             disk_bytes: self.disk_mib.saturating_mul(MIB),
         }
-    }
-
-    /// How long a resumed parked sandbox's guest agent has to answer.
-    pub(in crate::config) const fn park_resume_timeout(&self) -> Duration {
-        Duration::from_secs(self.park_resume_timeout_seconds)
     }
 
     /// How long a new sandbox may take to answer before its run is refused.

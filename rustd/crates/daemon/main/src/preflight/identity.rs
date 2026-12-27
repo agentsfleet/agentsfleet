@@ -1,16 +1,15 @@
 //! Identity provider knob readers (`OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_CLIENT_ID`,
-//! `MCP_RESOURCE_URL`, `CLERK_API_BASE`, `CLERK_SECRET_KEY`, and explicit proxy transport).
+//! `MCP_RESOURCE_URL`, `CLERK_API_BASE`, and `CLERK_SECRET_KEY`).
 
 use af_core::env::{EnvSource, optional};
 use afd_api_tenant::services::McpConfig;
 use afd_identity::ProviderSecret;
 
 use super::knobs::{
-    IDENTITY_HTTP_PROXY_URL_KNOB, IDENTITY_PROVIDER_KNOB, MCP_RESOURCE_URL_KNOB,
-    OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB, OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB,
-    PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB, WHY_API_BASE, WHY_API_BASE_UNSAFE, WHY_AUDIENCE,
-    WHY_IDENTITY_PROXY, WHY_ISSUER, WHY_MCP_AUDIENCE, WHY_MCP_RESOURCE_URL, WHY_PROVIDER,
-    WHY_SECRET,
+    IDENTITY_PROVIDER_KNOB, MCP_RESOURCE_URL_KNOB, OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB,
+    OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB, PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB,
+    WHY_API_BASE, WHY_API_BASE_UNSAFE, WHY_AUDIENCE, WHY_ISSUER, WHY_MCP_AUDIENCE,
+    WHY_MCP_RESOURCE_URL, WHY_PROVIDER, WHY_SECRET,
 };
 use super::read::{carries_a_token_safely, classify, required, required_secret};
 use super::{ClerkConfig, Fault, IdentityConfig, IdentityProvider};
@@ -32,11 +31,8 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
         Some(ProviderKind::Rauthy) => Some(IdentityProvider::Rauthy),
         None => None,
     };
-    let transport = identity_transport(env, faults);
 
-    let (Some(provider), Some(issuer), Some(audience), Some(transport)) =
-        (provider, issuer, audience, transport)
-    else {
+    let (Some(provider), Some(issuer), Some(audience)) = (provider, issuer, audience) else {
         return None;
     };
     let client_id = optional(env, OIDC_CLIENT_ID_KNOB);
@@ -61,7 +57,7 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
         audience: audience.into(),
         client_id,
         jwks_url: optional(env, OIDC_JWKS_URL_KNOB),
-        transport,
+        transport: afd_identity::Transport::Direct,
     })
 }
 
@@ -136,34 +132,6 @@ fn mcp<E: EnvSource + ?Sized>(
             None
         }
     }
-}
-
-/// Reads the explicit identity route once; ordinary proxy variables do not opt in.
-pub(super) fn identity_transport<E: EnvSource + ?Sized>(
-    env: &E,
-    faults: &mut Vec<Fault>,
-) -> Option<afd_identity::Transport> {
-    let Some(raw) = optional(env, IDENTITY_HTTP_PROXY_URL_KNOB) else {
-        return Some(afd_identity::Transport::Direct);
-    };
-    let proxy = reqwest::Url::parse(&raw)
-        .ok()
-        .filter(|url| {
-            matches!(url.scheme(), "http" | "https")
-                && url.host_str().is_some()
-                && url.path() == "/"
-                && url.query().is_none()
-                && url.fragment().is_none()
-        })
-        .and_then(|url| reqwest::Proxy::all(url).ok());
-    if let Some(proxy) = proxy {
-        return Some(afd_identity::Transport::TrustedProxy(Box::new(proxy)));
-    }
-    faults.push(Fault::Invalid {
-        knob: IDENTITY_HTTP_PROXY_URL_KNOB,
-        why: WHY_IDENTITY_PROXY.to_owned(),
-    });
-    None
 }
 
 /// The provider API base, refused unless the provider secret can travel safely.

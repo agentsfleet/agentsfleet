@@ -1,4 +1,4 @@
-//! The largest request body a route reads: `[server] max_request_body_mib`.
+//! The largest request body a route reads by default.
 //!
 //! One bound for every body that reaches this daemon over the network, laid
 //! over each route group as axum's `DefaultBodyLimit`, so a body past it is
@@ -9,6 +9,6 @@
 /// One mebibyte.
 pub const MIB: usize = 1024 * 1024;
 
-/// The bound when the daemon's file names none.
+/// The default request body byte bound.
 // limit: DM03
 pub const DEFAULT_MAX_REQUEST_BODY_BYTES: usize = MIB;

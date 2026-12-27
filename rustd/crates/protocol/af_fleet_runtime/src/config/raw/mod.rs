@@ -33,14 +33,8 @@ mod repository;
 mod trigger;
 
 pub use self::repository::Access;
+pub use self::trigger::WEBHOOK_SOURCE_MAX_BYTES;
 pub(crate) use self::trigger::{Trigger, Verifier};
-
-/// How many channels one mention trigger names: exactly one.
-///
-/// One audience per fleet, so a fleet's memory never spans two channels; a
-/// second channel is a second fleet.
-// limit: CN11
-const MENTION_CHANNELS: usize = 1;
 
 /// Why an entry was refused.
 const REASON_WHITESPACE: &str = "it contains whitespace";

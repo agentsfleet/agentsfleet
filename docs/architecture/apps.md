@@ -262,7 +262,7 @@ Connection setup and Transport Layer Security (TLS) negotiation count toward tha
 Separate clients keep slow sign-ins from delaying requests for credentials.
 
 The daemon releases its Postgres connection after loading credentials and before calling the provider.
-Set Slack deadlines for posting, reading threads and checking earlier answers under `[apps.slack]` in the [configuration reference](config_reference.md#apps-and-webhooks).
+Slack deadlines for posting, reading threads and checking earlier answers are documented in the [configuration reference](config_reference.md#apps-and-webhooks) (`CN04`–`CN06`).
 
 ### Adding a provider
 

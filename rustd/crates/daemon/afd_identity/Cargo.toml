@@ -28,6 +28,7 @@ af_core.workspace = true
 af_validate.workspace = true
 # The wiping owner of the provider's backend secret.
 af_crypto.workspace = true
+backon.workspace = true
 base64.workspace = true
 moka.workspace = true
 reqwest.workspace = true

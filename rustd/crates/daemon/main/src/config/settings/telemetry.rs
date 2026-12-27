@@ -9,8 +9,6 @@ pub(in crate::config) struct Telemetry {
     #[garde(skip)]
     pub log_level: Option<LogLevel>,
     #[garde(inner(custom(|raw, &()| crate::config::urls::public(raw))))]
-    pub posthog_host: Option<String>,
-    #[garde(inner(custom(|raw, &()| crate::config::urls::public(raw))))]
     pub otlp_endpoint: Option<String>,
     #[garde(skip)]
     pub otlp_protocol: Option<String>,
@@ -64,7 +62,6 @@ impl Default for Telemetry {
         let otlp = af_otlp::PipelineSettings::default();
         Self {
             log_level: None,
-            posthog_host: None,
             otlp_endpoint: None,
             otlp_protocol: None,
             max_metric_series: metrics.max_runner_series,

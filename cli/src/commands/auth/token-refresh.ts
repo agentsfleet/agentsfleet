@@ -12,7 +12,8 @@ import {
   runWithRefreshLock,
   type CredentialsSnapshot,
 } from "../../services/credentials.ts";
-import { oauthAuthError, refreshIdToken } from "./login-oauth.ts";
+import { oauthAuthError } from "./login-oauth.ts";
+import { refreshIdToken } from "./login-oauth-refresh.ts";
 
 const DETAIL_SESSION_CLEARED = "session was cleared while refreshing credentials";
 const DETAIL_CREDENTIALS_CHANGED =

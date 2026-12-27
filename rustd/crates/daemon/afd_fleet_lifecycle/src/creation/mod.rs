@@ -39,7 +39,7 @@ pub struct Creations {
     restrictions: AccessRestrictions,
     repositories: FleetRepositories,
     pub(crate) tuning: FleetTuning,
-    /// The deployment's list page (`[api]`): what a model list serves.
+    /// The deployment's list page: what a model list serves.
     pub(crate) list_page: af_validate::Ceiling,
     /// Platform system workspace, fenced against tenant fleet creation (`UZ-AGT-029`).
     pub(crate) system_workspace: Option<Uuid7>,
@@ -81,7 +81,7 @@ impl Creations {
         self
     }
 
-    /// Runs under the deployment's `[fleet.create]` settings.
+    /// Runs under the fleet creation `tuning` settings.
     #[must_use]
     pub const fn with_tuning(mut self, tuning: FleetTuning) -> Self {
         self.tuning = tuning;

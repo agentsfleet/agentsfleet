@@ -4,7 +4,7 @@
 // The API takes a window or a cursor, never both, and a cursor carries no
 // window. So a page read from a cursor is cut to the window here.
 // Default: one line per turn with ts + actor + status + preview.
-// `--json` (or global jsonMode) emits the raw envelope for piping.
+// `--json` emits the raw envelope for piping.
 
 import { Clock, Effect } from "effect";
 import { CliConfig } from "../../services/config.ts";
@@ -36,7 +36,6 @@ export interface TurnsEffectFlags {
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: string | undefined;
-  readonly json?: boolean | undefined;
 }
 
 const buildQuery = (flags: TurnsEffectFlags): string => {
@@ -138,9 +137,7 @@ export const turnsEffectFromFlags = (
       },
     );
 
-    // `--json` on this command forces the register regardless of the global
-    // flag, so the per-command arm stays beside the service's own.
-    if (output.format !== OUTPUT_FORMAT.text || flags.json === true) {
+    if (output.format !== OUTPUT_FORMAT.text) {
       yield* output.success(TURNS_LISTED, { ...res });
       return;
     }

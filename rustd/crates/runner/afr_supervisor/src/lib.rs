@@ -103,8 +103,6 @@ pub(crate) struct Runner {
     pub(crate) probe: HostProbe,
     /// What every sandbox enforces.
     pub(crate) limits: Limits,
-    /// How long a resumed parked sandbox's guest agent has to answer.
-    pub(crate) park_resume_timeout: std::time::Duration,
     /// How long accepted work and memory-only delivery get to finish on shutdown.
     pub(crate) shutdown_grace: std::time::Duration,
     /// Best-effort build-cache tier settings for durable-task captures.
@@ -138,7 +136,7 @@ pub fn boot_without_sweep(env: &impl EnvSource) -> Result<(Config, StorageHome)>
 
 /// Runs the supervisor against the configured daemon until `shutdown` or stop.
 ///
-/// Retains accepted work and memory-only delivery for 275 seconds on shutdown.
+/// Retains accepted work and memory-only delivery for 255 seconds on shutdown.
 ///
 /// # Errors
 /// A client that cannot be built, or a daemon that refused this runner's token.
@@ -223,7 +221,6 @@ fn compose(
         agent,
         probe,
         limits: config.tuning().limits,
-        park_resume_timeout: config.tuning().park_resume_timeout,
         shutdown_grace: config.tuning().shutdown_grace,
         build_cache: config.build_cache().clone(),
         clock: Arc::new(SystemClock),
@@ -294,7 +291,6 @@ fn build_lessee(
         deliveries: tokio::sync::Notify::new(),
         staging: runner.home.staging(),
         limits: runner.limits,
-        park_resume_timeout: runner.park_resume_timeout,
         parks: Parks::start(Arc::clone(&runner.clock)),
         clock: runner.clock,
         halt: Halt::new(shutdown),

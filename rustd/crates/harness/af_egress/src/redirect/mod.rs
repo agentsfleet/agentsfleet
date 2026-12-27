@@ -11,13 +11,11 @@ mod privacy;
 mod target;
 pub use target::Target;
 
-/// The Fetch standard's twenty continuations: the default when the runner's
-/// `[egress] max_redirects` names nothing else.
+/// Default redirect hop ceiling (matching the Fetch standard's twenty continuations).
 // limit: TL16
 pub const MAX_REDIRECTS: u8 = 20;
 
-/// The memory the automaton masking a redirect's secrets in its response may
-/// build when the runner's `[egress] max_secret_mask_mib` names nothing else.
+/// Default memory bound for the automaton masking a redirect's secrets in its response.
 // limit: TL17
 pub const MASK_MATCHER_BYTES: usize = 10 * 1024 * 1024;
 

@@ -9,7 +9,6 @@ severity: error
 message: read an environment variable by name only in cli/src/constants/env.ts
 files:
   - cli/src/**/*.ts
-  - cli/src/**/*.js
 ignores:
   - "**/*.test.*"
   - "**/*.spec.*"

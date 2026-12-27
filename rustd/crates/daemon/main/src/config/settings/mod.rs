@@ -45,14 +45,6 @@ pub(super) struct ConfigToml {
     #[garde(dive)]
     pub checkpoint: Checkpoint,
     #[garde(dive)]
-    pub billing: super::tuning::BillingTuning,
-    #[garde(dive)]
-    pub durable_tasks: super::tuning::DurableTasksTuning,
-    #[garde(dive)]
-    pub auth: super::tuning::AuthTuning,
-    #[garde(dive)]
-    pub credentials: super::tuning::CredentialsTuning,
-    #[garde(dive)]
     pub memory: Memory,
 }
 
@@ -67,12 +59,9 @@ pub(super) struct Outbound {
 #[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Fleet {
-    /// `[fleet.turns]`: queued and running turn bounds and turn checkpoints.
+    /// `[fleet.turns]`: queued turn backlog bound.
     #[garde(dive)]
     pub turns: super::tuning::TurnsTuning,
-    /// `[fleet.create]`: a fleet create from its first message.
-    #[garde(dive)]
-    pub create: super::tuning::FleetCreateTuning,
 }
 
 /// Whole seconds of a compiled default, which are all far below `u32::MAX`.
@@ -82,8 +71,4 @@ fn seconds(duration: std::time::Duration) -> u32 {
 
 pub(super) fn secs(value: u32) -> std::time::Duration {
     std::time::Duration::from_secs(u64::from(value))
-}
-
-pub(super) fn mins(value: u32) -> std::time::Duration {
-    secs(value).saturating_mul(60)
 }

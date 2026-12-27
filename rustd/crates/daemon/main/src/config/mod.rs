@@ -11,6 +11,8 @@ mod values;
 #[cfg(test)]
 mod durable_task_tests;
 #[cfg(test)]
+mod fly_parity_tests;
+#[cfg(test)]
 mod origin_tests;
 #[cfg(test)]
 mod runner_plane_tests;
@@ -27,7 +29,7 @@ use af_core::{
 };
 
 use crate::error::{Fault, Refusal};
-use settings::ConfigToml;
+use settings::{ConfigToml, Database};
 
 /// Optional application settings delivered alongside the daemon image.
 pub const FILE_KNOB: &str = "AGENTSFLEET_CONFIG_FILE";
@@ -132,7 +134,7 @@ impl<'a, E: EnvSource + ?Sized> Config<'a, E> {
             environment,
             values: values::collect(settings),
         };
-        let pool_defaults = settings.database.pool_defaults();
+        let pool_defaults = Database::pool_defaults();
         let api_pool = afd_db::config::PoolSettings::resolve_with(
             environment,
             afd_db::config::DbRole::Api,

@@ -107,7 +107,7 @@ fn the_builders_limits_are_what_the_model_reads() {
         assert!(text.contains(figure), "{tool} reads {figure:?}: {text}");
     }
     for stale in [
-        "milliseconds: 10000 when absent",
+        "milliseconds: 60000 when absent",
         "2000 when absent",
         "2048",
         "twelve hours",

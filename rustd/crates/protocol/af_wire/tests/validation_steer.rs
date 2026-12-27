@@ -25,12 +25,14 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     let at_limit = SteerRequest {
         message: Cow::Owned(of_len(TEXT_MAX_CHARS)),
         operation_id: Some(Cow::Owned(of_len(OPERATION_ID_MAX_BYTES))),
+        upload_ids: Vec::new(),
     };
     assert!(at_limit.validate().is_ok(), "a steer at its limits");
 
     let wide_at_limit = SteerRequest {
         message: Cow::Owned("é".repeat(TEXT_MAX_CHARS)),
         operation_id: None,
+        upload_ids: Vec::new(),
     };
     assert!(
         wide_at_limit.validate().is_ok(),
@@ -40,18 +42,21 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     let absent_id = SteerRequest {
         message: Cow::Borrowed("restart the run"),
         operation_id: None,
+        upload_ids: Vec::new(),
     };
     assert!(absent_id.validate().is_ok(), "an absent operation id");
 
     let long_message = SteerRequest {
         message: Cow::Owned(of_len(TEXT_MAX_CHARS + 1)),
         operation_id: None,
+        upload_ids: Vec::new(),
     };
     assert!(long_message.validate().is_err(), "a message past its cap");
 
     let empty_message = SteerRequest {
         message: Cow::Borrowed(""),
         operation_id: None,
+        upload_ids: Vec::new(),
     };
     assert!(
         empty_message.validate().is_ok(),
@@ -61,20 +66,50 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     let long_id = SteerRequest {
         message: Cow::Borrowed("restart the run"),
         operation_id: Some(Cow::Owned(of_len(OPERATION_ID_MAX_BYTES + 1))),
+        upload_ids: Vec::new(),
     };
     assert!(long_id.validate().is_err(), "an operation id past its cap");
 
     let empty_id = SteerRequest {
         message: Cow::Borrowed("restart the run"),
         operation_id: Some(Cow::Borrowed("")),
+        upload_ids: Vec::new(),
     };
     assert!(empty_id.validate().is_err(), "a present but empty id");
 
     let nul_id = SteerRequest {
         message: Cow::Borrowed("restart the run"),
         operation_id: Some(Cow::Borrowed("op\u{0}1")),
+        upload_ids: Vec::new(),
     };
     assert!(nul_id.validate().is_err(), "an id holding NUL");
+
+    let valid_uploads = SteerRequest {
+        message: Cow::Borrowed(""),
+        operation_id: None,
+        upload_ids: vec!["019a0000-0000-7000-8000-000000000001".to_owned()],
+    };
+    assert!(
+        valid_uploads.validate().is_ok(),
+        "a valid UUIDv7 upload_ids list passes wire validation"
+    );
+
+    for bad_upload in [
+        "",
+        "not-a-uuid",
+        "019a0000-0000-4000-8000-000000000001",
+        "019a0000-0000-7000-0000-000000000001",
+    ] {
+        let invalid = SteerRequest {
+            message: Cow::Borrowed("retry"),
+            operation_id: None,
+            upload_ids: vec![bad_upload.to_owned()],
+        };
+        assert!(
+            invalid.validate().is_err(),
+            "{bad_upload:?} must be refused as upload_id"
+        );
+    }
 }
 
 /// An unknown field in a steer request is refused rather than ignored.
@@ -95,12 +130,14 @@ fn test_steer_message_holding_nul_is_refused() {
         let holding = SteerRequest {
             message: Cow::Borrowed(message),
             operation_id: None,
+            upload_ids: Vec::new(),
         };
         assert!(holding.validate().is_err(), "{message:?} holds NUL");
     }
     let clean = SteerRequest {
         message: Cow::Borrowed("ship it \u{2728}"),
         operation_id: None,
+        upload_ids: Vec::new(),
     };
     assert!(clean.validate().is_ok(), "a message without NUL");
 }

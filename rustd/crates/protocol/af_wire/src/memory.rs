@@ -7,18 +7,26 @@ use af_validate::{TEXT_MAX_CHARS, nul_free};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
-/// Longest stored key or category, in bytes: what one btree index row holds.
+/// Longest stored key, in bytes: what one btree index row holds.
 ///
-/// Both are indexed beside `fleet_id` and a timestamp on `memory.entries`
-/// (`(fleet_id, created_at, key)` and `(fleet_id, category, updated_at)`).
-/// Postgres refuses an index row past 2,704 bytes; less its 8-byte tuple
-/// header, the 16-byte `uuid`, the 8-byte `timestamptz` and the text's 4-byte
-/// varlena header, 2,668 remain.
+/// Indexed beside `fleet_id` and a timestamp on `memory.entries`
+/// (`(fleet_id, created_at DESC, key DESC)`). Postgres refuses an index row
+/// past 2,704 bytes; less its 8-byte tuple header, the 16-byte `uuid`, the
+/// 8-byte `timestamptz` and the text's 4-byte varlena header, 2,668 remain.
 ///
 /// The operator surface bounds a path segment by it before decoding one: a key
 /// too long to have been stored cannot name a row.
 // limit: ME07, DB10, FS05
 pub const INDEXED_TEXT_MAX_BYTES: usize = 2704 - 8 - 16 - 8 - 4;
+
+/// Longest stored memory category, in bytes: what one btree index row holds.
+///
+/// Indexed in `idx_entries_fleet_id_category_updated_at` on `memory.entries`
+/// (`(fleet_id, category, updated_at DESC, id DESC)`). Less the 8-byte tuple
+/// header, 16-byte `fleet_id` UUID, 8-byte `updated_at`, 4-byte varlena header
+/// and trailing 16-byte `id` UUID, 2,652 remain.
+// limit: ME07
+pub const CATEGORY_MAX_BYTES: usize = 2704 - 8 - 16 - 8 - 4 - 16;
 
 /// The longest a deployment may let one lookup wait for the memory provider.
 ///
@@ -95,7 +103,7 @@ pub struct MemoryDelta<'a> {
     pub content: Cow<'a, str>,
     /// Retention category, which decides load order and retention.
     #[serde(borrow)]
-    #[garde(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES), custom(nul_free))]
+    #[garde(length(bytes, min = 1, max = CATEGORY_MAX_BYTES), custom(nul_free))]
     pub category: Cow<'a, str>,
     /// Who reads it; absent means the writing fleet alone. Left off the wire
     /// at that default, so a delta that shares nothing reads as it always did.

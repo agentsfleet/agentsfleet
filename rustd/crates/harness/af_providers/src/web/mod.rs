@@ -49,7 +49,7 @@ pub enum WebFailure {
 
 /// A single physical query. Its caller authorizes and reserves each dispatch.
 pub trait Vendor: Send + Sync {
-    /// Search for up to ten web results within `timeout`, full reply included.
+    /// Search for up to twenty web results within `timeout`, full reply included.
     ///
     /// # Errors
     /// Returns only a bounded failure class and the status and wait when known.

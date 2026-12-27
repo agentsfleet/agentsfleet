@@ -51,7 +51,7 @@ const SENTENCES: Sentences = Sentences::new(
         (status = 409, description = "Generation or lifecycle refuses mutation"),
         (status = 412, description = "Stale resource tag; problem body carries the current etag"),
         (status = 413, description = "Body too large"), (status = 428, description = "Missing tag"),
-        (status = 429, description = "Durable task counter or request limit reached"), (status = 500, description = afd_http::openapi::INTERNAL),
+        (status = 429, description = "Request limit reached"), (status = 500, description = afd_http::openapi::INTERNAL),
         (status = 503, description = afd_http::openapi::UNAVAILABLE))
 ))]
 pub(crate) async fn change<D: TenantPlane>(

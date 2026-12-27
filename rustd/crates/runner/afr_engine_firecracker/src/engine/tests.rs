@@ -203,3 +203,19 @@ fn the_process_cap_reaches_the_guests_tenant_leaf_and_never_the_monitor() {
     );
     assert_eq!(entry.pids_max, 7, "the guest's tenant leaf takes the cap");
 }
+
+/// Even on a large host whose memory and disk would admit more than 254
+/// sandboxes, admission caps `sandboxes_max` at `afr_firewall::SLOTS` (`RN20`).
+#[test]
+fn admission_bound_is_capped_at_firewall_egress_slots() {
+    const TIB: u64 = 1024 * 1024 * 1024 * 1024;
+    let admission = super::bound(
+        &tuning(),
+        super::Available {
+            memory: 4 * TIB,
+            disk: 64 * TIB,
+        },
+    )
+    .unwrap();
+    assert_eq!(admission.sandboxes_max, u32::from(afr_firewall::SLOTS));
+}

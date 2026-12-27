@@ -71,9 +71,17 @@ impl TimerDispatcher {
     /// # Errors
     /// Propagates database errors encountered during the claim transaction.
     pub async fn claim_and_dispatch_once(&self) -> Result<usize> {
+        self.claim_and_dispatch_until(&CancellationToken::new())
+            .await
+    }
+
+    async fn claim_and_dispatch_until(&self, stop: &CancellationToken) -> Result<usize> {
         let claimed = claim::claim_pending_batch(&self.database).await?;
         let count = claimed.len();
         for pending in &claimed {
+            if stop.is_cancelled() {
+                break;
+            }
             self.dispatch_one(pending).await;
         }
         Ok(count)
@@ -83,7 +91,7 @@ impl TimerDispatcher {
     pub async fn run(self, mut wake: Option<Subscription>, token: CancellationToken) {
         let full_batch = usize::try_from(CLAIM_BATCH_LIMIT).unwrap_or(64);
         while !token.is_cancelled() {
-            let next_due = match self.claim_and_dispatch_once().await {
+            let next_due = match self.claim_and_dispatch_until(&token).await {
                 Ok(claimed) if claimed >= full_batch => continue,
                 Ok(claimed) => match claim::next_due_delay(&self.database).await {
                     Ok(delay) => delay.map(|d| {

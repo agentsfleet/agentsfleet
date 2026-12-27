@@ -51,9 +51,7 @@ pub use self::accept::serve_accepts;
 pub use self::drain::{DRAIN_TIMEOUT, Drain, Settled};
 
 use self::exporting::gauge_sources;
-pub(crate) use self::exporting::{
-    FLUSH_BUDGET, attach_exports, flush_unsupervised, open_telemetry,
-};
+pub(crate) use self::exporting::{attach_exports, flush_unsupervised, open_telemetry};
 use self::listen::listen;
 pub use self::listen::{ACCEPT_LOOP, dual_stack_listener};
 pub use self::optional::open_analytics;
@@ -213,7 +211,7 @@ async fn serve_plane(
     let router = afd_api::router::build(
         std::sync::Arc::clone(&runtime.plane),
         config.runtime.requests,
-        config.runtime.operations.tuning.server.max_request_body,
+        afd_http::body::DEFAULT_MAX_REQUEST_BODY_BYTES,
     );
     start_workers(supervisor, config, &analytics, &runtime).await?;
     let drain = runner_drain(&gateway, &native);

@@ -11,9 +11,11 @@ import {
   buildAuthorizeUrl,
   exchangeAuthCode,
   generatePkcePair,
+} from "../src/commands/auth/login-oauth.ts";
+import {
   refreshIdToken,
   revokeRefreshToken,
-} from "../src/commands/auth/login-oauth.ts";
+} from "../src/commands/auth/login-oauth-refresh.ts";
 import {
   defaultOidcEndpoints,
   discoverOidcEndpoints,

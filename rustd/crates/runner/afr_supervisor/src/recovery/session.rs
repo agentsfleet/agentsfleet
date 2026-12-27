@@ -23,6 +23,9 @@ impl Session<'_> {
         if self.stop.is_cancelled() || self.plan.pin.operation_deadline <= clock::now() {
             return Err(error::config("checkpoint custody ended"));
         }
+        if self.plan.pin.expires_at >= self.plan.pin.operation_deadline {
+            return Ok(());
+        }
         let renew_margin = std::time::Duration::from_secs(90);
         if clock::elapsed(clock::now(), self.plan.pin.expires_at) > renew_margin {
             return Ok(());

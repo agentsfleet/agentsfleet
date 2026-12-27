@@ -103,7 +103,7 @@ mod tests {
         let checkpoints = limits.turn_checkpoints;
         assert_eq!(checkpoints.retention_seconds(), 7 * 24 * 60 * 60);
         assert_eq!(checkpoints.transfer_seconds(), 15 * 60);
-        assert_eq!(checkpoints.pin_seconds(), 2 * 60);
+        assert_eq!(checkpoints.pin_seconds(), 30 * 60);
         assert_eq!(checkpoints.orphan_seconds(), 60 * 60);
     }
 

@@ -34,3 +34,10 @@ mod turn;
 pub use self::connect::{Connect, Connector};
 pub use self::error::{Error, Result};
 pub use self::provider::{Provider, context_document};
+
+/// Parses an HTTP `Retry-After` header (delta-seconds or IMF-fixdate) into a
+/// wait duration, returning `None` when absent or unparseable.
+#[must_use]
+pub fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<std::time::Duration> {
+    guffbolt_ai::wire::retry_after(headers)
+}

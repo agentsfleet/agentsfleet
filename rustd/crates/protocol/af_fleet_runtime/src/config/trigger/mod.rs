@@ -183,13 +183,13 @@ impl ChannelId {
     }
 }
 
-/// A fleet woken when someone mentions the bot in one channel.
+/// A fleet woken when someone mentions the bot in one or more chat channels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mention {
     /// Which chat provider.
     pub source: Box<str>,
-    /// The one channel it answers in.
-    pub channel: ChannelId,
+    /// All chat channels this mention trigger listens in (at least one).
+    pub channels: Box<[ChannelId]>,
 }
 
 /// What may wake a fleet besides a message sent to it.
@@ -200,7 +200,7 @@ pub struct Mention {
 pub enum Trigger {
     /// A signed delivery from an external provider.
     Webhook(Webhook),
-    /// A mention in one chat channel.
+    /// A mention in one or more chat channels.
     Mention(Mention),
 }
 
@@ -254,15 +254,17 @@ impl Trigger {
                 let source = source
                     .filter(|value| !value.is_empty())
                     .ok_or_else(|| refuse(REASON_MENTION_NO_SOURCE))?;
-                // The schema allowed exactly one entry, so the first is the
-                // only one; absent is the case left to refuse here.
-                let channel = channels
-                    .and_then(|named| named.into_iter().next())
+                let parsed: Vec<ChannelId> = channels
                     .ok_or_else(|| refuse(REASON_MENTION_NO_CHANNEL))?
-                    .parse()?;
+                    .into_iter()
+                    .map(|entry| entry.parse())
+                    .collect::<Result<Vec<_>>>()?;
+                if parsed.is_empty() {
+                    return Err(refuse(REASON_MENTION_NO_CHANNEL));
+                }
                 Ok(Self::Mention(Mention {
                     source: source.into(),
-                    channel,
+                    channels: parsed.into_boxed_slice(),
                 }))
             }
         }

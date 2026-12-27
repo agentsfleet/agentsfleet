@@ -23,7 +23,6 @@ const configWithFetch = (fetchImpl: FetchImpl): Layer.Layer<CliConfig> =>
     dashboardUrl: "https://dash.test.local",
     accessToken: Option.none(),
     jsonMode: false,
-    deviceAuth: false,
     fetchImpl,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
@@ -69,24 +68,6 @@ describe("logoutEffect", () => {
     );
     await runWith(program);
     expect(rec.stdout.some((line) => line.includes("\"logged_out\":true"))).toBe(true);
-  });
-
-  test("--all rejected with ValidationError", async () => {
-    const rec = makeRecorder();
-    const fakeCreds: FakeCredsState = {
-      token: Option.some(Redacted.make("test.jwt.token")),
-      savedAt: 1700000000000,
-      apiUrl: "https://api.test.local",
-    };
-    const program = logoutEffect({ all: true }).pipe(
-      Effect.provide(configLayer()),
-      Effect.provide(credentialsLayer(fakeCreds, rec)),
-      Effect.provide(outputLayer(rec)),
-      Effect.provide(analyticsLayer(rec)),
-    );
-    const exit = await runWith(program);
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(rec.credentialOps).toEqual([]);
   });
 
   test("server-side revoke failure still clears local credentials + warns", async () => {

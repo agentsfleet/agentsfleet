@@ -87,7 +87,7 @@ async function loadModule(options: LoadModuleOptions = {}) {
   }
 
   vi.unstubAllEnvs();
-  for (const key of ["NEXT_PUBLIC_POSTHOG_KEY", "NEXT_PUBLIC_POSTHOG_HOST", "NEXT_PUBLIC_POSTHOG_ENABLED"]) vi.stubEnv(key, undefined);
+  for (const key of ["NEXT_PUBLIC_POSTHOG_KEY", "NEXT_PUBLIC_POSTHOG_HOST"]) vi.stubEnv(key, undefined);
   for (const [key, value] of Object.entries(options.env ?? {})) {
     if (value === undefined) continue;
     vi.stubEnv(key, value);
@@ -139,7 +139,6 @@ describe("app analytics", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
-    vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", undefined);
     vi.stubGlobal(
       "requestIdleCallback",
       vi.fn((callback: () => void) => {
@@ -151,9 +150,8 @@ describe("app analytics", () => {
 
   it.each([
     ["enabled when key is present", { NEXT_PUBLIC_POSTHOG_KEY: "phc_test" }, true],
-    ["disabled for 'false'", { NEXT_PUBLIC_POSTHOG_KEY: "phc_test", NEXT_PUBLIC_POSTHOG_ENABLED: "false" }, false],
-    ["disabled for 'off'", { NEXT_PUBLIC_POSTHOG_KEY: "phc_test", NEXT_PUBLIC_POSTHOG_ENABLED: "off" }, false],
-    ["disabled for 'no'", { NEXT_PUBLIC_POSTHOG_KEY: "phc_test", NEXT_PUBLIC_POSTHOG_ENABLED: "no" }, false],
+    ["disabled when key is missing", {}, false],
+    ["disabled when key is blank", { NEXT_PUBLIC_POSTHOG_KEY: "   " }, false],
   ] as const)("resolveConfig: %s", async (_label, env, enabled) => {
     const { mod } = await loadModule();
     const cfg = mod.appAnalyticsInternals.resolveConfig(env);
@@ -186,8 +184,8 @@ describe("app analytics", () => {
 
   it.each([
     ["on the server", { withWindow: false, env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_test" } }],
-    ["when disabled", { env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_test", NEXT_PUBLIC_POSTHOG_ENABLED: "0" } }],
-    ["when enabled is forced without a key", { env: { NEXT_PUBLIC_POSTHOG_ENABLED: "true" } }],
+    ["when key is unset", { env: {} }],
+    ["when key is whitespace", { env: { NEXT_PUBLIC_POSTHOG_KEY: "   " } }],
   ] as const)("does not initialize analytics %s", async (_label, options) => {
     const { mod, client } = await loadModule(options);
     await mod.initAnalytics();
@@ -466,10 +464,11 @@ describe("app analytics", () => {
 
   it("capture, identify, context, and reset are no-ops when analytics is disabled", async () => {
     const client = clientWithGroups();
-    const { mod } = await loadReadyModule({
+    const { mod } = await loadModule({
       client,
-      env: { NEXT_PUBLIC_POSTHOG_ENABLED: "0" },
+      env: { NEXT_PUBLIC_POSTHOG_KEY: "" },
     });
+    await mod.initAnalytics();
 
     mod.captureProductEvent(EVENTS.fleet_viewed, { fleet_id: "zom_1", status: "running" });
     mod.identifyAnalyticsUser({ id: "user_1", email: null });

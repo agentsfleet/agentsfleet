@@ -72,38 +72,6 @@ describe("streamFleetTurnsUrl", () => {
   });
 });
 
-describe("backfillFleetTurnsUrl", () => {
-  it("returns a clean same-origin path when no query opts are given", async () => {
-    const { backfillFleetTurnsUrl } = await import("./turns-types");
-    expect(backfillFleetTurnsUrl("ws_1", "z_1")).toBe(
-      "/live/v1/workspaces/ws_1/fleets/z_1/turns",
-    );
-  });
-
-  it("appends since/limit through the shared query builder", async () => {
-    const { backfillFleetTurnsUrl } = await import("./turns-types");
-    expect(
-      backfillFleetTurnsUrl("ws_1", "z_1", { since: "2026-05-15T18:29:58Z", limit: 200 }),
-    ).toBe(
-      "/live/v1/workspaces/ws_1/fleets/z_1/turns?since=2026-05-15T18%3A29%3A58Z&limit=200",
-    );
-  });
-
-  it("appends a keyset cursor through the shared query builder", async () => {
-    const { backfillFleetTurnsUrl } = await import("./turns-types");
-    expect(backfillFleetTurnsUrl("ws_1", "z_1", { cursor: "abc123" })).toBe(
-      "/live/v1/workspaces/ws_1/fleets/z_1/turns?cursor=abc123",
-    );
-  });
-
-  it("encodes path segments so a slashy id can not escape the URL", async () => {
-    const { backfillFleetTurnsUrl } = await import("./turns-types");
-    expect(backfillFleetTurnsUrl("ws/1", "z 2")).toBe(
-      "/live/v1/workspaces/ws%2F1/fleets/z%202/turns",
-    );
-  });
-});
-
 describe("fleetTurnDetailUrl", () => {
   it("returns the same-origin path the detail Route Handler intercepts", async () => {
     const { fleetTurnDetailUrl } = await import("./turns-types");

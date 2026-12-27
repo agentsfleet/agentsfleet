@@ -155,7 +155,9 @@ pub(crate) async fn send_with<M: Mailer>(
     attempt.retried(attempted);
     match attempted.delivery {
         Delivery::Accepted { reply } => attempt.completed(reply),
-        Delivery::Refused { reply } => attempt.failed(reply, REASON_REFUSED, None),
+        Delivery::Refused { reply } | Delivery::Transient { reply } => {
+            attempt.failed(reply, REASON_REFUSED, None)
+        }
         Delivery::Unreachable => attempt.failed(None, REASON_UNREACHABLE, None),
     }
 }

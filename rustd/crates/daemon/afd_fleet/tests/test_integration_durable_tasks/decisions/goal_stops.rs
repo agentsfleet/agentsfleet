@@ -198,12 +198,12 @@ async fn a_blocked_report_naming_no_call_is_still_a_failed_save() {
     .await;
 }
 
-// Value: protects=an unsure check's stop settles with its own reason;
-// fails_when=one reason is given to every stop; seam=the production verbs over
-// live Postgres, under the production profile's thresholds: continue
-// 0.80/0.70, wait 0.85/0.75.
+// Value: protects=an explicit `CONTINUE` or `WAIT` proceeds at any finite
+// confidence instead of halting as uncertain; fails_when=a low-confidence
+// `CONTINUE` or `WAIT` authorizes a `Blocked` stop; seam=the production verbs
+// over live Postgres.
 #[tokio::test]
-async fn a_goal_uncertain_report_settles_blocked() {
+async fn a_low_confidence_continue_or_wait_refuses_a_blocked_stop() {
     for (pick, probability, confidence) in [("CONTINUE", 0.78, 0.71), ("WAIT", 0.78, 0.91)] {
         exercise(async |case: &Case| {
             let fixture = Decisions::create(case).await;
@@ -215,12 +215,12 @@ async fn a_goal_uncertain_report_settles_blocked() {
                 stopped_at(pick, probability, confidence),
             )
             .await;
-            let (reason, _, _) = settled(
+            refused(
                 &fixture,
                 report(&task, DurableTaskDisposition::Blocked, call),
+                error_code::DURABLE_TASK_INPUT_AMBIGUOUS,
             )
             .await;
-            assert_eq!(reason.as_deref(), Some("goal_uncertain"), "{pick}");
             fixture.model.finish().await.expect("model cleanup");
         })
         .await;

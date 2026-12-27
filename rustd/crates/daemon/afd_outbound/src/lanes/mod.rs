@@ -53,12 +53,14 @@
 //! shutdown interrupted, or that the lane had taken and not started, releases
 //! its claim at once, so another replica can take it on its next claim.
 //!
-//! # A failed delivery is final
+//! # Retryable failures back off durably before abandoning
 //!
-//! A delivery whose inline attempts all end retryably is abandoned, the same
-//! as one the destination refused. Nothing reschedules it (Indy, Nov 21, 2026).
-//! One still queued behind it keeps its claim until
-//! [`CLAIM_TTL`](crate::delivery::CLAIM_TTL) lapses.
+//! When a pass's inline attempts all end retryably (or the vendor sends a
+//! `Retry-After` longer than the inline ceiling), the lane pushes the row's
+//! `claim_expires_at` forward on an escalating durable schedule (`5 s → 30 s →
+//! 2 min → 10 min → 30 min`) up to [`DURABLE_MAX_PASSES`](crate::retry::DURABLE_MAX_PASSES)
+//! passes before abandoning it. Only a permanent refusal or exhausted durable
+//! passes abandon the answer.
 
 use std::sync::Arc;
 
@@ -89,6 +91,8 @@ pub const LANE_DEPTH: usize = 32;
 
 /// The structured events this module emits, named once each (RULE UFS).
 const EVENT_REQUEUED_AT_SHUTDOWN: &str = "outbound_delivery_requeued_at_shutdown";
+const EVENT_DELIVERY_RESCHEDULED: &str = "outbound_delivery_rescheduled";
+const EVENT_RESCHEDULE_FAILED: &str = "outbound_delivery_reschedule_failed";
 const EVENT_DELIVERY_EXHAUSTED: &str = "outbound_delivery_exhausted";
 const EVENT_DELIVERED: &str = "outbound_delivery_delivered";
 const EVENT_STAMP_FAILED: &str = "outbound_delivery_stamp_failed";
@@ -335,7 +339,8 @@ where
             Verdict::Permanent => {
                 crate::abandon::delivery(&self.database, job, AbandonReason::Refused).await;
             }
-            Verdict::Retryable => self.fail(job, attempts).await,
+            Verdict::Retryable => self.fail(job, attempts, None).await,
+            Verdict::RetryAfter(wait) => self.fail(job, attempts, Some(wait)).await,
         }
     }
 

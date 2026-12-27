@@ -27,7 +27,6 @@ pub(super) struct OutboundParts {
     pub(super) turns: Turns,
     pub(super) vendor_client: reqwest::Client,
     pub(super) slack_api_base: String,
-    pub(super) tuning: crate::config::tuning::Tuning,
 }
 
 /// Builds the outbound family.
@@ -38,18 +37,11 @@ pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> O
         turns,
         vendor_client,
         slack_api_base,
-        tuning,
     } = parts;
     let notices = turns.notices();
     let schedules = config::schedule_plane(database, bus, turns);
-    let interjector = platform::interjector(
-        database,
-        kek,
-        vendor_client.clone(),
-        slack_api_base,
-        tuning.slack_deadlines(),
-    );
-    let apps = platform::connect_flow(database, kek, &notices, vendor_client, tuning.connect())
+    let interjector = platform::interjector(database, kek, vendor_client.clone(), slack_api_base);
+    let apps = platform::connect_flow(database, kek, &notices, vendor_client)
         .with_platform_admin(platform_admin);
     Outbound {
         schedules,

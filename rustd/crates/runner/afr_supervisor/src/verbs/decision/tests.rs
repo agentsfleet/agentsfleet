@@ -53,8 +53,9 @@ type StatusCase = (
     Option<Duration>,
 );
 
-fn statuses() -> [StatusCase; 7] {
+fn statuses() -> [StatusCase; 8] {
     [
+        (408, None, DecisionRetryDelay::Unspecified, Some(WAIT)),
         (429, None, DecisionRetryDelay::Unspecified, Some(WAIT)),
         (
             429,
@@ -147,10 +148,24 @@ async fn an_unusable_success_reply_is_unknown_and_never_qualifies_for_a_status_r
     };
     assert!(!failure.decision_not_sent());
     let cause = unavailable(&failure);
-    assert_eq!(cause, DecisionUnavailableCause::Transport);
+    assert_eq!(cause, DecisionUnavailableCause::Response);
     assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }, WAIT), None);
     server.finish().await?;
     Ok(())
+}
+
+#[test]
+fn a_transient_transport_failure_retries_while_egress_denied_is_not_sent() {
+    let transport = DecisionReceipt::Unknown {
+        cause: DecisionUnavailableCause::Transport,
+    };
+    assert_eq!(retry_delay(&transport, WAIT), Some(WAIT));
+
+    let egress_denied = af_providers::Error::lost(af_egress::BlockedAddress);
+    assert!(
+        egress_denied.decision_not_sent(),
+        "egress-denied failures are preflight NotSent and must never retry as Transport"
+    );
 }
 
 #[test]

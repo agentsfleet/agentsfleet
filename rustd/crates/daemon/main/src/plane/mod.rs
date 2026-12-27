@@ -174,9 +174,9 @@ impl ServingPlane {
     #[must_use]
     pub fn new(parts: PlaneParts) -> Self {
         let common = construction::Common::new(&parts);
-        let tuning = parts.runtime.operations.tuning.clone();
+        let tuning = parts.runtime.operations.tuning;
         let (database, kek) = (parts.database, parts.kek);
-        let stores = build_stores(&database, &kek, &common, &tuning);
+        let stores = build_stores(&database, &kek, &common);
         let (durable_task_turns, memory_client) = (common.turns.clone(), parts.memory_client);
         let outbound = surfaces::outbound(
             &database,
@@ -187,7 +187,6 @@ impl ServingPlane {
                 turns: common.turns,
                 vendor_client: parts.vendor_client,
                 slack_api_base: parts.slack_api_base,
-                tuning: tuning.clone(),
             },
         );
         let storage_credential_name = parts
@@ -283,7 +282,7 @@ impl ServingPlane {
             storage_credential_name,
             live: tail.live,
             analytics: tail.analytics,
-            pages: construction::pages(&tuning.api),
+            pages: construction::pages(tuning.api),
         }
     }
 }
@@ -302,16 +301,9 @@ fn build_stores(
     database: &afd_db::Db,
     kek: &Arc<af_crypto::secret::Kek>,
     common: &construction::Common,
-    tuning: &crate::config::tuning::Tuning,
 ) -> (stores::Tenant, stores::Admin, stores::Activity) {
     (
-        stores::tenant(
-            database,
-            kek,
-            &common.providers,
-            &common.turns.notices(),
-            crate::config::tuning::seconds(tuning.mail.send_timeout_seconds),
-        ),
+        stores::tenant(database, kek, &common.providers, &common.turns.notices()),
         stores::admin(database),
         stores::activity(database, kek, &common.turns),
     )

@@ -10,7 +10,6 @@
 import { describe, expect, it, vi } from "vitest";
 import nextConfig from "../next.config";
 import {
-  backfillFleetTurnsUrl,
   fleetTurnDetailUrl,
   fleetTurnItemUrl,
   streamFleetTurnsUrl,
@@ -26,16 +25,12 @@ const WORKSPACE_ID = "ws_1";
 const FLEET_ID = "z_1";
 const TURN_ID = "1790573387481-566";
 const CALL_ID = "7:3";
-const WORKSPACE_TURNS_PROXY = `/live/v1/workspaces/${WORKSPACE_ID}/turns`;
 
 // Every browser-facing URL whose request MUST be intercepted by a Route
 // Handler that injects the api-audience Bearer server-side, with the method
 // the browser sends it.
 const PROXY_ROUTES: ReadonlyArray<readonly [string, "GET" | "POST"]> = [
-  [`${WORKSPACE_TURNS_PROXY}/stream`, "GET"],
   [streamFleetTurnsUrl(WORKSPACE_ID, FLEET_ID), "GET"],
-  [WORKSPACE_TURNS_PROXY, "GET"],
-  [backfillFleetTurnsUrl(WORKSPACE_ID, FLEET_ID), "GET"],
   [fleetTurnDetailUrl(WORKSPACE_ID, FLEET_ID, TURN_ID), "GET"],
   [fleetTurnItemUrl(WORKSPACE_ID, FLEET_ID, TURN_ID, CALL_ID), "GET"],
   [steerMessagesUrl(WORKSPACE_ID, FLEET_ID), "POST"],

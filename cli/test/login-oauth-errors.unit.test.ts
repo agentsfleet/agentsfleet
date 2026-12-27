@@ -127,17 +127,57 @@ describe("login-oauth validation and error branches", () => {
         ),
       ),
     ).toBeInstanceOf(AuthError);
+    // Permanent 4xx fails immediately without waiting out the device code.
     expect(
       errOf(
         await Effect.runPromiseExit(
-          pollDeviceToken(nonJson500, CFG, baseAuth, undefined, async () => {}),
+          pollDeviceToken(
+            async () => new Response(JSON.stringify({ error: "invalid_client" }), { status: 400 }),
+            CFG,
+            baseAuth,
+            undefined,
+            async () => {},
+          ),
         ),
       ),
     ).toBeInstanceOf(AuthError);
+    // Transient network errors, 5xx, 429, and 408 slow down and recover instead of aborting.
+    const transientSlept: number[] = [];
+    let transientCalls = 0;
+    const recoveredTokens = await Effect.runPromise(
+      pollDeviceToken(
+        async () => {
+          transientCalls += 1;
+          if (transientCalls === 1) throw new Error("ECONNRESET");
+          if (transientCalls === 2) return new Response("gateway error", { status: 502 });
+          if (transientCalls === 3) return new Response("unavailable", { status: 503 });
+          if (transientCalls === 4) return new Response("slow down", { status: 429 });
+          if (transientCalls === 5) return new Response("timeout", { status: 408 });
+          return new Response(JSON.stringify({ id_token: "tok_recovered" }), { status: 200 });
+        },
+        CFG,
+        baseAuth,
+        undefined,
+        async (ms) => {
+          transientSlept.push(ms);
+        },
+      ),
+    );
+    expect(recoveredTokens.idToken).toBe("tok_recovered");
+    expect(transientSlept).toEqual([1000, 6000, 11000, 16000, 21000, 26000]);
+    // Persistent transient errors expire cleanly once the device code deadline passes.
     expect(
       errOf(
         await Effect.runPromiseExit(
-          pollDeviceToken(networkThrow, CFG, baseAuth, undefined, async () => {}),
+          pollDeviceToken(
+            nonJson500,
+            CFG,
+            { ...baseAuth, expires_in: 0.01 },
+            undefined,
+            async () => {
+              await new Promise((resolve) => setTimeout(resolve, 15));
+            },
+          ),
         ),
       ),
     ).toBeInstanceOf(AuthError);

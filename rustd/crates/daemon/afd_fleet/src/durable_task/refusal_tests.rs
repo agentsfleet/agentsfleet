@@ -34,7 +34,7 @@ fn every_refusal_answers_its_fixed_code_and_sentence() {
         (
             DurableTaskRefusal::LimitExhausted,
             "UZ-DT-005",
-            "a checkpoint storage ceiling or task counter is exhausted",
+            "a checkpoint storage ceiling is exhausted",
         ),
         (
             DurableTaskRefusal::DecisionUnavailable,

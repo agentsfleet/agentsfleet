@@ -104,14 +104,13 @@ export const httpClientLayer = (
   });
 
 export const configLayer = (
-  overrides: Partial<{ jsonMode: boolean }> = {},
+  overrides: Partial<{ jsonMode: boolean; dashboardUrl: string }> = {},
 ): Layer.Layer<CliConfig> =>
   Layer.succeed(CliConfig, {
     apiUrl: "https://api.test.local",
-    dashboardUrl: "https://dash.test.local",
+    dashboardUrl: overrides.dashboardUrl ?? "https://dash.test.local",
     accessToken: Option.none(),
     jsonMode: overrides.jsonMode ?? false,
-    deviceAuth: false,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
   });

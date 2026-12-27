@@ -17521,7 +17521,7 @@
             }
           },
           "429": {
-            "description": "Durable task counter or request limit reached",
+            "description": "Request limit reached",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18104,7 +18104,7 @@
           "Fleets"
         ],
         "summary": "Post a chat message to a fleet",
-        "description": "Sends a message from JSON or `multipart/form-data` and returns its event identifier. Multipart requests carry a leading `request` JSON part (with UUIDv7 `operation_id`) followed by `file` parts up to 20 MiB each; `message` may be empty when files are attached. Reuse `operation_id` with the same message, files, and sender to retry without another run or charge. Reusing it with different text, files, or sender returns 409 `UZ-AGT-016`. A turn carrying files keeps its own turn when a run is active. Files require object storage; deployments without it return 503 `UZ-AGT-028`.",
+        "description": "Sends a message from JSON or `multipart/form-data` and returns its event identifier. Multipart requests carry a leading `request` JSON part (with UUIDv7 `operation_id`) followed by `file` parts up to 20 MiB each; `message` may be empty when files are attached. JSON requests may also pass `upload_ids` naming files already stored on this fleet (allowing an empty `message` when `upload_ids` is non-empty). Reuse `operation_id` with the same message, files, and sender to retry without another run or charge. Reusing it with different text, files, or sender returns 409 `UZ-AGT-016`. A turn carrying files keeps its own turn when a run is active. Files require object storage; deployments without it return 503 `UZ-AGT-028`.",
         "operationId": "post_fleet_message",
         "parameters": [
           {
@@ -18248,7 +18248,7 @@
             "BearerAuth": []
           }
         ],
-        "x-mcp-tool": "Sends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no files, so `message` cannot be empty. Reuse `operation_id` with the same message to retry without another run or charge."
+        "x-mcp-tool": "Sends a fleet a text message and returns its `turn_id`. The reply is in the turn `folded_into_turn_id` names when that is present, and otherwise in `turn_id`; read it with `get_fleet_turn`. A tool sends no multipart files, so `message` may be empty only when `upload_ids` references existing fleet uploads. Reuse `operation_id` with the same message to retry without another run or charge."
       }
     },
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/repositories": {
@@ -33237,14 +33237,21 @@
         "properties": {
           "message": {
             "type": "string",
-            "description": "What to say to the fleet: 0 to 1,048,576 characters, with no NUL\ncharacter. May be empty only when multipart files are attached.\n\nCounted on the decoded text, which is what reaches the stream. The\nescaped form a client sends is not what counts against the limit."
+            "description": "What to say to the fleet: 0 to 1,048,576 characters, with no NUL\ncharacter. May be empty only when multipart files are attached or\n`upload_ids` is non-empty.\n\nCounted on the decoded text, which is what reaches the stream. The\nescaped form a client sends is not what counts against the limit."
           },
           "operation_id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Your retry identifier, 1 to 2,647 bytes with no NUL character (U+0000).\n\nReuse it with the same message and sender for one run and charge. Reuse with different\ntext or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys\nshare one sender. Omit it to create a new message on every request. Safe retries\nremain valid after stopping or pausing the fleet."
+            "description": "Your retry identifier, 1 to 2,631 bytes with no NUL character (U+0000).\n\nReuse it with the same message and sender for one run and charge. Reuse with different\ntext or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys\nshare one sender. Omit it to create a new message on every request. Safe retries\nremain valid after stopping or pausing the fleet."
+          },
+          "upload_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Identifiers of files already uploaded to this fleet, reused without\nre-uploading bytes (for example, when retrying a failed message).\n\nEvery identifier must be a version 7 UUID belonging to this workspace\nand fleet whose upload completed. Unowned, unknown, or incomplete\nidentifiers are refused with 400 `UZ-REQ-001`."
           }
         },
         "additionalProperties": false

@@ -38,11 +38,19 @@ async fn daemon() -> (String, mpsc::UnboundedReceiver<Seen>) {
                         .map(|value: &http::HeaderValue| value.to_str().unwrap().to_owned())
                 };
                 let path = uri.path().to_owned();
-                let status = path
-                    .strip_prefix("/status/")
-                    .map_or(StatusCode::OK, |code| {
-                        StatusCode::from_u16(code.parse().unwrap()).unwrap()
-                    });
+                let (status, retry_after) =
+                    path.strip_prefix("/status/")
+                        .map_or((StatusCode::OK, None), |rest| {
+                            rest.split_once("-after-").map_or_else(
+                                || (StatusCode::from_u16(rest.parse().unwrap()).unwrap(), None),
+                                |(code, after)| {
+                                    (
+                                        StatusCode::from_u16(code.parse().unwrap()).unwrap(),
+                                        Some(after.to_owned()),
+                                    )
+                                },
+                            )
+                        });
                 let reply = match status {
                     ok if ok.is_success() => body.clone(),
                     StatusCode::SERVICE_UNAVAILABLE => {
@@ -59,7 +67,14 @@ async fn daemon() -> (String, mpsc::UnboundedReceiver<Seen>) {
                     body,
                 })
                 .unwrap();
-                (status, reply)
+                let mut reply_headers = HeaderMap::new();
+                if let Some(after) = retry_after {
+                    reply_headers.insert(
+                        http::header::RETRY_AFTER,
+                        http::HeaderValue::from_str(&after).unwrap(),
+                    );
+                }
+                (status, reply_headers, reply)
             }
         },
     );

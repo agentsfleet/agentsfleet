@@ -200,7 +200,8 @@ fn a_mutation_that_parses_is_still_held_to_its_bounds() {
                 && !steer.message.contains('\0')
                 && steer.operation_id.as_ref().is_none_or(|id| {
                     (1..=OPERATION_ID_MAX_BYTES).contains(&id.len()) && !id.contains('\0')
-                });
+                })
+                && steer.upload_ids.iter().all(|id| is_uuidv7(id));
             assert_eq!(
                 steer.validate().is_ok(),
                 within,
@@ -208,4 +209,17 @@ fn a_mutation_that_parses_is_still_held_to_its_bounds() {
             );
         }
     }
+}
+
+fn is_uuidv7(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(idx, byte)| match idx {
+        8 | 13 | 18 | 23 => *byte == b'-',
+        14 => *byte == b'7',
+        19 => matches!(*byte, b'8' | b'9' | b'a' | b'b' | b'A' | b'B'),
+        _ => byte.is_ascii_hexdigit(),
+    })
 }

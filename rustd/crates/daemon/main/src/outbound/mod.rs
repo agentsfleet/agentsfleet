@@ -192,8 +192,7 @@ pub(crate) async fn spawn(
         wake,
         Posters {
             slack: SlackPoster::new(grants, vendor_client.clone(), slack_api_base)
-                .with_restrictions(database.clone())
-                .with_deadlines(settings.tuning.slack_deadlines()),
+                .with_restrictions(database.clone()),
             github: GitHubPoster::new(tokens.clone(), vendor_client.clone(), GITHUB_API_BASE),
             linear: LinearPoster::new(tokens.clone(), vendor_client.clone(), LINEAR_API_BASE),
             jira: JiraPoster::new(tokens.clone(), vendor_client.clone(), JIRA_API_BASE),

@@ -1,4 +1,4 @@
-import type { LiveFrame, SubagentSummary } from "@/lib/api/turns";
+import type { LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import type { FleetTurn } from "./fleet-stream-row";
 import { startWaiting } from "./fleet-stream-admitted";
@@ -164,46 +164,5 @@ export function applyLifecycleFrame(prev: FleetTurn[], frame: LifecycleFrame): F
   if (subagents === existing.subagents) return prev;
   const updated = [...prev];
   updated[index] = { ...startWaiting(existing), subagents, awaitingActivity: undefined };
-  return updated;
-}
-
-/** Converts REST `/subagents` summaries into deduplicable stream cards. */
-export function subagentRowsToCards(rows: readonly SubagentSummary[]): FleetSubagentCard[] {
-  return rows.map((row) => ({
-    childLaneId: row.conversation_id,
-    parentLaneId: row.parent_lane_id,
-    role: row.role,
-    workspaceMode: row.workspace_mode,
-    status: row.status,
-  }));
-}
-
-/** Merges reconnect backfill subagent and process cards idempotently without duplicating entries. */
-export function mergeLifecycleCards(
-  prev: FleetTurn[],
-  turnId: string,
-  backfill: {
-    subagents?: readonly SubagentSummary[];
-    processes?: readonly FleetProcessCard[];
-  },
-): FleetTurn[] {
-  const index = prev.findIndex((turn) => turn.id === turnId);
-  const existing = prev[index];
-  if (existing === undefined) return prev;
-  let subagents = existing.subagents;
-  for (const card of subagentRowsToCards(backfill.subagents ?? [])) {
-    subagents = upsertSubagent(subagents, card);
-  }
-  let processes = existing.processes;
-  for (const card of backfill.processes ?? []) {
-    processes = upsertProcess(processes, card);
-  }
-  if (subagents === existing.subagents && processes === existing.processes) return prev;
-  const updated = [...prev];
-  updated[index] = {
-    ...existing,
-    ...(subagents === undefined ? {} : { subagents }),
-    ...(processes === undefined ? {} : { processes }),
-  };
   return updated;
 }

@@ -13,8 +13,7 @@ use crate::view::Result;
 pub const EVENT_TYPE_ACTIVITY: &str = "activity";
 /// Receipts describe system facts rather than messages from a person or runner.
 pub const ACTOR_ACTIVITY: &str = "system";
-/// Fleets told about one commit's receipts at once, when
-/// `[server] max_live_activity_notices` names nothing else.
+/// Default maximum number of fleets told about one commit's receipts at once.
 pub const DEFAULT_ACTIVITY_NOTICES: usize = 16;
 
 /// Where receipts are announced, and how many fleets are told at once.

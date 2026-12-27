@@ -16,8 +16,9 @@ pub const TURN_SAVE_CEILING_BYTES: u64 = 16 * GIB;
 /// A task's base save's ceiling on new bytes: Indy's number (Nov 28, 2026).
 // limit: FS06
 pub const TASK_BASE_SAVE_CEILING_BYTES: u64 = 16 * GIB;
-/// A task increment's ceiling on new bytes: Indy's number (Nov 28, 2026).
-pub const TASK_INCREMENT_SAVE_CEILING_BYTES: u64 = GIB;
+/// A task increment's ceiling on new bytes: matches the 16 GiB turn and base ceilings.
+// limit: FS06
+pub const TASK_INCREMENT_SAVE_CEILING_BYTES: u64 = 16 * GIB;
 
 /// The deployment's `[checkpoint]` ceilings, one per kind of save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

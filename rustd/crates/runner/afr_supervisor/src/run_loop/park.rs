@@ -8,8 +8,6 @@
 //! the first checkout is safe only because the host made the directory it
 //! writes into (`crate::workspace_clone`).
 
-use std::time::Duration;
-
 use af_core::clock::saturating_millis;
 use af_core::error_code::ErrorCode;
 use af_observability::semconv::ATTR_SANDBOX_REUSED;
@@ -35,11 +33,6 @@ const EVENT_PARK_FAILED: &str = "sandbox_park_failed";
 const EVENT_PIDS_LIMIT_HIT: &str = "sandbox_pids_limit_hit";
 /// The count of forks refused at the process cap could not be read.
 const EVENT_PIDS_UNREAD: &str = "sandbox_pids_events_unread";
-/// The workspace's own top, as the guest agent reads a relative path whatever
-/// its root is mounted at.
-const WORKSPACE_TOP: &str = ".";
-/// Why a resumed sandbox is given up when its guest agent does not answer.
-const DETAIL_SILENT: &str = "the resumed sandbox's guest agent did not answer";
 
 /// The sandbox a run ran in, and the key it would be parked under.
 #[derive(Debug)]
@@ -101,10 +94,10 @@ impl Run<'_> {
         }
     }
 
-    /// The fleet's parked sandbox, resumed, confined to what `bound` admits
-    /// and answering, or none. A park the run was not told to resume is
-    /// ended, and so is one that will not resume, will not take `bound`'s
-    /// addresses, or whose guest agent stays silent; the run builds a fresh one.
+    /// The fleet's parked sandbox, resumed and confined to what `bound` admits,
+    /// or none. A park the run was not told to resume is ended, and so is one
+    /// that will not resume or will not take `bound`'s addresses; the run builds
+    /// a fresh one.
     pub(super) async fn revive(&self, key: &ParkKey, bound: &Bound) -> Option<Box<dyn Sandbox>> {
         let parks = &self.lessee.parks;
         if !self.payload.resume_park {
@@ -124,7 +117,7 @@ impl Run<'_> {
                 reason,
             },
             resumed,
-        ) = match resume(sandbox, bound, run_id, self.lessee.park_resume_timeout).await {
+        ) = match resume(sandbox, bound, run_id).await {
             Ok(sandbox) => {
                 let event = EVENT_RESUME_COMPLETED;
                 tracing::debug!(run_id, event);
@@ -244,16 +237,16 @@ struct GivenUp {
     reason: String,
 }
 
-/// Resumes a parked sandbox, confines it to what `bound` admits when that is
-/// an allowlist, and waits up to `within` for its guest agent to answer. The
-/// addresses change before the run's first command, so nothing runs against
-/// the old set once its names name the new one. A failure answers why, with
-/// the sandbox when it resumed and still needs destroying.
+/// Resumes a parked sandbox and confines it to what `bound` admits when that
+/// is an allowlist. `Parked::resume()` already proves the guest agent is ready
+/// before returning, so no second liveness probe is needed. The addresses
+/// change before the run's first command, so nothing runs against the old set
+/// once its names name the new one. A failure answers why, with the sandbox
+/// when it resumed and still needs destroying.
 async fn resume(
     parked: Box<dyn Parked>,
     bound: &Bound,
     run_id: &str,
-    within: Duration,
 ) -> Result<Box<dyn Sandbox>, (GivenUp, Option<Box<dyn Sandbox>>)> {
     let refused = |event, failure: afr_engine::Error| GivenUp {
         event,
@@ -271,17 +264,7 @@ async fn resume(
     if let Err(failure) = sandbox.egress(bound.plan()).await {
         return Err((refused(EVENT_REFILL_FAILED, failure), Some(sandbox)));
     }
-    match answered(sandbox.as_ref(), within).await {
-        Ok(()) => Ok(sandbox),
-        Err(silent) => Err((
-            GivenUp {
-                event: EVENT_RESUME_FAILED,
-                code: silent.code(),
-                reason: silent.wire_message(),
-            },
-            Some(sandbox),
-        )),
-    }
+    Ok(sandbox)
 }
 
 /// Reads, once run `run_id`'s work is done, how many forks its sandbox's
@@ -312,15 +295,6 @@ fn pids_limit_hit(run_id: &str, refused: u64, pids_max: u32) {
     let event = EVENT_PIDS_LIMIT_HIT;
     tracing::warn!(run_id, refused, pids_max, event);
     record::pids_limit_hit();
-}
-
-/// Waits up to `within` for a resumed sandbox's guest agent to answer.
-async fn answered(sandbox: &dyn Sandbox, within: Duration) -> af_guest_wire::Result<()> {
-    let silent = || std::io::Error::new(std::io::ErrorKind::TimedOut, DETAIL_SILENT).into();
-    tokio::time::timeout(within, sandbox.agent().list_dir(WORKSPACE_TOP))
-        .await
-        .unwrap_or_else(|_late| Err(silent()))
-        .map(drop)
 }
 
 /// Records on the run's span whether its sandbox was a parked one.

@@ -116,7 +116,7 @@ describe("loginEffect — browser PKCE and device grant outcomes", () => {
   test("deviceAuth:false opens the PKCE authorize URL and handles browser denial", async () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
-      provideAll(rec, cliConfigHttp, Option.none(), makeConfig({ deviceAuth: false }))(
+      provideAll(rec, cliConfigHttp, Option.none(), makeConfig())(
         loginEffect({ ...DEFAULT_FLAGS, deviceAuth: false, force: true }),
       ),
     );
@@ -131,7 +131,7 @@ describe("loginEffect — browser PKCE and device grant outcomes", () => {
   test("--device-auth uses RFC 8628 device grant pointing at <app_url>/oauth/device", async () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
-      provideAll(rec, cliConfigHttp, Option.none(), makeConfig({ deviceAuth: false }))(
+      provideAll(rec, cliConfigHttp, Option.none(), makeConfig())(
         loginEffect({ ...DEFAULT_FLAGS, deviceAuth: true, force: true }),
       ),
     );
@@ -191,7 +191,7 @@ describe("loginEffect — a terminal is required", () => {
     const browser = recordingBrowser();
     const creds = recordingCreds();
     const exit = await Effect.runPromiseExit(
-      loginEffect({ ...DEFAULT_FLAGS, force: true }).pipe(
+      loginEffect({ ...DEFAULT_FLAGS, deviceAuth: false, force: true }).pipe(
         Effect.provide(noNetworkHttp),
         Effect.provide(inputAlwaysEmpty),
         Effect.provide(outputLayer(rec)),
@@ -223,6 +223,17 @@ describe("loginEffect — a terminal is required", () => {
     expect(failureValue(exit)).toBeInstanceOf(InterruptedError);
     expect(creds.saves()).toBe(0);
     expect(browser.opens()).toBe(0);
+  });
+
+  test("--device-auth works in a non-TTY (headless/SSH/subshell) stdin", async () => {
+    const rec = makeRec();
+    const exit = await Effect.runPromiseExit(
+      provideAll(rec, cliConfigHttp, Option.none(), makeConfig(), stdinPiped(""))(
+        loginEffect({ deviceAuth: true, noInput: false, force: false }),
+      ),
+    );
+    expect(failureValue(exit)).toBeInstanceOf(SessionAbortedError);
+    expect(rec.stdout.some((l) => l.includes(`${OAUTH_APP_URL}/oauth/device?user_code=BRCH-CODE`))).toBe(true);
   });
 });
 
@@ -299,7 +310,7 @@ describe("loginEffect & rollbackOnIdentityFailure — refresh lock serialization
         Effect.provide(Layer.succeed(Browser, { open: () => Effect.succeed(false) })),
         Effect.provide(workspacesLayer),
         Effect.provide(analyticsLayer),
-        Effect.provide(makeConfig({ deviceAuth: true, fetchImpl: okDeviceFetch })),
+        Effect.provide(makeConfig({ fetchImpl: okDeviceFetch })),
         Effect.provide(telemetryLayer),
         Effect.provide(stdinTty),
       ) as Effect.Effect<void, CliError, never>,

@@ -283,7 +283,7 @@ fn receipt_retries(
 }
 
 #[tokio::test]
-async fn a_provider_the_egress_guard_refuses_is_receipted_unknown_and_never_retried() {
+async fn a_provider_the_egress_guard_refuses_is_receipted_not_sent_and_never_retried() {
     let reservations = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&reservations);
     let receipts = Arc::new(Mutex::new(Vec::new()));
@@ -292,8 +292,8 @@ async fn a_provider_the_egress_guard_refuses_is_receipted_unknown_and_never_retr
         Verb::DurableTaskDecisionReserve => {
             count.fetch_add(1, Ordering::SeqCst);
             let mut reservation = dispatch("typesafe", "goal");
-            // A name that resolves only to loopback: the guard refuses it after
-            // preflight, so the call may have left and its outcome is unknown.
+            // A name that resolves only to loopback: the egress guard refuses it
+            // before any request leaves the host, so it is receipted `not_sent`.
             *reservation
                 .pointer_mut("/dispatch/assignment/profile/endpoint")
                 .unwrap() = serde_json::json!("https://localhost:1/v1");
@@ -304,7 +304,7 @@ async fn a_provider_the_egress_guard_refuses_is_receipted_unknown_and_never_retr
                 serde_json::from_slice(call.body.as_ref().unwrap()).unwrap();
             saved.lock().unwrap().push(receipt);
             json(
-                &serde_json::json!({"call_id":CALL,"state":"unknown","replayed":false,
+                &serde_json::json!({"call_id":CALL,"state":"not_sent","replayed":false,
                 "disposition":"unusable","charged_nanos":"0"}),
             )
         }
@@ -324,15 +324,12 @@ async fn a_provider_the_egress_guard_refuses_is_receipted_unknown_and_never_retr
 
     let result = verbs.durable_task_decision(input()).await.unwrap();
 
-    assert_eq!(result.state, DecisionCallState::Unknown);
+    assert_eq!(result.state, DecisionCallState::NotSent);
     assert!(result.recorded.is_none());
     assert_eq!(reservations.load(Ordering::SeqCst), 1, "no retry");
     let receipts = receipts.lock().unwrap();
     assert_eq!(receipts.len(), 1);
     let receipt = receipts.first().unwrap();
-    assert_eq!(*receipt.pointer("/receipt/outcome").unwrap(), "unknown");
-    assert_eq!(
-        *receipt.pointer("/receipt/cause/reason").unwrap(),
-        "transport"
-    );
+    assert_eq!(*receipt.pointer("/receipt/outcome").unwrap(), "not_sent");
+    assert_eq!(*receipt.pointer("/receipt/cause").unwrap(), "preflight");
 }

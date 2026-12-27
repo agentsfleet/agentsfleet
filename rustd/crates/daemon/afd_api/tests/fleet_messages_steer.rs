@@ -13,9 +13,11 @@ const FLEET: &str = "01924f4e-0000-7000-8000-00000000fee7";
 const FLEET_WRITE: ScopeSet = ScopeSet::from_scopes(&[Scope::FleetWrite]);
 
 const MAX_MESSAGE_CHARS: usize = 1_048_576;
-const MAX_OPERATION_ID_BYTES: usize = 2647;
+const MAX_OPERATION_ID_BYTES: usize = 2631;
 
-const OPERATION_ID_DETAIL: &str = "operation_id, when sent, must be 1 to 2647 bytes with no NUL character; omit it to send without retry protection";
+const OPERATION_ID_DETAIL: &str = "operation_id, when sent, must be 1 to 2631 bytes with no NUL character; omit it to send without retry protection";
+const UPLOAD_IDS_DETAIL: &str =
+    "upload_ids must contain valid UUIDv7 upload identifiers belonging to this fleet";
 const MESSAGE_NUL_DETAIL: &str = "Message cannot contain a null character";
 const MESSAGE_CEILING_DETAIL: &str = "Input exceeds the maximum length of 1,048,576 characters.";
 
@@ -49,6 +51,10 @@ fn detail_refusal_cases() -> Vec<(String, &'static str)> {
         (
             steer_of(&"a".repeat(MAX_MESSAGE_CHARS + 1)),
             MESSAGE_CEILING_DETAIL,
+        ),
+        (
+            serde_json::json!({ "message": "retry", "upload_ids": ["not-a-uuidv7"] }).to_string(),
+            UPLOAD_IDS_DETAIL,
         ),
     ]
 }
@@ -115,4 +121,28 @@ async fn steer_valid_bodies_reach_the_store_and_answer_503() {
             "the refusal is the datastore's"
         );
     }
+
+    let retry_with_upload_ids = serde_json::json!({
+        "message": "",
+        "upload_ids": ["019a0000-0000-7000-8000-000000000001"],
+    })
+    .to_string();
+    let resp = send(
+        &router,
+        Method::POST,
+        &path,
+        Some(TENANT_KEY),
+        &retry_with_upload_ids,
+    )
+    .await;
+    assert_eq!(
+        resp.status(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "a valid upload_ids steer must reach the store"
+    );
+    assert_eq!(
+        code_of(resp).await,
+        error_code::INTERNAL_DB_UNAVAILABLE.as_str(),
+        "the refusal is the datastore's"
+    );
 }

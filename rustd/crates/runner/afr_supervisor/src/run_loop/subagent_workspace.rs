@@ -2,32 +2,27 @@
 //! `share` diff overlay handback across same-host and cross-host runners.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
+use af_core::error_code;
 use af_guest_wire::{Ending as GuestEnding, Stream};
 use af_wire::subagent_verb::{ShareOverlay, WorkspaceMode};
 use afr_engine::Sandbox;
 use afr_guest_client::{GuestAgent, Spawn};
 use afr_tools::sandbox::checkouts;
 
+use super::subagent_overlay::{
+    GIT_SAFE_ARGS, OverlayAssembler, OverlaySection, RepoDiff, SHARE_OVERLAY_MAX_BYTES,
+    TRUNCATED_STAT_MAX_BYTES, format_truncated_notice, git_cached_diff_args, is_hex_oid,
+    is_safe_lane_component, overlay_file_path, parse_overlay_sections, share_branch_name,
+};
 use super::{Run, park::Kept};
 use crate::report::Ending;
 
-/// Maximum diff patch carried inline on a `share` subagent's terminal report.
-// limit: SA04
-const SHARE_OVERLAY_MAX_BYTES: usize = 256 * 1024;
 /// Timeout for short local `git` branch/diff/apply operations inside the sandbox.
 // limit: SA04
 const GIT_OP_TIMEOUT: Duration = Duration::from_secs(30);
-/// Hardened `git` prefix disabling tenant hooks, fsmonitor, and `file:` transport.
-const GIT_SAFE_ARGS: [&str; 6] = [
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "protocol.file.allow=never",
-];
 
 impl Run<'_> {
     /// Applies subagent branch isolation (`share` / `branch`) or merges settled
@@ -37,10 +32,7 @@ impl Run<'_> {
         if let Some(ctx) = self.payload.subagent.as_ref() {
             let branch = match ctx.workspace_mode {
                 WorkspaceMode::Inherit => None,
-                WorkspaceMode::Share => Some(ctx.share_branch.as_deref().map_or_else(
-                    || format!("agentsfleet/subagent/{}", ctx.lane_id),
-                    str::to_owned,
-                )),
+                WorkspaceMode::Share => Some(share_branch_name(ctx)),
                 WorkspaceMode::Branch => Some(format!("agentsfleet/branch/{}", ctx.lane_id)),
             };
             if let Some(branch) = branch {
@@ -49,21 +41,25 @@ impl Run<'_> {
                 }
             }
             if ctx.workspace_mode == WorkspaceMode::Share {
-                let cwd = repos.first().map_or(".", String::as_str);
-                let base_oid = resolve_head_oid(sandbox.agent(), cwd).await;
-                *self.share_base_oid.lock() = base_oid;
+                let mut oids = BTreeMap::new();
+                for cwd in &repos {
+                    if let Some(base_oid) = resolve_head_oid(sandbox.agent(), cwd).await {
+                        oids.insert(cwd.clone(), base_oid);
+                    }
+                }
+                *self.share_base_oids.lock() = oids;
             }
         }
         if !self.payload.share_overlays.is_empty() {
-            let cwd = repos.first().map_or(".", String::as_str);
             for overlay in &self.payload.share_overlays {
-                apply_overlay(sandbox.agent(), cwd, overlay).await;
+                apply_overlay(sandbox.agent(), &repos, overlay).await;
             }
         }
     }
 
-    /// Captures a settled `share`-mode subagent's diff patch before its sandbox
-    /// tears down so the waking parent can merge it cleanly on any runner host.
+    /// Captures a settled `share`-mode subagent's diff patch across all bound
+    /// repositories before its sandbox tears down so the waking parent can
+    /// merge it cleanly on any runner host.
     pub(super) async fn capture_share_overlay(
         &self,
         kept: Option<&Kept>,
@@ -75,13 +71,9 @@ impl Run<'_> {
         }
         let sandbox = kept?.sandbox.as_ref();
         let repos = repo_cwds(&self.payload.policy);
-        let cwd = repos.first().map_or(".", String::as_str);
-        let base_oid = self.share_base_oid.lock().clone();
-        let diff = capture_git_diff(sandbox.agent(), cwd, base_oid.as_deref()).await?;
-        let branch = ctx.share_branch.as_deref().map_or_else(
-            || format!("agentsfleet/subagent/{}", ctx.lane_id),
-            str::to_owned,
-        );
+        let base_oids = self.share_base_oids.lock().clone();
+        let diff = capture_repos_diff(sandbox.agent(), &repos, &base_oids).await?;
+        let branch = share_branch_name(ctx);
         Some(ShareOverlay {
             child_lane_id: Cow::Owned(ctx.lane_id.to_string()),
             role: Cow::Owned(ctx.role.to_string()),
@@ -105,7 +97,12 @@ fn repo_cwds(policy: &af_wire::policy::ExecutionPolicy<'_>) -> Vec<String> {
     }
 }
 
-async fn run_git(agent: &dyn GuestAgent, cwd: &str, args: &[&str]) -> Option<(bool, String, bool)> {
+async fn run_git_limited(
+    agent: &dyn GuestAgent,
+    cwd: &str,
+    args: &[&str],
+    max_bytes: usize,
+) -> Option<(bool, String, bool)> {
     let spawn = Spawn::program("git")
         .args(GIT_SAFE_ARGS.iter().copied().chain(args.iter().copied()))
         .cwd(cwd)
@@ -116,7 +113,7 @@ async fn run_git(agent: &dyn GuestAgent, cwd: &str, args: &[&str]) -> Option<(bo
     let ended = process
         .ended(|stream, bytes| {
             if stream == Stream::Stdout && !truncated {
-                let remaining = SHARE_OVERLAY_MAX_BYTES.saturating_sub(stdout.len());
+                let remaining = max_bytes.saturating_sub(stdout.len());
                 if bytes.len() > remaining {
                     truncated = true;
                 } else {
@@ -129,14 +126,14 @@ async fn run_git(agent: &dyn GuestAgent, cwd: &str, args: &[&str]) -> Option<(bo
     Some((ok, String::from_utf8_lossy(&stdout).into_owned(), truncated))
 }
 
+async fn run_git(agent: &dyn GuestAgent, cwd: &str, args: &[&str]) -> Option<(bool, String, bool)> {
+    run_git_limited(agent, cwd, args, SHARE_OVERLAY_MAX_BYTES).await
+}
+
 async fn checkout_branch(agent: &dyn GuestAgent, cwd: &str, branch: &str) {
     if let Some((false, _, _)) = run_git(agent, cwd, &["checkout", "-B", branch, "--"]).await {
         tracing::warn!(event = "subagent_branch_checkout_failed", cwd, branch);
     }
-}
-
-fn is_hex_oid(oid: &str) -> bool {
-    matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 async fn resolve_head_oid(agent: &dyn GuestAgent, cwd: &str) -> Option<String> {
@@ -145,52 +142,148 @@ async fn resolve_head_oid(agent: &dyn GuestAgent, cwd: &str) -> Option<String> {
     (ok && !truncated && is_hex_oid(trimmed)).then(|| trimmed.to_owned())
 }
 
-async fn capture_git_diff(
+async fn capture_git_stat(agent: &dyn GuestAgent, cwd: &str, base_oid: Option<&str>) -> String {
+    let stat_args = git_cached_diff_args("--stat", base_oid);
+    match run_git_limited(agent, cwd, &stat_args, TRUNCATED_STAT_MAX_BYTES).await {
+        Some((true, stat, _)) => stat,
+        _ => String::new(),
+    }
+}
+
+fn warn_overlay_too_large(cwd: &str) {
+    let error_code = error_code::PAYLOAD_TOO_LARGE.as_str();
+    tracing::warn!(
+        event = "subagent_overlay_diff_too_large",
+        error_code,
+        cwd,
+        limit_bytes = SHARE_OVERLAY_MAX_BYTES
+    );
+}
+
+async fn capture_repo_diff(
     agent: &dyn GuestAgent,
     cwd: &str,
     base_oid: Option<&str>,
-) -> Option<String> {
+    budget_bytes: usize,
+) -> Option<RepoDiff> {
     let (added, _, _) = run_git(agent, cwd, &["add", "-A"]).await?;
     if !added {
         tracing::warn!(event = "subagent_overlay_stage_add_failed", cwd);
         return None;
     }
-    let diff_args: Vec<&str> = base_oid.filter(|oid| is_hex_oid(oid)).map_or_else(
-        || vec!["diff", "--cached", "--binary"],
-        |base| vec!["diff", "--cached", "--binary", base, "--"],
-    );
-    let (ok, patch, truncated) = run_git(agent, cwd, &diff_args).await?;
-    if truncated {
-        tracing::warn!(
-            event = "subagent_overlay_diff_too_large",
-            cwd,
-            limit_bytes = SHARE_OVERLAY_MAX_BYTES
-        );
-        return None;
+    if budget_bytes == 0 {
+        let stat = capture_git_stat(agent, cwd, base_oid).await;
+        if stat.trim().is_empty() {
+            return None;
+        }
+        warn_overlay_too_large(cwd);
+        return Some(RepoDiff::Truncated { stat });
     }
-    (ok && !patch.trim().is_empty()).then_some(patch)
+    let diff_args = git_cached_diff_args("--binary", base_oid);
+    let (ok, patch, truncated) = run_git_limited(agent, cwd, &diff_args, budget_bytes).await?;
+    if truncated {
+        warn_overlay_too_large(cwd);
+        let stat = capture_git_stat(agent, cwd, base_oid).await;
+        return Some(RepoDiff::Truncated { stat });
+    }
+    (ok && !patch.trim().is_empty()).then_some(RepoDiff::Patch(patch))
 }
 
-fn is_safe_lane_component(id: &str) -> bool {
-    !id.is_empty()
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+async fn capture_repos_diff(
+    agent: &dyn GuestAgent,
+    repos: &[String],
+    base_oids: &BTreeMap<String, String>,
+) -> Option<String> {
+    if let [only] = repos {
+        let base_oid = base_oids.get(only).map(String::as_str);
+        let diff = capture_repo_diff(agent, only, base_oid, SHARE_OVERLAY_MAX_BYTES).await?;
+        return Some(match diff {
+            RepoDiff::Patch(patch) => patch,
+            RepoDiff::Truncated { stat } => {
+                format_truncated_notice(only, &stat, SHARE_OVERLAY_MAX_BYTES)
+            }
+        });
+    }
+    let mut assembler = OverlayAssembler::new(SHARE_OVERLAY_MAX_BYTES);
+    for (idx, cwd) in repos.iter().enumerate() {
+        let future = repos.get(idx + 1..).unwrap_or_default();
+        let budget = assembler.patch_budget_for(cwd, future);
+        let base_oid = base_oids.get(cwd).map(String::as_str);
+        if let Some(diff) = capture_repo_diff(agent, cwd, base_oid, budget).await {
+            assembler.push(cwd, diff, future);
+        }
+    }
+    assembler.finish()
 }
 
-async fn apply_overlay(agent: &dyn GuestAgent, cwd: &str, overlay: &ShareOverlay<'_>) {
+async fn apply_overlay(agent: &dyn GuestAgent, repos: &[String], overlay: &ShareOverlay<'_>) {
     let Some(patch) = overlay.diff_patch.as_deref() else {
         return;
     };
     if patch.trim().is_empty() || !is_safe_lane_component(overlay.child_lane_id.as_ref()) {
         return;
     }
+    let default_cwd = repos.first().map_or(".", String::as_str);
+    for (cwd, section) in parse_overlay_sections(patch, default_cwd) {
+        if !repos.iter().any(|allowed| allowed == cwd) {
+            let error_code = error_code::INVALID_REQUEST.as_str();
+            let child_lane_id = overlay.child_lane_id.as_ref();
+            tracing::warn!(
+                event = "subagent_overlay_unknown_repo",
+                error_code,
+                child_lane_id,
+                cwd
+            );
+            continue;
+        }
+        match section {
+            OverlaySection::Patch(body) => apply_repo_patch(agent, cwd, overlay, body).await,
+            OverlaySection::Truncated(notice) => {
+                record_truncated_overlay(agent, cwd, overlay, notice).await;
+            }
+        }
+    }
+}
+
+async fn record_truncated_overlay(
+    agent: &dyn GuestAgent,
+    cwd: &str,
+    overlay: &ShareOverlay<'_>,
+    notice: &str,
+) {
+    let notice_name = format!(
+        ".agentsfleet_overlay_{}_truncated.txt",
+        overlay.child_lane_id
+    );
+    let notice_path = overlay_file_path(cwd, &notice_name);
+    let _written = agent
+        .write_file(
+            &notice_path,
+            bytes::Bytes::copy_from_slice(notice.as_bytes()),
+        )
+        .await;
+    let error_code = error_code::PAYLOAD_TOO_LARGE.as_str();
+    let child_lane_id = overlay.child_lane_id.as_ref();
+    let branch = overlay.branch.as_ref();
+    tracing::warn!(
+        event = "subagent_overlay_truncated_not_applied",
+        error_code,
+        child_lane_id,
+        branch,
+        cwd,
+        notice_path = %notice_path,
+        "subagent diff exceeded inline overlay limit; wrote summary notice instead of applying"
+    );
+}
+
+async fn apply_repo_patch(
+    agent: &dyn GuestAgent,
+    cwd: &str,
+    overlay: &ShareOverlay<'_>,
+    patch: &str,
+) {
     let patch_name = format!(".agentsfleet_overlay_{}.patch", overlay.child_lane_id);
-    let patch_path = if cwd == "." {
-        patch_name.clone()
-    } else {
-        format!("{cwd}/{patch_name}")
-    };
+    let patch_path = overlay_file_path(cwd, &patch_name);
     if agent
         .write_file(&patch_path, bytes::Bytes::copy_from_slice(patch.as_bytes()))
         .await
@@ -198,7 +291,8 @@ async fn apply_overlay(agent: &dyn GuestAgent, cwd: &str, overlay: &ShareOverlay
     {
         tracing::warn!(
             event = "subagent_overlay_stage_failed",
-            child_lane_id = overlay.child_lane_id.as_ref()
+            child_lane_id = overlay.child_lane_id.as_ref(),
+            cwd
         );
         return;
     }
@@ -221,6 +315,7 @@ async fn apply_overlay(agent: &dyn GuestAgent, cwd: &str, overlay: &ShareOverlay
             event = "subagent_overlay_merge_conflict",
             child_lane_id = overlay.child_lane_id.as_ref(),
             branch = overlay.branch.as_ref(),
+            cwd,
             patch_path = %patch_path,
             "retained overlay patch file in workspace for manual conflict resolution"
         );

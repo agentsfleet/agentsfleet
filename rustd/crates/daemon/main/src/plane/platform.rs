@@ -29,7 +29,6 @@ pub(super) fn connect_flow(
     kek: &Arc<Kek>,
     notices: &afd_turns::view::activity::Notices,
     vendor_client: reqwest::Client,
-    timing: afd_app::Timing,
 ) -> afd_app::Apps {
     afd_app::Apps::new(
         afd_app::PlatformApp::new(SecretVault::new(
@@ -48,24 +47,18 @@ pub(super) fn connect_flow(
         database.clone(),
         Entropy::new(),
     )
-    .with_timing(timing)
 }
 
 /// The invite mailer, over its own reader of the admin workspace's vault.
 ///
 /// Its own `Vault` value for the reason the connect flow's platform half is
 /// one: it opens this deployment's credentials and nothing a tenant stored.
-pub(super) fn invite_mailer(
-    database: &Db,
-    kek: &Arc<Kek>,
-    deadline: std::time::Duration,
-) -> InviteMailer {
+pub(super) fn invite_mailer(database: &Db, kek: &Arc<Kek>) -> InviteMailer {
     InviteMailer::new(SecretVault::new(
         database.clone(),
         Arc::clone(kek),
         Entropy::new(),
     ))
-    .with_deadline(deadline)
 }
 
 /// The interim message poster: a Slack poster over its own grant store, posting
@@ -79,7 +72,6 @@ pub(super) fn interjector(
     kek: &Arc<Kek>,
     vendor_client: reqwest::Client,
     slack_api_base: String,
-    deadlines: afd_outbound::SlackDeadlines,
 ) -> afd_outbound::Interjector {
     afd_outbound::Interjector::new(
         afd_outbound::SlackPoster::new(
@@ -91,7 +83,6 @@ pub(super) fn interjector(
             vendor_client,
             slack_api_base,
         )
-        .with_restrictions(database.clone())
-        .with_deadlines(deadlines),
+        .with_restrictions(database.clone()),
     )
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { fleetMessageText as extractMessageText, RETRIED_REQUEST } from "@/lib/chat-message-text";
+import { fleetMessageText as extractMessageText, readRetriedUploads, RETRIED_REQUEST, type RetriedUploads } from "@/lib/chat-message-text";
 export { fleetMessageText as extractMessageText } from "@/lib/chat-message-text";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
@@ -95,7 +95,8 @@ export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): Mes
     const send = original ? undefined : ++sends.current;
     const text = extractMessageText(msg);
     const files = messageFiles(msg);
-    if (!text && !files.length) return;
+    const retriedUploads = readRetriedUploads(msg);
+    if (!text && !files.length && !retriedUploads) return;
     // Empty captions and duplicate filenames are common. Only the actual returned draft can retire its conflict.
     const back = send === undefined ? null : take();
     const restored = back?.text === text && back.ledger === writers && sameFiles(back.files.map(file => file.deref()), files) ? back : null;
@@ -103,7 +104,7 @@ export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): Mes
     if (operationId === null) throw new MessageNotSentError();
     restored?.restoreRoute?.();
     if (restored?.spent) dismiss(restored.operationId);
-    if (await deliver(operationId, text, files, typeof original === "string" ? original : undefined)) return;
+    if (await deliver(operationId, text, files, typeof original === "string" ? original : undefined, retriedUploads)) return;
     // Only the latest refusal returns to the draft. Retyping older words starts a fresh operation.
     if (sends.current === send) remember(operationId, text, files);
     throw new MessageNotSentError();
@@ -119,7 +120,8 @@ export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): Mes
     if (sendAs === null) return;
     if (spent) dismiss(operationId);
     else forget(operationId);
-    void deliver(sendAs, entry.text, files);
+    const retriedUploads = entry.uploadIds?.length ? { ids: entry.uploadIds, uploads: [] } : undefined;
+    void deliver(sendAs, entry.text, files, undefined, retriedUploads);
   }, [deliver, writers, forget, heldFilesFor, dismiss]);
 
   return useMemo(
@@ -154,8 +156,8 @@ function useFileDelivery(ctx: DeliveryCtx) {
       return {owner: writers, sends};
     });
   }, [writers]);
-  const deliver = useCallback(async (id: string, text: string, files?: readonly File[], original?: string) => {
-    if (!files?.length) return send(id, text, undefined, original);
+  const deliver = useCallback(async (id: string, text: string, files?: readonly File[], original?: string, retriedUploads?: RetriedUploads) => {
+    if (!files?.length) return send(id, text, undefined, original, retriedUploads);
     setHeld(previous => {
       const sends = new Map(previous?.owner === writers ? previous.sends : NO_FILES);
       return {owner: writers, sends: sends.set(id, files)};
@@ -226,14 +228,22 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
   const { workspaceId, fleetId, fleetName, sentAs, appendOptimistic, discardOptimistic, writers } = ctx;
   const acknowledged = useAcknowledgement(ctx);
   return useCallback(
-    (operationId: string, text: string, files?: readonly File[], original?: string): Promise<boolean> => {
+    (operationId: string, text: string, files?: readonly File[], original?: string, retriedUploads?: RetriedUploads): Promise<boolean> => {
+      const uploadIds = retriedUploads?.ids;
       // A document lost before acknowledgement leaves a recoverable send.
-      writers.begin({ operationId, text, submittedAtMs: Date.now(), ...(files?.length ? {hasFiles: true} : {}) });
+      writers.begin({
+        operationId, text, submittedAtMs: Date.now(),
+        ...(files?.length ? {hasFiles: true} : {}),
+        ...(uploadIds ? {uploadIds: [...uploadIds]} : {}),
+      });
       sendMarks.mark(SEND_MARK.SEND, operationId);
-      const tempId = files?.length
-        ? appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs, files.map((file, index) => ({
-          id: `${operationId}:${index}`, name: file.name, size_bytes: file.size, media_type: file.type,
-        })))
+      const optimisticUploads = files?.length
+        ? files.map((file, index) => ({
+            id: `${operationId}:${index}`, name: file.name, size_bytes: file.size, media_type: file.type,
+          }))
+        : retriedUploads?.uploads.length ? retriedUploads.uploads : undefined;
+      const tempId = optimisticUploads
+        ? appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs, optimisticUploads)
         : appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs);
       const signal = sendsOut.open(operationId);
       let dispatched = false;
@@ -250,12 +260,14 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
       const send = async (): Promise<boolean> => {
         if (signal.aborted) return unsent();
         dispatched = true;
-        const route = await answerOf(signal, () => routeOf(text, { workspaceId, fleetId, fleetName }, operationId, signal, Boolean(files?.length)));
+        const route = await answerOf(signal, () => routeOf(text, { workspaceId, fleetId, fleetName }, operationId, signal, Boolean(files?.length || uploadIds)));
         if (route === null) return ended(PENDING_SEND_STATE.UNKNOWN);
         if (!route.ok) return ended(route.outcome, route.detail);
         const result = await answerOf(signal, () => (files?.length
           ? postSteer(workspaceId, route.fleetId, route.words, operationId, signal, files)
-          : postSteer(workspaceId, route.fleetId, route.words, operationId, signal)));
+          : uploadIds
+            ? postSteer(workspaceId, route.fleetId, route.words, operationId, signal, undefined, uploadIds)
+            : postSteer(workspaceId, route.fleetId, route.words, operationId, signal)));
         if (result === null) return ended(PENDING_SEND_STATE.UNKNOWN);
         if (result.ok) return acknowledged(operationId, tempId, result.data, route, original);
         return ended(outcomeOf(result), refusedFor(result, files));

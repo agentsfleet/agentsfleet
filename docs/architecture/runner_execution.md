@@ -192,7 +192,7 @@ After an eligible run finishes, the supervisor [parks the sandbox](../../rustd/c
 - Firecracker uses `Stop`. The guest agent freezes tenant processes and syncs the disk before the monitor stops. To resume, Firecracker boots a fresh microVM on the saved disk.
 - `Pause` would keep both memory and disk while suspending all processes. No engine currently offers it.
 
-If the saved files seem to have disappeared, check `[sandbox] park_resume_timeout_seconds`. The runner allows two seconds by default for the guest agent to answer during resume. After that, it starts a fresh sandbox.
+If resuming a parked sandbox fails to boot within `[sandbox] ready_timeout_seconds` (10 seconds by default), the runner starts a fresh sandbox.
 
 #### Egress plans
 
@@ -515,5 +515,5 @@ The daemon reuses the checkpoint storage client and purge queue. A generated fil
 - [Runner protocol](runner_protocol.md): the stream, heartbeats and report delivery
 - [Checkpoints](checkpoints.md): what a replacement runner restores
 - [Access](user_flow.md#access): where a grant and its secret hosts come from
-- [Configuration reference](config_reference.md): runner keys such as `[sandbox]`, `[tools]` and `[egress]`
+- [Configuration reference](config_reference.md): runner keys such as `[sandbox]`, `[tools]` and `[firecracker]`
 - [Observability](observability.md): runner metrics and logs

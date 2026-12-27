@@ -10,7 +10,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.doMock("posthog-js/dist/module.slim", () => ({ default: client }));
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "test-public-project-key");
-  vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
   vi.stubGlobal("requestIdleCallback", (callback: () => void) => { callback(); return 1; });
   window.history.replaceState(null, "", "/workspaces");
   window.localStorage.clear();

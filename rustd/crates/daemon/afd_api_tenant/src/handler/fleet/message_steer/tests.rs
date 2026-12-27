@@ -23,10 +23,11 @@ use af_core::id::Uuid7;
 use afd_auth::principal::{Person, PersonCredential, Subject};
 use afd_auth::scope::ScopeSet;
 
-use super::{
-    DETAIL_MESSAGE_EMPTY, DETAIL_MESSAGE_NUL, accepted, actor_for, counted, read_steer,
-    refuse_steer,
+use super::input::{
+    DETAIL_MESSAGE_EMPTY, DETAIL_MESSAGE_NUL, DETAIL_MULTIPART_UPLOAD_IDS,
+    DETAIL_UPLOAD_IDS_INVALID, read_multipart_request, read_steer,
 };
+use super::{accepted, actor_for, counted, refuse_steer};
 use crate::handler::Refusal;
 
 const TENANT: &str = "01924f4e-0000-7000-8000-00000000a0a1";
@@ -103,15 +104,21 @@ fn should_refuse_a_body_that_is_not_a_message() {
     }
 }
 
-/// The `detail` a refusal answers with.
-async fn detail(refusal: Refusal) -> String {
+/// The parsed 400 problem+json body a refusal answers with.
+async fn problem_body(refusal: Refusal) -> Value {
     let response = refusal.into_response();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .expect("the refusal body");
-    let body: Value = serde_json::from_slice(&body).expect("a problem body");
-    body.get("detail")
+    serde_json::from_slice(&body).expect("a problem body")
+}
+
+/// The `detail` a refusal answers with.
+async fn detail(refusal: Refusal) -> String {
+    problem_body(refusal)
+        .await
+        .get("detail")
         .and_then(Value::as_str)
         .expect("a detail")
         .to_owned()
@@ -132,7 +139,7 @@ fn steer_body(message: &str) -> Bytes {
 fn should_read_a_message_that_carries_escapes() {
     let body = Bytes::from_static(br#"{"message":"line one\nline \"two\"\tand \u2728 done"}"#);
     assert_eq!(
-        read_steer(&body).unwrap().message,
+        read_steer(&body).unwrap().0.message,
         "line one\nline \"two\"\tand \u{2728} done",
     );
 }
@@ -146,8 +153,10 @@ fn should_read_a_message_that_carries_escapes() {
 fn should_bound_the_decoded_characters_and_not_the_escaped_bytes() {
     let escaped = format!(r#"{{"message":"{}"}}"#, r"\n".repeat(TEXT_MAX_CHARS));
     let body = Bytes::from(escaped.into_bytes());
-    let read = read_steer(&body).expect("a message of newlines is under the bound once decoded");
+    let (read, upload_ids) =
+        read_steer(&body).expect("a message of newlines is under the bound once decoded");
     assert_eq!(read.message.chars().count(), TEXT_MAX_CHARS);
+    assert_eq!(upload_ids, Vec::<Uuid7>::new());
 }
 
 /// A message at the character ceiling is admitted, while empty, NUL-bearing and
@@ -157,7 +166,7 @@ fn should_bound_the_decoded_characters_and_not_the_escaped_bytes() {
 async fn should_refuse_invalid_steer_messages_with_their_detail() {
     let at_the_ceiling = "é".repeat(TEXT_MAX_CHARS);
     let ceiling_body = steer_body(&at_the_ceiling);
-    let read =
+    let (read, _) =
         read_steer(&ceiling_body).expect("the documented ceiling is a message this surface takes");
     assert_eq!(read.message.chars().count(), TEXT_MAX_CHARS);
 
@@ -296,10 +305,10 @@ fn only_a_newly_admitted_message_is_counted() {
     }
 }
 
-#[test]
-fn multipart_request_allows_empty_text_and_requires_uuidv7_operation_id() {
+#[tokio::test]
+async fn multipart_request_allows_empty_text_and_requires_uuidv7_operation_id() {
     let valid = br#"{"message":"","operation_id":"019a0000-0000-7000-8000-000000000001"}"#;
-    let (msg, op) = super::read_multipart_request(valid).expect("valid multipart request");
+    let (msg, op) = read_multipart_request(valid).expect("valid multipart request");
     assert_eq!(msg, "");
     assert_eq!(op.as_str(), "019a0000-0000-7000-8000-000000000001");
 
@@ -308,6 +317,36 @@ fn multipart_request_allows_empty_text_and_requires_uuidv7_operation_id() {
         br#"{"message":"hi"}"#,
         br#"{"message":"hi","operation_id":"not-a-uuidv7"}"#,
     ] {
-        let _ = super::read_multipart_request(invalid).expect_err("invalid multipart request");
+        drop(read_multipart_request(invalid).expect_err("invalid multipart request"));
     }
+
+    let with_upload_ids = br#"{"message":"","operation_id":"019a0000-0000-7000-8000-000000000001","upload_ids":["019a0000-0000-7000-8000-000000000002"]}"#;
+    let refusal =
+        read_multipart_request(with_upload_ids).expect_err("multipart request rejects upload_ids");
+    let problem = problem_body(refusal).await;
+    assert_eq!(
+        problem.get("error_code").and_then(Value::as_str),
+        Some("UZ-REQ-001"),
+    );
+    assert_eq!(
+        problem.get("detail").and_then(Value::as_str),
+        Some(DETAIL_MULTIPART_UPLOAD_IDS),
+    );
+}
+
+#[tokio::test]
+async fn json_steer_accepts_upload_ids_including_with_empty_message_and_refuses_bad_ids() {
+    let upload = "019a0000-0000-7000-8000-000000000009";
+    let empty_caption = Bytes::from(
+        serde_json::to_vec(&json!({ "message": "", "upload_ids": [upload] }))
+            .expect("upload_ids steer"),
+    );
+    let (parsed, ids) = read_steer(&empty_caption).expect("empty caption with upload_ids");
+    assert_eq!(parsed.message, "");
+    assert_eq!(ids.len(), 1);
+    assert_eq!(ids.first().map(Uuid7::as_str), Some(upload));
+
+    let bad = Bytes::from_static(br#"{"message":"retry","upload_ids":["not-a-uuidv7"]}"#);
+    let refusal = read_steer(&bad).unwrap_err();
+    assert_eq!(detail(refusal).await, DETAIL_UPLOAD_IDS_INVALID);
 }

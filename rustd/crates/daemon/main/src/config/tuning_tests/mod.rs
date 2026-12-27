@@ -3,7 +3,6 @@
 
 mod memory;
 mod reach_core;
-mod reach_services;
 mod refusals;
 
 use std::io::Write as _;
@@ -32,9 +31,5 @@ fn configured<'a>(
 
 fn tuned(text: &str) -> Result<Tuning, Box<dyn std::error::Error>> {
     let (file, environment) = (written(text)?, MapEnv::default());
-    Ok(configured(&file, &environment)?
-        .runtime
-        .operations
-        .tuning
-        .clone())
+    Ok(configured(&file, &environment)?.runtime.operations.tuning)
 }

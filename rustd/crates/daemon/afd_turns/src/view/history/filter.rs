@@ -26,13 +26,6 @@ use crate::view::error::{Result, cursor_malformed};
 /// subtract from now. A wider ask saturates here instead of overflowing.
 pub const WIDEST_WINDOW: Duration = DAY.saturating_mul(365_000);
 
-/// The exact length of the timestamp form `since=` accepts.
-///
-/// `YYYY-MM-DDTHH:MM:SSZ`. Checked before parsing so acceptance stays the
-/// narrow `Z` shape rather than whatever [`Timestamp`] is willing to read —
-/// jiff alone would take an offset and a fractional second.
-const RFC3339_Z_LEN: usize = 20;
-
 /// A lower bound on `created_at`, as the caller asked for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Since {
@@ -76,7 +69,9 @@ pub struct Filter {
 /// Two forms:
 /// - a duration — `15s`, `30m`, `2h`, `7d` — meaning that span back from now,
 ///   where now is the database's
-/// - `YYYY-MM-DDTHH:MM:SSZ`, meaning that instant
+/// - an RFC 3339 timestamp with `Z` or a numeric offset (with optional
+///   fractional seconds, such as `new Date().toISOString()`), meaning that
+///   instant
 ///
 /// # Errors
 /// A window supplied ALONGSIDE a cursor is not refused here — that is the
@@ -95,7 +90,7 @@ pub fn parse_since(input: &str) -> Result<Since> {
         _timestamp_form => None,
     };
     unit.map_or_else(
-        || parse_rfc3339_z(input),
+        || parse_timestamp(input),
         |unit| parse_duration(chars.as_str(), unit),
     )
 }
@@ -117,15 +112,13 @@ fn parse_duration(digits: &str, unit: Duration) -> Result<Since> {
     Ok(Since::Within(span.min(WIDEST_WINDOW)))
 }
 
-/// The absolute form, shape-checked before it is parsed.
+/// The absolute form: any RFC 3339 timestamp with `Z` or a numeric offset,
+/// fractional seconds included.
 ///
 /// An impossible calendar date — `2026-02-31T00:00:00Z` — is refused rather
 /// than rolled into March: it is not a date, and rolling it over answers a
 /// question nobody asked.
-fn parse_rfc3339_z(input: &str) -> Result<Since> {
-    if input.len() != RFC3339_Z_LEN || !input.ends_with('Z') {
-        return Err(cursor_malformed());
-    }
+fn parse_timestamp(input: &str) -> Result<Since> {
     let at: Timestamp = input.parse().map_err(|_shape| cursor_malformed())?;
     Ok(Since::From(at))
 }
@@ -222,6 +215,18 @@ mod tests {
             resolved("2025-01-01T00:00:00Z"),
             Since::From(Timestamp::constant(1_735_689_600, 0))
         );
+        assert_eq!(
+            resolved("2025-01-01T00:00:00.500Z"),
+            Since::From(Timestamp::constant(1_735_689_600, 500_000_000))
+        );
+        assert_eq!(
+            resolved("2025-01-01T00:00:00+00:00"),
+            Since::From(Timestamp::constant(1_735_689_600, 0))
+        );
+        assert_eq!(
+            resolved("2025-01-01T05:30:00+05:30"),
+            Since::From(Timestamp::constant(1_735_689_600, 0))
+        );
     }
 
     #[test]
@@ -243,12 +248,10 @@ mod tests {
     fn refuses_a_window_it_cannot_read() {
         for raw in [
             "",
-            "s",                         // unit with no count
-            "-5m",                       // negative window
-            "abcd",                      // neither form
-            "2025-01-01T00:00:00",       // no zone marker
-            "2025-01-01T00:00:00+00:00", // an offset: wider than the `Z` shape
-            "2025-01-01T00:00:00.5Z",    // fractional: also wider
+            "s",                   // unit with no count
+            "-5m",                 // negative window
+            "abcd",                // neither form
+            "2025-01-01T00:00:00", // no zone marker
         ] {
             assert!(parse_since(raw).is_err(), "accepted {raw:?}");
         }

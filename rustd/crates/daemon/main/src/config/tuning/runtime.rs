@@ -1,26 +1,16 @@
-//! The sections every run touches: list paging, the runner link, turns and
-//! their checkpoints and the price book.
+//! The sections every run touches: list paging, runner assignment batching,
+//! and turn backlog.
 
 use garde::Validate;
 use serde::Deserialize;
 
-use super::{DAY, MINUTE, SECOND, count, whole};
-
 /// List reads (`[server]`).
 #[derive(Debug, Clone, Copy)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "the fields are the approved file's key names"
-)]
 pub(crate) struct ApiTuning {
     /// Rows a list returns when the caller names no size.
     pub default_page_size: u32,
     /// Most rows any list returns at once.
     pub max_page_size: u32,
-    /// Messages a fleet's chat returns when the caller names no size.
-    pub default_thread_page_size: u32,
-    /// Most messages a fleet's chat returns at once.
-    pub max_thread_page_size: u32,
 }
 
 impl Default for ApiTuning {
@@ -29,127 +19,38 @@ impl Default for ApiTuning {
         Self {
             default_page_size: pages.list.default_rows(),
             max_page_size: pages.list.max(),
-            default_thread_page_size: pages.thread.default_rows(),
-            max_thread_page_size: pages.thread.max(),
         }
     }
 }
 
-/// The link and scheduling limits between the daemon and runners (`[runner.stream]` / `[runner.scheduling]`).
+/// Runner scheduling limits (`[runner.scheduling]`).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RunnersTuning {
-    /// Largest message on the runner link; sent to runners when they connect.
-    pub max_message_mib: u32,
-    /// Largest control message on the runner link; sent to runners when they connect.
-    pub max_control_message_mib: u32,
     /// Waiting turns considered per assignment pass.
     pub turns_per_assignment_pass: usize,
-    /// Longest wait between two repairs of the daemon's bus subscriptions.
-    pub max_subscription_repair_backoff_seconds: u32,
 }
-
-/// The runner link's framing holds no larger message than this.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "a frame ceiling in MiB is far below u32::MAX"
-)]
-pub(crate) const MESSAGE_MIB_MAX: u32 =
-    (af_wire::protocol::MESSAGE_BYTES_MAX / afd_http::body::MIB) as u32;
-
-/// The control stream's memory pool holds no larger message than this.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "a frame ceiling in MiB is far below u32::MAX"
-)]
-pub(crate) const CONTROL_MESSAGE_MIB_MAX: u32 =
-    (af_wire::protocol::CONTROL_MESSAGE_BYTES_MAX / afd_http::body::MIB) as u32;
 
 impl Default for RunnersTuning {
     fn default() -> Self {
         Self {
-            max_message_mib: MESSAGE_MIB_MAX,
-            max_control_message_mib: CONTROL_MESSAGE_MIB_MAX,
             turns_per_assignment_pass: afd_fleet::run::RunLimits::default().assign_batch_size,
-            max_subscription_repair_backoff_seconds: whole(
-                afd_gateway::RecoverySettings::default().max_repair_backoff,
-                SECOND,
-            ),
         }
     }
 }
 
-/// Queued and running turns.
+/// Queued turns (`[fleet.turns]`).
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct TurnsTuning {
-    /// After this many runs a turn fails.
-    #[garde(range(min = 1))]
-    pub max_runs_per_turn: u32,
     /// Queued turns across the deployment; past this new messages are refused.
     #[garde(range(min = 1))]
     pub max_queued_turns: u64,
-    /// Earlier turns read per page when a run is given its chat history.
-    #[garde(range(min = 1))]
-    pub history_turns_per_page: u32,
-    /// Turn checkpoints stored in R2.
-    #[garde(dive)]
-    pub checkpoints: TurnCheckpointTuning,
 }
 
 impl Default for TurnsTuning {
     fn default() -> Self {
         Self {
-            max_runs_per_turn: afd_fleet::run::RunLimits::default().max_runs_per_turn,
             max_queued_turns: afd_turns::Budgets::default().deployment_backlog,
-            history_turns_per_page: count(afd_fleet::run::history::HISTORY_PAGE_TURNS),
-            checkpoints: TurnCheckpointTuning::default(),
-        }
-    }
-}
-
-/// Turn checkpoints stored in R2.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct TurnCheckpointTuning {
-    /// A settled turn's checkpoint is deleted after this.
-    #[garde(range(min = 1))]
-    pub retention_days: u32,
-    /// How long a checkpoint's uploads or restore may run in total.
-    #[garde(range(min = 1))]
-    pub transfer_window_minutes: u32,
-    /// A checkpoint being restored cannot be deleted during this window.
-    #[garde(range(min = 1))]
-    pub restore_pin_minutes: u32,
-    /// An upload never committed is deletable after this.
-    #[garde(range(min = 1))]
-    pub orphan_after_minutes: u32,
-}
-
-impl Default for TurnCheckpointTuning {
-    fn default() -> Self {
-        let limits = afd_fleet::run::RunLimits::default().turn_checkpoints;
-        Self {
-            retention_days: whole(limits.retention, DAY),
-            transfer_window_minutes: whole(limits.transfer_window, MINUTE),
-            restore_pin_minutes: whole(limits.restore_pin, MINUTE),
-            orphan_after_minutes: whole(limits.orphan_after, MINUTE),
-        }
-    }
-}
-
-/// Money and price-book caching.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct BillingTuning {
-    /// Model prices kept in memory for metering runs.
-    #[garde(range(min = 1))]
-    pub price_book_cache_count: u64,
-}
-
-impl Default for BillingTuning {
-    fn default() -> Self {
-        Self {
-            price_book_cache_count: afd_fleet::run::RunLimits::default().price_book_cache_count,
         }
     }
 }

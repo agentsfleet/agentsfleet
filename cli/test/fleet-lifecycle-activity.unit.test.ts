@@ -151,7 +151,6 @@ const runLogs = async (
         dashboardUrl: "https://dash.test.local",
         accessToken: Option.none(),
         jsonMode: format === OUTPUT_FORMAT.json,
-        deviceAuth: false,
         telemetryPosthogKey: "phc_test",
         telemetryPosthogHost: "https://us.i.posthog.com",
       })),

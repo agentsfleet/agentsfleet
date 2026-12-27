@@ -55,7 +55,7 @@ fn tracked_files_and_git_metadata_stay_required() {
 }
 
 #[test]
-fn trims_largest_directory_first_then_reverse_lexicographical_path_for_byte_cap() {
+fn evicts_largest_directory_whole_for_byte_cap_without_partial_trees() {
     let candidates = vec![
         CacheCandidate {
             path: "target/a.o".to_owned(),
@@ -83,7 +83,8 @@ fn trims_largest_directory_first_then_reverse_lexicographical_path_for_byte_cap(
             root: "dist".to_owned(),
         },
     ];
-    // Total = 460; target (300) > dist (160). Cap = 260 -> drops target/c.o and target/b.o.
+    // Total = 460; target (300) > dist (160). Cap = 260 -> drops ALL of target/
+    // cleanly rather than leaving a partial target/a.o behind; keeps all of dist/.
     let selection = select_kept(
         &candidates,
         BuildCacheCaps {
@@ -95,41 +96,50 @@ fn trims_largest_directory_first_then_reverse_lexicographical_path_for_byte_cap(
     assert_eq!(
         selection.summary,
         TrimSummary {
-            byte_cap: 2,
+            byte_cap: 3,
             entry_cap: 0,
         }
     );
     assert_eq!(
         selection.dropped,
-        BTreeSet::from(["target/b.o".to_owned(), "target/c.o".to_owned()])
+        BTreeSet::from([
+            "target/a.o".to_owned(),
+            "target/b.o".to_owned(),
+            "target/c.o".to_owned(),
+        ])
     );
     assert_eq!(
         selection.kept,
-        BTreeSet::from([
-            "target/a.o".to_owned(),
-            "dist/x.js".to_owned(),
-            "dist/y.js".to_owned(),
-        ])
+        BTreeSet::from(["dist/x.js".to_owned(), "dist/y.js".to_owned()])
+    );
+    assert_eq!(
+        selection.trimmed_roots,
+        BTreeSet::from(["target".to_owned()])
     );
 }
 
 #[test]
-fn trims_entry_cap_independently_when_bytes_fit() {
+fn evicts_whole_directory_for_entry_cap_when_bytes_fit() {
     let candidates = vec![
         CacheCandidate {
-            path: "target/a".to_owned(),
+            path: "node_modules/a/index.js".to_owned(),
             size: 10,
-            root: "target".to_owned(),
+            root: "node_modules".to_owned(),
         },
         CacheCandidate {
-            path: "target/b".to_owned(),
+            path: "node_modules/b/index.js".to_owned(),
             size: 10,
-            root: "target".to_owned(),
+            root: "node_modules".to_owned(),
         },
         CacheCandidate {
-            path: "target/c".to_owned(),
+            path: "node_modules/c/index.js".to_owned(),
             size: 10,
-            root: "target".to_owned(),
+            root: "node_modules".to_owned(),
+        },
+        CacheCandidate {
+            path: "dist/bundle.js".to_owned(),
+            size: 10,
+            root: "dist".to_owned(),
         },
     ];
     let selection = select_kept(
@@ -144,10 +154,21 @@ fn trims_entry_cap_independently_when_bytes_fit() {
         selection.summary,
         TrimSummary {
             byte_cap: 0,
-            entry_cap: 2,
+            entry_cap: 3,
         }
     );
-    assert_eq!(selection.kept, BTreeSet::from(["target/a".to_owned()]));
+    assert_eq!(
+        selection.dropped,
+        BTreeSet::from([
+            "node_modules/a/index.js".to_owned(),
+            "node_modules/b/index.js".to_owned(),
+            "node_modules/c/index.js".to_owned(),
+        ])
+    );
+    assert_eq!(
+        selection.kept,
+        BTreeSet::from(["dist/bundle.js".to_owned()])
+    );
 }
 
 #[test]

@@ -53,7 +53,7 @@ impl AuthKind {
     }
 }
 
-/// Validated lowercase slug (`[a-z0-9-]`, 1–32 chars, no leading/trailing `-`).
+/// Validated lowercase slug (`[a-z0-9-]`, 1–64 chars, no leading/trailing `-`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct McpSlug(String);
 
@@ -61,7 +61,7 @@ impl McpSlug {
     /// Parses and validates a slug.
     ///
     /// # Errors
-    /// Returns [`Error`] with `UZ-REQ-001` when empty, over 32 characters, or
+    /// Returns [`Error`] with `UZ-REQ-001` when empty, over 64 characters, or
     /// carrying characters outside `[a-z0-9-]`.
     pub fn parse(raw: &str) -> Result<Self> {
         let trimmed = raw.trim();

@@ -11,7 +11,10 @@ use std::collections::BTreeSet;
 
 use crate::Result;
 use crate::error::recovery_invalid;
-use crate::harness::shared::CAPS;
+
+/// Maximum legacy subagent nesting depth accepted on checkpoint recovery.
+// not a limit: legacy saved-child recovery bound matching daemon SA02
+const MAX_SAVED_CHILD_DEPTH: u8 = 2;
 
 /// Running `daemon = true` background process recorded in runner-private root
 /// state so a resumed run knows it stopped when the sandbox migrated.
@@ -144,7 +147,7 @@ fn check_children(census: &Census) -> Result<()> {
     let whole = census.children.iter().all(|child| {
         !matches!(child.status, Status::Running)
             && (1..=census.next).contains(&child.id)
-            && (1..=CAPS.depth).contains(&child.depth)
+            && (1..=MAX_SAVED_CHILD_DEPTH).contains(&child.depth)
     });
     if census.next != census.started || census.started != count {
         return Err(recovery_invalid(

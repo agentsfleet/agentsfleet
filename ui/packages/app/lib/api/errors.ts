@@ -12,6 +12,9 @@ export const MAX_RETRY_AFTER_MS = 60_000;
  */
 export const HTTP_STATUS_REQUEST_TIMEOUT = 408;
 
+/** Server-side rate limit: transient, never a permanent refusal. */
+export const HTTP_STATUS_TOO_MANY_REQUESTS = 429;
+
 /** An expired or missing session: the caller signs in again, it does not retry. */
 export const HTTP_STATUS_UNAUTHORIZED = 401;
 
@@ -31,14 +34,20 @@ const HTTP_STATUS_SERVER_ERROR_FLOOR = 500;
 
 /**
  * Whether a failed write's outcome is settled by its status: a client-class
- * refusal other than a timeout means the server saw the request and said no,
- * so nothing changed. Anything else — no status at all (a transport fault),
- * a timeout, a server or gateway error — leaves the server's state in doubt,
- * and a surface that painted the write optimistically re-reads before it
- * trusts its own rollback.
+ * refusal other than a timeout or rate limit means the server saw the request
+ * and said no, so nothing changed. Anything else — no status at all (a
+ * transport fault), a timeout, a rate limit, a server or gateway error —
+ * leaves the server's state in doubt, and a surface that painted the write
+ * optimistically re-reads before it trusts its own rollback.
  */
 export function isDefiniteRefusal(status: number | undefined): boolean {
-  if (status === undefined || status === HTTP_STATUS_REQUEST_TIMEOUT) return false;
+  if (
+    status === undefined ||
+    status === HTTP_STATUS_REQUEST_TIMEOUT ||
+    status === HTTP_STATUS_TOO_MANY_REQUESTS
+  ) {
+    return false;
+  }
   return status >= HTTP_STATUS_CLIENT_ERROR_FLOOR && status < HTTP_STATUS_SERVER_ERROR_FLOOR;
 }
 

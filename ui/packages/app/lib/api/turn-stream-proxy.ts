@@ -1,7 +1,6 @@
-// What the two same-origin stream proxies answer an EventSource with: the
-// workspace stream (app/live/v1/workspaces/[workspaceId]/turns/stream) and
-// the per-fleet one beneath it. Neither may import the API client, which their
-// tests replace wholesale, so this reads only the frame vocabulary and codes.
+// What the same-origin fleet stream proxy answers an EventSource with.
+// It may not import the API client, which its tests replace wholesale, so this
+// reads only the frame vocabulary and codes.
 
 import { z } from "zod";
 import { FRAME_KIND } from "@/lib/api/turns-types";

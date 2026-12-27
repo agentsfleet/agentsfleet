@@ -56,14 +56,13 @@ const CONTEXT_DETAIL: &str = "read one event";
 const CONTEXT_STOP: &str = "stop a fleet turn";
 const CONTEXT_THREAD: &str = "read a fleet's message thread";
 
-/// The page a caller of the message thread gets when they name no size and
-/// `[api] default_thread_page_size` names nothing else.
+/// Default page size for a fleet's message thread when a caller omits `limit`.
 // limit: CH12
 pub const THREAD_DEFAULT_LIMIT: i64 = 25;
 
-/// The largest message-thread page when `[api] max_thread_page_size` names
-/// nothing else. Every row carries a trigger payload and an agent's full
-/// answer, so the page is also cut to its byte budget.
+/// Largest page size for a fleet's message thread. Every row carries a trigger
+/// payload and an agent's full answer, so the page is also cut to its byte
+/// budget.
 ///
 /// The reads below take the caller's `limit` as already bounded: each caller
 /// holds it to a configured ceiling, so the store adds none of its own.

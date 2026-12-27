@@ -115,21 +115,24 @@ export const steerTurnEffect = (
 ): Effect.Effect<void, CliError, TurnServices> =>
   Effect.acquireUseRelease(
     openTurnTail(wsId, fleetId, token, streamGet, signal),
-    (tail) => steerTurnWithTail(
-      wsId,
-      fleetId,
-      files.length > 0 ? buildMultipartBody({ message, operation_id: uuidv7() }, files) : { message },
-      token,
-      tail,
-      signal,
-    ),
+    (tail) => {
+      const payload = { message, operation_id: uuidv7() };
+      return steerTurnWithTail(
+        wsId,
+        fleetId,
+        files.length > 0 ? buildMultipartBody(payload, files) : payload,
+        token,
+        tail,
+        signal,
+      );
+    },
     (tail) => Effect.promise(() => tail.close()),
   );
 
 const steerTurnWithTail = (
   wsId: string,
   fleetId: string,
-  body: { message: string } | FormData,
+  body: { message: string; operation_id: string } | FormData,
   token: Redacted.Redacted<string>,
   tail: TurnTailHandle,
   signal?: AbortSignal,

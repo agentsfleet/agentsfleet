@@ -100,15 +100,13 @@ impl Config {
     }
 
     /// Replace the default limits; only test fixtures call this today.
-    ///
-    /// # Errors
-    /// `UZ-STARTUP-001` when a limit is outside its range.
-    pub fn with_tuning(mut self, tuning: Tuning) -> Result<Self> {
-        self.tuning = tuning.prove()?.into_inner();
-        Ok(self)
+    #[must_use]
+    pub const fn with_tuning(mut self, tuning: Tuning) -> Self {
+        self.tuning = tuning;
+        self
     }
 
-    /// The proven limits this connection uses.
+    /// The limits this connection uses.
     #[must_use]
     pub const fn tuning(&self) -> &Tuning {
         &self.tuning
@@ -264,23 +262,15 @@ mod tests {
     }
 
     #[test]
-    fn tuning_replaces_the_defaults_only_when_proven() -> TestResult {
+    fn tuning_replaces_the_defaults() -> TestResult {
         let config = Config::from_env(&MapEnv::from_pairs([(URL_ENV, TWO_SEEDS)]))?;
         assert_eq!(config.tuning(), &Tuning::default());
         let small = Tuning {
             subscription_capacity: 8,
             ..Tuning::default()
         };
-        let config = config.with_tuning(small)?;
+        let config = config.with_tuning(small);
         assert_eq!(config.tuning(), &small);
-        let error = config
-            .with_tuning(Tuning {
-                channel_capacity: 0,
-                ..Tuning::default()
-            })
-            .err()
-            .ok_or("an out-of-range limit must refuse")?;
-        assert_eq!(error.code(), error_code::STARTUP_ENV_CHECK);
         Ok(())
     }
 }

@@ -1,8 +1,8 @@
 //! Trigger parsing and set-level uniqueness.
 
-use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
 use serde_json::json;
 
+use super::raw::WEBHOOK_SOURCE_MAX_BYTES;
 use super::{Trigger, VERIFIED_WEBHOOK_SOURCES, WebhookVerifier, parse_set, parse_triggers, raw};
 use crate::Error;
 use crate::error::ErrorKind;
@@ -30,7 +30,8 @@ fn long_names_are_taken_and_only_the_source_is_bounded() -> Result<(), Error> {
         }])
         .to_string()
     };
-    let longest = "s".repeat(INDEXED_TEXT_MAX_BYTES);
+    let longest = "s".repeat(WEBHOOK_SOURCE_MAX_BYTES);
+    assert_eq!(WEBHOOK_SOURCE_MAX_BYTES, 2_566);
 
     assert_eq!(parse_triggers(&trigger(&longest))?.len(), 1);
     assert!(matches!(
@@ -158,6 +159,33 @@ fn arity_and_required_trigger_fields_fail_closed() {
             .ok()
             .is_some()
     );
+}
+
+#[test]
+fn a_mention_trigger_accepts_multiple_channels_and_refuses_empty() -> Result<(), Error> {
+    let multi = parse_triggers(
+        r#"[{"type":"mention","source":"slack","channels":["C01234567","C09876543"]}]"#,
+    )?;
+    assert!(matches!(
+        &*multi,
+        [Trigger::Mention(mention)]
+            if mention
+                .channels
+                .iter()
+                .map(super::ChannelId::as_str)
+                .eq(["C01234567", "C09876543"])
+    ));
+    assert!(matches!(
+        parse_triggers(r#"[{"type":"mention","source":"slack","channels":[]}]"#),
+        Err(ref refusal) if matches!(refusal.kind(), ErrorKind::OutOfBounds { .. })
+    ));
+    assert!(matches!(
+        parse_triggers(
+            r#"[{"type":"mention","source":"slack","channels":["C01234567","not-a-channel"]}]"#
+        ),
+        Err(ref refusal) if matches!(refusal.kind(), ErrorKind::InvalidTriggerSet { .. })
+    ));
+    Ok(())
 }
 
 fn webhook(source: &str, verifier: Option<raw::Verifier>) -> raw::Trigger {

@@ -5,7 +5,7 @@ use afr_tools::ENGINE_STOP_GRACE;
 use tokio::task::JoinSet;
 
 // limit: RN21
-pub(crate) const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(275);
+pub(crate) const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(255);
 
 use crate::halt::Halt;
 

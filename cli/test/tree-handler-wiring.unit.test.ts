@@ -98,6 +98,20 @@ test("logout --all refuses the unsupported scope without clearing credentials", 
   });
 });
 
+test("logout clears stored credentials through the command tree", async () => {
+  await withAuthedStateDir({ workspaceId: WORKSPACE_ID }, async () => {
+    const out = bufferStream();
+    const code = await runCli(["logout"], {
+      stdout: out.stream,
+      stderr: bufferStream().stream,
+      env: cliEnv({ AGENTSFLEET_API_URL: UNROUTABLE }),
+    });
+    expect(code).toBe(0);
+    expect(out.read()).toContain("logout complete");
+    expect((await loadCredentials(process.env)).token).toBeNull();
+  });
+});
+
 test("workspace delete removes the selected local workspace", async () => {
   await withAuthedStateDir({ workspaceId: WORKSPACE_ID }, async () => {
     const out = bufferStream();

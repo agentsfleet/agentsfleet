@@ -6,10 +6,10 @@ use super::store::PreparedMutation;
 use crate::backend::ScrubbedTurn;
 
 /// The most of a turn the related-fact search is made from: the provider reads
-/// 8,192 tokens of one text (`text-embedding-3-small`), and a token is never
-/// less than one byte.
+/// 8,192 tokens (`text-embedding-3-small`), roughly 32,768 bytes of typical
+/// text.
 // limit: ME05
-pub(super) const TURN_QUERY_MAX_BYTES: usize = 8_192;
+pub(super) const TURN_QUERY_MAX_BYTES: usize = 32_768;
 
 pub(super) fn turn_query_text(turn: &ScrubbedTurn) -> String {
     let mut combined = String::new();

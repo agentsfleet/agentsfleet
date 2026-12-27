@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct SteerRequest<'a> {
     /// What to say to the fleet: 0 to 1,048,576 characters, with no NUL
-    /// character. May be empty only when multipart files are attached.
+    /// character. May be empty only when multipart files are attached or
+    /// `upload_ids` is non-empty.
     ///
     /// Counted on the decoded text, which is what reaches the stream. The
     /// escaped form a client sends is not what counts against the limit.
@@ -25,7 +26,7 @@ pub struct SteerRequest<'a> {
     #[garde(length(chars, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub message: Cow<'a, str>,
 
-    /// Your retry identifier, 1 to 2,647 bytes with no NUL character (U+0000).
+    /// Your retry identifier, 1 to 2,631 bytes with no NUL character (U+0000).
     ///
     /// Reuse it with the same message and sender for one run and charge. Reuse with different
     /// text or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys
@@ -45,6 +46,19 @@ pub struct SteerRequest<'a> {
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     #[garde(inner(length(bytes, min = 1, max = OPERATION_ID_MAX_BYTES), custom(nul_free)))]
     pub operation_id: Option<Cow<'a, str>>,
+
+    /// Identifiers of files already uploaded to this fleet, reused without
+    /// re-uploading bytes (for example, when retrying a failed message).
+    ///
+    /// Every identifier must be a version 7 UUID belonging to this workspace
+    /// and fleet whose upload completed. Unowned, unknown, or incomplete
+    /// identifiers are refused with 400 `UZ-REQ-001`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[garde(inner(
+        length(bytes, min = 36, max = 36),
+        pattern(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+    ))]
+    pub upload_ids: Vec<String>,
 }
 
 /// Leading `request` JSON part for a multipart steer message.
@@ -80,16 +94,17 @@ pub struct SteerMultipart {
 /// The longest client operation identity a steer may carry: what one btree
 /// index row holds.
 ///
-/// The ledger stores it as `<fleet_id>:<operation_id>` in `thread.turns`'
-/// UNIQUE (`producer`, `producer_key`). Postgres refuses an index row past
-/// 2,704 bytes; less its 8-byte tuple header, the producer `steer` with its
-/// 1-byte header padded to 8 bytes, the key's 4-byte varlena header and the
-/// 37-byte `<fleet_id>:` prefix, 2,647 remain.
+/// The ledger stores it as `<fleet_id>:<operation_id>` in `loops.done_turns`'
+/// `UNIQUE (thread_id, producer, producer_key)`. Postgres refuses an index row
+/// past 2,704 bytes; less its 8-byte tuple header, the 16-byte `thread_id`
+/// UUID, the producer `steer` with its 1-byte header padded to 8 bytes, the
+/// key's 4-byte varlena header and the 37-byte `<fleet_id>:` prefix, 2,631
+/// remain.
 ///
 /// The `operation_id` description spells this number out, because that
 /// description is published and a constant's name means nothing to a client.
 // limit: DB10
-pub const OPERATION_ID_MAX_BYTES: usize = 2704 - 8 - 8 - 4 - 37;
+pub const OPERATION_ID_MAX_BYTES: usize = 2704 - 8 - 8 - 4 - 37 - 16;
 
 /// Where an accepted steer went.
 ///

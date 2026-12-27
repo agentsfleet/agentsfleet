@@ -1,5 +1,5 @@
-//! When a goal check is sent again: only after its provider asked for slower
-//! traffic, and at most [`DECISION_SENDS`] times in all.
+//! When a goal check is sent again: on transient transport errors, 408, 429,
+//! or 5xx provider responses, and at most [`DECISION_SENDS`] times in all.
 
 use std::time::Duration;
 
@@ -12,6 +12,9 @@ use backon::{BackoffBuilder as _, ExponentialBuilder};
 pub(super) fn unavailable(failure: &af_providers::Error) -> DecisionUnavailableCause {
     if failure.decision_timed_out() {
         return DecisionUnavailableCause::Timeout;
+    }
+    if failure.decision_response_invalid() {
+        return DecisionUnavailableCause::Response;
     }
     failure
         .decision_status()
@@ -49,7 +52,7 @@ pub(super) fn retry_delay(receipt: &DecisionReceipt, wait: Duration) -> Option<D
         DecisionReceipt::Unknown {
             cause:
                 DecisionUnavailableCause::ProviderStatus {
-                    status: 429 | 500..=599,
+                    status: 408 | 429 | 500..=599,
                     retry_delay,
                 },
         } => match retry_delay {
@@ -59,6 +62,9 @@ pub(super) fn retry_delay(receipt: &DecisionReceipt, wait: Duration) -> Option<D
             }
             DecisionRetryDelay::TooLong => None,
         },
+        DecisionReceipt::Unknown {
+            cause: DecisionUnavailableCause::Transport,
+        } => Some(wait),
         _ => None,
     }
 }

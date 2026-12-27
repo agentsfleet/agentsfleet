@@ -233,6 +233,49 @@ async fn a_fetched_file_that_fails_its_digest_is_neither_placed_nor_sent() {
         text.contains("/workspace/.agentsfleet/uploads/u-corrupt-img/corrupt.png"),
         "{text}"
     );
+    assert!(
+        text.contains("attached image corrupt.png could not be inlined"),
+        "failed image inline must leave a clear prompt note instead of silent drop: {text}"
+    );
+}
+
+#[tokio::test]
+async fn an_oversized_non_image_media_upload_is_not_inlined_and_notes_its_path() {
+    let inputs = Inputs::TEXT_AND_IMAGE.with(Kind::Pdf);
+    let script = Script::new([vec![say("ok")]]).with_inputs(inputs);
+    let eng = engine(Vec::new(), &script);
+    let raw_len = (af_wire::protocol::MESSAGE_BYTES_MAX / 4) * 3 + 3;
+    let mut held = payload(&[], unbounded());
+    held.uploads = vec![upload(
+        "u-huge-pdf",
+        Some("manual.pdf"),
+        "application/pdf",
+        raw_len as u64,
+    )];
+    let prepared = vec![PreparedUpload {
+        id: "u-huge-pdf".to_owned(),
+        placement: UploadPlacement::Placed,
+        verified_bytes: Some(Bytes::from(vec![b'a'; raw_len])),
+    }];
+
+    let out = drive_with(&eng, &held, &prepared).await;
+    assert!(matches!(out.result.outcome, ResultOutcome::Completed(_)));
+    let sent = script.sent();
+    let parts = user_parts(&sent[0].messages[0]);
+    assert_eq!(
+        parts.len(),
+        1,
+        "oversized PDF must not be inlined on the wire"
+    );
+    let text = parts[0].as_text().unwrap();
+    assert!(
+        text.contains("/workspace/.agentsfleet/uploads/u-huge-pdf/manual.pdf"),
+        "{text}"
+    );
+    assert!(
+        text.contains("attached file manual.pdf exceeds the inline wire size limit"),
+        "{text}"
+    );
 }
 
 #[tokio::test]

@@ -104,6 +104,14 @@ describe("SteerComposer", () => {
     expect(screen.queryByRole("button", {name: RESEND})).toBeNull();
     expect(composer.setText).not.toHaveBeenCalled();
   });
+
+  it("keeps retry available without restoring plain text when a pending send carries saved uploadIds", () => {
+    const saved = entry({operationId: "saved-upload", text: "Check brief", uploadIds: ["0190a3b4-0000-7000-8000-000000000010"]});
+    render(view([saved], {heldFilesFor: () => undefined}));
+    expect(screen.queryByText(/Files are unavailable/)).toBeNull();
+    expect(screen.getByRole("button", {name: RESEND})).toBeTruthy();
+    expect(composer.setText).not.toHaveBeenCalled();
+  });
   it("names each file-only retry and keeps the scrollable notices keyboard accessible", () => {
     const pending = ["alpha", "beta"].map(operationId => entry({operationId, hasFiles: true, text: ""}));
     render(view(pending, {heldFilesFor: id => [new File([], `${id}.pdf`)]}));

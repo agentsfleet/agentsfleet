@@ -72,20 +72,16 @@ async fn a_label_edit_without_runner_write_is_forbidden() {
     }
 }
 
-/// A label past the text ceiling is past the request body bound too, so it is
-/// refused 413 before the store is asked, alone or beside a valid policy: the
-/// bad half sinks the whole edit rather than letting the policy through.
+/// A label past the text ceiling is refused 400 by `garde` before the store is
+/// asked, alone or beside a valid policy: the bad half sinks the whole edit
+/// rather than letting the policy through.
 #[tokio::test]
 async fn labels_past_the_text_ceiling_are_refused_before_io() {
     let router = operator(&[Scope::RunnerWrite]);
     let past_ceiling = json!(["l".repeat(TEXT_MAX_CHARS + 1)]).to_string();
     for body in [too_long(), both(&past_ceiling)] {
         let refused = patch(&router, Some(TENANT_KEY), &body).await;
-        assert_eq!(
-            refused.status(),
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "body={body}"
-        );
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "body={body}");
     }
 }
 

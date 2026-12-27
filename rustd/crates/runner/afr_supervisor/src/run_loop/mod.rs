@@ -55,6 +55,7 @@ mod refusal;
 mod release;
 mod segments;
 mod settle;
+mod subagent_overlay;
 mod subagent_workspace;
 mod turn_recovery;
 mod uploads;
@@ -111,9 +112,10 @@ pub(super) struct Run<'a> {
     started: Instant,
     /// Where the run's time went, for its last line.
     timeline: Timeline,
-    /// Starting commit OID captured before a `share` subagent runs, so committed
-    /// changes made during the child's run are included in its handback patch.
-    share_base_oid: parking_lot::Mutex<Option<String>>,
+    /// Starting commit OIDs captured per repository before a `share` subagent
+    /// runs, so committed changes made during the child's run are included in
+    /// its handback patch across all bound repositories.
+    share_base_oids: parking_lot::Mutex<std::collections::BTreeMap<String, String>>,
     artifacts: parking_lot::Mutex<Vec<af_wire::artifact::Manifest>>,
 }
 
@@ -166,7 +168,7 @@ impl Lessee {
             meter: Arc::new(Meter::new(Arc::clone(&self.clock))),
             started: Instant::now(),
             timeline: Timeline::default(),
-            share_base_oid: parking_lot::Mutex::new(None),
+            share_base_oids: parking_lot::Mutex::default(),
             artifacts: parking_lot::Mutex::default(),
         };
         let _busy = self.parks.occupy(crate::parks::Occupant {

@@ -14,6 +14,7 @@
 //! inside it, and no host path reaches it. Two workers never fetch into one
 //! mirror at once; each mirror has its own lock.
 
+use backon::Retryable as _;
 use dashmap::DashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,10 +29,14 @@ use crate::staging::Staged;
 
 mod checkout;
 mod fetch;
+mod fetch_retry;
 mod forge;
 
 pub use self::fetch::Fetched;
 pub use self::forge::{Forges, GitForge, GitHub, GitLab};
+
+use fetch_retry::{is_transient_fetch_error, retry_builder};
+use forge::resolve_origin;
 
 /// The suffix a repository's URL and its mirror's directory carry.
 const GIT_SUFFIX: &str = ".git";
@@ -174,15 +179,30 @@ impl Mirrors {
         };
         let stop = Arc::new(AtomicBool::new(false));
         let fetched = {
-            let (url, mirror, stop_fetch) = (url.clone(), mirror.clone(), Arc::clone(&stop));
-            blocking(interrupt, &stop, move || {
-                fetch::fetch(
-                    &url,
-                    &mirror,
-                    &header,
-                    shallow_branch.as_deref(),
-                    &stop_fetch,
-                )
+            let url_ref = url.as_str();
+            (async || {
+                let (url, mirror, header, shallow_branch, stop_block, stop_fetch) = (
+                    url.clone(),
+                    mirror.clone(),
+                    header.clone(),
+                    shallow_branch.clone(),
+                    Arc::clone(&stop),
+                    Arc::clone(&stop),
+                );
+                blocking(interrupt, &stop_block, move || {
+                    fetch::fetch(
+                        &url,
+                        &mirror,
+                        &header,
+                        shallow_branch.as_deref(),
+                        &stop_fetch,
+                    )
+                })
+                .await
+            })
+            .retry(retry_builder())
+            .when(|err| {
+                !interrupt.is_cancelled() && is_transient_fetch_error(url_ref, err.as_ref())
             })
             .await
             .map_err(error::git(repository, STEP_FETCH))?
@@ -253,57 +273,6 @@ impl Mirrors {
     fn lock(&self, mirror: &Path) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(&self.locks.entry(mirror.to_owned()).or_default())
     }
-}
-
-/// Resolves the effective clone origin URL: test override, validated dynamic
-/// connector origin (`https://`, public host, no credentials/query/fragment),
-/// or the [`GitForge`]'s default public origin.
-pub(super) fn resolve_origin(
-    origin_override: Option<&str>,
-    checkout_origin: Option<&str>,
-    forge: &dyn GitForge,
-) -> Result<String> {
-    if let Some(overridden) = origin_override {
-        return Ok(overridden.to_owned());
-    }
-    checkout_origin.map_or_else(|| Ok(forge.origin().to_owned()), parse_dynamic_origin)
-}
-
-fn parse_dynamic_origin(dynamic: &str) -> Result<String> {
-    let trimmed = dynamic.trim();
-    if dynamic.chars().any(char::is_control)
-        || trimmed.chars().any(|ch| ch.is_whitespace() || ch == '\\')
-        || !trimmed.starts_with("https://")
-        || trimmed.starts_with("https:///")
-    {
-        return Err(error::config(
-            "app-supplied git origin must be a valid https:// URL",
-        ));
-    }
-    let parsed = url::Url::parse(trimmed)
-        .map_err(|_parse| error::config("app-supplied git origin must be a valid https URL"))?;
-    let is_localhost = parsed.host_str().is_some_and(|raw| {
-        let host = raw.trim_end_matches('.');
-        host.eq_ignore_ascii_case("localhost") || host.to_ascii_lowercase().ends_with(".localhost")
-    });
-    if parsed.scheme() != "https"
-        || parsed.host().is_none()
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.query().is_some()
-        || parsed.fragment().is_some()
-        || is_localhost
-        || af_egress::blocked_literal(&parsed)
-    {
-        return Err(error::config(
-            "app-supplied git origin must be a public https URL without credentials or query",
-        ));
-    }
-    let mut normalized = parsed.to_string();
-    if !normalized.ends_with('/') {
-        normalized.push('/');
-    }
-    Ok(normalized)
 }
 
 /// Runs `work` on a blocking thread. `interrupt` raises `stop`, which the git

@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use crate::delivery::Outgoing;
 use crate::marker::{
     DEFAULT_CHECK_DEADLINE, DEFAULT_POST_DEADLINE, append_turn_marker, classify_http_status,
-    elapsed_ms, log_delivered, log_failed,
+    elapsed_ms, log_delivered, log_failed, parse_retry_after, with_retry_after,
 };
 use crate::poster::{Deliver, Verdict};
 use crate::token::{OutboundAuth, TokenLookup, TokenSource};
@@ -200,7 +200,11 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
         let Ok(response) = builder.timeout(self.post_deadline).send().await else {
             return log_failed(provider, job, "post_transport_failed", Verdict::Retryable);
         };
-        let verdict = classify_http_status(response.status().as_u16());
+        let retry_after = parse_retry_after(response.headers());
+        let verdict = with_retry_after(
+            classify_http_status(response.status().as_u16()),
+            retry_after,
+        );
         if verdict != Verdict::Delivered {
             return log_failed(provider, job, "post_http_rejected", verdict);
         }

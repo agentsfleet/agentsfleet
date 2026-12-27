@@ -9,6 +9,8 @@ use std::fmt;
 use base64::Engine as _;
 use zeroize::Zeroizing;
 
+use crate::error::{self, Result};
+
 /// One git hosting forge the runner knows how to mirror and fetch over HTTPS.
 pub trait GitForge: Send + Sync {
     /// Stored provider slug (`"github"`, `"gitlab"`, ...).
@@ -112,6 +114,57 @@ impl fmt::Debug for Forges {
             .field("providers", &providers)
             .finish()
     }
+}
+
+/// Resolves the effective clone origin URL: test override, validated dynamic
+/// connector origin (`https://`, public host, no credentials/query/fragment),
+/// or the [`GitForge`]'s default public origin.
+pub(super) fn resolve_origin(
+    origin_override: Option<&str>,
+    checkout_origin: Option<&str>,
+    forge: &dyn GitForge,
+) -> Result<String> {
+    if let Some(overridden) = origin_override {
+        return Ok(overridden.to_owned());
+    }
+    checkout_origin.map_or_else(|| Ok(forge.origin().to_owned()), parse_dynamic_origin)
+}
+
+fn parse_dynamic_origin(dynamic: &str) -> Result<String> {
+    let trimmed = dynamic.trim();
+    if dynamic.chars().any(char::is_control)
+        || trimmed.chars().any(|ch| ch.is_whitespace() || ch == '\\')
+        || !trimmed.starts_with("https://")
+        || trimmed.starts_with("https:///")
+    {
+        return Err(error::config(
+            "app-supplied git origin must be a valid https:// URL",
+        ));
+    }
+    let parsed = url::Url::parse(trimmed)
+        .map_err(|_parse| error::config("app-supplied git origin must be a valid https URL"))?;
+    let is_localhost = parsed.host_str().is_some_and(|raw| {
+        let host = raw.trim_end_matches('.');
+        host.eq_ignore_ascii_case("localhost") || host.to_ascii_lowercase().ends_with(".localhost")
+    });
+    if parsed.scheme() != "https"
+        || parsed.host().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || is_localhost
+        || af_egress::blocked_literal(&parsed)
+    {
+        return Err(error::config(
+            "app-supplied git origin must be a public https URL without credentials or query",
+        ));
+    }
+    let mut normalized = parsed.to_string();
+    if !normalized.ends_with('/') {
+        normalized.push('/');
+    }
+    Ok(normalized)
 }
 
 #[cfg(test)]

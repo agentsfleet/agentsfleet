@@ -39,7 +39,7 @@ impl ControlPlane {
             },
         );
         Ok(self
-            .send(Verb::DurableTaskInputs, path, None)
+            .retrying(|| self.send(Verb::DurableTaskInputs, path.clone(), None))
             .await?
             .decode::<DurableTaskInputsResponse<'_>>()?
             .into_owned())
@@ -52,7 +52,7 @@ impl ControlPlane {
         input: &DurableTaskBindingsInput,
     ) -> Result<DurableTaskBindingsResponse<'static>> {
         Ok(self
-            .send_json(
+            .send_json_retrying(
                 Verb::DurableTaskBindings,
                 path(paths::RUN_DURABLE_TASK_BINDINGS, run),
                 input,
@@ -86,7 +86,7 @@ impl ControlPlane {
         run: &Uuid7,
         input: &DurableTaskInputReceiptInput,
     ) -> Result<DurableTaskInputReceiptResult> {
-        self.send_json(
+        self.send_json_retrying(
             Verb::DurableTaskInputReceipt,
             path(paths::RUN_DURABLE_TASK_INPUT_RECEIPTS, run),
             input,
@@ -101,7 +101,7 @@ impl ControlPlane {
         run: &Uuid7,
         input: &DecisionReservationInput,
     ) -> Result<Body> {
-        self.send_json(
+        self.send_json_retrying(
             Verb::DurableTaskDecisionReserve,
             path(paths::RUN_DURABLE_TASK_DECISIONS, run),
             input,
@@ -155,7 +155,7 @@ impl ControlPlane {
                 }
             },
         );
-        self.send(Verb::DurableTaskEffects, path, None)
+        self.retrying(|| self.send(Verb::DurableTaskEffects, path.clone(), None))
             .await?
             .decode()
     }
@@ -172,7 +172,7 @@ impl ControlPlane {
             fence,
             |_| {},
         );
-        self.send(Verb::DurableTaskEffect, path, None)
+        self.retrying(|| self.send(Verb::DurableTaskEffect, path.clone(), None))
             .await?
             .decode()
     }

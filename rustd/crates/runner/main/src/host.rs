@@ -216,7 +216,7 @@ pub(crate) async fn retire(pool: Option<Arc<WarmSlots>>) {
 /// # Errors
 /// The failure, already logged, as the exit status.
 pub(crate) fn agent(settings: &crate::config::Settings) -> Result<afr_agent::Loop, ExitCode> {
-    let network = af_egress::Network::limited(settings.egress).or_exit()?;
+    let network = af_egress::Network::limited(af_egress::Limits::DEFAULT).or_exit()?;
     let connector =
         af_providers::Connector::configured(settings.inference, settings.provider_retries)
             .or_exit()?;

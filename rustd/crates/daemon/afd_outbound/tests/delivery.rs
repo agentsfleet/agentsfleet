@@ -275,6 +275,25 @@ async fn test_a_shutdown_during_a_successful_delivery_still_reports_it() {
     );
 }
 
+/// A vendor `Retry-After` longer than the inline ceiling hands control back
+/// immediately so the lane reschedules durably instead of hammering the vendor.
+#[tokio::test]
+async fn a_long_retry_after_hands_off_immediately_for_durable_backoff() {
+    let wait = std::time::Duration::from_secs(30);
+    let posters = slack_posters(Scripted::new(&[Verdict::RetryAfter(wait)]));
+
+    let verdict =
+        afd_outbound::deliver_with_retry(&posters, &job(), &never_cancelled(), Attempt::First)
+            .await;
+
+    assert_eq!(verdict, Verdict::RetryAfter(wait));
+    assert_eq!(
+        posters.slack.attempts(),
+        1,
+        "long Retry-After must not burn inline retries"
+    );
+}
+
 /// A token nothing ever cancels.
 fn never_cancelled() -> tokio_util::sync::CancellationToken {
     tokio_util::sync::CancellationToken::new()

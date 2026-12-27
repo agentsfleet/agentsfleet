@@ -168,7 +168,7 @@ impl HostedRefresh {
         .await
         .map_err(|_transport| raise::mcp_probe_failed(detail::MCP_OAUTH_UNREACHABLE))?;
         if !result.status().is_success() {
-            return Err(reconnect());
+            return Err(classify_refresh_status(result.status()));
         }
         let answer: Value = result.json().await.map_err(|_invalid| reconnect())?;
         let mut renewed = super::hosted::grant(&answer, now).ok_or_else(reconnect)?;
@@ -199,6 +199,48 @@ fn expired(handle: &Value, now: Timestamp) -> bool {
         .is_some_and(|expiration| expiration <= now.as_millisecond())
 }
 
+fn classify_refresh_status(status: reqwest::StatusCode) -> crate::Error {
+    if matches!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST
+            | reqwest::StatusCode::UNAUTHORIZED
+            | reqwest::StatusCode::FORBIDDEN
+    ) {
+        reconnect()
+    } else {
+        raise::mcp_probe_failed(detail::MCP_OAUTH_UNREACHABLE)
+    }
+}
+
 fn reconnect() -> crate::Error {
     raise::mcp_probe_failed(detail::MCP_SIGN_IN_AGAIN)
+}
+
+#[cfg(test)]
+mod tests {
+    use reqwest::StatusCode;
+
+    use super::{classify_refresh_status, detail};
+
+    #[test]
+    fn refresh_status_distinguishes_sign_in_refusals_from_provider_outages() {
+        for auth_refusal in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::UNAUTHORIZED,
+            StatusCode::FORBIDDEN,
+        ] {
+            let err = classify_refresh_status(auth_refusal);
+            assert_eq!(err.detail(), detail::MCP_SIGN_IN_AGAIN, "{auth_refusal}");
+        }
+        for transient in [
+            StatusCode::REQUEST_TIMEOUT,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::BAD_GATEWAY,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ] {
+            let err = classify_refresh_status(transient);
+            assert_eq!(err.detail(), detail::MCP_OAUTH_UNREACHABLE, "{transient}");
+        }
+    }
 }

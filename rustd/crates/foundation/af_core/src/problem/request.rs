@@ -148,7 +148,7 @@ pub(super) const REQUEST: &[Problem] = &[
         code: error_code::WEBHOOK_CREDENTIAL_NOT_CONFIGURED,
         status: 401,
         title: "Webhook credential not configured",
-        hint: "The trigger's source is not a recognized webhook provider (github, slack, linear), or the workspace holds no secret for it. Set a recognized source. Then store a random value of at least 32 bytes in that secret's webhook_secret field, set the same upstream, and resend.",
+        hint: "The trigger's source is not a recognized webhook provider (github, slack, linear, jira, zoho), or the workspace holds no secret for it. Set a recognized source. Then store a random value of at least 32 bytes in that secret's webhook_secret field, set the same upstream, and resend.",
         user_message: None,
     },
     Problem {
@@ -272,14 +272,14 @@ pub(super) const REQUEST: &[Problem] = &[
         code: error_code::INTERNAL_OPERATION_FAILED,
         status: 500,
         title: TITLE_REQUEST_FAILED,
-        hint: "An internal operation failed. Check the err= field. If it continues, run 'agentsfleetd doctor'.",
+        hint: "An internal operation failed. Check the err= field and daemon logs.",
         user_message: None,
     },
     Problem {
         code: error_code::INTERNAL_DB_UNAVAILABLE,
         status: 503,
         title: "Service unavailable",
-        hint: "Check that DATABASE_URL is set and the database server is reachable. Run 'agentsfleetd doctor' to verify.",
+        hint: "Check that DATABASE_URL is set and the database server is reachable, then inspect /readyz and daemon logs.",
         user_message: Some("A required service is unavailable. Try again shortly."),
     },
     Problem {

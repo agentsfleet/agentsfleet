@@ -180,8 +180,8 @@ impl Apps {
     }
 }
 
-/// Reads `thread`: every page that comes within `deadline` (the deployment's
-/// `[apps.slack] read_timeout_ms`).
+/// Reads `thread`: every page that comes within `deadline` ([`READ_DEADLINE`]
+/// by default).
 ///
 /// # Errors
 /// The [`Unavailable`] reason no page came for. A pin that is not a usable

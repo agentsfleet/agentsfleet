@@ -32,7 +32,6 @@ export interface CliConfigShape {
   readonly dashboardUrl: string;
   readonly accessToken: Option.Option<Redacted.Redacted<string>>;
   readonly jsonMode: boolean;
-  readonly deviceAuth: boolean;
   readonly telemetryPosthogKey: string;
   readonly telemetryPosthogHost: string;
   // Injectable fetch impl — integration tests pass a stubbed fetch via
@@ -92,7 +91,6 @@ export const resolveCliConfig = (): CliConfigShape => {
         ? Option.some(Redacted.make(envToken))
         : Option.none(),
     jsonMode: false,
-    deviceAuth: false,
     telemetryPosthogKey,
     telemetryPosthogHost,
   };

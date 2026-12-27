@@ -1,10 +1,12 @@
-//! Best-effort build-cache tier classification and deterministic over-cap trimming.
+//! Best-effort build-cache tier classification and deterministic whole-directory
+//! over-cap eviction.
 //!
 //! Git-tracked files always stay in `required`. Untracked files inside a
-//! configured cache directory pack into `build_cache` objects and trim
-//! deterministically — largest cache directory first, then reverse
-//! lexicographical path — whenever logical bytes or entry count exceed the
-//! configured build-cache ceiling.
+//! configured cache directory pack into `build_cache` objects and evict
+//! whole top-level cache directories — largest directory first, tie-breaking by
+//! reverse lexicographical root — whenever logical bytes or entry count exceed
+//! the configured build-cache ceiling, so resumed builds never see a half-deleted
+//! directory such as a corrupted `node_modules/`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -130,9 +132,10 @@ pub(crate) fn cache_root(
 
 /// Deterministically selects which `build_cache` files to keep under `caps`.
 ///
-/// When total bytes or entry count exceed `caps`, trims largest cache directory
-/// first (tie-breaking by reverse lexicographical directory root) and reverse
-/// lexicographical file path within each directory until both bounds hold.
+/// When total bytes or entry count exceed `caps`, evicts whole top-level cache
+/// directories (largest directory first, tie-breaking by reverse lexicographical
+/// directory root) until both bounds hold, so no directory is ever left
+/// half-deleted on restore (`FS09`).
 pub(crate) fn select_kept(candidates: &[CacheCandidate], caps: BuildCacheCaps) -> Selection {
     let max_bytes = caps.effective_max_bytes();
     let max_entries = usize::try_from(caps.effective_max_entries()).unwrap_or(usize::MAX);
@@ -155,27 +158,27 @@ pub(crate) fn select_kept(candidates: &[CacheCandidate], caps: BuildCacheCaps) -
     }
     let mut roots: Vec<(&str, u64, Vec<&CacheCandidate>)> = by_root
         .into_iter()
-        .map(|(root, (bytes, mut items))| {
-            items.sort_by(|left, right| right.path.cmp(&left.path));
-            (root, bytes, items)
-        })
+        .map(|(root, (bytes, items))| (root, bytes, items))
         .collect();
     roots.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| right.0.cmp(left.0)));
 
     let mut selection = Selection::default();
-    for (root, _bytes, items) in roots {
-        for item in items {
-            if total_bytes > max_bytes || total_entries > max_entries {
-                if total_bytes > max_bytes {
-                    selection.summary.byte_cap = selection.summary.byte_cap.saturating_add(1);
-                } else {
-                    selection.summary.entry_cap = selection.summary.entry_cap.saturating_add(1);
-                }
-                total_bytes = total_bytes.saturating_sub(item.size);
-                total_entries = total_entries.saturating_sub(1);
-                selection.dropped.insert(item.path.clone());
-                selection.trimmed_roots.insert(root.to_owned());
+    for (root, dir_bytes, items) in roots {
+        if total_bytes > max_bytes || total_entries > max_entries {
+            let count = crate::byte_count(items.len());
+            if total_bytes > max_bytes {
+                selection.summary.byte_cap = selection.summary.byte_cap.saturating_add(count);
             } else {
+                selection.summary.entry_cap = selection.summary.entry_cap.saturating_add(count);
+            }
+            total_bytes = total_bytes.saturating_sub(dir_bytes);
+            total_entries = total_entries.saturating_sub(items.len());
+            selection.trimmed_roots.insert(root.to_owned());
+            for item in items {
+                selection.dropped.insert(item.path.clone());
+            }
+        } else {
+            for item in items {
                 selection.kept.insert(item.path.clone());
             }
         }

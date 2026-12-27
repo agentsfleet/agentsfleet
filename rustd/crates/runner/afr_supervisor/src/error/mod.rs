@@ -28,15 +28,14 @@ use crate::client::Verb;
 
 mod raise;
 
-#[cfg(test)]
-pub(crate) use self::raise::refused;
-#[cfg(test)]
-pub(crate) use self::raise::unavailable;
 pub(crate) use self::raise::{
     boundary, capture_limit, capture_unavailable, checkpoint_transfer, client, config, egress,
     egress_blocked, egress_no_ipv4, egress_unresolved, encode, git, malformed, refused_with_body,
     stream_disconnected, stream_protocol, token_refused, transport, unavailable_with_body,
+    unavailable_with_retry_after,
 };
+#[cfg(test)]
+pub(crate) use self::raise::{refused, unavailable, unavailable_after};
 
 /// The daemon refused the runner's token.
 pub(crate) const UNAUTHORIZED: u16 = StatusCode::UNAUTHORIZED.as_u16();
@@ -169,7 +168,7 @@ pub(crate) enum ErrorKind {
         source: reqwest::Error,
     },
 
-    /// The daemon answered 5xx or 429: try again later.
+    /// The daemon answered 5xx, 429, or 408: try again later.
     #[error("the daemon could not serve the {verb} call ({status})")]
     Unavailable {
         /// Which verb.
@@ -180,6 +179,8 @@ pub(crate) enum ErrorKind {
         code: Option<ErrorCode>,
         /// A typed extract failure authorized one policy-checked local read.
         local_read_permitted: bool,
+        /// Wait duration parsed from an HTTP `Retry-After` response header, if any.
+        retry_after: Option<std::time::Duration>,
     },
 
     /// The daemon refused the call with a 4xx; retrying changes nothing.
