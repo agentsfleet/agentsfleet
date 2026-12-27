@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render as mount, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { TooltipProvider } from "@agentsfleet/design-system";
 import MemoryPanel from "./MemoryPanel";
 import type { MemoryEntry } from "@/lib/types";
 import { MEMORY_EMPTY_TITLE, MEMORY_FORGET_MISSING, OUTCOME } from "./console-copy";
 import { EVENTS } from "@/lib/analytics/events";
 
+const render = (node: React.ReactElement) => mount(node, {wrapper: TooltipProvider});
 const forgetMemoryAction = vi.fn();
 const setMemoryAccessAction = vi.fn();
 const captureProductEvent = vi.fn();
@@ -38,12 +40,27 @@ describe("MemoryPanel", () => {
     const owned = within(screen.getByRole("region", {name: "Saved by this fleet"}));
     expect(owned.getByText(ENTRY.content)).toBeTruthy();
     expect(owned.getByText("Private")).toBeTruthy();
-    expect(document.body.querySelector("time")).not.toBeNull();
+    const time = document.body.querySelector("time");
+    expect(time?.textContent).toMatch(/^Nov 1[45], 2023$/);
+    expect(time?.getAttribute("aria-label")).toContain("2023");
+    expect(time?.getAttribute("datetime")).toBe("2023-11-14T22:13:20.000Z");
   });
 
   it("renders the empty state when the fleet has learned nothing", () => {
     render(<MemoryPanel workspaceId="ws_1" fleetId="agt_1" entries={[]} />);
     expect(screen.getByText(MEMORY_EMPTY_TITLE)).toBeTruthy();
+  });
+
+  // Value: protects=paging after the last visible row is forgotten; fails_when=the list claims there are no memories;
+  // why_new=the existing empty case has no cursor; seam=server action; no_claim=remote deletion.
+  it("does not claim the fleet is empty when another page is available after forgetting", async () => {
+    forgetMemoryAction.mockResolvedValue({ok: true});
+    const user = userEvent.setup({delay: null});
+    render(<MemoryPanel workspaceId="ws_1" fleetId="agt_1" entries={[ENTRY]} hasMore />);
+    await user.click(screen.getByRole("button", {name: "Forget convention"}));
+    await user.click(screen.getByRole("button", {name: "Forget memory"}));
+    await waitFor(() => expect(screen.queryByText(ENTRY.content)).toBeNull());
+    expect(screen.queryByText(MEMORY_EMPTY_TITLE)).toBeNull();
   });
 
   it("reconciles memories delivered by a server refresh", () => {

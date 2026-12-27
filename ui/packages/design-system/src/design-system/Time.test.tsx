@@ -12,9 +12,13 @@ function renderTime(node: React.ReactElement) {
 }
 
 describe("Time", () => {
-  it("renders the local creation date across an offset midnight boundary", () => {
-    render(<Time value="2026-11-04T23:30:00-08:00" format="date" />);
-    expect(screen.getByText("Nov 5, 2026")).toHaveAttribute("datetime", "2026-11-05T07:30:00.000Z");
+  it("renders the local creation date across an offset midnight boundary", async () => {
+    renderTime(<Time value="2026-11-04T23:30:00-08:00" format="date" />);
+    const date = screen.getByText("Nov 5, 2026");
+    expect(date).toHaveAttribute("datetime", "2026-11-05T07:30:00.000Z");
+    expect(date.tabIndex).toBe(0);
+    fireEvent.focus(date);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(formatTimeAbsolute("2026-11-05T07:30:00Z"));
   });
   it("resolves local labels after server rendering and formats report ranges in the browser", () => {
     expect(renderToString(<Time value={ISO} tooltip={false} />)).toContain("—");

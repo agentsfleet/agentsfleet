@@ -59,3 +59,69 @@ for (const theme of ["dark", "light"]) {
     await expect(page.getByRole("button", {name: "Add secret"})).toBeFocused();
   });
 }
+
+// Sample the first frame containing a dialog. Waiting for a locator alone misses
+// a heading-only paint while a form chunk is still downloading.
+async function observeOpening(opener: Locator) {
+  await opener.evaluate(button => {
+    button.addEventListener("click", () => {
+      const start = performance.now();
+      function sample() {
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"][data-state="open"]');
+        if (!dialog) return void requestAnimationFrame(sample);
+        dialog.dataset.firstHeight = String(dialog.offsetHeight);
+        dialog.dataset.firstInput = String(Boolean(dialog.querySelector('form input:enabled:not([type="hidden"])')));
+        dialog.dataset.openMs = String(Math.round(performance.now() - start));
+      }
+      requestAnimationFrame(sample);
+    }, {once: true});
+  });
+}
+
+// Value: protects=usable first frame and steady controls even while providers load;
+// fails_when=opening paints just a heading; why_new=existing flows wait for ready;
+// seam=browser frame and deferred catalogue; no_claim=live service latency.
+test("settings dialogs open with editable fields on the first frame and reopen cleanly", async ({page, chatProbe}, info) => {
+  const catalogue = Promise.withResolvers<void>();
+  await page.route("**/fixture/catalogue", async route => {
+    await catalogue.promise;
+    await route.fulfill({status: 204});
+  });
+  for (const [name, label, route] of [
+    ["Create model", "Key name", "?resources=1&holdCatalogue=1"],
+    ["Create API key", "Name", "?accountSettings=1"],
+    ["Invite member", "Email address", "?resources=1"],
+  ] as const) {
+    await page.goto(chatProbe + route);
+    if (name === "Invite member") await page.getByRole("button", {name: "Team", exact: true}).click();
+    const opener = page.getByRole("button", {name, exact: true});
+    const dialog = page.getByRole("dialog");
+    const field = dialog.getByRole("textbox", {name: label, exact: true});
+    for (const attempt of ["first", "repeat"]) {
+      await observeOpening(opener);
+      if (attempt === "first") await opener.click();
+      else await opener.press("Enter");
+      await expect(dialog).toHaveAttribute("data-first-input", "true");
+      await expect(field).toHaveValue("");
+      await field.fill("sample");
+      if (name === "Create model") {
+        const provider = dialog.getByRole("combobox", {name: "Provider", exact: true});
+        if (attempt === "first") {
+          await expect(provider).toBeDisabled();
+          await expect(provider).toContainText("Loading providers");
+          catalogue.resolve();
+        }
+        await expect(provider).toBeEnabled();
+      }
+      await expect(field).toHaveValue("sample");
+      const timing = await dialog.evaluate(node => ({
+        ms: Number(node.dataset.openMs), first: Number(node.dataset.firstHeight), settled: node instanceof HTMLElement ? node.offsetHeight : 0,
+      }));
+      await info.attach(name + " " + attempt, {body: JSON.stringify(timing), contentType: "application/json"});
+      expect(Math.abs(timing.first - timing.settled)).toBeLessThanOrEqual(1);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    }
+  }
+});

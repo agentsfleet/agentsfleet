@@ -1,6 +1,6 @@
 # agentsfleet design system
 
-**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-26
+**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-27
 
 This document governs the app, website, and shared component library.
 Clear Signal names the visual direction; agentsfleet remains the product name.
@@ -614,7 +614,17 @@ Date formatting belongs in `ui/packages/design-system/src/design-system/time-uti
 
 Schedule times, billing activity, date labels and range endpoints follow the viewer's timezone. Client readiness prevents a server-time flash before the browser resolves its timezone. Relative labels use the shared elapsed-time formatter.
 
-Use `Time format="date"` for joined, expiry and creation dates and `Time format="month"` for a selected reporting month. Month identifiers and API cutoffs retain their accounting calendar; they do not determine displayed activity times. Canonical timestamps remain unchanged.
+Use `Time format="date"` for record dates such as **Dec 15, 2026**.
+Include the year and keep the date beside the record when space allows.
+On narrow screens, wrap the date and visibility badge together.
+
+Hover or focus a record date to see the exact local date and time.
+Keep essential information visible without hover.
+Use `tooltip={false}` for a calendar separator or a date inside another control to avoid nested focus targets.
+
+Keep relative times for recent activity and use `Time format="month"` for a reporting month.
+Month identifiers and API cutoffs retain their accounting calendar.
+Canonical timestamps remain unchanged.
 
 The helpers return the shared invalid-date fallback for malformed inputs; ranges also reject an end before the start.
 Extend these shared helpers when a reusable format is missing. Do not add a page-local formatter.

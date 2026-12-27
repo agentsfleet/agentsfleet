@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  Alert,
+  Alert, Badge, formatTimeAbsolute,
   Button,
   ConfirmDialog,
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Spinner,
@@ -12,15 +12,16 @@ import {
   Section,
   Time,
 } from "@agentsfleet/design-system";
-import { FileTextIcon } from "@phosphor-icons/react/ssr";
+import { FileTextIcon, TrashIcon } from "@phosphor-icons/react/ssr";
 import { useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
 import { byInstant } from "@/lib/api/decode";
 import type { MemoryEntry } from "@/lib/types";
-import { forgetMemoryAction, listFleetMemoriesAction } from "../../actions";
+import { forgetMemoryAction, listFleetMemoriesAction } from "@/app/(dashboard)/w/[workspaceId]/fleets/actions";
 import { directVoidOrAction } from "@/lib/auth/browser-api";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 import { EVENTS } from "@/lib/analytics/events";
 import { presentErrorString } from "@/lib/errors";
+import { MemorySharing, type Sharing, warnMemoryRequest } from "./MemorySharing";
 import {
   MEMORY_EMPTY_DESCRIPTION,
   MEMORY_EMPTY_TITLE,
@@ -45,9 +46,11 @@ type Props = {
   workspaceId: string;
   fleetId: string;
   entries: MemoryEntry[];
+  canForget?: boolean;
+  hasMore?: boolean;
 };
 
-export default function MemoryPanel({ workspaceId, fleetId, entries: initial }: Props) {
+export default function MemoryPanel({ workspaceId, fleetId, entries: initial, canForget = true, hasMore = false }: Props) {
   const hiddenVersions = useRef(new Map<string, string>());
   const [entries, setEntries] = useState(initial);
   const [pendingEntry, setPendingEntry] = useState<MemoryEntry | null>(null);
@@ -87,9 +90,9 @@ export default function MemoryPanel({ workspaceId, fleetId, entries: initial }: 
   return (
     <Section className="gap-xl">
       {notice ? <Alert variant="warning">{notice}</Alert> : null}
-      {entries.length === 0 ? <EmptyState icon={<FileTextIcon size={20} />} title={MEMORY_EMPTY_TITLE} description={MEMORY_EMPTY_DESCRIPTION}
+      {entries.length === 0 && !hasMore ? <EmptyState icon={<FileTextIcon size={20} />} title={MEMORY_EMPTY_TITLE} description={MEMORY_EMPTY_DESCRIPTION}
         className="border-0 bg-background" /> : <>
-        <MemoryGroup title="Saved by this fleet" entries={entries.filter(entry => writtenBy(entry, fleetId))} forget={setPendingEntry} />
+        <MemoryGroup title="Saved by this fleet" entries={entries.filter(entry => writtenBy(entry, fleetId))} own forget={canForget ? setPendingEntry : undefined} />
         <MemoryGroup title="Shared by other fleets" entries={entries.filter(entry => !writtenBy(entry, fleetId))} />
       </>}
       <ConfirmDialog
@@ -108,23 +111,30 @@ export default function MemoryPanel({ workspaceId, fleetId, entries: initial }: 
   );
 }
 
-function MemoryGroup({title, entries, forget}: {title: string; entries: MemoryEntry[]; forget?: (entry: MemoryEntry) => void}) {
+function MemoryGroup({title, entries, own, forget}: {title: string; own?: boolean; entries: MemoryEntry[]; forget?: (entry: MemoryEntry) => void}) {
   if (!entries.length) return null;
   return <Section aria-label={title} className="gap-sm">
     <h3 className="text-body-sm font-semibold text-muted-foreground">{title}</h3>
     <List variant="plain" className="space-y-0 divide-y divide-border-subtle rounded-control border border-border-subtle bg-background">
       {entries.map(entry => <ListItem key={`${entry.writer_fleet_id}:${entry.key}`}
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-lg gap-y-xs px-lg py-md">
-        <p className="col-span-full min-w-0 wrap-anywhere text-body-sm leading-body-sm text-foreground sm:col-span-1">{entry.content}</p>
-        <div className="col-start-1 flex flex-wrap items-center gap-x-sm text-eyebrow leading-eyebrow text-muted-foreground">
-          {forget ? <><span>{entry.visibility === VISIBILITY_WORKSPACE ? "Shared" : "Private"}</span><span aria-hidden="true">·</span></> : null}
-          <span>Updated <Time value={entry.updated_at} format="date" /></span>
+        className="flex items-center gap-sm px-lg py-md">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-md gap-y-sm">
+          <p className="min-w-0 flex-auto wrap-anywhere text-body-sm leading-body-sm text-foreground">{entry.content}</p>
+          <span className="inline-flex items-center gap-md whitespace-nowrap text-eyebrow leading-eyebrow text-muted-foreground">
+            {own ? <Badge className="px-sm py-0">{entry.visibility === VISIBILITY_WORKSPACE ? "Shared" : "Private"}</Badge> : null}
+            <MemoryTime value={entry.updated_at} />
+          </span>
         </div>
-        {forget ? <Button variant="ghost" size="compact" onClick={() => forget(entry)} aria-label={`${MEMORY_FORGET_LABEL} ${entry.key}`}
-          className="col-start-2 row-start-2 px-sm hover:text-destructive sm:row-span-2 sm:row-start-1">{MEMORY_FORGET_LABEL}</Button> : null}
+        {forget ? <Button variant="ghost" size="icon-header" onClick={() => forget(entry)} aria-label={`${MEMORY_FORGET_LABEL} ${entry.key}`}
+          title={MEMORY_FORGET_LABEL} className="shrink-0 text-muted-foreground hover:text-destructive"><TrashIcon aria-hidden="true" /></Button> : null}
       </ListItem>)}
     </List>
   </Section>;
+}
+
+function MemoryTime({value}: {value: string}) {
+  const updated = `Updated ${formatTimeAbsolute(value)}`;
+  return <Time value={value} format="date" tooltipContent={updated} aria-label={updated} />;
 }
 
 function forgetMemoryDirectOrAction(workspaceId: string, fleetId: string, key: string) {
@@ -135,46 +145,78 @@ function forgetMemoryDirectOrAction(workspaceId: string, fleetId: string, key: s
   );
 }
 
-type MemoryState = {kind: "loading"} | {kind: "ready"; entries: MemoryEntry[]} | {kind: "error"; message: string};
+type MemoryState = {
+  entries: MemoryEntry[];
+  cursor: string | null;
+} & ({status: "loading" | "ready"} | {status: "error"; message: string});
 
-function MemoryBrowser({workspaceId, fleetId}: {workspaceId: string; fleetId: string}) {
-  const [state, setState] = useState<MemoryState>({kind: "loading"});
-  const [attempt, setAttempt] = useState(0);
+function MemoryBrowser({workspaceId, fleetId, canForget}: {workspaceId: string; fleetId: string; canForget: boolean}) {
+  const [state, setState] = useState<MemoryState>({entries: [], cursor: null, status: "loading"});
+  const seen = useRef(new Set<string>());
+  const {entries, cursor, status} = state;
   useEffect(() => {
+    if (status !== "loading") return;
     let current = true;
-    void listFleetMemoriesAction(workspaceId, fleetId).then(result => {
+    function fail(message: string, clear = false) {
       if (!current) return;
-      if (result.ok) setState({kind: "ready", entries: result.data.items});
-      else setState({kind: "error", message: presentErrorString({message: result.error, errorCode: result.errorCode, action: "load saved memories"})});
-    }).catch(() => {if (current) setState({kind: "error", message: "Saved memories could not be loaded."});});
+      if (clear) seen.current.clear();
+      setState(prev => ({...prev, ...(clear ? {entries: [], cursor: null} : {}), status: "error", message}));
+    }
+    void listFleetMemoriesAction(workspaceId, fleetId, cursor).then(result => {
+      if (!current) return;
+      if (!result.ok) {
+        fail(presentErrorString({message: result.error, errorCode: result.errorCode, action: "load saved memories"}),
+          result.status === 401 || result.status === 403 || result.status === 404);
+        return;
+      }
+      const {items, next_cursor: next} = result.data;
+      if (next && seen.current.has(next)) {
+        fail("Couldn’t load more memories. Try again.");
+        return;
+      }
+      if (next) seen.current.add(next);
+      setState(prev => ({status: "ready", entries: [...prev.entries, ...items], cursor: next}));
+    }).catch(() => {
+      if (current) warnMemoryRequest("list");
+      fail("Saved memories could not be loaded.");
+    });
     return () => {current = false;};
-  }, [workspaceId, fleetId, attempt]);
-  if (state.kind === "loading") return <MemorySpinner />;
-  if (state.kind === "error") return <Alert variant="destructive">
-    {state.message}<Button variant="link" onClick={() => {setState({kind: "loading"}); setAttempt(value => value + 1);}}>Try again</Button>
-  </Alert>;
-  return <MemoryPanel workspaceId={workspaceId} fleetId={fleetId} entries={state.entries} />;
+  }, [workspaceId, fleetId, cursor, status]);
+  const load = () => setState({entries, cursor, status: "loading"});
+  if (status === "loading" && !entries.length) return <MemorySpinner />;
+  return <>
+    {entries.length || status === "ready" ? <MemoryPanel workspaceId={workspaceId} fleetId={fleetId} entries={entries} canForget={canForget} hasMore={!!cursor} /> : null}
+    {status === "error" ? <Alert variant="destructive">
+      {state.message}<Button variant="link" onClick={load}>Try again</Button>
+    </Alert> : cursor ? <Button variant="ghost" className="mt-md w-full" disabled={status === "loading"} onClick={load}>
+      {status === "loading" ? <Spinner size="sm" label="Loading more memories" /> : "Show more memories"}
+    </Button> : null}
+  </>;
 }
 
-export function SavedMemoriesDialog({workspaceId, fleetId, onClose, restoreFocus}: {
+export function SavedMemoriesDialog({workspaceId, fleetId, sharing, reading, onClose, restoreFocus}: {
+  sharing: Sharing; reading: boolean;
   workspaceId: string; fleetId: string; onClose: () => void; restoreFocus: () => void;
 }) {
   return <Dialog open onOpenChange={onClose}>
-    <DialogContent className="ph-no-capture ph-no-record flex max-w-2xl flex-col overflow-hidden p-0"
+    <DialogContent className="ph-no-capture ph-no-record flex max-w-xl flex-col overflow-hidden p-0"
       onCloseAutoFocus={event => {event.preventDefault(); restoreFocus();}}>
-      <DialogHeader className="shrink-0 gap-md px-lg py-lg sm:px-2xl">
+      <DialogHeader className="shrink-0 px-lg py-xl pr-16 sm:px-2xl sm:pr-16">
         <DialogTitle>Saved memories</DialogTitle>
-        <DialogDescription>Memories this fleet can use in future work.</DialogDescription>
+        <DialogDescription className="sr-only">What this fleet remembers.</DialogDescription>
       </DialogHeader>
       <div className="min-h-0 overflow-y-auto px-lg pb-2xl sm:px-2xl">
-        <MemoryBrowser workspaceId={workspaceId} fleetId={fleetId} />
+        <MemorySharing sharing={sharing} />
+        <div className="h-[min(17rem,50dvh)]">
+          <MemoryBrowser key={`${workspaceId}/${fleetId}/${sharing.access?.read ?? reading}`} workspaceId={workspaceId} fleetId={fleetId} canForget={sharing.editable} />
+        </div>
       </div>
     </DialogContent>
   </Dialog>;
 }
 
 function MemorySpinner() {
-  return <div className="grid place-items-center rounded-control bg-background py-5xl">
-    <Spinner size="lg" srLabel="Loading saved memories" />
+  return <div className="grid h-full place-items-center rounded-control bg-background">
+    <Spinner size="sm" label="Loading saved memories" />
   </div>;
 }

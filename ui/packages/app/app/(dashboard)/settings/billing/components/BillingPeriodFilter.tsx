@@ -28,7 +28,7 @@ export function BillingPeriodFilter({report, since, hasCutoff, disabled, onChang
     selected = "partial-month";
     choices.unshift({
       value: selected,
-      label: <><Time value={report.from_at} format="month" /> · through <Time value={report.through_at} format="date" /></>,
+      label: <><Time value={report.from_at} format="month" /> · through <Time value={report.through_at} format="date" tooltip={false} /></>,
     });
   }
   choices.push({value: BILLING_PERIOD_WEEK, label: "Last 7 days"});

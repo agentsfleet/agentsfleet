@@ -4,7 +4,7 @@
 // exact body the daemon's Interfaces declare.
 
 import { z } from "zod";
-import { Instant } from "./decode";
+import { type MemoryEntrySchema, MemoryPageSchema } from "./memory-schemas";
 import { fleetPath } from "./fleet-paths";
 import {
   AccessEntrySchema,
@@ -75,10 +75,6 @@ const GithubBranchesSchema = z.object({
   items: z.array(GithubBranchSchema).transform((rows) => rows.map((row) => row.name)),
   next_cursor: z.string().nullable(),
 });
-const MemoryEntrySchema = z.object({key: z.string(), content: z.string(), category: z.string(), updated_at: Instant,
-  visibility: z.enum(["fleet", "workspace"]), writer_fleet_id: z.string()});
-const MemoryPageSchema = z.object({items: z.array(MemoryEntrySchema), total: z.number().int().nonnegative().nullable(), next_cursor: z.string().nullable()});
-
 /** `POST W/fleets`: the fleet and its first turn, in one call; a repeat of one operation answers the same fleet. */
 export async function createFleet(workspace: string, body: CreateFleet, signal: AbortSignal): Promise<CreatedFleet> {
   const {files, ...request} = body;
