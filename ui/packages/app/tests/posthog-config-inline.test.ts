@@ -43,7 +43,6 @@ async function evaluateBundledConfig(define: Record<string, string>): Promise<{
   // only compile-time inlined NEXT_PUBLIC_POSTHOG_* literals can supply values.
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", undefined);
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", undefined);
-  vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", undefined);
   const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundledCode ?? "", "utf8").toString("base64")}`;
   const mod: unknown = await import(/* @vite-ignore */ moduleUrl);
   const config = readConfigExport(mod);
@@ -62,7 +61,6 @@ describe("analytics public config static bundle inlining", () => {
     const { config, frozen } = await evaluateBundledConfig({
       "process.env.NEXT_PUBLIC_POSTHOG_KEY": JSON.stringify("  phc_inline_live  "),
       "process.env.NEXT_PUBLIC_POSTHOG_HOST": JSON.stringify(" https://eu.i.posthog.com "),
-      "process.env.NEXT_PUBLIC_POSTHOG_ENABLED": "undefined",
     });
     expect(config).toEqual({
       key: "phc_inline_live",
@@ -72,21 +70,10 @@ describe("analytics public config static bundle inlining", () => {
     expect(frozen).toBe(true);
   });
 
-  it("disables analytics when NEXT_PUBLIC_POSTHOG_ENABLED is inlined as false despite a valid key", async () => {
-    const { config } = await evaluateBundledConfig({
-      "process.env.NEXT_PUBLIC_POSTHOG_KEY": JSON.stringify("phc_inline_live"),
-      "process.env.NEXT_PUBLIC_POSTHOG_HOST": JSON.stringify("https://eu.i.posthog.com"),
-      "process.env.NEXT_PUBLIC_POSTHOG_ENABLED": JSON.stringify("false"),
-    });
-    expect(config.enabled).toBe(false);
-    expect(config.key).toBe("phc_inline_live");
-  });
-
-  it("keeps analytics disabled when NEXT_PUBLIC_POSTHOG_KEY is empty or whitespace even if enabled is true", async () => {
+  it("keeps analytics disabled when NEXT_PUBLIC_POSTHOG_KEY is empty or whitespace", async () => {
     const { config } = await evaluateBundledConfig({
       "process.env.NEXT_PUBLIC_POSTHOG_KEY": JSON.stringify("   "),
       "process.env.NEXT_PUBLIC_POSTHOG_HOST": JSON.stringify(""),
-      "process.env.NEXT_PUBLIC_POSTHOG_ENABLED": JSON.stringify("true"),
     });
     expect(config).toEqual({
       key: "",
@@ -111,7 +98,6 @@ describe("analytics public config static bundle inlining", () => {
     expect(resolveConfig({
       NEXT_PUBLIC_POSTHOG_KEY: "phc_live",
       NEXT_PUBLIC_POSTHOG_HOST: rawHost,
-      NEXT_PUBLIC_POSTHOG_ENABLED: "true",
     }).host).toBe(expected);
   });
 });

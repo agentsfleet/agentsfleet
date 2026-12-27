@@ -51,7 +51,6 @@ const WORKSPACE_REFUSALS: &[(&str, &str)] = &[
     ("?since=garbage", DETAIL_SINCE),
     ("?since=2025-01-01T00:00:00", DETAIL_SINCE),
     ("?since=2025-01-01T00:00:00+00:00", DETAIL_SINCE),
-    ("?since=2025-01-01T00:00:00.5Z", DETAIL_SINCE),
     ("?since=2026-02-31T00:00:00Z", DETAIL_SINCE),
     ("?actor=steer:*&actor_prefix=steer:", DETAIL_ACTOR_AMBIGUOUS),
     (
@@ -82,6 +81,8 @@ const WORKSPACE_ACCEPTED: &[&str] = &[
     "?since=7d",
     "?since=0s",
     "?since=2025-01-01T00:00:00Z",
+    "?since=2025-01-01T00:00:00.5Z",
+    "?since=2025-01-01T00:00:00%2B00:00",
     "?actor=steer:*",
     "?actor=webhook:github",
     "?actor_prefix=webhook:",

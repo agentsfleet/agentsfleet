@@ -18,22 +18,19 @@ use afr_telemetry::labels::SandboxPark;
 use afr_telemetry::testing::{Recorded, Tally, scoped};
 
 use super::tests::{NEXT_RUN_ID, healthy, parking_rig, released, releases, resumed, settled};
-use super::{DETAIL_SILENT, EVENT_RESUME_FAILED, EVENT_REUSED};
+use super::{EVENT_RESUME_FAILED, EVENT_REUSED};
 use crate::client::{Call, Verb};
 use crate::parks::{Parks, Release};
 use crate::test_support::{
-    AGENT_GONE, Answer, Behaviour, FAILURE_REASON, FLEET_ID, FakeAgent, FakeEngine, NO_PARK,
-    OUTCOME, PROCESSED, Parking, RENEWAL_TERMINATE, RUN_ID, Rig, clock, daemon, payload, reported,
+    Answer, Behaviour, FAILURE_REASON, FLEET_ID, FakeAgent, FakeEngine, NO_PARK, OUTCOME,
+    PROCESSED, Parking, RENEWAL_TERMINATE, RUN_ID, Rig, clock, daemon, payload, reported,
 };
 
-/// Long past the wait for a resumed guest agent's answer, on the paused clock: a
-/// run still running then is stuck on a sandbox it should have given up.
+/// Long past the wait for a resumed sandbox, on the paused clock: a run still
+/// running then is stuck on a sandbox it should have given up.
 const RUN_BOUND: Duration = Duration::from_secs(60);
 /// The field a run's own log lines name it by.
 const RUN_FIELD: &str = "run_id";
-/// What the engine counts when a resumed park is given up, as (prepared,
-/// parked, resumed, destroyed): resumed once, then built fresh and parked in turn.
-const RESUMED_THEN_FRESH: (usize, usize, usize, usize) = (2, 2, 1, 2);
 
 /// The parked sandbox will not resume, and its engine destroys it: the park is
 /// released as `thaw_failed`, the log carries the engine's reason, and the
@@ -47,24 +44,6 @@ async fn test_resume_failure_falls_back_fresh() {
         (2, 2, 0, 2),
         "never resumed, destroyed by its engine, then built fresh"
     );
-}
-
-/// The guest agent a parked sandbox resumes into died while it was parked: it
-/// never answers, so the park is given up and the run runs in a fresh sandbox.
-#[tokio::test(start_paused = true)]
-async fn test_an_agent_silent_after_resume_falls_back_fresh() {
-    let counted = gives_up_the_resumed_park(Parking::ResumesSilent, DETAIL_SILENT).await;
-
-    assert_eq!(counted, RESUMED_THEN_FRESH);
-}
-
-/// The guest agent a parked sandbox resumes into fails once it is back: the park
-/// is given up and the run runs in a fresh sandbox.
-#[tokio::test(start_paused = true)]
-async fn test_an_agent_failing_after_resume_falls_back_fresh() {
-    let counted = gives_up_the_resumed_park(Parking::ResumesBroken, AGENT_GONE).await;
-
-    assert_eq!(counted, RESUMED_THEN_FRESH);
 }
 
 /// Runs a run that parks, then the fleet's next run over a sandbox that

@@ -31,7 +31,7 @@ use guffbolt_ai::{Media, MediaType};
 #[path = "image_codec.rs"]
 mod codec;
 
-use codec::{PictureFormat, fitted, sniff_format};
+use codec::{PictureFormat, base64_encoded_len, fitted, sniff_format};
 
 /// What a call reads back when the model's wire takes no image.
 const NO_IMAGE_INPUT: &str = "this model's wire takes no image in a tool result";
@@ -141,13 +141,19 @@ async fn view(env: &dyn Env, image_input: bool, bounds: Bounds, path: &str) -> A
             &format!("{path} is not a PNG, JPEG, GIF or WebP image"),
         )
     })?;
-    let shown = fitted(path, kind, fetched.data, bounds.max_dimension)?;
+    let shown = fitted(
+        path,
+        kind,
+        fetched.data,
+        bounds.max_dimension,
+        bounds.max_bytes,
+    )?;
     let bytes = shown.media.data.len();
     let scaled = shown
         .scaled
         .map_or_else(String::new, |scaled| format!(", scaled from {scaled}"));
     let max_bytes = bounds.max_bytes;
-    if u64::try_from(bytes).unwrap_or(u64::MAX) > max_bytes {
+    if base64_encoded_len(bytes) > max_bytes {
         return Err(ToolOutput::failed(
             code::FILE_TOO_LARGE,
             &format!("{path} is longer than {max_bytes} bytes{scaled}"),
@@ -165,15 +171,16 @@ pub(crate) fn no_image_input() -> ToolOutput {
 }
 
 pub(crate) fn screenshot_image(data: Bytes, limits: Limits) -> Result<Media, ToolOutput> {
+    let max_bytes = limits.max_image_bytes;
     let media = fitted(
         "The screenshot",
         PictureFormat::Png,
         data,
         limits.max_image_dimension,
+        max_bytes,
     )?
     .media;
-    let max_bytes = limits.max_image_bytes;
-    if u64::try_from(media.data.len()).unwrap_or(u64::MAX) > max_bytes {
+    if base64_encoded_len(media.data.len()) > max_bytes {
         return Err(ToolOutput::failed(
             code::FILE_TOO_LARGE,
             &format!("The fitted screenshot exceeds {max_bytes} bytes"),
@@ -182,12 +189,13 @@ pub(crate) fn screenshot_image(data: Bytes, limits: Limits) -> Result<Media, Too
     Ok(media)
 }
 
-/// Sniff, decode, resize to 2048 px if needed, and weigh a message picture
-/// attachment against the 5 MiB Messages wire ceiling.
+/// Sniff, decode, resize to 2048 px and auto-compress as JPEG if needed, and
+/// weigh a message picture attachment's Base64 wire size against the 5 MiB
+/// Messages wire ceiling.
 ///
 /// # Errors
 /// The bytes do not begin with or decode as a supported picture format, or the
-/// fitted picture still exceeds 5 MiB.
+/// fitted picture's Base64 payload still exceeds 5 MiB.
 pub fn message_image(data: Bytes) -> Result<Media, ToolOutput> {
     let kind = sniff_format(&data).ok_or_else(|| {
         ToolOutput::failed(
@@ -195,14 +203,16 @@ pub fn message_image(data: Bytes) -> Result<Media, ToolOutput> {
             "The attached file is not a PNG, JPEG, GIF or WebP image",
         )
     })?;
+    let max_bytes = Limits::DEFAULT.max_image_bytes;
     let media = fitted(
         "The attached image",
         kind,
         data,
         Limits::DEFAULT.max_image_dimension,
+        max_bytes,
     )?
     .media;
-    if u64::try_from(media.data.len()).unwrap_or(u64::MAX) > Limits::DEFAULT.max_image_bytes {
+    if base64_encoded_len(media.data.len()) > max_bytes {
         return Err(ToolOutput::failed(
             code::FILE_TOO_LARGE,
             "An attached image exceeds 5 MiB",

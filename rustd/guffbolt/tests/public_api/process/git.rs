@@ -145,14 +145,14 @@ async fn git_runs_in_the_named_repository_with_the_commands_variables() {
             (
                 argv(&["git", "status"]),
                 Some("checkout".to_owned()),
-                Some(Duration::from_secs(10))
+                Some(Duration::from_secs(60))
             ),
             (
                 argv(&["git", "--version"]),
                 None,
                 Some(Duration::from_millis(20))
             ),
-            (argv(&["git", "-C"]), None, Some(Duration::from_secs(10))),
+            (argv(&["git", "-C"]), None, Some(Duration::from_secs(60))),
         ]
     );
     assert_eq!(

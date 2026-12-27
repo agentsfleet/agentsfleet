@@ -40,6 +40,7 @@ const PendingSendSchema = z.object({
   operationId: z.string(),
   text: z.string(),
   hasFiles: z.boolean().optional(),
+  uploadIds: z.array(z.string().min(1)).optional(),
   errorDetail: z.string().optional(),
   state: z.enum([
     PENDING_SEND_STATE.SENDING,

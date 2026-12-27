@@ -23,7 +23,6 @@ use afr_memory::Loaded;
 use afr_telemetry::labels::BackgroundProcessExitKind;
 use afr_tools::sandbox::checkouts;
 use afr_tools::{McpTransport, Run, RunTools, Selection};
-use guffbolt::agents::Caps;
 use guffbolt::tools::Limits;
 use guffbolt::tools::process::ProcessExitKind;
 use guffbolt::tools::process::sessions::SESSIONS_PER_RUN_MAX;
@@ -32,22 +31,14 @@ use tokio_util::sync::CancellationToken;
 use crate::engine::{AgentRun, Checkpoint, EventSink, Meter};
 use crate::ledger::Ledger;
 
-/// How far one run's subagent tree may go unless the runner chooses otherwise
-/// ([`RunLimits::caps`]): two levels deep, and eight open at once so worst-case
-/// depth-2 fan-out (`8^2 = 64`) fits one runner host's 64 worker slots.
-pub(crate) const CAPS: Caps = Caps { depth: 2, open: 8 };
-
-/// What every run's loop holds it to: its built-in tools' bounds, the
-/// sessions it keeps open and how far its children go.
+/// What every run's loop holds it to: its built-in tools' bounds and the
+/// sessions it keeps open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunLimits {
     /// The bounds `guffbolt`'s built-in tools hold a run's calls to.
     pub tools: Limits,
     /// The most interactive sessions one run keeps open.
     pub max_sessions: usize,
-    /// How deep a run's children go, and how many are open at once; the
-    /// depth no deeper than [`CAPS`]'s, which a restore checks against.
-    pub caps: Caps,
     /// What every run's guest agent holds to: the sandbox's guest agent is started
     /// with the same, so the tools word their limits by its figures.
     pub sizes: Sizes,
@@ -58,7 +49,6 @@ impl RunLimits {
     pub const DEFAULT: Self = Self {
         tools: Limits::DEFAULT,
         max_sessions: SESSIONS_PER_RUN_MAX,
-        caps: CAPS,
         sizes: Sizes::DEFAULT,
     };
 }

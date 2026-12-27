@@ -112,8 +112,8 @@ fn parse_linear(env: &Value, raw: &[u8]) -> ParsedInbound {
         return ParsedInbound::Drop(REASON_UNREADABLE);
     };
     let action = non_empty_str(env, "action").unwrap_or("create");
-    let event_id =
-        non_empty_str(env, "webhookId").map_or_else(|| afd_ingress::replay_id(raw), str::to_owned);
+    let event_id = non_empty_str(env, "webhookId")
+        .map_or_else(|| afd_ingress::replay_id(raw), webhook::bounded_replay_id);
     let url = non_empty_str(env, "url").unwrap_or_default();
     match kind {
         "Issue" => {

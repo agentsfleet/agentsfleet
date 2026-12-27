@@ -1034,7 +1034,7 @@
           ],
           "format": "uint64",
           "minimum": 0,
-          "description": "How long it may run, in milliseconds: 10000 when absent.",
+          "description": "How long it may run, in milliseconds: 60000 when absent.",
           "default": null
         }
       },

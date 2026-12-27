@@ -36,9 +36,9 @@ pub(super) const AUTH: &[Problem] = &[
         code: error_code::AUTH_FORBIDDEN,
         status: 403,
         title: "Forbidden",
-        hint: "Access denied. Check that your API key has the required role.",
+        hint: "Access denied. Check that your credential has the required permissions for this action.",
         user_message: Some(
-            "You need operator access for that. Ask a tenant operator or admin to manage API keys.",
+            "You don't have permission to do that. Ask an account admin if you need access.",
         ),
     },
     Problem {

@@ -10,6 +10,7 @@ import { runCli } from "../src/cli.ts";
 import { steerEffectFromArgs } from "../src/commands/fleet/steer.ts";
 import { KIND_CHUNK, KIND_TURN_COMPLETE } from "../src/commands/fleet/steer-turns.ts";
 import { TURN_STATUS } from "../src/constants/turn-status.ts";
+import { isValidId } from "../src/lib/id.ts";
 import type { HttpRequestInput } from "../src/services/http-client.ts";
 import { bufferStream, cliEnv } from "./helpers-cli-state.ts";
 import { jsonResponse, withMockApi, type MockCall, type MockRoutes } from "./helpers-mock-api.ts";
@@ -91,7 +92,9 @@ describe("fleet steer reaches a fleet by the name it was saved under", () => {
       `POST ${FLEETS}/${FLEET_ID}/messages`,
       `GET ${FLEETS}/${FLEET_ID}/turns/${TURN_ID}`,
     ]);
-    expect(postedBodies(named)).toEqual([{ message: "retry" }]);
+    const posted = postedBodies(named) as Array<{ message: string; operation_id: string }>;
+    expect(posted.map((b) => b.message)).toEqual(["retry"]);
+    expect(isValidId(posted[0]?.operation_id ?? "")).toBe(true);
     expect(requested(byId)).toEqual(requested(named).slice(1));
     expect(named.stdout).toContain(REPLY);
     expect({ stdout: named.stdout, stderr: named.stderr }).toEqual({ stdout: byId.stdout, stderr: byId.stderr });
@@ -205,8 +208,8 @@ describe("fleet steer reaches a fleet by the name it was saved under", () => {
     expect(rec.requests.map((request) => `${request.method ?? "GET"} ${request.path}`)).toEqual([
       `GET ${FLEETS}?name=agentbob`, ...turn, ...turn,
     ]);
-    expect(rec.requests.filter((request) => request.method === POST).map((request) => request.body)).toEqual([
-      { message: "retry" }, { message: "report back when it passes" },
-    ]);
+    const promptBodies = rec.requests.filter((request) => request.method === POST).map((request) => request.body as { message: string; operation_id: string });
+    expect(promptBodies.map((b) => b.message)).toEqual(["retry", "report back when it passes"]);
+    expect(promptBodies.every((b) => isValidId(b.operation_id))).toBe(true);
   });
 });

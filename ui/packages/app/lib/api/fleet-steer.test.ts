@@ -21,9 +21,18 @@ const HTTP_BAD_GATEWAY = 502;
 
 const fetchMock = vi.fn();
 
-function answer(status: number, body: unknown, contentType = "application/json"): Response {
+function answer(
+  status: number,
+  body: unknown,
+  contentType = "application/json",
+  extraHeaders: Record<string, string> = {},
+): Response {
   const text = typeof body === "string" ? body : JSON.stringify(body);
-  return new Response(text, { status, statusText: `status ${status}`, headers: { "Content-Type": contentType } });
+  return new Response(text, {
+    status,
+    statusText: `status ${status}`,
+    headers: { "Content-Type": contentType, ...extraHeaders },
+  });
 }
 
 function steer(signal = new AbortController().signal) {
@@ -131,10 +140,52 @@ describe("postSteer", () => {
   });
 
   it("keeps a refusal's status when its body is not the problem shape", async () => {
-    fetchMock.mockResolvedValueOnce(answer(HTTP_BAD_GATEWAY, "<html>bad gateway</html>", "text/html"));
+    fetchMock
+      .mockResolvedValueOnce(answer(HTTP_BAD_GATEWAY, "<html>bad gateway</html>", "text/html", { "Retry-After": "0" }))
+      .mockResolvedValueOnce(answer(HTTP_BAD_GATEWAY, "<html>bad gateway</html>", "text/html", { "Retry-After": "0" }));
     expect(await steer()).toEqual({ ok: false, error: `status ${HTTP_BAD_GATEWAY}`, status: HTTP_BAD_GATEWAY, errorCode: undefined });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     fetchMock.mockResolvedValueOnce(answer(HTTP_CONFLICT, { detail: 7 }));
     expect(await steer()).toEqual({ ok: false, error: `status ${HTTP_CONFLICT}`, status: HTTP_CONFLICT, errorCode: undefined });
+  });
+
+  it.each([
+    ["429 UZ-API-001", answer(429, { error_code: "UZ-API-001", user_message: "Too many requests." }, "application/problem+json", { "Retry-After": "0" })],
+    ["502", answer(502, "bad gateway", "text/html", { "Retry-After": "0" })],
+    ["503", answer(503, "unavailable", "text/plain", { "Retry-After": "0" })],
+    ["504", answer(504, "timeout", "text/plain", { "Retry-After": "0" })],
+  ])("retries once on %s honoring Retry-After and returns the replay receipt", async (_label, transient) => {
+    fetchMock
+      .mockResolvedValueOnce(transient)
+      .mockResolvedValueOnce(answer(HTTP_ACCEPTED, { ...ACCEPTED, replayed: true }));
+    expect(await steer()).toEqual({ ok: true, data: { ...PARSED, replayed: true } });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a 429 with another error code or a Retry-After past the ceiling", async () => {
+    fetchMock
+      .mockResolvedValueOnce(answer(429, { error_code: "UZ-OTHER-001", user_message: "Quota reached." }, "application/problem+json", { "Retry-After": "0" }))
+      .mockResolvedValueOnce(answer(429, { error_code: "UZ-API-001", user_message: "Too many requests." }, "application/problem+json", { "Retry-After": "120" }));
+    expect(await steer()).toEqual({ ok: false, error: "Quota reached.", status: 429, errorCode: "UZ-OTHER-001" });
+    expect(await steer()).toEqual({ ok: false, error: "Too many requests.", status: 429, errorCode: "UZ-API-001" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns no answer without throwing if aborted while waiting to retry", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      fetchMock.mockResolvedValueOnce(answer(503, "unavailable", "text/plain", { "Retry-After": "5" }));
+      const pending = steer(controller.signal);
+      await vi.advanceTimersByTimeAsync(100);
+      controller.abort();
+      const result = await pending;
+      expect(result.ok).toBe(false);
+      expect(result).not.toHaveProperty("status");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
 
@@ -214,5 +265,56 @@ describe("postSteer", () => {
     expect(isSteerMessagesPathname("/live/v1/workspaces/ws_1/fleets/fl_1/messages", "ws_1", "fl_1")).toBe(true);
     expect(isSteerMessagesPathname("/v1/workspaces/ws_1/fleets/fl_1/messages", "ws_1", "fl_1")).toBe(true);
     expect(isSteerMessagesPathname("/v1/workspaces/ws_1/fleets/fl_2/messages", "ws_1", "fl_1")).toBe(false);
+  });
+
+  it("includes upload_ids in JSON sends over proxy, direct fetch, and transient retries, and omits them when empty", async () => {
+    const uploadIds = ["0190a3b4-0000-7000-8000-000000000010"];
+    fetchMock
+      .mockResolvedValueOnce(answer(503, "unavailable", "text/plain", { "Retry-After": "0" }))
+      .mockResolvedValueOnce(answer(HTTP_ACCEPTED, { ...ACCEPTED, replayed: true }))
+      .mockResolvedValueOnce(answer(HTTP_ACCEPTED, ACCEPTED));
+
+    const retried = await postSteer(WORKSPACE, FLEET, "", OPERATION_ID, new AbortController().signal, undefined, uploadIds);
+    expect(retried).toEqual({ ok: true, data: { ...PARSED, replayed: true } });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const call of fetchMock.mock.calls) {
+      expect(call[0]).toBe(ROUTE);
+      expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({
+        message: "",
+        operation_id: OPERATION_ID,
+        upload_ids: uploadIds,
+      });
+    }
+
+    expect(await postSteer(WORKSPACE, FLEET, MESSAGE, OPERATION_ID, new AbortController().signal, undefined, [])).toEqual({
+      ok: true,
+      data: PARSED,
+    });
+    const [, emptyInit] = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(JSON.parse(emptyInit.body as string)).toEqual({
+      message: MESSAGE,
+      operation_id: OPERATION_ID,
+    });
+
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
+    reloadBrowserApiConfig();
+    try {
+      registerBrowserTokenSource(async () => "clerk-browser-jwt");
+      fetchMock.mockResolvedValueOnce(answer(HTTP_ACCEPTED, ACCEPTED));
+      expect(await postSteer(WORKSPACE, FLEET, MESSAGE, OPERATION_ID, new AbortController().signal, undefined, uploadIds)).toEqual({
+        ok: true,
+        data: PARSED,
+      });
+      const [directUrl, directInit] = fetchMock.mock.calls[3] as [string, RequestInit];
+      expect(directUrl).toBe(`${process.env.NEXT_PUBLIC_API_URL}/v1/workspaces/ws%2F1/fleets/fleet%201/messages`);
+      expect(JSON.parse(directInit.body as string)).toEqual({
+        message: MESSAGE,
+        operation_id: OPERATION_ID,
+        upload_ids: uploadIds,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      reloadBrowserApiConfig();
+    }
   });
 });

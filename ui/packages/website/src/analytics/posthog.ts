@@ -61,12 +61,10 @@ let loadPromise: Promise<void> | null = null;
 const pendingEvents: Array<[AnalyticsEventName, AnalyticsProps]> = [];
 
 function readRuntimeConfig(): RuntimeConfig {
-  const globalCfg = (globalThis as { __UZ_ANALYTICS_CONFIG__?: Partial<RuntimeConfig> }).__UZ_ANALYTICS_CONFIG__;
-  const key = (globalCfg?.key ?? import.meta.env.VITE_POSTHOG_KEY ?? "").trim();
-  const host = (globalCfg?.host ?? import.meta.env.VITE_POSTHOG_HOST ?? POSTHOG_DEFAULT_HOST).trim();
-  const rawEnabled = globalCfg?.enabled ?? import.meta.env.VITE_POSTHOG_ENABLED !== "false";
+  const key = (import.meta.env.VITE_POSTHOG_KEY ?? "").trim();
+  const host = (import.meta.env.VITE_POSTHOG_HOST ?? POSTHOG_DEFAULT_HOST).trim();
   return {
-    enabled: rawEnabled && key.length > 0,
+    enabled: key.length > 0,
     key,
     host,
   };

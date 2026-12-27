@@ -274,7 +274,7 @@ it("drops an unanswered request at the next press and on leaving, but not when t
   expect(signals.map(signal => signal.aborted)).toEqual([true, true]);
 });
 
-it.each([408, 503])("keeps a timeout or server error unconfirmed after HTTP %s", async (status) => {
+it.each([408, 429, 503])("keeps a timeout, rate limit, or server error unconfirmed after HTTP %s", async (status) => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, {status})));
   render(transfer("interrupted"));
   fireEvent.click(screen.getByRole("button", {name: "Retry delivery of test-logs.zip"}));

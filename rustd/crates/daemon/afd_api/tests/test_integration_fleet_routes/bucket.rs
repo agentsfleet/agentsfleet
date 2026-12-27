@@ -205,14 +205,24 @@ pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::Async
     let Some(req) = read_bucket_request(stream).await else {
         return;
     };
+    let refused = req.path.contains("/objects/")
+        && pause.is_some_and(|p| {
+            p.refuse
+                .lock()
+                .expect("refusal")
+                .as_ref()
+                .is_some_and(|method| method == req.method.as_str())
+        });
     if req.path.contains("/objects/")
         && let Some(pause) = pause
     {
-        let should_pause = if pause.pause_create {
-            req.query.starts_with("uploads")
-        } else {
-            req.method == "PUT"
-        };
+        // Refused writes fail immediately without blocking object-store retries on `resume`.
+        let should_pause = !refused
+            && if pause.pause_create {
+                req.query.starts_with("uploads")
+            } else {
+                req.method == "PUT"
+            };
         if should_pause {
             pause.started.notify_one();
             pause.resume.notified().await;
@@ -224,14 +234,6 @@ pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::Async
     }
     let range = req.range;
     let mut checksum = String::new();
-    let refused = req.path.contains("/objects/")
-        && pause.is_some_and(|p| {
-            p.refuse
-                .lock()
-                .expect("refusal")
-                .as_ref()
-                .is_some_and(|method| method == req.method.as_str())
-        });
     let (mut status, mut out) = if refused {
         (503, Vec::new())
     } else if req.method == "PUT"

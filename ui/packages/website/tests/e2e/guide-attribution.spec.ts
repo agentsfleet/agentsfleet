@@ -8,7 +8,6 @@ test("the static agent guide attributes a footer click exactly once", async ({ c
   await page.addInitScript(() => {
     Object.assign(window, {
       requestIdleCallback: () => 0,
-      __UZ_ANALYTICS_CONFIG__: { enabled: true, key: "local-test", host: location.origin },
     });
   });
   await context.route("https://github.com/agentsfleet/agentsfleet", route => route.fulfill({ body: "Project" }));

@@ -109,7 +109,6 @@ const configLayer = (rec: Rec, jsonMode = false, failRevoke = false): Layer.Laye
     dashboardUrl: "https://dash.test.local",
     accessToken: Option.none(),
     jsonMode,
-    deviceAuth: false,
     fetchImpl: makeFetch(rec, failRevoke),
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
@@ -127,7 +126,7 @@ const runLogout = (
   } = {},
 ): Promise<Exit.Exit<void, CliError>> =>
   Effect.runPromiseExit(
-    logoutEffect({ all: false }).pipe(
+    logoutEffect().pipe(
       Effect.provide(
         credentialsLayer(rec, {
           token: opts.token === undefined ? FIXTURE_CREDENTIAL : opts.token,

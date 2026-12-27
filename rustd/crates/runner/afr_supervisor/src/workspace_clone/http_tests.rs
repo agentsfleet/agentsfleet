@@ -188,8 +188,105 @@ async fn a_token_the_origin_refuses_fails_the_fetch() {
         .unwrap_err();
 
     assert!(refused.to_string().contains("fetched"), "{refused}");
-    assert!(seen.refused.load(Ordering::SeqCst) >= 1);
+    assert_eq!(
+        seen.refused.load(Ordering::SeqCst),
+        1,
+        "HTTP 401 is permanent and must never be retried"
+    );
     assert_eq!(seen.served.load(Ordering::SeqCst), 0, "nothing was served");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn transient_origin_503_retries_fetch_and_recovers() {
+    let fixture = Fixture::new();
+    let root = fixture.root.path().join(ORIGINS);
+    let expected = credentials(TOKEN);
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::new(Seen::default());
+    let (counts, hits) = (Arc::clone(&seen), Arc::clone(&attempts));
+    let app = axum::Router::new().fallback(
+        move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
+            let (root, expected, counts, hits) = (
+                root.clone(),
+                expected.clone(),
+                Arc::clone(&counts),
+                Arc::clone(&hits),
+            );
+            async move {
+                let presented = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok());
+                if presented != Some(expected.as_str()) {
+                    counts.refused.fetch_add(1, Ordering::SeqCst);
+                    return Response::builder()
+                        .status(StatusCode::UNAUTHORIZED)
+                        .body(Body::empty())
+                        .unwrap();
+                }
+                if hits.fetch_add(1, Ordering::SeqCst) < 2 {
+                    return Response::builder()
+                        .status(StatusCode::SERVICE_UNAVAILABLE)
+                        .body(Body::empty())
+                        .unwrap();
+                }
+                counts.served.fetch_add(1, Ordering::SeqCst);
+                tokio::task::spawn_blocking(move || backend(&root, &method, &uri, &headers, &body))
+                    .await
+                    .unwrap()
+            }
+        },
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mirrors = Mirrors::new(fixture.root.path().join("http-retry"), url);
+
+    let cloned = check_out(&mirrors, &fixture.workspace(FIRST_RUN))
+        .await
+        .unwrap();
+    assert_eq!(cloned, Fetched::Cloned);
+    assert!(
+        attempts.load(Ordering::SeqCst) >= 3,
+        "two transient 503s were retried before succeeding"
+    );
+    assert!(seen.served.load(Ordering::SeqCst) >= 1);
+
+    // Direct error-classifier assertions for permanent vs transient fetch errors.
+    for permanent in [
+        "Received HTTP status 401",
+        "Received HTTP status 403",
+        "Received HTTP status 404",
+        "failed to fetch https://github.com/org/service-404.git: Received HTTP status 404",
+        "The requested URL returned error: 403",
+    ] {
+        let err = std::io::Error::other(permanent);
+        assert!(
+            !super::is_transient_fetch_error("https://github.com/o/r.git", &err),
+            "{permanent} must not retry"
+        );
+    }
+    // Repository paths containing digits like `service-404` must not suppress
+    // retries on genuine transient transport or 5xx errors.
+    for transient in [
+        "Received HTTP status 503",
+        "Operation too slow. Less than 1024 bytes/sec transferred",
+        "connection reset by peer",
+        "failed to fetch https://github.com/org/service-404.git: connection reset by peer",
+        "failed to fetch https://github.com/org/service-404.git: Received HTTP status 503",
+    ] {
+        let err = std::io::Error::other(transient);
+        assert!(
+            super::is_transient_fetch_error("https://github.com/org/service-404.git", &err),
+            "{transient} should retry"
+        );
+        assert!(
+            !super::is_transient_fetch_error("file:///tmp/repo.git", &err),
+            "local file:// fetches never retry"
+        );
+    }
+    let interrupted = std::io::Error::new(std::io::ErrorKind::Interrupted, "timed out");
+    assert!(
+        !super::is_transient_fetch_error("https://github.com/o/r.git", &interrupted),
+        "ErrorKind::Interrupted cancellation must never retry"
+    );
 }
 
 /// A guest agent that keeps every byte imported into it, and runs nothing.

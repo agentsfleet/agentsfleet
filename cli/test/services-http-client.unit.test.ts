@@ -20,7 +20,6 @@ const configLayer = (apiUrl: string): Layer.Layer<CliConfig> =>
     dashboardUrl: "https://dash.test.local",
     accessToken: Option.none(),
     jsonMode: false,
-    deviceAuth: false,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
   });
@@ -316,4 +315,70 @@ test("HttpClient auto-retries once on 429 UZ-API-001 for GET and non-empty opera
   controller.abort(new Error("cancelled"));
   const aborted = await pending;
   expect(Exit.isFailure(aborted)).toBe(true);
+});
+
+test("HttpClient auto-retries once on transient 502/503/504 and FormData with operation_id", async () => {
+  const transient = (status: number, retryAfter = "0") =>
+    new Response(JSON.stringify({ error_code: "UZ-INTERNAL-001", detail: "gateway blip" }), {
+      status,
+      headers: { "Retry-After": retryAfter },
+    });
+  const opId = "0199a0b0-0000-7000-8000-000000000009";
+  for (const status of [502, 503, 504] as const) {
+    let calls = 0;
+    setFetch((async () => {
+      calls += 1;
+      return calls === 1 ? transient(status) : new Response(JSON.stringify({ status }), { status: 200 });
+    }) as unknown as typeof globalThis.fetch);
+    const form = new FormData();
+    form.append("request", new Blob([JSON.stringify({ message: "hi", operation_id: opId })], { type: "application/json" }));
+    expect(await runRequest<{ status: number }>({ path: "/v1/messages", method: "POST", body: form })).toEqual({ status });
+    expect(calls).toBe(2);
+  }
+
+  let strCalls = 0;
+  setFetch((async () => {
+    strCalls += 1;
+    return strCalls === 1
+      ? new Response(JSON.stringify({ error_code: "UZ-API-001", detail: "rate limited" }), {
+          status: 429,
+          headers: { "Retry-After": "0" },
+        })
+      : new Response(JSON.stringify({ ok: "form-str" }), { status: 200 });
+  }) as unknown as typeof globalThis.fetch);
+  const strForm = new FormData();
+  strForm.append("request", JSON.stringify({ message: "hi", operation_id: opId }));
+  expect(await runRequest<{ ok: string }>({ path: "/v1/messages", method: "POST", body: strForm })).toEqual({ ok: "form-str" });
+  expect(strCalls).toBe(2);
+
+  // Fallback delay without Retry-After header still retries once on transient 503.
+  let noHeaderCalls = 0;
+  setFetch((async () => {
+    noHeaderCalls += 1;
+    return noHeaderCalls === 1
+      ? new Response(JSON.stringify({ error_code: "UZ-INTERNAL-001", detail: "restarting" }), { status: 503 })
+      : new Response(JSON.stringify({ recovered: true }), { status: 200 });
+  }) as unknown as typeof globalThis.fetch);
+  expect(await runRequest<{ recovered: boolean }>({ path: "/v1/fleets" })).toEqual({ recovered: true });
+  expect(noHeaderCalls).toBe(2);
+
+  // FormData without a valid operation_id and 503 retry opt-out must NOT retry.
+  for (const makeForm of [
+    () => new FormData(),
+    () => { const f = new FormData(); f.append("request", "{not-json"); return f; },
+    () => { const f = new FormData(); f.append("request", JSON.stringify({ message: "no-op" })); return f; },
+  ]) {
+    let badFormCalls = 0;
+    setFetch((async () => { badFormCalls += 1; return transient(503); }) as unknown as typeof globalThis.fetch);
+    expect(Exit.isFailure(await runRequestExit({ path: "/v1/messages", method: "POST", body: makeForm() }))).toBe(true);
+    expect(badFormCalls).toBe(1);
+  }
+
+  let optOutCalls = 0;
+  setFetch((async () => {
+    optOutCalls += 1;
+    return new Response(JSON.stringify({ error: { retry_after_seconds: 0 } }), { status: 503 });
+  }) as unknown as typeof globalThis.fetch);
+  expect(Exit.isFailure(await runRequestExit({ path: "/v1/optout" }))).toBe(true);
+  expect(optOutCalls).toBe(1);
 });

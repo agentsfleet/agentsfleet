@@ -57,6 +57,51 @@ async fn already_received_ciphertext_is_committed_without_a_second_physical_uplo
     Ok(())
 }
 
+/// When a pin's `expires_at` is already clamped at `operation_deadline` inside
+/// the final 90-second renewal margin, `Session::renew` skips redundant pin
+/// renewal RPCs (`FS13`).
+#[tokio::test]
+async fn pin_already_at_operation_deadline_skips_redundant_renewal() -> crate::Result<()> {
+    let mut archive = Archive::empty();
+    let near_deadline = clock::after(clock::now(), Duration::from_secs(30));
+    archive.plan.pin.operation_deadline = near_deadline;
+    archive.plan.pin.expires_at = near_deadline;
+    let (plane, mut calls, _state) = remote(archive, |call, archive| {
+        (call.verb == Verb::DurableTaskCheckpointObjectsRegister)
+            .then(|| missing_registration(call, archive))
+    });
+    let identity = id();
+    let task = task();
+    let saved = Capture {
+        plane: &plane,
+        transfers: &crate::recovery::Transfers::new()?,
+        run: &identity,
+        workspace: &identity,
+        fence: FENCE,
+        task: &task,
+        taken: &taken(),
+        mode: CheckpointMode::Incremental,
+        base: None,
+        stop: &CancellationToken::new(),
+        lineage: None,
+        slot: None,
+        build_cache: None,
+    }
+    .run(None, Zeroizing::new(b"private history".to_vec()), vec![])
+    .await?;
+    assert!(saved.manifest_root.is_some());
+    let requests = drain(&mut calls).await;
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|call| call.verb == Verb::DurableTaskCheckpointPin)
+            .count(),
+        0,
+        "a pin already at operation_deadline needs no renewal RPC"
+    );
+    Ok(())
+}
+
 /// A chunk the bucket takes is a PUT the commit reports, so the daemon keeps
 /// the edge to the object only the bucket now holds.
 #[tokio::test]

@@ -108,7 +108,7 @@ async fn trim_emits_lineage_removals_repacks_across_bundle_boundary_and_handles_
     };
     let base_src = ScriptedSource {
         events: vec![
-            Event::File("target/old_drop.o", vec![1_u8; 512]),
+            Event::File("dist/old_drop.o", vec![1_u8; 512]),
             Event::File("target/old_rm.o", vec![2_u8; 512]),
             Event::File("src/lib.rs", b"fn a() {}".to_vec()),
         ],
@@ -126,11 +126,12 @@ async fn trim_emits_lineage_removals_repacks_across_bundle_boundary_and_handles_
     .unwrap();
     let head = Uuid7::parse("019f0000-0000-7000-8000-000000000091").unwrap();
     let lineage = base_cat.lineage(head.clone());
-    assert!(lineage.contains("target/old_drop.o"));
+    assert!(lineage.contains("dist/old_drop.o"));
 
-    // Delta removes `target/old_rm.o`, adds 5 x 900 KiB new cache files (> 4 MiB bundle) plus
-    // a 6th file that overflows the 4_700_000-byte cap so `old_drop.o` gets trimmed as Remove
-    // and the 5 kept files repack across 2 bundles!
+    // Delta removes `target/old_rm.o`, adds 5 x 900 KiB new cache files under `target/`
+    // (> 4 MiB bundle) plus a larger `dist/` cache directory that overflows the cap so
+    // `dist/` is evicted whole (`dist/old_drop.o` as Remove, `dist/z_drop.o` dropped)
+    // while `target/` survives whole and repacks across 2 bundles.
     let tight_settings = cache_settings(4_608_100, 100);
     let tight_policy = BuildCachePolicy {
         settings: &tight_settings,
@@ -146,7 +147,7 @@ async fn trim_emits_lineage_removals_repacks_across_bundle_boundary_and_handles_
             Event::File("target/c.o", chunk.clone()),
             Event::File("target/d.o", chunk.clone()),
             Event::File("target/e.o", chunk.clone()),
-            Event::File("target/z_drop.o", vec![0xCD_u8; 300 * 1024]),
+            Event::File("dist/z_drop.o", vec![0xCD_u8; 5 * 1024 * 1024]),
         ],
         parent: Some(head),
     };
@@ -162,10 +163,10 @@ async fn trim_emits_lineage_removals_repacks_across_bundle_boundary_and_handles_
     .unwrap();
     assert!(cat.cache_trimmed);
     assert!(matches!(
-        cat.entries.get("target/old_drop.o"),
+        cat.entries.get("dist/old_drop.o"),
         Some(CheckpointEntry::Remove { .. })
     ));
-    assert!(!cat.entries.contains_key("target/z_drop.o"));
+    assert!(!cat.entries.contains_key("dist/z_drop.o"));
     assert!(cat.files.contains_key("target/a.o"));
     assert!(cat.files.contains_key("target/e.o"));
 

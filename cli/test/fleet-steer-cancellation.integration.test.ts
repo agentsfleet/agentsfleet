@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Cause, Effect, Exit, Option } from "effect";
 import { steerEffectFromArgs } from "../src/commands/fleet/steer.ts";
 import { InterruptedError, ServerError } from "../src/errors/index.ts";
+import { isValidId } from "../src/lib/id.ts";
 import { cliConfigFromValuesLayer } from "../src/services/config.ts";
 import { httpClientLayer } from "../src/services/http-client.ts";
 import { FLEET_ID, makeLayer, makeRecorder, nullOutput, streamFrom } from "./helpers-fleet-steer.ts";
@@ -32,7 +33,9 @@ test("steer cancellation after message acceptance reports interruption without r
   let posts = 0;
   const server = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: async (request) => {
     expect(request.method).toBe("POST");
-    expect(await request.json()).toEqual({message: "investigate"});
+    const body = await request.json() as { message: string; operation_id: string };
+    expect(body.message).toBe("investigate");
+    expect(isValidId(body.operation_id)).toBe(true);
     posts++;
     accepted.resolve();
     return answer.promise;

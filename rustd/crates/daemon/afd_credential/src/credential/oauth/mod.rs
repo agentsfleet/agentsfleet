@@ -159,10 +159,10 @@ pub struct Refresh<'a> {
 ///
 /// [`Outcome::ReconnectRequired`] when the handle carries no refresh token, and
 /// when the provider answers `invalid_grant`. [`Retry::Transient`] on a
-/// transport failure, a body that would not arrive, and a 5xx — the request may
-/// never have been seen. [`Retry::Permanent`] on a handle that is not an
-/// object, an unconfigured platform client, a refused endpoint, a malformed
-/// body, and every other 4xx: none of them changes on a retry.
+/// transport failure, a body that would not arrive, 408, 429, and a 5xx — the
+/// request may never have been seen. [`Retry::Permanent`] on a handle that is
+/// not an object, an unconfigured platform client, a refused endpoint, a
+/// malformed body, and every other 4xx: none of them changes on a retry.
 pub async fn mint(refresh: Refresh<'_>) -> Outcome {
     let Some(handle) = refresh.handle.as_object() else {
         return Outcome::MintFailed(Retry::Permanent);
@@ -292,7 +292,12 @@ fn classify(status: reqwest::StatusCode, answered: Option<&Answered>) -> Outcome
     if invalid_grant {
         return Outcome::ReconnectRequired;
     }
-    if status.is_server_error() {
+    if status.is_server_error()
+        || matches!(
+            status,
+            reqwest::StatusCode::REQUEST_TIMEOUT | reqwest::StatusCode::TOO_MANY_REQUESTS
+        )
+    {
         Outcome::MintFailed(Retry::Transient)
     } else {
         Outcome::MintFailed(Retry::Permanent)

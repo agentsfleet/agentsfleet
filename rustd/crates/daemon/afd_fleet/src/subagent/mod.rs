@@ -31,14 +31,20 @@ pub use self::tail::SettleTail;
 // limit: SA02
 pub const MAX_SUBAGENT_DEPTH: u8 = 2;
 
-/// Maximum concurrent open (`idle` or `running`) subagents per root conversation lane.
-/// Bounded at 8 so worst-case depth-2 fan-out (`8^2 = 64`) fits one runner host's 64 worker slots.
+/// Maximum concurrent open (`idle` or `running`) subagents per root conversation lane
+/// across all nesting depths combined.
 // limit: SA01
 pub const MAX_OPEN_SUBAGENTS: usize = 8;
 
 /// Maximum pending `share` overlays attached to one parent wakeup payload.
 // limit: SA04
 pub const MAX_SHARE_OVERLAYS: i64 = 32;
+
+/// Total byte budget across all `share` overlay patches attached to one parent
+/// wakeup payload so `Down::Run` stays well below `MESSAGE_BYTES_MAX` (32 MiB)
+/// even after JSON escaping.
+// limit: SA04
+pub(crate) const SHARE_OVERLAYS_TOTAL_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// What a child lane with no stored label is called.
 pub(crate) const UNLABELLED: &str = "subagent";

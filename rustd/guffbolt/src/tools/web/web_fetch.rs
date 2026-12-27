@@ -8,7 +8,9 @@ use url::Url;
 use super::{SearchBackend, answered};
 use crate::Source;
 use crate::tool::ToolOutput;
-use crate::tools::outbound::{Outbound, Redirects, Refused, Request, Response, SignInChoice};
+use crate::tools::outbound::{
+    Outbound, RESPONSE_MAX_BYTES, Redirects, Refused, Request, Response, SignInChoice,
+};
 use crate::tools::process::output::DEFAULT_BYTES;
 use crate::tools::{Context, Handler, code};
 
@@ -179,9 +181,15 @@ fn text_media(media: &str) -> bool {
         )
 }
 
-/// Keep whole characters within the requested character and default byte budgets.
+/// Keep whole characters within the requested character limit (bounded by
+/// `RESPONSE_MAX_BYTES`) or the default byte budget when `chars` is absent.
 pub(super) fn bounded(text: String, chars: Option<usize>) -> String {
-    let bytes = text.floor_char_boundary(DEFAULT_BYTES.min(text.len()));
+    let max_bytes = if chars.is_some() {
+        RESPONSE_MAX_BYTES
+    } else {
+        DEFAULT_BYTES
+    };
+    let bytes = text.floor_char_boundary(max_bytes.min(text.len()));
     let cut = chars
         .and_then(|limit| text.char_indices().nth(limit))
         .map_or(bytes, |(offset, _)| offset.min(bytes));

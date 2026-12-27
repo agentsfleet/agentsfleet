@@ -107,7 +107,7 @@ function Pending({file, name, path, change, nextSignal}: PendingProps) {
       try {
         const res = await fetch("/live" + path, {method: "PATCH", headers: {"Content-Type": "application/json"},
           body: JSON.stringify(action), redirect: "error", signal});
-        setFailure(res.ok ? null : res.status < 500 && res.status !== 408 ? "rejected" : "uncertain");
+        setFailure(res.ok ? null : res.status < 500 && res.status !== 408 && res.status !== 429 ? "rejected" : "uncertain");
         change(file, res.ok ? action : "check");
       } catch {
         if (signal.aborted) return;

@@ -5,9 +5,17 @@ use af_wire::memory::INDEXED_TEXT_MAX_BYTES;
 use garde::Validate;
 use serde::{Deserialize, Deserializer};
 
-use super::MENTION_CHANNELS;
 use super::predicate::{is_not_reserved_source, is_repository, is_token};
 use crate::error::Result;
+
+/// Longest webhook `source` slug a trigger may declare (2,566 bytes).
+///
+/// Matches what fits in `loops.done_turns`' `UNIQUE (thread_id, producer, producer_key)`
+/// beside the 8-byte tuple header, 16-byte `thread_id` UUID, 8-byte `"webhook"`
+/// producer, 4-byte varlena header, 37-byte `<fleet_id>:` prefix, 1-byte `:`
+/// separator, and 64-byte `replay_id`.
+// limit: DB10
+pub const WEBHOOK_SOURCE_MAX_BYTES: usize = 2704 - 8 - 16 - 4 - 37 - 1 - 64 - 8;
 
 /// One way a fleet can start a run. `type` selects the kind.
 //
@@ -21,9 +29,8 @@ pub(crate) enum Trigger {
     Webhook {
         /// The provider that sends the delivery, as a lowercase slug: it is the
         /// last segment of the URL the fleet's deliveries are sent to.
-        // limit: DB10
         #[garde(inner(
-            length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES),
+            length(bytes, min = 1, max = WEBHOOK_SOURCE_MAX_BYTES),
             custom(slug),
             custom(is_not_reserved_source)
         ))]
@@ -50,18 +57,15 @@ pub(crate) enum Trigger {
         #[garde(dive)]
         verifier: Option<Verifier>,
     },
-    /// Starts when someone mentions the bot in one chat channel.
+    /// Starts when someone mentions the bot in chat channels.
     Mention {
         /// The chat provider.
         // limit: DB10
         #[garde(inner(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES)))]
         source: Option<String>,
-        /// The channel identifier, as a list with exactly one entry.
-        // A list so the key reads like `repositories`; exactly one entry, so a
-        // fleet speaks to one audience. The identifier's shape is checked where
-        // it is typed.
+        /// The channel identifiers this trigger listens in (at least one).
         #[garde(inner(
-            length(min = MENTION_CHANNELS, max = MENTION_CHANNELS),
+            length(min = 1),
             inner(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES))
         ))]
         channels: Option<Vec<String>>,

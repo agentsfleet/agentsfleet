@@ -1,9 +1,9 @@
-// What every same-origin JSON read under app/live answers with: the backfill
-// pages, one turn's saved row, and one tool call in full. The browser holds
-// no bearer, so each route names its upstream path and this mints the token,
-// guards the path and passes errors through, once for all of them. The two
-// stream routes use turn-stream-proxy.ts instead, because an EventSource
-// needs its own headers and refusal frame.
+// What every same-origin JSON read under app/live answers with: message
+// history pages, durable tasks, one turn's saved row, and one tool call in
+// full. The browser holds no bearer, so each route names its upstream path and
+// this mints the token, guards the path and passes errors through, once for
+// all of them. The stream route uses turn-stream-proxy.ts instead, because an
+// EventSource needs its own headers and refusal frame.
 //
 // See docs/AUTH.md "SSE stream: Next Route Handler injects Bearer" for the
 // auth sequence.

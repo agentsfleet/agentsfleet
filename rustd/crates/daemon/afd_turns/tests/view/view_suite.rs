@@ -42,6 +42,8 @@ mod test_integration_steer_races;
 mod test_integration_steer_replay;
 #[path = "test_integration_steer_retry.rs"]
 mod test_integration_steer_retry;
+#[path = "test_integration_steer_uploads.rs"]
+mod test_integration_steer_uploads;
 #[path = "test_integration_turn_history.rs"]
 mod test_integration_turn_history;
 

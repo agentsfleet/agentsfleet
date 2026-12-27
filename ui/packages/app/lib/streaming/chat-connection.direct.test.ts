@@ -88,9 +88,14 @@ describe("ChatConnection direct fetch SSE", () => {
     expect(callbacks.onStatus).toHaveBeenLastCalledWith(CHAT_CONNECTION_STATUS.LIVE);
   });
 
-  it("transitions immediately to REVOKED on 403 without retrying", async () => {
+  it("transitions immediately to REVOKED on 403 UZ-AUTH-001 without retrying", async () => {
     registerBrowserTokenSource(async () => "jwt_1");
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error_code: "UZ-AUTH-001" }), {
+        status: 403,
+        headers: { "content-type": "application/problem+json" },
+      }),
+    );
     const onFrame = vi.fn(() => false);
     const onStatus = vi.fn();
 
@@ -112,9 +117,43 @@ describe("ChatConnection direct fetch SSE", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("honors Retry-After on 503 and falls back to EventSource when signed out", async () => {
+  it("retries non-revocation 403 responses instead of permanently revoking the stream", async () => {
     registerBrowserTokenSource(async () => "jwt_1");
     fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error_code: "UZ-AUTH-022" }), {
+          status: 403,
+          headers: { "content-type": "application/problem+json" },
+        }),
+      )
+      .mockResolvedValueOnce(new Response("forbidden by proxy", { status: 403, headers: { "content-type": "text/html" } }))
+      .mockResolvedValueOnce(streamResponse(['event: heartbeat\ndata: {}\n\n'], 200, true));
+    const onFrame = vi.fn(() => true);
+    const onStatus = vi.fn();
+
+    connection = new ChatConnection({
+      url: "/live/stream",
+      directPath: DIRECT_PATH,
+      events: [FRAME_KIND.ACCESS_REVOKED],
+      onFrame,
+      onOpen: vi.fn(),
+      onInterrupted: vi.fn(),
+      onStatus,
+    });
+    connection.start();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onFrame).not.toHaveBeenCalled();
+    expect(onStatus).not.toHaveBeenCalledWith(CHAT_CONNECTION_STATUS.REVOKED);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(onStatus).toHaveBeenLastCalledWith(CHAT_CONNECTION_STATUS.LIVE);
+  });
+
+  it("honors Retry-After on 429 and 503 and falls back to EventSource when signed out", async () => {
+    registerBrowserTokenSource(async () => "jwt_1");
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "5" } }))
       .mockResolvedValueOnce(new Response(null, { status: 503, headers: { "retry-after": "7" } }))
       .mockResolvedValueOnce(streamResponse(['event: heartbeat\ndata: {}\n\n'], 200, true));
 
@@ -128,10 +167,14 @@ describe("ChatConnection direct fetch SSE", () => {
     });
     connection.start();
 
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1_100);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     connection.close();
 
     registerBrowserTokenSource(null);
@@ -209,7 +252,12 @@ describe("ChatConnection direct fetch SSE", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(chunkFrames).toEqual(["ignore-me"]);
 
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error_code: "UZ-AUTH-001" }), {
+        status: 403,
+        headers: { "content-type": "application/problem+json" },
+      }),
+    );
     const revokedStatus = vi.fn();
     const closeIn403 = new ChatConnection({
       url: "/live/stream",
@@ -223,6 +271,26 @@ describe("ChatConnection direct fetch SSE", () => {
     closeIn403.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(revokedStatus).not.toHaveBeenCalled();
+
+    let resolveBody!: (v: unknown) => void;
+    const pending403 = new Response("", { status: 403 });
+    Object.defineProperty(pending403, "json", { value: () => new Promise((r) => { resolveBody = r; }) });
+    fetchMock.mockResolvedValueOnce(pending403);
+    const closedBefore403Body = vi.fn(() => false);
+    const closeDuring403Read = new ChatConnection({
+      url: "/live/stream",
+      directPath: DIRECT_PATH,
+      events: [FRAME_KIND.ACCESS_REVOKED],
+      onFrame: closedBefore403Body,
+      onOpen: vi.fn(),
+      onInterrupted: vi.fn(),
+    });
+    closeDuring403Read.start();
+    await vi.advanceTimersByTimeAsync(0);
+    closeDuring403Read.close();
+    resolveBody({ error_code: "UZ-AUTH-001" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closedBefore403Body).not.toHaveBeenCalled();
   });
 
   it("cancels response streams cleanly when closed during status, in-flight fetch, or onOpen", async () => {

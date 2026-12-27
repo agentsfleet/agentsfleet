@@ -1,4 +1,4 @@
-//! A fleet create's deployment settings: `[fleet.create]` in the daemon's file.
+//! Fleet creation timing settings.
 
 use std::time::Duration;
 
@@ -28,7 +28,7 @@ impl Default for FleetTuning {
 mod tests {
     use super::FleetTuning;
 
-    /// `[fleet.create]` in the deployment file reaches the creates that enforce it.
+    /// Configured fleet settings reach the creates that enforce them.
     #[tokio::test]
     async fn configured_fleet_settings_reach_the_creates() {
         let tuning = FleetTuning {

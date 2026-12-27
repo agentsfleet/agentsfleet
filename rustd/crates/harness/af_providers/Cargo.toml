@@ -36,7 +36,7 @@ guffbolt.workspace = true
 # observer a run's lines are written through; `reqwest` is the default
 # transport the guarded client rides, and `log-filter` the filter that keeps
 # rig's own lines quiet in daemon and runner.
-guffbolt-ai = { workspace = true, features = ["wire", "reqwest", "log-filter"] }
+guffbolt-ai = { workspace = true, features = ["reqwest", "log-filter"] }
 # The bounds saved settings and startup settings are proved against.
 garde.workspace = true
 # The one HTTP client every wire posts through, behind guffbolt-ai's

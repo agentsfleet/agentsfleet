@@ -24,6 +24,14 @@ impl Error {
         }
     }
 
+    /// The wait duration named by an HTTP `Retry-After` header, when present.
+    pub(crate) const fn retry_after(&self) -> Option<std::time::Duration> {
+        match self.kind() {
+            ErrorKind::Unavailable { retry_after, .. } => *retry_after,
+            _ => None,
+        }
+    }
+
     /// Whether retrying the same call could succeed.
     #[must_use]
     pub fn is_retryable(&self) -> bool {

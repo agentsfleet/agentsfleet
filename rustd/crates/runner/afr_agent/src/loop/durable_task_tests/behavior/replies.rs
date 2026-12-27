@@ -48,16 +48,10 @@ async fn answered_items_and_inputs_not_yet_incorporated_get_no_new_reply() -> cr
 #[tokio::test]
 async fn a_slice_ending_on_a_stop_replies_with_its_cause_alone() -> crate::Result<()> {
     use super::goal_fixture::{PRODUCTION_CONTINUE, picked};
-    for (check, cause) in [
-        (
-            picked("BLOCKED", 0.95, 0.95, 0.0),
-            "The goal check judged this task blocked, or done while a statement is unmet. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser.",
-        ),
-        (
-            picked("CONTINUE", 0.78, 0.71, 0.0),
-            "The goal check was not sure what this task should do next, so it stopped. Tell the fleet how to go on with `agentsfleet fleet steer`.",
-        ),
-    ] {
+    for (check, cause) in [(
+        picked("BLOCKED", 0.95, 0.95, 0.0),
+        "The goal check judged this task blocked, or done while a statement is unmet. Tell the fleet what the task needs with `agentsfleet fleet steer`, or change what counts as done in the browser.",
+    )] {
         let script = Script::new([]);
         let engine = super::super::super::tests::engine(vec![], &script);
         let mut this_run = assigned_run(&[], 16_384);

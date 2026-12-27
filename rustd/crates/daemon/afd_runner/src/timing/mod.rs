@@ -35,7 +35,7 @@ pub const HEARTBEAT_INTERVAL: Duration = HOST_HEARTBEAT_INTERVAL;
 
 /// Continuous healthy native heartbeats required to lift automatic quarantine.
 // limit: RN13
-pub const UNCORDON_AFTER: Duration = HEARTBEAT_INTERVAL.saturating_mul(3);
+pub const UNCORDON_AFTER: Duration = HEARTBEAT_INTERVAL.saturating_mul(2);
 
 /// The default of `[runner.sandboxes] max_idle_park_seconds`.
 // limit: RN08

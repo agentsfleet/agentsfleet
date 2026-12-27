@@ -93,17 +93,22 @@ pub(super) enum Failure {
 
 /// Sorts a failed call into what the caller should do about it.
 ///
-/// A 401 or 404 is the installation being gone, which is a reconnect. Anything
-/// at or above 500, and anything unanswered, is the vendor or the network,
-/// which is worth retrying. Every other status, a success body that will not
-/// decode, and a request that could not be built, is permanent.
+/// A 401 or 404 is the installation being gone, which is a reconnect. A 408,
+/// 429, anything at or above 500, and anything unanswered, is the vendor or
+/// the network, which is worth retrying. Every other status, a success body
+/// that will not decode, and a request that could not be built, is permanent.
 impl From<Failure> for Outcome {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::Status(StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND) => {
                 Self::ReconnectRequired
             }
-            Failure::Status(status) if status.is_server_error() => {
+            Failure::Status(status)
+                if matches!(
+                    status,
+                    StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+                ) || status.is_server_error() =>
+            {
                 Self::MintFailed(Retry::Transient)
             }
             Failure::Unanswered => Self::MintFailed(Retry::Transient),

@@ -46,22 +46,39 @@ test.each(["CERT_HAS_EXPIRED", "ERR_INVALID_URL"])("event polling surfaces perma
   expect(reads).toBe(1);
 });
 
-test.each(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENOTFOUND", "ECONNRESET"])("offline detail read surfaces %s without another read", async code => {
+test.each(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENOTFOUND", "ECONNRESET"])("event polling retries transient network failure %s on the next tick", async code => {
   let reads = 0;
   const config = cliConfigFromValuesLayer({apiUrl: "https://api.test.local", fetchImpl: async () => {
     reads++;
     if (reads === 1) throw Object.assign(new TypeError("fetch failed"), {code});
     return Response.json({turn_id: TURN_ID, status: "processed"});
   }});
-  const result = await Effect.runPromiseExit(
-    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN)).pipe(
+  const result = await Effect.runPromise(
+    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), undefined, undefined, 1).pipe(
       Effect.provide(httpClientLayer), Effect.provide(config), Effect.provide(Layer.succeed(Output, outputDouble())),
     ),
   );
-  const error = Exit.isFailure(result) ? Option.getOrNull(Cause.findErrorOption(result.cause)) : null;
-  expect(error).toBeInstanceOf(NetworkError);
-  expect(error).toMatchObject({transient: true});
-  expect(reads).toBe(1);
+  expect(result).toEqual({kind: "complete", status: "processed", turnId: TURN_ID, savedTurn: {turn_id: TURN_ID, status: "processed"}});
+  expect(reads).toBe(2);
+});
+
+test.each([502, 503, 504] as const)("event polling retries transient HTTP %s on the next tick instead of aborting", async status => {
+  let reads = 0;
+  const http = Layer.succeed(HttpClient, {
+    request: <T>() => {
+      reads++;
+      return reads === 1
+        ? Effect.fail(new ServerError({status, transient: true, detail: "gateway blip", suggestion: "retry", code: `HTTP_${status}`, requestId: null}))
+        : Effect.succeed({turn_id: TURN_ID, status: "processed"} as T);
+    },
+  });
+  const result = await Effect.runPromise(
+    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), undefined, undefined, 1).pipe(
+      Effect.provide(Layer.merge(http, Layer.succeed(Output, outputDouble()))),
+    ),
+  );
+  expect(result).toEqual({kind: "complete", status: "processed", turnId: TURN_ID, savedTurn: {turn_id: TURN_ID, status: "processed"}});
+  expect(reads).toBe(2);
 });
 
 test("event polling respects the server's retry opt-out", async () => {

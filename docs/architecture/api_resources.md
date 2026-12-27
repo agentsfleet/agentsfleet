@@ -96,14 +96,13 @@ The daemon returns `200` with the original fleet and `"replayed": true`.
 | Retry keys | Put `operation_id` in the request body. `POST W/fleets` requires it. `POST F/messages` accepts it for safe retries. |
 
 For `POST W/fleets`, the daemon checks access before looking up the original request for that person and workspace.
-The retry window defaults to 24 hours.
-To change it, set `[fleet.create] replay_window_hours` in the [configuration](./config_reference.md).
+The retry window is 24 hours (`AU09` in the [configuration reference](./config_reference.md)).
 
 Reusing the key with a different body returns `409 UZ-FLEET-004`.
 Retrying after someone deletes the fleet returns `410 UZ-FLEET-006` while the receipt is valid.
 
 Keep each text-only message between 1 and 1,048,576 characters (`af_validate::TEXT_MAX_CHARS`).
-When attaching files via `multipart/form-data`, `message` may be empty.
+When attaching files via `multipart/form-data`, or referencing existing fleet files via JSON `upload_ids` on `POST F/messages`, `message` may be empty.
 The daemon rejects longer messages with `UZ-REQ-004`.
 
 `POST W/fleets` and `POST F/messages` accept `application/json` or `multipart/form-data`.

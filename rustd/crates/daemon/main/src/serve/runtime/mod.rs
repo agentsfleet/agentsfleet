@@ -98,11 +98,9 @@ async fn open_identity(
     database: &Db,
 ) -> Result<crate::identity::Identity, BootFailure> {
     #[cfg(feature = "test-util")]
-    let identity_timing = config
-        .identity_timing
-        .unwrap_or_else(|| config.runtime.operations.tuning.identity());
+    let identity_timing = config.identity_timing.unwrap_or_default();
     #[cfg(not(feature = "test-util"))]
-    let identity_timing = config.runtime.operations.tuning.identity();
+    let identity_timing = crate::identity::Timing::default();
     crate::identity::Identity::open(config.identity(), identity_timing, database, Entropy::new())
         .await
 }
@@ -199,7 +197,7 @@ async fn open_broker(
         &afd_vault::Vault::new(database.clone(), Arc::clone(kek), Entropy::new()),
         config.platform_admin_workspace(),
         client,
-        config.runtime.operations.tuning.minting(),
+        crate::credentials::Minting::default(),
     )
     .await;
     #[cfg(feature = "test-util")]

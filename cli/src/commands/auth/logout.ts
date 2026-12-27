@@ -8,13 +8,9 @@ import { clearDistinctId } from "../../services/telemetry/identity.ts";
 import { CliConfig } from "../../services/config.ts";
 import { Credentials, runWithRefreshLock } from "../../services/credentials.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
-import { ValidationError, type CliError } from "../../errors/index.ts";
+import type { CliError } from "../../errors/index.ts";
 import { EVT_LOGOUT_COMPLETED } from "../../constants/analytics-events.ts";
-import { revokeRefreshToken } from "./login-oauth.ts";
-
-export interface LogoutFlags {
-  readonly all: boolean;
-}
+import { revokeRefreshToken } from "./login-oauth-refresh.ts";
 
 const LOGGED_OUT = "Logged out" as const;
 const STATUS_OK = "ok" as const;
@@ -41,23 +37,12 @@ const renderLogoutOutcome = (
     yield* output.success("logout complete");
   });
 
-const rejectAllFlag: Effect.Effect<never, ValidationError, never> = Effect.fail(
-  new ValidationError({
-    detail: "`--all` is not accepted",
-    suggestion:
-      "`agentsfleet logout` already revokes this machine's credential — drop the flag",
-  }),
-);
-
-export const logoutEffect = (
-  flags: LogoutFlags = { all: false },
-): Effect.Effect<
+export const logoutEffect = (): Effect.Effect<
   void,
   CliError,
   CliConfig | Credentials | Output | Analytics
 > =>
   Effect.gen(function* () {
-    if (flags.all) return yield* rejectAllFlag;
     const config = yield* CliConfig;
     const credentials = yield* Credentials;
     const analytics = yield* Analytics;

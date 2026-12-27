@@ -103,21 +103,34 @@ impl Error {
         }
     }
 
-    /// Whether this decision failed before a physical request could be sent.
+    /// Whether this decision failed before a physical request could be sent,
+    /// including egress/SSRF blocks (`BlockedAddress`).
     #[must_use]
-    pub const fn decision_not_sent(&self) -> bool {
+    pub fn decision_not_sent(&self) -> bool {
+        match self.kind() {
+            ErrorKind::DecisionEndpoint { .. }
+            | ErrorKind::DecisionBuild { .. }
+            | ErrorKind::DecisionPreflight { .. }
+            | ErrorKind::BlockedEndpoint
+            | ErrorKind::Configuration { .. }
+            | ErrorKind::Route { .. }
+            | ErrorKind::Bounds { .. }
+            | ErrorKind::Url { .. }
+            | ErrorKind::Endpoint
+            | ErrorKind::DecisionCapabilities
+            | ErrorKind::Unroutable { .. } => true,
+            ErrorKind::Lost { source } => af_egress::blocked_address(source.as_ref()),
+            _ => false,
+        }
+    }
+
+    /// Whether a decision response arrived over HTTP but could not be parsed or
+    /// exceeded the wire response bound.
+    #[must_use]
+    pub const fn decision_response_invalid(&self) -> bool {
         matches!(
             self.kind(),
-            ErrorKind::DecisionEndpoint { .. }
-                | ErrorKind::DecisionBuild { .. }
-                | ErrorKind::DecisionPreflight { .. }
-                | ErrorKind::Configuration { .. }
-                | ErrorKind::Route { .. }
-                | ErrorKind::Bounds { .. }
-                | ErrorKind::Url { .. }
-                | ErrorKind::Endpoint
-                | ErrorKind::DecisionCapabilities
-                | ErrorKind::Unroutable { .. }
+            ErrorKind::DecisionOversize | ErrorKind::Unreadable { .. }
         )
     }
 

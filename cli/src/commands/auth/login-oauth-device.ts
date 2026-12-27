@@ -94,42 +94,44 @@ export const pollDeviceToken = (
   signal?: AbortSignal,
   sleepFn: SleepFn = defaultSleep,
 ): Effect.Effect<OAuthTokens, CliError> =>
-  Effect.tryPromise({
-    try: async (): Promise<OAuthTokens> => {
-      let intervalSec = Math.max(1, auth.interval);
-      const deadline = Date.now() + auth.expires_in * 1000;
-      const tokenUrl = cfg.endpoints?.tokenEndpoint ?? `${trimSlash(cfg.issuer)}/oauth/token`;
-      while (Date.now() < deadline) {
-        if (signal?.aborted) {
-          throw new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN });
-        }
-        await sleepFn(intervalSec * 1000, signal).catch(() => {
-          throw new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN });
-        });
-        const { status, body } = await postOAuthForm(
+  Effect.gen(function* () {
+    let intervalSec = Math.max(1, auth.interval);
+    const deadline = Date.now() + auth.expires_in * 1000;
+    const tokenUrl = cfg.endpoints?.tokenEndpoint ?? `${trimSlash(cfg.issuer)}/oauth/token`;
+    while (Date.now() < deadline) {
+      if (signal?.aborted) {
+        return yield* Effect.fail(new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN }));
+      }
+      yield* Effect.tryPromise({
+        try: () => sleepFn(intervalSec * 1000, signal),
+        catch: () => new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN }),
+      });
+      const response = yield* Effect.promise(() =>
+        postOAuthForm(
           fetchFn,
           tokenUrl,
           { grant_type: DEVICE_GRANT_TYPE, client_id: cfg.client_id, device_code: auth.device_code },
           signal,
-        );
-        const tokens = extractOAuthTokens(status, body);
-        if (tokens !== null) return tokens;
-        const outcome = classifyDevicePollError(status, body);
-        if (outcome === "pending") continue;
-        if (outcome === "slow_down") {
-          intervalSec += SLOW_DOWN_INCREMENT_SECONDS;
-          continue;
+        ).catch(() => null),
+      );
+      if (response === null) {
+        if (signal?.aborted) {
+          return yield* Effect.fail(new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN }));
         }
-        throw outcome;
+        intervalSec += SLOW_DOWN_INCREMENT_SECONDS;
+        continue;
       }
-      throw oauthAuthError(DETAIL_DEVICE_CODE_EXPIRED, ERR_DEVICE_CODE_EXPIRED);
-    },
-    catch: (err): CliError =>
-      err instanceof AuthError || err instanceof InterruptedError || err instanceof SessionAbortedError
-        ? err
-        : signal?.aborted
-          ? new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN })
-          : oauthAuthError(`device login failed: ${err instanceof Error ? err.message : String(err)}`),
+      const tokens = extractOAuthTokens(response.status, response.body);
+      if (tokens !== null) return tokens;
+      const outcome = classifyDevicePollError(response.status, response.body);
+      if (outcome === "pending") continue;
+      if (outcome === "slow_down") {
+        intervalSec += SLOW_DOWN_INCREMENT_SECONDS;
+        continue;
+      }
+      return yield* Effect.fail(outcome);
+    }
+    return yield* Effect.fail(oauthAuthError(DETAIL_DEVICE_CODE_EXPIRED, ERR_DEVICE_CODE_EXPIRED));
   });
 
 const decodeDeviceAuthorization = (
@@ -190,5 +192,6 @@ const classifyDevicePollError = (
   if (errCode === "expired_token") {
     return oauthAuthError(DETAIL_DEVICE_CODE_EXPIRED, ERR_DEVICE_CODE_EXPIRED);
   }
+  if (status === 408 || status === 429 || status >= 500) return "slow_down";
   return oauthAuthError(oauthErrorDetail(body, `device token exchange failed (HTTP ${status})`));
 };

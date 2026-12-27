@@ -38,7 +38,6 @@ async function bootReload(
   vi.stubGlobal("window", win);
   vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-  vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
   const mod = await import("../lib/analytics/posthog");
   await mod.initAnalytics(() => ({ id: "user_B", email: "b@example.test" }));
   mod.trackAppEvent("navigation_clicked", { source: "nav", surface: "app" });
@@ -134,7 +133,6 @@ describe("posthog init privacy defaults and identity isolation", () => {
     vi.stubGlobal("window", makeWindow("/w/ws_1/fleets"));
     vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-    vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
 
     const mod = await import("../lib/analytics/posthog");
     await mod.initAnalytics();
@@ -186,7 +184,6 @@ describe("posthog init privacy defaults and identity isolation", () => {
       vi.stubGlobal("window", sharedWindow);
       vi.stubGlobal("requestIdleCallback", (cb: () => void) => { cb(); return 1; });
       vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-      vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENABLED", "true");
 
       const mod = await import("../lib/analytics/posthog");
       const pending = mod.initAnalytics(() => ({ id: "user_B", email: "b@example.test" }));

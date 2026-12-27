@@ -295,3 +295,41 @@ fn should_drop_missing_or_unsupported_inbound_fields() {
         ));
     }
 }
+
+#[test]
+fn linear_oversized_webhook_id_is_deterministically_hashed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let short_id = "wh_01920000";
+    let short_payload = json!({
+        "organizationId": "team",
+        "type": "Issue",
+        "webhookId": short_id,
+        "data": { "id": "doc-7", "title": "Docs" }
+    });
+    let short_raw = serde_json::to_vec(&short_payload)?;
+    let ParsedInbound::Accept(short_event) =
+        parse(Provider::Linear, &short_payload, &short_raw, None)
+    else {
+        return Err("expected short webhookId to be accepted".into());
+    };
+    assert_eq!(short_event.event_id, short_id);
+
+    let long_id = "w".repeat(3_000);
+    let long_payload = json!({
+        "organizationId": "team",
+        "type": "Issue",
+        "webhookId": long_id,
+        "data": { "id": "doc-7", "title": "Docs" }
+    });
+    let long_raw = serde_json::to_vec(&long_payload)?;
+    let ParsedInbound::Accept(long_event) = parse(Provider::Linear, &long_payload, &long_raw, None)
+    else {
+        return Err("expected oversized webhookId to be accepted".into());
+    };
+    assert_eq!(long_event.event_id.len(), 64);
+    assert_eq!(
+        long_event.event_id,
+        afd_ingress::replay_id(long_id.as_bytes())
+    );
+    Ok(())
+}

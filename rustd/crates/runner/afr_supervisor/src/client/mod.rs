@@ -153,18 +153,40 @@ impl ControlPlane {
         self
     }
 
-    /// Runs a bounded operation using this runner's checked retry settings.
+    /// Runs a bounded operation using this runner's checked retry settings,
+    /// honoring an HTTP `Retry-After` wait up to `daemon_max_backoff_ms`.
     pub(crate) async fn retrying<T, F, Fut>(&self, call: F) -> Result<T>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<T>>,
     {
+        self.retrying_when(call, is_transient_retryable).await
+    }
+
+    /// Runs a bounded operation retrying only failures matching `predicate`,
+    /// honoring an HTTP `Retry-After` wait up to `daemon_max_backoff_ms`.
+    pub(crate) async fn retrying_when<T, F, Fut, P>(&self, call: F, predicate: P) -> Result<T>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<T>>,
+        P: FnMut(&crate::Error) -> bool,
+    {
+        let ceiling =
+            std::time::Duration::from_millis(self.runtime.settings().daemon_max_backoff_ms);
         call.retry(
             self.runtime
                 .backoff()
                 .with_max_times(self.runtime.attempts() - 1),
         )
-        .when(crate::Error::is_retryable)
+        .when(predicate)
+        .adjust(|error: &crate::Error, dur: Option<std::time::Duration>| {
+            let backoff = dur?;
+            Some(
+                error
+                    .retry_after()
+                    .map_or(backoff, |asked| asked.min(ceiling)),
+            )
+        })
         .await
     }
 
@@ -207,18 +229,30 @@ impl ControlPlane {
             memory_path(run_id),
             paths::RUNNER_MEMORY_RECALL_SUFFIX
         ));
-        self.send_json(Verb::Recall, path, request).await
+        self.send_json_retrying(Verb::Recall, path, request).await
     }
 
     /// Mints a scoped credential for a held run.
     pub(crate) async fn mint(&self, request: &MintCredentialRequest<'_>) -> Result<Body> {
         let path = Cow::Borrowed(paths::RUNNER_CREDENTIALS_MINT);
-        self.send_json(Verb::Mint, path, request).await
+        self.send_json_retrying(Verb::Mint, path, request).await
     }
 
     /// Reads this runner's own row.
     pub(crate) async fn me(&self) -> Result<Body> {
-        self.send(Verb::Me, Cow::Borrowed(paths::RUNNER_SELF), None)
+        self.retrying(|| self.send(Verb::Me, Cow::Borrowed(paths::RUNNER_SELF), None))
+            .await
+    }
+
+    /// Serializes `body` once and sends it through [`Self::retrying`].
+    async fn send_json_retrying<T: Serialize + Sync>(
+        &self,
+        verb: Verb,
+        path: Cow<'static, str>,
+        body: &T,
+    ) -> Result<Body> {
+        let bytes = Bytes::from(serde_json::to_vec(body).map_err(error::encode)?);
+        self.retrying(|| self.send(verb, path.clone(), Some(bytes.clone())))
             .await
     }
 
@@ -258,6 +292,19 @@ impl ControlPlane {
             }
         }
     }
+}
+
+/// Transient transport or server blips worth retrying; explicit unconfigured
+/// platform/storage domain codes fail fast.
+fn is_transient_retryable(error: &crate::Error) -> bool {
+    error.is_retryable()
+        && !matches!(
+            error.problem_code(),
+            Some(
+                af_core::error_code::DURABLE_TASK_STORAGE_UNAVAILABLE
+                    | af_core::error_code::PROVIDER_PLATFORM_KEY_MISSING
+            )
+        )
 }
 
 /// A path under one held run.

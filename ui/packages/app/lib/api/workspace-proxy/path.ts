@@ -23,8 +23,7 @@ const GITHUB_SEGMENT = /^(?!\.+$)[A-Za-z0-9_.-]{1,100}$/;
 // leaves '.' intact, so an empty or dot-only key would dot-normalize inside
 // fetch and steer the minted token at another path.
 const MEMORY_KEY = /^(?!\.*$)/;
-/** `bodyless`: a POST action that takes no body, so the proxy forwards none and asks for no JSON media type. */
-type MatchedRoute = {readonly query: readonly string[]; readonly bodyless?: boolean; readonly bodyLimit?: number};
+type MatchedRoute = {readonly query: readonly string[]; readonly bodyLimit?: number};
 const ORDINARY: MatchedRoute = {query: []};
 const PAGED: MatchedRoute = {query: PAGE};
 const MODELS: MatchedRoute = {query: [...PAGE, "purpose"]};

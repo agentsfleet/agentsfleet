@@ -52,7 +52,7 @@ pub struct IdentityConfig {
     pub mcp: Option<McpConfig>,
     /// An explicit key-set endpoint, when the derived or discovered one is not wanted.
     pub jwks_url: Option<Box<str>>,
-    /// The explicit identity route; direct unless a trusted proxy was configured.
+    /// The direct identity HTTP transport.
     pub transport: afd_identity::Transport,
 }
 

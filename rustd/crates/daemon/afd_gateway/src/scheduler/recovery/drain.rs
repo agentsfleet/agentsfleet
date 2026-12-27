@@ -19,6 +19,16 @@ struct Host {
     extra_pages: usize,
 }
 
+/// Outcome of advancing one host after a recovery assignment.
+enum Step {
+    /// Re-enqueue the host for another recovery assignment.
+    Continue,
+    /// The host drained cleanly, spent its credits, or errored.
+    Done,
+    /// The host hit [`EXTRA_PAGES_PER_HOST`] while work remained deferred.
+    Yielded,
+}
+
 impl Host {
     fn new(connection: Arc<ConnectionHandle>) -> Self {
         let credits = connection.snapshot.lock().credits;
@@ -38,28 +48,38 @@ impl Host {
         self.credits > 0 && self.connection.snapshot.lock().credits > 0
     }
 
-    fn advance(&mut self, outcome: Result<AssignOutcome>) -> bool {
+    fn advance(&mut self, outcome: Result<AssignOutcome>) -> Step {
         match outcome {
             Ok(AssignOutcome::Issued) => self.credits -= 1,
             Ok(AssignOutcome::Deferred) if self.extra_pages > 0 => self.extra_pages -= 1,
-            Ok(AssignOutcome::Empty | AssignOutcome::Deferred) => return false,
+            Ok(AssignOutcome::Deferred) => return Step::Yielded,
+            Ok(AssignOutcome::Empty) => return Step::Done,
             Err(failure) => {
                 // The connection may have committed a run before its reply was lost.
                 Gateway::observe(&failure, Operation::Assign);
-                return false;
+                return Step::Done;
             }
         }
-        self.ready()
+        if self.ready() {
+            Step::Continue
+        } else {
+            Step::Done
+        }
     }
 }
 
+/// Drains credited connections for a recovery pass.
+///
+/// Returns `true` when every host drained cleanly and `false` when cancelled
+/// or when any host yielded at [`EXTRA_PAGES_PER_HOST`].
 pub(super) async fn drain(
     connections: Vec<Arc<ConnectionHandle>>,
     assignments: usize,
     stop: &CancellationToken,
-) {
+) -> bool {
     let mut queue: VecDeque<_> = connections.into_iter().map(Host::new).collect();
     let mut running = FuturesUnordered::new();
+    let mut all_drained = true;
     loop {
         while running.len() < assignments {
             let Some(host) = queue.pop_front() else { break };
@@ -69,14 +89,16 @@ pub(super) async fn drain(
         }
         let next = tokio::select! {
             biased;
-            () = stop.cancelled() => return,
+            () = stop.cancelled() => return false,
             next = running.next() => next,
         };
         let Some((mut host, outcome)) = next else {
-            return;
+            return all_drained;
         };
-        if host.advance(outcome) {
-            queue.push_back(host);
+        match host.advance(outcome) {
+            Step::Continue => queue.push_back(host),
+            Step::Done => {}
+            Step::Yielded => all_drained = false,
         }
     }
 }

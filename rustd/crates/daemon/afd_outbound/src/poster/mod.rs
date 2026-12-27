@@ -15,6 +15,7 @@
 //! that instead of a reviewer.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use crate::delivery::Outgoing;
 use afd_app::Provider;
@@ -30,10 +31,29 @@ pub enum Verdict {
     /// It might work later: a rate limit, a 5xx, a transport failure, a
     /// deadline. Worth another attempt on the backoff schedule.
     Retryable,
+    /// Retryable, with a vendor-supplied `Retry-After` delay hint.
+    RetryAfter(Duration),
     /// It will not work later: a revoked token, a channel that is gone, a
     /// scope that was never granted, a job this daemon cannot route. Retrying
     /// spends the vendor's budget and the operator's attention for nothing.
     Permanent,
+}
+
+impl Verdict {
+    /// Whether another attempt may succeed.
+    #[must_use]
+    pub const fn is_retryable(self) -> bool {
+        matches!(self, Self::Retryable | Self::RetryAfter(_))
+    }
+
+    /// The vendor's `Retry-After` hint, when one was carried.
+    #[must_use]
+    pub const fn retry_after(self) -> Option<Duration> {
+        match self {
+            Self::RetryAfter(wait) => Some(wait),
+            Self::Delivered | Self::Retryable | Self::Permanent => None,
+        }
+    }
 }
 
 /// Whether an earlier attempt at this answer might already have landed.
@@ -238,14 +258,22 @@ where
             // The verdict rides the `Err` so `when` can read it: `backon`
             // decides from the failure value, and collapsing the two failures
             // to one would retry a revoked token three times.
-            other @ (Verdict::Retryable | Verdict::Permanent) => Err(other),
+            other @ (Verdict::Retryable | Verdict::RetryAfter(_) | Verdict::Permanent) => {
+                Err(other)
+            }
         }
     };
 
     attempt
         .retry(policy.schedule())
-        .when(|verdict: &Verdict| *verdict == Verdict::Retryable && !token.is_cancelled())
-        .notify(|verdict: &Verdict, delay: std::time::Duration| {
+        .when(|verdict: &Verdict| {
+            verdict.is_retryable()
+                && !token.is_cancelled()
+                && verdict
+                    .retry_after()
+                    .is_none_or(|wait| wait <= policy.max_inline_delay())
+        })
+        .notify(|verdict: &Verdict, delay: Duration| {
             // Hoisted: see the `tracing` note in the workspace Cargo.toml.
             let provider = job.provider.as_str();
             let delay_ms = delay.as_millis();

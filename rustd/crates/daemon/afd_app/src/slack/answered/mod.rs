@@ -197,9 +197,9 @@ pub struct Check<'a> {
 ///
 /// Only a message `author` posted counts: the bot user the grant recorded.
 /// Read through `check.api_base` ([`super::SLACK_API_BASE`] in a deployment)
-/// under `deadline` (the deployment's `[apps.slack]
-/// answer_check_timeout_seconds`), starting at [`since`] the marker's event,
-/// and stopping at the first page that shows the marker.
+/// under `deadline` ([`ANSWER_CHECK_DEADLINE`] by default), starting at
+/// [`since`] the marker's event, and stopping at the first page that shows the
+/// marker.
 ///
 /// # Errors
 /// The [`Unavailable`] reason the thread could not be read for; the caller

@@ -79,11 +79,14 @@ describe("read-path failures — server 5xx boundedness", () => {
     });
   });
 
-  test("503 UZ-API-002 surfaces on the first round-trip", async () => {
+  test("503 UZ-API-002 retries once on transient unavailability and surfaces if still unavailable", async () => {
     await authedRead(async () => {
       const routes: MockRoutes = {
         [READ_ROUTE]: () =>
-          jsonResponse(503, errorEnvelope("UZ-API-002", "Event-stream capacity reached")),
+          new Response(
+            JSON.stringify(errorEnvelope("UZ-API-002", "Event-stream capacity reached")),
+            { status: 503, headers: { "content-type": "application/json", "Retry-After": "0" } },
+          ),
       };
       await withMockApi(routes, async (apiUrl, calls) => {
         const out = bufferStream();
@@ -97,7 +100,7 @@ describe("read-path failures — server 5xx boundedness", () => {
         const text = err.read();
         expect(text).toContain("UZ-API-002");
         expect(text).toContain("Event-stream capacity reached");
-        expect(calls).toHaveLength(SINGLE_ROUND_TRIP);
+        expect(calls).toHaveLength(2);
         // Every recorded call hit the read path (no stray routes).
         expect(calls.every((c) => c.method === "GET" && c.path === READ_PATH)).toBe(true);
       });

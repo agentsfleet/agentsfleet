@@ -12,11 +12,6 @@ pub(super) fn collect(settings: &garde::Valid<ConfigToml>) -> Values {
     runner(&mut values, settings);
     identity(&mut values, settings);
     telemetry(&mut values, settings);
-    insert(
-        &mut values,
-        crate::preflight::runtime::CHECKPOINT_CIPHER_KNOB,
-        settings.checkpoint.cipher.map(<&str>::from),
-    );
     if let Some(storage) = &settings.checkpoint.storage {
         let storage = serde_json::json!({
             "endpoint": storage.endpoint,
@@ -146,7 +141,6 @@ fn telemetry(values: &mut Values, settings: &ConfigToml) {
         "AGENTSFLEET_LOG_LEVEL",
         telemetry.log_level.as_ref(),
     );
-    insert(values, "POSTHOG_HOST", telemetry.posthog_host.as_ref());
     insert(
         values,
         "OTEL_EXPORTER_OTLP_ENDPOINT",

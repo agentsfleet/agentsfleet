@@ -145,7 +145,7 @@ describe("billingShowEffectFromArgs — request shape and validation", () => {
       limit: undefined,
       cursor: undefined,
     }).pipe(
-      Effect.provide(configLayer()),
+      Effect.provide(configLayer({ dashboardUrl: "https://app-dev.agentsfleet.net/" })),
       Effect.provide(credentialsLayer()),
       Effect.provide(
         httpClientLayer((path) => {
@@ -163,7 +163,9 @@ describe("billingShowEffectFromArgs — request shape and validation", () => {
     await runWith(program);
     expect(rec.stdout.join("\n")).toContain("Balance  $4.71");
     expect(rec.stdout.join("\n")).toMatch(/No billable activity recorded yet\./);
-    expect(rec.stdout.join("\n")).toMatch(/Out of credits\? See /);
+    expect(rec.stdout.join("\n")).toContain(
+      "ⓘ Out of credits? See https://app-dev.agentsfleet.net/settings/billing",
+    );
   });
 
   test("exhausted balance surfaces explicit warning on stderr", async () => {
@@ -172,7 +174,7 @@ describe("billingShowEffectFromArgs — request shape and validation", () => {
       limit: undefined,
       cursor: undefined,
     }).pipe(
-      Effect.provide(configLayer()),
+      Effect.provide(configLayer({ dashboardUrl: "https://dash.selfhosted.test" })),
       Effect.provide(credentialsLayer()),
       Effect.provide(
         httpClientLayer((path) => {
@@ -189,7 +191,9 @@ describe("billingShowEffectFromArgs — request shape and validation", () => {
     );
     await runWith(program);
     expect(
-      rec.stderr.some((line) => /⚠ Out of credits\. See /.test(line)),
+      rec.stderr.some((line) =>
+        line.includes("⚠ Out of credits. See https://dash.selfhosted.test/settings/billing"),
+      ),
     ).toBe(true);
   });
 });

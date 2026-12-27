@@ -115,8 +115,8 @@ impl std::fmt::Debug for CheckpointKeys {
 }
 
 impl CheckpointKeys {
-    /// Built once at boot from `[checkpoint] cipher`, and says so when the
-    /// deployment seals nothing.
+    /// Built once at boot with `cipher`, and says so when the deployment seals
+    /// nothing.
     #[must_use]
     pub fn new(database: afd_db::Db, vault: Vault, cipher: CheckpointCipher) -> Self {
         if cipher == CheckpointCipher::Plain {

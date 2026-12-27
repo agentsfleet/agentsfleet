@@ -15,8 +15,8 @@ executable: false
 A checkpoint saves the conversation and, when the run uses a sandbox, its workspace files.
 The runner can restore the files on a new host, but it cannot resume a running test process.
 
-Development and production save checkpoints with `resume_from_checkpoint` on.
-With it off, the default, the daemon skips interrupted chat turns that have a committed checkpoint.
+Development and production save checkpoints with `resume_from_checkpoint` on (the default).
+With it off, the daemon skips interrupted chat turns that have a committed checkpoint.
 [Durable tasks](durable_tasks.md#recovery-after-worker-loss) restore the latest compatible checkpoint in a fresh sandbox.
 
 | Question | Answer |
@@ -25,9 +25,9 @@ With it off, the default, the daemon skips interrupted chat turns that have a co
 | Who owns it | One execution lane (`runner.checkpoints.thread_id NOT NULL` referencing `loops.threads`, covering chat, durable task, and subagent lanes uniformly) |
 | Where history lives | Sealed under the workspace's checkpoint key, in Postgres |
 | Where files live | Sealed objects in Cloudflare R2 object storage, configured by `[checkpoint.storage]` |
-| What seals them | Each workspace keeps one checkpoint key in its vault. `[checkpoint] cipher` selects the cipher. |
+| What seals them | Each workspace keeps one checkpoint key in its vault, using `aes_256_gcm`. |
 | Who moves the bytes | The runner's supervisor, through short-lived signed links the daemon issues |
-| What turns resume on | `[runner.recovery] resume_from_checkpoint`: `false` by default, `true` in both deployments |
+| What turns resume on | `[runner.recovery] resume_from_checkpoint`: `true` by default |
 
 ## Why it exists
 
@@ -277,9 +277,8 @@ The workspace uses the stored key directly for file chunks, conversation history
 It derives no additional keys, and checkpoint tables store none.
 Each object has its own random 96-bit nonce because objects share the workspace key.
 
-The [cipher setting](../../rustd/crates/foundation/af_crypto/src/checkpoint.rs) `[checkpoint] cipher` defaults to `aes_256_gcm`.
-For measurements without encryption, `plain` stores unencrypted bytes and logs `checkpoint_cipher_plain` at startup.
-Restores use the cipher recorded on each checkpoint and object, even after a configuration change.
+New saves always seal with `aes_256_gcm` ([checkpoint cipher](../../rustd/crates/foundation/af_crypto/src/checkpoint.rs)).
+Restores read the cipher recorded on each checkpoint and object.
 
 For each authorized transfer, the daemon gives the supervisor the key, cipher and registered nonce.
 The supervisor compresses a chunk with Lempel-Ziv 4 (LZ4) only when compression saves space.
@@ -400,7 +399,7 @@ The [development notes](../development.md#recovery-bench-on-a-rig) show the comm
 - A replacement restores files through the temporary host directory. `Snapshots::restore` cannot read a daemon checkpoint directly.
 - The [`checkpoint_maintenance` worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs) sleeps with zero idle polling on `af.checkpoint.maintenance.wake` and the next due deadline.
   Failed bucket deletes retry after five minutes.
-  It removes expired generations and unreferenced objects after `orphan_after_minutes`, keeping any parent a live delta needs.
+  It removes expired generations and unreferenced objects after 60 minutes (`FS13`), keeping any parent a live delta needs.
 - Each save has an upload limit. The workspace has no total storage quota.
 - Signed links stay valid until expiry. Stopping a run blocks publication, and the sandbox never receives a link or key.
 - The daemon has no master-key rotation command. Workspace key rotation deletes existing checkpoints.
@@ -411,5 +410,5 @@ The [development notes](../development.md#recovery-bench-on-a-rig) show the comm
 - [Reassigning a turn after a runner fails](runner_fleet.md)
 - [Durable task lifecycle and publication checks](durable_tasks.md)
 - [Keeping a sandbox between runs](runner_execution.md)
-- [Configuration for `[checkpoint] cipher`, `[checkpoint.storage]`, `[fleet.turns.checkpoints]` and `[durable_tasks.checkpoints]`](config_reference.md)
+- [Configuration for `[checkpoint.storage]` and checkpoint limits (`FS06`–`FS16`)](config_reference.md)
 - [Sandbox storage design study](../reviews/space-sandbox/sandbox_evaluation.md)

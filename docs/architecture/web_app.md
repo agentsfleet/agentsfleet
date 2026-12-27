@@ -230,10 +230,8 @@ Subagents send `subagent_spawned`, `subagent_messaged` and `subagent_settled` up
 Background processes have two updates, `process_started` and `process_exited`.
 
 See `lib/api/turns-types.ts` and `lib/streaming/fleet-stream-lifecycle.ts` for the frame types.
-After a reconnect, the browser requests missed activity through `/live/v1/workspaces/{workspaceId}/fleets/{fleetId}/subagents`.
-This same-origin proxy calls `GET F/subagents`.
+Live Server-Sent Events (`SSE`) frames fold subagent and background-process lifecycle updates directly into the fleet stream state.
 
-`mergeLifecycleCards` removes duplicate cards using `child_lane_id` for subagents and `process_id` for background processes.
 `FleetLifecycleCards` (`components/domain/activity/tools/FleetLifecycleCards.tsx`) shows the role, workspace mode and whether the work has finished.
 It hides internal control group paths and fencing tokens.
 

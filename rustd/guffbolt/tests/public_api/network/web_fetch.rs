@@ -218,6 +218,20 @@ async fn a_fetch_without_max_chars_stops_at_the_output_budget() {
 }
 
 #[tokio::test]
+async fn a_fetch_with_explicit_max_chars_honors_it_above_the_default_budget() {
+    let hook = Canned::ok(response(200, &"x".repeat(70_000)));
+    let output = dispatch(
+        &web(&hook, &["web_fetch"]),
+        "web_fetch",
+        json!({"url":"https://docs.test/","max_chars":60_000}),
+    )
+    .await;
+    assert_eq!(output.error_code, None);
+    assert_eq!(output.text.matches('x').count(), 60_000);
+    assert!(output.text.ends_with("total 70000 chars]"));
+}
+
+#[tokio::test]
 async fn a_binary_body_is_refused_with_its_type() {
     let hook = Canned::ok(Response {
         content_type: Some("application/pdf".into()),

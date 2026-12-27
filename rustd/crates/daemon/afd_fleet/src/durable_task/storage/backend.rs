@@ -76,6 +76,10 @@ fn field_at_fault(report: &garde::Report) -> &'static str {
 /// A checkpoint bag that exists and cannot be used leaves a line saying why.
 const EVENT_BAG_UNUSABLE: &str = "checkpoint_storage_bag_unusable";
 
+/// Transient object-store retries on daemon checkpoint calls.
+// limit: FS15
+const OBJECT_STORE_MAX_RETRIES: usize = 3;
+
 impl R2CheckpointStore {
     /// A bag that cannot be used refuses the transfer; an absent one is a
     /// deployment with no storage, and a malformed one says which field.
@@ -104,8 +108,7 @@ impl R2CheckpointStore {
             .with_conditional_put(S3ConditionalPut::ETagMatch)
             .with_http_connector(Guarded(self.client.clone()))
             .with_retry(RetryConfig {
-                max_retries: 0,
-                retry_timeout: std::time::Duration::from_secs(60),
+                max_retries: OBJECT_STORE_MAX_RETRIES,
                 ..RetryConfig::default()
             })
             .build()?)

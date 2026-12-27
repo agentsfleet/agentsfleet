@@ -139,11 +139,16 @@ async fn token_request_failures_keep_their_retry_posture() {
         ));
     }
 
-    let unavailable = FakeGithub::answering((OK, HOLDS_EVERYTHING), (503, LATER)).await;
-    assert!(matches!(
-        unavailable.mint(GithubAccess::Full).await,
-        Outcome::MintFailed(Retry::Transient)
-    ));
+    for status in [408, 429, 503] {
+        let transient = FakeGithub::answering((OK, HOLDS_EVERYTHING), (status, LATER)).await;
+        assert!(
+            matches!(
+                transient.mint(GithubAccess::Full).await,
+                Outcome::MintFailed(Retry::Transient)
+            ),
+            "{status} must classify as transient"
+        );
+    }
 
     let malformed = FakeGithub::answering((OK, HOLDS_EVERYTHING), (CREATED, "not-json")).await;
     assert!(matches!(

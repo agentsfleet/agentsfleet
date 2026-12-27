@@ -1,6 +1,6 @@
-//! End-to-end build-cache trimming and restore proof over a 700 MiB untracked
-//! `target/` tree, tracked `dist/keep.txt`, and required source edit under the
-//! default 512 MiB build-cache ceiling.
+//! End-to-end build-cache eviction and restore proof over a 696 MiB untracked
+//! `target/` tree, a 4 MiB `node_modules/` cache tree, tracked `dist/keep.txt`,
+//! and required source edit under a 512 MiB build-cache ceiling.
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
@@ -205,6 +205,7 @@ impl StoreState {
 
 fn populate_workspace(root: &std::path::Path) -> crate::Result<Vec<u8>> {
     fs::create_dir_all(root.join("target"))?;
+    fs::create_dir_all(root.join("node_modules/pkg"))?;
     fs::create_dir_all(root.join("dist"))?;
     fs::create_dir_all(root.join("src"))?;
     fs::write(root.join("dist/keep.txt"), TRACKED_CONTENT)?;
@@ -212,7 +213,7 @@ fn populate_workspace(root: &std::path::Path) -> crate::Result<Vec<u8>> {
     fs::write(root.join("src/edit.rs"), &source_edit)?;
     let small_buf = vec![b'a'; SMALL_BYTES];
     for idx in 0..SMALL_FILES {
-        let mut f = File::create(root.join(format!("target/a_small_{idx:03}.o")))?;
+        let mut f = File::create(root.join(format!("node_modules/pkg/a_small_{idx:03}.o")))?;
         f.write_all(&small_buf)?;
     }
     let mut large_buf = vec![b'z'; LARGE_BYTES];
@@ -241,7 +242,10 @@ async fn test_integration_oversized_build_cache_trims_without_blocking_task() ->
     let state_for_plane = Arc::clone(&state);
     let (control, _calls) = plane(move |call| state_for_plane.lock().unwrap().answer(call));
 
-    let settings = BuildCacheSettings::default();
+    let settings = BuildCacheSettings {
+        max_bytes: 512 * 1024 * 1024,
+        ..BuildCacheSettings::default()
+    };
     let tracked = BTreeSet::from(["dist/keep.txt".to_owned(), "src/edit.rs".to_owned()]);
     let identity = id();
     let task = task();
@@ -315,9 +319,12 @@ async fn test_integration_oversized_build_cache_trims_without_blocking_task() ->
         source_edit
     );
     assert_eq!(
-        sha256_hex(&fs::read(lander.workspace().join("target/a_small_000.o"))?),
+        sha256_hex(&fs::read(
+            lander.workspace().join("node_modules/pkg/a_small_000.o")
+        )?),
         sha256_hex(&vec![b'a'; SMALL_BYTES])
     );
+    assert!(!lander.workspace().join("target/z_blob_000.bin").exists());
     assert!(!lander.workspace().join("target/z_blob_173.bin").exists());
     get_server.finish().await.unwrap();
     Ok(())
@@ -363,10 +370,10 @@ fn assert_committed_tiers(guard: &StoreState, settings: &BuildCacheSettings) {
         cache_bytes <= settings.max_bytes,
         "surviving cache fits 512 MiB cap"
     );
-    assert!(cache_paths.contains("target/a_small_000.o"));
+    assert!(cache_paths.contains("node_modules/pkg/a_small_000.o"));
     assert!(
-        !cache_paths.contains("target/z_blob_173.bin"),
-        "reverse-lexicographical tail of target/ was trimmed"
+        cache_paths.iter().all(|path| !path.starts_with("target/")),
+        "largest cache directory target/ was evicted whole without leaving partial files"
     );
 }
 
@@ -374,9 +381,10 @@ fn assert_trim_metrics(metrics: &[Recorded]) {
     assert!(
         metrics.iter().any(|item| matches!(
             item,
-            Recorded::CheckpointCacheTrimmed(CacheTrimReason::ByteCap, count) if *count == 47
+            Recorded::CheckpointCacheTrimmed(CacheTrimReason::ByteCap, count)
+                if *count == crate::byte_count(LARGE_FILES)
         )),
-        "expected byte_cap trim telemetry (47 x 4 MiB = 188 MiB), got {metrics:?}"
+        "expected byte_cap whole-directory eviction telemetry ({LARGE_FILES} files in target/), got {metrics:?}"
     );
     assert!(
         metrics.iter().any(|item| matches!(

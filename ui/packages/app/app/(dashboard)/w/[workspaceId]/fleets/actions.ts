@@ -3,9 +3,7 @@
 import { withToken, type ActionResult } from "@/lib/actions/with-token";
 import {
   deleteFleet as apiDeleteFleet,
-  listFleets as apiListFleets,
   setFleetStatus as apiSetFleetStatus,
-  type FleetListResponse,
   type FleetStatusSettable,
   type FleetStatusUpdate,
 } from "@/lib/api/fleets";
@@ -14,13 +12,6 @@ import { forgetMemory as apiForgetMemory, setMemoryAccess as apiSetMemoryAccess,
 import type {
   MemoryAccess,
 } from "@/lib/types";
-
-export async function listFleetsAction(
-  workspaceId: string,
-  opts?: { starting_after?: string; limit?: number },
-): Promise<ActionResult<FleetListResponse>> {
-  return withToken((t) => apiListFleets(workspaceId, t, opts));
-}
 
 /**
  * One turn's bodies, for a row the operator expanded.

@@ -262,7 +262,9 @@ describe("an addressed chat message", () => {
     let saved = summary(BOB, BOB_NAME);
     network.mockImplementation(async (url, init) => {
       if (url.startsWith(LIST_ROUTE)) return listOf(saved);
-      if (url.endsWith("/messages") && init?.method === "POST") return Response.json({ detail: "Unavailable" }, { status: 503 });
+      if (url.endsWith("/messages") && init?.method === "POST") {
+        return Response.json({ detail: "Unavailable" }, { status: 503, headers: { "Retry-After": "0" } });
+      }
       throw new Error(`Unexpected request: ${url}`);
     });
     const { hook } = chat();
@@ -276,13 +278,13 @@ describe("an addressed chat message", () => {
     act(() => hook.result.current.delivery.resend(entry.operationId));
     await waitFor(() => expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT));
     expect(lookups()).toEqual([BOB_LOOKUP]);
-    expect(posts().map(({ url }) => url)).toEqual([messagesOf(BOB), messagesOf(BOB)]);
+    expect(posts().map(({ url }) => url)).toEqual([messagesOf(BOB), messagesOf(BOB), messagesOf(BOB)]);
     expect(hook.result.current.ledger.writers.list()).toEqual([]);
   });
 
   it("drops a resolved address when the operator dismisses its unconfirmed send", async () => {
     network.mockImplementation(async url => url.startsWith(LIST_ROUTE)
-      ? listOf(summary(BOB, BOB_NAME)) : Response.json({}, {status: 503}));
+      ? listOf(summary(BOB, BOB_NAME)) : Response.json({}, {status: 503, headers: {"Retry-After": "0"}}));
     const {hook} = chat();
     await refused(hook, "@agentbob retry");
     const [entry] = hook.result.current.ledger.writers.list();
@@ -296,7 +298,7 @@ describe("an addressed chat message", () => {
     expect(lookups()).toEqual([BOB_LOOKUP, BOB_LOOKUP]);
     // Only the mounted, unchanged draft can reuse that pin.
     await act(async () => hook.result.current.delivery.onNew(message(entry.text)));
-    expect(posts()[1]).toEqual(posts()[0]);
+    expect(posts().at(-1)).toEqual(posts()[0]);
     expect(lookups()).toHaveLength(2);
   });
 
@@ -309,11 +311,11 @@ describe("an addressed chat message", () => {
     [409, "unrelated", PENDING_SEND_STATE.REFUSED],
   ] as const)("classifies a target refusal only from its matching status and code: %s %s", async (status, code, state) => {
     network.mockImplementation(async (url) => url.startsWith(LIST_ROUTE) ? listOf(summary(BOB, BOB_NAME))
-      : Response.json({error_code: code}, {status}));
+      : Response.json({error_code: code}, {status, headers: status === 503 ? {"Retry-After": "0"} : {}}));
     const {hook} = chat();
     await refused(hook, "@agentbob Check status");
     expect(ended(hook)).toEqual([{text: "@agentbob Check status", state}]);
-    expect(posts()).toHaveLength(1);
+    expect(posts()).toHaveLength(status === 503 ? 2 : 1);
     expect(hook.result.current.delivery.forwarded).toBeUndefined();
   });
 

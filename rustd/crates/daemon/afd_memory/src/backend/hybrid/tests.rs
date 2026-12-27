@@ -37,8 +37,8 @@ fn turn_query_text_handles_empty_and_multibyte_truncation() {
     let trimmed = turn_query_text(&long);
     assert_eq!(
         trimmed.len(),
-        8_191,
-        "whole characters, inside 8,192 tokens"
+        TURN_QUERY_MAX_BYTES - 1,
+        "whole characters, inside TURN_QUERY_MAX_BYTES"
     );
 }
 

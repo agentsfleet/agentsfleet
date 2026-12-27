@@ -21,7 +21,7 @@ impl ControlPlane {
         run: &Uuid7,
         input: &CheckpointPlanInput,
     ) -> Result<CheckpointPlan> {
-        self.send_json(
+        self.send_json_retrying(
             Verb::DurableTaskCheckpointPlan,
             path(paths::RUN_DURABLE_TASK_CHECKPOINTS, run),
             input,
@@ -37,7 +37,7 @@ impl ControlPlane {
         checkpoint: &Uuid7,
         input: &CheckpointCommitInput,
     ) -> Result<CheckpointPlan> {
-        self.send_json(
+        self.send_json_retrying(
             Verb::DurableTaskCheckpointCommit,
             checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT, run, checkpoint),
             input,
@@ -58,7 +58,7 @@ impl ControlPlane {
             checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT_PAGE, run, checkpoint)
                 .replace("{page_id}", page.as_str()),
         );
-        self.send_json(Verb::DurableTaskCheckpointPageWrite, path, input)
+        self.send_json_retrying(Verb::DurableTaskCheckpointPageWrite, path, input)
             .await?
             .decode()
     }
@@ -71,17 +71,16 @@ impl ControlPlane {
         page: &Uuid7,
         query: &CheckpointReadQuery,
     ) -> Result<CheckpointPage> {
-        let path = Cow::Owned(
-            checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT_PAGE, run, checkpoint)
-                .replace("{page_id}", page.as_str()),
+        let path = read_query(
+            Cow::Owned(
+                checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT_PAGE, run, checkpoint)
+                    .replace("{page_id}", page.as_str()),
+            ),
+            query,
         );
-        self.send(
-            Verb::DurableTaskCheckpointPage,
-            read_query(path, query),
-            None,
-        )
-        .await?
-        .decode()
+        self.retrying(|| self.send(Verb::DurableTaskCheckpointPage, path.clone(), None))
+            .await?
+            .decode()
     }
 
     /// Register bounded private plaintext identities before encryption/upload.
@@ -91,7 +90,7 @@ impl ControlPlane {
         checkpoint: &Uuid7,
         input: &CheckpointObjectsInput,
     ) -> Result<CheckpointObjectsPage> {
-        self.send_json(
+        self.send_json_retrying(
             Verb::DurableTaskCheckpointObjectsRegister,
             checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT_OBJECTS, run, checkpoint),
             input,
@@ -107,7 +106,7 @@ impl ControlPlane {
         checkpoint: &Uuid7,
         input: &CheckpointUploadsInput,
     ) -> Result<CheckpointObjectsPage> {
-        self.send_json(
+        self.send_json_retrying(
             Verb::DurableTaskCheckpointUploads,
             checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT_UPLOADS, run, checkpoint),
             input,
@@ -123,7 +122,7 @@ impl ControlPlane {
         checkpoint: &Uuid7,
         input: &CheckpointAuthorizationInput,
     ) -> Result<CheckpointAuthorizations> {
-        self.send_json(
+        self.send_json_retrying(
             Verb::DurableTaskCheckpointAuthorizations,
             checkpoint_path(
                 paths::RUN_DURABLE_TASK_CHECKPOINT_AUTHORIZATIONS,
@@ -148,7 +147,7 @@ impl ControlPlane {
             checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT_PIN, run, checkpoint)
                 .replace("{pin_id}", pin.as_str()),
         );
-        self.send_json(Verb::DurableTaskCheckpointPin, path, input)
+        self.send_json_retrying(Verb::DurableTaskCheckpointPin, path, input)
             .await?
             .decode()
     }
@@ -164,17 +163,17 @@ impl ControlPlane {
         pin: &Uuid7,
         fence: u64,
     ) -> Result<()> {
-        let path = Cow::Owned(
-            checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT_PIN, run, checkpoint)
-                .replace("{pin_id}", pin.as_str()),
+        let path = queried(
+            Cow::Owned(
+                checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT_PIN, run, checkpoint)
+                    .replace("{pin_id}", pin.as_str()),
+            ),
+            fence,
+            |_none| {},
         );
-        self.send(
-            Verb::DurableTaskCheckpointPinRelease,
-            queried(path, fence, |_none| {}),
-            None,
-        )
-        .await
-        .map(drop)
+        self.retrying(|| self.send(Verb::DurableTaskCheckpointPinRelease, path.clone(), None))
+            .await
+            .map(drop)
     }
 }
 

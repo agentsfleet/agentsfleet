@@ -78,7 +78,7 @@ pub const MCP_CREDENTIAL_SCOPE_REQUIRED: &str =
 
 /// What a caller is told about an MCP server's short name.
 pub const MCP_SLUG: &str =
-    "Slug must be 1 to 32 lowercase letters, digits or hyphens, with no hyphen at either end";
+    "Slug must be 1 to 64 lowercase letters, digits or hyphens, with no hyphen at either end";
 
 /// What a caller is told about an MCP server's display name.
 pub const MCP_DISPLAY_NAME: &str = "Display name must be 1 to 1,048,576 characters";

@@ -210,65 +210,50 @@ async fn a_blocked_answer_reports_blocked_with_its_call() -> crate::Result<()> {
 }
 
 #[tokio::test]
-async fn a_done_or_wait_that_falls_short_continues_or_reports_blocked() -> crate::Result<()> {
+async fn a_done_or_wait_that_falls_short_continues_or_waits() -> crate::Result<()> {
     // DONE with an unmet statement (0.89 under 0.90) hands back to the fleet
-    // (`Continue`) instead of blocking the person; WAIT below confidence or
-    // probability bars (0.89 under 0.90) still reports `Blocked`.
+    // (`Continue`) instead of blocking the person; WAIT proceeds as `Waiting`
+    // at any finite confidence or probability without blocking.
     let (output, requests, _) = judged_run(vec![picked("DONE", 1.0, 1.0, 0.89)], None).await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
     assert_eq!(report.disposition, DurableTaskDisposition::Continue);
     assert_eq!(requests.len(), 1);
 
-    let unsure = "Tell the fleet how to go on with `agentsfleet fleet steer`.";
     for check in [
         picked("WAIT", 1.0, 0.89, 0.0),
         picked("WAIT", 0.89, 1.0, 0.0),
     ] {
         let (output, requests, _) = judged_run(vec![check], None).await?;
-        assert!(
-            output.result.content.ends_with(unsure),
-            "{}",
-            output.result.content
-        );
         let report = output.task.ok_or_else(crate::decision::unavailable)?;
-        assert_eq!(report.disposition, DurableTaskDisposition::Blocked);
+        assert_eq!(report.disposition, DurableTaskDisposition::Waiting);
         assert_eq!(requests.len(), 1);
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn a_continue_missing_its_probability_reports_blocked_unsure() -> crate::Result<()> {
+async fn a_continue_with_lower_confidence_proceeds_without_blocking() -> crate::Result<()> {
     let (output, requests, sent) = judged_run(
         vec![picked("CONTINUE", 0.78, 0.71, 0.0)],
         Some(PRODUCTION_CONTINUE),
     )
     .await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
-    assert_eq!(report.disposition, DurableTaskDisposition::Blocked);
+    assert_eq!(report.disposition, DurableTaskDisposition::Continue);
     assert!(report.decision_call_id.is_some());
-    assert!(
-        output
-            .result
-            .content
-            .ends_with("Tell the fleet how to go on with `agentsfleet fleet steer`."),
-        "{}",
-        output.result.content
-    );
     assert_eq!(
         (requests.len(), sent),
-        (1, 1),
-        "the run stopped at the unsure check"
+        (1, 2),
+        "CONTINUE proceeds to the next model step rather than blocking"
     );
     Ok(())
 }
 
-// Value: protects=an unsure check partway through a run stops the run and
-// asks the person, whose reply wakes the task;
-// fails_when=the run keeps working on an unsure check; seam=the root loop's
-// goal check between action groups.
+// Value: protects=a CONTINUE verdict with lower confidence keeps working
+// instead of stopping mid-run; fails_when=the run blocks on finite CONTINUE
+// confidence; seam=the root loop's goal check between action groups.
 #[tokio::test]
-async fn an_unsure_check_mid_run_stops_and_asks_the_person() -> crate::Result<()> {
+async fn a_lower_confidence_continue_mid_run_proceeds_to_completion() -> crate::Result<()> {
     let (output, requests, sent) = judged_run(
         vec![
             picked("CONTINUE", 0.78, 0.71, 0.0),
@@ -278,19 +263,11 @@ async fn an_unsure_check_mid_run_stops_and_asks_the_person() -> crate::Result<()
     )
     .await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
-    assert_eq!(report.disposition, DurableTaskDisposition::Blocked);
+    assert_eq!(report.disposition, DurableTaskDisposition::Complete);
     assert_eq!(
         (requests.len(), sent),
-        (1, 1),
-        "group 2 never ran after the unsure check"
-    );
-    assert!(
-        output
-            .result
-            .content
-            .contains("Tell the fleet how to go on"),
-        "{}",
-        output.result.content
+        (2, 2),
+        "group 2 ran after CONTINUE and completed the task"
     );
     Ok(())
 }

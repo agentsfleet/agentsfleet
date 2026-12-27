@@ -259,6 +259,22 @@ pub async fn renew(database: &Db, job: &Claimed) -> Result<bool> {
     hold(database, sql::RENEW_CLAIM, job, CLAIM_TTL).await
 }
 
+/// Reschedules `job`'s next durable delivery pass after `delay`; `false` when
+/// its claim lapsed and another holder may own it.
+///
+/// # Errors
+/// Reports a database that would not answer.
+pub async fn reschedule(database: &Db, job: &Claimed, delay: Duration) -> Result<bool> {
+    // Postgres keeps intervals to microsecond precision and sqlx refuses finer
+    // sub-second nanoseconds; round up so a scheduled backoff never runs early.
+    let delay = Duration::from_micros(
+        u64::try_from(delay.as_micros())
+            .unwrap_or(u64::MAX)
+            .saturating_add(u64::from(!delay.subsec_nanos().is_multiple_of(1_000))),
+    );
+    hold(database, sql::RENEW_CLAIM, job, delay).await
+}
+
 /// Gives `job`'s claim back, claimable at once; `false` when it had lapsed.
 ///
 /// # Errors

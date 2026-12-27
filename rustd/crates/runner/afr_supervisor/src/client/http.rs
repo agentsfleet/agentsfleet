@@ -102,6 +102,7 @@ impl RunnerApi for HttpRunnerApi {
         };
         let response = request.send().await.map_err(error::transport(call.verb))?;
         let status = response.status();
+        let retry_after = af_providers::retry_after(response.headers());
         let body = response
             .bytes()
             .await
@@ -111,9 +112,19 @@ impl RunnerApi for HttpRunnerApi {
                 created: ok == StatusCode::CREATED,
                 bytes: body,
             }),
-            busy if busy.is_server_error() || busy == StatusCode::TOO_MANY_REQUESTS => Err(
-                error::unavailable_with_body(call.verb, busy.as_u16(), &body),
-            ),
+            busy if busy.is_server_error()
+                || matches!(
+                    busy,
+                    StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT
+                ) =>
+            {
+                Err(error::unavailable_with_retry_after(
+                    call.verb,
+                    busy.as_u16(),
+                    &body,
+                    retry_after,
+                ))
+            }
             refused => Err(error::refused_with_body(call.verb, refused.as_u16(), &body)),
         }
     }

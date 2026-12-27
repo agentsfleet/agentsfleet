@@ -49,6 +49,7 @@ describe("a browser request through the live proxy", () => {
     const fetch = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(response({wrong: true})); vi.stubGlobal("fetch", fetch);
     for (let attempt = 0; attempt < 2; attempt += 1) await expect(liveRequest({path: "/live/test"}, Shape, signal())).rejects.toMatchObject({status: 502});
     expect(definiteRefusal(new RequestFailed("timeout", 408))).toBe(false);
+    expect(definiteRefusal(new RequestFailed("rate limited", 429))).toBe(false);
     expect(definiteRefusal(new RequestFailed("unconfirmed", 502))).toBe(false);
     expect(definiteRefusal(new Error("offline"))).toBe(false);
     expect(losesAccess(new Error("offline"))).toBe(false);

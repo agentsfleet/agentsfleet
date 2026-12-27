@@ -29,27 +29,46 @@ pub mod openapi;
 
 use std::sync::Arc;
 
+use afd_http::handler::setup_input::TEXT_BODY_BYTES_MAX;
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{MethodRouter, delete, get, patch, post, put};
 use route::{AdminRoute, RunnerOpsRoute};
+
+/// `router`, reading request bodies up to `max` bytes in place of the
+/// default body limit: a route whose body carries text at the one ceiling
+/// (`af_validate::TEXT_MAX_CHARS`), every character at its widest escape.
+fn reading<D: OperatorPlane>(router: MethodRouter<Arc<D>>, max: usize) -> MethodRouter<Arc<D>> {
+    router.layer(DefaultBodyLimit::max(max))
+}
 
 /// Selects the runner-management handler for a platform or tenant runner route.
 pub fn runner_ops_handler_for<D: OperatorPlane>(
     verb: RunnerOpsRoute,
 ) -> Option<MethodRouter<Arc<D>>> {
     match verb {
-        RunnerOpsRoute::Register => Some(post(handler::operator::runner_register::platform::<D>)),
+        RunnerOpsRoute::Register => Some(reading(
+            post(handler::operator::runner_register::platform::<D>),
+            TEXT_BODY_BYTES_MAX,
+        )),
         RunnerOpsRoute::List => Some(get(handler::operator::runners::list::<D>)),
         RunnerOpsRoute::Get => Some(get(handler::operator::runners::detail::<D>)),
-        RunnerOpsRoute::Patch => Some(patch(handler::operator::runner_patch::handle::<D>)),
+        RunnerOpsRoute::Patch => Some(reading(
+            patch(handler::operator::runner_patch::handle::<D>),
+            TEXT_BODY_BYTES_MAX,
+        )),
         RunnerOpsRoute::Delete => Some(delete(handler::operator::runner_delete::handle::<D>)),
         RunnerOpsRoute::History => Some(get(handler::operator::events::list::<D>)),
         RunnerOpsRoute::Runs => Some(get(handler::operator::runs::list::<D>)),
-        RunnerOpsRoute::TenantRegister => {
-            Some(post(handler::operator::tenant_runners::register::<D>))
-        }
+        RunnerOpsRoute::TenantRegister => Some(reading(
+            post(handler::operator::tenant_runners::register::<D>),
+            TEXT_BODY_BYTES_MAX,
+        )),
         RunnerOpsRoute::TenantList => Some(get(handler::operator::tenant_runners::list::<D>)),
         RunnerOpsRoute::TenantGet => Some(get(handler::operator::tenant_runners::detail::<D>)),
-        RunnerOpsRoute::TenantPatch => Some(patch(handler::operator::tenant_runners::update::<D>)),
+        RunnerOpsRoute::TenantPatch => Some(reading(
+            patch(handler::operator::tenant_runners::update::<D>),
+            TEXT_BODY_BYTES_MAX,
+        )),
         RunnerOpsRoute::TenantDelete => {
             Some(delete(handler::operator::tenant_runners::delete::<D>))
         }
@@ -62,11 +81,15 @@ pub fn admin_handler_for<D: OperatorPlane>(verb: AdminRoute) -> MethodRouter<Arc
         AdminRoute::PlatformKeys => get(handler::admin::platform_keys::list::<D>)
             .merge(put(handler::admin::platform_keys::set::<D>)),
         AdminRoute::PlatformKey => delete(handler::admin::platform_keys::deactivate::<D>),
-        AdminRoute::Models => {
-            get(handler::admin::models::list::<D>).merge(post(handler::admin::models::create::<D>))
-        }
-        AdminRoute::Model => patch(handler::admin::models::update::<D>)
-            .merge(delete(handler::admin::models::delete::<D>)),
+        AdminRoute::Models => reading(
+            get(handler::admin::models::list::<D>).merge(post(handler::admin::models::create::<D>)),
+            TEXT_BODY_BYTES_MAX,
+        ),
+        AdminRoute::Model => reading(
+            patch(handler::admin::models::update::<D>)
+                .merge(delete(handler::admin::models::delete::<D>)),
+            TEXT_BODY_BYTES_MAX,
+        ),
         AdminRoute::CheckpointKeyRotate => post(handler::admin::checkpoint_key::rotate::<D>),
     }
 }

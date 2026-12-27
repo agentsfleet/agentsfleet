@@ -154,28 +154,46 @@ async fn an_access_request_a_stop_cut_short_is_not_said_to_be_unseen() -> crate:
     Ok(())
 }
 
-// Value: protects=a person reads whether the task ran out of time or was stopped;
-// fails_when=either end reports the other's words, or both the same; why_new=one
-// sentence stood for every way a run stopped; seam=the loop's budget and its stop.
+// Value: protects=slice-budget exhaustion mid-work yields cleanly as `Continue`
+// so the daemon keeps the durable task `Ready` instead of hard-blocking (`DT05`),
+// while an external stop still ends failed as stopped; fails_when=slice overrun
+// drops the report or external stop fabricates a continuation report.
 #[tokio::test(start_paused = true)]
 async fn a_run_cut_short_says_whether_its_time_ran_out_or_it_was_stopped() -> crate::Result<()> {
-    for (stopped_after, why) in [
-        (None, "the run used all of its time before it finished"),
-        (
-            Some(Duration::from_secs(1)),
-            "the run was stopped before it finished",
-        ),
-    ] {
-        let canned = vec![Canned::boxed(&RUN_COMMAND, "ok")];
-        let output = cut_short(RUN_COMMAND.name(), canned, stopped_after).await?;
+    let overrun = cut_short(
+        RUN_COMMAND.name(),
+        vec![Canned::boxed(&RUN_COMMAND, "ok")],
+        None,
+    )
+    .await?;
+    assert_eq!(
+        overrun.result.outcome,
+        crate::ResultOutcome::Completed(crate::Completed)
+    );
+    let report = overrun
+        .task
+        .as_ref()
+        .ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Continue);
+    assert_eq!(report.decision_call_id, None);
+    assert!(
+        overrun.recovery.is_some(),
+        "slice overrun keeps recovery for the next slice"
+    );
 
-        assert_eq!(
-            output.result.outcome,
-            crate::ResultOutcome::Failed(crate::Failure {
-                class: None,
-                detail: why.into(),
-            })
-        );
-    }
+    let stopped = cut_short(
+        RUN_COMMAND.name(),
+        vec![Canned::boxed(&RUN_COMMAND, "ok")],
+        Some(Duration::from_secs(1)),
+    )
+    .await?;
+    assert_eq!(
+        stopped.result.outcome,
+        crate::ResultOutcome::Failed(crate::Failure {
+            class: None,
+            detail: "the run was stopped before it finished".into(),
+        })
+    );
+    assert!(stopped.task.is_none());
     Ok(())
 }

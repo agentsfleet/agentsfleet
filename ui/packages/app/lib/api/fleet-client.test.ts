@@ -40,6 +40,26 @@ describe("creating a fleet from its first message", () => {
     stub(answer);
     await expect(createFleet(WORKSPACE, {message: "x", operation_id: OPERATION_ID}, signal())).rejects.toMatchObject(failure);
   });
+
+  it("routes text-only creation through directRawFetch first to avoid the proxy payload limit, and retries transient failures once", async () => {
+    const api = await import("@/lib/auth/browser-api");
+    const body = {message: "Large prompt", operation_id: OPERATION_ID, model_ref: MODEL_REF};
+    const direct = vi.spyOn(api, "directRawFetch")
+      .mockResolvedValueOnce(response({error_code: "UZ-API-001", user_message: "Too many requests."}, 429, {"Retry-After": "0"}))
+      .mockResolvedValueOnce(response({fleet: FLEET_DETAIL, accepted: {turn_id: TURN_ID}, replayed: false}, 201))
+      .mockResolvedValueOnce(response({fleet: {id: "not-a-uuid"}, accepted: {turn_id: TURN_ID}, replayed: false}, 201))
+      .mockResolvedValueOnce(new Response("not-json", {status: 201}));
+    const proxy = stub();
+    try {
+      expect(await createFleet(WORKSPACE, body, signal())).toEqual({fleetId: FLEET_ID, turnId: TURN_ID, replayed: false});
+      expect(direct).toHaveBeenCalledTimes(2);
+      expect(direct.mock.calls[0]?.[0]).toBe(BASE.slice(5));
+      expect(direct.mock.calls[0]?.[1]).toMatchObject({method: "POST", body: JSON.stringify(body), redirect: "error"});
+      expect(proxy).toEqual([]);
+      await expect(createFleet(WORKSPACE, body, signal())).rejects.toMatchObject({status: 502});
+      await expect(createFleet(WORKSPACE, body, signal())).rejects.toMatchObject({status: 502});
+    } finally {direct.mockRestore();}
+  });
 });
 
 describe("changing one field of a fleet", () => {
@@ -199,8 +219,10 @@ describe("direct multipart creation", () => {
   it("never sends files through the proxy when direct access is unavailable or refused", async () => {
     const api = await import("@/lib/auth/browser-api");
     const direct = vi.spyOn(api, "directFilesFetch").mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(response({user_message: "Configure upload storage"}, 503))
-      .mockResolvedValueOnce(new Response("offline", {status: 503}))
+      .mockResolvedValueOnce(response({user_message: "Configure upload storage"}, 503, {"Retry-After": "0"}))
+      .mockResolvedValueOnce(response({user_message: "Configure upload storage"}, 503, {"Retry-After": "0"}))
+      .mockResolvedValueOnce(new Response("offline", {status: 503, headers: {"Retry-After": "0"}}))
+      .mockResolvedValueOnce(new Response("offline", {status: 503, headers: {"Retry-After": "0"}}))
       .mockResolvedValueOnce(response({detail: "Uploaded file exceeds the 20 MiB limit", error_code: "UZ-REQ-002"}, 413));
     const proxy = stub();
     try {
@@ -213,6 +235,34 @@ describe("direct multipart creation", () => {
       direct.mockResolvedValueOnce(null);
       await expect(createFleet(WORKSPACE, body, controller.signal)).rejects.toMatchObject({name: "AbortError"});
       expect(proxy).toEqual([]);
+    } finally {direct.mockRestore();}
+  });
+
+  it.each([
+    ["429 UZ-API-001", response({error_code: "UZ-API-001", user_message: "Too many requests."}, 429, {"Retry-After": "0"})],
+    ["502", new Response("bad gateway", {status: 502, headers: {"Retry-After": "0"}})],
+    ["503", new Response("unavailable", {status: 503, headers: {"Retry-After": "0"}})],
+    ["504", new Response("gateway timeout", {status: 504, headers: {"Retry-After": "0"}})],
+  ])("retries direct multipart creation once on %s and succeeds on replay", async (_label, transient) => {
+    const api = await import("@/lib/auth/browser-api");
+    const direct = vi.spyOn(api, "directFilesFetch")
+      .mockResolvedValueOnce(transient)
+      .mockResolvedValueOnce(response({fleet: FLEET_DETAIL, accepted: {turn_id: TURN_ID}, replayed: true}, 200));
+    try {
+      expect(await createFleet(WORKSPACE, body, signal())).toEqual({fleetId: FLEET_ID, turnId: TURN_ID, replayed: true});
+      expect(direct).toHaveBeenCalledTimes(2);
+    } finally {direct.mockRestore();}
+  });
+
+  it("does not retry multipart creation when 429 carries another code or a Retry-After past the ceiling", async () => {
+    const api = await import("@/lib/auth/browser-api");
+    const direct = vi.spyOn(api, "directFilesFetch")
+      .mockResolvedValueOnce(response({error_code: "UZ-QUOTA-001", user_message: "Quota exhausted."}, 429, {"Retry-After": "0"}))
+      .mockResolvedValueOnce(response({error_code: "UZ-API-001", user_message: "Too many requests."}, 429, {"Retry-After": "120"}));
+    try {
+      await expect(createFleet(WORKSPACE, body, signal())).rejects.toMatchObject({status: 429, code: "UZ-QUOTA-001"});
+      await expect(createFleet(WORKSPACE, body, signal())).rejects.toMatchObject({status: 429, code: "UZ-API-001"});
+      expect(direct).toHaveBeenCalledTimes(2);
     } finally {direct.mockRestore();}
   });
 });

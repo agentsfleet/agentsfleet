@@ -68,9 +68,11 @@ pub(crate) fn message(
 pub(crate) enum Delivery {
     /// The relay accepted it, with this reply code.
     Accepted { reply: u16 },
-    /// The relay refused it — a 4xx or 5xx reply, authentication included —
+    /// The relay refused it permanently — a 5xx reply, authentication included —
     /// or TLS could not be set up; `reply` is the code when there was one.
     Refused { reply: Option<u16> },
+    /// The relay returned a transient 4xx reply (such as 421/450/451).
+    Transient { reply: Option<u16> },
     /// The connection failed or dropped before the relay answered.
     Unreachable,
 }
@@ -94,16 +96,18 @@ impl Mailer for AsyncSmtpTransport<Tokio1Executor> {
     }
 }
 
-/// A refusal the relay spoke, or a connection that never got that far.
+/// A permanent refusal, a transient 4xx reply, or a connection that dropped.
 ///
-/// A reply CODE is a refusal, and so are a client-side fault and a TLS failure:
-/// trying again would meet the same answer. A missing or unparseable reply is
-/// not: lettre reports a connection closed while it waited for the reply as a
-/// response error ("incomplete response"), and that is exactly the dropped
-/// connection the one retry exists for.
+/// A permanent 5xx reply, a client-side fault, and a TLS failure are final:
+/// trying again meets the same answer. A transient 4xx reply (`421`/`450`/`451`)
+/// and a dropped connection without a complete reply are both retried once with
+/// the same message and `Resend-Idempotency-Key`.
 fn classify(error: &lettre::transport::smtp::Error) -> Delivery {
-    let spoke = error.is_transient() || error.is_permanent() || error.is_client() || error.is_tls();
-    if spoke {
+    if error.is_transient() {
+        Delivery::Transient {
+            reply: error.status().map(u16::from),
+        }
+    } else if error.is_permanent() || error.is_client() || error.is_tls() {
         Delivery::Refused {
             reply: error.status().map(u16::from),
         }
@@ -119,13 +123,14 @@ pub(crate) struct Attempted {
     pub(crate) retried: bool,
 }
 
-/// Sends `message`, and once more when the first try never reached the relay.
+/// Sends `message`, and once more when the first try hit a dropped connection
+/// or a transient SMTP 4xx reply.
 ///
 /// Formatted once: both tries hand the relay the same bytes.
 pub(crate) async fn send_once_retrying<M: Mailer>(mailer: &M, message: &Message) -> Attempted {
     let (envelope, raw) = (message.envelope(), message.formatted());
     match mailer.deliver(envelope, &raw).await {
-        Delivery::Unreachable => Attempted {
+        Delivery::Unreachable | Delivery::Transient { .. } => Attempted {
             delivery: mailer.deliver(envelope, &raw).await,
             retried: true,
         },

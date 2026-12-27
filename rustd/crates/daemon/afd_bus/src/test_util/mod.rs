@@ -241,7 +241,7 @@ pub async fn lane_in(namespace: &str) -> Result<Handle> {
 pub async fn dial(seeds: &str, namespace: Option<&str>, tuning: Tuning) -> Result<Handle> {
     let mut pairs = vec![(crate::nats::URL_ENV, seeds)];
     pairs.extend(namespace.map(|namespace| (crate::nats::NAMESPACE_ENV, namespace)));
-    let config = crate::nats::Config::from_env(&MapEnv::from_pairs(pairs))?.with_tuning(tuning)?;
+    let config = crate::nats::Config::from_env(&MapEnv::from_pairs(pairs))?.with_tuning(tuning);
     crate::nats::connect(&config).await
 }
 

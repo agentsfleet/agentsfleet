@@ -21,8 +21,7 @@ pub const MIN_WORKERS: u32 = 1;
 // limit: EX06
 pub const MAX_WORKERS: u32 = i32::MAX.cast_unsigned();
 
-/// Most runs one turn is issued before the daemon ends it as failed, when the
-/// deployment's `[turns] max_runs_per_turn` names no other number.
+/// Most runs one turn is issued before the daemon ends it as failed.
 ///
 /// A run that lapses is reassigned and its turn runs again from the start.
 /// A turn that outlived this many holders will not finish on another one,

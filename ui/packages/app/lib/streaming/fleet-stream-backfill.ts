@@ -44,7 +44,11 @@ export type BackfillRequest = {
 async function fetchBackfillPage(
   url: string, req: BackfillRequest,
 ): Promise<TurnsPage | BackfillFailure> {
-  const res = await fetch(url, {signal: req.signal});
+  const res = await fetch(url, {signal: req.signal, redirect: "manual"});
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    warnBackfillFailure("HTTP 401");
+    return {ok: false, permanent: true};
+  }
   if (!res.ok) {
     warnBackfillFailure(`HTTP ${res.status}`);
     return res.status >= 500 || res.status === 408 || res.status === 429 ? {ok: false} : {ok: false, permanent: true};

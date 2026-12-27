@@ -26,7 +26,7 @@ use std::error::Error as _;
 use af_core::error::{DETAIL_DATABASE_ERROR, DETAIL_DATABASE_UNAVAILABLE, DETAIL_OPERATION_FAILED};
 use af_core::error_code;
 
-use super::one_of_each_kind;
+use super::{DETAIL_INVALID_UPLOAD, one_of_each_kind};
 
 /// The labels the sample gives the failures a retry could plausibly fix.
 ///
@@ -182,9 +182,9 @@ fn every_sentence_is_one_the_workspace_declares() {
         DETAIL_DATABASE_UNAVAILABLE,
         DETAIL_DATABASE_ERROR,
         DETAIL_OPERATION_FAILED,
+        DETAIL_INVALID_UPLOAD,
         af_core::problem::Problem::of(error_code::AGENTSFLEET_NOT_FOUND).title(),
         af_core::problem::Problem::of(error_code::AGENTSFLEET_NOT_ACTIVE).title(),
-        af_core::problem::Problem::of(error_code::INVALID_REQUEST).title(),
     ];
     for (label, error) in one_of_each_kind() {
         assert!(
@@ -192,6 +192,10 @@ fn every_sentence_is_one_the_workspace_declares() {
             "{label} answers a sentence this workspace does not declare: {}",
             error.detail()
         );
+        if label == "invalid upload" {
+            assert_eq!(error.code(), error_code::INVALID_REQUEST);
+            assert_eq!(error.detail(), DETAIL_INVALID_UPLOAD);
+        }
     }
 }
 

@@ -81,16 +81,17 @@ fn blocked_with_a_statement_unmet_is_a_judged_block_and_done_continues() {
 }
 
 #[test]
-fn a_continue_or_wait_missing_either_bound_is_an_unsure_stop() {
-    // Probability 0.78 misses 0.80 though confidence clears 0.70, and the reverse.
-    for (pick, probability, confidence) in [
-        ("CONTINUE", 0.78, 0.71),
-        ("CONTINUE", 0.93, 0.69),
-        ("WAIT", 0.78, 0.91),
+fn continue_and_wait_go_on_at_any_finite_confidence() {
+    for (pick, probability, confidence, expected) in [
+        ("CONTINUE", 0.78, 0.71, GoalNext::Continue),
+        ("CONTINUE", 0.93, 0.69, GoalNext::Continue),
+        ("CONTINUE", 0.51, 0.05, GoalNext::Continue),
+        ("WAIT", 0.78, 0.91, GoalNext::Waiting),
+        ("WAIT", 0.51, 0.05, GoalNext::Waiting),
     ] {
         assert_eq!(
             next(&answers(0.2, pick, probability, Some(confidence))),
-            Some(GoalNext::Stopped(GoalStop::Uncertain)),
+            Some(expected),
             "{pick} {probability} {confidence}"
         );
     }

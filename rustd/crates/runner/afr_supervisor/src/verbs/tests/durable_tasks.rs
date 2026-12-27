@@ -1,4 +1,5 @@
-//! Task tools retain the supervisor's fence and never retry a lost write.
+//! Task tools retain the supervisor's fence; idempotent calls retry transient
+//! 5xx across the daemon budget while single-shot mutations never retry.
 
 use super::*;
 use af_wire::durable_task::{
@@ -10,9 +11,9 @@ use garde::Validate as _;
 
 const ID: &str = "019f0000-0000-7000-8000-000000000001";
 
-#[tokio::test]
-async fn input_reads_use_the_supervisor_fence_without_retrying_failures() {
-    one_attempt(Verb::DurableTaskInputs, async |verbs| {
+#[tokio::test(start_paused = true)]
+async fn input_reads_use_the_supervisor_fence_and_retry_transient_failures() {
+    check_attempts(Verb::DurableTaskInputs, 5, async |verbs| {
         let query = DurableTaskInputsQuery {
             fencing_token: 0,
             starting_after: Some(
@@ -31,9 +32,9 @@ async fn input_reads_use_the_supervisor_fence_without_retrying_failures() {
     .await;
 }
 
-#[tokio::test]
-async fn bindings_use_the_supervisor_fence_without_retrying_failures() {
-    one_attempt(Verb::DurableTaskBindings, async |verbs| {
+#[tokio::test(start_paused = true)]
+async fn bindings_use_the_supervisor_fence_and_retry_transient_failures() {
+    check_attempts(Verb::DurableTaskBindings, 5, async |verbs| {
         let bindings = DurableTaskBindingsInput {
             fencing_token: 0,
             source_turn_id: ID.to_owned(),
@@ -51,7 +52,7 @@ async fn bindings_use_the_supervisor_fence_without_retrying_failures() {
 
 #[tokio::test]
 async fn control_uses_the_supervisor_fence_without_retrying_failures() {
-    one_attempt(Verb::DurableTaskControl, async |verbs| {
+    check_attempts(Verb::DurableTaskControl, 1, async |verbs| {
         verbs
             .durable_task_control(ID, af_wire::durable_task::DurableTaskControlAction::Pause)
             .await
@@ -60,9 +61,9 @@ async fn control_uses_the_supervisor_fence_without_retrying_failures() {
     .await;
 }
 
-#[tokio::test]
-async fn input_receipts_use_the_supervisor_fence_without_retrying_failures() {
-    one_attempt(Verb::DurableTaskInputReceipt, async |verbs| {
+#[tokio::test(start_paused = true)]
+async fn input_receipts_use_the_supervisor_fence_and_retry_transient_failures() {
+    check_attempts(Verb::DurableTaskInputReceipt, 5, async |verbs| {
         let receipt = DurableTaskInputReceiptInput {
             fencing_token: 0,
             operation_id: ID.to_owned(),
@@ -83,7 +84,7 @@ async fn input_receipts_use_the_supervisor_fence_without_retrying_failures() {
 
 #[tokio::test]
 async fn publication_use_the_supervisor_fence_without_retrying_failures() {
-    one_attempt(Verb::DurableTaskEffectPublish, async |verbs| {
+    check_attempts(Verb::DurableTaskEffectPublish, 1, async |verbs| {
         let publication = DurableTaskEffectInput {
             operation_id: ID.to_owned(),
             fencing_token: 0,
@@ -106,9 +107,9 @@ async fn publication_use_the_supervisor_fence_without_retrying_failures() {
     .await;
 }
 
-#[tokio::test]
-async fn effect_pages_use_the_supervisor_fence_without_retrying_failures() {
-    one_attempt(Verb::DurableTaskEffects, async |verbs| {
+#[tokio::test(start_paused = true)]
+async fn effect_pages_use_the_supervisor_fence_and_retry_transient_failures() {
+    check_attempts(Verb::DurableTaskEffects, 5, async |verbs| {
         let effects = DurableTaskEffectsQuery {
             fencing_token: 0,
             durable_task_id: ID.to_owned(),
@@ -122,16 +123,17 @@ async fn effect_pages_use_the_supervisor_fence_without_retrying_failures() {
     .await;
 }
 
-#[tokio::test]
-async fn effect_read_uses_the_supervisor_fence_without_retrying_failures() {
-    one_attempt(Verb::DurableTaskEffect, async |verbs| {
+#[tokio::test(start_paused = true)]
+async fn effect_read_uses_the_supervisor_fence_and_retry_transient_failures() {
+    check_attempts(Verb::DurableTaskEffect, 5, async |verbs| {
         verbs.durable_task_effect(ID).await.map(drop)
     })
     .await;
 }
 
-async fn one_attempt(
+async fn check_attempts(
     verb: Verb,
+    unavailable_attempts: usize,
     invoke: impl for<'a> AsyncFn(&FencedVerbs<'a>) -> Result<(), Unanswered>,
 ) {
     for unavailable in [false, true] {
@@ -159,7 +161,8 @@ async fn one_attempt(
         };
         assert_eq!(invoke(&verbs).await, Err(expected));
         let requests = crate::test_support::drain(&mut calls);
-        assert_eq!(requests.len(), 1);
+        let expected_attempts = if unavailable { unavailable_attempts } else { 1 };
+        assert_eq!(requests.len(), expected_attempts);
         let call = requests.first().unwrap();
         assert_eq!(call.verb, verb);
         assert!(call.path.contains(RUN_ID), "{call:?}");

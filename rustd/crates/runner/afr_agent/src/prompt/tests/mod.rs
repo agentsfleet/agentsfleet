@@ -326,3 +326,69 @@ fn should_name_no_checkout_for_a_binding_that_does_not_parse() {
 
     assert!(!prompt(&run).instructions.contains("## Workspace"));
 }
+
+#[test]
+fn overlay_prompt_does_not_false_positive_on_diff_body_mentioning_truncated_marker() {
+    let mut run = payload(&[], unbounded());
+    run.share_overlays = vec![af_wire::subagent_verb::ShareOverlay {
+        child_lane_id: Cow::Borrowed("lane-normal"),
+        role: Cow::Borrowed("worker"),
+        branch: Cow::Borrowed("agentsfleet/subagent/lane-normal"),
+        checkpoint_id: None,
+        diff_patch: Some(Cow::Borrowed(
+            "diff --git a/src/prompt.rs b/src/prompt.rs\n\
+             --- a/src/prompt.rs\n\
+             +++ b/src/prompt.rs\n\
+             @@ -1 +1,2 @@\n\
+              fn f() {}\n\
+             +const MARKER: &str = \"# AGENTSFLEET_OVERLAY_TRUNCATED\";\n",
+        )),
+    }];
+    let rendered = prompt(&run).instructions;
+    assert!(
+        rendered.contains("- worker (lane-normal) from branch agentsfleet/subagent/lane-normal"),
+        "{rendered}"
+    );
+    assert!(
+        !rendered.contains("WARNING — diff exceeded"),
+        "normal diff mentioning marker must not be flagged as truncated: {rendered}"
+    );
+}
+
+#[test]
+fn multi_repo_overlay_prompt_embeds_only_truncated_repos_notice() {
+    let mut run = payload(&[], unbounded());
+    let multi = "\
+# AGENTSFLEET_OVERLAY_REPO repo-a\n\
+diff --git a/a.rs b/a.rs\n\
+--- a/a.rs\n\
++++ b/a.rs\n\
+@@ -1 +1,2 @@\n\
+ fn existing() {}\n\
++fn repo_a_secret_marker() {}\n\
++const NOTE: &str = \"# AGENTSFLEET_OVERLAY_TRUNCATED\";\n\
+# AGENTSFLEET_OVERLAY_REPO repo-b\n\
+# AGENTSFLEET_OVERLAY_TRUNCATED\n\
+# Warning: diff for 'repo-b' exceeded the 4194304-byte inline overlay limit and was not applied automatically.\n\
+# Summary (git diff --cached --stat):\n\
+ big.bin | Bin 0 -> 5000000 bytes\n";
+    run.share_overlays = vec![af_wire::subagent_verb::ShareOverlay {
+        child_lane_id: Cow::Borrowed("lane-multi"),
+        role: Cow::Borrowed("worker"),
+        branch: Cow::Borrowed("agentsfleet/subagent/lane-multi"),
+        checkpoint_id: None,
+        diff_patch: Some(Cow::Borrowed(multi)),
+    }];
+    let rendered = prompt(&run).instructions;
+    assert!(rendered.contains("applied for: repo-a"), "{rendered}");
+    assert!(rendered.contains("(repo `repo-b`): WARNING"), "{rendered}");
+    assert!(
+        rendered.contains("repo-b/.agentsfleet_overlay_lane-multi_truncated.txt"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("big.bin"), "{rendered}");
+    assert!(
+        !rendered.contains("repo_a_secret_marker"),
+        "repo-a unified diff must never be embedded as repo-b's truncation notice: {rendered}"
+    );
+}

@@ -99,6 +99,22 @@ describe("the recovery walk hands its rows over once", () => {
     await expect(outcome).resolves.toEqual({ ok: true, watermark: SEED_AT_MS });
     expect(onPage).not.toHaveBeenCalled();
   });
+
+  it("passes redirect: manual and treats opaqueredirect or 3xx redirects as permanent unauthorized failures", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchSpy
+      .mockResolvedValueOnce({ ok: false, status: 0, type: "opaqueredirect" })
+      .mockResolvedValueOnce({ ok: false, status: 307, type: "basic" });
+    try {
+      await expect(walk().outcome).resolves.toEqual({ ok: false, permanent: true });
+      expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({ redirect: "manual" });
+      await expect(walk().outcome).resolves.toEqual({ ok: false, permanent: true });
+      expect(fetchSpy.mock.calls[1]?.[1]).toMatchObject({ redirect: "manual" });
+      expect(warn).toHaveBeenCalledWith("fleet-stream backfill failed", "HTTP 401");
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe("the recovery walk's page size", () => {

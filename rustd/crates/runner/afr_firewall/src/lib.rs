@@ -22,8 +22,8 @@ mod egress;
 pub use self::egress::far;
 #[cfg(target_os = "linux")]
 pub use self::egress::{
-    Destinations, GUEST_ADDRESS, GUEST_PREFIX_LEN, GuestNamespace, HostScope, TAP, TAP_ADDRESS,
-    enforceable, own_host, remove_namespace, sweep,
+    Destinations, GUEST_ADDRESS, GUEST_PREFIX_LEN, GuestNamespace, HostScope, SLOTS, TAP,
+    TAP_ADDRESS, enforceable, own_host, remove_namespace, sweep,
 };
 pub use self::error::{Error, Result};
 

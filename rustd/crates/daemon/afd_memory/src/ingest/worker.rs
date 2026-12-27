@@ -108,7 +108,7 @@ impl IngestWorker {
         let mut wake_lost = false;
         while !token.is_cancelled() {
             let now = af_core::clock::now();
-            let next_due = match self.pass(now).await {
+            let next_due = match self.pass(now, &token).await {
                 Ok(Pass {
                     held: Some(wait), ..
                 }) => Some(tokio::time::Instant::now() + wait),
@@ -174,31 +174,36 @@ impl IngestWorker {
     /// # Errors
     /// Reports a datastore failure while claiming or recording job status.
     pub async fn process_once(&self, now: Timestamp) -> Result<usize> {
-        Ok(self.pass(now).await?.processed)
+        Ok(self.pass(now, &CancellationToken::new()).await?.processed)
     }
 
-    /// One batch, cut short when the provider turned the key away: the jobs
-    /// behind would only be claimed and put back, so they are left as they are.
-    /// Every pass ends by counting the turns that wait, however it ended, so a
-    /// worker that never goes idle still reports them.
-    async fn pass(&self, now: Timestamp) -> Result<Pass> {
-        let pass = self.drain(now).await;
-        self.observe_unsaved().await;
+    /// One batch, cut short when the provider turned the key away or shutdown
+    /// was requested: the jobs behind would only be claimed and put back, so
+    /// they are left as they are. Every completed pass ends by counting the
+    /// turns that wait, so a worker that never goes idle still reports them.
+    async fn pass(&self, now: Timestamp, stop: &CancellationToken) -> Result<Pass> {
+        let pass = self.drain(now, stop).await;
+        if !stop.is_cancelled() {
+            self.observe_unsaved().await;
+        }
         pass
     }
 
-    async fn drain(&self, now: Timestamp) -> Result<Pass> {
+    async fn drain(&self, now: Timestamp, stop: &CancellationToken) -> Result<Pass> {
         let started = std::time::Instant::now();
         let mut pass = Pass::default();
         let max_jobs = usize::try_from(BATCH_LIMIT).unwrap_or(8);
         for _ in 0..max_jobs {
+            if stop.is_cancelled() {
+                break;
+            }
             let step_now = af_core::clock::after(now, started.elapsed());
             let Some(job) = self.claim_one(step_now).await? else {
                 break;
             };
             pass.held = self.finish_job(job, now, started).await?;
             pass.processed = pass.processed.saturating_add(1);
-            if pass.held.is_some() {
+            if pass.held.is_some() || stop.is_cancelled() {
                 break;
             }
         }

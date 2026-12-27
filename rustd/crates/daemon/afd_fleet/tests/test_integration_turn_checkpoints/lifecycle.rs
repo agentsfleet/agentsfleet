@@ -83,7 +83,7 @@ async fn both_workspace_modes_bound_writer_custody_and_preserve_retired_allocati
     for workspace in modes() {
         let files = isolated().await?;
         let (pending, _) = generation(&files, workspace.clone(), None).await?;
-        renew(&files, &pending.reference, &pending.plan.pin).await?;
+        renew(&files, &pending.reference, &pending.plan.pin, false).await?;
         assert!(matches!(
             files
                 .execute(Action::PinRelease(TurnCheckpointPinRelease {
@@ -131,6 +131,7 @@ async fn renew(
     files: &Files,
     reference: &TurnCheckpointRef,
     original: &af_wire::durable_task::CheckpointPin,
+    is_reader: bool,
 ) -> Checked {
     let action = Action::PinRenew(TurnCheckpointPinRenew {
         checkpoint: reference.clone(),
@@ -141,8 +142,13 @@ async fn renew(
     };
     assert_eq!(pin.id, original.id);
     assert_eq!(pin.resource_version, original.resource_version + 1);
-    assert_eq!(pin.operation_deadline, original.operation_deadline);
-    assert!(pin.expires_at <= original.operation_deadline);
+    if is_reader {
+        // A reader pin's operation deadline extends on renewal when PIN exceeds TRANSFER.
+        assert!(pin.operation_deadline >= original.operation_deadline);
+    } else {
+        assert_eq!(pin.operation_deadline, original.operation_deadline);
+    }
+    assert!(pin.expires_at <= pin.operation_deadline);
     let Response::PinRenewed(replay) = files.execute(action).await? else {
         return Err("replayed pin".into());
     };
@@ -185,7 +191,7 @@ async fn reader_retention(workspace: TurnWorkspace, expire: bool) -> Checked {
         checkpoint_id: first.checkpoint_id.clone(),
         pin_id: CheckpointOperationId(read.pin.id.clone()),
     };
-    renew(&files, &reference, &read.pin).await?;
+    renew(&files, &reference, &read.pin, true).await?;
     let (_, second) = publish(&files, workspace.clone(), Some(first.checkpoint_id.clone())).await?;
     let blocked = generation(
         &files,

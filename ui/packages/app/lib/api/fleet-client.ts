@@ -19,11 +19,11 @@ import {
   type HttpEgress,
   type NativeFleetDetail,
 } from "./fleet-detail";
-import { liveRequest, RequestFailed, REQUEST_METHOD } from "./live-request";
+import { liveRequest, RequestFailed, REQUEST_METHOD, transientRetryDelayMs, waitForRetry } from "./live-request";
 import { walkList, type ListPage } from "./list-walk";
 import { QUERY_STARTING_AFTER } from "./paging";
 import { SchedulePageSchema, type Schedule } from "./schedule-types";
-import { directFilesFetch, readProblemFields } from "@/lib/auth/browser-api";
+import { directFilesFetch, directRawFetch, readProblemFields } from "@/lib/auth/browser-api";
 import { refusalSentence } from "./refusal";
 import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE } from "./message-files";
 import { directFleetsPath } from "./fleets-types";
@@ -80,22 +80,52 @@ export async function createFleet(workspace: string, body: CreateFleet, signal: 
   const {files, ...request} = body;
   const path = directFleetsPath(workspace);
   const created = files?.length
-    ? await createWithFiles(path, buildMultipartRequest(request, files), signal)
-    : await liveRequest({path: `/live${path}`, method: REQUEST_METHOD.post, body: request}, CreatedSchema, signal);
+    ? await createWithFiles(path, request, files, signal)
+    : await createWithText(path, request, signal);
   return {fleetId: created.fleet.id, turnId: created.accepted.turn_id, replayed: created.replayed};
 }
 
-async function createWithFiles(path: string, body: FormData, signal: AbortSignal) {
-  const response = await directFilesFetch(path, {method: REQUEST_METHOD.post, body, signal, redirect: "error"});
-  if (!response) {
-    if (signal.aborted) throw new DOMException("The operation was aborted.", "AbortError");
-    throw new RequestFailed(DIRECT_FILES_UNAVAILABLE, 400);
+async function createWithText(path: string, request: Omit<CreateFleet, "files">, signal: AbortSignal) {
+  const serialized = JSON.stringify(request);
+  const direct = await sendDirectCreate(
+    () => directRawFetch(path, {method: REQUEST_METHOD.post, body: serialized, signal, cache: "no-store", redirect: "error"}),
+    signal,
+  );
+  if (direct !== null) return direct;
+  return liveRequest({path: `/live${path}`, method: REQUEST_METHOD.post, body: request}, CreatedSchema, signal);
+}
+
+async function createWithFiles(path: string, request: Omit<CreateFleet, "files">, files: readonly File[], signal: AbortSignal) {
+  const direct = await sendDirectCreate(
+    () => directFilesFetch(path, {method: REQUEST_METHOD.post, body: buildMultipartRequest(request, files), signal, redirect: "error"}),
+    signal,
+  );
+  if (direct !== null) return direct;
+  if (signal.aborted) throw new DOMException("The operation was aborted.", "AbortError");
+  throw new RequestFailed(DIRECT_FILES_UNAVAILABLE, 400);
+}
+
+async function sendDirectCreate(send: () => Promise<Response | null>, signal: AbortSignal) {
+  for (let attempt = 0; ; attempt += 1) {
+    const response = await send();
+    if (!response) return null;
+    if (!response.ok) {
+      const problem = readProblemFields(await response.json().catch(() => null));
+      const delayMs = attempt === 0 ? transientRetryDelayMs(response, problem.error_code) : null;
+      if (delayMs !== null) {
+        await waitForRetry(delayMs, signal);
+        continue;
+      }
+      throw new RequestFailed(
+        refusalSentence(problem) ?? `Could not create the fleet (HTTP ${response.status}).`,
+        response.status,
+        {code: problem.error_code},
+      );
+    }
+    const parsed = CreatedSchema.safeParse(await response.json().catch(() => null));
+    if (!parsed.success) throw new RequestFailed("We couldn’t load this response. Please try again shortly.", 502, {cause: parsed.error});
+    return parsed.data;
   }
-  if (!response.ok) {
-    const problem = readProblemFields(await response.json().catch(() => null));
-    throw new RequestFailed(refusalSentence(problem) ?? `Could not create the fleet (HTTP ${response.status}).`, response.status, {code: problem.error_code});
-  }
-  return CreatedSchema.parse(await response.json());
 }
 
 /** `PATCH F` with the version the caller read; the answer is the fleet as it now stands. */

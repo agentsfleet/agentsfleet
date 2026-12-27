@@ -93,7 +93,7 @@ impl Fixture {
             meter: Arc::new(Meter::new(Arc::clone(&self.rig.lessee.clock))),
             started: tokio::time::Instant::now(),
             timeline: Timeline::default(),
-            share_base_oid: parking_lot::Mutex::new(None),
+            share_base_oids: parking_lot::Mutex::default(),
             artifacts: parking_lot::Mutex::default(),
         })
     }

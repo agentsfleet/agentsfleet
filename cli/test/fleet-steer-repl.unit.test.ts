@@ -13,6 +13,7 @@ import { ReplSignalEmitter, type ReplInputStream, type ReplOutputStream } from "
 import type { StreamGetCallback } from "../src/lib/sse.ts";
 import { SIGINT } from "../src/constants/signals.ts";
 import { ValidationError } from "../src/errors/index.ts";
+import { isValidId } from "../src/lib/id.ts";
 
 const WS_ID = "0195b4ba-8d3a-7f13-8abc-000000000010";
 const FLEET_ID = "0195b4ba-8d3a-7f13-8abc-000000000020";
@@ -66,7 +67,6 @@ const testLayer = (
       dashboardUrl: DASHBOARD_URL,
       accessToken: Option.none(),
       jsonMode: false,
-      deviceAuth: false,
       telemetryPosthogKey: "phc_test",
       telemetryPosthogHost: "https://us.i.posthog.com",
     }),
@@ -135,7 +135,9 @@ describe("steerEffectFromArgs REPL dispatch", () => {
 
     const exit = await Effect.runPromiseExit(effect);
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(rec.requests.filter(request => request.method === POST).map(request => request.body)).toEqual([{ message: "howdy" }]);
+    const postBodies = rec.requests.filter(request => request.method === POST).map(request => request.body as { message: string; operation_id: string });
+    expect(postBodies.map((b) => b.message)).toEqual(["howdy"]);
+    expect(isValidId(postBodies[0]?.operation_id ?? "")).toBe(true);
     expect(rec.requests.map(request => request.method ?? "GET")).toEqual([POST, "GET"]);
     expect(rec.requests[1]?.path).toBe(`/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns/${TURN_ID}`);
     // Subscribe-first: even a single-shot turn opens its tail before the
@@ -154,10 +156,10 @@ describe("steerEffectFromArgs REPL dispatch", () => {
 
     const exit = await Effect.runPromiseExit(effect);
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(rec.requests.filter(request => request.method === POST).map(request => request.body)).toEqual([
-      { message: "first" },
-      { message: "second" },
-    ]);
+    const postBodies = rec.requests.filter(request => request.method === POST).map(request => request.body as { message: string; operation_id: string });
+    expect(postBodies.map((b) => b.message)).toEqual(["first", "second"]);
+    expect(postBodies.every((b) => isValidId(b.operation_id))).toBe(true);
+    expect(postBodies[0]?.operation_id).not.toBe(postBodies[1]?.operation_id);
     expect(rec.requests.map(request => request.method ?? "GET")).toEqual([POST, "GET", POST, "GET"]);
     expect(rec.requests.filter(request => request.method !== POST).map(request => request.path)).toEqual(
       Array(2).fill(`/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns/${TURN_ID}`),
@@ -176,7 +178,9 @@ describe("steerEffectFromArgs REPL dispatch", () => {
 
     const exit = await Effect.runPromiseExit(effect);
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(rec.requests.filter(request => request.method === POST).map(request => request.body)).toEqual([{ message: "explicit" }]);
+    const postBodies = rec.requests.filter(request => request.method === POST).map(request => request.body as { message: string; operation_id: string });
+    expect(postBodies.map((b) => b.message)).toEqual(["explicit"]);
+    expect(isValidId(postBodies[0]?.operation_id ?? "")).toBe(true);
     expect(rec.requests.map(request => request.method ?? "GET")).toEqual([POST, "GET"]);
     expect(rec.requests[1]?.path).toBe(`/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns/${TURN_ID}`);
   });
@@ -196,10 +200,11 @@ describe("steerEffectFromArgs REPL dispatch", () => {
 
     const exit = await Effect.runPromiseExit(effect);
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(rec.requests.map((request) => request.body)).toEqual([
-      { message: "first" },
-      { message: "second" },
-    ]);
+    const bodies = rec.requests
+      .filter((request) => request.method === POST)
+      .map((request) => request.body as { message: string; operation_id: string });
+    expect(bodies.map((b) => b.message)).toEqual(["first", "second"]);
+    expect(bodies.every((b) => isValidId(b.operation_id))).toBe(true);
     expect(rec.stderr.join("\n")).toContain("messages response missing turn_id");
     // Subscribe-first: the failed turn opened a tail too (before its POST
     // came back without an turn_id) — and the failure closed it.

@@ -13,6 +13,11 @@
 use af_core::error::{DETAIL_DATABASE_ERROR, DETAIL_DATABASE_UNAVAILABLE, DETAIL_OPERATION_FAILED};
 use af_core::error_code::{self, ErrorCode};
 
+/// Caller-facing sentence when a turn names an upload that is unstored or
+/// outside the target fleet.
+pub const DETAIL_INVALID_UPLOAD: &str =
+    "upload_ids must contain valid UUIDv7 upload identifiers belonging to this fleet";
+
 mod raise;
 
 #[cfg(feature = "test-util")]
@@ -106,10 +111,7 @@ impl Error {
                 error_code::AGENTSFLEET_NOT_ACTIVE,
                 af_core::problem::Problem::of(error_code::AGENTSFLEET_NOT_ACTIVE).title(),
             ),
-            ErrorKind::InvalidUpload => (
-                error_code::INVALID_REQUEST,
-                af_core::problem::Problem::of(error_code::INVALID_REQUEST).title(),
-            ),
+            ErrorKind::InvalidUpload => (error_code::INVALID_REQUEST, DETAIL_INVALID_UPLOAD),
             ErrorKind::Datastore { .. }
             | ErrorKind::OverBudget { .. }
             | ErrorKind::Exhausted { .. }
@@ -131,8 +133,7 @@ impl Error {
         self.answer().0
     }
 
-    /// The sentence the caller is told — one of `af_core::error`'s three,
-    /// never a spelling of this crate's own.
+    /// The static caller-facing sentence for this error.
     #[must_use]
     pub fn detail(&self) -> &'static str {
         self.answer().1

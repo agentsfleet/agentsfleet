@@ -179,15 +179,14 @@ async fn send_over_loopback(relay: &FakeRelay) -> Attempted {
 }
 
 /// Each reply a relay can speak maps to the delivery the invite records, over
-/// lettre's real transport. A refused credential, a transient refusal and a
-/// permanent one are each tried once and keep their code; only a connection
-/// that closed before the relay answered is tried again, with the same message,
-/// and only once.
+/// lettre's real transport. A refused credential and a permanent 5xx are each
+/// tried once and keep their code; a transient 4xx and a connection that closed
+/// before the relay answered are each tried again, with the same message, and
+/// only once.
 #[tokio::test]
 async fn test_classify_reply_codes_over_loopback() {
     for (session, code) in [
         (Session::RefuseAuth(535), 535),
-        (Session::RefuseRecipient(450), 450),
         (Session::RefuseRecipient(550), 550),
     ] {
         let relay = FakeRelay::start(vec![session]).await;
@@ -198,6 +197,31 @@ async fn test_classify_reply_codes_over_loopback() {
         assert_eq!(send_over_loopback(&relay).await, refused, "{session:?}");
         assert_eq!(relay.connections(), 1, "{session:?}");
     }
+
+    let transient_recovering =
+        FakeRelay::start(vec![Session::RefuseRecipient(450), Session::Accept]).await;
+    assert_eq!(
+        send_over_loopback(&transient_recovering).await,
+        Attempted {
+            delivery: Delivery::Accepted { reply: ACCEPTED },
+            retried: true,
+        }
+    );
+    assert_eq!(transient_recovering.connections(), 2);
+
+    let transient_persisting = FakeRelay::start(vec![
+        Session::RefuseRecipient(450),
+        Session::RefuseRecipient(450),
+    ])
+    .await;
+    assert_eq!(
+        send_over_loopback(&transient_persisting).await,
+        Attempted {
+            delivery: Delivery::Transient { reply: Some(450) },
+            retried: true,
+        }
+    );
+    assert_eq!(transient_persisting.connections(), 2);
 
     let recovering = FakeRelay::start(vec![Session::DropAfterData, Session::Accept]).await;
     let recovered = Attempted {

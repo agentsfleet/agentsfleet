@@ -144,13 +144,6 @@ impl GuestAgent for FakeGuest {
 
     async fn list_dir(&self, _path: &str) -> af_guest_wire::Result<Listing> {
         self.served.store(true, Ordering::SeqCst);
-        let resumed = self.resumed.load(Ordering::SeqCst);
-        if resumed && self.parking == Parking::ResumesSilent {
-            std::future::pending::<()>().await;
-        }
-        if resumed && self.parking == Parking::ResumesBroken {
-            return Err(std::io::Error::other(AGENT_GONE).into());
-        }
         Ok(Listing {
             entries: self.listed()?,
             truncated: false,

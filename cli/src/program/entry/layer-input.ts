@@ -22,7 +22,6 @@ export interface ResolvedInvocation {
   readonly dashboardUrl: string;
   readonly apiKey: string | null;
   readonly jsonMode: boolean;
-  readonly deviceAuth: boolean;
   readonly commandPath: ReadonlyArray<string>;
   readonly env: NodeJS.ProcessEnv;
   readonly stdout: WritableStreamLike;
@@ -70,7 +69,6 @@ export const layerInputFor = (invocation: ResolvedInvocation): MainLayerInput =>
       dashboardUrl: invocation.dashboardUrl,
       accessToken: accessTokenOf(invocation.apiKey),
       jsonMode: invocation.jsonMode,
-      deviceAuth: invocation.deviceAuth,
       ...(invocation.fetchImpl !== undefined ? { fetchImpl: invocation.fetchImpl } : {}),
     },
     commandPath: invocation.commandPath.length > 0 ? invocation.commandPath : ["unknown"],

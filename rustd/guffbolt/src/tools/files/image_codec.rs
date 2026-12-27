@@ -1,5 +1,5 @@
-//! Picture sniffing, bounded decoding, aspect-preserving resize, and metadata-preserving
-//! re-encoding for tool and message image attachments.
+//! Picture sniffing, bounded decoding, aspect-preserving resize, metadata-preserving
+//! re-encoding, and progressive JPEG auto-compression for tool and message image attachments.
 
 use std::io::Cursor;
 
@@ -26,12 +26,28 @@ const MAX_DECODE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_DECODE_DIMENSION: u32 = 16_384;
 /// The quality a scaled JPEG is written at.
 const JPEG_QUALITY: u8 = 85;
+/// Progressive JPEG quality steps tried when re-encoding an oversize picture to
+/// fit within the Base64 wire byte cap (`CH09`).
+// not a limit: encoding quality ladder to fit pictures inside CH09
+const JPEG_QUALITIES: [u8; 4] = [JPEG_QUALITY, 70, 55, 40];
+/// Shortest longest-side dimension used when progressively downscaling an
+/// oversize picture during JPEG auto-compression (`CH09`).
+// not a limit: downscale floor for fitting oversize pictures inside CH09
+const MIN_COMPRESS_DIMENSION: u32 = 512;
 /// Where an ICC profile names its data's color space.
 const ICC_COLOR_SPACE: core::ops::Range<usize> = 16..20;
 /// The one color space a profile is kept for: every encoding below writes
 /// RGB, and a JPEG decoded from CMYK keeps its source profile, which would
 /// mislabel the pixels written.
 const ICC_RGB: &[u8] = b"RGB ";
+
+/// Standard padded Base64 byte length of `raw_len` raw bytes.
+pub(super) fn base64_encoded_len(raw_len: usize) -> u64 {
+    u64::try_from(raw_len)
+        .unwrap_or(u64::MAX)
+        .div_ceil(3)
+        .saturating_mul(4)
+}
 
 /// Closed four-format picture tag used internally for decode/encode dispatch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +106,7 @@ impl core::fmt::Display for Scaled {
 /// What a re-encoded picture carries over from its file: the color profile
 /// and the EXIF data, which holds the orientation. Nothing else a format
 /// keeps is copied.
+#[derive(Clone)]
 pub(super) struct Metadata {
     pub(super) icc_profile: Option<Vec<u8>>,
     pub(super) exif: Option<Vec<u8>>,
@@ -112,17 +129,19 @@ impl Metadata {
     }
 }
 
-/// `data`, a `kind` picture at `path`, as the model is shown it: decoded, and
-/// scaled to fit `max_dimension` when it is longer.
+/// `data`, a `kind` picture at `path`, as the model is shown it: decoded,
+/// scaled to fit `max_dimension` when longer, and progressively re-encoded as
+/// JPEG when its Base64 wire size still exceeds `max_encoded_bytes`.
 ///
 /// # Errors
-/// The picture does not decode as `kind`, or the scaled picture could not
-/// be written.
+/// The picture does not decode as `kind`, or a scaled/re-encoded picture could
+/// not be written.
 pub(super) fn fitted(
     path: &str,
     kind: PictureFormat,
     data: Bytes,
     max_dimension: u32,
+    max_encoded_bytes: u64,
 ) -> Result<Shown, ToolOutput> {
     let undecodable = |_undecodable: ImageError| {
         ToolOutput::failed(
@@ -147,23 +166,93 @@ pub(super) fn fitted(
     };
     let picture = DynamicImage::from_decoder(decoder).map_err(undecodable)?;
     let from = (picture.width(), picture.height());
-    if from.0 <= max_dimension && from.1 <= max_dimension {
+    let fits_dimension = from.0 <= max_dimension && from.1 <= max_dimension;
+    if fits_dimension && base64_encoded_len(data.len()) <= max_encoded_bytes {
         return Ok(Shown {
             media: Media::new(kind.media_type(), data),
             scaled: None,
         });
     }
-    let resized = picture.resize(max_dimension, max_dimension, FilterType::Triangle);
-    let scaled = Scaled {
-        from,
-        to: (resized.width(), resized.height()),
+    let working = if fits_dimension {
+        picture
+    } else {
+        let resized = picture.resize(max_dimension, max_dimension, FilterType::Triangle);
+        let scaled = Scaled {
+            from,
+            to: (resized.width(), resized.height()),
+        };
+        let target = written_as(kind);
+        let written = rewritten(
+            path,
+            target,
+            scaled,
+            encoded(&resized, target, metadata.clone()),
+        )?;
+        if base64_encoded_len(written.len()) <= max_encoded_bytes {
+            return Ok(Shown {
+                media: Media::new(target.media_type(), written),
+                scaled: Some(scaled),
+            });
+        }
+        resized
     };
-    let kind = written_as(kind);
-    let data = rewritten(path, kind, scaled, encoded(&resized, kind, metadata))?;
-    Ok(Shown {
-        media: Media::new(kind.media_type(), data),
-        scaled: Some(scaled),
-    })
+    compress_as_jpeg(path, working, from, &metadata, max_encoded_bytes)
+}
+
+/// Re-encodes `current` as RGB JPEG, stepping down quality and then dimensions
+/// until its Base64 wire length fits `max_encoded_bytes` or the floor is met.
+fn compress_as_jpeg(
+    path: &str,
+    mut current: DynamicImage,
+    from: (u32, u32),
+    metadata: &Metadata,
+    max_encoded_bytes: u64,
+) -> Result<Shown, ToolOutput> {
+    let mut best: Option<(Bytes, (u32, u32))> = None;
+    loop {
+        let to = (current.width(), current.height());
+        for quality in JPEG_QUALITIES {
+            if let Ok(buf) = encode_jpeg(&current, quality, metadata.clone()) {
+                if base64_encoded_len(buf.len()) <= max_encoded_bytes {
+                    return Ok(finish_jpeg(Bytes::from(buf), from, to));
+                }
+                if best.as_ref().is_none_or(|(prev, _)| buf.len() < prev.len()) {
+                    best = Some((Bytes::from(buf), to));
+                }
+            }
+        }
+        let longest = to.0.max(to.1);
+        if longest <= MIN_COMPRESS_DIMENSION {
+            break;
+        }
+        let next_side = (longest / 2).max(MIN_COMPRESS_DIMENSION);
+        current = current.resize(next_side, next_side, FilterType::Triangle);
+    }
+    best.map(|(bytes, to)| finish_jpeg(bytes, from, to))
+        .ok_or_else(|| {
+            let scaled = Scaled {
+                from,
+                to: (current.width(), current.height()),
+            };
+            rewrite_failed(path, PictureFormat::Jpeg, scaled)
+        })
+}
+
+fn finish_jpeg(bytes: Bytes, from: (u32, u32), to: (u32, u32)) -> Shown {
+    Shown {
+        media: Media::new(MediaType::Jpeg, bytes),
+        scaled: (to != from).then_some(Scaled { from, to }),
+    }
+}
+
+fn rewrite_failed(path: &str, kind: PictureFormat, scaled: Scaled) -> ToolOutput {
+    ToolOutput::failed(
+        code::NOT_AN_IMAGE,
+        &format!(
+            "{path} could not be written again as a {} image once scaled from {scaled}",
+            named(kind)
+        ),
+    )
 }
 
 /// The bytes `written`, the picture at `path` scaled by `scaled` and written
@@ -174,16 +263,37 @@ pub(super) fn rewritten(
     scaled: Scaled,
     written: Result<Vec<u8>, ImageError>,
 ) -> Result<Bytes, ToolOutput> {
-    match written {
-        Ok(data) => Ok(Bytes::from(data)),
-        Err(_unwritten) => Err(ToolOutput::failed(
-            code::NOT_AN_IMAGE,
-            &format!(
-                "{path} could not be written again as a {} image once scaled from {scaled}",
-                named(kind)
-            ),
-        )),
-    }
+    written
+        .map(Bytes::from)
+        .map_err(|_unwritten| rewrite_failed(path, kind, scaled))
+}
+
+fn encode_jpeg(img: &DynamicImage, quality: u8, meta: Metadata) -> Result<Vec<u8>, ImageError> {
+    let (mut buf, rgb) = (Vec::new(), img.to_rgb8());
+    let mut enc = JpegEncoder::new_with_quality(&mut buf, quality);
+    meta.apply(&mut enc)?;
+    enc.write_image(
+        rgb.as_raw(),
+        rgb.width(),
+        rgb.height(),
+        ExtendedColorType::Rgb8,
+    )?;
+    Ok(buf)
+}
+
+fn write_rgba(
+    img: &DynamicImage,
+    meta: Metadata,
+    mut enc: impl ImageEncoder,
+) -> Result<(), ImageError> {
+    let rgba = img.to_rgba8();
+    meta.apply(&mut enc)?;
+    enc.write_image(
+        rgba.as_raw(),
+        rgba.width(),
+        rgba.height(),
+        ExtendedColorType::Rgba8,
+    )
 }
 
 /// `image`, written as `kind`: a JPEG at `JPEG_QUALITY`, a WebP lossless,
@@ -191,39 +301,17 @@ pub(super) fn rewritten(
 pub(super) fn encoded(
     image: &DynamicImage,
     kind: PictureFormat,
-    metadata: Metadata,
+    meta: Metadata,
 ) -> Result<Vec<u8>, ImageError> {
-    let mut buffer = Vec::new();
+    let mut buf = Vec::new();
     match kind {
-        PictureFormat::Jpeg => {
-            let mut encoder = JpegEncoder::new_with_quality(&mut buffer, JPEG_QUALITY);
-            metadata.apply(&mut encoder)?;
-            encoder.encode_image(image)?;
-        }
-        PictureFormat::Webp => {
-            let rgba = image.to_rgba8();
-            let mut encoder = WebPEncoder::new_lossless(&mut buffer);
-            metadata.apply(&mut encoder)?;
-            encoder.write_image(
-                rgba.as_raw(),
-                rgba.width(),
-                rgba.height(),
-                ExtendedColorType::Rgba8,
-            )?;
-        }
+        PictureFormat::Jpeg => return encode_jpeg(image, JPEG_QUALITY, meta),
+        PictureFormat::Webp => write_rgba(image, meta, WebPEncoder::new_lossless(&mut buf))?,
         PictureFormat::Png | PictureFormat::Gif => {
-            let rgba = image.to_rgba8();
-            let mut encoder = PngEncoder::new(&mut buffer);
-            metadata.apply(&mut encoder)?;
-            encoder.write_image(
-                rgba.as_raw(),
-                rgba.width(),
-                rgba.height(),
-                ExtendedColorType::Rgba8,
-            )?;
+            write_rgba(image, meta, PngEncoder::new(&mut buf))?;
         }
     }
-    Ok(buffer)
+    Ok(buf)
 }
 
 /// The kind a scaled `kind` picture is written as: its own, but a GIF, which

@@ -168,11 +168,11 @@ describe("CliConfig resolver and layers", () => {
         return yield* CliConfig;
       }).pipe(
         Effect.provide(
-          cliConfigFromValuesLayer({ jsonMode: true, deviceAuth: true }),
+          cliConfigFromValuesLayer({ jsonMode: true, dashboardUrl: "https://dash.override.local" }),
         ),
       ),
     );
     expect(cfg.jsonMode).toBe(true);
-    expect(cfg.deviceAuth).toBe(true);
+    expect(cfg.dashboardUrl).toBe("https://dash.override.local");
   });
 });

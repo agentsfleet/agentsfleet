@@ -275,11 +275,11 @@ async fn a_scaled_image_keeps_its_exif_and_only_an_rgb_profile() {
     assert_eq!(carried(&dropped.data), (None, Some(exif)));
 }
 
-/// The 5 MiB cap bounds what the model is shown: noise just over the bound,
-/// small enough for one read, scales by one pixel and still weighs about its
-/// raw seven MB.
+/// A heavy PNG that still exceeds the 5 MiB Base64 cap after scaling is
+/// automatically re-encoded as JPEG so it reaches the model within budget,
+/// while an image that still cannot fit a tighter byte cap is refused.
 #[tokio::test]
-async fn an_image_still_over_the_cap_once_scaled_is_refused() {
+async fn an_oversized_png_auto_compresses_and_an_unfit_cap_is_refused() {
     let desk = Desk::new();
     let bytes = encoded(&noise(MAX_SIDE + 1, 900), MediaType::Png);
     assert!(
@@ -291,13 +291,29 @@ async fn an_image_still_over_the_cap_once_scaled_is_refused() {
     let tools = desk.tools(true);
 
     let output = call(&tools, "image", json!({"path": "noise.png"})).await;
-
-    assert_eq!(
-        output.text,
-        "[file_too_large] noise.png is longer than 5242880 bytes, scaled from 2049x900 to \
-         2048x900"
+    let image = single_media(&output, "noise.png");
+    assert_eq!(image.media_type, MediaType::Jpeg);
+    assert!(
+        image.data.len().div_ceil(3) * 4 <= IMAGE_MAX,
+        "auto-compressed JPEG stays under 5 MiB Base64: {} raw",
+        image.data.len()
     );
-    assert_eq!(output.media, []);
+    assert!(output.text.contains("image/jpeg"), "{}", output.text);
+
+    // When even aggressive JPEG compression cannot fit a tight cap, refuse cleanly.
+    let tight_config = ToolsConfig::new(["image"]).expect("image tool");
+    let tight_tools = Tools::builder()
+        .with_env(&desk.env)
+        .with_image_input(true)
+        .with_limits(guffbolt::tools::Limits {
+            max_image_bytes: 64,
+            ..guffbolt::tools::Limits::DEFAULT
+        })
+        .build(&tight_config)
+        .expect("tight tools");
+    let refused = call(&tight_tools, "image", json!({"path": "noise.png"})).await;
+    assert_eq!(code(&refused), Some("file_too_large"));
+    assert_eq!(refused.media, []);
 }
 
 #[tokio::test]

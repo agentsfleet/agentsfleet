@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PENDING_SEND_STATE, type PendingSend, type PendingSendWriters } from "./useFleetPendingSends";
+import { RETRIED_REQUEST, RETRIED_UPLOADS } from "@/lib/chat-message-text";
 import { ERROR_CODE } from "@/lib/errors";
 import { sendMarks } from "@/lib/streaming/send-marks";
 import { sendsOut } from "@/lib/streaming/sends-out";
@@ -40,10 +41,10 @@ const OPERATION_CONFLICT = { ok: false, error: "conflict", status: 409, errorCod
 const LONG_MS = 600_000;
 const never = () => new Promise<never>(() => undefined);
 
-function message(text: string): AppendMessage {
+function message(text: string, custom: Record<string, unknown> = {}): AppendMessage {
   return {
     role: "user", content: [{ type: "text", text }], createdAt: new Date(0),
-    metadata: { custom: {} },
+    metadata: { custom },
     parentId: null,
     sourceId: null,
     runConfig: undefined,
@@ -160,6 +161,44 @@ describe("useMessageDelivery", () => {
     expect(ctx.writers.find).toHaveBeenCalledWith("op-dismissed-elsewhere");
     expect(ctx.writers.begin).not.toHaveBeenCalled();
     expect(postSteer).not.toHaveBeenCalled();
+  });
+
+  it("delivers file-only transcript retries with uploadIds, shows saved upload previews, and preserves uploadIds on resend", async () => {
+    const savedUpload = { id: "0190a3b4-0000-7000-8000-000000000010", name: "brief.pdf", media_type: "application/pdf", size_bytes: 128 };
+    const appendOptimistic = vi.fn(() => OPTIMISTIC_ROW);
+    postSteer
+      .mockResolvedValueOnce(ACCEPTED)
+      .mockResolvedValueOnce({ ok: false, error: "Connection dropped" })
+      .mockResolvedValueOnce(ACCEPTED);
+    const { ctx, hook } = delivery(appendOptimistic);
+    const stored = new Map<string, PendingSend>();
+    vi.mocked(ctx.writers.begin).mockImplementation((entry) => {
+      stored.set(entry.operationId, { ...entry, state: PENDING_SEND_STATE.SENDING });
+    });
+    vi.mocked(ctx.writers.fail).mockImplementation((operationId, state) => {
+      const prev = stored.get(operationId);
+      if (prev) stored.set(operationId, { ...prev, state });
+    });
+    vi.mocked(ctx.writers.find).mockImplementation((operationId) => stored.get(operationId));
+
+    await act(() => hook.result.current.onNew(message("", {
+      [RETRIED_REQUEST]: "failed-1",
+      [RETRIED_UPLOADS]: { ids: [savedUpload.id], uploads: [savedUpload] },
+    })));
+    expect(appendOptimistic).toHaveBeenCalledWith("", expect.any(String), undefined, [savedUpload]);
+    expect(postSteer).toHaveBeenCalledWith(WORKSPACE, FLEET, "", expect.any(String), expect.any(AbortSignal), undefined, [savedUpload.id]);
+    expect(ctx.writers.begin).toHaveBeenCalledWith(expect.objectContaining({ text: "", uploadIds: [savedUpload.id] }));
+
+    await act(async () => {
+      await expect(hook.result.current.onNew(message("", {
+        [RETRIED_REQUEST]: "failed-2",
+        [RETRIED_UPLOADS]: { ids: [savedUpload.id], uploads: [] },
+      }))).rejects.toBeInstanceOf(MessageNotSentError);
+    });
+    const failedOp = sentId(2);
+    expect(appendOptimistic).toHaveBeenLastCalledWith("", expect.any(String), undefined);
+    await act(async () => hook.result.current.resend(failedOp));
+    expect(postSteer).toHaveBeenNthCalledWith(3, WORKSPACE, FLEET, "", failedOp, expect.any(AbortSignal), undefined, [savedUpload.id]);
   });
 });
 

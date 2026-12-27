@@ -19,7 +19,10 @@
 //! tenant. An operator repairs it from the Clerk dashboard, and the log line
 //! is how they learn they have to.
 
+use std::time::Duration;
+
 use afd_auth::principal::Subject;
+use backon::{ExponentialBuilder, Retryable as _};
 
 use crate::error::{MetadataUnwritten, Result};
 use crate::provider::{JSON_MEDIA_TYPE, ProviderSecret};
@@ -27,6 +30,18 @@ use crate::users::UsersEndpoint;
 
 /// The sub-resource under a person that holds their metadata.
 const METADATA_SEGMENT: &str = "metadata";
+
+/// Bounded attempts for the idempotent signup metadata `PATCH`.
+// limit: AU02
+const WRITEBACK_MAX_ATTEMPTS: usize = 3;
+
+/// Initial jittered backoff between signup metadata writeback retries.
+// not a limit: paces the bounded signup writeback retries
+const WRITEBACK_INITIAL_BACKOFF: Duration = Duration::from_millis(200);
+
+/// Maximum jittered backoff between signup metadata writeback retries.
+// not a limit: paces the bounded signup writeback retries
+const WRITEBACK_MAX_BACKOFF: Duration = Duration::from_millis(800);
 
 /// The merge payload, as the provider reads it.
 ///
@@ -71,7 +86,7 @@ impl ProviderMetadata {
     pub fn new(
         api_base: impl Into<Box<str>>,
         secret: ProviderSecret,
-        timeout: std::time::Duration,
+        timeout: Duration,
         transport: &crate::Transport,
     ) -> Result<Self, MetadataUnwritten> {
         let users = UsersEndpoint::parse(&api_base.into()).ok_or(MetadataUnwritten::Unreachable)?;
@@ -114,36 +129,54 @@ impl ProviderMetadata {
         })
         .map_err(|_unserialisable| MetadataUnwritten::Unreachable)?;
 
-        let response = self
-            .client
-            .patch(url)
-            .bearer_auth(self.secret.expose())
-            .header(reqwest::header::CONTENT_TYPE, JSON_MEDIA_TYPE)
-            .body(payload)
-            .send()
-            .await
-            .map_err(|failure| {
-                // Hoisted out of the macro for the reason the read hoists it:
-                // `tracing`'s `log` feature is on across this workspace, so a
-                // call inside an event field compiles twice.
-                //
-                // The URL is NOT logged: it carries the subject, and a line
-                // naming whose account was being repaired is a record of who
-                // signed up and when. `without_url()` strips the URL from Display.
-                let cause = failure.without_url().to_string();
-                let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-                tracing::warn!(cause, error_code, event = "metadata_writeback_failed");
-                MetadataUnwritten::Unreachable
-            })?;
+        let schedule = ExponentialBuilder::new()
+            .with_min_delay(WRITEBACK_INITIAL_BACKOFF)
+            .with_max_delay(WRITEBACK_MAX_BACKOFF)
+            .with_max_times(WRITEBACK_MAX_ATTEMPTS - 1)
+            .with_jitter();
 
-        let code = response.status().as_u16();
-        if let Some(refusal) = Self::classify(code) {
-            let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            tracing::warn!(code, error_code, event = "metadata_writeback_rejected");
-            return Err(refusal);
-        }
-        tracing::debug!(code, event = "metadata_writeback_ok");
-        Ok(())
+        let attempt = async || -> Result<(), (MetadataUnwritten, bool)> {
+            let response = self
+                .client
+                .patch(url.clone())
+                .bearer_auth(self.secret.expose())
+                .header(reqwest::header::CONTENT_TYPE, JSON_MEDIA_TYPE)
+                .body(payload.clone())
+                .send()
+                .await
+                .map_err(|failure| {
+                    // Hoisted out of the macro for the reason the read hoists it:
+                    // `tracing`'s `log` feature is on across this workspace, so a
+                    // call inside an event field compiles twice.
+                    //
+                    // The URL is NOT logged: it carries the subject, and a line
+                    // naming whose account was being repaired is a record of who
+                    // signed up and when. `without_url()` strips the URL from Display.
+                    let cause = failure.without_url().to_string();
+                    let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+                    tracing::warn!(cause, error_code, event = "metadata_writeback_failed");
+                    (MetadataUnwritten::Unreachable, true)
+                })?;
+
+            let code = response.status().as_u16();
+            if let Some(refusal) = Self::classify(code) {
+                let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+                tracing::warn!(code, error_code, event = "metadata_writeback_rejected");
+                return Err((refusal, Self::is_retryable_status(code)));
+            }
+            tracing::debug!(code, event = "metadata_writeback_ok");
+            Ok(())
+        };
+
+        attempt
+            .retry(schedule)
+            .when(|(_outcome, retryable)| *retryable)
+            .await
+            .map_err(|(outcome, _retryable)| outcome)
+    }
+
+    const fn is_retryable_status(status: u16) -> bool {
+        matches!(status, 408 | 429 | 500..=599)
     }
 
     /// Maps a response status onto the three outcomes an operator acts on

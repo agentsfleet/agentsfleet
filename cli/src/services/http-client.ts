@@ -1,6 +1,7 @@
 // HttpClient service — wraps apiRequest from lib/http.ts.
 // Returns Effects whose error channel carries NetworkError or
-// ServerError (no raw ApiError leaks). Each request is sent once.
+// ServerError (no raw ApiError leaks). GET and operation_id-carrying
+// requests auto-retry once on 429 (UZ-API-001) and transient 502/503/504.
 //
 // Authorization is opt-in per request via the `token` option; the
 // Credentials service is responsible for reading the on-disk token
@@ -15,6 +16,7 @@ import {
   type FetchImpl,
 } from "../lib/http.ts";
 import { DROP_CODES, PRE_SEND_CODES, isTransientResponse, socketCode } from "../lib/http-failure.ts";
+import { canAutoRetry, retryDelayMsFor, waitRetryDelay } from "./http-retry.ts";
 import { CliConfig } from "./config.ts";
 import { OUTPUT_FORMAT, Output } from "./output.ts";
 import { NetworkError, ServerError } from "../errors/index.ts";
@@ -63,9 +65,6 @@ const isFetchFailed = (cause: unknown): boolean => {
 
 export const ERR_WORKSPACE_NAME_EXISTS = "UZ-WORKSPACE-001" as const;
 const ERR_INSUFFICIENT_SCOPE = "UZ-AUTH-022";
-const ERR_RATE_LIMITED = "UZ-API-001";
-// not a limit: fallback pause matching DM01's 1 s Retry-After when header is omitted
-const RATE_LIMIT_FALLBACK_DELAY_MS = 1_000;
 const WORKSPACE_NAME_EXISTS_SUGGESTION =
   "run `agentsfleet workspace list`, then `agentsfleet workspace use <workspace_id>`, or choose another name";
 
@@ -220,27 +219,8 @@ const attemptRecord = (method: string, path: string, status: number | undefined,
   `${TRACE_ATTEMPT} method=${method} endpoint=${endpointOf(path)} ` +
   `status=${status ?? STATUS_NONE} duration_ms=${durationMs}`;
 
-const canAutoRetryRateLimit = (method: HttpMethod, rawBody: unknown): boolean =>
-  method === HTTP_METHOD.get ||
-  (typeof rawBody === "object" &&
-    rawBody !== null &&
-    !(rawBody instanceof FormData) &&
-    "operation_id" in rawBody &&
-    typeof rawBody.operation_id === "string" &&
-    rawBody.operation_id.trim().length > 0);
-
 // limit: CL05
 const MAX_RETRY_AFTER_MS = 60_000;
-
-const waitRetryDelay = async (ms: number, signal: AbortSignal): Promise<void> => {
-  signal.throwIfAborted();
-  if (ms <= 0) return;
-  await new Promise<void>((resolve, reject) => {
-    const onAbort = (): void => { clearTimeout(timer); reject(signal.reason); };
-    const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-};
 
 const makeLive = (
   apiUrl: string,
@@ -282,15 +262,13 @@ const makeLive = (
           } catch (err) {
             const status = err instanceof ApiError ? err.status : undefined;
             trace.push(attemptRecord(method, input.path, status, Date.now() - startedAt));
-            if (
-              attempt === 0 &&
-              err instanceof ApiError &&
-              err.status === 429 &&
-              err.code === ERR_RATE_LIMITED &&
-              canAutoRetryRateLimit(method, input.body)
-            ) {
-              const delayMs = err.retryAfterMs ?? RATE_LIMIT_FALLBACK_DELAY_MS;
-              if (delayMs <= MAX_RETRY_AFTER_MS) {
+            if (attempt === 0 && err instanceof ApiError) {
+              const delayMs = retryDelayMsFor(err);
+              if (
+                delayMs !== null &&
+                delayMs <= MAX_RETRY_AFTER_MS &&
+                (await canAutoRetry(method, input.body))
+              ) {
                 await waitRetryDelay(delayMs, combinedSignal);
                 continue;
               }

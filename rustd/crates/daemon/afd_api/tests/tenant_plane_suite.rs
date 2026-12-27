@@ -86,6 +86,8 @@ mod test_integration_fleet_memories;
 mod test_integration_fleet_memory_access;
 #[path = "test_integration_fleet_streams.rs"]
 mod test_integration_fleet_streams;
+#[path = "test_integration_fleet_upload_steer.rs"]
+mod test_integration_fleet_upload_steer;
 #[path = "test_integration_invite_email.rs"]
 mod test_integration_invite_email;
 #[path = "test_integration_invite_email_mailpit.rs"]

@@ -16,7 +16,7 @@ use af_wire::schedule_verb::{QUERY_FENCING_TOKEN, TimerCreateRequest};
 use af_wire::steer_verb::FleetSteerRequest;
 use afr_tools::FleetsCall;
 use afr_tools::ScheduleCall;
-use backon::Retryable as _;
+use bytes::Bytes;
 use serde::Serialize;
 use url::form_urlencoded::Serializer;
 
@@ -75,12 +75,14 @@ impl ControlPlane {
             }
             ScheduleCall::List { starting_after } => {
                 let path = fenced(&collection, fencing_token, Page::after(starting_after));
-                self.send(Verb::TimerList, path, None).await
+                self.retrying(|| self.send(Verb::TimerList, path.clone(), None))
+                    .await
             }
             ScheduleCall::Cancel { timer_id } => {
                 let path = member(&collection, timer_id, None);
                 let path = fenced(&path, fencing_token, Page::default());
-                self.send(Verb::TimerCancel, path, None).await
+                self.retrying(|| self.send(Verb::TimerCancel, path.clone(), None))
+                    .await
             }
         }
     }
@@ -109,14 +111,12 @@ impl ControlPlane {
             channel: channel.map(Cow::Borrowed),
         };
         let path = run_path(run_id, paths::RUN_MESSAGES_SUFFIX);
-        (|| self.send_json(Verb::Message, path.clone(), &body))
-            .retry(
-                self.runtime
-                    .backoff()
-                    .with_max_times(self.runtime.attempts() - 1),
-            )
-            .when(|error: &crate::Error| error.is_retryable() && error.problem_code().is_none())
-            .await
+        let bytes = Bytes::from(serde_json::to_vec(&body).map_err(crate::error::encode)?);
+        self.retrying_when(
+            || self.send(Verb::Message, path.clone(), Some(bytes.clone())),
+            |error| error.is_retryable() && error.problem_code().is_none(),
+        )
+        .await
     }
 
     /// Sends one effect's `body`, retried as a blip allows: the body names
@@ -128,16 +128,14 @@ impl ControlPlane {
         path: Cow<'static, str>,
         body: &T,
     ) -> Result<Body> {
-        self.retrying(|| self.send_json(verb, path.clone(), body))
-            .await
+        self.send_json_retrying(verb, path, body).await
     }
 
     /// Reads the workspace's fleets, or one fleet's events, for the fleet
     /// `run_id` runs, fenced by `fencing_token` in the query.
     ///
     /// # Errors
-    /// A refusal, or a transport failure; not retried, as no verb a tool
-    /// drives is: the model decides whether to try again.
+    /// A refusal, or a transport failure once transient retries are spent.
     pub(crate) async fn fleets(
         &self,
         run_id: &Uuid7,
@@ -155,7 +153,8 @@ impl ControlPlane {
                     starting_after,
                 };
                 let path = fenced(&collection, fencing_token, page);
-                self.send(Verb::FleetList, path, None).await
+                self.retrying(|| self.send(Verb::FleetList, path.clone(), None))
+                    .await
             }
             FleetsCall::Events {
                 fleet,
@@ -168,7 +167,8 @@ impl ControlPlane {
                     starting_after,
                 };
                 let path = fenced(&events, fencing_token, page);
-                self.send(Verb::FleetTurns, path, None).await
+                self.retrying(|| self.send(Verb::FleetTurns, path.clone(), None))
+                    .await
             }
         }
     }

@@ -9,8 +9,8 @@
 use std::borrow::Cow;
 
 use af_wire::memory::{
-    MemoryCaptureResponse, MemoryDelta, MemoryLoadResponse, MemoryRecallRequest, PINNED_CATEGORY,
-    SharedMemory, Visibility,
+    CATEGORY_MAX_BYTES, INDEXED_TEXT_MAX_BYTES, MemoryCaptureResponse, MemoryDelta,
+    MemoryLoadResponse, MemoryRecallRequest, PINNED_CATEGORY, SharedMemory, Visibility,
 };
 use garde::Validate as _;
 
@@ -200,4 +200,28 @@ fn test_a_shared_entry_detached_from_its_reply_keeps_every_field() {
     drop(text);
 
     assert_eq!(detached, entry);
+}
+
+/// `category` sits in `idx_entries_fleet_id_category_updated_at` beside a
+/// trailing `id DESC` UUID, so its ceiling is 16 bytes tighter than `key`.
+#[test]
+fn test_delta_category_is_bounded_by_category_max_bytes() {
+    assert_eq!(CATEGORY_MAX_BYTES, INDEXED_TEXT_MAX_BYTES - 16);
+    assert_eq!(CATEGORY_MAX_BYTES, 2_652);
+
+    let at_cap = MemoryDelta {
+        key: Cow::Owned("k".repeat(INDEXED_TEXT_MAX_BYTES)),
+        content: Cow::Borrowed("remembered"),
+        category: Cow::Owned("c".repeat(CATEGORY_MAX_BYTES)),
+        visibility: Visibility::Fleet,
+    };
+    at_cap.validate().unwrap();
+
+    let over_cap = MemoryDelta {
+        category: Cow::Owned("c".repeat(CATEGORY_MAX_BYTES + 1)),
+        ..at_cap
+    };
+    let report = over_cap.validate().unwrap_err();
+    let paths: Vec<String> = report.iter().map(|(path, _)| path.to_string()).collect();
+    assert_eq!(paths, ["category"]);
 }
