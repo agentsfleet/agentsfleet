@@ -91,15 +91,15 @@ Person                                          Underneath
 | File | Action | Why |
 |------|--------|-----|
 | `docs/v2/pending/M275_002_P1_DOCS_INFRA_OBS_UI_CONNECT_AI_TOOLS_BY_URL.md` | MOVE to `active/` under its new Categories, then close into Notion | this spec |
-| `docs/v2/pending/M275_004_P1_CLI_DOCS_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED.md` | CREATE | §3, §4: the problem statement for what people see |
+| `docs/v2/pending/{M275_004_P1_CLI_DOCS_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED,M275_004_P1_CLI_DOCS_INFRA_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED}.md` | CREATE under the first name, then rename to the second | §3, §4: the problem statement for what people see, and everything this spec left open |
 | `playbooks/operations/mcp_server/001_playbook.md` | CREATE | §1, §2: provider settings, hostname, check, undo |
 | `playbooks/operations/README.md`, `playbooks/ARCHITECTURE.md`, `playbooks/founding/03_priming_infra/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT | §2: index the playbook; name the second hostname; add the production steps |
 | `deploy/fly/cloudflared-dev/config.yml`, `deploy/fly/cloudflared-prod/config.yml` | EDIT, with the owner's approval | §2: the MCP hostname, limited to the MCP paths |
-| `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | EDIT, approved: development's in the PR that closes this spec, `release.yml` once production's registration is open, as `playbooks/founding/07_deploy_prod/001_playbook.md` says | §2: the public check after a deploy |
+| `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | MOVED to `M275_004` §5 for development; `playbooks/founding/07_deploy_prod/001_playbook.md` adds it to `release.yml` | §2: the public check after a deploy |
 | `docs/AUTH.md` | EDIT | §1: what ends an app's access |
 | `.agents/skills/{aft-env,aft-readiness}/SKILL.md` | EDIT | §6: the AI app checks and the missing live cases |
 | `./VERSION`, `cli/package.json`, `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | the version on `main` plus 0.10, by the owner's rule: 0.490.0 |
-| The separate `agentsfleet/docs` repository, branch `chore/m275-mcp-server-changelog` | EDIT, landed before the first production deploy | §5: the guide at `https://docs.agentsfleet.net/ai-apps`, and the changelog entry |
+| The separate `agentsfleet/docs` repository, branch `chore/m275-mcp-server-changelog` | MOVED to `M275_004` §5 | §5: the guide at `https://docs.agentsfleet.net/ai-apps`, and the changelog entry |
 
 ## Applicable Rules
 
@@ -162,9 +162,9 @@ A token carries the two fleet scopes and never more than the person holds. It re
 
 Claude, Cursor and an app Clerk has never seen must sign in before this spec closes. This PR merges first, because it opens nothing by itself. Evidence gathered later lands in the PR that closes the spec. A refusal from any other app is fixed in a change of its own.
 
-- **Dimension 1.1** — the provider is set up as written → Test `provider_settings_are_published` (manual): after §2 step 4, `clerk agents mcp check` passes its four checks on development. The development issuer's metadata shows CIMD, `S256` and a `registration_endpoint`. Metadata does not show the scope, refresh and page settings, so the owner's screenshot of each lands in the PR beside it. A signed-out request to `/oauth/authorize` leads to our own sign-in page, and `agentsfleet login` still completes
-- **Dimension 1.2** — an app nobody here approved can sign in → Test `an_unseen_app_signs_in` (manual): on development, the owner signs in from the MCP Inspector, which registers itself. It reaches our consent page, and after **Allow** it sends a message with `post_fleet_message` and reads the reply with `get_fleet_turn`. Its screenshot lands in the PR without the token
-- **Dimension 1.3** — admission closes → Test `closed_admission_refuses_new_apps` (manual, by the owner): on development, with **Publish DCR support** alone off, a self-registering app is refused and one that publishes its identity still signs in. With both settings changed, an app that signed in before is refused too. `agentsfleet login` completes each time. The owner restores both, and a screenshot of each refusal lands in the PR
+- **Dimension 1.1 [MOVED to `M275_004` 5.1]** — the provider is set up as written → Test `provider_settings_are_published` (manual): after §2 step 4, `clerk agents mcp check` passes its four checks on development. The development issuer's metadata shows CIMD, `S256` and a `registration_endpoint`. Metadata does not show the scope, refresh and page settings, so the owner's screenshot of each lands in the PR beside it. A signed-out request to `/oauth/authorize` leads to our own sign-in page, and `agentsfleet login` still completes
+- **Dimension 1.2 [MOVED to `M275_004` 5.2]** — an app nobody here approved can sign in → Test `an_unseen_app_signs_in` (manual): on development, the owner signs in from the MCP Inspector, which registers itself. It reaches our consent page, and after **Allow** it sends a message with `post_fleet_message` and reads the reply with `get_fleet_turn`. Its screenshot lands in the PR without the token
+- **Dimension 1.3 [MOVED to `M275_004` 5.3]** — admission closes → Test `closed_admission_refuses_new_apps` (manual, by the owner): on development, with **Publish DCR support** alone off, a self-registering app is refused and one that publishes its identity still signs in. With both settings changed, an app that signed in before is refused too. `agentsfleet login` completes each time. The owner restores both, and a screenshot of each refusal lands in the PR
 
 ### §2 — One hostname opens the server, and closes it again
 
@@ -212,10 +212,10 @@ The public check runs inline in the existing workflows and adds no script. It fa
 
 > Owner (Indy, Dec 24, 2026): "Yes to Dev MCP Address, in prod add mcp.agentsfleet.net/mcp" — context: asked whether to set the development address; the first draft left production unset until a release.
 
-- **Dimension 2.1** — the public surface is complete → Test `public_mcp_check` (manual on development, then CI in `deploy-dev-verify.yml`): `401` with a challenge, a discovery document naming this host and issuer, and an issuer that still advertises CIMD and a `registration_endpoint`
-- **Dimension 2.2** — the hostname exposes nothing else → Test `mcp_host_serves_only_mcp` (manual, then the same CI step): `/v1/users/me`, `/v1/workspaces/x/mcp-servers`, `/mcp/x` and `/healthz` on the MCP hostname each return `404`
-- **Dimension 2.3** — the undo works → Test `hostname_removal_leaves_the_api` (manual): with the hostname removed, it stops answering and `api-dev` `/readyz` stays green. The owner then restores it
-- **Dimension 2.4** — the other apps people use sign in → Test `known_apps_sign_in` (manual, by the owner): one attempt each from Claude Code, ChatGPT and Visual Studio Code. A screenshot of the answered tool call, or of Clerk's refusal, lands in the PR. Dimension 5.1 covers Claude and Cursor
+- **Dimension 2.1 [MOVED to `M275_004` 5.4]** — the public surface is complete → Test `public_mcp_check` (manual on development, then CI in `deploy-dev-verify.yml`): `401` with a challenge, a discovery document naming this host and issuer, and an issuer that still advertises CIMD and a `registration_endpoint`
+- **Dimension 2.2 [MOVED to `M275_004` 5.5]** — the hostname exposes nothing else → Test `mcp_host_serves_only_mcp` (manual, then the same CI step): `/v1/users/me`, `/v1/workspaces/x/mcp-servers`, `/mcp/x` and `/healthz` on the MCP hostname each return `404`
+- **Dimension 2.3 [MOVED to `M275_004` 5.6]** — the undo works → Test `hostname_removal_leaves_the_api` (manual): with the hostname removed, it stops answering and `api-dev` `/readyz` stays green. The owner then restores it
+- **Dimension 2.4 [MOVED to `M275_004` 5.9]** — the other apps people use sign in → Test `known_apps_sign_in` (manual, by the owner): one attempt each from Claude Code, ChatGPT and Visual Studio Code. A screenshot of the answered tool call, or of Clerk's refusal, lands in the PR. Dimension 5.1 covers Claude and Cursor
 
 ### §3 — MOVED to `M275_004`: what the dashboard and the CLI offer
 
@@ -229,8 +229,8 @@ A dashboard section was built here and reviewed, and the owner rejected its desi
 
 The public guide, `https://docs.agentsfleet.net/ai-apps`, is written from these sign-ins. It has one heading for each app that signed in and one for any other. It also covers what an app can do, checking who is asking, disconnecting and common refusals. `M275_004`'s dashboard links to it, so the guide is published before the first production deploy.
 
-- **Dimension 5.1** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual): on development, before this spec closes, the owner pastes the address into Claude and Cursor. They send a message from each and read the reply. A screenshot from each shows the fleet's reply and no token, and both land in the PR
-- **Dimension 5.2** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
+- **Dimension 5.1 [MOVED to `M275_004` 5.8]** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual): on development, before this spec closes, the owner pastes the address into Claude and Cursor. They send a message from each and read the reply. A screenshot from each shows the fleet's reply and no token, and both land in the PR
+- **Dimension 5.2 [MOVED to `M275_004` 5.10]** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
 
 ### §6 — `aft-env` and `aft-readiness` check what this spec ships
 
@@ -271,8 +271,8 @@ The public guide, `https://docs.agentsfleet.net/ai-apps`, is written from these 
 **Implementation default:** Track J runs before this spec closes, on the sign-ins §1 and §5 already need. The table's cases run in the next `aft-readiness` run, because they spend money and the owner names that budget. Until then the scorecard lists them as not run, never as passed.
 
 - **Dimension 6.1 [DONE]** — no skill ties a connection to a workspace → Test `skills_name_no_workspace_connection` (manual): R6's search finds nothing. On `main` at `8ab248b397`, with `setup-environment` as the first folder, it finds three lines, so it can fail. The four sentences above read as their last column says
-- **Dimension 6.2** — `aft-env` notices a closed server → Test `aft_env_stops_when_the_server_is_closed` (manual): run while Dimension 2.3 has the hostname removed, the new step fails and names the hostname. It passes once the owner restores it
-- **Dimension 6.3** — Track J holds on development → Test `track_j_passes_on_development` (manual): the PR carries the turn identifier of the reply, the read-only person's tool list without `post_fleet_message`, and the `UZ-AUTH-001` refusal, with no token
+- **Dimension 6.2 [MOVED to `M275_004` 5.7]** — `aft-env` notices a closed server → Test `aft_env_stops_when_the_server_is_closed` (manual): run while Dimension 2.3 has the hostname removed, the new step fails and names the hostname. It passes once the owner restores it
+- **Dimension 6.3 [MOVED to `M275_004` 5.11]** — Track J holds on development → Test `track_j_passes_on_development` (manual): the PR carries the turn identifier of the reply, the read-only person's tool list without `post_fleet_message`, and the `UZ-AUTH-001` refusal, with no token
 - **Dimension 6.4 [DONE]** — a new case names only what exists → Test `every_new_case_names_a_real_command` (manual): on the CLI built from this branch, the usage line that `--help` prints names each command in full, and each tool is in the runner's offered list. A misspelled command exits 0 too, but its usage line names only the parent, so it fails
 
 ## Interfaces
@@ -312,18 +312,18 @@ No product or operator signal changes. `M275_004` owns the event for setting up 
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | The development server is open and asks for sign-in (§2) | `curl -s -o /dev/null -w "%{http_code}" -X POST https://mcp-dev.agentsfleet.net/mcp` | `401` | P0 | |
-| R2 | The hostname serves only MCP (§2) | `curl -s -o /dev/null -w "%{http_code}" https://mcp-dev.agentsfleet.net/v1/workspaces/x/mcp-servers` | `404` | P0 | |
-| R3 | Apps can say who they are, both ways (§1) | `bash -c 'mkdir -p .tmp && curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.registration_endpoint != null)" .tmp/issuer.json'` | `true` | P0 | |
+| R1 | MOVED to `M275_004` R2: the development server is open and asks for sign-in (§2) | `curl -s -o /dev/null -w "%{http_code}" -X POST https://mcp-dev.agentsfleet.net/mcp` | `401` | P0 | |
+| R2 | MOVED to `M275_004` R7: the hostname serves only MCP (§2) | `curl -s -o /dev/null -w "%{http_code}" https://mcp-dev.agentsfleet.net/v1/workspaces/x/mcp-servers` | `404` | P0 | |
+| R3 | MOVED to `M275_004` R8: apps can say who they are, both ways (§1) | `bash -c 'mkdir -p .tmp && curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.registration_endpoint != null)" .tmp/issuer.json'` | `true` | P0 | |
 | R4 | MOVED to `M275_004` R1: the pages behave in a browser (§3, §4) | `make dry-app` | exit 0 | P0 | |
-| R5 | The owner connected Claude, Cursor and an app Clerk had never seen (§1, §5) | `gh pr view --json body --jq .body` | the body shows three screenshots, each with a fleet's reply | P0 | |
-| R6 | No skill ties a connection to a workspace (§6) | `git grep -n -e setup-environment -e "/connectors" -e "/integrations" -e "workspaces/.*/mcp-servers" -- .agents/skills/aft-env .agents/skills/aft-readiness .agents/skills/aft-ui-audit` | no output, exit 1 | P1 | |
+| R5 | MOVED to `M275_004` R9: the owner connected Claude, Cursor and an app Clerk had never seen (§1, §5) | `gh pr view --json body --jq .body` | the body shows three screenshots, each with a fleet's reply | P0 | |
+| R6 | No skill ties a connection to a workspace (§6) | `git grep -n -e setup-environment -e "/connectors" -e "/integrations" -e "workspaces/.*/mcp-servers" -- .agents/skills/aft-env .agents/skills/aft-readiness .agents/skills/aft-ui-audit` | no output, exit 1 | P1 | ✅ no output, exit 1 |
 | R7 | MOVED to `M275_004` R6: the audit reaches the new pages (§6) | `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts` | exit 0 | P1 | |
-| S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
-| S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
-| S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
-| S4 | Declared version check green | `make check-version` | exit 0 | P0 | |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| S1 | Declared lint green | `make lint-all` | exit 0 | P0 | ✅ the final `orly gate pr` in the PR's Session Notes |
+| S2 | Declared unit green | `make test-unit` | exit 0 | P0 | ✅ the final `orly gate pr` in the PR's Session Notes |
+| S3 | Declared integration green | `make test-integration` | exit 0 | P0 | ✅ the final `orly gate pr` in the PR's Session Notes |
+| S4 | Declared version check green | `make check-version` | exit 0 | P0 | ✅ the final `orly gate pr` in the PR's Session Notes |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` |
 
 ## Dead Code Sweep
 
@@ -378,7 +378,7 @@ N/A: no files deleted.
   - The standards review found 5 Majors and 10 Nits. Fourteen were fixed. A recheck of the repairs found 1 Blocker, 2 Majors and 3 Nits, mostly from the repairs. All were applied.
   - gstack's review found 1 Critical: registration could open before the new consent page. It is fixed. Four informational points about the dashboard section moved to `M275_004` with it. That review is incomplete, because no second full pass ran and the outside pass is switched off.
 - **Open blockers** — `M275_001` deployed to development; the owner's steps in Clerk and Cloudflare; `M275_004`'s consent page.
-- **Deferrals and transfers** — §3, §4, Dimension 6.5, R4 and R7 moved to `M275_004` on the owner's word below. Opening production is a step of its first deploy, not a criterion here.
+- **Deferrals and transfers** — §3, §4, Dimension 6.5, R4 and R7 moved to `M275_004` on the owner's word below. On Dec 27, 2026 the owner closed this spec, and every open Dimension and row followed; each one names its place there. Opening production is a step of its first deploy, not a criterion here.
 - > Owner (Indy, Dec 24, 2026: 09:34 AM IST (04:04 AM UTC)): "Follow seamless experience like Notion, Sentry and others." — context: The first draft admitted five listed apps and kept self-registration off. The owner asked for any app to be admitted, both by published identity and by self-registration; section 1 was rewritten
 - > Owner (Indy, Dec 26, 2026: 05:48 PM IST (12:18 PM UTC)): "When you start this spec ensure you make the version 0.460" — context: Asked on Dec 26, 2026 while waiting for PR 965. VERSION on main is 0.425.0, so the first commit of this stream moves it to 0.460.0 (make check-version)
 - > Owner (Indy, Dec 26, 2026: 05:54 PM IST (12:24 PM UTC)): "Add to M275_002" — context: Asked whether to add the skill updates to this spec: the AI app checks in aft-env, aft-readiness and aft-ui-audit, and the missing aft-readiness cases. Section 6 holds them
@@ -391,3 +391,4 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "Yes signed off, arent they all ready done, in fly.toml you added [mcp] or so?" [trigger: deploy/] — context: Asked to approve two deploy edits: the MCP hostname in both tunnels' config.yml, and a check after each deploy. The [mcp] resource_url was already set; the tunnel rule was not. The rule goes in now and the check follows once development answers
 - > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "why two PRs?" — context: Asked about M275_004's two pull requests. It is one PR now, because the hostname can open first and registration opens after that PR deploys
 - > Owner (Indy, Dec 27, 2026: 09:40 AM IST (04:10 AM UTC)): "this is no longer valid" — context: Said about M275_004 section 4 waiting for the chore/aft-ui-audit-live branch. That branch no longer exists here or on GitHub and no pull request came from it, so the wait is gone. The section itself stays
+- > Owner (Indy, Dec 27, 2026: 09:56 AM IST (04:26 AM UTC)): "Close M275_002 now" — context: Answers a question that named the change: move what M275_002 left open into M275_004 (the sign-ins with real apps, the Cloudflare and Clerk steps, the public guide and the check after a deploy) and close M275_002 in its pull request
