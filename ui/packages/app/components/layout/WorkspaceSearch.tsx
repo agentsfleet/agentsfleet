@@ -1,7 +1,7 @@
 "use client";
 
 import type { RecentCollection } from "@/lib/api/recent-collection";
-import { useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { memo, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, Input } from "@agentsfleet/design-system";
 import { ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
@@ -91,22 +91,29 @@ function Results({workspace, close}: {workspace: string; close: () => void}) {
   </>;
 }
 
+// Appending a page keeps the earlier fleet objects, so only new or replaced rows need to render.
+const FleetMatch = memo(function FleetMatch({item, workspace, close}: {
+  item: NativeFleetSummary; workspace: string; close: () => void;
+}) {
+  const pick = useContext(PickFleet);
+  return <Link className={ROW} href={workspacePath(workspace, "fleets/" + item.id)} prefetch={false} onClick={() => {pick?.(item); close();}}>
+    <ChatCircleTextIcon className="shrink-0 text-pulse" size={18} aria-hidden="true" />
+    <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-md">
+      <span className="truncate sm:flex-1">{item.name}</span>
+      {item.status === AGENTSFLEET_STATUS.ARCHIVED && <ArchivedDate fleet={item} search />}
+    </span>
+  </Link>;
+});
+
 function Matches({collection, workspace, query, close, hasPages}: {
   collection: RecentCollection<NativeFleetSummary>; workspace: string; query: string; close: () => void; hasPages: boolean;
 }) {
   const page = useSyncExternalStore(collection.subscribe, collection.getSnapshot, collection.getSnapshot);
   const searching = query !== "";
   const goOn = useEveryPage(collection, searching && page.more);
-  const pick = useContext(PickFleet);
   const matches = page.items.filter(item => ("@" + item.name).toLowerCase().includes(query) || (item.status === AGENTSFLEET_STATUS.ARCHIVED && query === "archived"));
   return <>
-    {matches.map(item => <Link key={item.id} className={ROW} href={workspacePath(workspace, "fleets/" + item.id)} prefetch={false} onClick={() => {pick?.(item); close();}}>
-      <ChatCircleTextIcon className="shrink-0 text-pulse" size={18} aria-hidden="true" />
-      <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-md">
-        <span className="truncate sm:flex-1">{item.name}</span>
-        {item.status === AGENTSFLEET_STATUS.ARCHIVED && <ArchivedDate fleet={item} search />}
-      </span>
-    </Link>)}
+    {matches.map(item => <FleetMatch key={item.id} item={item} workspace={workspace} close={close} />)}
     {page.error ? <p role="alert">{page.more && searching ? "Some fleets could not be searched." : "Couldn’t load fleets. Reopen search to retry."}</p> :
       searching && page.more ? <output>Searching more fleets…</output> :
       page.loading ? <output>Loading fleets…</output> :

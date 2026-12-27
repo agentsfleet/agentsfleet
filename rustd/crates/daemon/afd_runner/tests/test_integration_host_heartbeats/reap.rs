@@ -10,6 +10,7 @@ use super::open_connection;
 
 #[tokio::test]
 async fn test_integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
+    let _guard = super::EXPIRY.lock().await;
     let metrics = MetricsCapture::install();
     let before_reaps = metrics.sum(
         "agentsfleet_connection_reaps_total",

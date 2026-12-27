@@ -18,6 +18,7 @@ vi.mock("next/navigation", () => ({useRouter: () => router}));
 vi.mock("@/lib/auth/client", () => ({useCurrentUser: () => identity}));
 
 export const BASE = `/live/v1/workspaces/${WORKSPACE}/fleets/${FLEET_ID}`;
+export const PINNED_PATH = `${BASE}/memories?category=core`;
 export const WEBHOOK = {id: TRIGGER_ID, kind: "webhook", source: "sentry", url: "https://api.example.test/v1/webhooks/fleet/sentry", created_at: "2026-11-24T10:00:00Z"};
 export const GITHUB_ACCESS: FleetAccessEntry = {
   restriction_id: null, namespace: "vault", resource_type: "app", name: "github", label: "GitHub",
@@ -57,7 +58,7 @@ export function lists({
   serve("GET", `${BASE}/triggers`, () => response({items: triggers}));
   serve("GET", `${BASE}/access`, () => response({items: access}));
   serve("GET", `${BASE}/repositories`, () => response({items: repositories}));
-  serve("GET", `${BASE}/memories`, () => response({items: pinned, total: pinned.length, next_cursor: null}));
+  serve("GET", PINNED_PATH, () => response({items: pinned, total: pinned.length, next_cursor: null}));
 }
 export function page(children: ReactNode = <><FleetListSections /><FleetNetworkSection /><FleetModelSelect label="Saved model" /></>, fleet = detail) {
   return render(<TooltipProvider><FleetWorkspace account="account" workspace={WORKSPACE} fleet={fleet} models={[MODEL, {...MODEL, ref: "model:other", label: "Other model"}]} viewer="person">{children}</FleetWorkspace></TooltipProvider>);
