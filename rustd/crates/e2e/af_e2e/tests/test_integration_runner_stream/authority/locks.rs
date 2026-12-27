@@ -47,6 +47,7 @@ impl HostLock {
                      WHERE $1=ANY(pg_blocking_pids(pid)) \
                        AND ((query LIKE '%AS authorized%' AND query LIKE '%FOR UPDATE%') \
                             OR query LIKE '%FROM runner.runners WHERE id = $1 FOR NO KEY UPDATE%' \
+                            OR query LIKE '%Atomically proves authority%' \
                             OR query LIKE '%UPDATE runner.runners%') LIMIT 1",
                 )
                 .bind(self.blocker)
