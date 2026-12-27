@@ -159,7 +159,7 @@ Rauthy requires an `id` of 24 letters and digits, and the token's `sub` is that 
 
 `docs/AUTH.md` gains the table above for operators, with three changes. The address is the operator's own `[mcp] resource_url`. The rate-limit row gives Rauthy's default and what it stops, and no value. The last two rows are left out, and the page says never to set the two `DANGER` variables on a Rauthy others can reach.
 
-- **Dimension 2.1 [MOVED to `M275_004` 6.1]** — the lane's Rauthy advertises both ways → Test `rauthy_advertises_both_ways_in` (integration, real Rauthy): its metadata holds `client_id_metadata_document_supported: true` and a `registration_endpoint`
+- **Dimension 2.1** — the lane's Rauthy advertises both ways → Test `rauthy_advertises_both_ways_in` (integration, real Rauthy): its metadata holds `client_id_metadata_document_supported: true` and a `registration_endpoint`
 
 ### §3 — A person signs in from an app nobody approved
 
@@ -186,10 +186,10 @@ The document's address is `http://host.docker.internal:<port>/<random>/app.json`
 
 `spow` 0.7 is the crate Rauthy itself uses. It is a development dependency of `agentsfleetd` only.
 
-- **Dimension 3.1 [MOVED to `M275_004` 6.2]** — an app that publishes who it is connects → Test `an_app_with_a_published_identity_signs_in` (integration, real Rauthy): `list_fleets` returns the person's fleet, and `/v1/users/me` answers `401` to the same token
-- **Dimension 3.2 [MOVED to `M275_004` 6.3]** — an app that registers itself connects → Test `an_app_registers_itself_and_signs_in` (integration, real Rauthy): registration answers `201` with no approval, and the same two calls answer the same way
-- **Dimension 3.3 [MOVED to `M275_004` 6.4]** — nobody is let in unasked → Test `an_unseen_app_gets_no_code_without_consent` (integration, real Rauthy): a login that leaves consent out answers `400` and no code, for both kinds of app
-- **Dimension 3.4 [MOVED to `M275_004` 6.5]** — a token cannot be aimed elsewhere → Test `an_app_cannot_ask_for_another_address` (integration, real Rauthy): asking for `https://elsewhere.fixture.test/mcp` returns a `302` to the app with `error=invalid_target`, for both kinds of app
+- **Dimension 3.1** — an app that publishes who it is connects → Test `an_app_with_a_published_identity_signs_in` (integration, real Rauthy): `list_fleets` returns the person's fleet, and `/v1/users/me` answers `401` to the same token
+- **Dimension 3.2** — an app that registers itself connects → Test `an_app_registers_itself_and_signs_in` (integration, real Rauthy): registration answers `201` with no approval, and the same two calls answer the same way
+- **Dimension 3.3** — nobody is let in unasked → Test `an_unseen_app_gets_no_code_without_consent` (integration, real Rauthy): a login that leaves consent out answers `400` and no code, for both kinds of app
+- **Dimension 3.4** — a token cannot be aimed elsewhere → Test `an_app_cannot_ask_for_another_address` (integration, real Rauthy): asking for `https://elsewhere.fixture.test/mcp` returns a `302` to the app with `error=invalid_target`, for both kinds of app
 
 ## Interfaces
 
@@ -226,15 +226,15 @@ S2 and S3 run first, because they write the logs that R1 to R4 read.
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | MOVED to `M275_004` R10: both kinds of app sign in (§3) | `grep -c -e "PASS .*an_app_with_a_published_identity_signs_in" -e "PASS .*an_app_registers_itself_and_signs_in" .tmp/rustd-integration.log` | `2` | P0 | |
-| R2 | MOVED to `M275_004` R11: a person is always asked (§3) | `grep -c "PASS .*an_unseen_app_gets_no_code_without_consent" .tmp/rustd-integration.log` | `1` | P0 | |
-| R3 | MOVED to `M275_004` R12: a token cannot be aimed elsewhere (§3) | `grep -c "PASS .*an_app_cannot_ask_for_another_address" .tmp/rustd-integration.log` | `1` | P0 | |
-| R4 | The header never chooses the check (§1) | `grep -c "PASS .*a_header_must_name_its_keys_algorithm" .tmp/rustd-unit-daemon-libs.log` | `1` | P0 | ✅ `1` |
-| S1 | Declared lint green | `make lint-all` | exit 0 | P0 | ✅ the final `orly gate pr` in the closing PR's Session Notes |
-| S2 | Declared unit green | `make test-unit` | exit 0 | P0 | ✅ the same run |
-| S3 | Declared integration green | `make test-integration` | exit 0 | P0 | ✅ the same run |
-| S4 | Declared version check green | `make check-version` | exit 0 | P0 | ✅ the same run |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` |
+| R1 | Both kinds of app sign in (§3) | `grep -c -e "PASS .*an_app_with_a_published_identity_signs_in" -e "PASS .*an_app_registers_itself_and_signs_in" .tmp/rustd-integration.log` | `2` | P0 | |
+| R2 | A person is always asked (§3) | `grep -c "PASS .*an_unseen_app_gets_no_code_without_consent" .tmp/rustd-integration.log` | `1` | P0 | |
+| R3 | A token cannot be aimed elsewhere (§3) | `grep -c "PASS .*an_app_cannot_ask_for_another_address" .tmp/rustd-integration.log` | `1` | P0 | |
+| R4 | The header never chooses the check (§1) | `grep -c "PASS .*a_header_must_name_its_keys_algorithm" .tmp/rustd-unit-daemon-libs.log` | `1` | P0 | |
+| S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
+| S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
+| S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
+| S4 | Declared version check green | `make check-version` | exit 0 | P0 | |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
 
 ## Dead Code Sweep
 
@@ -285,6 +285,4 @@ S2 and S3 run first, because they write the logs that R1 to R4 read.
 - **Evidence from source** — At `v0.38.4`, `Client::try_from_ephemeral` takes the algorithm from the app's document and otherwise the enum's default, which is `EdDSA`.
 - **Model reviews** — This spec answers the three Rauthy Blockers from the `M275_002` review: no person, no login steps, and no route from the container to the test. A fresh reviewer (claude-opus-5-6) then read it: 1 Blocker, 7 Majors and 4 Nits, all applied. The standards reviewer found 1 Major and 3 Nits. All were applied but one Nit: §2 keeps its table of variables, because each value was measured and has no other home until the compose file changes.
 - **Open blockers** — `§1` (`EdDSA` in verifier) is approved and `DONE` (Owner Indy, Dec 24, 2026: `"I want the Rauthy to be worked on in there and pushed too"`, `"then can you update the M275_003 by moving the spec to active and update the done parts when you ship"`). `§2`–`§3` remain open; `spow` for the login puzzle in `§3` still requires the owner's decision and a separate follow-up.
-- **Deferrals and transfers** — on Dec 27, 2026 the owner closed this spec. §2, §3 and rows R1 to R3 moved to `M275_004` §6; §1 is done.
-- > Owner (Indy, Dec 27, 2026: 09:58 AM IST (04:28 AM UTC)): "can you ensure M275_003 is done in this like you did M275_002" — context: Asked to close M275_003 in the same pull request as M275_002. Its daemon work (section 1) is done; its Rauthy test setup and five sign-in tests are section 6 of M275_004, still to do
-- > Owner (Indy, Dec 27, 2026: 09:58 AM IST (04:28 AM UTC)): "since its just testing to me" — context: Said right after, about the same request
+- **Deferrals and transfers** — none.

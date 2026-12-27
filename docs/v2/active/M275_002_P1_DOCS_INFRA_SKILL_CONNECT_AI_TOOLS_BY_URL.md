@@ -92,7 +92,6 @@ Person                                          Underneath
 |------|--------|-----|
 | `docs/v2/pending/M275_002_P1_DOCS_INFRA_OBS_UI_CONNECT_AI_TOOLS_BY_URL.md` | MOVE to `active/` under its new Categories, then close into Notion | this spec |
 | `docs/v2/pending/{M275_004_P1_CLI_DOCS_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED,M275_004_P1_CLI_DOCS_INFRA_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED}.md` | CREATE under the first name, then rename to the second | §3, §4: the problem statement for what people see, and everything this spec left open |
-| `docs/v2/active/M275_003_P1_API_DOCS_INFRA_ANY_APP_SIGNS_IN_ON_RAUTHY.md` | EDIT, then DELETE on closing into Notion | the owner closed it with this spec |
 | `playbooks/operations/mcp_server/001_playbook.md` | CREATE | §1, §2: provider settings, hostname, check, undo |
 | `playbooks/operations/README.md`, `playbooks/ARCHITECTURE.md`, `playbooks/founding/03_priming_infra/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT | §2: index the playbook; name the second hostname; add the production steps |
 | `deploy/fly/cloudflared-dev/config.yml`, `deploy/fly/cloudflared-prod/config.yml` | EDIT, with the owner's approval | §2: the MCP hostname, limited to the MCP paths |
@@ -393,5 +392,3 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "why two PRs?" — context: Asked about M275_004's two pull requests. It is one PR now, because the hostname can open first and registration opens after that PR deploys
 - > Owner (Indy, Dec 27, 2026: 09:40 AM IST (04:10 AM UTC)): "this is no longer valid" — context: Said about M275_004 section 4 waiting for the chore/aft-ui-audit-live branch. That branch no longer exists here or on GitHub and no pull request came from it, so the wait is gone. The section itself stays
 - > Owner (Indy, Dec 27, 2026: 09:56 AM IST (04:26 AM UTC)): "Close M275_002 now" — context: Answers a question that named the change: move what M275_002 left open into M275_004 (the sign-ins with real apps, the Cloudflare and Clerk steps, the public guide and the check after a deploy) and close M275_002 in its pull request
-- > Owner (Indy, Dec 27, 2026: 09:58 AM IST (04:28 AM UTC)): "can you ensure M275_003 is done in this like you did M275_002" — context: Asked to close M275_003 in the same pull request as M275_002. Its daemon work (section 1) is done; its Rauthy test setup and five sign-in tests are section 6 of M275_004, still to do
-- > Owner (Indy, Dec 27, 2026: 09:58 AM IST (04:28 AM UTC)): "since its just testing to me" — context: Said right after, about the same request
