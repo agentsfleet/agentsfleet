@@ -137,6 +137,7 @@ When a later page updates a fleet, the row shows the new name and opens the upda
 
 The fleet page loads only the lists you can read.
 Schedules require `schedule:read`, triggers and repositories require `fleet:read`, and effective access requires `access:read`.
+
 The [fleet client](../../ui/packages/app/lib/api/fleet-client.ts) requests only core memories on each page.
 It shows a pin only when the current fleet wrote the entry.
 
