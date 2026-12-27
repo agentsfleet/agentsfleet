@@ -11,8 +11,8 @@ import acceptanceConfig from "../playwright.acceptance.config";
 const PREFLIGHT_PROJECT = "preflight";
 const JOURNEYS_PROJECT = "journeys";
 const SCOPE_KNOB = "AGENTSFLEET_ACCEPTANCE_SCOPE";
-const PRIME_SPECS = "**/prime-*.spec.ts";
-const DEPLOYED_ONLY_SPECS = ["**/prime-live-apps.spec.ts"];
+const JOURNEY_SPECS = "**/journeys/*.spec.ts";
+const DEPLOYED_ONLY_SPECS = ["**/journeys/envoy.spec.ts"];
 
 interface ProjectShape {
   name?: string;
@@ -70,8 +70,19 @@ describe("acceptance scopes", () => {
 
   it("should run only the prime journeys in the post-deploy scope, the deployed connectors journey included", async () => {
     const journeys = await journeysUnder("post-deploy");
-    expect(journeys.testMatch).toBe(PRIME_SPECS);
+    expect(journeys.testMatch).toBe(JOURNEY_SPECS);
     for (const spec of DEPLOYED_ONLY_SPECS) expect(journeys.testIgnore).not.toContain(spec);
+  });
+
+  it("should allocate four workers for the four independent prime fleets in post-deploy scope", async () => {
+    vi.resetModules();
+    vi.stubEnv(SCOPE_KNOB, "post-deploy");
+    const { default: postDeployConfig } = await import("../playwright.acceptance.config");
+    expect(postDeployConfig.workers).toBe(4);
+    vi.resetModules();
+    vi.stubEnv(SCOPE_KNOB, "full");
+    const { default: fullConfig } = await import("../playwright.acceptance.config");
+    expect(fullConfig.workers).toBe(2);
   });
 
   it("should run every journey in the full scope except the deployed connectors journey a local stack cannot wake", async () => {

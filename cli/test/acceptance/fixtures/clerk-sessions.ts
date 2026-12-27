@@ -101,7 +101,7 @@ export async function withSessionRevocation<T>(
   );
 }
 
-async function revokeSession(clerkSecret: string, sessionId: string): Promise<void> {
+export async function revokeSession(clerkSecret: string, sessionId: string): Promise<void> {
   try {
     await clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/revoke`);
   } catch (err: unknown) {

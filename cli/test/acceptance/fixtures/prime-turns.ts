@@ -44,7 +44,7 @@ export const TURN_WAITING = "waiting";
 const TURN_CANCELLED = "cancelled";
 const ENDED_UNANSWERED: ReadonlyArray<string> = [TURN_STATUS.FLEET_ERROR, TURN_STATUS.GATE_BLOCKED, TURN_CANCELLED];
 
-const TURN_POLL_MS = 2_000;
+const TURN_POLL_MS = 500;
 // The runner queue, one provider round trip, and the report: the budget every live run gets.
 export const TURN_TIMEOUT_MS = 180_000;
 // A steer waits for its turn to end, so its child outlives the turn's budget.
@@ -96,14 +96,16 @@ export function processed(pick: (turn: Turn) => boolean): FindTurn {
   };
 }
 
-/** Reads the fleet's turns until `find` answers one; `what` names it when none comes in time. */
+/** Reads the fleet's turns via the native API until `find` answers one; `what` names it when none comes in time. */
 export async function awaitTurn(
   session: PrimeSession, fleetId: string, find: FindTurn, what: string, timeoutMs: number = TURN_TIMEOUT_MS,
 ): Promise<Turn> {
+  const context = await readAuthContext(session.env());
+  const turnsPath = `/fleets/${encodeURIComponent(fleetId)}/turns`;
   const deadline = Date.now() + timeoutMs;
   let turns: ReadonlyArray<Turn> = [];
   for (;;) {
-    turns = await turnsOf(session, fleetId);
+    turns = Schema.decodeUnknownSync(TurnPageSchema)(await nativeRequest(context, turnsPath)).items;
     const found = await find(turns);
     if (found !== undefined) return found;
     if (Date.now() >= deadline) break;

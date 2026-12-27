@@ -133,6 +133,33 @@ fn attached_files_prompt_names_converters_when_sandbox_is_on() {
     }
 }
 
+#[test]
+fn screenshot_delivery_guidance_only_applies_to_sandbox_chat_runs() {
+    let marker = "[screenshot.png](/workspace/screenshot.png)";
+    assert!(prompt(&offering(GIT.name())).instructions.contains(marker));
+    assert!(
+        !prompt(&offering(HTTP_REQUEST.name()))
+            .instructions
+            .contains(marker)
+    );
+
+    let mut task_run = offering(GIT.name());
+    task_run.durable_task = Some(crate::engine::recovery_tests::task());
+    assert!(!prompt(&task_run).instructions.contains(marker));
+
+    let mut subagent_run = offering(GIT.name());
+    subagent_run.subagent = Some(af_wire::subagent_verb::SubagentContext {
+        lane_id: Cow::Borrowed("lane-child"),
+        parent_lane_id: Cow::Borrowed("lane-parent"),
+        role: Cow::Borrowed("Checker"),
+        workspace_mode: af_wire::subagent_verb::WorkspaceMode::Inherit,
+        system_prompt: None,
+        parent_checkpoint_id: None,
+        share_branch: None,
+    });
+    assert!(!prompt(&subagent_run).instructions.contains(marker));
+}
+
 // Value: protects=scheduled or idle-resumed turns running in a fresh unparked
 // sandbox are explicitly told /workspace starts empty; fails_when=fresh_sandbox
 // notice is omitted on cold cron/history turns or leaked onto warm parked turns;

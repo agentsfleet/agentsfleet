@@ -17,8 +17,11 @@ import {
   DASHBOARD_URL_DEV,
   DASHBOARD_URL_PROD,
 } from "./fixtures/constants.ts";
-import { ensureFixtureTenantReady } from "./fixtures/clerk-admin.ts";
+import { attachJwt, ensureFixtureTenantReady } from "./fixtures/clerk-admin.ts";
+import { mintedSessions } from "./fixtures/clerk-sessions.ts";
 import { composeEnv } from "./fixtures/cli.js";
+import { CLI_SESSION_CACHE_ENV, writeSessionCache } from "./fixtures/session-cache.ts";
+import { fetchWorkspacePayload } from "./fixtures/workspace-hydration.ts";
 import { API_KEY_ENV } from "../../src/constants/env.ts";
 
 export interface AcceptanceEnv {
@@ -155,14 +158,43 @@ export async function runLiveAcceptancePreflight(
   assertHermeticSpawnEnv();
   const config = resolveLiveAcceptancePreflight(env);
   await verifyChromiumInstalled();
-  await ensureFixtureTenantReady(config.clerkSecret, {
-    email: config.regularEmail,
-    role: FIXTURE_ROLE.regular,
-  });
-  await ensureFixtureTenantReady(config.clerkSecret, {
-    email: config.adminEmail,
-    role: FIXTURE_ROLE.admin,
-  });
+  const cachePath = env[CLI_SESSION_CACHE_ENV];
+  if (cachePath) {
+    try {
+      const sessions = await Promise.all(
+        [
+          { email: config.regularEmail, role: FIXTURE_ROLE.regular },
+          { email: config.adminEmail, role: FIXTURE_ROLE.admin },
+        ].map(async (spec) => {
+          const attached = await attachJwt(config.clerkSecret, spec);
+          const workspaces = await fetchWorkspacePayload(config.apiUrl, attached.sessionJwt);
+          return {
+            clerkUserId: attached.clerkUserId,
+            email: attached.email,
+            sessionId: attached.sessionId,
+            sessionJwt: attached.sessionJwt,
+            apiUrl: config.apiUrl,
+            workspaces,
+          };
+        }),
+      );
+      await writeSessionCache(cachePath, sessions);
+      return;
+    } catch (error: unknown) {
+      await mintedSessions.revokeAll().catch(() => undefined);
+      throw error;
+    }
+  }
+  await Promise.all([
+    ensureFixtureTenantReady(config.clerkSecret, {
+      email: config.regularEmail,
+      role: FIXTURE_ROLE.regular,
+    }),
+    ensureFixtureTenantReady(config.clerkSecret, {
+      email: config.adminEmail,
+      role: FIXTURE_ROLE.admin,
+    }),
+  ]);
 }
 
 if (import.meta.main) {

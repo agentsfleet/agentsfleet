@@ -32,8 +32,10 @@ import {
   attachJwt,
   finalizeFixtureMetadata,
   provisionUser,
+  revokeSession,
   type FixtureUserSpec,
   type MintedFixture,
+  type ProvisionedUser,
 } from "./fixtures/clerk-admin";
 import { bootstrapTenant } from "./fixtures/bootstrap";
 import { cleanWorkspaceFleets, hasIsolatedFixtureDatabase } from "./fixtures/teardown";
@@ -181,14 +183,7 @@ export default async function globalSetup(): Promise<void> {
   //      succeed.
   const users = fixtureUsers();
   const provisioned = await Promise.all(users.map(provisionUser));
-  for (const user of provisioned) {
-    await bootstrapTenant(user);
-    await finalizeFixtureMetadata(user);
-  }
-  const fixtures: MintedFixture[] = [];
-  for (const user of provisioned) {
-    fixtures.push(await attachJwt(user));
-  }
+  const fixtures = await mintFixtures(provisioned);
   writeCache(fixtures);
   // A shared development account can have CLI tests running before the first
   // browser worker starts. Only the local stack can sweep the whole workspace.
@@ -210,4 +205,26 @@ export default async function globalSetup(): Promise<void> {
   } catch (error) {
     throw diagnoseApiError(error, "global setup");
   }
+}
+
+async function mintFixtures(provisioned: readonly ProvisionedUser[]): Promise<MintedFixture[]> {
+  const results = await Promise.allSettled(
+    provisioned.map(async (user) => {
+      await bootstrapTenant(user);
+      await finalizeFixtureMetadata(user);
+      return attachJwt(user);
+    }),
+  );
+  const fixtures: MintedFixture[] = [];
+  const failures: unknown[] = [];
+  for (const result of results) {
+    if (result.status === "fulfilled") fixtures.push(result.value);
+    else failures.push(result.reason);
+  }
+  if (failures.length > 0) {
+    await Promise.allSettled(fixtures.map((fixture) => revokeSession(fixture.sessionId)));
+    if (failures.length === 1) throw failures[0];
+    throw new AggregateError(failures, "fixture session minting failed");
+  }
+  return fixtures;
 }

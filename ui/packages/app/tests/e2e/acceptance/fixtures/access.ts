@@ -3,9 +3,10 @@
  * projections, per-fleet access restrictions, human `access_restore` cards,
  * synthetic app handles for Connected apps journeys, and tenant billing.
  */
+import type { ApprovalGate } from "@/lib/api/approvals";
+import type { TenantBilling, TenantBillingChargesResponse } from "@/lib/types";
 import { z } from "zod";
-import { clientFor, type ClientHandle } from "./api-client";
-import type { ApprovalGate, ApprovalsListResponse } from "@/lib/api/approvals";
+import { APPROVAL_GATE_TYPE, APPROVAL_STATUS } from "@/lib/api/approvals-types";
 import {
   ACCESS_STATUS,
   AccessEntrySchema,
@@ -13,20 +14,45 @@ import {
   type FleetAccessEntry,
   type FleetAccessRestriction,
 } from "@/lib/api/fleet-detail";
-import { APPROVAL_GATE_TYPE, APPROVAL_STATUS } from "@/lib/api/approvals-types";
-import type { TenantBilling, TenantBillingChargesResponse } from "@/lib/types";
+import { clientFor, type ClientHandle } from "./api-client";
+
+const ApprovalGateSchema = z.object({
+  gate_id: z.string(),
+  fleet_id: z.string(),
+  fleet_name: z.string(),
+  workspace_id: z.string(),
+  action_id: z.string(),
+  tool_name: z.string(),
+  action_name: z.string(),
+  gate_type: z.string(),
+  proposed_action: z.string(),
+  evidence: z.record(z.string(), z.unknown()),
+  blast_radius: z.string(),
+  status: z.string(),
+  detail: z.string(),
+  created_at: z.string(),
+  resolved_at: z.string().nullable(),
+  resolved_by: z.string(),
+  resolved_by_name: z.string(),
+});
+const ApprovalsListSchema = z.object({
+  items: z.array(ApprovalGateSchema),
+  next_cursor: z.string().nullable(),
+});
 
 /**
  * The gate kind the daemon raises when a fleet asks to lift a per-fleet
  * restriction (`afd_api_wire::approval::GATE_TYPE_ACCESS_RESTORE`).
  */
 const KIND_ACCESS_RESTORE = APPROVAL_GATE_TYPE.ACCESS;
+const KIND_QUESTION = APPROVAL_GATE_TYPE.QUESTION;
 
 export const APP_SERVICE_LINEAR = "linear";
 /** Mirrors `afd_credential::secrets::app::SLACK_APP`. */
 export const APP_SERVICE_SLACK = "slack";
 export const APP_SERVICE_JIRA = "jira";
 export const APP_SERVICE_ZOHO = "zoho";
+export const APP_SERVICE_PUSHOVER = "pushover";
 
 const FIELD_APP = "app";
 const FIELD_REFRESH_TOKEN = "refresh_token";
@@ -91,8 +117,8 @@ export async function listGatesForFleet(
   fleetId: string,
 ): Promise<ApprovalGate[]> {
   const query = new URLSearchParams({ fleet_id: fleetId, gate_type: KIND_ACCESS_RESTORE });
-  const page = await clientFor(handle).get<ApprovalsListResponse>(
-    `${APPROVALS_PATH(workspaceId)}?${query.toString()}`,
+  const page = ApprovalsListSchema.parse(
+    await clientFor(handle).get<unknown>(`${APPROVALS_PATH(workspaceId)}?${query.toString()}`),
   );
   return page.items;
 }
@@ -113,6 +139,29 @@ export async function pendingGateFor(
     );
   }
   return pending[0] ?? null;
+}
+
+/** Pending `question` card raised by `ask_user` for one fleet, if any. */
+export async function pendingQuestionGateFor(
+  handle: ClientHandle,
+  workspaceId: string,
+  fleetId: string,
+): Promise<ApprovalGate | null> {
+  const query = new URLSearchParams({ fleet_id: fleetId, gate_type: KIND_QUESTION });
+  const page = ApprovalsListSchema.parse(
+    await clientFor(handle).get<unknown>(`${APPROVALS_PATH(workspaceId)}?${query.toString()}`),
+  );
+  return page.items.find((gate) => gate.status === APPROVAL_STATUS.PENDING) ?? null;
+}
+
+/** Answers a pending `question` gate via the tenant approval resolution route. */
+export async function answerQuestionGate(
+  handle: ClientHandle,
+  workspaceId: string,
+  gateId: string,
+  answer: string,
+): Promise<void> {
+  await clientFor(handle).post(`${APPROVALS_PATH(workspaceId)}/${gateId}/answer`, { answer });
 }
 
 export { ACCESS_STATUS };
