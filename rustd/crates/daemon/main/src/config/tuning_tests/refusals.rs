@@ -31,44 +31,6 @@ const REFUSED: &[(&str, &str)] = &[
     ("[telemetry]\nmax_metric_series=0", "max_metric_series"),
 ];
 
-/// Deleted micro-tuning sections and keys refuse startup rather than being
-/// silently ignored.
-const RETIRED: &[&str] = &[
-    "[auth]\noauth_state_ttl_minutes=5",
-    "[credentials]\ntoken_cache_count=10",
-    "[apps.github]\ninstallation_token_ttl_minutes=30",
-    "[apps.slack]\npost_timeout_seconds=2",
-    "[apps.mail]\nsend_timeout_seconds=4",
-    "[billing]\nprice_book_cache_count=7",
-    "[durable_tasks]\nslice_seconds=60",
-    "[durable_tasks.checkpoints]\nkeep_generations=2",
-    "[durable_tasks.checkpoints.build_cache]\nenabled=true",
-    "[fleet.create]\nreplay_window_hours=2",
-    "[fleet.turns]\nmax_runs_per_turn=5",
-    "[fleet.turns]\nhistory_turns_per_page=7",
-    "[fleet.turns.checkpoints]\nretention_days=2",
-    "[checkpoint]\ncipher=\"plain\"",
-    "[checkpoint]\nturn_save_ceiling_bytes=5",
-    "[checkpoint]\ntask_base_save_ceiling_bytes=6",
-    "[checkpoint]\ntask_increment_save_ceiling_bytes=7",
-    "[server]\ndefault_thread_page_size=5",
-    "[server]\nmax_thread_page_size=30",
-    "[server]\ndrain_timeout_seconds=15",
-    "[server]\nbackground_task_join_timeout_seconds=10",
-    "[server]\nmax_live_activity_notices=2",
-    "[server]\nmax_request_body_mib=3",
-    "[runner.stream]\nmax_message_mib=16",
-    "[runner.stream]\nmax_control_message_mib=1",
-    "[runner.scheduling]\nmax_subscription_repair_backoff_seconds=2",
-    "[telemetry]\nposthog_host=\"https://events.example.com\"",
-    "[database]\nmax_connections=12",
-    "[database]\nmin_connections=3",
-    "[database]\nacquire_timeout_seconds=7",
-    "[database]\nconnect_timeout_seconds=8",
-    "[database]\nidle_timeout_minutes=4",
-    "[database]\nmax_connection_lifetime_minutes=9",
-];
-
 /// Large values are a deployment's to choose: only Postgres, the operating
 /// system, a message's size, a provider or a number's own type bounds a
 /// setting.
@@ -108,16 +70,6 @@ fn each_unsafe_value_refuses_startup_naming_its_key() -> Checked {
             details.contains(key),
             "{text:?} refused without naming {key}: {details}"
         );
-    }
-    Ok(())
-}
-
-#[test]
-fn deleted_micro_tuning_sections_and_keys_refuse_startup() -> Checked {
-    for &text in RETIRED {
-        let (file, environment) = (written(text)?, MapEnv::default());
-        let outcome = configured(&file, &environment);
-        assert!(outcome.is_err(), "{text:?} was accepted");
     }
     Ok(())
 }

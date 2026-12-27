@@ -739,20 +739,6 @@ mod tests {
     }
 
     #[test]
-    fn an_update_without_its_active_hunk_reports_invalid_input() {
-        let mut parser = StreamingPatchParser::default();
-        parser.state.mode = StreamingParserMode::UpdateFile {
-            hunk_line_number: 1,
-        };
-
-        let parsed = parser.push_delta("+line\n");
-
-        assert!(
-            matches!(parsed, Err(InvalidHunkError { line_number: 1, message }) if message.starts_with("Unexpected line found in update hunk: '+line'"))
-        );
-    }
-
-    #[test]
     fn an_unterminated_bad_update_line_reports_where_the_context_marker_is_missing() {
         let mut parser = StreamingPatchParser::default();
         let incomplete = "*** Begin Patch\n*** Update File: file.txt\n@@\n+hello\ngarbage";

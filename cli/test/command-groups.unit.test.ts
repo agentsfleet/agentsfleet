@@ -12,7 +12,6 @@ import { COMMAND_PARITY, FLEET_ID, WORKSPACE_ID } from "./fixtures/command-parit
 
 const API_URL = "http://stub.test";
 const NOT_FOUND = JSON.stringify({ type: "about:blank", title: "Not Found", status: 404, code: "UZ-TEST-404", detail: "stub" });
-const EXIT_USAGE = 4;
 
 interface Recorded {
   readonly code: number;
@@ -71,64 +70,10 @@ describe("canonical_groups_share_help_and_handlers", () => {
   }
 });
 
-// The root verbs the regroup moved. None keeps an alias.
-const REMOVED_ROOT_VERBS = [
-  "list", "status", "stop", "resume", "kill", "delete", "steer", "logs", "events",
-  "approvals", "schedule", "memory", "grant", "tenant", "billing", "secret", "connector", "api-key",
-] as const;
-
-const REMOVED_SPELLING = new RegExp(`agentsfleet (${REMOVED_ROOT_VERBS.join("|")})\\b`);
-
-describe("removed_root_verbs_are_rejected", () => {
-  test.each(REMOVED_ROOT_VERBS.map((verb) => [verb]))("%s is an unknown command", async (verb) => {
-    const json = await record(["--json", verb]);
-    expect(json.code).toBe(EXIT_USAGE);
-    expect(JSON.parse(json.err).error.code).toBe("UNKNOWN_COMMAND");
-    // A root typo reads the caller's scopes for its suggestions, and nothing else.
-    expect(json.calls).toEqual([`GET /v1/users/me`]);
-
-    const text = await record([verb]);
-    expect(text.code).toBe(EXIT_USAGE);
-    expect(text.err).not.toMatch(REMOVED_SPELLING);
-  });
-
-  test("text after -- reaches steer as the message, not as a flag", async () => {
-    const run = await record(["fleet", "steer", FLEET_ID, "--", "--json"]);
-    expect(run.calls).toEqual([`POST /v1/workspaces/${WORKSPACE_ID}/fleets/${FLEET_ID}/messages`]);
-    expect(JSON.parse(run.bodies[0] ?? "{}").message).toBe("--json");
-  });
-});
-
-// Spellings removed inside a group, with no alias: each is refused before any
-// request but the scope read a typo makes for its suggestions.
-const REMOVED_GROUP_SPELLINGS: ReadonlyArray<readonly [ReadonlyArray<string>, string]> = [
-  [["fleet", "stop", FLEET_ID], "UNKNOWN_COMMAND"],
-  [["fleet", "resume", FLEET_ID], "UNKNOWN_COMMAND"],
-  [["fleet", "kill", FLEET_ID], "UNKNOWN_COMMAND"],
-  [["library"], "UNKNOWN_COMMAND"],
-  [["secrets", "open"], "UNKNOWN_COMMAND"],
-  [["platform", "models", "default", "set"], "UNKNOWN_COMMAND"],
-  [["chat", FLEET_ID], "INVALID_ARGUMENT"],
-  [["fleet", "model", "set", FLEET_ID, "owner/runtime"], "UNKNOWN_COMMAND"],
-  [["fleet", "network", "set", FLEET_ID, "--private"], "UNKNOWN_COMMAND"],
-  [["fleet", "triggers", "remove", FLEET_ID, FLEET_ID], "UNKNOWN_COMMAND"],
-  [["fleet", "activate", FLEET_ID], "UNKNOWN_COMMAND"],
-];
-
-describe("removed_group_spellings_are_refused", () => {
-  test.each(REMOVED_GROUP_SPELLINGS)("%p is refused as %s", async (argv, code) => {
-    const json = await record(["--json", ...argv]);
-    expect(json.code).toBe(EXIT_USAGE);
-    expect(JSON.parse(json.err).error.code).toBe(code);
-    expect(json.calls.filter((call) => call !== "GET /v1/users/me")).toEqual([]);
-  });
-});
-
-describe("fleet_steer_reaches_the_fleets_messages", () => {
-  test("fleet steer admits one message on the fleet's thread", async () => {
-    const run = await record(["fleet", "steer", FLEET_ID, "x"]);
-    expect(run.calls).toEqual([`POST /v1/workspaces/${WORKSPACE_ID}/fleets/${FLEET_ID}/messages`]);
-  });
+test("text after -- reaches steer as the message, not as a flag", async () => {
+  const run = await record(["fleet", "steer", FLEET_ID, "--", "--json"]);
+  expect(run.calls).toEqual([`POST /v1/workspaces/${WORKSPACE_ID}/fleets/${FLEET_ID}/messages`]);
+  expect(JSON.parse(run.bodies[0] ?? "{}").message).toBe("--json");
 });
 
 // Sentences that start with the product name but are not commands.

@@ -12,7 +12,7 @@
 //!
 //! Three of them: published NIST AES-256-GCM vectors pin the primitive, a
 //! byte-exact assertion pins the associated-data format, and
-//! `tests/envelope_conformance.rs` pins the envelope's behaviour case by case.
+//! `tests/envelope.rs` pins the envelope's behaviour case by case.
 //! None is generated here. A fixture this crate produced would prove only that
 //! it agrees with itself, which is the one thing never in doubt.
 //!

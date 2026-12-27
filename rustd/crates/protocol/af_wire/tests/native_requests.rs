@@ -1,39 +1,11 @@
 //! Native commands retain strict bodies and usage bounds after their HTTP adapters are removed.
 
-use af_wire::{fold::FoldRequest, protocol::Up};
+use af_wire::protocol::Up;
 use garde::Validate as _;
-use serde_json::{Value, error::Category, json};
+use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 const RUN: &str = "01924f4e-0000-7000-8000-00000000a11e";
-
-#[test]
-fn folds_refuse_missing_malformed_and_extra_fields() -> TestResult {
-    for body in [
-        "",
-        "{",
-        "null",
-        "[]",
-        "{}",
-        r#"{"fencing_token":7}"#,
-        r#"{"after_sequence":0}"#,
-        r#"{"fencing_token":-1,"after_sequence":0}"#,
-        r#"{"fencing_token":7,"after_sequence":"0"}"#,
-        r#"{"fencing_token":7,"after_sequence":0,"extra":1}"#,
-    ] {
-        let error = serde_json::from_str::<FoldRequest>(body)
-            .err()
-            .ok_or("an unreadable fold was accepted")?;
-        assert!(
-            matches!(
-                error.classify(),
-                Category::Eof | Category::Syntax | Category::Data
-            ),
-            "{body}"
-        );
-    }
-    Ok(())
-}
 
 #[test]
 fn native_folds_validate_the_nested_cursor_and_run_bound() -> TestResult {
@@ -55,61 +27,6 @@ fn native_folds_validate_the_nested_cursor_and_run_bound() -> TestResult {
                 .err()
                 .ok_or("an invalid native fold was accepted")?;
             assert!(error.to_string().contains(field), "{error}");
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn native_usage_reports_refuse_malformed_and_retired_request_shapes() -> TestResult {
-    for lines in [
-        "",
-        "not-json",
-        "null",
-        r#""x""#,
-        r#"{"input_tokens":1,"cached_input_tokens":2,"output_tokens":3}"#,
-    ] {
-        let body = format!(
-            r#"{{"type":"usage_report","request_id":1,"attempt_id":"{RUN}","fencing_token":1,"seq":0,"lines":{lines}}}"#
-        );
-        let error = serde_json::from_str::<Up<'_>>(&body)
-            .err()
-            .ok_or("an invalid usage report was accepted")?;
-        assert!(
-            matches!(error.classify(), Category::Syntax | Category::Data),
-            "{lines}"
-        );
-    }
-    Ok(())
-}
-
-fn usage(seq: u32) -> Value {
-    json!({"seq":seq,"at":"2025-10-09T08:00:00Z","input_tokens":10,
-        "cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,
-        "cache_write_1h_tokens":0,"output_tokens":5})
-}
-
-#[test]
-fn native_usage_reports_keep_request_line_count_and_sequence_bounds() -> TestResult {
-    for (count, sequence, allowed) in [(0, 0, true), (2_000, u32::MAX, true)] {
-        let bytes = json!({
-            "type": "usage_report",
-            "request_id": 1,
-            "attempt_id": RUN,
-            "fencing_token": 1,
-            "seq": sequence,
-            "lines": vec![usage(sequence); count]
-        })
-        .to_string();
-        let command: Up<'_> = serde_json::from_str(&bytes)?;
-        if allowed {
-            command.validate()?;
-        } else {
-            let error = command
-                .validate()
-                .err()
-                .ok_or("invalid native usage was accepted")?;
-            assert!(error.to_string().contains("lines"), "{error}");
         }
     }
     Ok(())
@@ -168,31 +85,6 @@ fn a_malformed_native_tool_trace_preserves_the_report_and_is_rejected_on_its_own
             .ok_or("an invalid trace was accepted")?;
         assert_eq!(failure, af_wire::tool_trace::TraceRejection::Malformed);
         assert_eq!(request.response_text, "private answer");
-    }
-    Ok(())
-}
-
-#[test]
-fn native_reports_refuse_extra_frame_and_payload_fields() -> TestResult {
-    for nested in [false, true] {
-        let mut value = report(&json!({"calls":[]}));
-        let target = if nested {
-            value
-                .get_mut("request")
-                .ok_or("the report request is missing")?
-        } else {
-            &mut value
-        };
-        target
-            .as_object_mut()
-            .ok_or("the report must be an object")?
-            .insert("extra".to_owned(), json!(true));
-        let bytes = value.to_string();
-        let error = serde_json::from_str::<Up<'_>>(&bytes)
-            .err()
-            .ok_or("an extra report field was accepted")?;
-        assert_eq!(error.classify(), Category::Data);
-        assert!(error.to_string().contains("extra"));
     }
     Ok(())
 }

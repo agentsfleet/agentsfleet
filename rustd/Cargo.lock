@@ -435,7 +435,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -588,7 +587,6 @@ dependencies = [
  "af_validate",
  "const_format",
  "garde",
- "insta",
  "jiff 1.1.1",
  "regex",
  "serde",
@@ -1212,7 +1210,6 @@ dependencies = [
  "afd_approval",
  "afd_auth",
  "afd_billing",
- "afd_bus",
  "afd_credential",
  "afd_cron",
  "afd_db",

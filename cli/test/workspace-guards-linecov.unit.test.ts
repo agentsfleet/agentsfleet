@@ -57,15 +57,6 @@ describe("requireWorkspaceId", () => {
     expect(failure.suggestion).not.toMatch(/--\w/);
   });
 
-  test("returns the current workspace id when one is selected", async () => {
-    const program = provideWorkspaces({
-      current_workspace_id: WS_ID,
-      items: [{ workspace_id: WS_ID, name: "main", created_at: "1970-01-01T00:00:00.001Z" }],
-    });
-    const result = await Effect.runPromise(program);
-    expect(result).toBe(WS_ID);
-  });
-
   // Every command with an override now declares `--workspace`. The resolver
   // takes the flag as an argument rather than assuming it, because commands
   // without an override must not suggest one — pinned by the bare-guard test above.

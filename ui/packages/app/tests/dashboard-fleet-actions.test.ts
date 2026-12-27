@@ -73,14 +73,6 @@ it("discards a late response after unmount and excludes duplicate archive submis
   expect(navigation.refresh).not.toHaveBeenCalled();
 });
 
-it("keeps cancellation free of lifecycle writes", async () => {
-  const user = await menu(); const dialog = await choose(user, "Permanently delete");
-  expect(dialog.getByText(/chat, activity and fleet memory/)).toBeTruthy();
-  await user.click(dialog.getByRole("button", {name: "Cancel"}));
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(network).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
-});
-
 it.each(["contradictory", "thrown"])("keeps a %s archive response unconfirmed", async mode => {
   if (mode === "thrown") setStatus.mockRejectedValueOnce(new Error("Lost response"));
   else setStatus.mockResolvedValueOnce({ok: true, data: FLEET});
@@ -107,9 +99,10 @@ it("ignores a transport rejection after its action owner has unmounted", async (
 it.each(["Archive", "Permanently delete"])("cancels %s without sending a lifecycle write", async label => {
   const user = await menu();
   const dialog = await choose(user, label);
-  if (label === "Archive") expect(dialog.getByText(/cannot be restored/)).toBeTruthy();
+  expect(dialog.getByText(label === "Archive" ? /cannot be restored/ : /chat, activity and fleet memory/)).toBeTruthy();
   await user.click(dialog.getByRole("button", {name: "Cancel"}));
   expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(network).not.toHaveBeenCalled();
   expect(setStatus).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
 });

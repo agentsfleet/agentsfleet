@@ -141,6 +141,4 @@ mod workspace_member_roles;
 
 #[path = "route_auth_walk.rs"]
 mod route_auth_walk;
-#[path = "workspace_onboarding.rs"]
-mod workspace_onboarding;
 mod workspace_secrets;

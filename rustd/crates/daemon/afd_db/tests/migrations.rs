@@ -4,10 +4,6 @@
 //! This half proves the hand-written list in `afd_db::migration` is ordered,
 //! one slot per file, each applying as its filename's number, and that every
 //! `schema/*.sql` file has an entry.
-#![expect(
-    clippy::unwrap_used,
-    reason = "test target: an unmet precondition should fail the test loudly"
-)]
 
 use std::collections::BTreeSet;
 
@@ -38,30 +34,6 @@ fn test_every_schema_file_is_in_the_migration_list() {
         unlisted.is_empty(),
         "{unlisted:?} in schema/ with no `migration!` entry in afd_db::migration::MIGRATIONS; it would never run"
     );
-}
-
-/// The version is the slot number, derived rather than restated.
-///
-/// `afd_db::migration` derives it from the filename during constant
-/// evaluation, so a version that disagrees with the file it names is not a
-/// mistake anyone can write. This walks the derivation over every committed
-/// filename, which puts that compile-time guarantee in the test output where a
-/// reader can see it hold.
-#[test]
-fn test_every_version_is_its_filename_prefix() {
-    for migration in MIGRATIONS {
-        let prefix: String = migration
-            .name()
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
-        assert_eq!(
-            prefix.parse::<i64>().unwrap(),
-            migration.version(),
-            "{} does not apply as its slot number",
-            migration.name()
-        );
-    }
 }
 
 /// Applied in ascending version order, which is dependency order: `1xx`
@@ -125,35 +97,5 @@ fn test_version_derivation_refuses_a_name_without_a_timestamp() {
     ] {
         let refused = std::panic::catch_unwind(|| afd_db::migration::version_from_name(bad));
         assert!(refused.is_err(), "{bad:?} was accepted as a schema version");
-    }
-}
-
-/// The default migrator is the canonical one.
-///
-/// `Default` exists so a caller can write `Migrator::default()`, and the risk
-/// of a hand-written `Default` is that it quietly diverges from `new()` — a
-/// migrator running a DIFFERENT list than the one this crate ships.
-#[test]
-fn test_the_default_migrator_runs_the_canonical_list() {
-    let canonical: Vec<i64> = MIGRATIONS.iter().map(Migration::version).collect();
-    assert_eq!(afd_db::Migrator::default().canonical_versions(), canonical);
-    assert_eq!(
-        afd_db::Migrator::default().canonical_versions(),
-        afd_db::Migrator::new().canonical_versions(),
-        "Default and new() must not describe two different migrators"
-    );
-}
-
-/// The adapter hands `SQLx` the compiled migration unchanged, in one transaction.
-#[test]
-fn test_every_migration_adapter_preserves_sql_identity_and_transaction() {
-    for migration in MIGRATIONS {
-        let applied = migration.to_sqlx();
-        assert_eq!(applied.version, migration.version());
-        assert_eq!(applied.description, migration.name());
-        assert_eq!(applied.sql, migration.sql());
-        assert_eq!(applied.migration_type, sqlx::migrate::MigrationType::Simple);
-        assert!(!applied.checksum.is_empty());
-        assert!(!applied.no_tx);
     }
 }

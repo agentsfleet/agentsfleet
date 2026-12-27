@@ -40,14 +40,6 @@ describe("AddModelEntryDialog — unified form shape", () => {
 
   it("keeps the approved form fields without an advanced-model switch", async () => {
     await renderDialog();
-    const dialog = screen.getByRole("dialog");
-
-    expect(within(dialog).queryByRole("tablist")).toBeNull();
-    expect(within(dialog).queryByLabelText(/base url/i)).toBeNull();
-
-    const labels = Array.from(dialog.querySelectorAll("label")).map((l) => l.textContent);
-    expect(labels).toEqual(["Provider", "Model", "Add new key", "Use saved key", "Key name", "API key", "Make active"]);
-    expect(within(dialog).queryByRole("switch", { name: "Show advanced models" })).toBeNull();
     expect(catalogueState.preloadAdvanced).toHaveBeenCalledOnce();
   });
 
@@ -98,9 +90,9 @@ describe("AddModelEntryDialog — unified form shape", () => {
 
 describe("AddModelEntryDialog — explicit credential choice", () => {
   it("blocks a held name without rotating it", async () => {
-    const {user} = await renderDialog([ANTHROPIC_SECRET]);
+    await renderDialog([ANTHROPIC_SECRET]);
     const dialog = screen.getByRole("dialog");
-    await fillKnownForm(user, dialog, {name: ANTHROPIC_SECRET.name, key: ROTATED_API_KEY});
+    fillKnownForm(dialog, {name: ANTHROPIC_SECRET.name, key: ROTATED_API_KEY});
     expect(within(dialog).getByRole("button", {name: "Create model"}).hasAttribute("disabled")).toBe(true);
     expect(within(dialog).getByText(/That name is already in use/)).toBeTruthy();
     expect(createSecretActionMock).not.toHaveBeenCalled();

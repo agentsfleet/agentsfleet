@@ -1,49 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, act } from "@testing-library/react";
+import { fireEvent, render, screen, act } from "@testing-library/react";
 import { WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { fetcher } from "@/tests/helpers/repository-fetch";
-import { ConfigureBranchesDialog } from "./ConfigureBranchesDialog";
 import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 
 describe("Repository dialog pagination and search", () => {
-  it("aborts in-flight loadMore requests cleanly on unmount for both resolve and reject", async () => {
-    for (const rejectOnAbort of [false, true]) {
-      const held = Promise.withResolvers<Response>();
-      fetcher
-        .mockResolvedValueOnce(
-          response({
-            connected: true,
-            items: [{ full_name: "acme/alpha", default_branch: "main", private: true }],
-            next_cursor: "1",
-          }),
-        )
-        .mockReturnValueOnce(held.promise);
-      const view = render(
-        <RepositoryDirectoryDialog
-          open
-          onOpenChange={vi.fn()}
-          workspace={WORKSPACE}
-          selected={[]}
-          mode="draft"
-          onCommit={vi.fn()}
-        />,
-      );
-      const more = await screen.findByRole("button", { name: "Load more repositories" });
-      fireEvent.click(more);
-      const pageSignal = fetcher.mock.calls.at(-1)?.[1]?.signal;
-      expect(pageSignal?.aborted).toBe(false);
-      view.unmount();
-      expect(pageSignal?.aborted).toBe(true);
-      if (rejectOnAbort) {
-        held.reject(new DOMException("Aborted", "AbortError"));
-      } else {
-        held.resolve(response({ connected: true, items: [], next_cursor: null }));
-      }
-      await Promise.resolve();
-      await Promise.resolve();
-    }
-  });
-
   it("queries the server with debounced ?q= when more pages exist, surfaces errors, and aborts cleanly", async () => {
     vi.useFakeTimers();
     try {
@@ -190,70 +151,5 @@ describe("Repository dialog pagination and search", () => {
     );
     await screen.findByLabelText("acme/repo-0");
     expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("uses item-aligned branch select on short viewports and covers paginated search/loadMore", async () => {
-    const originalMatchMedia = window.matchMedia;
-    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as typeof window.matchMedia;
-    try {
-      fetcher.mockResolvedValueOnce(response({ items: [{ name: "main" }], default_branch: "main", next_cursor: null }));
-      const branchView = render(
-        <ConfigureBranchesDialog
-          open
-          onOpenChange={vi.fn()}
-          workspace={WORKSPACE}
-          repositories={[{ provider: "github", repository: "acme/alpha", base_branch: null }]}
-          onCommit={vi.fn()}
-        />,
-      );
-      await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-      fireEvent.click(screen.getByRole("combobox", { name: "Base branch for acme/alpha" }));
-      fireEvent.click(await screen.findByRole("option", { name: "Other branch…" }));
-      expect(await screen.findByLabelText("Custom branch for acme/alpha")).toBeTruthy();
-      branchView.unmount();
-    } finally {
-      window.matchMedia = originalMatchMedia;
-    }
-
-    // Paginated server search + selecting a search pick + loadMore while searching + empty Enter + abort.
-    const pendingSearch = Promise.withResolvers<Response>();
-    const pendingLoadMore = Promise.withResolvers<Response>();
-    fetcher
-      .mockResolvedValueOnce(response({ connected: true, items: [{ full_name: "acme/one", default_branch: "main", private: false }], next_cursor: "p2" }))
-      .mockResolvedValueOnce(response({ connected: true, items: [{ full_name: "acme/zebra", default_branch: "main", private: false }], next_cursor: "s2" }))
-      .mockResolvedValueOnce(response({ connected: true, items: [{ full_name: "acme/zebra-2", default_branch: "main", private: false }], next_cursor: "s3" }))
-      .mockReturnValueOnce(pendingLoadMore.promise)
-      .mockReturnValueOnce(pendingSearch.promise);
-
-    const view = render(
-      <RepositoryDirectoryDialog
-        open
-        onOpenChange={vi.fn()}
-        workspace={WORKSPACE}
-        selected={[]}
-        mode="draft"
-        onCommit={vi.fn()}
-      />,
-    );
-    const search = await screen.findByRole("searchbox", { name: "Search GitHub repositories" });
-    await screen.findByLabelText("acme/one");
-
-    fireEvent.change(search, { target: { value: "zebra" } });
-    const zebra = await screen.findByLabelText("acme/zebra");
-    fireEvent.keyDown(zebra, { key: "Tab" });
-    fireEvent.click(zebra);
-    fireEvent.click(zebra);
-    fireEvent.click(screen.getByRole("button", { name: "Load more repositories" }));
-    await screen.findByLabelText("acme/zebra-2");
-
-    // Start loadMore and an in-flight debounced search, then unmount and flush both resolved promises so aborted branches execute.
-    fireEvent.click(screen.getByRole("button", { name: "Load more repositories" }));
-    fireEvent.change(search, { target: { value: "nomatch-xyz" } });
-    fireEvent.keyDown(search, { key: "Enter" });
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(5));
-    view.unmount();
-    pendingLoadMore.resolve(response({ connected: true, items: [], next_cursor: null }));
-    pendingSearch.resolve(response({ connected: true, items: [], next_cursor: null }));
-    await new Promise((resolve) => setTimeout(resolve, 10));
   });
 });

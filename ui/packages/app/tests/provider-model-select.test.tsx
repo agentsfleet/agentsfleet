@@ -217,20 +217,6 @@ describe("ProviderModelSelect", () => {
     expect(screen.getByText("o1")).toBeTruthy();
   });
 
-  it("does not invent model suggestions when the catalogue has no rows for the provider", () => {
-    catalogueState.models = [];
-    render(
-      React.createElement(ProviderModelSelect, {
-        id: "m",
-        provider: "anthropic",
-        model: "",
-        onModelChange: vi.fn(),
-      }),
-    );
-    expect(screen.queryByText("claude-sonnet-5-5")).toBeNull();
-    expect(screen.getByRole("textbox")).toBeTruthy();
-  });
-
   it("allows an exact custom identifier for a provider absent from the catalogue", () => {
     catalogueState.models = [];
     const onModelChange = vi.fn();

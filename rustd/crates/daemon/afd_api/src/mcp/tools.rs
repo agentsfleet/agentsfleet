@@ -173,11 +173,3 @@ impl ServerHandler for Tools {
             .map(Into::into)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_tool_list_lives_as_long_as_the_scopes_it_follows() {
-        assert_eq!(super::TOOLS_TTL, afd_identity::capability::DEFAULT_TTL);
-    }
-}

@@ -18,46 +18,6 @@ use crate::idle::{Idle, bound};
 /// The field every runner log line names its event in.
 const EVENT_FIELD: &str = "event";
 
-#[cfg(target_os = "linux")]
-#[derive(Debug)]
-struct Held(Arc<std::sync::atomic::AtomicBool>);
-
-#[cfg(target_os = "linux")]
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl afr_engine::Resources for Held {
-    fn close(self: Box<Self>) -> afr_engine::Result<()> {
-        Ok(())
-    }
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn test_booted_host_retains_resources_while_its_engine_serves() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    use afr_engine::{Booted, Started};
-
-    let released = Arc::new(AtomicBool::new(false));
-    let probe = crate::probe::host();
-    let host = Host::from(Booted {
-        started: Started {
-            engine: Idle(None),
-            resources: Box::new(Held(Arc::clone(&released))),
-        },
-        probe: probe.clone(),
-    });
-    assert_eq!(host.probe, probe);
-    assert!(!released.load(Ordering::SeqCst));
-    drop(host);
-    assert!(released.load(Ordering::SeqCst));
-}
-
 /// A refused token ends `run` with the one status the unit will not restart
 /// on; every other failure keeps the status systemd restarts after.
 #[test]

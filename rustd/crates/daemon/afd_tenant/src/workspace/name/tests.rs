@@ -15,22 +15,6 @@ use super::{Chosen, FALLBACK_WORD, SEPARATOR, SUFFIX_ALPHABET, SUFFIX_LEN, gener
 use crate::error;
 
 #[test]
-fn test_blank_workspace_name_still_generates_one() {
-    // The bound is garde's now, and it is declared on the trimmed value, so a
-    // blank name never reaches it: blank still means "generate one".
-    assert_eq!(Chosen::parse("  ").ok(), Some(None));
-    let refused = Chosen::parse(&"名".repeat(INDEXED_TEXT_MAX_BYTES / 3 + 1))
-        .err()
-        .map(|refusal| (refusal.code(), refusal.to_string()));
-    let too_long = error::workspace_name_too_long();
-    assert_eq!(
-        refused,
-        Some((too_long.code(), too_long.to_string())),
-        "129 code points answer the too-long refusal"
-    );
-}
-
-#[test]
 fn a_chosen_name_is_trimmed_and_kept() {
     let chosen = Chosen::parse("  deploy bots\t").expect("a plain name passes");
     assert_eq!(

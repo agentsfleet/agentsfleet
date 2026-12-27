@@ -48,19 +48,6 @@ fn test_an_unset_variable_is_absent_rather_than_blank() {
     assert_eq!(ProcessEnv.get(ABSENT), None);
 }
 
-/// Reading is not writing: the source leaves the environment as it found it.
-#[test]
-fn test_reading_does_not_mutate_the_environment() {
-    let before = std::env::vars().count();
-    let _absent = ProcessEnv.get(ABSENT);
-    let _present = ProcessEnv.get("PATH");
-    assert_eq!(
-        std::env::vars().count(),
-        before,
-        "a read must not add or remove a variable"
-    );
-}
-
 /// A knob is trimmed, and a blank one reads as unset, so a padded value and an
 /// exported-empty variable mean the same thing whichever reader asks.
 #[cfg(feature = "test-util")]

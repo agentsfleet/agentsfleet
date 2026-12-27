@@ -51,8 +51,10 @@ impl FullLane {
 }
 
 fn full_lane() -> FullLane {
-    let environment =
-        MapEnv::from_pairs([(DbRole::Api.url_knob(), "postgres://nowhere/agentsfleet")]);
+    let environment = MapEnv::from_pairs([
+        (DbRole::Api.url_knob(), "postgres://nowhere/agentsfleet"),
+        (afd_db::config::ACQUIRE_TIMEOUT_KNOB, "50"),
+    ]);
     let pool = PoolConfig::resolve(&environment, DbRole::Api).expect("lazy pool config resolves");
     let lanes = Lanes::new(
         Posters::uniform(UnusedPoster),

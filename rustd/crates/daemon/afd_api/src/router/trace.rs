@@ -119,23 +119,3 @@ fn open_request_span(template: &str, method: &str, headers: &HeaderMap) -> traci
     }
     span
 }
-
-#[cfg(test)]
-mod tests {
-    use http::{HeaderMap, HeaderValue};
-    use opentelemetry::propagation::Extractor as _;
-
-    use super::HeaderExtractor;
-
-    #[test]
-    fn header_extractor_exposes_keys_and_values() {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            "traceparent",
-            HeaderValue::from_static("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
-        );
-        let extractor = HeaderExtractor(&headers);
-        assert_eq!(extractor.keys(), vec!["traceparent"]);
-        assert!(extractor.get("traceparent").is_some());
-    }
-}

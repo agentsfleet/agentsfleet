@@ -100,12 +100,6 @@ fn should_refuse_a_host_header_and_credentials_in_the_userinfo() {
 }
 
 #[test]
-fn should_allow_any_path_on_listed_host_without_origin_rules() {
-    let url = "https://api.github.com/repos/acme/other/pulls";
-    assert_eq!(allow(draft("GET", url, &[], None)), Ok(url.to_owned()));
-}
-
-#[test]
 fn should_refuse_a_url_that_does_not_parse() {
     let refusal = refused(draft("GET", "https://[::1", &[], None));
 

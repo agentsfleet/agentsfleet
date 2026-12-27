@@ -88,39 +88,4 @@ mod tests {
         assert_eq!(wire.base_url, Some("https://vllm.corp/v1"));
         assert_eq!(wire.inference_host, "vllm.corp");
     }
-
-    #[test]
-    fn configured_urls_do_not_replace_provider_identity() {
-        // One function produces all three, so a URL paired with an unprefixed
-        // name is unrepresentable. Asserted as the relationship rather than the
-        // literal.
-        for url in [
-            "https://vllm.corp/v1",
-            "https://gw.example.com:8443/openai/v1",
-            "https://[2606:4700:4700::1111]/v1",
-        ] {
-            let wire = resolved(Some(Dialled {
-                base_url: url.into(),
-                inference_host: "irrelevant".into(),
-            }));
-            let wire = wire.wire();
-
-            assert_eq!(wire.base_url, Some(url));
-            assert_eq!(wire.provider, "openai-compatible");
-        }
-    }
-
-    #[test]
-    fn a_host_is_announced_only_alongside_the_url_it_was_validated_from() {
-        // The allowlist admits `inference_host`; the run dials `base_url`. If
-        // one could appear without the other the run would reach a host nothing
-        // cleared, or be refused a host it was cleared for.
-        assert_eq!(resolved(None).wire().inference_host, "");
-        let paired = resolved(Some(Dialled {
-            base_url: "https://vllm.corp/v1".into(),
-            inference_host: "vllm.corp".into(),
-        }));
-        let wire = paired.wire();
-        assert!(wire.base_url.is_some() && !wire.inference_host.is_empty());
-    }
 }

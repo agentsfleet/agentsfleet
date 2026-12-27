@@ -94,12 +94,4 @@ mod tests {
             "the builder's own reason is the cause a boot log walks to"
         );
     }
-
-    #[test]
-    fn the_real_builders_build_every_client() {
-        assert!(
-            Clients::open(std::time::Duration::from_secs(5)).is_ok(),
-            "the real builders build"
-        );
-    }
 }

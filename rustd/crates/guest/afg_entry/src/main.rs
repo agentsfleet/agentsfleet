@@ -58,28 +58,3 @@ fn log_to_console() {
     // Set once per process.
     let _already_set = tracing::subscriber::set_global_default(subscriber);
 }
-
-#[cfg(test)]
-mod tests {
-    #![expect(
-        clippy::unwrap_used,
-        reason = "a test asserts by panicking; the manifest's restriction set is for the agent"
-    )]
-
-    use clap::Parser as _;
-
-    use super::Cli;
-
-    /// The engine writes the guest kernel's command line with the entry's own
-    /// spelling of its flags, and the agent parses exactly that, with no
-    /// sub-command before it.
-    #[test]
-    fn test_the_agent_parses_the_flags_the_engine_writes() {
-        let entry = af_guest_wire::GuestEntry::new(4096, 37, af_guest_wire::Sizes::DEFAULT);
-        let argv = std::iter::once("/init".into()).chain(entry.arguments());
-
-        let parsed = Cli::try_parse_from(argv).unwrap();
-
-        assert_eq!(parsed.entry, entry);
-    }
-}

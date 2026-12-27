@@ -74,7 +74,7 @@ pub(super) async fn spawn_jira_refresh_fixture(
 fn unreachable_grants() -> Result<Grants, Box<dyn std::error::Error>> {
     let env = af_core::env::MapEnv::from_pairs([
         (DbRole::Api.url_knob(), "postgres://127.0.0.1:1/none"),
-        ("DB_ACQUIRE_TIMEOUT_MS", "50"),
+        (afd_db::config::ACQUIRE_TIMEOUT_KNOB, "50"),
     ]);
     let pool = afd_db::config::PoolConfig::resolve(&env, DbRole::Api)?;
     let db = Db::unreachable(&pool);

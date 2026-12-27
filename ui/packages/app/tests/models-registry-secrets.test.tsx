@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { listModelEntriesActionMock, listSecretsActionMock, createModelEntryActionMock, replaceSecretActionMock, createSecretActionMock, entry, registry, renderTable } from "./helpers/models-registry-fixtures";
 
@@ -14,11 +14,11 @@ async function open(user: User) {
   return dialog;
 }
 
-async function fill(user: User, dialog: ReturnType<typeof within>) {
-  await user.type(dialog.getByLabelText("Provider"), "anthropic");
-  await user.type(dialog.getByLabelText("Model"), MODEL_ID);
-  await user.type(dialog.getByLabelText("Key name"), SAVED.name);
-  await user.type(dialog.getByLabelText("API key"), crypto.randomUUID());
+function fill(dialog: ReturnType<typeof within>) {
+  fireEvent.change(dialog.getByLabelText("Provider"), {target: {value: "anthropic"}});
+  fireEvent.change(dialog.getByLabelText("Model"), {target: {value: MODEL_ID}});
+  fireEvent.change(dialog.getByLabelText("Key name"), {target: {value: SAVED.name}});
+  fireEvent.change(dialog.getByLabelText("API key"), {target: {value: crypto.randomUUID()}});
 }
 
 function registration() {
@@ -36,13 +36,13 @@ describe("Models registry stored secrets", () => {
     expect(listSecretsActionMock).not.toHaveBeenCalled();
     const user = userEvent.setup();
     const dialog = await open(user);
-    await fill(user, dialog);
+    fill(dialog);
     await user.click(dialog.getByRole("button", {name: "Create model"}));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(listSecretsActionMock).toHaveBeenCalledWith("ws_1");
 
     const reopened = await open(user);
-    await fill(user, reopened);
+    fill(reopened);
     expect(reopened.getByText(/That name is already in use/)).toBeTruthy();
     expect(reopened.getByRole("button", {name: "Create model"})).toHaveProperty("disabled", true);
     await user.click(reopened.getByRole("radio", {name: "Use saved key"}));
@@ -65,8 +65,8 @@ describe("Models registry stored secrets", () => {
     const first = await open(user);
     await user.click(first.getByRole("button", {name: "Cancel"}));
     const reopened = await open(user);
-    await user.type(reopened.getByLabelText("Provider"), SAVED.provider);
-    await user.type(reopened.getByLabelText("Model"), MODEL_ID);
+    fireEvent.change(reopened.getByLabelText("Provider"), {target: {value: SAVED.provider}});
+    fireEvent.change(reopened.getByLabelText("Model"), {target: {value: MODEL_ID}});
     await user.click(reopened.getByRole("radio", {name: "Use saved key"}));
     await user.click(reopened.getByRole("combobox", {name: "Saved key"}));
     await user.click(screen.getByRole("option", {name: SAVED.name}));
@@ -95,7 +95,7 @@ describe("Models registry stored secrets", () => {
     await user.click(dialog.getByRole("button", {name: "Try again"}));
     await dialog.findByRole("combobox", {name: "Saved key"});
     await user.click(dialog.getByRole("radio", {name: "Add new key"}));
-    await fill(user, dialog);
+    fill(dialog);
     await user.click(dialog.getByRole("button", {name: "Create model"}));
     await waitFor(() => expect(createSecretActionMock).toHaveBeenCalledTimes(1));
     expect(replaceSecretActionMock).not.toHaveBeenCalled();

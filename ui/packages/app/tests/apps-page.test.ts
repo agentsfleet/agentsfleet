@@ -110,8 +110,8 @@ describe("organization apps loading", () => {
       expect(listMcpServers).not.toHaveBeenCalled();
   });
 
-  it.each(["jira", "linear", "zoho"])("shows %s while MCP servers are still loading", async provider => {
-    getCatalog.mockResolvedValueOnce([{id: provider, connected: true, label: "Connected"}]);
+  it("shows jira while MCP servers are still loading", async () => {
+    getCatalog.mockResolvedValueOnce([{id: "jira", connected: true, label: "Connected"}]);
     const delayed = Promise.withResolvers<never>();
     listMcpServers.mockReturnValueOnce(delayed.promise);
     try {

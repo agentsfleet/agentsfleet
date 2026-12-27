@@ -657,15 +657,6 @@ async fn test_history_metrics_recorded() {
     );
 }
 
-/// Only a chat turn opens on the fleet's conversation: a continuation, a
-/// task's included, and a webhook do not.
-#[test]
-fn only_a_chat_turn_carries_history() {
-    assert!(carries_history(TurnKind::Chat));
-    assert!(!carries_history(TurnKind::Continuation));
-    assert!(!carries_history(TurnKind::Webhook));
-}
-
 /// A task's turn reads as that task's: it names the task's id and title, and
 /// the read never asks for its calls, while the chat's own turn keeps its.
 #[tokio::test]

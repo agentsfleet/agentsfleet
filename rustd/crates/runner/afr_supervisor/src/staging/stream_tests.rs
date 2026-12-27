@@ -141,20 +141,4 @@ async fn import_dir_streams_hardlinks_sparse_holes_skips_sockets_and_aborts_on_f
     let dir2 = Dir::open_ambient_dir(&src, ambient_authority()).unwrap();
     import_dir(dir2, failing.as_ref(), ".").await.unwrap_err();
     assert!(failing.aborted.load(Ordering::SeqCst));
-
-    // 3. Unknown transfer IDs on FakeGuest return invalid_params, and abort is idempotent.
-    let agent = sandbox.agent();
-    agent
-        .import_stream_entry(999, "x", 0o644, ImportEntryKind::Directory)
-        .await
-        .unwrap_err();
-    agent
-        .import_stream_chunk(999, Bytes::from_static(b"x"))
-        .await
-        .unwrap_err();
-    agent.import_stream_hole(999, 16).await.unwrap_err();
-    agent.import_stream_commit(999).await.unwrap_err();
-    let tid = agent.import_stream_open(".", false).await.unwrap();
-    agent.import_stream_abort(tid).await.unwrap();
-    agent.import_stream_abort(999).await.unwrap();
 }

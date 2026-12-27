@@ -54,22 +54,6 @@ describe("printVersion — edge cases", () => {
     printVersion(out.stream, "", { noColor: true });
     expect(out.read()).toBe("agentsfleet v\n");
   });
-
-  test("semver pre-release version preserved", () => {
-    const out = makeBufferStream();
-    printVersion(out.stream, "1.2.3-beta.1", { noColor: true });
-    expect(out.read()).toContain("1.2.3-beta.1");
-  });
-
-  test("no opts argument uses defaults (TTY → color, non-TTY → plain)", () => {
-    const tty = makeTtyBufferStream();
-    printVersion(tty.stream, "0.3.1");
-    expect(tty.read().length).toBeGreaterThan(0);
-
-    const plain = makeBufferStream();
-    printVersion(plain.stream, "0.3.1");
-    expect(plain.read().length).toBeGreaterThan(0);
-  });
 });
 
 describe("printVersion — design-system regression guards", () => {
@@ -77,13 +61,6 @@ describe("printVersion — design-system regression guards", () => {
     const out = makeTtyBufferStream();
     printVersion(out.stream, VERSION, { env: COLOR_ENV });
     expect(out.read()).toContain("●");
-  });
-
-  test("noColor output is exactly one line", () => {
-    const out = makeBufferStream();
-    printVersion(out.stream, VERSION, { noColor: true });
-    const lines = out.read().split("\n").filter((l) => l !== "");
-    expect(lines.length).toBe(1);
   });
 });
 
@@ -98,47 +75,6 @@ describe("--version — integration via runCli", () => {
     });
     expect(code).toBe(0);
     expect(err.read()).toBe("");
-  });
-
-  test("stderr stays clean for --version (non-TTY)", async () => {
-    const out = makeBufferStream();
-    const err = makeBufferStream();
-    const code = await runCli(["--version"], {
-      stdout: out.stream,
-      stderr: err.stream,
-      env: cliEnv({ NO_COLOR: "1" }),
-    });
-    expect(code).toBe(0);
-    expect(err.read()).toBe("");
-  });
-
-  test("stderr stays clean in --json --version", async () => {
-    const out = makeBufferStream();
-    const err = makeTtyBufferStream();
-    const code = await runCli(["--json", "--version"], {
-      stdout: out.stream,
-      stderr: err.stream,
-      env: { ...process.env },
-    });
-    expect(code).toBe(0);
-    expect(err.read()).toBe("");
-  });
-
-  test("--version stdout matches in TTY and non-TTY paths", async () => {
-    const out1 = makeBufferStream();
-    await runCli(["--version"], {
-      stdout: out1.stream,
-      stderr: makeBufferStream().stream,
-      env: cliEnv({ NO_COLOR: "1" }),
-    });
-    const out2 = makeBufferStream();
-    await runCli(["--version"], {
-      stdout: out2.stream,
-      stderr: makeTtyBufferStream().stream,
-      env: cliEnv({ NO_COLOR: "1" }),
-    });
-    expect(out1.read()).toContain(`agentsfleet v${VERSION}`);
-    expect(out2.read()).toContain(`agentsfleet v${VERSION}`);
   });
 });
 

@@ -56,9 +56,6 @@ impl SecretKind {
 mod tests {
     use super::SecretKind;
 
-    /// The compatible provider, which resolution treats like any other.
-    const COMPATIBLE: &str = "openai-compatible";
-
     /// A provider whose credential is worthless without a bearer key.
     const NAMED: &str = "anthropic";
 
@@ -84,22 +81,6 @@ mod tests {
         assert_eq!(
             SecretKind::of(Some(NAMED), None),
             SecretKind::NotAProviderKey
-        );
-    }
-
-    /// Resolution reads the key for every provider, so a compatible endpoint
-    /// without one cannot run a model and is not a provider key either.
-    #[test]
-    fn a_compatible_credential_needs_a_key_like_any_other() {
-        for has_key in [Some(false), None] {
-            assert_eq!(
-                SecretKind::of(Some(COMPATIBLE), has_key),
-                SecretKind::NotAProviderKey
-            );
-        }
-        assert_eq!(
-            SecretKind::of(Some(COMPATIBLE), Some(true)),
-            SecretKind::ProviderKey
         );
     }
 

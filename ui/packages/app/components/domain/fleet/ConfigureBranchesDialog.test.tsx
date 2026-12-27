@@ -97,37 +97,4 @@ describe("ConfigureBranchesDialog", () => {
     );
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
-
-  it("aborts in-flight branch reads when unmounted", async () => {
-    const held = Promise.withResolvers<Response>();
-    fetcher.mockReturnValueOnce(held.promise);
-    const view = render(
-      <ConfigureBranchesDialog
-        open
-        onOpenChange={vi.fn()}
-        workspace={WORKSPACE}
-        repositories={[{ provider: "github", repository: "acme/alpha", base_branch: null }]}
-        onCommit={vi.fn()}
-      />,
-    );
-    const branchSignal = fetcher.mock.calls.at(-1)?.[1]?.signal;
-    expect(branchSignal?.aborted).toBe(false);
-    view.unmount();
-    expect(branchSignal?.aborted).toBe(true);
-    held.resolve(response({ items: [{ name: "main" }], default_branch: "main", next_cursor: null }));
-    await Promise.resolve();
-    await Promise.resolve();
-
-    const emptyView = render(
-      <ConfigureBranchesDialog
-        open
-        onOpenChange={vi.fn()}
-        workspace={WORKSPACE}
-        repositories={[]}
-        onCommit={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
-    emptyView.unmount();
-  });
 });

@@ -19,6 +19,7 @@ import {
 } from "./run-lane.ts";
 import { resolveLiveAcceptancePreflight } from "./global-setup.ts";
 import { extractLoginUrl } from "./fixtures/pty.ts";
+import { unitTestFiles } from "../../scripts/unit-test-files.mjs";
 
 const CLI_ROOT = path.resolve(import.meta.dir, "..", "..");
 const NEW_SPEC = "test/acceptance/brand-new.spec.ts";
@@ -53,14 +54,24 @@ describe("CLI acceptance lane membership", () => {
   it("keeps the live lane deadline after the shared unit preload runs", async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "agentsfleet-live-deadline-"));
     try {
-      await Bun.write(path.join(directory, "bunfig.toml"), Bun.file(path.join(CLI_ROOT, "bunfig.toml")));
+      const realConfig = await Bun.file(path.join(CLI_ROOT, "bunfig.toml")).text();
+      expect(realConfig).toContain("./test/setup.ts");
+      // Stand-in unit preload with a 100ms default so crossing it proves the
+      // live preload runs AFTER bunfig.toml's preload and restores the 120s
+      // budget — without burning 16 real seconds on every unit run.
+      await Bun.write(
+        path.join(directory, "unit-preload.ts"),
+        'import { setDefaultTimeout } from "bun:test";\nsetDefaultTimeout(100);\n',
+      );
+      await Bun.write(
+        path.join(directory, "bunfig.toml"),
+        realConfig.replace("./test/setup.ts", "./unit-preload.ts"),
+      );
       await symlink(path.join(CLI_ROOT, "test"), path.join(directory, "test"), "dir");
       const fixture = path.join(directory, "deadline.test.ts");
-      // The real unit preload sets 15s. Crossing it proves the live preload
-      // restores the lane's existing 120s budget, beyond a source-string check.
       await Bun.write(fixture, [
         'import { it } from "bun:test";',
-        'it("live setup outlasts the unit deadline", async () => { await Bun.sleep(16_000); });',
+        'it("live setup outlasts the unit deadline", async () => { await Bun.sleep(300); });',
       ].join("\n"));
       const child = Bun.spawn([...acceptanceTestCommand("live", [fixture])], {
         cwd: directory,
@@ -90,7 +101,7 @@ describe("CLI acceptance lane membership", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  }, 45_000);
+  });
 
   it("runs every acceptance spec the live list does not name in the deterministic lane", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "agentsfleet-lane-tree-"));
@@ -187,6 +198,27 @@ describe("CLI acceptance lane membership", () => {
     expect(FILE_PROCESS_TIMEOUT_MS).toBeLessThan(20 * 60_000);
     const result = await executeAndStream(["bun", "-e", "await Bun.sleep(10_000);"], 150);
     expect(result.exitCode).toBe(124);
+  });
+
+  it("partitions every test file cleanly across unit coverage, deterministic acceptance, and live acceptance", async () => {
+    const all = [...new Bun.Glob("test/**/*.{test,spec}.{js,ts}").scanSync({ cwd: CLI_ROOT })].sort();
+    const acceptanceSpecs = new Set([
+      ...deterministicAcceptanceFiles(CLI_ROOT),
+      liveExecutionPlan().handshake,
+      ...liveExecutionPlan().units.flat(),
+    ]);
+    const unitCoverage = unitTestFiles(CLI_ROOT);
+    expect(unitCoverage).toContain("test/acceptance/acceptance-lanes.test.ts");
+    expect(unitCoverage).toContain("test/login.acceptance.spec.ts");
+    expect(unitCoverage.filter((file) => acceptanceSpecs.has(file))).toEqual([]);
+    expect([...new Set([...unitCoverage, ...acceptanceSpecs])].sort()).toEqual(all);
+
+    const emptyRoot = await mkdtemp(path.join(os.tmpdir(), "agentsfleet-empty-cli-"));
+    try {
+      expect(() => unitTestFiles(emptyRoot)).toThrow("no unit test files matched");
+    } finally {
+      await rm(emptyRoot, { recursive: true, force: true });
+    }
   });
 
   it("extracts login URLs from human and colon-delimited output", () => {

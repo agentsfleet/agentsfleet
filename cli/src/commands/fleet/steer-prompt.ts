@@ -23,6 +23,8 @@ export interface SteerDeps {
   readonly stdout?: ReplOutputStream;
   readonly signalSource?: ReplSignalSource;
   readonly runRepl?: typeof runSteerRepl;
+  readonly tailOpenMaxWaitMs?: number | undefined;
+  readonly pollIntervalMs?: number | undefined;
 }
 
 type TurnServices = CliConfig | HttpClient | Output;

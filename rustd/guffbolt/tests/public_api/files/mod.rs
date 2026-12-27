@@ -120,3 +120,21 @@ fn tree(desk: &Desk) {
 fn wrapped(body: &str) -> String {
     format!("*** Begin Patch\n{body}\n*** End Patch")
 }
+
+/// A `width` by `height` picture no compressor shrinks: each pixel's four
+/// channels from a xorshift, so its PNG weighs about its raw size.
+pub(super) fn fill_noise_rgba(width: u32, height: u32) -> ::image::RgbaImage {
+    let pixel_count = usize::try_from(width)
+        .expect("width fits usize")
+        .checked_mul(usize::try_from(height).expect("height fits usize"))
+        .expect("pixel count fits usize");
+    let mut raw = vec![0u8; pixel_count.checked_mul(4).expect("byte count fits usize")];
+    let mut state = 0x9e37_79b9_u32;
+    for px in raw.as_chunks_mut::<4>().0 {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        *px = state.to_le_bytes();
+    }
+    ::image::RgbaImage::from_raw(width, height, raw).expect("noise RGBA buffer matches dimensions")
+}

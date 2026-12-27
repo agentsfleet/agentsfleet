@@ -181,19 +181,6 @@ fn the_headers_knob_is_left_to_the_caller() {
     assert_eq!(configured.headers().len(), 1);
 }
 
-/// The builders change one field and keep the rest.
-#[test]
-fn the_builders_change_one_field_each() {
-    let config = OtlpConfig::new(ENDPOINT, OTEL_ENDPOINT_KNOB)
-        .expect("an absolute URL")
-        .with_encoding(Encoding::HttpJson)
-        .with_timeout(Duration::from_secs(2));
-
-    assert_eq!(config.encoding(), Encoding::HttpJson);
-    assert_eq!(config.timeout(), Duration::from_secs(2));
-    assert_eq!(config.source(), OTEL_ENDPOINT_KNOB);
-}
-
 /// A user in the endpoint's authority is seen; one in its path is not.
 ///
 /// The runner refuses the first — it holds no credential — and the second

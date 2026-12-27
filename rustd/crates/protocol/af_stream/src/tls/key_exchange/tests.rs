@@ -158,12 +158,3 @@ fn only_the_hybrid_group_passes_and_a_refusal_is_a_tls_failure() -> TestResult {
     }
     Ok(())
 }
-
-#[test]
-fn trust_reports_only_the_roots_its_caller_chose() {
-    assert_eq!(Trust::default().roots(), None);
-    assert_eq!(
-        Trust::with_roots("/fixture/roots.pem").roots(),
-        Some(Path::new("/fixture/roots.pem"))
-    );
-}

@@ -85,7 +85,7 @@ PY
 }
 
 acceptance_proxy_config() {
-  export LOCAL_ACCEPTANCE_ADMIN_PORT="$((DEV_PORT + 10002))"
+  export LOCAL_ACCEPTANCE_ADMIN_PORT="$((DEV_PORT + 11000))"
   printf '{\n admin 127.0.0.1:%s\n auto_https disable_redirects\n}\n' "$LOCAL_ACCEPTANCE_ADMIN_PORT" >"$LOCAL_ACCEPTANCE_STATE/Caddyfile"
   printf 'https://localhost:%s {\n bind 127.0.0.1\n tls internal\n reverse_proxy localhost:%s\n}\n' \
     "$LOCAL_ACCEPTANCE_TLS_PORT" "$DEV_PORT" >>"$LOCAL_ACCEPTANCE_STATE/Caddyfile"

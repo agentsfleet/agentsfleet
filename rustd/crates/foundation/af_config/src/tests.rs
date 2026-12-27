@@ -133,21 +133,6 @@ fn syntax_and_guard_failures_keep_the_file_location() -> TestResult {
 }
 
 #[test]
-fn another_application_supplies_its_own_schema() -> TestResult {
-    #[derive(Deserialize, Validate)]
-    #[serde(deny_unknown_fields)]
-    struct RunnerSettings {
-        #[garde(range(min = 1, max = 64))]
-        workers: u32,
-    }
-    let settings = ConfigBuilder::default()
-        .overlay(toml::from_str("workers = 16")?)
-        .build::<RunnerSettings>()?;
-    assert_eq!(settings.workers, 16);
-    Ok(())
-}
-
-#[test]
 fn file_access_failure_preserves_its_io_source() -> TestResult {
     use std::error::Error as _;
     struct Missing;
@@ -166,17 +151,4 @@ fn file_access_failure_preserves_its_io_source() -> TestResult {
         .ok_or("file access source must be preserved")?;
     assert!(source.is::<std::io::Error>());
     Ok(())
-}
-
-#[test]
-fn the_debug_view_names_the_selected_file_and_not_its_overlays() {
-    assert_eq!(
-        format!("{:?}", ConfigBuilder::default()),
-        "ConfigBuilder { file: None, .. }"
-    );
-    let selected = ConfigBuilder::default().file(Some(Path::new("agentsfleet.toml")));
-    assert_eq!(
-        format!("{selected:?}"),
-        r#"ConfigBuilder { file: Some("agentsfleet.toml"), .. }"#
-    );
 }

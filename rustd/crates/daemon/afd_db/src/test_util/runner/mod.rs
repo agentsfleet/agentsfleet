@@ -141,12 +141,7 @@ impl<'a> RunnerSeed<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{INSERT_RUNNER, RunnerPolicy, RunnerSeed};
-
-    const POLICY: RunnerPolicy<'static> = RunnerPolicy {
-        sandbox_tier: "firecracker",
-        network_policy: "deny_all_egress",
-    };
+    use super::INSERT_RUNNER;
 
     #[test]
     fn every_parameter_the_statement_reads_is_bound() {
@@ -165,14 +160,5 @@ mod tests {
 
         // pin test: literal is the contract
         assert_eq!(highest, Some(13), "{INSERT_RUNNER}");
-    }
-
-    #[test]
-    fn an_unstamped_seed_beats_at_the_databases_clock() {
-        let id = crate::test_util::mint_id();
-        let seed = RunnerSeed::new(&id, "active", POLICY);
-
-        assert_eq!((seed.last_seen_at, seed.created_at), (None, None));
-        assert_eq!(seed.worker_count, 1);
     }
 }

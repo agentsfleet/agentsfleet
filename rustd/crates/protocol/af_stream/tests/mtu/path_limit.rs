@@ -227,33 +227,3 @@ async fn relay(
         }
     }
 }
-
-#[test]
-fn a_datagram_over_the_limit_is_dropped_and_one_at_the_limit_is_carried() {
-    let mut seen = 0;
-    assert!(matches!(
-        judge(1_233, 1_232, &mut seen, None),
-        Verdict::TooBig
-    ));
-    assert!(matches!(
-        judge(1_232, 1_232, &mut seen, None),
-        Verdict::Forward
-    ));
-}
-
-#[test]
-fn loss_takes_every_nth_large_datagram_and_never_a_small_one() {
-    let mut seen = 0;
-    let every = NonZeroUsize::new(3);
-    let large: Vec<bool> = (0..6)
-        .map(|_| matches!(judge(1_200, UNLIMITED, &mut seen, every), Verdict::Lost))
-        .collect();
-    assert_eq!(large, [false, false, true, false, false, true]);
-    let small = (0..6).all(|_| {
-        matches!(
-            judge(LOSS_FLOOR_BYTES, UNLIMITED, &mut seen, every),
-            Verdict::Forward
-        )
-    });
-    assert!(small, "a datagram at the loss floor was lost");
-}

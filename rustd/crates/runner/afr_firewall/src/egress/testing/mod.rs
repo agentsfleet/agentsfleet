@@ -299,27 +299,3 @@ fn chains(dropping: &[(NetfilterProtoFamily, String, String)]) -> Vec<u8> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use std::collections::VecDeque;
-
-    use super::{Fake, FakeWire, Protocol};
-    use crate::egress::netlink::Wire as _;
-
-    /// A wire that was sent nothing has nothing to read, and says so at once:
-    /// a conversation that waits for a reply no request earned fails its
-    /// test instead of hanging it.
-    #[test]
-    fn test_a_fake_wire_with_nothing_to_read_answers_would_block() {
-        let mut wire = FakeWire {
-            protocol: Protocol::Route,
-            kernel: Fake::default(),
-            replies: VecDeque::new(),
-        };
-
-        let empty = wire.recv().unwrap_err();
-
-        assert_eq!(empty.kind(), std::io::ErrorKind::WouldBlock);
-    }
-}

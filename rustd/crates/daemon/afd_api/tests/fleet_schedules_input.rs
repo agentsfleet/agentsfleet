@@ -163,10 +163,10 @@ async fn schedule_create_and_patch_refuse_zero_max_iterations() {
     );
 }
 
-/// Malformed create/patch bodies, invalid patch fields, unknown `override`
-/// keys, and retired sync/callback routes refuse before touching the store.
+/// Malformed create/patch bodies, invalid patch fields, and unknown `override`
+/// keys refuse before touching the store.
 #[tokio::test]
-async fn schedule_malformed_bodies_patch_fields_and_retired_routes_refuse_before_store() {
+async fn schedule_malformed_bodies_and_patch_fields_refuse_before_store() {
     let router = Fleet::new()
         .with_person(
             TENANT_KEY,
@@ -195,18 +195,4 @@ async fn schedule_malformed_bodies_patch_fields_and_retired_routes_refuse_before
         let doc = harness::json_body(resp).await;
         assert_eq!(refusal(&doc).0, error_code::INVALID_REQUEST.as_str());
     }
-
-    let sync = harness::send(
-        &router,
-        Method::POST,
-        &format!("{member}/sync"),
-        Some(TENANT_KEY),
-        "",
-    )
-    .await;
-    assert_eq!(sync.status(), StatusCode::NOT_FOUND);
-
-    let retired = concat!("/v1/ingress/", "q", "stash", "/schedules");
-    let callback = harness::send(&router, Method::POST, retired, None, "{}").await;
-    assert_eq!(callback.status(), StatusCode::NOT_FOUND);
 }

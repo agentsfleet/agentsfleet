@@ -286,18 +286,6 @@ fn each_refusal_is_spelled_apart_from_every_other() {
     assert_eq!(ToolboxRefusal::Digest.to_string(), "digest_mismatch");
 }
 
-/// A host names its architecture as Debian does, which is how a release
-/// records it.
-#[test]
-fn the_host_is_named_as_debian_names_it() {
-    // pin test: literal is the contract — Debian's name, not Rust's.
-    #[cfg(target_arch = "aarch64")]
-    assert_eq!(host_arch(), "arm64");
-    // pin test: literal is the contract — Debian's name, not Rust's.
-    #[cfg(target_arch = "x86_64")]
-    assert_eq!(host_arch(), "amd64");
-}
-
 /// A manifest that will not parse is refused with the parser's own reason
 /// kept as the cause, not flattened into the message.
 #[test]

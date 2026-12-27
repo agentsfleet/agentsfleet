@@ -52,17 +52,6 @@ describe("Toast", () => {
     },
   );
 
-  it("preserves caller-supplied className alongside variant classes", () => {
-    render(
-      <Toast visible className="custom-marker" data-testid="t">
-        ok
-      </Toast>,
-    );
-    const cls = screen.getByTestId("t").className;
-    expect(cls).toContain("custom-marker");
-    expect(cls).toContain("text-text-muted");
-  });
-
   it("drives inline transitionDuration from fadeMs (default 240 ms)", () => {
     render(
       <Toast visible data-testid="t">

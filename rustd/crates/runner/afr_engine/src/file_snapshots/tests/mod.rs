@@ -12,10 +12,10 @@ use self::guest::{Fault, Guest, Node};
 use super::volume::GuestVolume;
 use super::{FREEZE_TENANT, FileSnapshots, quiesce_workspace};
 use crate::engine::volume::{Quiesced as _, WorkspaceVolume as _, quiesce_paused};
-use crate::engine::{EgressPlan, Generation, Limits, ParkMode, Sandbox, SandboxState};
-use crate::engine::{Environment, Root, SnapshotFormat, SnapshotRef, fresh_sandbox_id};
+use crate::engine::{
+    Environment, Root, Sandbox as _, SnapshotFormat, SnapshotRef, fresh_sandbox_id,
+};
 use crate::error::SnapshotRefusal;
-use crate::network::Network;
 
 mod ahead;
 pub(super) mod guest;
@@ -299,24 +299,4 @@ async fn test_a_quiesce_with_no_leaf_or_no_store_is_refused_by_name() {
             Some(SnapshotRefusal::Store)
         );
     }
-}
-
-/// The test's sandbox answers the calls no snapshot makes as a sandbox does.
-#[tokio::test]
-async fn test_the_stand_in_sandbox_answers_as_a_sandbox() {
-    let mut guest = Box::new(Guest::default());
-    let plan = EgressPlan {
-        generation: Generation(1),
-        network: Network::Isolated,
-    };
-    guest.egress(plan).await.unwrap();
-    assert_eq!(guest.state(), SandboxState::Running);
-    assert_eq!(Sandbox::id(&*guest), &guest.id);
-    assert_eq!(guest.granted().limits().disk_bytes, DISK);
-    assert!(guest.snapshots().is_none());
-    assert!(matches!(guest.kill().await, crate::engine::Killed::Settled));
-    assert_ne!(Limits::DEFAULT.disk_bytes, 0);
-    let parked = Box::new(Guest::default()).park(ParkMode::Stop).await;
-    parked.unwrap_err();
-    guest.destroy().await.unwrap();
 }

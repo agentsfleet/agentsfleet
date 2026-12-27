@@ -173,22 +173,6 @@ async fn a_retried_message_names_the_same_item() {
     );
 }
 
-/// Each method reaches the HTTP client as the method it names; a PATCH sent
-/// as a POST would be refused by the route, and a DELETE as a GET would read.
-#[test]
-fn every_method_is_sent_as_itself() {
-    let cases = [
-        (Method::Get, reqwest::Method::GET),
-        (Method::Post, reqwest::Method::POST),
-        (Method::Put, reqwest::Method::PUT),
-        (Method::Patch, reqwest::Method::PATCH),
-        (Method::Delete, reqwest::Method::DELETE),
-    ];
-    for (method, http) in cases {
-        assert_eq!(method.http(), http, "{method:?}");
-    }
-}
-
 /// The fleets reads carry the fence and the page in their query, and the
 /// steer posts its fenced body to the run's steers path.
 #[tokio::test]

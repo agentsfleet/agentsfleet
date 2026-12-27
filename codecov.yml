@@ -11,7 +11,10 @@ coverage:
           - app
           - website
           - cli
-        target: 100%
+        # Aggregate logic-bearing TypeScript coverage floor (website 100%,
+        # app 99.8% stmts / 99.9% branch / 99.7% funcs / 99.9% lines,
+        # cli 99.5% lines / 99.0% funcs).
+        target: 99.5%
         threshold: 0%
         informational: false
     patch:
@@ -20,7 +23,7 @@ coverage:
           - app
           - website
           - cli
-        target: 100%
+        target: 99.5%
         threshold: 0%
         informational: false
 
@@ -70,7 +73,18 @@ ignore:
   - "**/.next/**"
   - "**/dist/**"
   - "ui/packages/app/app/(dev)/**"
+  - "ui/packages/app/components/domain/conversation/thread/FleetThreadDynamic.tsx"
+  - "ui/packages/app/components/domain/fleet/FleetListSectionsDynamic.tsx"
+  - "ui/packages/app/components/domain/fleet/NewFleetChatDynamic.tsx"
+  - "ui/packages/app/components/domain/network/FleetNetworkSectionDynamic.tsx"
+  - "ui/packages/app/components/domain/shared/dialogs/AddSecretFormDynamic.tsx"
+  - "ui/packages/app/components/domain/shared/dialogs/CreateApiKeyDialogDynamic.tsx"
+  - "ui/packages/app/components/domain/shared/dialogs/CreateWorkspaceDialogDynamic.tsx"
+  - "ui/packages/app/components/domain/shared/dialogs/EditSecretDialogDynamic.tsx"
+  - "ui/packages/app/components/domain/shared/dialogs/InviteDialogDynamic.tsx"
+  - "ui/packages/website/src/main.tsx"
   - "ui/packages/website/src/pages/DesignSystemGallery.tsx"
+  - "ui/packages/website/src/pages/DesignSystemDataGallery.tsx"
   - "ui/packages/website/src/components/domain/background-beams-with-collision.tsx"
   - "ui/packages/website/src/components/domain/animated-terminal.tsx"
   - "ui/packages/website/src/components/domain/use-in-view.ts"

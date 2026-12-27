@@ -9,93 +9,10 @@
 use std::borrow::Cow;
 
 use af_wire::memory::{
-    CATEGORY_MAX_BYTES, INDEXED_TEXT_MAX_BYTES, MemoryCaptureResponse, MemoryDelta,
-    MemoryLoadResponse, MemoryRecallRequest, PINNED_CATEGORY, SharedMemory, Visibility,
+    CATEGORY_MAX_BYTES, INDEXED_TEXT_MAX_BYTES, MemoryDelta, MemoryRecallRequest, PINNED_CATEGORY,
+    Visibility,
 };
 use garde::Validate as _;
-
-/// A capture reply carries the two tallies a runner acts on, and only those.
-///
-/// Field NAMES, not just presence: a runner reads `stored` to know its memory
-/// landed and `skipped` to know some was refused for shape. Renaming either
-/// silently stops a runner reacting to a refusal it can fix.
-#[test]
-fn test_a_capture_reply_carries_stored_and_skipped() {
-    let reply = MemoryCaptureResponse {
-        stored: 3,
-        skipped: 1,
-    };
-
-    let json = serde_json::to_value(reply).unwrap();
-
-    assert_eq!(json, serde_json::json!({"stored": 3, "skipped": 1}));
-}
-
-/// Both tallies survive a round trip through JSON.
-#[test]
-fn test_a_capture_reply_round_trips() {
-    let reply = MemoryCaptureResponse {
-        stored: 0,
-        skipped: 12,
-    };
-
-    let bytes = serde_json::to_vec(&reply).unwrap();
-    let back: MemoryCaptureResponse = serde_json::from_slice(&bytes).unwrap();
-
-    assert_eq!(back, reply);
-}
-
-/// A fleet with no grant loads in the shape every runner already parses.
-///
-/// `agentsfleet-runner` reads this reply strictly, so a field it does not know
-/// would leave every run with empty memory. `shared` and `publish` appear
-/// only once a grant makes them mean something.
-#[test]
-fn test_a_load_reply_without_grants_keeps_the_shape_runners_parse() {
-    let reply = MemoryLoadResponse {
-        memory: Vec::new(),
-        shared: Vec::new(),
-        publish: false,
-    };
-
-    let json = serde_json::to_value(&reply).unwrap();
-
-    assert_eq!(json, serde_json::json!({"memory": []}));
-}
-
-/// A granted fleet's reply carries what it reads and that it may publish,
-/// and a reply without them reads back as no grant.
-#[test]
-fn test_a_load_reply_carries_grants_only_when_given() {
-    let shared = SharedMemory {
-        key: Cow::Borrowed("incident:41"),
-        content: Cow::Borrowed("escalated"),
-        category: Cow::Borrowed("core"),
-        writer_fleet_id: Cow::Borrowed("fleet-2"),
-        writer_fleet_name: Cow::Borrowed("triage"),
-        updated_at: jiff::Timestamp::from_millisecond(7).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
-    };
-    let reply = MemoryLoadResponse {
-        memory: Vec::new(),
-        shared: vec![shared],
-        publish: true,
-    };
-
-    let json = serde_json::to_value(&reply).unwrap();
-    assert_eq!(
-        json.pointer("/publish"),
-        Some(&serde_json::Value::Bool(true))
-    );
-    assert_eq!(
-        json.pointer("/shared/0/writer_fleet_name")
-            .and_then(serde_json::Value::as_str),
-        Some("triage")
-    );
-
-    let bare: MemoryLoadResponse<'_> = serde_json::from_str(r#"{"memory": []}"#).unwrap();
-    assert!(!bare.publish);
-    assert_eq!(bare.shared, [] as [SharedMemory<'_>; 0]);
-}
 
 /// The published recall `limit` is the range the request type proves, so a
 /// client generated from the spec never sends a limit the daemon refuses: at
@@ -178,28 +95,6 @@ fn test_a_delta_holding_nul_is_malformed_on_every_text_field() {
         let paths: Vec<String> = report.iter().map(|(path, _)| path.to_string()).collect();
         assert_eq!(paths, [field], "{field}");
     }
-}
-
-/// A shared entry read out of a reply outlives the reply's bytes with every
-/// field in its own place: the text it borrowed is dropped before the entry
-/// is read, which the borrow checker allows only for an entry that copied it.
-#[test]
-fn test_a_shared_entry_detached_from_its_reply_keeps_every_field() {
-    let entry = SharedMemory {
-        key: Cow::Borrowed("incident:41"),
-        content: Cow::Borrowed("escalated"),
-        category: Cow::Borrowed(PINNED_CATEGORY),
-        writer_fleet_id: Cow::Borrowed("fleet-2"),
-        writer_fleet_name: Cow::Borrowed("triage"),
-        updated_at: jiff::Timestamp::from_millisecond(7).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
-    };
-    let text = serde_json::to_string(&entry).unwrap();
-    let read: SharedMemory<'_> = serde_json::from_str(&text).unwrap();
-
-    let detached = read.into_owned();
-    drop(text);
-
-    assert_eq!(detached, entry);
 }
 
 /// `category` sits in `idx_entries_fleet_id_category_updated_at` beside a

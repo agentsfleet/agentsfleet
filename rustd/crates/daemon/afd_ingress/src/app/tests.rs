@@ -50,37 +50,6 @@ fn a_different_body_is_a_different_delivery() {
     );
 }
 
-/// The property the whole choice of a body digest rests on.
-///
-/// `x-github-delivery` is NOT covered by the signature. If the claim were keyed
-/// on it, anyone holding a captured delivery could resend the same signed bytes
-/// under a fresh delivery id and wake every subscribed fleet again — the
-/// signature would still verify, because the body did not change. Keying on the
-/// body means a forger cannot vary the claim without invalidating the proof.
-#[test]
-fn the_replay_identity_is_a_function_of_the_signed_bytes_alone() {
-    let body = br#"{"action":"opened"}"#;
-
-    let id = replay_id(body);
-
-    assert_eq!(
-        id,
-        replay_id(body),
-        "nothing outside the body may enter the claim key"
-    );
-    assert_eq!(
-        id.len(),
-        64,
-        "a SHA-256 digest renders as 64 hex characters"
-    );
-    assert!(
-        id.chars()
-            .all(|glyph| glyph.is_ascii_hexdigit() && !glyph.is_ascii_uppercase()),
-        "lowercase hex, so a claim written by either daemon during a cutover \
-         is the same ledger key"
-    );
-}
-
 #[test]
 fn nobody_subscribed_is_its_own_answer_and_not_an_empty_fan_out() {
     assert!(

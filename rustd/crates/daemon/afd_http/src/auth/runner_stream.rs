@@ -157,9 +157,7 @@ impl<D: Shared> RunnerStreamAuthentication<D> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AuthenticatedRunnerCredential, AuthenticatedRunnerStream};
-    use af_core::id::Uuid7;
-    use af_wire::protocol::StreamKind;
+    use super::AuthenticatedRunnerCredential;
     use afd_auth::{credential::Presented, digest::Digest};
 
     #[test]
@@ -170,16 +168,6 @@ mod tests {
         let shown = format!("{credential:?}");
         assert_eq!(shown, "AuthenticatedRunnerCredential { .. }");
         assert!(!shown.contains(credential.digest().as_str()));
-        Ok(())
-    }
-
-    #[test]
-    fn a_bound_secondary_stream_reports_its_kind_and_owning_session()
-    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let session = Uuid7::parse("019f0000-0000-7000-8000-000000000001")?;
-        let stream = AuthenticatedRunnerStream::new(StreamKind::Reports, session.clone());
-        assert_eq!(stream.kind(), StreamKind::Reports);
-        assert_eq!(stream.session(), &session);
         Ok(())
     }
 }

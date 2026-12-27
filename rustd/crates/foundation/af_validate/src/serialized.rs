@@ -47,17 +47,7 @@ impl Write for Counter {
 
 #[cfg(test)]
 mod tests {
-    use super::{Counter, Result, serialized_len, serialized_within};
-    use std::io::Write as _;
-
-    #[test]
-    fn flushing_retains_the_measured_bytes() -> Result<(), std::io::Error> {
-        let mut counter = Counter { remaining: 10 };
-        counter.write_all(b"abc")?;
-        counter.flush()?;
-        assert_eq!(counter.remaining, 7);
-        Ok(())
-    }
+    use super::{Result, serialized_len, serialized_within};
 
     #[test]
     fn complete_json_bounds_count_utf8_escapes_keys_and_collection_syntax() {

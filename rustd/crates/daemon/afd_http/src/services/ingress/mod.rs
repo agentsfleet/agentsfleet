@@ -13,6 +13,3 @@ pub use self::webhook::WebhookDelivery;
 pub trait WebhookIngress: WebhookDelivery + MentionIngress {}
 
 impl<T: WebhookDelivery + MentionIngress> WebhookIngress for T {}
-
-#[cfg(test)]
-mod tests;

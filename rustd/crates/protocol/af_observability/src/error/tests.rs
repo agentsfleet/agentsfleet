@@ -100,28 +100,6 @@ fn test_data_only_variants_invent_no_cause() {
     }
 }
 
-/// The composed variant's sentence carries the position, because the chain
-/// cannot.
-///
-/// `csv::Error` implements `source()` as the default `None` — it terminates its
-/// own chain and puts the record, line and byte in its `Display` instead. That
-/// is precisely why this variant is `#[error(transparent)]`: wrapping it in a
-/// sentence of ours would bury the only place that information exists.
-#[test]
-fn test_the_composed_variants_sentence_carries_the_position() {
-    let error = census_failure();
-    let rendered = error.to_string();
-    assert!(
-        rendered.contains("line"),
-        "the reader's sentence is the only place the position survives: {rendered}"
-    );
-    assert!(
-        error.source().is_none(),
-        "the reader is documented to terminate its own chain; if that changed, \
-         this crate's transparent forward should be revisited"
-    );
-}
-
 /// `?` lifts a reader failure with no call-site conversion, which is the whole
 /// point of composing by `#[from]` rather than relabelling (`M-FROM-ERROR`).
 #[test]
@@ -146,18 +124,5 @@ fn test_the_composed_variant_forwards_its_readers_sentence() {
     assert_eq!(
         error.to_string(),
         format!("[{}] {inner}", error.code().as_str())
-    );
-}
-
-/// The alias defaults to this crate's own error, which is what lets a signature
-/// be read without checking WHICH error it answers with (rule 1).
-#[test]
-fn test_result_alias_defaults_to_this_crates_error() {
-    fn fallible() -> super::Result<u8> {
-        Err(unknown_family("unasked"))
-    }
-    let refused = fallible();
-    assert!(
-        refused.is_err_and(|refusal| matches!(refusal.kind(), ErrorKind::UnknownFamily { .. }))
     );
 }

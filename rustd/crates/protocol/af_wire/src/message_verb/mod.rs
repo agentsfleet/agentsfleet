@@ -66,6 +66,3 @@ pub struct MessagePosted {
     /// report still carries the answer.
     pub delivered: bool,
 }
-
-#[cfg(test)]
-mod tests;

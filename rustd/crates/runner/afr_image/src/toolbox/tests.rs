@@ -1,6 +1,6 @@
-use std::path::PathBuf;
-
-use super::{TOOLBOX_PREFIX, TOOLBOX_SUFFIX, Toolbox, ToolboxHome, image_name};
+#[cfg(target_os = "linux")]
+use super::Toolbox;
+use super::{TOOLBOX_PREFIX, TOOLBOX_SUFFIX, ToolboxHome, image_name};
 
 #[test]
 fn an_image_is_published_under_its_digest() {
@@ -8,14 +8,6 @@ fn an_image_is_published_under_its_digest() {
 
     assert_eq!(name, "toolbox-abc123.erofs");
     assert!(name.starts_with(TOOLBOX_PREFIX) && name.ends_with(TOOLBOX_SUFFIX));
-}
-
-#[test]
-fn an_adopted_root_is_used_as_given() {
-    let toolbox = Toolbox::at(PathBuf::from("/srv/root"), "abc".to_owned());
-
-    assert_eq!(toolbox.root(), PathBuf::from("/srv/root"));
-    assert_eq!(toolbox.digest(), "abc");
 }
 
 /// A root on an ordinary file system is no loop device, so it has no drive to

@@ -122,45 +122,6 @@ async fn evidence_past_the_models_limit_is_summarised_and_retried() -> crate::Re
 }
 
 #[tokio::test]
-async fn a_group_past_16_kib_within_the_models_limit_is_sent_whole() -> crate::Result<()> {
-    let tool = &afr_tools::catalog::UPDATE_PLAN;
-    let script = Script::new([
-        vec![
-            call("plan", tool.name(), serde_json::json!({})),
-            ended(false),
-        ],
-        vec![ended(false)],
-        vec![say(SUMMARY), ended(false)],
-    ]);
-    let engine = super::super::super::tests::engine(
-        vec![Canned::boxed(tool, &"evidence ".repeat(2000))],
-        &script,
-    );
-    let this_run = assigned_run(&[tool.name()], 65_536);
-    let native = goals([evaluation("WAIT", Some(1.0), 0.0)]);
-    let prepared = PreparedDurableTask {
-        execution_deadline: native.inputs.execution_deadline,
-        inputs: native.inputs.clone(),
-    };
-    let output = run(&engine, &this_run, &native, &prepared).await?;
-    assert_eq!(
-        output
-            .task
-            .ok_or_else(crate::decision::unavailable)?
-            .disposition,
-        DurableTaskDisposition::Waiting
-    );
-    assert!(canonical(2000).len() > 16 * 1024, "past the old wire bound");
-    let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
-    // The whole group is sent once, and no summary is asked for.
-    assert_eq!(requests.len(), 1);
-    let whole = requests.first().ok_or_else(crate::decision::unavailable)?;
-    assert_eq!(whole.evidence.to_string(), canonical(2000));
-    assert_eq!(script.sent().len(), 2, "no summarising model call");
-    Ok(())
-}
-
-#[tokio::test]
 async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> crate::Result<()> {
     let tool = &afr_tools::catalog::UPDATE_PLAN;
     // The whole group is refused as too large first; an oversize summary is

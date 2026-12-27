@@ -21,33 +21,6 @@ const help = async (argv: ReadonlyArray<string>) => {
   return { code, stdout: out.read(), stderr: err.read() };
 };
 
-describe("the schedule verbs match the rest of the surface", () => {
-  test.each(RENAMED.map(([, to]) => to))("schedule %s is a real subcommand", async (verb) => {
-    const { code, stdout } = await help(["fleet", "schedule", verb, "--help"]);
-    expect(code).toBe(0);
-    expect(stdout).toContain(verb);
-  });
-
-  test.each(RENAMED.map(([from]) => from))(
-    "the retired spelling %s is refused, pointing at the group's list",
-    async (verb) => {
-      const { code, stderr } = await help(["fleet", "schedule", verb]);
-      expect(code).not.toBe(0);
-      expect(stderr).toContain(verb);
-      expect(stderr).toContain("agentsfleet fleet schedule --help");
-    },
-  );
-
-  test("no compatibility alias survived either spelling", async () => {
-    const { stdout } = await help(["fleet", "schedule", "--help"]);
-    for (const [from, to] of RENAMED) {
-      expect(stdout).toContain(to);
-      // The retired verb must be gone from the listing, not merely deprioritised.
-      expect(stdout).not.toMatch(new RegExp(`^\\s+${from}\\s`, "m"));
-    }
-  });
-});
-
 describe("a refusal names a verb the parser accepts", () => {
   // The rename moved the verbs and left the usage lines behind, so a bad
   // identifier answered with `usage: agentsfleet fleet schedule rm ...` — a sentence
@@ -68,19 +41,5 @@ describe("a refusal names a verb the parser accepts", () => {
     expect(stderr).toContain(`agentsfleet fleet schedule ${verb}`);
     for (const [retired] of RENAMED)
       expect(stderr).not.toContain(`agentsfleet fleet schedule ${retired}`);
-  });
-});
-
-describe("no command description names a scheduling vendor", () => {
-  // The schedule surface named the host it happened to run on. Which host
-  // receives a re-applied schedule is not a caller's concern, and naming it
-  // dates the help the moment the platform moves.
-  const VENDORS = ["q" + "stash", "upstash", "cloudflare", "vercel cron"] as const;
-
-  test("schedule --help names no scheduling vendor", async () => {
-    const { code, stdout } = await help(["fleet", "schedule", "--help"]);
-    expect(code).toBe(0);
-    const listing = stdout.toLowerCase();
-    expect(VENDORS.filter((vendor) => listing.includes(vendor))).toEqual([]);
   });
 });

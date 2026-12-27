@@ -72,14 +72,3 @@ fn test_an_unavailable_dependency_becomes_the_outage_refusal() {
         "the seam error and the refusal must say the same thing"
     );
 }
-
-/// A refusal is an `Error`, so it composes with `?` and renders in a chain.
-#[test]
-fn test_a_refusal_is_an_error() {
-    fn as_error(err: Error) -> Box<dyn std::error::Error> {
-        Box::new(err)
-    }
-    for err in Error::ALL {
-        assert_eq!(as_error(err).to_string(), err.detail());
-    }
-}

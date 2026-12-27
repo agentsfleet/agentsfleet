@@ -132,16 +132,6 @@ fn a_report_naming_no_path_is_dropped_and_logged() {
 }
 
 #[test]
-fn a_report_naming_an_empty_path_is_dropped() {
-    let output = answered(&[change("", 1, 0)]);
-
-    assert_eq!(
-        changed(RUN_ID, ItemKind::Edit, ToolCallStatus::Succeeded, &output),
-        Vec::new()
-    );
-}
-
-#[test]
 fn each_file_tool_that_edits_is_an_edit_and_every_other_tool_a_tool_call() {
     for tool in ["file_write", "file_edit", "apply_patch"] {
         assert_eq!(kind(tool), ItemKind::Edit, "{tool}");

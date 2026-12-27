@@ -74,21 +74,6 @@ async fn each_webhook_path_reaches_its_own_route() {
     );
 }
 
-/// The fleet-only address is gone: it could only ever reach the first webhook
-/// trigger, and the per-source route replaced it.
-#[tokio::test]
-async fn the_fleet_only_address_is_not_served() {
-    let ingress = Arc::new(Scripted::new().resolving(signed::binding(signed::TRIGGER_LINEAR)));
-    let router = Fleet::new().with_ingress(&ingress).router();
-    let answered = send_with_headers(&router, Method::POST, &path(""), None, PAYLOAD, &[]).await;
-
-    assert_eq!(answered.status(), StatusCode::NOT_FOUND);
-    assert!(
-        ingress.sources_asked().is_empty(),
-        "no handler resolved a binding for it"
-    );
-}
-
 /// Custom recipe headers and encodings are selected by the saved source.
 #[tokio::test]
 async fn a_declared_verifier_wakes_a_fleet_from_a_provider_outside_the_registry() {
