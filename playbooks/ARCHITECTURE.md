@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-27
 executable: false
 ---
 
@@ -20,6 +20,10 @@ client → Cloudflare edge → cloudflared-<env> on Fly.io → agentsfleetd-<env
 |---|---|---|---|
 | Development | `api-dev.agentsfleet.net` | `cloudflared-dev` | `agentsfleetd-dev.internal:3000` |
 | Production | `api.agentsfleet.net` | `cloudflared-prod` | `agentsfleetd-prod.internal:3000` |
+
+Each tunnel's `config.yml` also names a hostname for AI apps, `mcp-dev.agentsfleet.net` or `mcp.agentsfleet.net`.
+It reaches the same origin on the Model Context Protocol (MCP) paths only, and every other path answers `404`.
+The [MCP server playbook](./operations/mcp_server/001_playbook.md) opens and closes it.
 
 ## How it behaves
 

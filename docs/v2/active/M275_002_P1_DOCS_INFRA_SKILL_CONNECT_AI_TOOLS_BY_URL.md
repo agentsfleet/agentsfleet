@@ -95,11 +95,11 @@ Person                                          Underneath
 | `playbooks/operations/mcp_server/001_playbook.md` | CREATE | §1, §2: provider settings, hostname, check, undo |
 | `playbooks/operations/README.md`, `playbooks/ARCHITECTURE.md`, `playbooks/founding/03_priming_infra/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT | §2: index the playbook; name the second hostname; add the production steps |
 | `deploy/fly/cloudflared-dev/config.yml`, `deploy/fly/cloudflared-prod/config.yml` | EDIT, with the owner's approval | §2: the MCP hostname, limited to the MCP paths |
-| `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | EDIT, with the owner's approval | §2: the public check after a deploy |
+| `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | EDIT, approved, in the PR that closes this spec | §2: the public check after a deploy |
 | `docs/AUTH.md` | EDIT | §1: what ends an app's access |
 | `.agents/skills/{aft-env,aft-readiness}/SKILL.md` | EDIT | §6: the AI app checks and the missing live cases |
 | `./VERSION`, `cli/package.json`, `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | the version on `main` plus 0.10, by the owner's rule: 0.490.0 |
-| The separate `agentsfleet/docs` repository, branch `chore/m275-mcp-server-changelog` | EDIT, landed before `M275_004`'s second PR merges, the one that carries its §1 | §5: the guide at `https://docs.agentsfleet.net/ai-apps`, and the changelog entry |
+| The separate `agentsfleet/docs` repository, branch `chore/m275-mcp-server-changelog` | EDIT, landed before the first production deploy | §5: the guide at `https://docs.agentsfleet.net/ai-apps`, and the changelog entry |
 
 ## Applicable Rules
 
@@ -192,7 +192,7 @@ Both ends are anchored. A bare `/mcp` would also match `/v1/workspaces/{workspac
 | 3 | Add the hostname and its path expression to the tunnel, with its DNS record | Owner | **The server is open** |
 | 4 | Run the public check, then sign in from the apps in Dimensions 1.2, 2.4 and 5.1 | CI, then owner | Nothing more |
 
-**To close the server, remove the hostname and its DNS record.** The API is untouched. `M275_004`'s second PR merges after step 3 on development, because its page would otherwise show an address that does not resolve. To hide that address later, unset `[mcp] resource_url` and deploy.
+**To close the server, remove the hostname and its DNS record.** The API is untouched. `M275_004`'s PR merges after step 3 on development, because its page would otherwise show an address that does not resolve. To hide that address later, unset `[mcp] resource_url` and deploy.
 
 **Before step 3, find out which settings the tunnel obeys.** Both tunnels were created in Cloudflare's dashboard and start with a token and a `config.yml`. The moment Cloudflare sends such a tunnel routes from the dashboard, they replace every rule in `config.yml`; the file counts only until then (`UpdateConfig` in `cloudflared`'s `orchestrator.go`).
 
@@ -205,7 +205,7 @@ The whole expression goes into the **Path** field, `^/` included, whatever the f
 
 That deploy is a step of its own. Both deploy workflows restart a stopped tunnel and never redeploy a running one, so merging a changed `config.yml` alone does nothing.
 
-The public check runs inline in the existing workflows and adds no script. It fails when the hostname has no address record.
+The public check runs inline in the existing workflows and adds no script. It fails when the hostname has no address record. It is added once development answers, because until then it would fail every deploy.
 
 **In production, step 3 comes before the daemon's first deploy.** Its `[mcp] resource_url` is already set, so that deploy opens the server, and the dashboard never shows an address that does not resolve. Step 1 waits for the web app that carries `M275_004`'s consent page. Steps 2 and 4 follow it. The tunnel's rule is merged before the development run that qualifies the release, because a later edit changes the tag's source tree. A value in the file beats the environment, so no secret can unset it: removing the hostname is the fast way to close the server, and a new image is the other. The founding playbook for the first production deploy gains these steps, and `release.yml` carries the same check.
 
@@ -226,7 +226,7 @@ A dashboard section was built here and reviewed, and the owner rejected its desi
 
 ### §5 — The owner connects real apps
 
-The public guide, `https://docs.agentsfleet.net/ai-apps`, is written from these sign-ins. It has one heading for each app that signed in and one for any other. It also covers what an app can do, checking who is asking, disconnecting and common refusals. `M275_004`'s second PR links to it, so the guide is published before that merges.
+The public guide, `https://docs.agentsfleet.net/ai-apps`, is written from these sign-ins. It has one heading for each app that signed in and one for any other. It also covers what an app can do, checking who is asking, disconnecting and common refusals. `M275_004`'s dashboard links to it, so the guide is published before the first production deploy.
 
 - **Dimension 5.1** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual): on development, before this spec closes, the owner pastes the address into Claude and Cursor. They send a message from each and read the reply. A screenshot from each shows the fleet's reply and no token, and both land in the PR
 - **Dimension 5.2** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
@@ -376,7 +376,7 @@ N/A: no files deleted.
 - **Branch reviews** — Dec 27, 2026, on this branch before the dashboard section left it, by fresh reviewers (claude-opus-5-6, with claude-sonnet-5-6 for the seven specialists):
   - The standards review found 5 Majors and 10 Nits. Fourteen were fixed. A recheck of the repairs found 1 Blocker, 2 Majors and 3 Nits, mostly from the repairs. All were applied.
   - gstack's review found 1 Critical: registration could open before the new consent page. It is fixed. Four informational points about the dashboard section moved to `M275_004` with it. That review is incomplete, because no second full pass ran and the outside pass is switched off.
-- **Open blockers** — `M275_001` deployed to development; the owner's steps in Clerk and Cloudflare; the owner's approval of the tunnel `config.yml` and the two deploy workflows, asked on Dec 26, 2026; `M275_004`'s consent page.
+- **Open blockers** — `M275_001` deployed to development; the owner's steps in Clerk and Cloudflare; `M275_004`'s consent page.
 - **Deferrals and transfers** — §3, §4, Dimension 6.5, R4 and R7 moved to `M275_004` on the owner's word below. Opening production is a step of its first deploy, not a criterion here.
 - > Owner (Indy, Dec 24, 2026: 09:34 AM IST (04:04 AM UTC)): "Follow seamless experience like Notion, Sentry and others." — context: The first draft admitted five listed apps and kept self-registration off. The owner asked for any app to be admitted, both by published identity and by self-registration; section 1 was rewritten
 - > Owner (Indy, Dec 26, 2026: 05:48 PM IST (12:18 PM UTC)): "When you start this spec ensure you make the version 0.460" — context: Asked on Dec 26, 2026 while waiting for PR 965. VERSION on main is 0.425.0, so the first commit of this stream moves it to 0.460.0 (make check-version)
@@ -387,3 +387,5 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "dont merge your PR, since what you built in the UI is crap. And i will have codex redo it in my morning ensure you babysit and proceed. I want to know the problem statement for the UI and CLI so chatgpt codex an take over after yours is merged. So move the ui out of your scope." — context: The dashboard section, the consent page, the CLI and the aft-ui-audit row moved from M275_002 to M275_004
 - > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "or sorry merge you PR sans the UI change which goes in after your PR by Codex" — context: Corrects the first sentence of the quote above: M275_002's PR merges without the UI, and Codex builds M275_004 after it
 - > Owner (Indy, Dec 27, 2026: 03:57 AM IST (10:27 PM UTC)): "ensure the version is updated by + 0.10 (pull from latest main if another PR was merge), babysit _ version updated again to 0.10 of what in main" — context: Said on the night of Dec 26, 2026. Replaces the fixed 0.460.0. Pull requests 967, 968 and 966 took 0.460.0, 0.470.0 and 0.480.0 on main first, so this branch is 0.490.0
+- > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "Yes signed off, arent they all ready done, in fly.toml you added [mcp] or so?" [trigger: deploy/] — context: Asked to approve two deploy edits: the MCP hostname in both tunnels' config.yml, and a check after each deploy. The [mcp] resource_url was already set; the tunnel rule was not. The rule goes in now and the check follows once development answers
+- > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "why two PRs?" — context: Asked about M275_004's two pull requests. It is one PR now, because the hostname can open first and registration opens after that PR deploys

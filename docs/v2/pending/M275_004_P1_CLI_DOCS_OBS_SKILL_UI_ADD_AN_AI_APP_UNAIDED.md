@@ -21,9 +21,9 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Categories:** CLI, DOCS, OBS, SKILL, UI
 
-**Batch:** B3, after `M275_002`'s first Pull Request (PR) merges. Two PRs in order: §2 alone, then §1, §3 and §4
+**Batch:** B3, after `M275_002`'s first Pull Request (PR) merges. One PR for every section
 
-**Depends on:** `M275_001`, which publishes the address, and `M275_002`, whose hostname must answer before §1 merges
+**Depends on:** `M275_001`, which publishes the address, and `M275_002`, whose hostname must answer before this PR merges
 
 **Provenance:** LLM-drafted (large language model claude-opus-5-6, Dec 27, 2026), split from `M275_002` after the owner rejected its dashboard section
 
@@ -255,13 +255,13 @@ N/A: no files deleted.
 5. **What we build** — One way in from the dashboard, one from the terminal, and an honest approval page.
 6. **What we do NOT build** — A connected-apps page or a connection status.
 7. **Fit with existing features** — It must make **MCP servers** clearer, never harder to understand.
-8. **Surface order** — §2, then the hostname and registration, then §1 and §3.
+8. **Surface order** — the hostname, then this spec's PR, then registration.
 9. **Dashboard restraint** — Nothing appears until the daemon publishes an address.
 10. **Confused-user next step** — The guide, at the heading for their app.
 
 ## Decomposition & alternatives (patch vs refactor)
 
-- **Chosen shape:** one spec for what people see, apart from `M275_002`, which opens the server. §2 ships first, in a PR of its own. It merges and deploys, the owner opens registration, someone tries R5, and then §1, §3 and §4 merge. The two PRs need the owner's word, because the milestone's PR budget is spent.
+- **Chosen shape:** one spec for what people see, apart from `M275_002`, which opens the server. It is one PR. The hostname can open first, because no new app can sign in until registration opens. Registration opens once this PR's approval page is deployed. Before the first production deploy, someone tries R5, the guide answers (R4), and an app nobody has signed in from leaves the page.
 - **Alternatives considered:** keeping the rejected section and improving it. The owner chose a new design.
 - **Patch-vs-refactor verdict:** a **patch**, because nothing existing changes shape.
 
