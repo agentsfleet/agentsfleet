@@ -95,7 +95,7 @@ Person                                          Underneath
 | `playbooks/operations/mcp_server/001_playbook.md` | CREATE | §1, §2: provider settings, hostname, check, undo |
 | `playbooks/operations/README.md`, `playbooks/ARCHITECTURE.md`, `playbooks/founding/03_priming_infra/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT | §2: index the playbook; name the second hostname; add the production steps |
 | `deploy/fly/cloudflared-dev/config.yml`, `deploy/fly/cloudflared-prod/config.yml` | EDIT, with the owner's approval | §2: the MCP hostname, limited to the MCP paths |
-| `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | EDIT, approved: development's in the PR that closes this spec, `release.yml` once production's registration is open | §2: the public check after a deploy |
+| `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | EDIT, approved: development's in the PR that closes this spec, `release.yml` once production's registration is open, as `playbooks/founding/07_deploy_prod/001_playbook.md` says | §2: the public check after a deploy |
 | `docs/AUTH.md` | EDIT | §1: what ends an app's access |
 | `.agents/skills/{aft-env,aft-readiness}/SKILL.md` | EDIT | §6: the AI app checks and the missing live cases |
 | `./VERSION`, `cli/package.json`, `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | the version on `main` plus 0.10, by the owner's rule: 0.490.0 |
@@ -300,7 +300,7 @@ The provider settings are made once in each environment, because each has its ow
 
 ## Invariants
 
-1. The MCP hostname serves only the MCP paths. The tunnel's path expression enforces it, and CI checks it after each deploy: `mcp_host_serves_only_mcp`.
+1. The MCP hostname serves only the MCP paths. The tunnel's path expression enforces it, and CI checks it after each development deploy, and after each production one once `release.yml` has the check: `mcp_host_serves_only_mcp`.
 
 Who may ask is a provider setting, so it is a procedure with a check (Dimensions 1.1 to 1.3) and not an invariant.
 

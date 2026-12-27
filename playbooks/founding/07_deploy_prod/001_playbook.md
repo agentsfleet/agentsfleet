@@ -57,4 +57,6 @@ If it already has machines, running or stopped, deploy it after the release with
 An open step 6 does not hold step 08. Finish it and its open checks with the live acceptance in [step 09](../09_verify_prod/001_playbook.md).
 If the new consent page is still not live then, production is ready without AI apps, and step 6 stays recorded as open.
 
+Once step 6 is done, the agent copies the public MCP check from `.github/workflows/deploy-dev-verify.yml` into `.github/workflows/release.yml`. Later releases then run it.
+
 The model and app lists ship empty; [step 08](../08_runner_bootstrap_prod/001_playbook.md) loads them.
