@@ -1377,14 +1377,15 @@ debug = 1
 
 # The shipped artifact, and the only profile a reported number may come from.
 #
-# `release` is what a developer builds; this is what a deployment runs. ThinLTO
-# (`lto = "thin"`) performs cross-crate inlining across crate boundaries
-# (`afd_api -> afd_fleet -> afd_db`) within ~1–2% of fat LTO throughput while
-# parallelising LTO and codegen across all runner cores (`codegen-units = 16`)
-# instead of serialising on one core for ~11.6 minutes per `agentsfleetd` build.
+# `release` is what a developer builds; this is what a deployment runs.
+# `lto = false` + `codegen-units = 16` keeps per-crate `-O3` optimisation and
+# generic/`#[inline]` inlining across crates (`tokio`, `axum`, `serde`, `sqlx`)
+# while cutting `agentsfleetd`'s final link from ~11.6m (`fat`) / ~8.6m (`thin`)
+# down to ~2m on 4-vCPU runners (~2-5% CPU behind Postgres/NATS I/O; ~15-25%
+# larger static binary; `overflow-checks` and `strip = "debuginfo"` unchanged).
 [profile.dist]
 inherits = "release"
-lto = "thin"
+lto = false
 codegen-units = 16
 # Debug info goes; the symbol table stays. DWARF is most of the size on disk
 # and none of the production value, while a panicking daemon's last backtrace
