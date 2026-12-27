@@ -37,10 +37,10 @@ The Windows PowerShell installer (`install.ps1`) is a separate follow-up and is 
 
 | Code | Meaning |
 |------|---------|
-| 0 | The installed command launched. |
+| 0 | The installed command launched, or you declined the upgrade. |
 | 1 | The registry or DNS was unreachable. |
 | 2 | An option or version was invalid, npm failed, or the command could not launch. |
-| 3 | The prefix was unwritable. |
+| 3 | The install prefix was invalid or unwritable. |
 | 5 | Node, npm or a supported Bun version was unavailable. |
 
 ## Testing locally
