@@ -37,14 +37,17 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restore read-only from the unified main-warmed dist dependency cache so PRs
+      # never write three duplicate ~800 MiB caches that evict main's cache entries.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .cargo-cache/registry
             .cargo-cache/git
             rustd/target
-          key: ${{ matrix.cache }}-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
+          key: cargo-dist-deps-amd64-v1-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
           restore-keys: |
+            cargo-dist-deps-amd64-v1-
             ${{ matrix.cache }}-
 
       # Separate Cargo invocations preserve each binary's own feature graph.

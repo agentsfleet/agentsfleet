@@ -189,16 +189,16 @@ jobs:
         uses: ./.github/actions/kernel-toolbox
       - name: Restore or build the pinned guest files once
         uses: ./.github/actions/guest-set
-      - name: Cache the static guest agent build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the static guest agent build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .cargo-cache/registry
             .cargo-cache/git
             rustd/target
-          key: cargo-dist-guest-amd64-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
+          key: cargo-dist-deps-amd64-v1-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
           restore-keys: |
-            cargo-dist-guest-amd64-
+            cargo-dist-deps-amd64-v1-
       - name: Compile the static guest agent once
         env:
           RELEASE_PACKAGE: afg_entry
