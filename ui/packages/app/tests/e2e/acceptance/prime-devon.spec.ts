@@ -43,6 +43,7 @@ import {
   TURN_STATUS,
 } from "./fixtures/execution";
 import { CARD_DECISION, decideFleetRequest, openFleetRequest } from "./fixtures/fleet-approval";
+import { optionalVariable } from "./fixtures/live-services";
 import { gotoWorkspace, workspaceHref } from "./fixtures/nav";
 import { observed, uniqueTag } from "./fixtures/observation";
 import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs } from "./fixtures/prime-fleets";
@@ -285,7 +286,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
         await clientFor(PRIME_PERSON).post<unknown>(`/v1/tenants/me/mcp-servers?workspace_id=${workspaceId}`, {
           slug: `devon-mcp-${uniqueTag()}`,
           display_name: "Devon Acceptance MCP",
-          endpoint_url: process.env.ACCEPTANCE_MCP_SERVER_URL ?? "https://example.com/mcp",
+          endpoint_url: optionalVariable("ACCEPTANCE_MCP_SERVER_URL", "https://example.com/mcp"),
           auth_kind: "none",
           enabled: true,
         }),

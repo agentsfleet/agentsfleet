@@ -116,14 +116,17 @@ if (!isLive) {
     }
 
     async function cleanupLoginDir(env: Record<string, string>, stateDir: string, credentialsPath: string): Promise<void> {
-      const credentialExists = await Bun.file(credentialsPath).exists();
-      if (credentialExists) {
-        const logout = await spawnIn(env, ["logout", "--json"]);
-        assert.equal(logout.code, 0, `logout cleanup exited ${logout.code}: ${logout.stderr}`);
-        const parsed = Schema.decodeUnknownSync(LogoutSchema)(JSON.parse(logout.stdout.trim()));
-        assert.equal(parsed.credential_revoke, "ok", `logout did not revoke refresh token: ${logout.stdout}`);
+      try {
+        const credentialExists = await Bun.file(credentialsPath).exists();
+        if (credentialExists) {
+          const logout = await spawnIn(env, ["logout", "--json"]);
+          assert.equal(logout.code, 0, `logout cleanup exited ${logout.code}: ${logout.stderr}`);
+          const parsed = Schema.decodeUnknownSync(LogoutSchema)(JSON.parse(logout.stdout.trim()));
+          assert.equal(parsed.credential_revoke, "ok", `logout did not revoke refresh token: ${logout.stdout}`);
+        }
+      } finally {
+        await fs.rm(stateDir, { recursive: true, force: true });
       }
-      await fs.rm(stateDir, { recursive: true, force: true });
     }
 
     async function verifyHandshake(mode: "automatic" | "manual"): Promise<void> {
@@ -146,15 +149,29 @@ if (!isLive) {
     beforeAll(async () => {
       apiUrl = resolveAcceptanceEnv().apiUrl;
       dashboardUrl = resolveDashboardUrl(apiUrl);
-      const [minted] = await Promise.all([
+      const [mintedResult, browserResult] = await Promise.allSettled([
         attachJwt(resolveClerkSecret(), { email: resolveFixtureEmail("regular") }),
         prepareSharedHandoffBrowser(dashboardUrl).then((prepared) => {
           sharedBrowser = prepared;
           return prepared;
         }),
       ]);
-      sessionJwt = minted.sessionJwt;
-      clerkUserId = minted.clerkUserId;
+      const failures = [mintedResult, browserResult]
+        .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+        .map((r) => r.reason);
+      if (failures.length > 0) {
+        if (sharedBrowser !== null) {
+          const browserToClose = sharedBrowser;
+          sharedBrowser = null;
+          await browserToClose.close().catch(() => undefined);
+        }
+        if (failures.length === 1) throw failures[0];
+        throw new AggregateError(failures, "lifecycle-after-login setup failed");
+      }
+      if (mintedResult.status === "fulfilled") {
+        sessionJwt = mintedResult.value.sessionJwt;
+        clerkUserId = mintedResult.value.clerkUserId;
+      }
     });
 
     afterAll(async () => {
@@ -163,7 +180,10 @@ if (!isLive) {
 
     describe("handshake", () => {
       it("automatic and manual browser authorization → credentials.json 0600", async () => {
-        await Promise.all([verifyHandshake("automatic"), verifyHandshake("manual")]);
+        const results = await Promise.allSettled([verifyHandshake("automatic"), verifyHandshake("manual")]);
+        const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected").map((r) => r.reason);
+        if (failures.length === 1) throw failures[0];
+        if (failures.length > 1) throw new AggregateError(failures, "browser authorization handshakes failed");
       }, HANDSHAKE_TIMEOUT_MS * 2);
     });
   });

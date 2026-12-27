@@ -41,18 +41,6 @@ export async function connectedWorkspaceId(key: FixtureKey, app: AppDescriptor):
   );
 }
 
-/** Whether `appId` is both platform-configured and workspace-connected in `workspaceId`. */
-export async function workspaceHasConnectedApp(
-  key: FixtureKey,
-  workspaceId: string,
-  appId: string,
-): Promise<boolean> {
-  const catalogue = AppCatalogueSchema.parse(
-    await clientFor(key).get<unknown>(`/v1/tenants/me/apps?workspace_id=${workspaceId}`),
-  );
-  return catalogue.some((row) => row.id === appId && row.configured && row.connected);
-}
-
 /** The first of `key`'s workspaces with at least one enabled MCP server, or null when none exist. */
 export async function findWorkspaceWithEnabledMcp(
   key: FixtureKey,
@@ -73,6 +61,17 @@ export async function findWorkspaceWithEnabledMcp(
     if (match) return match;
   }
   return null;
+}
+
+async function workspaceHasConnectedApp(
+  key: FixtureKey,
+  workspaceId: string,
+  appId: string,
+): Promise<boolean> {
+  const catalogue = AppCatalogueSchema.parse(
+    await clientFor(key).get<unknown>(`/v1/tenants/me/apps?workspace_id=${workspaceId}`),
+  );
+  return catalogue.some((row) => row.id === appId && row.configured && row.connected);
 }
 
 async function firstMatchingWorkspace(

@@ -3,10 +3,10 @@
  * journey across GitHub, Slack (with interim `message` updates and Pushover
  * `notify` alerts), Linear, Jira, and Zoho Desk.
  *
- * Covers all eight proofs of `tests/fixtures/fleets/sam.json`. GitHub, Slack
- * public mentions (`message` + `notify`), and forged-signature probes carry
- * `@post-deploy`; Slack private/DM, Linear, Jira, and Zoho Desk carry
- * `@live-apps-extended`.
+ * Covers all nine proofs of `tests/fixtures/fleets/sam.json`. GitHub, Slack
+ * public mentions (`message`), and forged-signature probes carry
+ * `@post-deploy`; Slack private/DM, Linear, Jira, Zoho Desk, and Pushover
+ * `notify` carry `@live-apps-extended`.
  */
 import type { TurnDetail } from "@/lib/api/turns";
 import type { PrimedFleet } from "./fixtures/prime-fleets";
@@ -14,9 +14,9 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import { TRIGGER_KIND } from "@/lib/api/fleet-detail";
 import {
-  APP_SERVICE_JIRA, APP_SERVICE_LINEAR, APP_SERVICE_PUSHOVER, APP_SERVICE_SLACK, APP_SERVICE_ZOHO, listGatesForFleet,
+  APP_SERVICE_JIRA, APP_SERVICE_LINEAR, APP_SERVICE_SLACK, APP_SERVICE_ZOHO, listGatesForFleet,
 } from "./fixtures/access";
-import { connectedWorkspaceId, workspaceHasConnectedApp } from "./fixtures/connected-workspace";
+import { connectedWorkspaceId } from "./fixtures/connected-workspace";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
 import { assertPassed, classifyTerminalTurn, JOURNEY_LEG } from "./fixtures/execution";
 import {
@@ -32,13 +32,13 @@ import {
   assertSlackThreadRoundtrip, CommitSchema, GithubCommentsSchema, JiraCommentsSchema, JiraCreateSchema, JiraDigestSchema,
   LINEAR_ARCHIVE_MUTATION, LINEAR_COMMENTS_QUERY, LINEAR_CREATE_MUTATION, LinearCommentsSchema, LinearDigestSchema,
   LinearIssueCreateSchema, matchesGithubBranch, matchesGithubPr, PullSchema, readTriggers, RefSchema, RefusedSchema,
-  REPLY_TIMEOUT_MS, RepositorySchema, SECOND_WAKE_GRACE_MS, STEP_TIMEOUT_MS, verifySeparatePushoverWorkspace,
+  REPLY_TIMEOUT_MS, RepositorySchema, SECOND_WAKE_GRACE_MS, STEP_TIMEOUT_MS, verifyPushoverNotify,
   WAKE_TIMEOUT_MS, ZohoCommentsSchema, ZohoCreateSchema, ZohoDigestSchema,
 } from "./fixtures/sam-connectors";
 import { purgeFixtureFleet } from "./fixtures/teardown";
 
 const fixture = primeFleet(PRIME_FLEET.liveConnectors);
-const proof = proofs(fixture, 8);
+const proof = proofs(fixture, 9);
 const EXTENDED_CONNECTOR_TAG = "@live-apps-extended";
 const githubWake = wakeForSource(fixture, "app_event", "github");
 const slackWake = wakeForSource(fixture, "mention", APP_SERVICE_SLACK);
@@ -135,39 +135,27 @@ test.describe(`prime fleet ${fixture.name}`, () => {
   test(proof(2), { tag: POST_DEPLOY_TAG }, async () => {
     const env = requiredVariables(["ACCEPTANCE_SLACK_CHANNEL_ID", "ACCEPTANCE_SLACK_USER_TOKEN", "ACCEPTANCE_SLACK_BOT_USER_ID"]);
     const workspaceId = await connectedWorkspaceId(PRIME_PERSON, { id: APP_SERVICE_SLACK, provider: "Slack" });
+    const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(
+      PRIME_PERSON, workspaceId, fixture, `${fixture.first_message} The Slack channel is ${env.ACCEPTANCE_SLACK_CHANNEL_ID}.`,
+    ));
     const cleanupMessages: { channel: string; ts: string }[] = [];
-    let fleetId = "";
     try {
-      const [pushoverHere, created] = await Promise.all([
-        workspaceHasConnectedApp(PRIME_PERSON, workspaceId, APP_SERVICE_PUSHOVER),
-        observed(JOURNEY_LEG.install, () => createPrimeFleet(
-          PRIME_PERSON, workspaceId, fixture, `${fixture.first_message} The Slack channel is ${env.ACCEPTANCE_SLACK_CHANNEL_ID}.`,
-        )).then((row) => {
-          fleetId = row.id;
-          return row;
-        }),
-      ]);
-      const first = entry(fixture, (await threadOf(workspaceId, created.id)).filter((t) => t.turn_id === created.turnId), 0, "first turn");
+      const first = entry(fixture, (await threadOf(workspaceId, fleet.id)).filter((t) => t.turn_id === fleet.turnId), 0, "first turn");
       expect(toolsCalled(first)).toContain("trigger_add");
-      const channels = (await readTriggers(workspaceId, created.id))
+      const channels = (await readTriggers(workspaceId, fleet.id))
         .filter((row) => row.kind === TRIGGER_KIND.mention && row.source === slackWake.source).map((row) => row.channel);
       expect(channels).toContain(env.ACCEPTANCE_SLACK_CHANNEL_ID);
 
       const interimTag = `interim-${uniqueTag()}`;
-      const notifyClause = pushoverHere
-        ? ` Also call notify once with title "Sam acceptance", message "alert ${interimTag}", and priority "low".`
-        : "";
       const woken = await assertSlackThreadRoundtrip(
-        workspaceId, created, env.ACCEPTANCE_SLACK_CHANNEL_ID, env.ACCEPTANCE_SLACK_USER_TOKEN, env.ACCEPTANCE_SLACK_BOT_USER_ID,
+        workspaceId, fleet, env.ACCEPTANCE_SLACK_CHANNEL_ID, env.ACCEPTANCE_SLACK_USER_TOKEN, env.ACCEPTANCE_SLACK_BOT_USER_ID,
         true, cleanupMessages,
-        `First call message (omitting channel) with text "Working on ${interimTag}".${notifyClause} Then reply with the word.`,
+        `First call message (omitting channel) with text "Working on ${interimTag}". Then reply with the word.`,
       );
       expect(succeededTools(woken)).toContain("message");
-      if (pushoverHere) expect(succeededTools(woken)).toContain("notify");
-      else await verifySeparatePushoverWorkspace(fixture);
     } finally {
       for (const msg of cleanupMessages) await callSlack(env.ACCEPTANCE_SLACK_USER_TOKEN, "chat.delete", msg, z.object({})).catch(() => undefined);
-      if (fleetId) await purgeFixtureFleet(PRIME_PERSON, workspaceId, fleetId);
+      await purgeFixtureFleet(PRIME_PERSON, workspaceId, fleet.id);
     }
   });
 
@@ -304,7 +292,11 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     }
   });
 
-  test(proof(7), { tag: POST_DEPLOY_TAG }, async () => {
+  test(proof(7), { tag: EXTENDED_CONNECTOR_TAG }, async () => {
+    await verifyPushoverNotify(fixture);
+  });
+
+  test(proof(8), { tag: POST_DEPLOY_TAG }, async () => {
     const api = requiredVariable("NEXT_PUBLIC_API_URL");
     const nowSeconds = Math.floor(Date.now() / 1000);
     await Promise.all(FORGED_WEBHOOK_CASES.map(async (probe) => {

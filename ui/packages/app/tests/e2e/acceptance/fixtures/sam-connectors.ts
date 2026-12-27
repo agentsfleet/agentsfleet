@@ -109,7 +109,7 @@ export async function assertSlackThreadRoundtrip(
   return woken;
 }
 
-export async function verifySeparatePushoverWorkspace(fixture: PrimeFleet): Promise<void> {
+export async function verifyPushoverNotify(fixture: PrimeFleet): Promise<void> {
   const pushoverWorkspace = await connectedWorkspaceId(PRIME_PERSON, { id: APP_SERVICE_PUSHOVER, provider: "Pushover" });
   const tag = uniqueTag();
   const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(

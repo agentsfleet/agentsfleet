@@ -160,11 +160,11 @@ The [`maya` and `clara` test fleets](../../tests/fixtures/fleets/README.md) demo
 person in the maya chat: "Ask clara for today's word and tell me what she said."
 
 maya            fleet_activity()                              finds clara's ID
-                fleet_steer(<clara ID>, "what is today's word?")
+                fleet_steer(<CLARA_ID>, "what is today's word?")
                 answers at once: "asked clara"                it does not wait
 clara           runs under its own restrictions; its message begins
                 [from fleet maya, fleet_id <ID>; ...]
-                fleet_steer(<maya ID>, "today's word is ...")
+                fleet_steer(<MAYA_ID>, "today's word is ...")
 maya            wakes for a second run: "clara said ..."
 ```
 

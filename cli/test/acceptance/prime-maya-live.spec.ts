@@ -65,7 +65,7 @@ if (!isLive) {
         { webhook_secret: crypto.randomBytes(24).toString("hex") },
         "webhook_secret",
       );
-      const [worker, created] = await Promise.all([
+      const [workerResult, createdResult] = await Promise.allSettled([
         primeFleet(
           session,
           peer,
@@ -73,6 +73,16 @@ if (!isLive) {
         ),
         primeFleet(session, fixture),
       ]);
+      const failures = [workerResult, createdResult]
+        .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+        .map((r) => r.reason);
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures, "prime-maya-live setup failed");
+      if (workerResult.status !== "fulfilled" || createdResult.status !== "fulfilled") {
+        throw new Error("unreachable: settled fleet results missing");
+      }
+      const worker = workerResult.value;
+      const created = createdResult.value;
       peerId = worker.fleet_id;
       fleetId = created.fleet_id;
       await Promise.all([

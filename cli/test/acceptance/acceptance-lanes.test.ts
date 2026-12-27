@@ -5,11 +5,14 @@ import os from "node:os";
 import path from "node:path";
 
 import {
+  BUN_TEST_TIMEOUT_MS,
+  FILE_PROCESS_TIMEOUT_MS,
   LIVE_ADMIN_SERIAL_GROUP,
   LIVE_FILE_CONCURRENCY,
   LIVE_HANDSHAKE_FILE,
   acceptanceTestCommand,
   deterministicAcceptanceFiles,
+  executeAndStream,
   laneOutcome,
   liveExecutionPlan,
   parseLaneCounts,
@@ -181,6 +184,12 @@ describe("CLI acceptance lane membership", () => {
     delete env.AGENTSFLEET_ACCEPTANCE_LOGIN_HANDSHAKE;
     expect(() => resolveLiveAcceptancePreflight(env))
       .toThrow("AGENTSFLEET_ACCEPTANCE_LOGIN_HANDSHAKE must equal 1");
+  });
+
+  it("kills timed-out child processes with SIGKILL and returns exit code 124", async () => {
+    expect(FILE_PROCESS_TIMEOUT_MS).toBeGreaterThan(BUN_TEST_TIMEOUT_MS);
+    const result = await executeAndStream(["bun", "-e", "await Bun.sleep(10_000);"], 150);
+    expect(result.exitCode).toBe(124);
   });
 
   it("extracts login URLs from human and colon-delimited output", () => {

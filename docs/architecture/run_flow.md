@@ -87,7 +87,7 @@ The subscription covers every `pull_request` action. The daemon filters events o
 ```text
 GitHub                  agentsfleetd                          agentsfleet-runner
   | PR opened              |                                       |
-  |-- signed POST -------->| check signature, route to sam       |
+  |-- signed POST -------->| check signature, route to sam         |
   |<-- 202 ----------------| queued turn + wake                    |
   |                        | assign: fence + 1, turn received,     |
   |                        | balance, grants -> policy:            |

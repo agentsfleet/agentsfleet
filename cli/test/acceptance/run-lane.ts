@@ -20,7 +20,10 @@ const TERMINAL_OUTCOME = {
 
 export const BUN_TEST_TIMEOUT_MS = 120_000;
 const PREFLIGHT_TIMEOUT_MS = 120_000;
-const FILE_PROCESS_TIMEOUT_MS = 900_000;
+// Strict timeout ladder: BUN_TEST_TIMEOUT_MS (120s) < prime-sam-live combined
+// setup+step budget (600s + 792s = 1392s) < FILE_PROCESS_TIMEOUT_MS (1500s)
+// < CI workflow job timeout (35m).
+export const FILE_PROCESS_TIMEOUT_MS = 1_500_000;
 const SUMMARY_TAIL_MAX_CHARACTERS = 64 * 1024;
 const PREFLIGHT_ENTRYPOINT = "test/acceptance/global-setup.ts";
 const LIVE_TEARDOWN_PRELOAD = "./test/acceptance/global-teardown.ts";
@@ -79,7 +82,7 @@ const LIVE_ACCEPTANCE_FILES: ReadonlyArray<string> = [
   "test/acceptance/login-negatives.spec.ts",
 ];
 
-interface CommandResult {
+export interface CommandResult {
   readonly exitCode: number;
   readonly outputTail: string;
 }
@@ -168,14 +171,7 @@ export function acceptanceTestCommand(
   ];
 }
 
-function parseLane(value: string | undefined): AcceptanceLane {
-  if (value === ACCEPTANCE_LANE.deterministic || value === ACCEPTANCE_LANE.live) {
-    return value;
-  }
-  throw new Error(`acceptance lane must be ${ACCEPTANCE_LANE.deterministic} or ${ACCEPTANCE_LANE.live}`);
-}
-
-async function executeAndStream(
+export async function executeAndStream(
   command: ReadonlyArray<string>,
   timeoutMs: number,
   extraEnv?: Readonly<Record<string, string>>,
@@ -194,8 +190,18 @@ async function executeAndStream(
     return { exitCode: timedOut ? 124 : exitCode, outputTail: `${stdoutTail}\n${stderrTail}` };
   } finally {
     clearTimeout(timer);
-    if (!exited) child.kill("SIGKILL");
+    if (!exited) {
+      child.kill("SIGKILL");
+      await child.exited.catch(() => undefined);
+    }
   }
+}
+
+function parseLane(value: string | undefined): AcceptanceLane {
+  if (value === ACCEPTANCE_LANE.deterministic || value === ACCEPTANCE_LANE.live) {
+    return value;
+  }
+  throw new Error(`acceptance lane must be ${ACCEPTANCE_LANE.deterministic} or ${ACCEPTANCE_LANE.live}`);
 }
 
 async function runTestFile(

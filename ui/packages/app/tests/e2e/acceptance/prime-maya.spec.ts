@@ -95,54 +95,40 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
       clientFor(PRIME_PERSON).get<unknown>(`${fleetPath()}/turns/${turnId}/items/${encodeURIComponent(callId)}`))).arguments;
 
   async function verifyTaskLifecycleControl(page: Page, startedTaskId: string): Promise<void> {
-    const holdStart = await say(
-      page,
-      workspaceId,
-      primed().id,
-      `Call task_start once with target api_only, title "Hold window check", objective "Wait for explicit operator release via task_input; before receiving it, call run_command with command_line 'sleep 120' and wait_ms_before_async 60000.", and one completion check that passes only after operator release text arrives. Reply "Hold task started." and end this turn.`,
-    );
+    const holdStart = await say(page, workspaceId, primed().id,
+      `Call task_start once with target api_only, title "Hold window check", objective "Wait for explicit operator release via task_input; before receiving it, call run_command with command_line 'sleep 120' and wait_ms_before_async 60000.", and one completion check that passes only after operator release text arrives. Reply "Hold task started." and end this turn.`);
     assertPassed(classifyTerminalTurn(holdStart));
     const holdTask = (await tasks()).find((row) => row.id !== startedTaskId);
     if (!holdTask) throw new Error("hold task did not appear in active durable_tasks");
     const holdTaskId = holdTask.id;
-    const controlled = await say(
-      page,
-      workspaceId,
-      primed().id,
-      `Manage durable task ${holdTaskId} in order: ` +
-        `1) call task_control with durable_task_id "${holdTaskId}" and action "pause"; ` +
-        `2) call task_input with durable_task_id "${holdTaskId}" and text "Hold release until operator confirms."; ` +
-        `3) call task_control with durable_task_id "${holdTaskId}" and action "cancel". Confirm in one line.`,
-    );
+    const controlled = await say(page, workspaceId, primed().id,
+      `Manage durable task ${holdTaskId} in order: 1) call task_control with durable_task_id "${holdTaskId}" and action "pause"; 2) call task_input with durable_task_id "${holdTaskId}" and text "Hold release until operator confirms."; 3) call task_control with durable_task_id "${holdTaskId}" and action "cancel". Confirm in one line.`);
     assertPassed(classifyTerminalTurn(controlled));
     expect(succeededTools(controlled)).toEqual(expect.arrayContaining(["task_control", "task_input"]));
     expect((await taskDetail(holdTaskId)).state).toBe(DURABLE_TASK_STATUS.cancelled);
-    await pollFor(async () => ((await threadOf(workspaceId, primed().id)).every((t) => turnHasSettled(t.status)) ? true : null), SYNC_TIMEOUT_MS);
+    const settled = await pollFor(
+      async () => ((await threadOf(workspaceId, primed().id)).every((t) => turnHasSettled(t.status)) ? true : null),
+      SYNC_TIMEOUT_MS,
+    );
+    expect(settled).toBe(true);
   }
 
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(STEP_TIMEOUT_MS);
     workspaceId = await getDefaultWorkspaceId(PRIME_PERSON);
-    await Promise.all([
+    const results = await Promise.allSettled([
       clientFor(PRIME_PERSON).post(`/v1/workspaces/${workspaceId}/secrets`, {
-        name: webhook.secret_name,
-        kind: "webhook_secret",
-        data: { webhook_secret: webhookSecret },
+        name: webhook.secret_name, kind: "webhook_secret", data: { webhook_secret: webhookSecret },
       }),
-      observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture)).then((created) => {
-        fleet = created;
-      }),
+      observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture)).then((c) => { fleet = c; }),
       observed(JOURNEY_LEG.install, () => createPrimeFleet(
-        PRIME_PERSON,
-        workspaceId,
-        peer,
+        PRIME_PERSON, workspaceId, peer,
         `${peer.first_message} Today's word is ${peerWord}. When asked for today's word, state ${peerWord} directly in your reply text.`,
-      )).then((created) => {
-        directed = created;
-      }),
+      )).then((c) => { directed = c; }),
     ]);
-    // Open the Clerk session after fleet creation settles and land directly on
-    // Maya's page so clerk-js stays mounted and refreshes the 60s `__session` cookie.
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected").map((r) => r.reason);
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, "prime-maya setup failed");
     const opened = await signedInContext(browser, PRIME_PERSON);
     context = opened.context;
     sharedPage = opened.page;
@@ -263,6 +249,13 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     const reported = await pollFor(async () => (await threadOf(workspaceId, primed().id))
       .find((turn) => (turn.turn_id === asked.turn_id || turn.actor === `fleet:${directed?.id}`) && (turn.response_text ?? "").includes(peerWord)) ?? null, RUN_TIMEOUT_MS);
     expect(reported).not.toBeNull();
+    // Wait for any fleet-steer reply Clara sent back to settle before proof(3) so
+    // `taskRequest` cannot fold into an in-flight `fleet:` turn and drop `tool_calls`.
+    const settled = await pollFor(
+      async () => ((await threadOf(workspaceId, primed().id)).every((t) => turnHasSettled(t.status)) ? true : null),
+      RUN_TIMEOUT_MS,
+    );
+    expect(settled).toBe(true);
   });
 
   test(proof(3), async () => {

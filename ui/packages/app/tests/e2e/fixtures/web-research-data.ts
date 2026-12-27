@@ -1,5 +1,5 @@
-import clara from "../../../../../../tests/fixtures/fleets/clara.json";
 import type {TurnDetail} from "@/lib/api/turns";
+import clara from "../../../../../../tests/fixtures/fleets/clara.json";
 import {FLEET_ID, WORKSPACE} from "@/tests/helpers/fleet-fixtures";
 
 const question = clara.follow_ups[1];

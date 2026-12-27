@@ -56,11 +56,12 @@
   "proves": [
     "Connected workspace GitHub access is inherited immediately on Turn 1 without pausing on a pending card and adds pull_request/issue_comment triggers.",
     "A real GitHub pull request wakes Sam once, posts an outbound PR comment carrying the turn marker, and does not self-loop.",
-    "A Slack public-channel mention wakes Sam, posts an interim update via message, alerts via notify when Pushover is connected, and replies in the originating thread.",
+    "A Slack public-channel mention wakes Sam, posts an interim update via message, and replies in the originating thread.",
     "Slack private-channel mentions and direct messages wake Sam and post the reply in the originating thread or DM.",
     "A real Linear issue wakes Sam once and posts an outbound Linear comment carrying the turn marker without self-looping.",
     "A real Jira issue wakes Sam once and posts an outbound Jira comment carrying the turn marker without self-looping.",
     "A real Zoho Desk ticket wakes Sam once and posts an outbound Zoho Desk comment carrying the turn marker without self-looping.",
+    "A Pushover alert request calls notify cleanly in a Pushover-connected workspace.",
     "Forged Slack, GitHub, Linear, Jira, and Zoho webhook signatures fail closed before parsing without creating a turn."
   ]
 }

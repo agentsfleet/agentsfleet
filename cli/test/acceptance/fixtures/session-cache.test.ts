@@ -80,7 +80,7 @@ describe("CLI acceptance session cache", () => {
     expect(readCachedSession(SAMPLE_SESSION.email)).toBeNull();
 
     const malformed = path.join(dir, "bad.json");
-    await fs.writeFile(malformed, JSON.stringify({ broken: { email: 42 } }));
+    await Bun.write(malformed, JSON.stringify({ broken: { email: 42 } }));
     process.env[CLI_SESSION_CACHE_ENV] = malformed;
     expect(readCachedSession("broken")).toBeNull();
 
@@ -88,7 +88,7 @@ describe("CLI acceptance session cache", () => {
     expect(await fs.stat(malformed).then(() => true).catch(() => false)).toBe(false);
 
     const truncated = path.join(dir, "truncated.json");
-    await fs.writeFile(truncated, '{"broken": ');
+    await Bun.write(truncated, '{"broken": ');
     process.env[CLI_SESSION_CACHE_ENV] = truncated;
     expect(readCachedSession("broken")).toBeNull();
 

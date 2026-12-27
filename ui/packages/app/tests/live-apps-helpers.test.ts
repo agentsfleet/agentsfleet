@@ -20,9 +20,10 @@ describe("live-apps acceptance helpers", () => {
     vi.restoreAllMocks();
   });
 
-  it("declares all five connector wakes and eight proofs in sam.json", () => {
+  it("declares all five connector wakes and nine proofs in sam.json", () => {
     const fixture = primeFleet(PRIME_FLEET.liveConnectors);
-    expect(proofs(fixture, 8)(7)).toContain("Forged Slack, GitHub, Linear, Jira, and Zoho");
+    expect(proofs(fixture, 9)(7)).toContain("Pushover");
+    expect(proofs(fixture, 9)(8)).toContain("Forged Slack, GitHub, Linear, Jira, and Zoho");
     expect(sortedEvents(wakeForSource(fixture, "app_event", "github").events)).toEqual(["issue_comment", "pull_request"]);
     expect(wakeForSource(fixture, "mention", "slack").source).toBe("slack");
     expect(sortedEvents(wakeForSource(fixture, "app_event", "linear").events)).toEqual(["Comment", "Issue"]);

@@ -163,12 +163,21 @@ if (!isLive) {
       slackToken = vars.ACCEPTANCE_SLACK_USER_TOKEN;
       slackBot = vars.ACCEPTANCE_SLACK_BOT_USER_ID;
 
-      const [repo, sl] = await Promise.all([
+      const [repoResult, slResult] = await Promise.allSettled([
         callGithub(githubToken, "GET", repoPath),
         primeFleetBeside(slackSession, fixture,
           `The Slack channel is ${slackChannel}. Call trigger_add now with kind "mention", source "slack", and channel "${slackChannel}".`),
       ]);
-      baseBranch = Schema.decodeUnknownSync(RepositorySchema)(repo).default_branch;
+      const setupFailures = [repoResult, slResult]
+        .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+        .map((r) => r.reason);
+      if (setupFailures.length === 1) throw setupFailures[0];
+      if (setupFailures.length > 1) throw new AggregateError(setupFailures, "prime-sam-live setup failed");
+      if (repoResult.status !== "fulfilled" || slResult.status !== "fulfilled") {
+        throw new Error("unreachable: settled setup results missing");
+      }
+      baseBranch = Schema.decodeUnknownSync(RepositorySchema)(repoResult.value).default_branch;
+      const sl = slResult.value;
       slackFleetId = sl.fleet_id;
       slackFleetName = sl.name;
 
@@ -183,7 +192,10 @@ if (!isLive) {
     }, SETUP_TIMEOUT_MS);
 
     it("subscribes to GitHub and Slack concurrently, answers both real webhooks, and cleans up", async () => {
-      await Promise.all([verifyGithubPullRequest(), verifySlackMention()]);
+      const results = await Promise.allSettled([verifyGithubPullRequest(), verifySlackMention()]);
+      const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected").map((r) => r.reason);
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures, "GitHub and Slack live roundtrips failed");
     }, PULL_STEP_TIMEOUT_MS);
   });
 }

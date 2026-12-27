@@ -80,7 +80,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
 
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(STEP_TIMEOUT_MS);
-    await Promise.all([
+    const results = await Promise.allSettled([
       getDefaultWorkspaceId(PRIME_PERSON).then((ws) => {
         workspaceId = ws;
       }),
@@ -89,6 +89,9 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
         sharedPage = opened.page;
       }),
     ]);
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected").map((r) => r.reason);
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, "prime-clara setup failed");
   });
 
   test.afterAll(async () => {
