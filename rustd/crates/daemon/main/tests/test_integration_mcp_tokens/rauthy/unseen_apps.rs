@@ -283,13 +283,15 @@ async fn an_app_gets_no_more_than_it_asked_for_and_was_allowed() {
     scene.close().await;
 }
 
-/// Nobody is asked to allow such an app, because it can do nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_app_that_asks_for_no_fleet_scope_is_told_which_to_ask_for() {
     let scene = Scene::open().await;
     let app = PublishedApp::start().await;
-    let request = scene.request(&app.client_id, &["openid"]);
-    let token = request.signed_in_by(&scene.person).await;
+    let nothing_of_ours = &["openid"];
+    let token = scene
+        .request(&app.client_id, nothing_of_ours)
+        .allowed_by(&scene.person, nothing_of_ours)
+        .await;
 
     let (status, code, challenge) = refusal(scene.list_fleets(&token).await).await;
 

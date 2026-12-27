@@ -119,12 +119,6 @@ impl<'a> AccessRequest<'a> {
         self.redeem(&answer).await
     }
 
-    /// The access token of an app that asked for nothing a person must allow.
-    pub(super) async fn signed_in_by(&self, person: &CreatedUser) -> String {
-        let answer = self.login_page().await.submit(person, None).await;
-        self.redeem(&answer).await
-    }
-
     /// Swaps the code Rauthy sent back for a token, as the app itself does.
     async fn redeem(&self, answer: &reqwest::Response) -> String {
         assert_eq!(answer.status(), StatusCode::ACCEPTED, "the person is in");

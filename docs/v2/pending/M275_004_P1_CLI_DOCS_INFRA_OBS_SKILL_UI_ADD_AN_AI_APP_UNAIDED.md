@@ -252,6 +252,7 @@ Evidence gathered after the merge goes into comments on this spec's PR, with no 
 - **Dimension 5.9** — the other apps people use sign in → Test `known_apps_sign_in` (manual, by the owner): one attempt each from Claude Code, ChatGPT and Visual Studio Code. A screenshot shows the answered tool call, or Clerk's refusal. A refusal is fixed in a change of its own
 - **Dimension 5.10** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
 - **Dimension 5.11** — Track J of `aft-readiness` holds → Test `track_j_passes_on_development` (manual): the comment carries the turn identifier of the reply, the read-only person's tool list without `post_fleet_message`, and the `UZ-AUTH-001` refusal
+- **Dimension 5.12** — an app gets no more than it asked for → Test `an_app_that_asks_to_read_cannot_write` (manual, by the owner): an app that asks Clerk for `fleet:read` alone reads a fleet and is refused `post_fleet_message`. Clerk says that its **Default scopes for dynamic clients** apply only when an app names no scope. Rauthy adds its own to every request, which `M275_003` measured, so check it here too
 
 ## Interfaces
 
