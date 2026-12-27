@@ -116,7 +116,6 @@ export function toReplyMessage(base: ThreadMessageLike, turn: FleetTurn, request
         durableTaskActivity: turn.durableTaskActivity,
         durableTaskId: turn.durableTaskId,
         durableTaskTitle: turn.durableTaskTitle,
-        durableTaskState: turn.durableTaskState,
         contextProgress: turn.contextProgressHidden ? undefined : turn.contextProgress,
         [REASONING_SPAN.STARTED]: turn.reasoningStartedAtMs,
         [REASONING_SPAN.ENDED]: turn.reasoningEndedAtMs,

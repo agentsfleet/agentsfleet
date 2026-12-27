@@ -49,26 +49,22 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     expect(screen.getByRole("button", {name: "Recorded event data"})).toBeTruthy();
   });
 
-  it("keeps adjacent runs for one task in transcript order with their own status and progress", () => {
+  it("annotates the right task after unrelated chat without repeating empty run cards", () => {
     const [task, other] = DURABLE_TASK_IDS;
-    const assistant = ev({ role: "assistant", actor: "fleet" });
-    const lint = { ...assistant, durableTaskId: task, durableTaskTitle: "Lint" };
+    const assistant = ev({role: "assistant", actor: "fleet"});
+    const lint = {...assistant, durableTaskId: task, durableTaskTitle: "Lint"};
     mockStream([
-      { ...lint, id: "first", reply: "Waiting for checks.", durableTaskState: "waiting" },
-      { ...lint, id: "second", reply: "Checks passed.", durableTaskState: "done" },
-      { ...assistant, id: "chat", reply: "Both updates are visible." },
-      { ...assistant, id: "third", reply: "Starting tests.", durableTaskId: other, durableTaskTitle: "Test" },
+      {...lint, id: "first", reply: "Waiting for checks."},
+      {...assistant, id: "chat", reply: "Here’s a release headline."},
+      {...assistant, id: "third", reply: "Starting tests.", durableTaskId: other, durableTaskTitle: "Test"},
+      {...lint, id: "second", reply: "Checks passed."},
     ]);
     renderThread();
-    const blocks = screen.getAllByTestId("task-run-block");
-    expect(blocks.map(block => block.dataset.durableTaskId)).toEqual([task, task, other]);
-    expect(blocks.map(block => block.getAttribute("aria-label"))).toEqual(["Lint · Waiting", "Lint · Done", "Test"]);
-    const progress = blocks.map(block => within(block).getByRole("region", { name: "Run progress" }));
-    expect(progress[0]?.textContent).toContain("Not run yet");
-    expect(progress[1]?.textContent).toContain("Passed");
-    expect(screen.getByText("Waiting for checks.").closest("section[data-durable-task-id]")).toBe(blocks[0]);
-    expect(screen.getByText("Checks passed.").closest("section[data-durable-task-id]")).toBe(blocks[1]);
-    expect(screen.getByText("Both updates are visible.").closest("section[data-durable-task-id]")).toBeNull();
+    const headers = screen.getAllByTestId("chat-message-header");
+    expect(headers.map(header => header.querySelector("[data-task-update]")?.textContent)).toEqual(["Lint", undefined, "Test", "Lint"]);
+    expect(headers.map(header => header.querySelector("[data-task-update]")?.getAttribute("data-task-update"))).toEqual([task, undefined, other, task]);
+    expect(screen.getByText("Checks passed.")).toBeTruthy();
+    expect(screen.queryByRole("region", {name: "Run progress"})).toBeNull();
   });
 
   it("keeps distinct task reports and gate responses out of repeated receipt groups", () => {
