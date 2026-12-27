@@ -38,6 +38,19 @@ flags:
       - rustd/crates/
       - rustd/guffbolt/
       - rustd/guffbolt-ai/
+    carryforward: true
+  app:
+    paths:
+      - ui/packages/app/
+    carryforward: true
+  website:
+    paths:
+      - ui/packages/website/
+    carryforward: true
+  cli:
+    paths:
+      - cli/
+    carryforward: true
 
 comment:
   layout: "reach,diff,flags,tree"
