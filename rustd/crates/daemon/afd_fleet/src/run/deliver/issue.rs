@@ -195,24 +195,6 @@ impl RunService {
         .await
     }
 
-    async fn load_optional_chat_compaction(
-        &self,
-        conn: &mut super::ContextConn<'_>,
-        checked: &CheckedFleetWork,
-        issued: &Issued,
-        has_turn_resume: bool,
-        policy: &ExecutionPolicy<'_>,
-    ) -> (Option<af_wire::context::ContextLoadResponse>, Option<i64>) {
-        if issued.task.is_none()
-            && checked.event_type == af_wire::turn::TurnKind::Chat
-            && !has_turn_resume
-        {
-            self.load_chat_compaction(conn, checked, policy).await
-        } else {
-            (None, None)
-        }
-    }
-
     async fn load_share_overlays(
         &self,
         conn: &mut super::ContextConn<'_>,

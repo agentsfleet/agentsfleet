@@ -3,9 +3,29 @@
 use af_wire::policy::ExecutionPolicy;
 
 use super::ContextConn;
+use crate::run::Issued;
 use crate::run::pull::{CheckedFleetWork, RunService};
 
 impl RunService {
+    /// Loads saved chat compaction only for fresh chat runs without a turn checkpoint resume.
+    pub(super) async fn load_optional_chat_compaction(
+        &self,
+        conn: &mut ContextConn<'_>,
+        checked: &CheckedFleetWork,
+        issued: &Issued,
+        has_turn_resume: bool,
+        policy: &ExecutionPolicy<'_>,
+    ) -> (Option<af_wire::context::ContextLoadResponse>, Option<i64>) {
+        if issued.task.is_none()
+            && checked.event_type == af_wire::turn::TurnKind::Chat
+            && !has_turn_resume
+        {
+            self.load_chat_compaction(conn, checked, policy).await
+        } else {
+            (None, None)
+        }
+    }
+
     /// Best-effort saved chat compaction summary and sequence watermark.
     pub(super) async fn load_chat_compaction(
         &self,

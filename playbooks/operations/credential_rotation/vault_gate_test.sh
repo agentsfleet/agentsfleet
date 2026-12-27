@@ -182,6 +182,10 @@ test_credential_rotation_rejects_nonzero_vault_list_with_stdout() {
       bad "$name" "$(basename "$script") exited 0 when op vault list exited non-zero with stdout"
       return
     fi
+    if [[ "$output" != *"$OP_AUTH_HINT"* ]]; then
+      bad "$name" "$(basename "$script") failed without the sign-in hint: $output"
+      return
+    fi
     if op_read_was_called; then
       bad "$name" "$(basename "$script") reached the vault read after non-zero op vault list"
       return

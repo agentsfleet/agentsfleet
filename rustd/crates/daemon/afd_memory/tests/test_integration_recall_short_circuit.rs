@@ -193,57 +193,64 @@ fn hit(id: &str, content: &str, writer: &Uuid7, shared: bool) -> MemoryHit {
     }
 }
 
+async fn recall_counted(
+    ws: &CountedRecallWorkspace,
+    fleet: &Uuid7,
+    hits: Vec<MemoryHit>,
+    expected_pg_entries: u64,
+    expected_name_lookups: u64,
+) -> af_wire::memory::MemoryRecallResponse<'static> {
+    let window = Window::open(&ws.owner).await;
+    let res = ws
+        .with_hits(hits)
+        .recall(fleet, "deploy", 1)
+        .await
+        .expect("recall succeeds");
+    let obs = window.close().await;
+    assert_eq!(
+        obs.calls_containing("memory.entries"),
+        expected_pg_entries,
+        "{:?}",
+        obs.statements()
+    );
+    assert_eq!(
+        obs.calls_containing("id = ANY"),
+        expected_name_lookups,
+        "{:?}",
+        obs.statements()
+    );
+    res
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn test_integration_recall_partial_buckets_only_run_needed_pg_queries() {
     let ws = CountedRecallWorkspace::create().await;
 
     // 1. Own satisfied by backend, shared filled from PG (SEARCH_OWN + SEARCH_SHARED + filtered ANY).
-    let w1 = Window::open(&ws.owner).await;
-    let r1 = ws
-        .with_hits(vec![hit("b-own", "backend own", &ws.reader, false)])
-        .recall(&ws.reader, "deploy", 1)
-        .await
-        .expect("own satisfied, shared from pg");
-    let obs1 = w1.close().await;
+    let r1 = recall_counted(
+        &ws,
+        &ws.reader,
+        vec![hit("b-own", "backend own", &ws.reader, false)],
+        2,
+        1,
+    )
+    .await;
     assert_eq!((r1.memory.len(), r1.shared.len()), (1, 1));
     assert_eq!(r1.memory[0].content, "backend own");
     assert_eq!(r1.shared[0].writer_fleet_name, "recall-writer");
-    assert_eq!(
-        obs1.calls_containing("memory.entries"),
-        2,
-        "{:?}",
-        obs1.statements()
-    );
-    assert_eq!(
-        obs1.calls_containing("id = ANY"),
-        1,
-        "{:?}",
-        obs1.statements()
-    );
 
     // 2. Shared satisfied by backend, own filled from PG without SEARCH_SHARED.
-    let w2 = Window::open(&ws.owner).await;
-    let r2 = ws
-        .with_hits(vec![hit("b-sh", "backend shared", &ws.writer, true)])
-        .recall(&ws.reader, "deploy", 1)
-        .await
-        .expect("shared satisfied, own from pg");
-    let obs2 = w2.close().await;
+    let r2 = recall_counted(
+        &ws,
+        &ws.reader,
+        vec![hit("b-sh", "backend shared", &ws.writer, true)],
+        1,
+        1,
+    )
+    .await;
     assert_eq!((r2.memory.len(), r2.shared.len()), (1, 1));
     assert!(r2.memory[0].content.contains("deploy-pg-own"));
     assert_eq!(r2.shared[0].writer_fleet_name, "recall-writer");
-    assert_eq!(
-        obs2.calls_containing("memory.entries"),
-        1,
-        "{:?}",
-        obs2.statements()
-    );
-    assert_eq!(
-        obs2.calls_containing("id = ANY"),
-        1,
-        "{:?}",
-        obs2.statements()
-    );
 
     ws.cleanup().await;
 }
@@ -253,52 +260,23 @@ async fn test_integration_recall_short_circuits_pg_when_backend_fills_limits() {
     let ws = CountedRecallWorkspace::create().await;
 
     // 3. Both buckets satisfied by backend -> 0 PG memory.entries fallback queries.
-    let w3 = Window::open(&ws.owner).await;
     let both = vec![
         hit("b-own", "backend own", &ws.reader, false),
         hit("b-sh", "backend shared", &ws.writer, true),
     ];
-    let r3 = ws
-        .with_hits(both)
-        .recall(&ws.reader, "deploy", 1)
-        .await
-        .expect("both satisfied");
-    let obs3 = w3.close().await;
+    let r3 = recall_counted(&ws, &ws.reader, both, 0, 1).await;
     assert_eq!((r3.memory.len(), r3.shared.len()), (1, 1));
-    assert_eq!(
-        obs3.calls_containing("memory.entries"),
-        0,
-        "{:?}",
-        obs3.statements()
-    );
-    assert_eq!(
-        obs3.calls_containing("id = ANY"),
-        1,
-        "{:?}",
-        obs3.statements()
-    );
 
     // 4. Private reader satisfied by backend -> 0 PG fallback and 0 fleet name lookups.
-    let w4 = Window::open(&ws.owner).await;
-    let r4 = ws
-        .with_hits(vec![hit("b-own", "backend own", &ws.private_reader, false)])
-        .recall(&ws.private_reader, "deploy", 1)
-        .await
-        .expect("private satisfied");
-    let obs4 = w4.close().await;
+    let r4 = recall_counted(
+        &ws,
+        &ws.private_reader,
+        vec![hit("b-own", "backend own", &ws.private_reader, false)],
+        0,
+        0,
+    )
+    .await;
     assert_eq!((r4.memory.len(), r4.shared.len()), (1, 0));
-    assert_eq!(
-        obs4.calls_containing("memory.entries"),
-        0,
-        "{:?}",
-        obs4.statements()
-    );
-    assert_eq!(
-        obs4.calls_containing("id = ANY"),
-        0,
-        "{:?}",
-        obs4.statements()
-    );
 
     ws.cleanup().await;
 }
