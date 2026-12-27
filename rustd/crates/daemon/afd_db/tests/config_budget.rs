@@ -20,7 +20,6 @@ fn role_settings_keep_the_existing_defaults_and_exact_units() -> TestResult {
     assert_eq!(settings.connect_timeout_ms, 10_000);
     assert_eq!(settings.idle_timeout_seconds, 600);
     assert_eq!(settings.max_lifetime_seconds, 1_800);
-    assert_eq!(settings.ping_after_idle_ms, 1_000);
     Ok(())
 }
 
@@ -42,7 +41,6 @@ fn file_values_override_invalid_environment_values_without_reparsing_them() -> T
             connect_timeout_ms: Some(600),
             idle_timeout_seconds: Some(60),
             max_lifetime_seconds: Some(120),
-            ping_after_idle_ms: Some(0),
         },
     )?;
     let config = PoolConfig::configured(&env, DbRole::Api, &settings)?;
@@ -52,7 +50,6 @@ fn file_values_override_invalid_environment_values_without_reparsing_them() -> T
     assert_eq!(config.connect_timeout(), Duration::from_millis(600));
     assert_eq!(config.idle_timeout(), Duration::from_secs(60));
     assert_eq!(config.max_lifetime(), Duration::from_secs(120));
-    assert_eq!(config.ping_after_idle(), Duration::ZERO);
     Ok(())
 }
 
@@ -112,10 +109,9 @@ const OMITTED: PoolOverrides = PoolOverrides {
     connect_timeout_ms: None,
     idle_timeout_seconds: None,
     max_lifetime_seconds: None,
-    ping_after_idle_ms: None,
 };
 
-const INVALID_BUDGETS: [(PoolOverrides, &str); 8] = [
+const INVALID_BUDGETS: [(PoolOverrides, &str); 7] = [
     (
         PoolOverrides {
             max_connections: Some(0),
@@ -165,12 +161,5 @@ const INVALID_BUDGETS: [(PoolOverrides, &str); 8] = [
             ..OMITTED
         },
         "max_lifetime_seconds",
-    ),
-    (
-        PoolOverrides {
-            ping_after_idle_ms: Some(600_000),
-            ..OMITTED
-        },
-        "ping_after_idle_ms",
     ),
 ];

@@ -36,8 +36,6 @@ pub(in crate::config) struct Migration {
     pub idle_timeout_seconds: Option<u64>,
     #[garde(skip)]
     pub max_lifetime_seconds: Option<u64>,
-    #[garde(skip)]
-    pub ping_after_idle_ms: Option<u64>,
     #[garde(range(min = 1))]
     pub lock_max_attempts: u32,
     #[garde(range(min = 1))]
@@ -53,7 +51,6 @@ impl Migration {
             connect_timeout_ms: self.connect_timeout_ms,
             idle_timeout_seconds: self.idle_timeout_seconds,
             max_lifetime_seconds: self.max_lifetime_seconds,
-            ping_after_idle_ms: self.ping_after_idle_ms,
         }
     }
 }
@@ -67,7 +64,6 @@ impl Default for Migration {
             connect_timeout_ms: None,
             idle_timeout_seconds: None,
             max_lifetime_seconds: None,
-            ping_after_idle_ms: None,
             // limit: DB06
             lock_max_attempts: 30,
             // limit: DB06

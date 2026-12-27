@@ -42,7 +42,6 @@ acquire_timeout_ms = 5000
 connect_timeout_ms = 10000
 idle_timeout_seconds = 600
 max_lifetime_seconds = 1800
-ping_after_idle_ms = 1000
 
 # Schema changes use one session, no warm idle sessions, and bounded lock retries.
 [database.migration]
@@ -52,7 +51,6 @@ acquire_timeout_ms = 5000
 connect_timeout_ms = 10000
 idle_timeout_seconds = 600
 max_lifetime_seconds = 1800
-ping_after_idle_ms = 1000
 lock_max_attempts = 30
 lock_retry_interval_ms = 1000
 
