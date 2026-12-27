@@ -56,13 +56,13 @@ it("shows the copy result and only valid manual values", async () => {
       fireEvent.click(screen.getByText("Manual setup"));
       await waitFor(() => expect(read).toHaveBeenCalledTimes(i));
       if (i < 4) {
-        expect(screen.queryByRole("combobox")).toBeNull();
+        expect(screen.queryByRole("button", {name: "Claude Code"})).toBeNull();
         fireEvent.click(screen.getByText("Manual setup"));
         await new Promise(resolve => setTimeout(resolve, 0));
       }
     }
     expect(await screen.findByText(url)).toBeVisible();
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "claude_code" } });
+    fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
     expect(screen.getByText(/claude mcp add/)).toHaveTextContent(url);
     bindSetup(new DOMParser().parseFromString("<button data-copy></button>", "text/html"));
     copy.parentElement?.previousElementSibling?.remove();
@@ -77,8 +77,9 @@ it("shows the copy result and only valid manual values", async () => {
 
 it("cancels discovery when leaving or closing manual setup", async () => {
   render(<Fleets />);
-  const first = Promise.withResolvers<Response>();
-  const read = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(new Promise(() => {}));
+  let resolveFirst: (value: Response) => void;
+  const first = new Promise<Response>(resolve => { resolveFirst = resolve; });
+  const read = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(new Promise(() => {}));
   vi.stubGlobal("fetch", read);
   try {
     bindSetup(document);
@@ -91,9 +92,9 @@ it("cancels discovery when leaving or closing manual setup", async () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     const stale = Response.json({resource: "https://old.example.test/mcp"});
-    first.resolve(stale);
+    await waitFor(() => resolveFirst(stale));
     await waitFor(() => expect(stale.bodyUsed).toBe(true));
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("button", {name: "Claude Code"})).toBeNull();
     window.dispatchEvent(new Event("pagehide"));
     expect(read.mock.calls[1][1].signal.aborted).toBe(true);
   } finally {

@@ -91,7 +91,7 @@ The approved design may add rows. Update this table before the first edit.
 | `docs/v2/active/M275_004_P1_CLI_DOCS_INFRA_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED.md` | EDIT | active brief and owner evidence |
 | `ui/packages/app/components/domain/fleet/NewFleetChat.tsx` | EDIT | discover setup alongside starter prompts |
 | `ui/packages/app/components/layout/**`, `ui/packages/app/components/ai-apps/**`, `ui/packages/app/app/api/ai-apps/**`, `ui/packages/app/lib/ai-apps/**`, `ui/packages/app/app/(dashboard)/layout.tsx` | EDIT | signed-in setup and isolated discovery |
-| `ui/packages/design-system/src/ai-setup.ts`, `ui/packages/design-system/package.json`, `ui/packages/design-system/src/ai-setup.test.ts` | EDIT | share the approved setup prompt and manual values |
+| `ui/packages/design-system/src/ai-setup.ts`, `ui/packages/design-system/src/ai-app-icon.tsx`, `ui/packages/design-system/package.json`, `ui/packages/design-system/src/ai-setup.test.ts` | EDIT | share the approved setup prompt and manual values |
 | `.agents/skills/aft-readiness/**`, `.agents/skills/aft-env/**` | EDIT | hosted identity and sign-in checks |
 | `./VERSION`, `rustd/Cargo.toml`, `rustd/Cargo.lock`, `cli/package.json`, `cli/bun.lock`, `cli/assets/**` | EDIT | release 0.570.0 |
 | `ui/packages/app/lib/analytics/events.ts`, `ui/packages/app/lib/analytics/auth-privacy.ts`, `docs/architecture/product_analytics.md` | EDIT | §1: one event |
@@ -376,3 +376,5 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 03:02 PM IST (09:32 AM UTC)): "Keep CIMD only." [trigger: ui/packages/app/app/oauth/**] — context: Hosted approval shows the identity source. Self-hosted tests retain both registration paths.
 - > Owner (Indy, Dec 27, 2026: 03:02 PM IST (09:32 AM UTC)): "Section 5: only the check after each development deploy." [trigger: .github/workflows/deploy-dev-verify.yml] — context: Owner handles Clerk and real sign-ins after merge.
 - > Owner (Indy, Dec 27, 2026: 03:02 PM IST (09:32 AM UTC)): "once you have the webiste page show a sample" — context: Show the rendered website, including installer placement.
+- > Owner (Indy, Dec 27, 2026: 03:21 PM IST (09:51 AM UTC)): "why not use icons? i think that is how everyone does?" — context: Manual setup should make the choices recognizable.
+- > Owner (Indy, Dec 27, 2026: 03:21 PM IST (09:51 AM UTC)): "avoid selection combo?" — context: Use visible icon choices and one selected copy value on the website and dashboard.

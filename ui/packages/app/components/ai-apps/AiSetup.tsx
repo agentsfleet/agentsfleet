@@ -1,10 +1,11 @@
 "use client";
 
+import { AiAppIcon } from "@agentsfleet/design-system/ai-app-icon";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useState } from "react";
 import {
-  Button, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger,
-  SelectValue, Tooltip, TooltipContent, TooltipTrigger,
+  Button, Popover, PopoverContent, PopoverTrigger,
+  Tooltip, TooltipContent, TooltipTrigger,
 } from "@agentsfleet/design-system";
 import { AI_APPS, SETUP_PROMPT, aiAppValue, readResource, type AiApp } from "@agentsfleet/design-system/ai-setup";
 import { CopyIcon } from "@phosphor-icons/react/ssr";
@@ -89,13 +90,7 @@ function SetupAction({resource, collapsed, inline, manual = false}: {
     <PopoverContent aria-label="AI app setup" className="ph-no-capture grid max-h-[var(--radix-popover-content-available-height)] w-80 gap-md overflow-y-auto">
       <output className="empty:hidden">{status}</output>
       {details && <>
-        <Select value={app.id} onValueChange={id => {
-          for (const item of AI_APPS) if (item.id === id) setApp(item);
-          setStatus("");
-        }}>
-          <SelectTrigger aria-label="AI app"><SelectValue /></SelectTrigger>
-          <SelectContent>{AI_APPS.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
-        </Select>
+        <AppChoices selected={app.id} choose={item => {setApp(item); setStatus("");}} />
         <p>{app.hint}</p>
       </>}
       <code className="select-all rounded-sm bg-muted p-sm font-mono text-label wrap-anywhere">{value}</code>
@@ -104,4 +99,15 @@ function SetupAction({resource, collapsed, inline, manual = false}: {
       </Button> : <Button type="button" variant="outline" onClick={() => {setDetails(true); setStatus("");}}>Manual setup</Button>}
     </PopoverContent>
   </Popover>;
+}
+
+function AppChoices({selected, choose}: {selected: AiApp; choose: (item: typeof AI_APPS[number]) => void}) {
+  return <fieldset className="grid min-w-0 grid-cols-3 gap-xs">
+    <legend className="sr-only">AI app</legend>
+    {AI_APPS.map(item => <Button key={item.id} type="button" aria-pressed={selected === item.id}
+      variant="outline" className="h-auto min-h-11 flex-col gap-xs whitespace-normal px-0 py-sm text-label leading-label aria-pressed:border-foreground aria-pressed:bg-muted"
+      onClick={() => choose(item)}>
+      <AiAppIcon app={item.id} />{item.name}
+    </Button>)}
+  </fieldset>;
 }

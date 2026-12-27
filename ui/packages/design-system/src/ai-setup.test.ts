@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AiAppIcon } from "./ai-app-icon";
 import { expect, it } from "vitest";
-import { aiAppValue, publishedResource, readResource } from "./ai-setup";
+import { AI_APPS, aiAppValue, publishedResource, readResource } from "./ai-setup";
 
 it("shows only the published address", async () => {
   const url = "https://mcp-dev.example.test/mcp";
@@ -30,4 +33,12 @@ it("reads chunked discovery within the OAuth response limit", async () => {
   }));
   expect(await readResource(response)).toBeNull();
   expect(cancelled).toBe(true);
+});
+
+it("every app has an icon alongside its visible name", () => {
+  for (const {id} of AI_APPS) {
+    const icon = renderToStaticMarkup(createElement(AiAppIcon, {app: id}));
+    expect(icon).toContain("<svg");
+    expect(icon).toContain('aria-hidden="true"');
+  }
 });

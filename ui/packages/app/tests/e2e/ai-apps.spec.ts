@@ -28,21 +28,16 @@ for (const width of [320, 390, 1440]) {
     await expect(panel).toBeHidden();
     await expect(shortcut).toBeFocused();
     await page.getByRole("button", {name: "Manual setup"}).press("Enter");
-    let current = "Other app";
     for (const [app, value] of [
       ["Other app", resource], ["Claude", resource],
       ["Claude Code", "claude mcp add --scope user --transport http agentsfleet " + resource],
       ["Cursor", '"agentsfleet": {"url": "' + resource + '"}'],
       ["ChatGPT", resource], ["VS Code", resource],
     ] as const) {
-      await panel.getByRole("combobox").press("Enter");
-      await expect(page.getByRole("listbox")).toBeVisible();
-      await expect(page.getByRole("option", {name: current, exact: true})).toBeFocused();
-      if (app !== current) await page.keyboard.press("ArrowDown");
-      await expect(page.getByRole("option", {name: app, exact: true})).toBeFocused();
-      current = app;
-      await page.keyboard.press("Enter");
-      await expect(panel.getByRole("combobox")).toHaveText(app);
+      const choice = panel.getByRole("button", {name: app, exact: true});
+      await choice.press("Enter");
+      await expect(choice).toHaveAttribute("aria-pressed", "true");
+      await expect(panel.locator('[aria-pressed="true"]')).toHaveCount(1);
       await expect(panel.locator("code")).toHaveText(value);
       await panel.getByRole("button", {name: /^Copy /}).press("Enter");
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(value);

@@ -14,7 +14,8 @@ for (const width of [390, 1440]) {
     await page.getByText("Manual setup", {exact: true}).click();
     const manual = page.locator("#manual");
     await expect(manual.getByText(resource, {exact: true})).toBeVisible();
-    await manual.getByRole("combobox").selectOption("claude_code");
+    await manual.getByRole("button", { name: "Claude Code" }).click();
+    await expect(manual.getByRole("button", { pressed: true })).toHaveText("Claude Code");
     await manual.getByRole("button", {name: "Copy"}).click();
     await expect.poll(clipboard).toBe("claude mcp add --scope user --transport http agentsfleet " + resource);
     await page.getByRole("region", {name: "Use the terminal"}).getByRole("button", {name: "Copy"}).click();

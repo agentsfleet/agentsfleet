@@ -1,3 +1,4 @@
+import { AiAppIcon } from "@agentsfleet/design-system/ai-app-icon";
 import { AI_APPS, SETUP_PROMPT } from "@agentsfleet/design-system/ai-setup";
 import { CopyIcon } from "@phosphor-icons/react/dist/ssr/Copy";
 import { TerminalWindowIcon } from "@phosphor-icons/react/dist/ssr/TerminalWindow";
@@ -80,7 +81,14 @@ function ManualSetup() {
       <summary>Manual setup</summary>
       <p>Use this if your app asks for a Model Context Protocol (MCP) server URL or cannot run setup prompts.</p>
       <div data-options="" hidden>
-        <label>AI app <select>{AI_APPS.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}</select></label>
+        <fieldset className="app-choices">
+          <legend>Choose your app</legend>
+          {AI_APPS.map((app, index) => (
+            <button type="button" key={app.id} data-app={app.id} aria-pressed={index === 0}>
+              <AiAppIcon app={app.id} />{app.name}
+            </button>
+          ))}
+        </fieldset>
         <p data-hint="" />
         <div className="command"><code /><CopyAction label="Copy" success="Copied" /></div>
       </div>

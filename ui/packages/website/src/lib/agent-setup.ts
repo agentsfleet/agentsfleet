@@ -17,10 +17,10 @@ export function bindSetup(root: Document) {
   }
   const manual = root.querySelector<HTMLDetailsElement>("#manual");
   const options = root.querySelector<HTMLElement>("[data-options]");
-  const select = options?.querySelector("select");
+  const choices = options?.querySelectorAll<HTMLButtonElement>("button[data-app]");
   const hint = options?.querySelector("[data-hint]");
   const code = options?.querySelector("code");
-  if (!manual || !options || !select || !hint || !code) return;
+  if (!manual || !options || !choices?.length || !hint || !code) return;
   let pending: AbortController | undefined;
   root.defaultView?.addEventListener("pagehide", () => pending?.abort());
   manual.ontoggle = async () => {
@@ -32,14 +32,15 @@ export function bindSetup(root: Document) {
       const result = await fetch("/agents/discovery", { credentials: "omit", signal });
       const resource = await readResource(result);
       if (signal.aborted || !resource) return;
-      const update = () => {
-        const app = AI_APPS[select.selectedIndex];
+      const update = (index: number) => {
+        const app = AI_APPS[index];
+        choices.forEach((choice, i) => choice.setAttribute("aria-pressed", String(i === index)));
         hint.textContent = app.hint;
         code.textContent = aiAppValue(app.id, resource);
         options.querySelector('output')?.replaceChildren();
       };
-      update();
-      select.onchange = update;
+      update(0);
+      choices.forEach((choice, i) => { choice.onclick = () => update(i); });
       options.hidden = false;
       root.querySelector("[data-fallback]")?.remove();
     } catch {

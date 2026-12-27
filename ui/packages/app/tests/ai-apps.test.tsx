@@ -82,13 +82,11 @@ it("the setup event carries only the app", async () => {
     expect(screen.getByText(resource)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", {name: "Copy server URL"}));
     await waitFor(() => expect(write).toHaveBeenLastCalledWith(resource));
-    fireEvent.click(screen.getByRole("combobox"));
-    fireEvent.click(await screen.findByRole("option", {name: "Cursor"}));
+    fireEvent.click(screen.getByRole("button", {name: "Cursor", exact: true}));
     fireEvent.click(screen.getByRole("button", {name: "Copy configuration"}));
     await waitFor(() => expect(captureProductEvent).toHaveBeenLastCalledWith("ai_app_setup_used", {app: "cursor"}));
     expect(write).toHaveBeenLastCalledWith('"agentsfleet": {"url": "' + resource + '"}');
-    fireEvent.click(screen.getByRole("combobox"));
-    fireEvent.click(await screen.findByRole("option", {name: "Claude Code"}));
+    fireEvent.click(screen.getByRole("button", {name: "Claude Code", exact: true}));
     expect(screen.getByText("Copy command")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", {name: "Connect your AI agent"}));
     expect(screen.queryByRole("dialog")).toBeNull();

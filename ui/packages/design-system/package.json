@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./utils": "./src/utils.ts",
+    "./ai-app-icon": "./src/ai-app-icon.tsx",
     "./ai-setup": "./src/ai-setup.ts",
     "./tokens.css": "./src/tokens.css",
     "./theme.css": "./src/theme.css",
