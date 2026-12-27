@@ -29,14 +29,22 @@ struct Honours {
     checksum: bool,
 }
 
+/// How the fixture decides whether to answer a PUT with `503`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PutRefusal {
+    None,
+    Ordinal(usize),
+    All,
+}
+
 pub(crate) struct Server {
     pub client: reqwest::Client,
     address: SocketAddr,
     pub objects: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     /// Every request served, as its method and path, in order.
     pub requests: Arc<Mutex<Vec<(String, String)>>>,
-    /// How many PUTs from now the refused one is; none is refused when unset.
-    refused: Arc<Mutex<Option<usize>>>,
+    /// Which PUTs are refused with `503`.
+    refused: Arc<Mutex<PutRefusal>>,
     /// Keys a `DeleteObjects` reply lists under `<Errors>` instead of deleting.
     undeletable: Arc<Mutex<BTreeSet<String>>>,
     stop: Option<oneshot::Sender<()>>,
@@ -102,7 +110,13 @@ impl Server {
     /// Answers the `ordinal`th PUT from now, counted from one, with `503` and
     /// stores nothing of it: a bucket that fails one upload of a save.
     pub(crate) fn refuse_put(&self, ordinal: usize) {
-        *self.refused.lock().expect("refusal countdown") = Some(ordinal);
+        *self.refused.lock().expect("refusal countdown") = PutRefusal::Ordinal(ordinal);
+    }
+
+    /// Answers every subsequent PUT with `503`, so object-store retries also
+    /// exhaust cleanly when testing a persistent bucket outage.
+    pub(crate) fn refuse_all_puts(&self) {
+        *self.refused.lock().expect("refusal policy") = PutRefusal::All;
     }
 
     /// How many requests of `method` named an object under `prefix`.
@@ -136,7 +150,7 @@ impl Server {
             .expect("pinned HTTPS client");
         let objects = Arc::new(Mutex::new(BTreeMap::new()));
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let refused = Arc::new(Mutex::new(None));
+        let refused = Arc::new(Mutex::new(PutRefusal::None));
         let undeletable = Arc::new(Mutex::new(BTreeSet::new()));
         let state = State {
             objects: Arc::clone(&objects),
@@ -184,7 +198,7 @@ impl Drop for Server {
 struct State {
     objects: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     requests: Arc<Mutex<Vec<(String, String)>>>,
-    refused: Arc<Mutex<Option<usize>>>,
+    refused: Arc<Mutex<PutRefusal>>,
     undeletable: Arc<Mutex<BTreeSet<String>>>,
     honours: Honours,
 }
@@ -233,14 +247,21 @@ async fn answer(socket: TcpStream, tls: &TlsAcceptor, state: &State) -> io::Resu
     stream.shutdown().await
 }
 
-/// Whether this PUT is the one a test asked refused, counting down to it.
-fn refused(countdown: &Mutex<Option<usize>>) -> bool {
-    let mut left = countdown.lock().expect("refusal countdown");
-    let now = *left == Some(1);
-    *left = left
-        .and_then(|left| left.checked_sub(1))
-        .filter(|left| *left > 0);
-    now
+/// Whether this PUT is refused under the test's refusal policy.
+fn refused(policy: &Mutex<PutRefusal>) -> bool {
+    let mut state = policy.lock().expect("refusal policy");
+    match *state {
+        PutRefusal::None => false,
+        PutRefusal::All => true,
+        PutRefusal::Ordinal(left) => {
+            let now = left == 1;
+            *state = left
+                .checked_sub(1)
+                .filter(|next| *next > 0)
+                .map_or(PutRefusal::None, PutRefusal::Ordinal);
+            now
+        }
+    }
 }
 
 fn respond(request: protocol::Request, state: &State) -> (u16, Vec<u8>) {

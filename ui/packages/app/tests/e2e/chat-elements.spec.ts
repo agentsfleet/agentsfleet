@@ -137,7 +137,14 @@ test("a refused multipart send keeps its draft and resends the same file", async
     const blob = form.get("request") as Blob;
     const file = form.get("file") as File;
     sent.push({message: JSON.parse(await blob.text()), bytes: Buffer.from(await file.arrayBuffer()), filename: file.name});
-    if (sent.length === 1) return route.fulfill({status: 503, json: {error_code: "UZ-AGT-028", user_message: "Upload storage is unavailable"}});
+    // Both the initial send and the single automatic transient 503 retry fail; manual Try again succeeds.
+    if (sent.length <= 2) {
+      return route.fulfill({
+        status: 503,
+        headers: {"Retry-After": "0"},
+        json: {error_code: "UZ-AGT-028", user_message: "Upload storage is unavailable"},
+      });
+    }
     await route.fulfill({status: 202, json: {
       status: "accepted", turn_id: "01924f4e-0000-7000-8000-00000000fee7", replayed: false, disposition: "started",
     }});
@@ -161,10 +168,11 @@ test("a refused multipart send keeps its draft and resends the same file", async
   await expect(form.getByTitle("picture.png")).toBeVisible();
   await expect(form.getByRole("button", {name: "Try again"})).toHaveAccessibleDescription(/picture\.png/);
   await form.getByRole("button", {name: "Try again", exact: true}).click();
-  await expect.poll(() => sent.length).toBe(2);
+  await expect.poll(() => sent.length).toBe(3);
   expect(sent[0]).toEqual({message: {message, operation_id: expect.any(String)}, bytes, filename: "picture.png"});
   expect(sent[1]).toEqual(sent[0]);
-  expect(posts).toHaveLength(2);
+  expect(sent[2]).toEqual(sent[0]);
+  expect(posts).toHaveLength(3);
   expect(posts.every(path => path.startsWith("/v1/"))).toBe(true);
   await expect(form.getByText("picture.png")).toHaveCount(0);
 });

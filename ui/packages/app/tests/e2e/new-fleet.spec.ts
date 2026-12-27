@@ -7,6 +7,7 @@ import { FLEET_DETAIL, FLEET_ID, MODEL, WORKSPACE } from "@/tests/helpers/fleet-
 // The probe mounts New fleet and the fleet page under a router that moves the
 // address bar; its server stands in for `POST W/fleets` and the new fleet's thread read.
 const CREATE_PATH = `/live/v1/workspaces/${WORKSPACE}/fleets`;
+const DIRECT_CREATE_PATH = `/v1/workspaces/${WORKSPACE}/fleets`;
 const MODELS_PATH = `/live/v1/workspaces/${WORKSPACE}/models`;
 const MESSAGE = "Triage the newest support tickets and draft replies for the duplicates.";
 
@@ -15,7 +16,7 @@ test("a first message opens the fleet's chat", async ({page, chatProbe, isMobile
   page.on("pageerror", error => errors.push(error.message));
   const creates: unknown[] = [];
   page.on("request", request => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === CREATE_PATH) creates.push(request.postDataJSON());
+    if (request.method() === "POST" && new URL(request.url()).pathname === DIRECT_CREATE_PATH) creates.push(request.postDataJSON());
   });
   const forbidden: string[] = [];
   page.on("request", request => {if (/\/(?:drafts|setup-context|revisions)\b/.test(request.url())) forbidden.push(request.url());});
@@ -58,7 +59,7 @@ test("a first message opens the fleet's chat", async ({page, chatProbe, isMobile
 
 test("the first send shows a loader until the fleet conversation opens", async ({page, chatProbe}) => {
   const allowCreate = Promise.withResolvers<void>();
-  await page.route(`**${CREATE_PATH}`, async route => {
+  await page.route(`**${DIRECT_CREATE_PATH}`, async route => {
     if (route.request().method() === "POST") await allowCreate.promise;
     await route.continue();
   });
@@ -129,7 +130,7 @@ test("a file alone creates a fleet and appears in the saved first turn", async (
   await expect(form.getByRole("button", {name: "Remove attachment"})).toBeInViewport();
   expect(await draft.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
   // Interception exposes Chromium's multipart payload, including the file bytes.
-  const direct = CREATE_PATH.slice(5);
+  const direct = DIRECT_CREATE_PATH;
   let payload: FormData | undefined;
   await page.route(`**${direct}`, async route => {
     const request = route.request();
@@ -327,7 +328,7 @@ test("chooses repositories, configures branches, isolates cross-workspace drafts
     }),
   );
   page.on("request", request => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === CREATE_PATH) {
+    if (request.method() === "POST" && new URL(request.url()).pathname === DIRECT_CREATE_PATH) {
       creates.push(request.postDataJSON());
     }
   });

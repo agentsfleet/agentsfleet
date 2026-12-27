@@ -412,7 +412,9 @@ async fn generated_file_skips_readback_only_for_a_new_checksum_confirmed_put() {
     finish(&f, &turn).await;
     let put = |slot, reply| {
         *pause.checksum_reply.lock().expect("reply") = reply;
-        pause.resume.notify_one();
+        if pause.refuse.lock().expect("refusal").as_ref() != Some(&Method::PUT) {
+            pause.resume.notify_one();
+        }
         publish(&router, &token, &run, 1, slot, CSV)
     };
     let reads = || pause.reads.load(Ordering::Relaxed);
@@ -453,7 +455,8 @@ async fn generated_file_skips_readback_only_for_a_new_checksum_confirmed_put() {
     assert_eq!(put(2, None).await, StatusCode::SERVICE_UNAVAILABLE);
     *pause.refuse.lock().expect("refusal") = None;
     assert_eq!(put(2, None).await, StatusCode::OK);
-    assert_eq!(reads(), 4);
+    // 2 prior reads + 4 refused attempts (1 initial + 3 FS15 retries) + 1 successful read.
+    assert_eq!(reads(), 7);
     f.cleanup().await;
 }
 
@@ -785,7 +788,6 @@ async fn generated_file_cancel_aborts_the_session_and_retries_a_failed_abort() {
     reserve(&f, &run, &[1], CSV).await;
     finish(&f, &turn).await;
     *pause.refuse.lock().expect("refusal") = Some(Method::PUT);
-    pause.resume.notify_one();
     assert_eq!(
         publish(&router, &token, &run, 1, 0, &data[..width]).await,
         StatusCode::SERVICE_UNAVAILABLE
