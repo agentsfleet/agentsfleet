@@ -15,8 +15,10 @@ categories.workspace = true
 # The published document's shared vocabulary: the descriptions and tags the
 # plane crates' annotations name, and the path-parameter shapes they address
 # resources by. Those shapes are `IntoParams` derives, which is why the feature
-# takes the generator rather than being strings alone.
-openapi = ["dep:utoipa"]
+# takes the generator rather than being strings alone. `af_wire/openapi` is
+# enabled directly because `openapi/problem.rs` derives `ToSchema` over
+# `af_wire::durable_task::DurableTaskEffect`.
+openapi = ["dep:utoipa", "af_wire/openapi"]
 
 [dependencies]
 afd_bus.workspace = true

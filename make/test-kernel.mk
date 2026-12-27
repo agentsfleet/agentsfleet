@@ -177,10 +177,10 @@ define _run_kvm_coverage
 	@$(_RUSTD_NEED_NEXTEST)
 	@set -e; cd $(RUSTD_DIR); \
 	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
-	  $(if $(_KERNEL_PREBUILT),cargo llvm-cov clean --locked --profraw-only; $(_stage_kernel_prebuilt); test -x target/debug/agentsfleetd || { echo "✗ missing prebuilt agentsfleetd in $(_KERNEL_PREBUILT)"; exit 1; },cargo llvm-cov clean --locked --workspace); \
+	  $(if $(_KERNEL_PREBUILT),cargo llvm-cov clean --locked --profraw-only; $(_stage_kernel_prebuilt); test -x target/debug/agentsfleetd || { echo "✗ missing prebuilt agentsfleetd in $(_KERNEL_PREBUILT)"; exit 1; }; mkdir -p target/llvm-cov-target; ln -sfn ../debug target/llvm-cov-target/debug,cargo llvm-cov clean --locked --workspace); \
 	  cd ..; \
 	  $(_SUB_MAKE) --no-print-directory $(1)$(if $(_KERNEL_PREBUILT), KERNEL_PREBUILT_DIR="$(_KERNEL_PREBUILT)"); \
-	  $(if $(_KERNEL_PREBUILT),cd $(RUSTD_DIR); $(_index_extracted_test_bins); cd ..;) \
+	  $(if $(_KERNEL_PREBUILT),cd $(RUSTD_DIR); rm -f target/llvm-cov-target/debug; rmdir target/llvm-cov-target 2>/dev/null || true; $(_index_extracted_test_bins); cd ..;) \
 	  $(call _lcov_report,lcov-$(2).info,lcov-$(2).rev)
 	@echo "✓ [rustd] $(3) measured: $(RUSTD_DIR)/lcov-$(2).info"
 endef
@@ -190,11 +190,11 @@ test-coverage-kernel:  ## Measure guest crates and Firecracker sandbox conforman
 	@$(_RUSTD_NEED_NEXTEST)
 	@set -e; cd $(RUSTD_DIR); \
 	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
-	  $(if $(_KERNEL_PREBUILT),cargo llvm-cov clean --locked --profraw-only; $(_stage_kernel_prebuilt); test -x target/debug/examples/kernel_lane || { echo "✗ missing prebuilt kernel_lane in $(_KERNEL_PREBUILT)"; exit 1; },cargo llvm-cov clean --locked --workspace); \
+	  $(if $(_KERNEL_PREBUILT),cargo llvm-cov clean --locked --profraw-only; $(_stage_kernel_prebuilt); test -x target/debug/examples/kernel_lane || { echo "✗ missing prebuilt kernel_lane in $(_KERNEL_PREBUILT)"; exit 1; }; mkdir -p target/llvm-cov-target; ln -sfn ../debug target/llvm-cov-target/debug,cargo llvm-cov clean --locked --workspace); \
 	  cd ..; \
 	  $(call _rust_lane,rustd-coverage-guest.log,[rustd] guest crates as root,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo nextest run --profile unit $(if $(_KERNEL_PREBUILT),--archive-file "$(_KERNEL_PREBUILT)/guest-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite,--locked -p afg_agent -p afg_entry --all-features)); \
 	  $(_SUB_MAKE) --no-print-directory _kernel-lane-run KERNEL_LANE_ARGS="--skip test_toolbox_build_is_reproducible"$(if $(_KERNEL_PREBUILT), KERNEL_PREBUILT_DIR="$(_KERNEL_PREBUILT)"); \
-	  $(if $(_KERNEL_PREBUILT),cd $(RUSTD_DIR); $(_index_extracted_test_bins); cd ..;) \
+	  $(if $(_KERNEL_PREBUILT),cd $(RUSTD_DIR); rm -f target/llvm-cov-target/debug; rmdir target/llvm-cov-target 2>/dev/null || true; $(_index_extracted_test_bins); cd ..;) \
 	  $(call _lcov_report,lcov-kernel-sandbox.info,lcov-kernel-sandbox.rev)
 	@echo "✓ [rustd] kernel sandbox conformance measured: $(RUSTD_DIR)/lcov-kernel-sandbox.info"
 
