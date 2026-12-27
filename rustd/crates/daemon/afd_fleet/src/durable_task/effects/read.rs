@@ -54,7 +54,7 @@ pub(super) async fn one(
 async fn load(tasks: &DurableTasks, run: DurableTaskRun<'_>, id: &Uuid7) -> Result<Effect> {
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
-    let current = guard::run(&mut tx, run).await?;
+    let current = guard::replay_run(&mut tx, run).await?;
     let effect = sqlx::query_as(include_str!("sql/read.sql"))
         .bind(id)
         .bind(&current.fleet_id)
@@ -90,7 +90,7 @@ pub(super) async fn list(
         .map_err(|_overflow| rejected("Invalid effect watermark"))?;
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
-    let current = guard::run(&mut tx, run).await?;
+    let current = guard::replay_run(&mut tx, run).await?;
     if current.durable_task_id.as_ref().map(Uuid7::as_str) != Some(input.durable_task_id.as_str()) {
         return Err(DurableTaskRefusal::NotFound.into());
     }

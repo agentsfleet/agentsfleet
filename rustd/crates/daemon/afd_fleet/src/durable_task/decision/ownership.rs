@@ -53,7 +53,7 @@ impl NativeContext {
         };
         let task = execution(connection, &current, &scope, input).await?;
         let source_id = guard::id(&input.source_turn_id, "source_turn_id")?;
-        let source = source::fetch(connection, &current, &source_id, sql::SOURCE).await?;
+        let source = source::read(connection, &current, &source_id).await?;
         // A goal check assesses the run's own head turn: the task's source.
         if source_id.as_str() != current.source_turn_id {
             return Err(DurableTaskRefusal::InvalidTarget.into());

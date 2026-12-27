@@ -60,7 +60,7 @@ pub(super) async fn read(
         usize::try_from(input.limit).map_err(|_overflow| rejected("Invalid task input limit"))?;
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
-    let current = guard::run(&mut tx, run).await?;
+    let current = guard::replay_run(&mut tx, run).await?;
     let current_durable_task = guard::context(&mut tx, &current).await?;
     let accepted_inputs = accepted(&mut tx, &current, input).await?;
     // A task run only consumes accepted inputs bound to it (M265_002 NEW-3);
@@ -302,7 +302,7 @@ async fn current_message(
     connection: &mut sqlx::PgConnection,
     current: &guard::RunRow,
 ) -> Result<Option<String>> {
-    let source = super::accept::source::load(connection, current, &current.source_turn_id).await?;
+    let source = super::accept::source::read(connection, current, &current.source_turn_id).await?;
     let message = if super::accept::source::check_start(&source).is_ok() {
         Some(source.message()?.into_owned())
     } else {

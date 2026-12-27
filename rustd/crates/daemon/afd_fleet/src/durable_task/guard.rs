@@ -74,8 +74,9 @@ pub(super) async fn run(
     locked_run(connection, presented, sql::RUN).await
 }
 
-/// Receipt reads exclude writers without serializing other receipt readers.
-/// The caller must end this transaction before attempting a mutation.
+/// Read-only task verbs (replays, input reads, and effect reads) exclude
+/// writers without serializing concurrent readers. The caller must end this
+/// transaction before attempting a mutation.
 pub(super) async fn replay_run(
     connection: &mut PgConnection,
     presented: DurableTaskRun<'_>,

@@ -26,6 +26,7 @@ mod report_notice;
 mod report_settlement;
 mod report_usage;
 mod settlement_edges;
+mod shared_reads;
 mod slack_access;
 mod stored_state;
 mod task_edits;
