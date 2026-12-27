@@ -50,7 +50,15 @@ function Transcriptless({ status, text = REPLY_TEXT, restarted = false, announce
   return announce ? <SettledReplyStatus>{reply}</SettledReplyStatus> : reply;
 }
 
-afterEach(cleanup);
+function serveTask(task: ReturnType<typeof summary>, record = detail(task)) {
+  vi.stubGlobal("fetch", async (path: string) => Response.json(path.endsWith("/durable_tasks")
+    ? {items: [task], next_cursor: null} : record));
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 it("settles partial Markdown without losing leading code indentation or remounting a finished paragraph", async () => {
   const prefix = "    echo first\n\nReady\n\n";
   const view = render(<Transcriptless status="received" text={prefix + "**steady"} />);
@@ -201,37 +209,53 @@ describe("a reply's settling", () => {
     const fields: Partial<ReplyFields> = source === "turn binding" ? {durableTaskId: task.id}
       : {durableTaskActivity: {items: [{kind: "durable_task_transfer_progress", progress: {activity_id: task.id, durable_task_id: task.id,
         source_turn_id: null, operation: "capture", phase: "saved", provider: null, model: null, completed: 1, total: 1}}]}};
-    vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.endsWith("/durable_tasks")
-      ? {items: [task], next_cursor: null} : detail(task))));
-    try {
-      render(<FleetDurableTaskProvider workspaceId="workspace" fleetId="fleet" subject="owner" revision={0}>
-        <Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED} fields={fields} />
-      </FleetDurableTaskProvider>);
-      expect(await screen.findByRole("button", {expanded: true, name: "PR #123 repair Stopped"})).toBeTruthy();
-      expect(screen.getByText(REPLY_TEXT)).toBeTruthy();
-      const header = within(screen.getByTestId("chat-message-header"));
-      expect(Boolean(header.queryByText(task.title))).toBe(source === "turn binding");
-    } finally {vi.unstubAllGlobals();}
+    serveTask(task);
+    render(<FleetDurableTaskProvider workspaceId="workspace" fleetId="fleet" subject="owner" revision={0}>
+      <Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED} fields={fields} />
+    </FleetDurableTaskProvider>);
+    expect(await screen.findByRole("button", {expanded: true, name: "PR #123 repair Stopped"})).toBeTruthy();
+    expect(screen.getByText(REPLY_TEXT)).toBeTruthy();
+    const header = within(screen.getByTestId("chat-message-header"));
+    expect(Boolean(header.queryByText(task.title))).toBe(source === "turn binding");
   });
 
   it("refreshes the latest task update when a streamed answer settles", async () => {
     const task = summary(undefined, "running");
     const scope = {workspaceId: "workspace", fleetId: "fleet", subject: "owner", revision: 0};
-    vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.endsWith("/durable_tasks")
-      ? {items: [task], next_cursor: null} : detail(task))));
+    serveTask(task);
     const conversation = (status: FleetTurn["status"]) => <FleetDurableTaskProvider {...scope}>
       <Transcriptless status={status} fields={{durableTaskId: task.id}} />
       <DurableTaskPanel {...scope} />
     </FleetDurableTaskProvider>;
-    try {
-      const view = render(conversation(AGENTSFLEET_TURN_STATUS.RECEIVED));
-      const work = within(await screen.findByRole("region", {name: "Durable tasks"}));
-      expect(work.queryByText(REPLY_TEXT)).toBeNull();
-      view.rerender(conversation(AGENTSFLEET_TURN_STATUS.PROCESSED));
-      expect(await work.findByText(REPLY_TEXT)).toBeTruthy();
-      fireEvent.click(work.getByRole("button", {name: "Latest update"}));
-      expect(screen.getByTestId("chat-message-header").contains(document.activeElement)).toBe(true);
-    } finally {vi.unstubAllGlobals();}
+    const view = render(conversation(AGENTSFLEET_TURN_STATUS.RECEIVED));
+    const work = within(await screen.findByRole("region", {name: "Durable tasks"}));
+    expect(work.queryByText(REPLY_TEXT)).toBeNull();
+    view.rerender(conversation(AGENTSFLEET_TURN_STATUS.PROCESSED));
+    expect(await work.findByText(REPLY_TEXT)).toBeTruthy();
+    fireEvent.click(work.getByRole("button", {name: "Latest update"}));
+    expect(screen.getByTestId("chat-message-header").contains(document.activeElement)).toBe(true);
+  });
+
+  it("previews a task’s unanswered question in Summary and clears it when only other tools remain", async () => {
+    const task = summary();
+    const firstRun = detail(task);
+    firstRun.context.usage.runs = 1;
+    const scope = {workspaceId: "workspace", fleetId: "fleet", subject: "owner", revision: 0};
+    const question = "Should I retry with the new callback?";
+    const ask = {name: "ask_user", args: {question}, startedAtMs: 1, ms: null, done: false};
+    const command = {name: "run_command", args: {command_line: "bun test"}, startedAtMs: 0, ms: 1, done: true};
+    serveTask(task, firstRun);
+    const conversation = (tools: FleetTurn["tools"]) => <FleetDurableTaskProvider {...scope}>
+      <Transcriptless status="processed" text="" fields={{durableTaskId: task.id, tools}} />
+      <DurableTaskPanel {...scope} />
+    </FleetDurableTaskProvider>;
+    const view = render(conversation([command, ask]));
+    const work = within(await screen.findByRole("region", {name: "Durable tasks"}));
+    expect(await work.findByText(question)).toBeTruthy();
+    expect(await work.findByText("1 run")).toBeTruthy();
+    view.rerender(conversation([command]));
+    expect(work.queryByText(question)).toBeNull();
+    expect(work.getByRole("button", {name: "Latest update"})).toBeTruthy();
   });
 
   it("uses the saved task title without inventing a task state when details are unavailable", () => {
