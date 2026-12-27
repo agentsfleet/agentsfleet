@@ -5,7 +5,7 @@ import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks
 import { PageLayout, TooltipProvider } from "@agentsfleet/design-system";
 import { ShellFrame } from "@/components/layout/ShellFrame";
 import { RouteLoading } from "@/components/layout/RouteLoading";
-import { NewFleetChat } from "@/components/domain/fleet/NewFleetChat";
+import NewFleetChat from "@/components/domain/fleet/NewFleetChatDynamic";
 import { FleetWorkspace } from "@/components/domain/fleet/FleetWorkspace";
 import { FleetListSections } from "@/components/domain/fleet/FleetListSections";
 import { FleetNetworkSection } from "@/components/domain/network/FleetNetworkSection";

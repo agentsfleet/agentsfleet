@@ -17,6 +17,7 @@
 
 import { ApiError, RETRY_CODE_TIMEOUT } from "@/lib/api/errors";
 
+export const UPLOAD_UNAVAILABLE = "File uploads are temporarily unavailable.";
 export const UNCONFIRMED_REQUEST_MESSAGE = "We couldn’t confirm this request. Please try again.";
 
 /** Only typed API failures carry messages intended for the operator. */
@@ -124,6 +125,7 @@ export const ERROR_CODE = {
   /** A steer's operation id already names another message. Mirrors
    * `AGENTSFLEET_OPERATION_CONFLICT` in `rustd/crates/foundation/af_core/src/error_code/fleet.rs`. */
   AGENTSFLEET_OPERATION_CONFLICT: "UZ-AGT-016",
+  UPLOAD_STORAGE_UNAVAILABLE: "UZ-AGT-028",
   /** The target fleet is absent from this workspace. Mirrors
    * `AGENTSFLEET_NOT_FOUND` in `rustd/crates/foundation/af_core/src/error_code/fleet.rs`. */
   AGENTSFLEET_NOT_FOUND: "UZ-AGT-009",

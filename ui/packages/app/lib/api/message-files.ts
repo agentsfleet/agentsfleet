@@ -34,12 +34,7 @@ export function sameFiles(first: readonly (File | undefined)[], second: readonly
 }
 
 export class FileAttachmentAdapter implements AttachmentAdapter {
-  constructor(readonly accept: "*/*" | "*" = "*/*") {}
-
-  // assistant-ui's fileMatchesAccept recognizes only "*" for arbitrary or missing MIME types.
-  static forComposer() {
-    return new FileAttachmentAdapter("*");
-  }
+  readonly accept = "*/*";
 
   async add({file}: {file: File}): Promise<PendingAttachment> {
     return {id: v7(), type: "file", file, name: file.name, contentType: file.type,

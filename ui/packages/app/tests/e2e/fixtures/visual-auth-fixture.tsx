@@ -14,3 +14,5 @@ export const AuthSessionKeeper = () => null;
 export const credential = async () => null;
 export const requireCredential = async () => { throw new Error("A visual fixture cannot perform authenticated writes"); };
 export const claims = async () => null;
+const refresh = async () => {};
+export const useSessionRefresh = () => ({refresh});

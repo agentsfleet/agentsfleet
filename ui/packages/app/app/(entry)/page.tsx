@@ -11,7 +11,7 @@ import { AccountSetup } from "./AccountSetup";
 export const dynamic = "force-dynamic";
 
 // Resolve the destination outside the dashboard layout. A returning visitor only
-// mounts the shell at their final URL. The empty and setup states still need it.
+// mounts the shell at their final URL. Only the empty state needs the shell to create a workspace.
 export default async function DashboardIndexPage() {
   const token = await requireCredential();
 
@@ -22,7 +22,7 @@ export default async function DashboardIndexPage() {
     first = await firstTenantWorkspace(token);
   } catch (failure) {
     const refusal = await workspaceRefusal(failure);
-    if (refusal?.kind === "opening") return <DashboardLayout><AccountSetup /></DashboardLayout>;
+    if (refusal?.kind === "opening") return <AccountSetup />;
     if (refusal) return <RejectedSession sessionId={refusal.sessionId} />;
     throw failure;
   }

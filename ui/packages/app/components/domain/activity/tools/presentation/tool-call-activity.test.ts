@@ -25,12 +25,12 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.FLEET_STEER, {fleet_id: "bob-id"}, "Sending fleet message", "Sent fleet message", ""],
     [TOOL_NAME.WEB_SEARCH, {query: "IANA example domains"}, "Searching the web", "Searched the web", "IANA example domains"],
     [TOOL_NAME.WEB_SEARCH, {}, "Searching the web", "Searched the web", ""],
-    [TOOL_NAME.WEB_FETCH, {}, "Reading page", "Read page", ""],
-    [TOOL_NAME.WEB_FETCH, {url: "http://iana.org/help"}, "Reading page", "Read page", "http://iana.org/help"],
-    [TOOL_NAME.WEB_FETCH, {url: "file:///tmp/report"}, "Reading page", "Read page", ""],
-    [TOOL_NAME.WEB_FETCH, {url: "https://:secret@iana.org/help"}, "Reading page", "Read page", ""],
-    [TOOL_NAME.WEB_FETCH, {url: "https://iana.org/help?sig=private#fragment"}, "Reading page", "Read page", "https://iana.org/help"],
-    [TOOL_NAME.WEB_FETCH, {url: "https://author:pass@iana.org/help"}, "Reading page", "Read page", ""],
+    [TOOL_NAME.WEB_FETCH, {}, "Reading the page", "Read page", ""],
+    [TOOL_NAME.WEB_FETCH, {url: "http://iana.org/help"}, "Reading the page", "Read page", "http://iana.org/help"],
+    [TOOL_NAME.WEB_FETCH, {url: "file:///tmp/report"}, "Reading the page", "Read page", ""],
+    [TOOL_NAME.WEB_FETCH, {url: "https://:secret@iana.org/help"}, "Reading the page", "Read page", ""],
+    [TOOL_NAME.WEB_FETCH, {url: "https://iana.org/help?sig=private#fragment"}, "Reading the page", "Read page", "https://iana.org/help"],
+    [TOOL_NAME.WEB_FETCH, {url: "https://author:pass@iana.org/help"}, "Reading the page", "Read page", ""],
     [TOOL_NAME.FILE_READ, {path: "/workspace/a.ts"}, "Reading file", "Read file", "a.ts"],
     [TOOL_NAME.FILE_WRITE, {path: "a.ts"}, "Writing", "Wrote", "a.ts"],
     [TOOL_NAME.FILE_EDIT, {path: "a.ts"}, "Editing", "Edited", "a.ts"],
@@ -44,10 +44,10 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.SCHEDULE, {duration_seconds: 120, prompt: "Check the deploy\nthen report"}, "Scheduling a follow-up", "Scheduled a follow-up", "Check the deploy…"],
     [TOOL_NAME.SCHEDULE, {action: "list"}, "Listing schedules", "Listed schedules", ""],
     [TOOL_NAME.SCHEDULE, {action: "cancel", timer_id: "timer-1"}, "Removing schedule", "Removed schedule", "timer-1"],
-    [TOOL_NAME.MANAGE_PROCESS, {action: "send_input", process_id: 31, input: "y\n"}, "Sending session input", "Sent session input", "session 31"],
-    [TOOL_NAME.MANAGE_PROCESS, {action: "status", process_id: 31}, "Reading session output", "Read session output", "session 31"],
-    [TOOL_NAME.MANAGE_PROCESS, {action: "kill", process_id: 31}, "Stopping command", "Stopped command", "session 31"],
-    [TOOL_NAME.MANAGE_PROCESS, {action: "list"}, "Reading session output", "Read session output", ""],
+    [TOOL_NAME.MANAGE_PROCESS, {action: "send_input", process_id: 31, input: "y\n"}, "Sending input to background job", "Sent input to background job", ""],
+    [TOOL_NAME.MANAGE_PROCESS, {action: "status", process_id: 31}, "Checking background job", "Checked background job", ""],
+    [TOOL_NAME.MANAGE_PROCESS, {action: "kill", process_id: 31}, "Stopping background job", "Stopped background job", ""],
+    [TOOL_NAME.MANAGE_PROCESS, {action: "list"}, "Listing background jobs", "Listed background jobs", ""],
     [TOOL_NAME.RUN_COMMAND, {command_line: "cargo test"}, "Running command", "Ran command", "cargo test"],
     [TOOL_NAME.GIT, {args: ["rev-parse", "--show-toplevel"]}, "Scoping workspace", "Scoped workspace", ""],
     [TOOL_NAME.GIT, {args: ["status", "--short"]}, "Checking changes", "Checked changes", ""],
@@ -73,7 +73,7 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.HTTP_REQUEST, {url: "https://api.example.test/readyz", method: "POST"}, "Making request", "Made request", "POST https://api.example.test/readyz"],
     [TOOL_NAME.HTTP_REQUEST, {url: "https://user:password@example.test/path?token=hidden#fragment"}, "Making request", "Made request", "GET https://example.test/path"],
     [TOOL_NAME.HTTP_REQUEST, {url: "data:text/plain,private"}, "Making request", "Made request", ""],
-    [TOOL_NAME.MANAGE_PROCESS, {}, "Reading session output", "Read session output", ""],
+    [TOOL_NAME.MANAGE_PROCESS, {}, "Checking background job", "Checked background job", ""],
     [TOOL_NAME.UPDATE_PLAN, {}, "Updating plan", "Updated plan", ""],
     [TOOL_NAME.UPDATE_PLAN, {plan: [{}]}, "Updating plan", "Updated plan", "1 step"],
     [TOOL_NAME.HTTP_REQUEST, {url: "not a URL"}, "Making request", "Made request", ""],
@@ -127,7 +127,7 @@ describe("recorded tool activity", () => {
     expect(toolGroupActivity([search, read], [0, 1], false)).toMatchObject({label: "Searched the web and read a page", state: SUCCESS});
     expect(toolGroupActivity([read, search], [0, 1], false).label).toBe("Worked · 2 tools");
     expect(toolGroupActivity([search, part(TOOL_NAME.WEB_FETCH, CELL_STATE.FAILED)], [0, 1], false).label).toBe("Tool results · 2 tools");
-    expect(toolGroupActivity([search, part(TOOL_NAME.WEB_FETCH)], [0, 1], true).label).toBe("Reading page");
+    expect(toolGroupActivity([search, part(TOOL_NAME.WEB_FETCH)], [0, 1], true).label).toBe("Reading the page");
   });
 
   it.each([TOOL_NAME.FLEET_ACTIVITY, TOOL_NAME.FLEET_STEER, "unregistered_action"])("summarizes the completed call %s with its recorded run duration", name => {
@@ -281,6 +281,7 @@ describe("recorded tool activity", () => {
   it("shows current work and the number of concurrently active calls", () => {
     expect(toolGroupActivity([part("file_read")], [0], true)).toMatchObject({label: "Reading file", target: "a.ts", state: RUNNING});
     const group = toolGroupActivity([part("file_read"), part("file_write")], [0, 1], true);
+    expect(group.label).toBe("Writing");
     expect(group.state).toBe(RUNNING); expect(group.target).toBe("a.ts · 2 active");
   });
 

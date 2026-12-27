@@ -1,0 +1,75 @@
+.entry-setup { align-items: center; padding: 24px; }
+.entry-setup section { width: min(100%, 32rem); }
+.setup-brand {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 20px;
+  color: var(--brand-wordmark);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.setup-sky {
+  position: relative;
+  height: clamp(8rem, 27vw, 12rem);
+  overflow: clip;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 60% 100%, var(--bg), transparent 72%), var(--surface-deep);
+}
+.setup-sky::before, .setup-sky::after {
+  content: "";
+  position: absolute;
+  inset: 18% 0 0;
+  background: color-mix(in srgb, var(--info) 33%, var(--bg));
+  clip-path: polygon(0 73%,15% 48%,26% 62%,43% 26%,54% 49%,69% 14%,82% 57%,93% 40%,100% 57%,100% 100%,0 100%);
+}
+.setup-sky::after {
+  inset-block-start: 43%;
+  background: color-mix(in srgb, var(--info) 17%, var(--bg));
+  clip-path: polygon(0 58%,10% 47%,20% 62%,36% 25%,54% 63%,69% 44%,82% 72%,100% 41%,100% 100%,0 100%);
+}
+.setup-guffy {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  margin-inline: auto;
+  width: 7.5rem;
+  aspect-ratio: 1;
+  background: center / contain no-repeat url("/guffy-setup.webp");
+}
+.setup-star {
+  position: absolute;
+  top: 26%;
+  left: 23%;
+  width: 10px;
+  aspect-ratio: 1;
+  background: var(--info);
+  opacity: .65;
+  clip-path: polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);
+}
+.setup-star + .setup-star { top: 19%; left: 73%; width: 13px; }
+.setup-message { display: grid; justify-items: start; gap: 8px; padding: 20px; }
+.setup-message h1 { font-size: 1.25rem; font-weight: 750; line-height: 1.2; letter-spacing: -.035em; }
+.setup-message p { color: var(--text-muted); margin-bottom: 16px; }
+.setup-message h2 { color: var(--info); font-size: .75rem; font-weight: 750; line-height: inherit; letter-spacing: normal; }
+@media (max-height: 540px) {
+  .entry-setup { padding: 8px 16px; }
+  .setup-sky { height: clamp(3.75rem, 18dvh, 5rem); }
+  .setup-guffy { width: 4.5rem; }
+  .setup-message { gap: 4px; padding: 8px 16px; }
+}
+@media (max-height: 360px) {
+  .setup-brand { padding-block: 4px; }
+  .setup-sky { height: 3.5rem; }
+  .setup-guffy { width: 3.25rem; }
+  .setup-message h1 { font-size: clamp(1.1rem, 4vw, 1.375rem); }
+  .setup-message p { margin-bottom: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .setup-guffy { animation: workspace-guffy-arrive .85s ease-out both; }
+  .setup-star { animation: workspace-star-arrive .95s ease-out both; }
+  .setup-sky:hover .setup-star { animation: workspace-star-glint .85s ease-out; }
+  .setup-sky:hover .setup-star + .setup-star { animation-delay: .13s; }
+  @keyframes workspace-guffy-arrive { from { opacity: 0; transform: translateY(12px) scale(.94); } }
+  @keyframes workspace-star-arrive { 0% { opacity: 0; } 45% { opacity: 1; scale: 1.35; } }
+  @keyframes workspace-star-glint { 45% { opacity: 1; scale: 1.55; } }
+}

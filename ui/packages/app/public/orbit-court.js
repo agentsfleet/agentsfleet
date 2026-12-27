@@ -56,8 +56,8 @@ function orbitBallPoint(state, radius) {
   return {x,y:state.y>=7 ? orbitField.bottom-radius : orbitY(state.y)};
 }
 function drawOrbitCourt(canvas, backdrop, game, scene) {
-  const box=canvas.getBoundingClientRect();
-  const width=Math.round(box.width*devicePixelRatio),height=Math.round(box.height*devicePixelRatio);
+  const {width:displayWidth,height:displayHeight}=scene.size;
+  const width=Math.round(displayWidth*devicePixelRatio),height=Math.round(displayHeight*devicePixelRatio);
   if(!width || !height)return;
   if(canvas.width!==width || canvas.height!==height){canvas.width=width;canvas.height=height;}
   const g=canvas.getContext('2d');
@@ -67,7 +67,7 @@ function drawOrbitCourt(canvas, backdrop, game, scene) {
   const rect=(x,y,w,h,color)=>{g.fillStyle=color;g.fillRect(Math.round(x),Math.round(y),w,h);};
   const {left,top,right,bottom}=orbitField;
   if(scene.opening!==null)drawOrbitLaunch(g,scene.opening,left,top,right-left,bottom-top);
-  const unit=Math.max(3,Math.ceil(1200/box.width)),radius=3*unit;
+  const unit=Math.max(3,Math.ceil(1200/displayWidth)),radius=3*unit;
   const [starX,starY]=orbitStars[game.target], sx=orbitX(starX), sy=orbitY(starY);
   const su=Math.max(3,Math.round(radius/2.2));
   rect(sx-su,sy-4*su,2*su,8*su,'#e5a246');rect(sx-4*su,sy-su,8*su,2*su,'#edac50');

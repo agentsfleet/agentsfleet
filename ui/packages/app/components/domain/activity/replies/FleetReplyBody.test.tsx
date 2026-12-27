@@ -54,9 +54,15 @@ afterEach(cleanup);
 it("settles partial Markdown without losing leading code indentation or remounting a finished paragraph", async () => {
   const prefix = "    echo first\n\nReady\n\n";
   const view = render(<Transcriptless status="received" text={prefix + "**steady"} />);
-  const paragraph = await screen.findByText("Ready");
+  // Only Streamdown repairs an unfinished emphasis marker. Wait for the live
+  // renderer before checking that a completed paragraph survives later chunks.
+  await screen.findByText("steady", {selector: "strong"});
+  const paragraph = screen.getByText("Ready");
   expect(view.container.querySelector("pre code")?.textContent).toContain("echo first");
-  const final = prefix + "**steady**\n\n|a|b|\n|:-|--:|\n|1|2|";
+  view.rerender(<Transcriptless status="received" text={prefix + "**steady** and growing"} />);
+  await screen.findByText("and growing", {exact: false});
+  expect(screen.getByText("Ready")).toBe(paragraph);
+  const final = prefix + "**steady** and growing\n\n|a|b|\n|:-|--:|\n|1|2|";
   view.rerender(<Transcriptless status="processed" text={final} />);
   await screen.findByRole("table");
   expect(screen.getByText("Ready")).toBe(paragraph);

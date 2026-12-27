@@ -137,7 +137,7 @@ test("a refused multipart send keeps its draft and resends the same file", async
     const blob = form.get("request") as Blob;
     const file = form.get("file") as File;
     sent.push({message: JSON.parse(await blob.text()), bytes: Buffer.from(await file.arrayBuffer()), filename: file.name});
-    if (sent.length === 1) return route.fulfill({status: 503, json: {user_message: "Upload storage is unavailable"}});
+    if (sent.length === 1) return route.fulfill({status: 503, json: {error_code: "UZ-AGT-028", user_message: "Upload storage is unavailable"}});
     await route.fulfill({status: 202, json: {
       status: "accepted", turn_id: "01924f4e-0000-7000-8000-00000000fee7", replayed: false, disposition: "started",
     }});
@@ -154,7 +154,9 @@ test("a refused multipart send keeps its draft and resends the same file", async
   if (!message) throw new Error("Expected third research follow-up");
   await form.getByRole("textbox").fill(message);
   await form.getByRole("button", {name: "Send", exact: true}).click();
-  await expect(form.getByText("Upload storage is unavailable")).toBeVisible();
+  await expect(form).toContainText("Couldn’t upload picture.png.");
+  await expect(form.getByText("Your draft is saved in this tab.")).toBeVisible();
+  await expect(form).not.toContainText("Upload storage is unavailable");
   await expect(form.getByRole("textbox")).toHaveValue(message);
   await expect(form.getByTitle("picture.png")).toBeVisible();
   await expect(form.getByRole("button", {name: "Try again"})).toHaveAccessibleDescription(/picture\.png/);

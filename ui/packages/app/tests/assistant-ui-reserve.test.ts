@@ -47,7 +47,6 @@ function mounted() {
   return {getState, viewport};
 }
 
-// Value: a burst of streamed mutations must read layout once per frame, while resize corrections remain immediate.
 it("coalesces streamed mutations into one layout pass", () => {
   const {getState} = mounted();
   expect(getState).toHaveBeenCalledTimes(1);
@@ -58,12 +57,19 @@ it("coalesces streamed mutations into one layout pass", () => {
   expect(getState).toHaveBeenCalledTimes(2);
 });
 
-it("applies a viewport resize before waiting for another frame", () => {
+it("sizes the space below a short reply to the latest viewport height", () => {
   const {getState, viewport} = mounted();
-  Object.defineProperty(viewport, "clientHeight", {value: 300});
-  resized();
-  expect(getState).toHaveBeenCalledTimes(2);
-  expect(frames.size).toBe(0);
+  frame();
+  getState.mockClear();
+  const reserve = viewport.querySelector<HTMLElement>("[data-aui-top-anchor-reserve]");
+  expect(reserve?.style.height).toBe("60px");
+  for (const height of [300, 460]) {
+    Object.defineProperty(viewport, "clientHeight", {value: height});
+    resized();
+  }
+  frame();
+  expect(getState).toHaveBeenCalledTimes(1);
+  expect(reserve?.style.height).toBe("120px");
 });
 
 it("cancels queued streaming work when the thread unmounts", () => {

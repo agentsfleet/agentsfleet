@@ -13,6 +13,9 @@ import { useOpenAtLatest } from "./useOpenAtLatest";
 // Deferred message rows need extra room for the offset Copy button's ring.
 // The composer only needs the ring itself, leaving five touch targets at 320px.
 const CHAT_INSET = "px-xl summary:px-chat-inset";
+// Keep two lines, sender and top inset in view. Longer prompts still
+// leave the last 6em above the answer (the library default).
+const SEND_CLAMP = {tallerThan: "12em"};
 const LOG_INSET = "narrow-phone:px-[calc(var(--sp-sm)+var(--focus-ring-reach))]";
 const COMPOSER_INSET = "narrow-phone:px-[var(--focus-ring-reach)]";
 
@@ -54,7 +57,8 @@ export function ChatThread({children, footer, label, testId, question, centered 
     <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col gap-0 overflow-clip bg-background [container-type:size]",
       centered && "[--max-w-chat:var(--max-w-new-fleet)] [--chat-input-height:var(--new-fleet-input-height)] summary:[--chat-inset:var(--sp-3xl)]")}>
       {summary && (headerSlot ? createPortal(controls, headerSlot) : controls)}
-      <ThreadPrimitive.Viewport ref={viewport} turnAnchor="top" autoScroll={false} scrollToBottomOnInitialize={false}
+      <ThreadPrimitive.Viewport ref={viewport} turnAnchor="top" topAnchorMessageClamp={SEND_CLAMP}
+        autoScroll={false} scrollToBottomOnInitialize={false}
         onScroll={readAtStart} onTouchMove={readAtStart} onWheel={event => {if (event.deltaY < 0) readAtStart(event);}}
         role="presentation" className={cn("fleet-thread-viewport flex min-h-0 flex-1 flex-col overflow-y-auto [container-type:size]", columns &&
           "with-summary summary:grid summary:grid-rows-[1fr_auto]")}>

@@ -27,6 +27,7 @@ const BRANCHES = {
 
 const VIEWPORTS = [
   { key: "1440", width: 1440, height: 900 },
+  { key: "320", width: 320, height: 650 },
   { key: "375", width: 375, height: 812 },
   // 200% browser zoom on a 1440×900 desktop viewport corresponds to a 720×450 CSS layout viewport.
   { key: "zoom200", width: 720, height: 450 },
@@ -117,6 +118,7 @@ test("global Search, repo picker, and Configure branches match geometry across t
       await page.getByRole("button", { name: /^Choose repositories/ }).click();
       const repoSearch = page.getByRole("searchbox", { name: "Search GitHub repositories" });
       await expect(repoSearch).toBeVisible();
+      await expect(page.getByRole("checkbox")).toHaveCount(REPOS.items.length);
       await expect(repoSearch).toBeFocused();
       await repoSearch.press("ArrowUp");
       await expect(page.getByRole("checkbox").last()).toBeFocused();
@@ -221,3 +223,123 @@ test("filtered pages keep selections visible after clearing search and reject co
   await page.getByRole("button", {name: "Done"}).click();
   await expect(page.getByRole("button", {name: /^Choose repositories/})).toContainText("other/tools");
 });
+
+test("repository picker stays anchored through first load, filtering, selection and reopening", async ({page, chatProbe, isMobile}) => {
+  const first = Promise.withResolvers<void>();
+  const refresh = Promise.withResolvers<void>();
+  let requests = 0;
+  await page.route("**/live/v1/tenants/me/apps/github/repositories?*", async route => {
+    await (++requests === 1 ? first : refresh).promise;
+    await route.fulfill({json: REPOS});
+  });
+  await page.goto(`${chatProbe}?newFleet=1`);
+  const picker = pickerControls(page, isMobile);
+  const {trigger, item, dialog, draft, done, search, capture, geometry} = picker;
+  await draft.getByRole("textbox").fill("Review the release");
+  await page.evaluate(() => document.fonts.ready);
+  await checkTriggerSpace(page);
+  const original = await watchComposer(page);
+  await trigger.click();
+  await expect(dialog.getByText("Loading repositories…")).toBeVisible();
+  await capture("loading");
+  await expect(draft).not.toHaveAttribute("data-disappeared", "true");
+  await expect(search).toBeFocused();
+  await expect(done).toBeDisabled();
+  const loading = await geometry();
+  await search.fill("platform");
+  first.resolve();
+  await expect(item).toBeVisible();
+  await expect(search).toBeFocused();
+  expect(await geometry()).toEqual(loading);
+  await search.press("Enter");
+  await expect(item).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(item).toBeChecked();
+  await capture("checked");
+  await search.fill("not-found");
+  await expect(dialog.getByText("No matching repositories.")).toBeVisible();
+  await expect(dialog.getByText("1 selected")).toBeVisible();
+  expect(await geometry()).toEqual(loading);
+  await done.click();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName("Choose repositories, selected agentsfleet/platform-images");
+  expect(await draft.boundingBox()).toEqual(original);
+  await checkReopening(page, picker, refresh.resolve, loading);
+  await checkTriggerSpace(page);
+  await expect(draft.getByRole("textbox")).toHaveValue("Review the release");
+  await expect.poll(() => requests).toBe(4);
+});
+
+function pickerControls(page: Page, isMobile: boolean) {
+  const trigger = page.getByRole("button", {name: /^Choose repositories/});
+  const dialog = page.getByRole("dialog", {name: "Choose repositories"});
+  const search = dialog.getByRole("searchbox");
+  const done = dialog.getByRole("button", {name: "Done"});
+  const draft = page.locator("#fleet-steer-composer");
+  const capture = async (stage: string) => {
+    if (process.env.CAPTURE_PARITY_DIR) await page.screenshot({
+      scale: "css", animations: "disabled", path: join(process.env.CAPTURE_PARITY_DIR, `picker-${isMobile ? "phone" : "desktop"}-${stage}.png`),
+    });
+  };
+  const item = dialog.getByRole("checkbox", {name: "agentsfleet/platform-images"});
+  const geometry = async () => Promise.all([dialog, search, done, draft].map(node => node.boundingBox()));
+  return {trigger, item, dialog, draft, done, search, capture, geometry};
+}
+
+async function watchComposer(page: Page) {
+  const draft = page.locator("#fleet-steer-composer");
+  const original = await draft.boundingBox();
+  // An outer Suspense fallback can replace the entire composer for just one frame.
+  await draft.evaluate(form => {
+    new MutationObserver(() => {
+      if (!form.getClientRects().length) form.dataset.disappeared = "true";
+    }).observe(document.body, {attributes: true, attributeFilter: ["style"], childList: true, subtree: true});
+  });
+  return original;
+}
+
+type Picker = ReturnType<typeof pickerControls>;
+async function checkReopening(page: Page, picker: Picker, resolve: () => void, loading: Awaited<ReturnType<Picker["geometry"]>>) {
+  const {trigger, item, dialog, search, capture, geometry} = picker;
+  await trigger.press("Enter");
+  await expect(search).toHaveValue("");
+  await expect(item).toBeChecked();
+  expect(await geometry()).toEqual(loading);
+  await item.uncheck();
+  resolve();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(REPOS.items.length);
+  await expect(item).not.toBeChecked();
+  expect(await geometry()).toEqual(loading);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Space");
+  await expect(item).toBeChecked();
+  await item.uncheck();
+  await dialog.getByRole("button", {name: "Close"}).click();
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(item).toBeChecked();
+  const overlay = page.locator('div[data-state="open"]:has(+ [role="dialog"])');
+  await overlay.click({position: {x: 4, y: 4}});
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", {name: "Configure branches"})).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(trigger).toBeFocused();
+  await capture("selected");
+}
+
+async function checkTriggerSpace(page: Page) {
+  const bar = page.locator('[data-composer-part="repositories"]');
+  const clearances = await bar.evaluate(node => {
+    const top = node.getBoundingClientRect().top;
+    const composer = node.nextElementSibling;
+    if (!composer) throw new Error("Missing composer");
+    const bottom = composer.getBoundingClientRect().top;
+    return [...node.querySelectorAll("button")].map(button => {
+      const box = button.getBoundingClientRect();
+      return Math.min(box.top - top, bottom - box.bottom);
+    });
+  });
+  expect(Math.min(...clearances)).toBeGreaterThanOrEqual(6);
+}

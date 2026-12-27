@@ -1,6 +1,5 @@
 "use client";
 
-import { splitRepository } from "@/lib/git-branch";
 import type { ThreadMessage } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
@@ -12,9 +11,6 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import {
-  CaretDownIcon,
-  FolderSimpleIcon,
-  GitBranchIcon,
   GitPullRequestIcon,
   TerminalWindowIcon,
   UsersIcon,
@@ -33,7 +29,11 @@ import { FileAttachmentAdapter, messageFiles } from "@/lib/api/message-files";
 import { appsSettingsHref } from "@/lib/apps/completion";
 import { useCurrentUser } from "@/lib/auth/client";
 import { draftKey, EMPTY_DRAFT, newFleetDrafts, type DraftRepository } from "./new-fleet-drafts";
-import { ConfigureBranchesDialog, RepositoryDirectoryDialog } from "./RepositoryDialogs";
+import { DraftRepositoryBar } from "./DraftRepositoryBar";
+// NewFleetChat is itself lazy. Suspending a second time here replaces the whole
+// draft with the route spinner on the first click.
+import { ConfigureBranchesDialog } from "./ConfigureBranchesDialog";
+import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 
 const STARTERS: readonly { title: string; prompt: string }[] = starters;
 const NO_MESSAGES: readonly ThreadMessage[] = [];
@@ -103,7 +103,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     }),
     [models, draft.model, defaultModel, loading, error, open, key],
   );
-  const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
+  const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const adapter = useMemo(
     () => ({
       messages: NO_MESSAGES,
@@ -219,83 +219,24 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
             <NewFleetIntro />
           </ChatThread>
         </div>
-        <RepositoryDirectoryDialog
-          open={repoDialogOpen}
+        {repoDialogOpen && <RepositoryDirectoryDialog
+          open
           onOpenChange={setRepoDialogOpen}
           workspace={workspace}
           selected={draft.repositories}
           mode="draft"
           onCommit={commitRepositories}
           onConnectionStatus={handleConnectionStatus}
-        />
-        <ConfigureBranchesDialog
-          open={branchDialogOpen}
+        />}
+        {branchDialogOpen && <ConfigureBranchesDialog
+          open
           onOpenChange={setBranchDialogOpen}
           workspace={workspace}
           repositories={draft.repositories}
           onCommit={commitBranches}
-        />
+        />}
       </FleetModelContext>
     </AssistantRuntimeProvider>
-  );
-}
-
-/** Flush narrow repository bar sitting directly atop the New fleet composer frame. */
-function DraftRepositoryBar({
-  repositories,
-  onChooseRepos,
-  onConfigureBranches,
-}: {
-  repositories: readonly DraftRepository[];
-  onChooseRepos: () => void;
-  onConfigureBranches: () => void;
-}) {
-  const first = repositories[0]?.repository;
-  const parts = first && splitRepository(first);
-  const label = first ?? "Choose repositories";
-  const names = repositories.map((repo) => repo.repository).join(", ");
-  const extraCount = repositories.length > 1 ? repositories.length - 1 : 0;
-
-  return (
-    <div
-      data-composer-part="repositories"
-      className="-mb-[var(--radius-lg,22px)] flex min-w-0 items-center gap-sm rounded-t-lg border border-b-0 border-border bg-muted/60 px-md pt-[3px] pb-[var(--radius-lg,22px)] text-muted-foreground max-summary:px-sm"
-    >
-      <Button
-        type="button"
-        variant="ghost"
-        size="compact"
-        aria-haspopup="dialog"
-        title={names || label}
-        aria-label={`Choose repositories${names ? `, selected ${names}` : ""}`}
-        onClick={onChooseRepos}
-        className="min-h-9 max-w-[58%] min-w-0 gap-1.5 rounded-sm px-md text-label font-medium text-muted-foreground hover:bg-muted hover:text-foreground max-summary:min-h-11 max-summary:max-w-none max-summary:flex-1 max-summary:justify-start max-summary:gap-sm max-summary:px-1.5 pointer-coarse:min-h-11"
-      >
-        <FolderSimpleIcon size={16} className="shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate">
-          {parts ? <><span className="max-summary:hidden">{parts.owner}/</span>{parts.name}</> : label}
-        </span>
-        {extraCount > 0 ? (
-          <small className="shrink-0 text-eyebrow text-text-dim">+{extraCount}</small>
-        ) : null}
-        <CaretDownIcon size={16} className="shrink-0" aria-hidden="true" />
-      </Button>
-      {repositories.length > 0 ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="compact"
-          aria-haspopup="dialog"
-          aria-label="Configure branches"
-          onClick={onConfigureBranches}
-          className="min-h-9 shrink-0 gap-1.5 rounded-sm px-md text-label font-medium text-muted-foreground hover:bg-muted hover:text-foreground max-summary:min-h-11 max-summary:gap-sm max-summary:px-1.5 pointer-coarse:min-h-11"
-        >
-          <GitBranchIcon size={16} className="shrink-0" aria-hidden="true" />
-          <span className="max-summary:hidden">Configure branches</span>
-          <span className="hidden max-summary:inline">Branches</span>
-        </Button>
-      ) : null}
-    </div>
   );
 }
 

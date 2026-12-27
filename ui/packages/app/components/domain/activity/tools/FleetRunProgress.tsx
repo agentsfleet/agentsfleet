@@ -31,14 +31,14 @@ export function FleetRunProgress({progress, indices, running, turnId}: {turnId?:
       <ul className="divide-y divide-border-subtle">
         {agents.map(({id, state, assignment, report, assignmentCallId, reportCallId}) => <li key={id} className="min-w-0 border-s-2 border-[var(--mention)] px-3.5 py-xs">
           <div className={HEADER}>
-            <span className="inline-flex items-center gap-md font-semibold text-[var(--mention)]"><UsersIcon size={16} className="shrink-0" aria-hidden="true" />Subagent {id}</span>
+            <span className="inline-flex items-center gap-md font-semibold text-[var(--mention)]"><UsersIcon size={16} className="shrink-0" aria-hidden="true" />Agent {id}{assignment && " · Assignment"}</span>
             <span aria-live="polite" data-chat-loading={running && state === "running"} className={`shrink-0 text-eyebrow ${state === "running" && !running ? "text-muted-foreground" : SUBAGENT_TONE[state]}`}>
               {state === "running" && !running ? "Outcome unavailable" : SUBAGENT_STATE_LABEL[state]}
             </span>
           </div>
           {assignment ? <SubagentText text={assignment} field="assignment" turnId={turnId} callId={assignmentCallId} /> : null}
           {report ? <details className="group/report">
-            <summary className={`${PROGRESS_DISCLOSURE} summary:min-h-8`}><span className="flex-1">{state === "failed" ? "Failure details" : "Read hand-back"}</span><CaretDownIcon size={16} className="group-open/report:rotate-180" aria-hidden="true" /></summary>
+            <summary className={`${PROGRESS_DISCLOSURE} summary:min-h-8`}><span className="flex-1">{state === "failed" ? "Failure details" : "Result"}</span><CaretDownIcon size={16} className="group-open/report:rotate-180" aria-hidden="true" /></summary>
             <div className="my-sm border-s border-border ps-md"><SubagentText text={report} field="report" turnId={turnId} callId={reportCallId} /></div>
           </details> : null}
         </li>)}

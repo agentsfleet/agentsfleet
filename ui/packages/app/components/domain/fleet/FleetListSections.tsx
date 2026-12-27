@@ -41,7 +41,7 @@ import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { AccessReview } from "../approvals/ApprovalActions";
 import { useFleetLists } from "./FleetListsProvider";
 import type { DraftRepository } from "./new-fleet-drafts";
-import { RepositoryDirectoryDialog } from "./RepositoryDialogs";
+import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 
 const RecordedWakeups = dynamic(
   () => import("../schedules/RecordedWakeups").then(module => module.RecordedWakeups),
@@ -186,19 +186,19 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
       {children}
     </details>
     <output className="sr-only" aria-live="polite">{announcement}</output>
-    <RepositoryDirectoryDialog
-      open={repoDialogOpen}
+    {repoDialogOpen && <RepositoryDirectoryDialog
+      open
       onOpenChange={setRepoDialogOpen}
       workspace={lists.workspace}
       selected={draftRepos}
-      otherRepositories={repoDialogOpen ? repoItems.filter(repo => repo.provider !== "github").map(repo => repo.repository) : undefined}
+      otherRepositories={repoItems.filter(repo => repo.provider !== "github").map(repo => repo.repository)}
       mode="existing"
       onCommit={async next => {
         const refusal = await lists.syncRepositories(next);
         if (!refusal) setAnnouncement("Repository selection updated.");
         return refusal;
       }}
-    />
+    />}
     {review && <AccessReview key={review} workspace={lists.workspace} fleet={lists.fleet} gateId={review}
       close={() => setReview(null)} reload={lists.reloadAccess} />}
     {pending && dialog && <ConfirmDialog open onOpenChange={() => setPending(null)} title={dialog.title}

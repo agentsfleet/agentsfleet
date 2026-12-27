@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { frames } from "./fixtures/turn-frames";
 import { test } from "./fixtures/chat-probe";
 import { checkCompaction, checkFailureLayout, checkProviderFailure, checkStartAndThinking, checkWidth } from "./fixtures/conversation-parity";
 import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
@@ -41,16 +42,6 @@ async function spritePixels(sprite: Locator) {
   }, png.toString("base64"));
 }
 
-async function frames(page: Page, chatProbe: string) {
-  const transport = chatProbe + "/fixture/conversation/frames";
-  await expect.poll(async () => (await (await page.request.get(transport)).json()).readers).toBeGreaterThan(0);
-  return async (kind: string, data: object) => {
-    const res = await page.request.post(transport, {data: {kind, turn_id: turn, fencing_token: "1", ...data}});
-    expect(res.ok()).toBe(true);
-    expect((await res.json()).readers).toBeGreaterThan(0);
-  };
-}
-
 function senderLayout(header: Locator) {
   return header.evaluate(node => {
     const rect = node.getBoundingClientRect();
@@ -81,7 +72,7 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   await Promise.all([page.goto(chatProbe + "?restoreChat=1"), ref.goto(prototype.replace("linkwarden-restore", "chat-outcomes"))]);
   await Promise.all([theme(page, mode), theme(ref, mode)]);
   await ref.locator(".fleet-example-group > summary").filter({hasText: "Chat states"}).press("Enter");
-  const send = await frames(page, chatProbe);
+  const send = await frames(page, chatProbe, turn);
   const sample = (state: string) => ref.locator(`[data-embedded-case="chat-${state}"] .assistant-turn`);
   const reply = page.getByRole("log", {name: "Chat"}).locator('[data-role="assistant"]').last();
   const sprite = reply.locator(".chat-mini-guffy");
@@ -175,7 +166,7 @@ for (const mode of ["light", "dark"]) test(`starting, thinking and provider inte
   await Promise.all([theme(page, mode), theme(ref, mode)]);
   await ref.locator(".fleet-example-group > summary").filter({hasText: "Chat states"}).press("Enter");
   const sample = ref.locator('[data-embedded-case="chat-running"]');
-  const send = await frames(page, chatProbe);
+  const send = await frames(page, chatProbe, turn);
   const chat = page.getByRole("log", {name: "Chat"});
   const reply = chat.locator('[data-role="assistant"]').last();
   const draft = page.getByRole("form", {name: "Chat composer"}).getByRole("textbox");
@@ -245,7 +236,7 @@ test("the operator’s accepted message shows confirmed work, keeps a partial an
   await page.route("**/fleets/*/messages", route => route.fulfill({status: 202, json: {turn_id: turn, status: "accepted", disposition: "started", replayed: false}}));
   await page.route("**/fleets/*/turns/" + turn, route => route.fulfill({json: complete ? stopped : {...row, status: "received", response_text: null}}));
   await page.goto(chatProbe + "?restoreChat=1");
-  const send = await frames(page, chatProbe);
+  const send = await frames(page, chatProbe, turn);
   const input = page.getByRole("form", {name: "Chat composer"}).getByRole("textbox");
   await input.fill(request);
   await Promise.all([page.waitForResponse(res => res.request().method() === "POST" && res.url().endsWith("/messages")), input.press("Enter")]);
@@ -283,7 +274,7 @@ for (const mode of ["light", "dark"]) test(`reconnection requires fresh tool evi
   await page.route("**/fleets/*/turns/" + turn, route => route.fulfill({json: complete ? failed : {...row, status: "received", response_text: null}}));
   await page.goto(chatProbe + "?restoreChat=1");
   await theme(page, mode);
-  const send = await frames(page, chatProbe);
+  const send = await frames(page, chatProbe, turn);
   const reply = page.getByRole("log", {name: "Chat"}).locator('[data-role="assistant"]').last();
   const sprite = reply.locator(".chat-mini-guffy");
   await send("turn_received", {actor: row.actor, event_type: "chat", message: request, created_at: at});
