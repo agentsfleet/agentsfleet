@@ -106,6 +106,16 @@ async fn verify_expiry_bulk_reaps(
     .await
     .expect("expire host heartbeat");
 
+    let due_probe = fixture
+        .runners
+        .next_connection_expiry()
+        .await
+        .expect("probe expired connection");
+    assert!(
+        due_probe.is_due(),
+        "expired open connection must report is_due()=true: {due_probe:?}"
+    );
+
     let summary = fixture
         .runners
         .reap_expired_connections(TEST_RUN_NANOS_PER_SEC)

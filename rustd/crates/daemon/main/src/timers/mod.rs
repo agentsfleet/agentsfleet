@@ -20,6 +20,10 @@ use async_trait::async_trait;
 use crate::plane::ServingPlane;
 use crate::supervisor::Supervisor;
 
+mod expiry;
+
+use self::expiry::{ExpiryProbe, earliest_connection_expiry};
+
 /// Supervised task name for the PostgreSQL timer dispatcher.
 pub const TIMER_DISPATCHER: &str = "cron:timers";
 
@@ -38,49 +42,6 @@ struct DaemonTimerHandler {
     durable_tasks: DurableTasks,
     gateway: Gateway,
     bus: afd_bus::Handle,
-}
-
-impl DaemonTimerHandler {
-    async fn handle_expiry_reaper(&self) -> TimerOutcome {
-        let mut wake_fleets = std::collections::BTreeSet::new();
-        let mut had_error = false;
-        match self
-            .runners
-            .reap_expired_connections(afd_billing::RUN_NANOS_PER_SEC)
-            .await
-        {
-            Ok(outcome) => {
-                wake_fleets.extend(outcome.fleets);
-            }
-            Err(error) => {
-                had_error = true;
-                warn_timer_err("timer_connection_expiry_reaper_failed", &error);
-            }
-        }
-        match self.runs.reap_expired_runs().await {
-            Ok(fleets) => {
-                wake_fleets.extend(fleets);
-            }
-            Err(error) => {
-                had_error = true;
-                warn_timer_err("timer_expiry_reaper_failed", &error);
-            }
-        }
-        let wake_gateway = !wake_fleets.is_empty();
-        for fleet_id in wake_fleets {
-            afd_bus::wake::publish(&self.bus, fleet_id).await;
-        }
-        if wake_gateway {
-            self.gateway.recheck();
-        }
-        let now = af_core::clock::now();
-        match earliest_connection_expiry(&self.runners, &self.runs).await {
-            ExpiryProbe::Next(next_expiry) => next_system_outcome(now, next_expiry, had_error),
-            ExpiryProbe::Failed => {
-                TimerOutcome::RescheduleAt(af_core::clock::after(now, SYSTEM_RETRY_BACKOFF))
-            }
-        }
-    }
 }
 
 fn next_system_outcome(
@@ -106,44 +67,6 @@ fn next_system_outcome(
 fn warn_timer_err(event: &'static str, error: &impl af_core::error_code::Coded) {
     let Logged { error_code, reason } = error.logged();
     tracing::warn!(event, error_code, reason);
-}
-
-fn min_optional_timestamp(
-    a: Option<jiff::Timestamp>,
-    b: Option<jiff::Timestamp>,
-) -> Option<jiff::Timestamp> {
-    match (a, b) {
-        (Some(x), Some(y)) => Some(x.min(y)),
-        (Some(x), None) | (None, Some(x)) => Some(x),
-        (None, None) => None,
-    }
-}
-
-/// Outcome of reading the earliest pending heartbeat/run expiry across runner and run tables.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ExpiryProbe {
-    /// Successfully probed both tables; holds the earliest expiry if any exists.
-    Next(Option<jiff::Timestamp>),
-    /// One of the probe queries failed (already logged with its error code).
-    Failed,
-}
-
-async fn earliest_connection_expiry(runners: &Runners, runs: &Runs) -> ExpiryProbe {
-    let conn = match runners.next_connection_expiry().await {
-        Ok(expiry) => expiry,
-        Err(error) => {
-            warn_timer_err("timer_connection_next_expiry_failed", &error);
-            return ExpiryProbe::Failed;
-        }
-    };
-    let run = match runs.next_reap_expiry().await {
-        Ok(expiry) => expiry,
-        Err(error) => {
-            warn_timer_err("timer_run_next_expiry_failed", &error);
-            return ExpiryProbe::Failed;
-        }
-    };
-    ExpiryProbe::Next(min_optional_timestamp(conn, run))
 }
 
 #[async_trait]
@@ -287,5 +210,10 @@ async fn arm_or_retry_at_boot(
 }
 
 #[cfg(test)]
-#[path = "timers_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod test_integration_expiry_reaper;
+
+#[cfg(test)]
+mod test_integration_timers;

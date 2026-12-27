@@ -171,5 +171,7 @@ mod test_integration_run_issue_capacity;
 mod test_integration_checkpoint_maintenance_wake;
 #[path = "test_integration_memory_capture_race.rs"]
 mod test_integration_memory_capture_race;
+#[path = "test_integration_next_reap_expiry.rs"]
+mod test_integration_next_reap_expiry;
 #[path = "test_integration_uploads/mod.rs"]
 mod test_integration_uploads;
