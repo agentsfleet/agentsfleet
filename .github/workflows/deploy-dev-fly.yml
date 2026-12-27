@@ -42,23 +42,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Load secrets from 1Password
-        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        uses: ./.github/actions/load-1p-secrets
         with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          FLY_API_TOKEN: op://${{ vars.VAULT_DEV }}/fly-api-token/credential
-          DATABASE_URL_API: op://${{ vars.VAULT_DEV }}/planetscale-dev/api-connection-string
-          DATABASE_URL_MIGRATOR: op://${{ vars.VAULT_DEV }}/planetscale-dev/migrator-connection-string
-          NATS_URL: op://${{ vars.VAULT_DEV }}/nats-dev/api-url
-          ENCRYPTION_MASTER_KEY: op://${{ vars.VAULT_DEV }}/encryption-master-key/credential
-          RUNNER_STREAM_CERTIFICATE_CHAIN: op://${{ vars.VAULT_DEV }}/agentsfleet-runner-stream/certificate-chain
-          RUNNER_STREAM_PRIVATE_KEY: op://${{ vars.VAULT_DEV }}/agentsfleet-runner-stream/private-key
-          CLERK_SECRET_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
-          CLERK_WEBHOOK_SECRET: op://${{ vars.VAULT_DEV }}/clerk-dev/webhook-secret
-          GRAFANA_OTLP_ENDPOINT: op://${{ vars.VAULT_DEV }}/grafana-dev/otlp-endpoint
-          GRAFANA_OTLP_INSTANCE_ID: op://${{ vars.VAULT_DEV }}/grafana-dev/instance-id
-          GRAFANA_OTLP_API_KEY: op://${{ vars.VAULT_DEV }}/grafana-dev/api-key
+          op-service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          refs: |
+            FLY_API_TOKEN=op://${{ vars.VAULT_DEV }}/fly-api-token/credential
+            DATABASE_URL_API=op://${{ vars.VAULT_DEV }}/planetscale-dev/api-connection-string
+            DATABASE_URL_MIGRATOR=op://${{ vars.VAULT_DEV }}/planetscale-dev/migrator-connection-string
+            NATS_URL=op://${{ vars.VAULT_DEV }}/nats-dev/api-url
+            ENCRYPTION_MASTER_KEY=op://${{ vars.VAULT_DEV }}/encryption-master-key/credential
+            RUNNER_STREAM_CERTIFICATE_CHAIN=op://${{ vars.VAULT_DEV }}/agentsfleet-runner-stream/certificate-chain
+            RUNNER_STREAM_PRIVATE_KEY=op://${{ vars.VAULT_DEV }}/agentsfleet-runner-stream/private-key
+            CLERK_SECRET_KEY=op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
+            CLERK_WEBHOOK_SECRET=op://${{ vars.VAULT_DEV }}/clerk-dev/webhook-secret
+            GRAFANA_OTLP_ENDPOINT=op://${{ vars.VAULT_DEV }}/grafana-dev/otlp-endpoint
+            GRAFANA_OTLP_INSTANCE_ID=op://${{ vars.VAULT_DEV }}/grafana-dev/instance-id
+            GRAFANA_OTLP_API_KEY=op://${{ vars.VAULT_DEV }}/grafana-dev/api-key
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master, 2026-04-08
       - name: Ensure OTLP collector, NATS cluster, and daemon secrets in parallel
         # The collector and NATS cluster must be serving BEFORE `agentsfleetd-dev`

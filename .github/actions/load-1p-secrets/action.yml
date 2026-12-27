@@ -1,0 +1,199 @@
+name: Load batched secrets from 1Password items
+description: >
+  Parse ENV_VAR=op://vault/item/field mappings, group them by unique
+  (vault, item), fetch each item once via `op item get --format json --reveal`
+  instead of calling `op read` per variable, retry rate-limit (HTTP 429)
+  responses with jittered exponential backoff, mask every line, and export to
+  GITHUB_ENV without writing secrets to disk.
+
+inputs:
+  op-service-account-token:
+    description: 1Password service-account token
+    required: true
+  refs:
+    description: >
+      Newline-separated ENV_VAR=op://vault/item/field (or
+      ENV_VAR=op://vault/item/section/field) mappings to export.
+    required: true
+  jitter-max-seconds:
+    description: Optional random initial delay ceiling (0..N seconds) to spread matrix bursts
+    required: false
+    default: '0'
+
+runs:
+  using: composite
+  steps:
+    - uses: 1password/install-cli-action@1a3160d5e9de1ae0803eaa08a88746f5ae3daa50 # v4.1.0
+
+    - name: Fetch unique 1Password items and export masked fields
+      shell: bash
+      env:
+        OP_SERVICE_ACCOUNT_TOKEN: ${{ inputs.op-service-account-token }}
+        OP_REFS: ${{ inputs.refs }}
+        JITTER_MAX_SECONDS: ${{ inputs.jitter-max-seconds }}
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import json
+        import os
+        import random
+        import re
+        import secrets
+        import subprocess
+        import sys
+        import time
+
+        ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+        RATE_LIMIT_RE = re.compile(r"too many requests|rate.?limit|429", re.IGNORECASE)
+        BACKOFF_SECONDS = (5, 15, 30, 60, 120)
+        ITEM_PACING_SECONDS = 0.2
+
+        token = os.environ.get("OP_SERVICE_ACCOUNT_TOKEN", "").strip()
+        raw_refs = os.environ.get("OP_REFS", "")
+        jitter_raw = os.environ.get("JITTER_MAX_SECONDS", "0").strip() or "0"
+
+        if not token:
+            sys.exit("load-1p-secrets: OP_SERVICE_ACCOUNT_TOKEN is empty")
+
+        try:
+            jitter_max = float(jitter_raw)
+        except ValueError:
+            sys.exit(f"load-1p-secrets: invalid jitter-max-seconds '{jitter_raw}'")
+        if jitter_max < 0:
+            sys.exit(f"load-1p-secrets: jitter-max-seconds must be >= 0 (got {jitter_raw})")
+
+        # Ordered list of (env_name, vault, item, section_or_none, field_label)
+        entries: list[tuple[str, str, str, str | None, str]] = []
+        unique_items: list[tuple[str, str]] = []
+        seen_items: set[tuple[str, str]] = set()
+        seen_envs: set[str] = set()
+
+        for raw_line in raw_refs.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "=" not in line:
+                sys.exit(f"load-1p-secrets: invalid mapping line '{line}' (expected ENV_VAR=op://...)")
+            env_name, ref = (part.strip() for part in line.split("=", 1))
+            if not ENV_NAME_RE.match(env_name):
+                sys.exit(f"load-1p-secrets: invalid environment variable name '{env_name}'")
+            if env_name in seen_envs:
+                sys.exit(f"load-1p-secrets: duplicate environment variable '{env_name}'")
+            seen_envs.add(env_name)
+            if not ref.startswith("op://"):
+                sys.exit(f"load-1p-secrets: mapping for '{env_name}' must start with op://")
+            parts = ref[len("op://"):].split("/")
+            if len(parts) == 3 and all(parts):
+                vault, item_name, field_name = parts
+                section_name = None
+            elif len(parts) == 4 and all(parts):
+                vault, item_name, section_name, field_name = parts
+            else:
+                sys.exit(
+                    f"load-1p-secrets: invalid op:// reference for '{env_name}' "
+                    "(expected op://vault/item/field or op://vault/item/section/field)"
+                )
+            entries.append((env_name, vault, item_name, section_name, field_name))
+            key = (vault, item_name)
+            if key not in seen_items:
+                seen_items.add(key)
+                unique_items.append(key)
+
+        if not entries:
+            sys.exit("load-1p-secrets: no ENV_VAR=op://... mappings provided")
+
+        if jitter_max > 0:
+            initial_delay = random.uniform(0.0, jitter_max)
+            print(f"load-1p-secrets: staggering fetch of {len(unique_items)} item(s) by {initial_delay:.1f}s")
+            time.sleep(initial_delay)
+
+        def fetch_item(vault: str, item_name: str) -> list[dict]:
+            cmd = ["op", "item", "get", item_name, "--vault", vault, "--format", "json", "--reveal"]
+            max_attempts = len(BACKOFF_SECONDS) + 1
+            for attempt in range(1, max_attempts + 1):
+                proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                if proc.returncode == 0:
+                    try:
+                        payload = json.loads(proc.stdout)
+                    except json.JSONDecodeError as exc:
+                        sys.exit(f"load-1p-secrets: failed to parse op JSON for {vault}/{item_name}: {exc}")
+                    if not isinstance(payload, dict) or not isinstance(payload.get("fields"), list):
+                        sys.exit(f"load-1p-secrets: unexpected op JSON shape for {vault}/{item_name}")
+                    return [f for f in payload["fields"] if isinstance(f, dict)]
+
+                stderr = (proc.stderr or "").strip()
+                if RATE_LIMIT_RE.search(stderr) and attempt < max_attempts:
+                    delay = BACKOFF_SECONDS[attempt - 1] + random.uniform(0.0, 5.0)
+                    print(
+                        f"load-1p-secrets: rate-limited fetching {vault}/{item_name} "
+                        f"(attempt {attempt}/{max_attempts}); retrying in {delay:.1f}s...",
+                        file=sys.stderr,
+                    )
+                    time.sleep(delay)
+                    continue
+
+                print(
+                    f"load-1p-secrets: op item get failed for {vault}/{item_name} "
+                    f"(exit {proc.returncode}): {stderr}",
+                    file=sys.stderr,
+                )
+                sys.exit(proc.returncode or 1)
+            sys.exit(f"load-1p-secrets: exhausted retries for {vault}/{item_name}")
+
+        item_fields: dict[tuple[str, str], list[dict]] = {}
+        for idx, (vault, item_name) in enumerate(unique_items):
+            if idx > 0:
+                time.sleep(ITEM_PACING_SECONDS)
+            item_fields[(vault, item_name)] = fetch_item(vault, item_name)
+
+        def resolve_field(
+            vault: str, item_name: str, section_name: str | None, field_name: str
+        ) -> str:
+            fields = item_fields[(vault, item_name)]
+            if section_name is not None:
+                pool = [
+                    f for f in fields
+                    if isinstance(f.get("section"), dict)
+                    and (
+                        f["section"].get("label") == section_name
+                        or f["section"].get("id") == section_name
+                    )
+                ]
+                spec = f"{section_name}/{field_name}"
+            else:
+                pool = fields
+                spec = field_name
+
+            for key in ("label", "id"):
+                exact = [f for f in pool if f.get(key) == field_name]
+                if len(exact) == 1:
+                    val = exact[0].get("value")
+                    if isinstance(val, str) and val != "":
+                        return val
+                    sys.exit(f"load-1p-secrets: field '{spec}' on {vault}/{item_name} is empty")
+                if len(exact) > 1:
+                    sys.exit(f"load-1p-secrets: ambiguous field '{spec}' on {vault}/{item_name}")
+
+            sys.exit(f"load-1p-secrets: field '{spec}' not found on {vault}/{item_name}")
+
+        resolved = [
+            (env_name, resolve_field(vault, item_name, section_name, field_name))
+            for env_name, vault, item_name, section_name, field_name in entries
+        ]
+
+        github_env = os.environ["GITHUB_ENV"]
+        with open(github_env, "a", encoding="utf-8") as env_file:
+            for env_name, value in resolved:
+                # Mask every non-empty line before writing to GITHUB_ENV.
+                for part in value.splitlines() or [value]:
+                    if part:
+                        print(f"::add-mask::{part}", flush=True)
+                delim = f"OP_EOF_{secrets.token_hex(16)}"
+                env_file.write(f"{env_name}<<{delim}\n{value}\n{delim}\n")
+
+        names = ", ".join(env_name for env_name, _ in resolved)
+        print(
+            f"load-1p-secrets: exported {len(resolved)} masked variable(s) "
+            f"from {len(unique_items)} unique item(s): {names}"
+        )
+        PY

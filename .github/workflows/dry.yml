@@ -53,13 +53,13 @@ jobs:
         with:
           working-directory: ui/packages/app
       - name: Load Clerk dev keys from 1Password
-        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        uses: ./.github/actions/load-1p-secrets
         with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
-          CLERK_SECRET_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
+          op-service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          jitter-max-seconds: '8'
+          refs: |
+            NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
+            CLERK_SECRET_KEY=op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
       - name: Run app dry lane (shard ${{ matrix.shard }}/4)
         env:
           AF_DRY_PROD_SERVER: '1'

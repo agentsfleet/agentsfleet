@@ -593,15 +593,15 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Load the CI R2 bucket from 1Password
         if: matrix.part.r2
-        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        uses: ./.github/actions/load-1p-secrets
         with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          AGENTSFLEET_R2_CI_ACCOUNT_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/account-id
-          AGENTSFLEET_R2_CI_BUCKET: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/bucket
-          AGENTSFLEET_R2_CI_ACCESS_KEY_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/access-key-id
-          AGENTSFLEET_R2_CI_SECRET_ACCESS_KEY: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/secret-access-key
+          op-service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          jitter-max-seconds: '6'
+          refs: |
+            AGENTSFLEET_R2_CI_ACCOUNT_ID=op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/account-id
+            AGENTSFLEET_R2_CI_BUCKET=op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/bucket
+            AGENTSFLEET_R2_CI_ACCESS_KEY_ID=op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/access-key-id
+            AGENTSFLEET_R2_CI_SECRET_ACCESS_KEY=op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/secret-access-key
       - name: Measure ${{ matrix.part.label }}
         env:
           TARGET: ${{ matrix.part.target }}
