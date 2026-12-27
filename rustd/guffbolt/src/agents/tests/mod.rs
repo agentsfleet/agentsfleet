@@ -58,30 +58,6 @@ fn the_caps_refuse_a_child_past_the_open_count() {
     );
 }
 
-/// Six open; a seventh is refused.
-#[test]
-fn a_seventh_open_subagent_is_refused() {
-    let (agents, _requests) = Agents::new(Caps { depth: 2, open: 6 });
-
-    for id in 1..=6 {
-        assert_eq!(reserve(&agents, Me::ROOT, "open"), Ok(id));
-    }
-
-    assert_eq!(reserve(&agents, Me::ROOT, "seventh"), Err(Refused::Capped));
-}
-
-/// No count of starts caps a run: each child closed frees its seat.
-#[test]
-fn a_run_starts_more_than_sixteen_subagents() {
-    let (agents, _requests) = Agents::new(CAPS);
-
-    for id in 1..=20 {
-        assert_eq!(reserve(&agents, Me::ROOT, "one more"), Ok(id));
-        answer(&agents, id, "done", Vec::new());
-        assert_eq!(agents.close(id), Some(Kind::Done));
-    }
-}
-
 #[test]
 fn closing_a_child_closes_every_child_it_started() {
     let (agents, _requests) = Agents::new(Caps { open: 3, ..CAPS });

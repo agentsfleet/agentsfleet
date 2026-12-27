@@ -89,17 +89,10 @@ pub async fn open_analytics(
 mod tests {
     use std::sync::Arc;
 
-    use super::{PostHogAnalyticsKey, StoredPostHogBag, announce_identity, open_analytics};
-    use crate::identity::Identity;
+    use super::{PostHogAnalyticsKey, StoredPostHogBag, open_analytics};
     use af_crypto::entropy::Entropy;
     use af_crypto::secret::Kek;
     use afd_vault::bag::{Bag as _, BagFault};
-
-    #[test]
-    fn an_unconfigured_identity_is_announced_as_a_reduced_surface() {
-        af_core::test_util::trace::install_subscriber();
-        announce_identity(&Identity::unconfigured());
-    }
 
     #[test]
     fn posthog_bag_schema_accepts_non_empty_api_key_and_rejects_missing_or_blank() {

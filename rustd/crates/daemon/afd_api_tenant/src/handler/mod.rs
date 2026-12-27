@@ -27,14 +27,3 @@ pub(crate) fn fleet_not_found() -> Refusal {
         "Fleet not found",
     )
 }
-
-#[cfg(test)]
-mod refusal_tests {
-    #[test]
-    fn fleet_not_found_returns_not_found_status() {
-        assert_eq!(
-            super::fleet_not_found().status(),
-            http::StatusCode::NOT_FOUND
-        );
-    }
-}

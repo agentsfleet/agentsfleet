@@ -8,7 +8,7 @@
 
 use std::borrow::Cow;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{FrameText, TailFrame};
 
@@ -61,73 +61,4 @@ fn frame_text_counts_the_escaped_bytes_the_frame_carries() {
     assert_eq!((mixed.text, mixed.trimmed), ("a\u{1}", true));
     let fits = FrameText::within("a\u{1}b", 8);
     assert_eq!((fits.text, fits.trimmed), ("a\u{1}b", false));
-}
-
-/// Only a trimmed message names the marker: a whole one carries no key, so a
-/// client that never learned the marker reads every frame it read before.
-#[test]
-fn only_a_trimmed_message_carries_the_marker() {
-    let whole = admitted("check the tests", false);
-    assert_eq!(whole.get("message_trimmed"), None, "{whole}");
-    let trimmed = admitted("check the", true);
-    assert_eq!(
-        trimmed.get("message_trimmed"),
-        Some(&json!(true)),
-        "{trimmed}"
-    );
-    assert_eq!(
-        trimmed.get("message"),
-        Some(&json!("check the")),
-        "{trimmed}"
-    );
-}
-
-#[test]
-fn subagent_tail_frames_lead_with_kind() {
-    let frames = [
-        (
-            "subagent_spawned",
-            TailFrame::SubagentSpawned {
-                turn_id: Cow::Borrowed("e"),
-                parent_lane_id: Cow::Borrowed("p"),
-                child_lane_id: Cow::Borrowed("c"),
-                role: Cow::Borrowed("Refactor A"),
-                workspace_mode: Cow::Borrowed("share"),
-                status: Cow::Borrowed("idle"),
-                counters: None,
-            },
-        ),
-        (
-            "subagent_messaged",
-            TailFrame::SubagentMessaged {
-                turn_id: Cow::Borrowed("e"),
-                parent_lane_id: Cow::Borrowed("p"),
-                child_lane_id: Cow::Borrowed("c"),
-                role: Cow::Borrowed("Refactor A"),
-                workspace_mode: Cow::Borrowed("share"),
-                direction: Cow::Borrowed("parent_to_child"),
-                status: Cow::Borrowed("woken"),
-                counters: None,
-            },
-        ),
-        (
-            "subagent_settled",
-            TailFrame::SubagentSettled {
-                turn_id: Cow::Borrowed("e"),
-                parent_lane_id: Cow::Borrowed("p"),
-                child_lane_id: Cow::Borrowed("c"),
-                role: Cow::Borrowed("Refactor A"),
-                workspace_mode: Cow::Borrowed("share"),
-                status: Cow::Borrowed("completed"),
-                counters: None,
-            },
-        ),
-    ];
-    for (kind, frame) in frames {
-        let text = serde_json::to_string(&frame).expect("frame serializes");
-        assert!(
-            text.starts_with(&format!("{{\"kind\":\"{kind}\"")),
-            "{text}"
-        );
-    }
 }

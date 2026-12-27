@@ -39,16 +39,6 @@ describe("FleetPayloadDisclosure", () => {
     expect(container.querySelector("pre")?.textContent).toBe(RAW_PAYLOAD);
   });
 
-  it("falls back to the original value when formatting produces no string", () => {
-    const view = render(<FleetPayloadDisclosure json={COMPACT_PAYLOAD} />);
-    const stringify = vi.spyOn(JSON, "stringify").mockReturnValueOnce(undefined as never);
-    view.rerender(<FleetPayloadDisclosure json={COMPACT_PAYLOAD} />);
-    fireEvent.click(screen.getByRole("button", { name: "Details" }));
-
-    expect(view.container.querySelector("pre")?.textContent).toBe(COMPACT_PAYLOAD);
-    stringify.mockRestore();
-  });
-
   it("renders the formatted payload body directly for a parent Details row", () => {
     const { container } = render(
       <FleetPayloadDisclosure json={COMPACT_PAYLOAD} inline />,

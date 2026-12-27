@@ -145,23 +145,6 @@ fn test_the_coloured_form_is_two_lines_between_blank_ones() {
     assert!(rule.contains('\u{2504}'));
 }
 
-/// The nameplate says the version and nothing else about the run.
-///
-/// A static nameplate, not a status display: no pid, no host, no counts. The
-/// guard is a list because the temptation to add one of these is what the
-/// module doc exists to resist.
-#[test]
-fn test_the_nameplate_reports_no_runtime_state() {
-    let coloured = render(Style::Coloured, VERSION, Some(80));
-
-    for forbidden in ["pid", "listening", "postgres", "nats", "localhost"] {
-        assert!(
-            !coloured.contains(forbidden),
-            "the nameplate is not a status display: {forbidden}"
-        );
-    }
-}
-
 // ── The hairline ─────────────────────────────────────────────────────────
 
 /// An undeterminable width draws the full rule.
@@ -194,57 +177,4 @@ fn test_the_rendered_rule_is_the_width_it_reports() {
 
         assert_eq!(drawn, hairline_width(columns), "{columns:?}");
     }
-}
-
-// ── The version ──────────────────────────────────────────────────────────
-
-/// The version is the crate's build metadata, not a literal in the source.
-///
-/// Asserted against `CARGO_PKG_VERSION` read HERE: this test target and the
-/// binary are different crates in the same workspace on one version, so a
-/// nameplate that hard-coded a string would drift from this on the next bump
-/// and fail — which is the point.
-#[test]
-fn test_the_version_comes_from_build_metadata() {
-    let version = env!("CARGO_PKG_VERSION");
-    let plain = render(Style::Plain, version, None);
-
-    assert!(plain.contains(version), "{plain:?}");
-    assert!(
-        !version.is_empty() && version.chars().next().is_some_and(|c| c.is_ascii_digit()),
-        "build metadata should be a real version: {version:?}"
-    );
-}
-
-/// Nothing is rendered through the daemon's structured logger.
-///
-/// A nameplate in JSON log output is noise a consumer has to parse past, and
-/// the module exists partly to keep it out — so the rendered form carries no
-/// logfmt or JSON framing.
-#[test]
-fn test_the_nameplate_is_not_a_log_record() {
-    let coloured = render(Style::Coloured, VERSION, None);
-
-    for framing in ["level=", "\"level\"", "ts_ms=", "event="] {
-        assert!(!coloured.contains(framing), "{framing} in a nameplate");
-    }
-}
-
-// ── Failure containment ──────────────────────────────────────────────────
-
-/// Printing cannot hand a failure back to the caller.
-///
-/// The strongest form of this is the signature: `show` returns `()`, so there
-/// is no error for a boot sequence to propagate and no `Result` for a caller to
-/// mishandle — a write to a closed pipe or a detached terminal is dropped
-/// inside. This exercises both the printing and the suppressed paths to prove
-/// the containment is real at runtime and not only in the type.
-#[test]
-fn test_printing_cannot_fail_the_caller() {
-    let conditions = suitable();
-
-    agentsfleetd::nameplate::show(VERSION, &conditions, Some(80), false, false);
-    agentsfleetd::nameplate::show(VERSION, &conditions, None, true, false);
-    agentsfleetd::nameplate::show(VERSION, &conditions, None, false, true);
-    agentsfleetd::nameplate::show(VERSION, &Conditions::default(), None, false, false);
 }

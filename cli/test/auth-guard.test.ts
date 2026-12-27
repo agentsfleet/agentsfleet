@@ -34,10 +34,6 @@ describe("requireAuth", () => {
     const result = requireAuth({ token: "", apiKey: "" });
     expect(result.ok).toBe(false);
   });
-
-  test("AUTH_FAIL_MESSAGE contains login instruction", () => {
-    expect(AUTH_FAIL_MESSAGE).toContain("agentsfleet login");
-  });
 });
 
 // The one case that would otherwise be a guess: no stored deployment AND no

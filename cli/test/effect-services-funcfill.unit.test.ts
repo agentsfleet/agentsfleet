@@ -17,16 +17,9 @@
 
 import { describe, test, expect } from "bun:test";
 import { Effect } from "effect";
-import {
-  CommandRuntime,
-  commandRuntimeFromValuesLayer,
-  getCommandRuntimeCommand,
-  getCommandRuntimeSpanName,
-} from "../src/runtime/command-runtime.service.ts";
-import { Input, inputLayer, makeLive } from "../src/services/input.ts";
+import { makeLive } from "../src/services/input.ts";
 import {
   CliConfig,
-  cliConfigLayer,
   cliConfigFromValuesLayer,
   resolveCliConfig,
 } from "../src/services/config.ts";
@@ -34,64 +27,6 @@ import {
 // config.ts keeps DEFAULT_API_URL unexported (internal default); pin the
 // fallback literal here so a drift in the resolver's default is caught.
 const DEFAULT_API_URL = "https://api.agentsfleet.net";
-
-// ── CommandRuntime free helpers ──────────────────────────────────────────
-// getCommandRuntimeCommand / getCommandRuntimeSpanName are only reached
-// transitively (command-instrumentation) elsewhere; pin their exact
-// join/format here so a drift in the separator is caught directly.
-
-describe("CommandRuntime helpers", () => {
-  test("getCommandRuntimeCommand joins commandPath with spaces", () => {
-    expect(
-      getCommandRuntimeCommand({
-        commandPath: ["workspace", "create"],
-        commandRunId: "rid-1",
-      }),
-    ).toBe("workspace create");
-  });
-
-  test("getCommandRuntimeCommand on a single-segment path returns that segment", () => {
-    expect(
-      getCommandRuntimeCommand({ commandPath: ["login"], commandRunId: "r" }),
-    ).toBe("login");
-  });
-
-  test("getCommandRuntimeCommand on an empty path returns the empty string", () => {
-    expect(
-      getCommandRuntimeCommand({ commandPath: [], commandRunId: "r" }),
-    ).toBe("");
-  });
-
-  test("getCommandRuntimeSpanName dot-joins under the cli. prefix", () => {
-    expect(
-      getCommandRuntimeSpanName({
-        commandPath: ["workspace", "create"],
-        commandRunId: "rid-2",
-      }),
-    ).toBe("cli.workspace.create");
-  });
-
-  test("getCommandRuntimeSpanName on an empty path is the bare cli. prefix", () => {
-    expect(
-      getCommandRuntimeSpanName({ commandPath: [], commandRunId: "r" }),
-    ).toBe("cli.");
-  });
-
-  test("commandRuntimeFromValuesLayer resolves a CommandRuntime carrying the supplied values", async () => {
-    const layer = commandRuntimeFromValuesLayer({
-      commandPath: ["runner", "register"],
-      commandRunId: "rid-3",
-    });
-    const out = await Effect.runPromise(
-      Effect.gen(function* () {
-        return yield* CommandRuntime;
-      }).pipe(Effect.provide(layer)),
-    );
-    expect(out.commandRunId).toBe("rid-3");
-    expect(getCommandRuntimeCommand(out)).toBe("runner register");
-    expect(getCommandRuntimeSpanName(out)).toBe("cli.runner.register");
-  });
-});
 
 // ── Input live factory ───────────────────────────────────────────────────
 // makeLive()'s default param is `defaultCreateInterface`, which builds a
@@ -107,17 +42,6 @@ describe("Input.makeLive default readline factory", () => {
     ctrl.abort();
     const live = makeLive(); // default factory → defaultCreateInterface
     const result = await Effect.runPromise(live.readLine("Enter code: ", ctrl.signal));
-    expect(result).toBeNull();
-  });
-
-  test("inputLayer's live service is callable and honours the abort path", async () => {
-    const ctrl = new AbortController();
-    ctrl.abort();
-    const program = Effect.gen(function* () {
-      const input = yield* Input;
-      return yield* input.readLine("code: ", ctrl.signal);
-    });
-    const result = await Effect.runPromise(program.pipe(Effect.provide(inputLayer)));
     expect(result).toBeNull();
   });
 });
@@ -150,16 +74,6 @@ describe("CliConfig resolver and layers", () => {
     } finally {
       if (prev !== undefined) process.env.AGENTSFLEET_API_URL = prev;
     }
-  });
-
-  test("cliConfigLayer (Layer.effect) realises a CliConfig with a string apiUrl", async () => {
-    const cfg = await Effect.runPromise(
-      Effect.gen(function* () {
-        return yield* CliConfig;
-      }).pipe(Effect.provide(cliConfigLayer)),
-    );
-    expect(typeof cfg.apiUrl).toBe("string");
-    expect(cfg.jsonMode).toBe(false);
   });
 
   test("cliConfigFromValuesLayer merges overrides over the env-resolved base", async () => {

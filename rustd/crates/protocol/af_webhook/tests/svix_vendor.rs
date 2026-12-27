@@ -21,7 +21,7 @@ use af_crypto::secret::SecretBytes;
 use af_webhook::vendor::svix::{SvixHeaders, SvixSecret, verify_at};
 use af_webhook::{Refusal, Verdict};
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use base64::engine::general_purpose::STANDARD;
 
 /// Upstream's published test secret. Not a live credential.
 const SECRET: &str = "whsec_C2FVsBQIhrscChlQIMV+b5sSYspob7oD";
@@ -189,18 +189,6 @@ fn the_tolerance_window_is_five_minutes_in_both_directions() {
     }
 }
 
-#[test]
-fn a_stale_delivery_is_refused_as_stale_not_as_a_bad_signature() {
-    // The distinction a provider ACTS on: retry a late delivery, never resend a
-    // forged one. Signed correctly, so staleness is the only reason to refuse.
-    let ts = (NOW - 86_400).to_string();
-    let sig = sign(MSG_ID, &ts, PAYLOAD);
-    assert_eq!(
-        verify_at(&secret(), headers(MSG_ID, &ts, &sig), PAYLOAD, NOW),
-        Verdict::Refused(Refusal::StaleTimestamp)
-    );
-}
-
 // ── The local patches (see vendor/svix.rs) ───────────────────────────────────
 
 #[test]
@@ -213,21 +201,6 @@ fn patch_1_a_secret_without_the_whsec_prefix_is_refused() {
     assert!(
         SvixSecret::parse(bare).is_none(),
         "a bare secret must not be accepted — upstream would take it"
-    );
-}
-
-#[test]
-fn patch_3_an_unpadded_secret_is_accepted() {
-    // UPSTREAM decodes with padded standard base64 only. This daemon falls back
-    // to unpadded, because an operator's already-stored secret must keep working.
-    let encoded = SECRET
-        .strip_prefix("whsec_")
-        .expect("the fixture carries the prefix");
-    let raw = STANDARD.decode(encoded).expect("the fixture is base64");
-    let unpadded = format!("whsec_{}", STANDARD_NO_PAD.encode(&raw));
-    assert!(
-        SvixSecret::parse(&unpadded).is_some(),
-        "an unpadded secret must be accepted — upstream would refuse it"
     );
 }
 

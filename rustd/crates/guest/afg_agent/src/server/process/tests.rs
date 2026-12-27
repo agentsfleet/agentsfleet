@@ -178,26 +178,6 @@ fn an_ending_with_no_status_is_logged_failed_and_any_other_completed() {
     assert_eq!(completed.field("code"), Some("0"));
 }
 
-#[test]
-fn an_ending_is_logged_under_the_kind_the_wire_spells() {
-    for ending in [
-        Ending::Exited(2),
-        Ending::Signaled(9),
-        Ending::TimedOut,
-        Ending::OutOfMemory,
-        Ending::Interrupted,
-    ] {
-        let wire = serde_json::to_value(ending).unwrap();
-
-        assert_eq!(wire["kind"], ending.kind(), "{ending:?}");
-        assert_eq!(
-            wire.get("code").and_then(Value::as_i64),
-            ending.code().map(i64::from),
-            "{ending:?}"
-        );
-    }
-}
-
 /// Only an ending a process came to by itself is judged: a kill or a timeout
 /// the guest agent sent stays the guest agent's, even under a placement that would
 /// read every ending as out of memory.

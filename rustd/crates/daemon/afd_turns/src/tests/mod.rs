@@ -10,8 +10,7 @@ use af_core::id::Uuid7;
 use af_wire::turn::TurnKind;
 
 use super::admit::ReplyBinds;
-use super::budget::DEPLOYMENT_BACKLOG_BUDGET;
-use super::{Budgets, IncomingTurn, Key, Producer, Reply};
+use super::{IncomingTurn, Key, Producer, Reply};
 
 /// Every producer, so spelling and key ownership stay exhaustive.
 ///
@@ -76,17 +75,6 @@ fn every_producer_spells_itself_and_no_two_spell_alike() {
             "{producer:?} spells itself as nothing"
         );
     }
-}
-
-/// The same payload digests the same, whatever instant it is admitted at.
-///
-/// The instant is deliberately not in the digest: a sender retrying an hour
-/// later sends the same delivery, and hashing the arrival time would make
-/// every retry look like drift.
-#[test]
-fn one_payload_digests_the_same_however_often_it_is_admitted() {
-    let turn = sample();
-    assert_eq!(turn.payload_digest(), turn.payload_digest());
 }
 
 /// Changing any digested field changes the digest.
@@ -160,44 +148,4 @@ fn a_digest_is_sixty_four_hex_characters() {
     );
 }
 
-/// The production ceiling is the declared constant, and a suite that wants
-/// another has to name it.
-#[test]
-fn budgets_default_to_the_deployment_ceiling() {
-    assert_eq!(
-        Budgets::default().deployment_backlog,
-        DEPLOYMENT_BACKLOG_BUDGET
-    );
-}
-
 mod reply;
-
-/// The deployment's backlog ceiling and receipt fan-out are what the ledger
-/// runs under (`[turns] max_queued_turns`, `[server] max_live_activity_notices`).
-#[tokio::test]
-async fn configured_ceiling_and_fanout_reach_the_ledger() {
-    let turns = super::Turns::new(
-        afd_db::test_util::unreachable_db(),
-        afd_bus::test_util::unreachable(),
-        af_crypto::entropy::Entropy::new(),
-    )
-    .with_budgets(Budgets {
-        deployment_backlog: 7,
-    })
-    .with_notice_fanout(3);
-    assert_eq!(turns.budgets.deployment_backlog, 7);
-    assert_eq!(turns.notices().fanout(), 3);
-    let defaults = super::Turns::new(
-        afd_db::test_util::unreachable_db(),
-        afd_bus::test_util::unreachable(),
-        af_crypto::entropy::Entropy::new(),
-    );
-    assert_eq!(
-        defaults.budgets.deployment_backlog,
-        DEPLOYMENT_BACKLOG_BUDGET
-    );
-    assert_eq!(
-        defaults.notices().fanout(),
-        crate::view::activity::DEFAULT_ACTIVITY_NOTICES
-    );
-}

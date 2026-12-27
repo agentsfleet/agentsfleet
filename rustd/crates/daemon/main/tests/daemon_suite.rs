@@ -45,5 +45,3 @@ mod test_integration_readyz;
 mod test_integration_serve;
 #[path = "test_integration_telemetry.rs"]
 mod test_integration_telemetry;
-#[path = "tls_posture.rs"]
-mod tls_posture;

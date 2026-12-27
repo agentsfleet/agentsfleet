@@ -3,13 +3,13 @@
 //! refuse non-images.
 
 use ::image::codecs::jpeg::JpegEncoder;
-use ::image::{ExtendedColorType, ImageEncoder as _, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
+use ::image::{ExtendedColorType, ImageEncoder as _, ImageFormat, RgbaImage};
 use guffbolt::MediaType;
 use guffbolt::tools::code;
 use guffbolt::tools::files::image::message_image;
 
-use super::IMAGE_MAX;
 use super::image::{MAX_SIDE, encoded, picture};
+use super::{IMAGE_MAX, fill_noise_rgba};
 
 fn base64_len(raw: usize) -> usize {
     raw.div_ceil(3) * 4
@@ -19,27 +19,27 @@ fn base64_len(raw: usize) -> usize {
 /// weighing, so a real camera photo reaches the model.
 #[test]
 fn a_photo_over_the_byte_bound_is_resized_before_it_is_weighed() {
+    const WIDTH: u32 = 3600;
+    const HEIGHT: u32 = 2400;
+    let pixel_count = usize::try_from(WIDTH)
+        .expect("width fits usize")
+        .checked_mul(usize::try_from(HEIGHT).expect("height fits usize"))
+        .expect("pixel count fits usize");
+    let mut raw = vec![0u8; pixel_count.checked_mul(3).expect("byte count fits usize")];
     let mut state = 0x9e37_79b9_u32;
-    let photo = RgbImage::from_fn(6000, 4000, |x, y| {
-        // Mix coarse gradients with deterministic grain so a 6000x4000 JPEG
-        // weighs over 8 MiB at high quality while resizing cleanly under 5 MiB.
+    // Deterministic high-frequency grain so a 3600x2400 JPEG exceeds 5 MiB at
+    // high quality while resizing cleanly under 5 MiB Base64.
+    for px in raw.as_chunks_mut::<3>().0 {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
         let [g0, g1, g2, _] = state.to_le_bytes();
-        let [rx, ..] = (x / 24).to_le_bytes();
-        let [gy, ..] = (y / 16).to_le_bytes();
-        let [bxy, ..] = ((x + y) / 40).to_le_bytes();
-        Rgb([
-            rx.wrapping_add(g0 & 0x3f),
-            gy.wrapping_add(g1 & 0x3f),
-            bxy.wrapping_add(g2 & 0x3f),
-        ])
-    });
+        *px = [g0, g1, g2];
+    }
     let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(&mut jpeg, 92)
-        .write_image(photo.as_raw(), 6000, 4000, ExtendedColorType::Rgb8)
-        .expect("encode 6000x4000 JPEG");
+    JpegEncoder::new_with_quality(&mut jpeg, 96)
+        .write_image(&raw, WIDTH, HEIGHT, ExtendedColorType::Rgb8)
+        .expect("encode 3600x2400 JPEG");
     assert!(
         jpeg.len() > IMAGE_MAX,
         "source photo must exceed 5 MiB before resize: {} bytes",
@@ -63,13 +63,7 @@ fn a_photo_over_the_byte_bound_is_resized_before_it_is_weighed() {
 /// Base64 payload fits the 5 MiB Messages wire ceiling (`CH09`).
 #[test]
 fn a_heavy_2048_png_is_auto_compressed_under_the_base64_wire_cap() {
-    let mut state = 0x9e37_79b9_u32;
-    let pixels = RgbaImage::from_fn(MAX_SIDE, MAX_SIDE, |_x, _y| {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        Rgba(state.to_le_bytes())
-    });
+    let pixels = fill_noise_rgba(MAX_SIDE, MAX_SIDE);
     let png = encoded(&pixels, MediaType::Png);
     assert!(
         png.len() > IMAGE_MAX,
@@ -94,13 +88,7 @@ fn a_heavy_2048_png_is_auto_compressed_under_the_base64_wire_cap() {
 /// of passing through raw.
 #[test]
 fn a_raw_png_over_the_base64_threshold_is_auto_compressed() {
-    let mut state = 0x9e37_79b9_u32;
-    let pixels = RgbaImage::from_fn(1400, 750, |_x, _y| {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        Rgba(state.to_le_bytes())
-    });
+    let pixels = fill_noise_rgba(1400, 750);
     let png = encoded(&pixels, MediaType::Png);
     assert!(
         png.len() <= IMAGE_MAX && base64_len(png.len()) > IMAGE_MAX,
@@ -136,20 +124,29 @@ fn a_small_picture_passes_through_and_heavy_scaled_gif_auto_compresses() {
     assert_eq!(attached.data.as_ref(), png.as_slice());
 
     let side = MAX_SIDE + 2;
+    let side_usize = usize::try_from(side).expect("side fits usize");
+    let mut raw = vec![
+        0u8;
+        side_usize
+            .checked_mul(side_usize)
+            .and_then(|n| n.checked_mul(4))
+            .expect("GIF buffer fits usize")
+    ];
     let mut state = 0x9e37_79b9_u32;
-    let pixels = RgbaImage::from_fn(side, side, |_x, _y| {
+    for px in raw.as_chunks_mut::<4>().0 {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
         let [low, ..] = state.to_le_bytes();
         let index = low & 0x0f;
-        Rgba([
+        *px = [
             index.wrapping_mul(47),
             index.wrapping_mul(97),
             index.wrapping_mul(137),
             255,
-        ])
-    });
+        ];
+    }
+    let pixels = RgbaImage::from_raw(side, side, raw).expect("GIF RGBA buffer matches dimensions");
     let gif = encoded(&pixels, MediaType::Gif);
     assert!(gif.len() <= IMAGE_MAX, "unscaled GIF fits: {}", gif.len());
 

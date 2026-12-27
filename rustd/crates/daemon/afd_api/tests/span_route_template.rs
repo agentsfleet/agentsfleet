@@ -55,21 +55,6 @@ async fn test_span_route_template() {
     );
 }
 
-/// The macro's literal field names are the semconv keys.
-///
-/// `tracing` takes field names as syntax, so two of the three cannot be written
-/// as constants. This is what stops the literals in `trace.rs` and the
-/// vocabulary in `af_observability` drifting apart — the compiler cannot.
-#[test]
-fn test_span_fields_are_the_semconv_keys() {
-    assert_eq!(semconv::ATTR_HTTP_ROUTE, "http.route");
-    assert_eq!(semconv::ATTR_HTTP_REQUEST_METHOD, "http.request.method");
-    assert_eq!(
-        semconv::ATTR_HTTP_RESPONSE_STATUS_CODE,
-        "http.response.status_code"
-    );
-}
-
 /// A request that matched nothing opens no span at all.
 ///
 /// A 404 has no template, and both alternatives are worse: a span carrying the

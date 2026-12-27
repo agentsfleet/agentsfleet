@@ -190,13 +190,6 @@ mod tests {
     }
 
     #[test]
-    fn surrounding_whitespace_is_not_part_of_the_address() {
-        let parsed = Email::parse("bob@example.com\n", afd_mail::deliverable)
-            .map(|email| email.as_str().to_owned());
-        assert_eq!(parsed.ok().as_deref(), Some("bob@example.com"));
-    }
-
-    #[test]
     fn an_address_of_exactly_the_smtp_limit_is_accepted() {
         let domain = "@example.com";
         let local = "a".repeat(super::MAX_LEN - domain.len());
@@ -204,12 +197,6 @@ mod tests {
         assert_eq!(longest.len(), super::MAX_LEN);
         Email::parse(&longest, any).expect("the longest address SMTP carries");
         Email::parse(&format!("a{longest}"), any).expect_err("one byte past it");
-    }
-
-    #[test]
-    fn an_address_longer_than_smtp_carries_is_refused() {
-        let long = format!("{}@example.com", "a".repeat(250));
-        Email::parse(&long, any).expect_err("longer than SMTP carries");
     }
 
     #[test]

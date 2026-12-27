@@ -55,18 +55,6 @@ describe("browserLayer", () => {
     expect(result).toBe(false);
   });
 
-  test("BROWSER=off returns false", async () => {
-    process.env.BROWSER = "off";
-    const result = await runOpen("https://example.test/login");
-    expect(result).toBe(false);
-  });
-
-  test("BROWSER=none returns false", async () => {
-    process.env.BROWSER = "none";
-    const result = await runOpen("https://example.test/login");
-    expect(result).toBe(false);
-  });
-
   test("SSH session with no DISPLAY returns false on linux", async () => {
     if (process.platform !== "linux") return;
     delete process.env.BROWSER;

@@ -24,8 +24,6 @@ mod entropy_mock;
 mod entropy_uuid7;
 #[path = "envelope.rs"]
 mod envelope;
-#[path = "envelope_conformance.rs"]
-mod envelope_conformance;
 #[path = "error_surface.rs"]
 mod error_surface;
 #[path = "known_answer.rs"]

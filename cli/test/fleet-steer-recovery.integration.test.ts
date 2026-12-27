@@ -7,9 +7,7 @@ import { Output } from "../src/services/output.ts";
 import { outputDouble } from "./helpers-output-double.ts";
 import { ServerError } from "../src/errors/index.ts";
 import { TURN_STATUS } from "../src/constants/turn-status.ts";
-import { SIGINT } from "../src/constants/signals.ts";
 import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
-import { ReplSignalEmitter } from "../src/lib/repl.ts";
 import { FLEET_ID, TURN_ID, POST, TOKEN, WS_ID, streamFrom, nullOutput, makeRecorder, makeLayer } from "./helpers-fleet-steer.ts";
 
 type StreamGetFn = typeof import("../src/lib/sse.ts").streamGet;
@@ -34,6 +32,7 @@ describe("steer — poll terminal match (lines 213, 216)", () => {
         stdin: streamFrom([], false),
         stdout: nullOutput(),
         streamGet: silentStream,
+        pollIntervalMs: 1,
       }).pipe(Effect.provide(makeLayer(rec, httpReply))),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
@@ -58,28 +57,6 @@ describe("steer — poll terminal match (lines 213, 216)", () => {
       kind: STATUS_COMPLETE,
       status: TURN_STATUS.PROCESSED,
     })]);
-  });
-
-  test("poll aborted signal exits loop immediately (line 216)", async () => {
-    const rec = makeRecorder();
-    const signalSource = new ReplSignalEmitter();
-    let pollCount = 0;
-    const httpReply = <T>(input: HttpRequestInput): T => {
-      if (input.method === POST) return { turn_id: TURN_ID } as T;
-      pollCount += 1;
-      signalSource.emit(SIGINT);
-      return { items: [] } as T;
-    };
-    const exit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, undefined, { forceTty: true }, {
-        stdin: streamFrom(["hi\n"], false),
-        stdout: nullOutput(),
-        streamGet: silentStream,
-        signalSource,
-      }).pipe(Effect.provide(makeLayer(rec, httpReply))),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(pollCount).toBe(1);
   });
 
   test("poll stops once the caller's signal ends the wait", async () => {

@@ -12,6 +12,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { gradeLcov } from "./lcov-grade.mjs";
+import { unitTestFiles } from "./unit-test-files.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const CLI_DIR = dirname(dirname(SELF));
@@ -48,10 +49,23 @@ function runTests() {
   // run that exits 0 without rewriting it (a dropped reporter, a bun path
   // change) must fail on a missing file, never grade a stale green.
   rmSync(join(CLI_DIR, "coverage", "lcov.info"), { force: true });
+  // Run every test file outside test/acceptance/**/*.spec.ts under coverage
+  // (including test/acceptance/**/*.test.ts harness checks and
+  // test/login.acceptance.spec.ts); test/acceptance/**/*.spec.ts runs once in
+  // test:acceptance:deterministic:run or live acceptance rather than twice.
+  // Default NO_COLOR=1 so interactive TTY runs match piped CI output deterministically.
   // --timeout 30000: spawn-based help-e2e / PTY tests flake at bun's 5s default
   // under parallel test-lane load; give the built-binary spawns realistic time.
-  const result = spawnSync("bun", ["test", "--coverage", "--timeout", "30000"], {
+  let files;
+  try {
+    files = unitTestFiles(CLI_DIR);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(2);
+  }
+  const result = spawnSync("bun", ["test", "--coverage", "--timeout", "30000", ...files], {
     cwd: CLI_DIR,
+    env: { ...process.env, NO_COLOR: process.env.NO_COLOR ?? "1" },
     // Inherited, because a pipe held here is cut when this script exits and the
     // failing test's output is lost.
     stdio: ["ignore", "inherit", "inherit"],

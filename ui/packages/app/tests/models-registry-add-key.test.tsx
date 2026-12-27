@@ -10,7 +10,7 @@ describe("Create model with a new provider key", () => {
     const dialog = screen.getByRole("dialog");
     const create = within(dialog).getByRole("button", {name: "Create model"});
     expect(create.hasAttribute("disabled")).toBe(true);
-    await fillKnownForm(user, dialog, CREDENTIAL);
+    fillKnownForm(dialog, CREDENTIAL);
     expect(create.hasAttribute("disabled")).toBe(false);
     await user.click(create);
     await waitFor(() => expect(createModelEntryActionMock).toHaveBeenCalledTimes(1));
@@ -22,7 +22,7 @@ describe("Create model with a new provider key", () => {
     createModelEntryActionMock.mockResolvedValueOnce({ok: false, error: "Registration refused", status: 422});
     const {user, onSecretsChanged} = await renderDialog();
     const dialog = screen.getByRole("dialog");
-    await fillKnownForm(user, dialog, CREDENTIAL);
+    fillKnownForm(dialog, CREDENTIAL);
     await user.click(within(dialog).getByRole("button", {name: "Create model"}));
     const retry = await within(dialog).findByRole("button", {name: "Retry registration"});
     expect(within(dialog).getByRole("alert").textContent).toContain("Credential retained");
@@ -38,7 +38,7 @@ describe("Create model with a new provider key", () => {
     setProviderSelfManagedActionMock.mockResolvedValueOnce({ok: false, error: "Activation refused", status: 422});
     const {user, onCreated} = await renderDialog();
     const dialog = screen.getByRole("dialog");
-    await fillKnownForm(user, dialog, CREDENTIAL);
+    fillKnownForm(dialog, CREDENTIAL);
     await user.click(within(dialog).getByRole("checkbox", {name: "Make active"}));
     await user.click(within(dialog).getByRole("button", {name: "Create model"}));
     const retry = await within(dialog).findByRole("button", {name: "Retry activation"});
@@ -55,7 +55,7 @@ describe("Create model with a new provider key", () => {
     createSecretActionMock.mockResolvedValueOnce({ok: false, error: "Connection interrupted"});
     const {user} = await renderDialog();
     const dialog = screen.getByRole("dialog");
-    await fillKnownForm(user, dialog, CREDENTIAL);
+    fillKnownForm(dialog, CREDENTIAL);
     await user.click(within(dialog).getByRole("button", {name: "Create model"}));
     const choose = await within(dialog).findByRole("button", {name: "Choose credential"});
     expect(createModelEntryActionMock).not.toHaveBeenCalled();

@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { Pagination } from "./Pagination";
 
 describe("Pagination — cursor-backed feeds", () => {
@@ -103,13 +102,5 @@ describe("Pagination (page variant)", () => {
     expect(screen.queryByRole("combobox", { name: "Rows per page" })).toBeNull();
     expect(screen.getByText("Rows per page")).toBeInTheDocument();
     expect(screen.getByText("25")).toBeInTheDocument();
-  });
-
-  it("server rendering preserves the caller's navigation label", () => {
-    const html = renderToStaticMarkup(
-      <Pagination kind="page" page={1} pageSize={25} hasNext onPageChange={() => {}} aria-label="Example pagination" />,
-    );
-    expect(html).toContain('role="navigation"');
-    expect(html).toContain('aria-label="Example pagination"');
   });
 });

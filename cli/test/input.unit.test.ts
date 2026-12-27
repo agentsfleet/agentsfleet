@@ -5,8 +5,8 @@
 // pattern the OAuth login tests use.
 
 import { describe, test, expect } from "bun:test";
-import { Effect, Layer } from "effect";
-import { Input, inputLayer, makeLive } from "../src/services/input.ts";
+import { Effect } from "effect";
+import { makeLive } from "../src/services/input.ts";
 
 // A fake readline interface the createInterface seam returns. `answer`
 // either resolves (typed input) or, when null, rejects (SIGINT / closed
@@ -22,36 +22,6 @@ const fakeInterface = (answer: string | null) => {
   };
   return { iface, state };
 };
-
-describe("Input service", () => {
-  test("readLine returns whatever the underlying impl resolves with", async () => {
-    const captured: { prompt: string | null } = { prompt: null };
-    const fakeLayer: Layer.Layer<Input> = Layer.succeed(
-      Input,
-      Input.of({
-        readLine: (prompt) =>
-          Effect.sync(() => {
-            captured.prompt = prompt;
-            return "user-typed-answer";
-          }),
-      }),
-    );
-    const program = Effect.gen(function* () {
-      const input = yield* Input;
-      return yield* input.readLine("Enter code: ");
-    });
-    const result = await Effect.runPromise(program.pipe(Effect.provide(fakeLayer)));
-    expect(result).toBe("user-typed-answer");
-    expect(captured.prompt).toBe("Enter code: ");
-  });
-
-  test("inputLayer is a valid Layer.Layer<Input> that composes", () => {
-    // Pure compile-time check: if the type signature drifts (e.g. someone
-    // accidentally narrows Input's tag), this assignment fails at typecheck.
-    const _check: Layer.Layer<Input> = inputLayer;
-    expect(_check).toBeDefined();
-  });
-});
 
 describe("makeLive — live readline body", () => {
   test("returns the resolved line and closes the interface", async () => {

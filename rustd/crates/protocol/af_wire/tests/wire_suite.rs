@@ -12,7 +12,6 @@
 //! `TestDatabase::shared` — `afd_runner` and `afd_tenant` — are deliberately
 //! NOT aggregated for that reason.
 
-mod assignment_selection;
 mod checkpoint_content;
 mod decision_receipts;
 // The one rule runner and daemon read a goal check's answers by.
@@ -28,23 +27,13 @@ mod policy_shapes;
 mod redaction;
 // Every runner route template, pinned in one reviewed snapshot.
 mod durable_task_binding;
-mod durable_task_owned;
 mod durable_task_progress;
 mod durable_task_validation;
 mod native_requests;
 mod protocol;
-#[path = "routes.rs"]
-mod routes;
-mod runner_policy;
 #[path = "strictness.rs"]
 mod strictness;
 mod turn_checkpoint;
-// Declared bounds at their exact limits, the steer request's own rows, and a
-// seeded mutation corpus the parser must survive without panicking.
-#[path = "validation.rs"]
-mod validation;
-#[path = "validation_mutation.rs"]
-mod validation_mutation;
 #[path = "validation_parked.rs"]
 mod validation_parked;
 #[path = "validation_run.rs"]

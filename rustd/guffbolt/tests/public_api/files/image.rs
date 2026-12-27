@@ -24,18 +24,6 @@ pub(super) fn picture(width: u32, height: u32) -> RgbaImage {
     })
 }
 
-/// A `width` by `height` picture no compressor shrinks: each pixel's four
-/// channels from a xorshift, so its PNG weighs about its raw size.
-fn noise(width: u32, height: u32) -> RgbaImage {
-    let mut state = 0x9e37_79b9_u32;
-    RgbaImage::from_fn(width, height, |_x, _y| {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        Rgba(state.to_le_bytes())
-    })
-}
-
 /// `pixels` written as `kind`, the way a file on disk holds it.
 pub(super) fn encoded(pixels: &RgbaImage, kind: MediaType) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -281,7 +269,7 @@ async fn a_scaled_image_keeps_its_exif_and_only_an_rgb_profile() {
 #[tokio::test]
 async fn an_oversized_png_auto_compresses_and_an_unfit_cap_is_refused() {
     let desk = Desk::new();
-    let bytes = encoded(&noise(MAX_SIDE + 1, 900), MediaType::Png);
+    let bytes = encoded(&fill_noise_rgba(MAX_SIDE + 1, 900), MediaType::Png);
     assert!(
         bytes.len() > IMAGE_MAX && bytes.len() <= ONE_READ,
         "the source is over the cap and within one read: {}",
@@ -329,35 +317,31 @@ async fn image_refuses_a_wire_without_images_and_a_file_that_is_not_one() {
     let blind = desk.tools(false);
     let tools = desk.tools(true);
 
+    let not_img = "is not a PNG, JPEG, GIF or WebP image";
     let no_wire = call(&blind, "image", json!({"path": "p.png"})).await;
-    let text = call(&tools, "image", json!({"path": "t.txt"})).await;
-    let wave = call(&tools, "image", json!({"path": "riff.wav"})).await;
-    let empty = call(&tools, "image", json!({"path": "empty.png"})).await;
-    let large = call(&tools, "image", json!({"path": "big.png"})).await;
-    let missing = call(&tools, "image", json!({"path": "nowhere.png"})).await;
-    let outside = call(&tools, "image", json!({"path": "../p.png"})).await;
-
     assert_eq!(
         no_wire.text,
         "[image_input_unavailable] this model's wire takes no image in a tool result"
     );
+    for (path, expected) in [
+        ("t.txt", format!("[not_an_image] t.txt {not_img}")),
+        ("riff.wav", format!("[not_an_image] riff.wav {not_img}")),
+        ("empty.png", format!("[not_an_image] empty.png {not_img}")),
+        (
+            "big.png",
+            "[file_too_large] big.png is longer than 8388608 bytes".to_owned(),
+        ),
+    ] {
+        let output = call(&tools, "image", json!({"path": path})).await;
+        assert_eq!(output.text, expected, "{path}");
+        assert_eq!(output.media, [], "{path}");
+    }
     assert_eq!(
-        text.text,
-        "[not_an_image] t.txt is not a PNG, JPEG, GIF or WebP image"
+        code(&call(&tools, "image", json!({"path": "nowhere.png"})).await),
+        Some("file_not_found")
     );
     assert_eq!(
-        wave.text,
-        "[not_an_image] riff.wav is not a PNG, JPEG, GIF or WebP image"
+        code(&call(&tools, "image", json!({"path": "../p.png"})).await),
+        Some("path_not_allowed")
     );
-    assert_eq!(
-        empty.text,
-        "[not_an_image] empty.png is not a PNG, JPEG, GIF or WebP image"
-    );
-    assert_eq!(
-        large.text,
-        "[file_too_large] big.png is longer than 8388608 bytes"
-    );
-    assert_eq!(code(&missing), Some("file_not_found"));
-    assert_eq!(code(&outside), Some("path_not_allowed"));
-    assert_eq!(large.media, []);
 }

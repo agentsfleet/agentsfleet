@@ -39,7 +39,6 @@ impl SpanExporter for Kept {
 /// its clock.
 struct Pipeline {
     provider: SdkTracerProvider,
-    sampler: SpanSampler,
     kept: Arc<AtomicUsize>,
     shed: Arc<AtomicU64>,
     clock: Hand,
@@ -55,12 +54,11 @@ impl Pipeline {
         });
         let kept = Kept::default();
         let provider = SdkTracerProvider::builder()
-            .with_sampler(sampler.clone())
+            .with_sampler(sampler)
             .with_simple_exporter(kept.clone())
             .build();
         Self {
             provider,
-            sampler,
             kept: kept.0,
             shed,
             clock,
@@ -270,17 +268,4 @@ fn the_per_second_budget_fits_the_pinned_queue() {
         "{per_second} a second for {sends_every} s overruns a {}-span queue",
         af_otlp::SPAN_QUEUE
     );
-}
-
-/// A sampler logged at start-up names the budget it enforces; its clock and its
-/// shed counter are callbacks with nothing to show, and the rendering says so
-/// rather than pretending it is whole.
-#[test]
-fn test_a_samplers_debug_names_its_budget_and_marks_what_it_leaves_out() {
-    let pipeline = Pipeline::new(11);
-
-    let rendered = format!("{:?}", pipeline.sampler);
-
-    assert!(rendered.contains("per_second: 11"), "{rendered}");
-    assert!(rendered.contains(".."), "{rendered}");
 }

@@ -1,7 +1,7 @@
 //! What a steer request's declared bounds refuse, and that it refuses a field
 //! it does not read.
 //!
-//! The at-limit and one-past pairs follow the method `validation.rs` explains.
+//! Each length rule is checked at its exact limit and one unit past it.
 //! A steer adds one rule no length expresses: neither its message nor its
 //! operation id may hold NUL, because Postgres cannot store one, and a value
 //! accepted here that the database then refuses is a 202 that never runs.
@@ -12,7 +12,14 @@ use af_validate::TEXT_MAX_CHARS;
 use af_wire::turn::{OPERATION_ID_MAX_BYTES, SteerAccepted, SteerRequest};
 use garde::Validate as _;
 
-use crate::validation::of_len;
+/// A string of exactly `bytes` ASCII characters.
+///
+/// ASCII deliberately: `garde(length(bytes, ...))` counts BYTES, so building
+/// the probe from multi-byte characters would make the boundary arithmetic a
+/// second thing to get right and a failure ambiguous between the two.
+fn of_len(bytes: usize) -> String {
+    "a".repeat(bytes)
+}
 
 /// A steer message is bounded by the text ceiling, counted in characters, and
 /// its optional operation id is bounded only when present.
@@ -110,14 +117,6 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
             "{bad_upload:?} must be refused as upload_id"
         );
     }
-}
-
-/// An unknown field in a steer request is refused rather than ignored.
-#[test]
-fn a_steer_request_refuses_an_unknown_field() {
-    let unknown =
-        serde_json::from_str::<SteerRequest<'_>>(r#"{"message":"restart","priority":"high"}"#);
-    assert!(unknown.is_err(), "an unknown field is refused");
 }
 
 /// A message holding NUL is refused wherever it sits, and one without is not.

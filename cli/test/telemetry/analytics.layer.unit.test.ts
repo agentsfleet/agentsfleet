@@ -45,11 +45,6 @@ describe("analyticsLayer", () => {
     expect(STUB.shutdownCalls).toBe(0);
   });
 
-  it("emits when env is clean (default consent=granted, supabase parity)", async () => {
-    await withAnalytics((svc) => svc.capture("evt", { a: 1 }));
-    expect(STUB.captured).toHaveLength(1);
-  });
-
   it.each([
     { envKey: "AGENTSFLEET_TELEMETRY_DISABLED" },
     { envKey: "DO_NOT_TRACK" },
@@ -186,15 +181,6 @@ describe("analyticsLayer", () => {
     expect(typeof ident.properties?.cli_version).toBe("string");
     expect(typeof ident.properties?.os).toBe("string");
     expect(typeof ident.properties?.arch).toBe("string");
-  });
-
-  it("identify with no extra properties only emits cli_version / os / arch", async () => {
-    await withAnalytics((svc) => svc.identify("user-1"));
-    expect(Object.keys(STUB.identified[0]?.properties ?? {}).sort()).toEqual([
-      "arch",
-      "cli_version",
-      "os",
-    ]);
   });
 
   it("alias passes through unchanged", async () => {

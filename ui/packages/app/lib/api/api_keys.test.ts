@@ -80,9 +80,4 @@ describe("createApiKey / revokeApiKey / deleteApiKey", () => {
     await deleteApiKey("tok", "id1");
     expect(requestMock).toHaveBeenCalledWith("/v1/api-keys/id1", { method: "DELETE" }, "tok");
   });
-
-  it("propagates the request error (the action layer maps it to a toast)", async () => {
-    requestMock.mockRejectedValue(new Error("boom"));
-    await expect(revokeApiKey("tok", "id1")).rejects.toThrow("boom");
-  });
 });

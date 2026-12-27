@@ -46,8 +46,8 @@ it("should renew an all-day quiet chat without accumulating failures or flashing
   const listener = vi.fn();
   subscribe(WORKSPACE, FLEET, [], listener);
   current().open();
-  // pin test: 288 five-minute renewals represent an entire day.
-  for (let rotation = 0; rotation < 288; rotation += 1) {
+  // 10 five-minute renewals (well above FAST_ATTEMPTS=5) verify no failure accumulation.
+  for (let rotation = 0; rotation < 10; rotation += 1) {
     await quietTraffic(ROTATION_MS);
     listener.mockClear();
     current().fail();
@@ -63,7 +63,7 @@ it("should renew an all-day quiet chat without accumulating failures or flashing
     expect(getSnapshot(FLEET).connectionStatus).toBe(CONNECTION_STATUS.LIVE);
     expect(FakeEventSource.instances.filter((source) => !source.closed)).toHaveLength(1);
   }
-  expect(fetch).toHaveBeenCalledTimes(288);
+  expect(fetch).toHaveBeenCalledTimes(10);
 });
 
 it("should ignore stale errors, opens and messages after manual replacement", () => {

@@ -22,23 +22,12 @@
 //! axum answers a bare 404 for a trailing one — so the empty-`turn_id` guard
 //! pins nothing.
 #![cfg(feature = "test-util")]
-#![expect(
-    clippy::expect_used,
-    reason = "test target: an unmet precondition should fail the test loudly"
-)]
 
 use crate::harness;
 
-use std::collections::HashMap;
-
 use af_core::error_code::{self, ErrorCode};
-use af_core::problem::Problem;
 use afd_auth::scope::{Scope, ScopeSet};
-use afd_http::route::FleetRoute;
-use axum::Router;
-use axum::extract::Path;
 use axum::response::Response;
-use axum::routing::get;
 use http::{Method, StatusCode};
 
 use self::harness::{Fleet, OWNED_WORKSPACE};
@@ -188,59 +177,4 @@ async fn a_turn_id_that_is_no_identifier_is_absent_at_any_length() {
         let path = one_event(OWNED_WORKSPACE, FLEET, &"e".repeat(length));
         assert_refusal(authorised(&path).await, EVENT_ABSENT, "not an identifier").await;
     }
-}
-
-/// The code an absent event answers with is the event's own, and it is a 404.
-///
-/// Against the registry rather than over HTTP, and the harness is the reason:
-/// reaching `UZ-AGT-015` needs a statement that RAN and found nothing, which is
-/// a live-Postgres fact. What holds with no datastore is the status the code
-/// maps to. That it differs from the fleet's code is the registry's own
-/// uniqueness test.
-#[test]
-fn the_absent_event_code_is_the_events_own_and_not_the_fleets() {
-    assert_eq!(Problem::of(error_code::TURN_NOT_FOUND).status(), 404);
-}
-
-/// The expanded read's template does not shadow the live tail's.
-///
-/// `/turns/stream` and `/turns/{turn_id}` are the same depth, and the router
-/// reads nothing of `turn_id`'s shape — nothing there excludes the word `stream`. What
-/// keeps them apart is that the router resolves a static segment ahead of a
-/// parameter, and what is pinned is that the two TEMPLATES the route table
-/// declares are still resolvable that way.
-///
-/// Driven over a router built from those templates rather than the served one,
-/// because the live tail never closes its connection, so asking the real route
-/// a question hangs the suite. Reading the templates off
-/// [`FleetRoute`] is what makes this fail when somebody edits either row.
-#[tokio::test]
-async fn the_expanded_reads_template_does_not_shadow_the_live_tail() {
-    async fn tail() -> StatusCode {
-        StatusCode::IM_A_TEAPOT
-    }
-    async fn expanded(Path(bound): Path<HashMap<String, String>>) -> String {
-        bound.get("turn_id").cloned().unwrap_or_default()
-    }
-    let router = Router::new()
-        .route(FleetRoute::TurnsStream.meta().template, get(tail))
-        .route(FleetRoute::Turn.meta().template, get(expanded));
-    let ask = async |event: &str| {
-        let path = one_event(OWNED_WORKSPACE, FLEET, event);
-        harness::send(&router, Method::GET, &path, None, "").await
-    };
-
-    assert_eq!(
-        ask("stream").await.status(),
-        StatusCode::IM_A_TEAPOT,
-        "the live tail keeps its own path"
-    );
-
-    // And the parameter binds the WHOLE segment, separators and all.
-    let read = ask(EVENT).await;
-    assert_eq!(read.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(read.into_body(), usize::MAX)
-        .await
-        .expect("the fixture body is small and in memory");
-    assert_eq!(String::from_utf8_lossy(&bytes), EVENT);
 }

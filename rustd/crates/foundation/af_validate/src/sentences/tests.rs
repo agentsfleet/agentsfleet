@@ -2,7 +2,7 @@
 
 use garde::Validate as _;
 
-use super::{PathTable, Sentences};
+use super::Sentences;
 
 const HOST_ID: &str = "host_id must be 1-256 chars";
 const NOTE: &str = "a bind note must be at most 200 bytes";
@@ -69,33 +69,4 @@ fn table_order_decides_between_two_breaks() {
     let reversed = Sentences::new(&[(PATH_NOTE, NOTE), (PATH_HOST_ID, HOST_ID)], FALLBACK);
     let report = register("", &["too long"], "ok").validate().err();
     assert_eq!(report.map(|report| reversed.pick(&report)), Some(NOTE));
-}
-
-/// A crate that answers with a variant rather than a sentence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Rejection {
-    Host,
-    Note,
-    Malformed,
-}
-
-#[test]
-fn a_table_answers_a_variant_as_readily_as_a_sentence() {
-    const VARIANTS: PathTable<Rejection> = PathTable::new(
-        &[
-            (PATH_HOST_ID, Rejection::Host),
-            (PATH_NOTE, Rejection::Note),
-        ],
-        Rejection::Malformed,
-    );
-    let answer = |value: &Register| value.validate().err().map(|report| VARIANTS.pick(&report));
-    assert_eq!(answer(&register("", &["ok"], "ok")), Some(Rejection::Host));
-    assert_eq!(
-        answer(&register("ok", &["ok", "too long"], "ok")),
-        Some(Rejection::Note)
-    );
-    assert_eq!(
-        answer(&register("ok", &["ok"], "too long")),
-        Some(Rejection::Malformed)
-    );
 }

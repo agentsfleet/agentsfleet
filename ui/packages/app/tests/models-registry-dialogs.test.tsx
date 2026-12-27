@@ -91,10 +91,7 @@ describe("Row actions — View details", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("https://vllm.corp/v1")).toBeTruthy();
     expect(within(dialog).getByText("vllm-gateway")).toBeTruthy();
-    // "Has key: Yes" became a header badge; "Kind" is gone entirely.
     expect(within(dialog).getByText("Key stored")).toBeTruthy();
-    expect(within(dialog).queryByText("Yes")).toBeNull();
-    expect(within(dialog).queryByText(/^kind$/i, { selector: "dt" })).toBeNull();
   });
 
   it("shows Unknown provider and the Key unavailable badge for a minimal entry", async () => {

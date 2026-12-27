@@ -132,9 +132,18 @@ describe("--help bodies use angle-bracket metavar convention", () => {
     ["agentsfleet fleet network use --help", ["fleet", "network", "use", "--help"], ["--packages"]],
   ];
 
-  for (const [name, argv, metavars] of cases) {
-    it(`${name} advertises ${metavars.join(", ")}`, async () => {
-      const result = await runFleetctl(argv, { env: helpEnv() });
+  const results = new Map<string, Awaited<ReturnType<typeof runFleetctl>>>();
+  beforeAll(async () => {
+    const entries = await Promise.all(
+      cases.map(async ([name, argv]) => [name, await runFleetctl(argv, { env: helpEnv() })] as const),
+    );
+    for (const [k, v] of entries) results.set(k, v);
+  });
+
+  for (const [name, , metavars] of cases) {
+    it(`${name} advertises ${metavars.join(", ")}`, () => {
+      const result = results.get(name);
+      if (result === undefined) throw new Error(`missing precomputed result for "${name}"`);
       assert.equal(result.code, 0, `expected exit 0; stderr=${result.stderr}`);
       for (const m of metavars) {
         assert.ok(
@@ -162,9 +171,18 @@ describe("validators reject invalid values with clear error stem", () => {
     ["list --workspace not-a-uuid",      ["fleet", "list", "--workspace", "not-a-uuid"],    /uuidv7 format/],
   ];
 
-  for (const [name, argv, stemRe] of cases) {
-    it(`${name} → non-zero exit + ${stemRe}`, async () => {
-      const result = await runFleetctl(argv, { env: runEnv() });
+  const results = new Map<string, Awaited<ReturnType<typeof runFleetctl>>>();
+  beforeAll(async () => {
+    const entries = await Promise.all(
+      cases.map(async ([name, argv]) => [name, await runFleetctl(argv, { env: runEnv() })] as const),
+    );
+    for (const [k, v] of entries) results.set(k, v);
+  });
+
+  for (const [name, , stemRe] of cases) {
+    it(`${name} → non-zero exit + ${stemRe}`, () => {
+      const result = results.get(name);
+      if (result === undefined) throw new Error(`missing precomputed result for "${name}"`);
       assert.notEqual(result.code, 0, `expected non-zero exit; got 0; stderr=${result.stderr}`);
       assert.match(result.stderr, stemRe, `expected stderr to match ${stemRe}; stderr=${result.stderr}`);
     });

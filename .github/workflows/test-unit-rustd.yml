@@ -84,6 +84,8 @@ jobs:
   # and `CARGO_INCREMENTAL=0`, cutting cache size roughly in half (~2.0 GiB ->
   # ~900 MiB) so all three shards reuse cached dependencies safely on 4 CPUs
   # without running out of disk or running `cargo clean`.
+  # They never save: a shard that saved first would write a partial dependency
+  # set under the shared key, and the others could not add theirs.
   test-unit-rustd-runner:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -183,6 +185,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -191,7 +196,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd
-          shared-key: rustd-lint
+          shared-key: rustd-lint-v2
           save-if: true
       # lint-rustd fails on unused dependencies through `cargo shear`; the
       # version matches CARGO_SHEAR_VERSION in make/quality.mk.

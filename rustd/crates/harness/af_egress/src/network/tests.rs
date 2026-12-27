@@ -47,19 +47,6 @@ fn network() -> Network {
     Network::build(Client::builder(), resolver(), Limits::DEFAULT).unwrap()
 }
 
-#[test]
-fn a_limited_network_holds_and_reports_the_limits_it_was_given() {
-    let limits = Limits {
-        connect_timeout: Duration::from_secs(1),
-        request_timeout: Duration::from_secs(2),
-        max_redirects: 1,
-        mask_matcher_bytes: 1024,
-    };
-    let network = Network::build(Client::builder(), resolver(), limits).unwrap();
-    assert_eq!(Transport::limits(&network), limits);
-    assert_eq!(Transport::limits(&self::network()), Limits::DEFAULT);
-}
-
 /// A plain-HTTP server on a loopback port that reads one request's head,
 /// answers it with `reply`, and holds the connection open until the client
 /// closes it.

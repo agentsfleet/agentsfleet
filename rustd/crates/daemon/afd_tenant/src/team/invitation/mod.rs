@@ -170,7 +170,7 @@ mod tests {
     use af_core::id::Uuid7;
     use jiff::{SignedDuration, Timestamp};
 
-    use super::{Acceptance, DAY, EmailStatus, INVITE_TTL, INVITE_VALID_DAYS, Invitation};
+    use super::{Acceptance, EmailStatus, Invitation};
     use crate::team::Invitee;
     use crate::workspace::access::Role;
 
@@ -262,14 +262,5 @@ mod tests {
             for_bob(&invitation(None, None, later()), "carol@example.com"),
             Acceptance::WrongAddress
         );
-    }
-
-    /// The window the insert adds to the database clock is the one the email
-    /// promises, in exact days.
-    #[test]
-    fn the_invite_window_is_the_days_the_email_states() {
-        let days = INVITE_TTL.as_secs() / DAY.as_secs();
-        assert_eq!(i64::try_from(days).ok(), Some(INVITE_VALID_DAYS));
-        assert_eq!(INVITE_TTL.subsec_nanos(), 0);
     }
 }

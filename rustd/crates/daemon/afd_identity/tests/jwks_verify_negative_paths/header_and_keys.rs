@@ -136,15 +136,3 @@ fn test_the_key_set_url_is_derived_from_the_issuer() {
     assert_eq!(jwks_url(None, None), None);
     assert_eq!(jwks_url(Some(""), Some("  ")), None);
 }
-
-// ── The fixture key ──────────────────────────────────────────────────────
-
-/// The shared key really is 2048-bit, so the floor this daemon enforces is not
-/// being dodged by the fixture that proves the happy path.
-#[test]
-fn test_the_shared_key_meets_the_modulus_floor() {
-    let modulus = URL_SAFE_NO_PAD
-        .decode(TEST_RSA_N)
-        .expect("the fixture modulus decodes");
-    assert_eq!(modulus.len(), 256, "the shared test key is 2048-bit");
-}

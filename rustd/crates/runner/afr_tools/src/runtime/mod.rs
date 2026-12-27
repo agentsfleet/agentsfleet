@@ -192,6 +192,3 @@ impl From<ToolErrorCode> for guffbolt::ErrorCode {
         Self::new(code.as_str())
     }
 }
-
-#[cfg(test)]
-mod tests;

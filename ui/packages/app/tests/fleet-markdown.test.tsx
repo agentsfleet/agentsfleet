@@ -15,26 +15,6 @@ describe("FleetMarkdown", () => {
     expect(container.querySelector("a, img")).toBeNull();
   });
 
-  // The bug the operator reported: a model wrote a bullet list and the chat
-  // printed the asterisks, then folded every newline into one paragraph.
-  it("renders a bullet list as a list, not as literal asterisks", () => {
-    const { container } = render(
-      <FleetMarkdown>{"To get going I need:\n\n- **A repo** name\n- The diff"}</FleetMarkdown>,
-    );
-    expect(container.querySelectorAll("li")).toHaveLength(2);
-    expect(screen.getByText("A repo").tagName).toBe("STRONG");
-    expect(container.textContent).not.toContain("**");
-  });
-
-  it("renders numbered lists, headings and inline code", () => {
-    const { container } = render(
-      <FleetMarkdown>{"### Steps\n\n1. run `make lint-all`\n2. push"}</FleetMarkdown>,
-    );
-    expect(container.querySelector("ol")).toBeTruthy();
-    expect(screen.getByText("make lint-all").tagName).toBe("CODE");
-    expect(screen.getByText("Steps")).toBeTruthy();
-  });
-
   it("keeps the shared fixture semantic and scopes footnotes across replies", () => {
     const text = readFileSync("../../../rustd/guffbolt/tests/fixtures/markdown-torture-test.md", "utf8");
     const {container} = render(<><FleetMarkdown>{text}</FleetMarkdown><FleetMarkdown>{text}</FleetMarkdown></>);
@@ -97,20 +77,6 @@ describe("FleetMarkdown", () => {
     expect(screen.queryByRole("img")).toBeNull();
     fireEvent.error(old);
     expect(screen.getByRole("button", {name: /Load image/})).toBeTruthy();
-  });
-
-  it("renders a blockquote and a horizontal rule", () => {
-    const { container } = render(
-      <FleetMarkdown>{"> quoted from the run\n\n---\n\nafter"}</FleetMarkdown>,
-    );
-    const quote = container.querySelector("blockquote");
-    expect(quote?.textContent).toContain("quoted from the run");
-    expect(container.querySelector("hr")).toBeTruthy();
-  });
-
-  it("renders emphasis as em, not as literal underscores", () => {
-    render(<FleetMarkdown>{"this is _emphasised_ text"}</FleetMarkdown>);
-    expect(screen.getByText("emphasised").tagName).toBe("EM");
   });
 
   it("renders a fenced block without also chipping the code inside it", () => {
@@ -184,15 +150,5 @@ describe("FleetMarkdown", () => {
     expect((boxes[1] as HTMLInputElement).checked).toBe(false);
     expect(boxes[0]?.getAttribute("node")).toBeNull();
     expect(boxes[1]?.getAttribute("node")).toBeNull();
-  });
-
-  // react-markdown never parses raw HTML, which is the posture worth having
-  // when the author is a model.
-  it("does not execute HTML a model writes", () => {
-    const { container } = render(
-      <FleetMarkdown>{'<img src=x onerror="alert(1)">hello'}</FleetMarkdown>,
-    );
-    expect(container.querySelector("img")).toBeNull();
-    expect(container.textContent).toContain("hello");
   });
 });

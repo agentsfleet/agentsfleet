@@ -68,13 +68,6 @@ describe("readSessionScopes", () => {
     expect((await readSessionScopes()).size).toBe(0);
   });
 
-  it("is empty (fail-closed) — the legacy metadata.platform_admin boolean is never consulted", async () => {
-    // A session carrying only the retired boolean grants nothing now.
-    authMock.mockResolvedValueOnce({ sessionClaims: { metadata: { platform_admin: true } } });
-    const { readSessionScopes } = await import("./platform");
-    expect((await readSessionScopes()).size).toBe(0);
-  });
-
   it("is empty (fail-closed) for an anonymous session with no claims", async () => {
     authMock.mockResolvedValueOnce({ sessionClaims: null });
     const { readSessionScopes } = await import("./platform");

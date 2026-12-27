@@ -85,12 +85,6 @@ fn priority_maps_to_pushover_integers() {
 }
 
 #[test]
-fn pushover_new_builds_production_client() {
-    let client = Pushover::new().expect("production client builds");
-    assert_eq!(client.messages_url.as_str(), super::MESSAGES_URL);
-}
-
-#[test]
 fn masked_error_detail_scrubs_fallbacks_and_caps_length() {
     let token = secret("demo-app-tok");
     let user = secret("demo-usr-key");

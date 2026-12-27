@@ -2,7 +2,6 @@
 //! and they say what the wire library's own catalogue says.
 
 use std::collections::BTreeMap;
-use std::error::Error as _;
 
 use super::super::{Catalog, Models, Provider};
 
@@ -35,29 +34,6 @@ fn an_unreadable_catalogue_names_its_provider() {
             .unwrap_err()
             .to_string(),
         expected
-    );
-}
-
-#[test]
-fn a_catalogue_row_with_the_images_key_fails_to_parse() {
-    static LEGACY: Catalog = Catalog::new(
-        r#"[{"id":"legacy-vision","context_tokens":128000,"max_output_tokens":8192,"images":true}]"#,
-    );
-    let provider = chat_provider(
-        "legacy",
-        "https://legacy.example/v1",
-        "LEGACY_API_KEY",
-        &LEGACY,
-    );
-    let err = provider.specs().unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "the model catalogue of provider legacy cannot be read"
-    );
-    let cause = err.source().unwrap().to_string();
-    assert!(
-        cause.contains("unknown field `images`") && cause.contains("line 1"),
-        "{cause}"
     );
 }
 

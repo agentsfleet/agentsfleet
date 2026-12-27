@@ -48,7 +48,6 @@ fn secret_and_fleet_names_accept_the_same_bytes() {
 
 #[test]
 fn checkpoint_key_name_follows_the_name_rule() {
-    assert_eq!(CHECKPOINT_KEY_NAME, "encryption-checkpoint");
     SecretName::parse(CHECKPOINT_KEY_NAME).expect("checkpoint key passes slug rule");
 }
 

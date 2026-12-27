@@ -1,9 +1,6 @@
 // Unit coverage for the steer event tail (openTurnTail): the pre-id buffer
-// (replay order, foreign/id-less drop, nothing dropped past the retired
-// frame and byte caps), the post-promote
-// live path, tail lifecycle on success / late error / abort, and the
-// subscription-ready gate. Split from fleet-steer-linecov.unit.test.ts when
-// that file crossed the size cap.
+// (replay order, foreign/id-less drop), the post-promote live path, tail
+// lifecycle on success / late error / abort, and the subscription-ready gate.
 
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit, Redacted } from "effect";
@@ -16,7 +13,7 @@ import {
   STATUS_COMPLETE,
   STATUS_SSE_DISCONNECTED,
   openTurnTail,
-  TAIL_OPEN_MAX_WAIT_MS,
+  pollTurnTerminal,
 } from "../src/commands/fleet/steer-turns.ts";
 import { TURN_STATUS } from "../src/constants/turn-status.ts";
 import type { HttpRequestInput } from "../src/services/http-client.ts";
@@ -260,14 +257,14 @@ describe("steer — a tail that never becomes ready is closed and the poll decid
         stdin: streamFrom([], false),
         stdout: nullOutput(),
         streamGet: neverReady,
+        tailOpenMaxWaitMs: 25,
       }).pipe(Effect.provide(makeLayer(rec, httpReply))),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(rec.requests.some((r) => r.method !== POST)).toBe(true);
     expect(rec.stdout.join("\n")).toContain(`${TURN_ID} ${TURN_STATUS.PROCESSED}`);
     expect(streamSignals[0]?.aborted).toBe(true);
-    // Longer than the wait it proves: at the same ten seconds, a slow machine lost the race.
-  }, TAIL_OPEN_MAX_WAIT_MS + 5_000);
+  });
 });
 
 // ── Already-aborted signal at tail open ───────────────────────────────────
@@ -318,4 +315,35 @@ test("a parent abort after tail open stops the stream without rendering a reply"
   expect(streamSignal?.aborted).toBe(true);
   expect((await handle.awaitOutcome()).kind).toBe(STATUS_SSE_DISCONNECTED);
   expect(rec.stdout).toEqual([]);
+});
+
+test("invalid, sub-millisecond, and overflowing timer overrides fall back to safe defaults", async () => {
+  const queuedReply = <T>(): T => ({ turn_id: TURN_ID, status: TURN_STATUS.QUEUED }) as T;
+  for (const bad of [0, 0.5, -1, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+    const rec = makeRecorder();
+    const pending: typeof import("../src/lib/sse.ts").streamGet = (_u, _h, _c, opts) =>
+      new Promise<void>((resolve) => {
+        const openTimer = setTimeout(() => opts?.onOpen?.(), 15);
+        opts?.signal?.addEventListener("abort", () => { clearTimeout(openTimer); resolve(); }, { once: true });
+      });
+    const handle = await Effect.runPromise(
+      openTurnTail(WS_ID, FLEET_ID, Redacted.make(TOKEN), pending, undefined, bad).pipe(
+        Effect.provide(makeLayer(rec)),
+      ),
+    );
+    try {
+      expect(await handle.awaitReady()).toBe("tail_opened");
+    } finally {
+      await handle.close();
+    }
+
+    const pollRec = makeRecorder();
+    const outcome = await Effect.runPromise(
+      pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), AbortSignal.timeout(35), undefined, bad).pipe(
+        Effect.provide(makeLayer(pollRec, queuedReply)),
+      ),
+    );
+    expect(outcome.kind).toBe("timeout");
+    expect(pollRec.requests).toHaveLength(1);
+  }
 });

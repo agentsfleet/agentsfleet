@@ -46,10 +46,13 @@ fn unreachable_connectors(origin: String) -> crate::connect::Apps {
     use af_crypto::entropy::Entropy;
     use afd_vault::Vault;
 
-    let env = af_core::env::MapEnv::from_pairs([(
-        afd_db::DbRole::Api.url_knob(),
-        "postgres://agentsfleet:agentsfleet@127.0.0.1:1/agentsfleetdb?sslmode=disable",
-    )]);
+    let env = af_core::env::MapEnv::from_pairs([
+        (
+            afd_db::DbRole::Api.url_knob(),
+            "postgres://agentsfleet:agentsfleet@127.0.0.1:1/agentsfleetdb?sslmode=disable",
+        ),
+        (afd_db::config::ACQUIRE_TIMEOUT_KNOB, "50"),
+    ]);
     let pool = afd_db::PoolConfig::resolve(&env, afd_db::DbRole::Api).expect("pool config");
     let db = afd_db::Db::unreachable(&pool);
     let kek = std::sync::Arc::new(af_crypto::secret::Kek::from_bytes([7_u8; 32]));

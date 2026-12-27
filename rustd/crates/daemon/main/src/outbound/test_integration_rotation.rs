@@ -156,7 +156,7 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
     // Unreachable vault during refresh-token rotation still returns the minted token cleanly.
     let dead_env = af_core::env::MapEnv::from_pairs([
         (DbRole::Api.url_knob(), "postgres://127.0.0.1:1/none"),
-        ("DB_ACQUIRE_TIMEOUT_MS", "50"),
+        (afd_db::config::ACQUIRE_TIMEOUT_KNOB, "50"),
     ]);
     let dead_pool = afd_db::config::PoolConfig::resolve(&dead_env, DbRole::Api)?;
     let dead_db = Db::unreachable(&dead_pool);
@@ -210,7 +210,7 @@ async fn fleet_access_restriction_blocks_outbound_token_resolution()
     .await?;
     let dead_env = af_core::env::MapEnv::from_pairs([
         (DbRole::Api.url_knob(), "postgres://127.0.0.1:1/none"),
-        ("DB_ACQUIRE_TIMEOUT_MS", "50"),
+        (afd_db::config::ACQUIRE_TIMEOUT_KNOB, "50"),
     ]);
     let dead_pool = afd_db::config::PoolConfig::resolve(&dead_env, DbRole::Api)?;
     let dead_db = Db::unreachable(&dead_pool);

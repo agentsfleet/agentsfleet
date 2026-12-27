@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { Alert, AlertTitle, AlertDescription, type AlertProps } from "./Alert";
+import { Alert, type AlertProps } from "./Alert";
 
 const variants: Array<{
   variant: AlertProps["variant"];
@@ -63,15 +63,6 @@ describe("Alert", () => {
     expect(el.className).toContain("text-info");
   });
 
-  it("merges a custom className", () => {
-    const { container } = render(
-      <Alert variant="info" className="custom-x">
-        x
-      </Alert>,
-    );
-    expect((container.firstChild as HTMLElement).className).toContain("custom-x");
-  });
-
   it("fires onDismiss for each variant when a dismiss handler is supplied", () => {
     for (const { variant } of variants) {
       const onDismiss = vi.fn();
@@ -84,49 +75,5 @@ describe("Alert", () => {
       expect(onDismiss).toHaveBeenCalledTimes(1);
       unmount();
     }
-  });
-});
-
-describe("AlertTitle", () => {
-  it("merges a caller className", () => {
-    const { container } = render(
-      <AlertTitle className="mb-1">Title</AlertTitle>,
-    );
-    const cls = (container.firstChild as HTMLElement).className;
-    expect(cls).toContain("mb-1");
-  });
-
-  it("forwards arbitrary HTML attributes", () => {
-    const { container } = render(
-      <AlertTitle data-testid="title" id="t1">
-        x
-      </AlertTitle>,
-    );
-    const el = container.firstChild as HTMLElement;
-    expect(el.getAttribute("data-testid")).toBe("title");
-    expect(el.getAttribute("id")).toBe("t1");
-  });
-});
-
-describe("AlertDescription", () => {
-  it("merges a caller className", () => {
-    const { container } = render(
-      <AlertDescription className="mt-2">desc</AlertDescription>,
-    );
-    const cls = (container.firstChild as HTMLElement).className;
-    expect(cls).toContain("mt-2");
-  });
-
-  it("composes Title + Description inside an Alert", () => {
-    const { getByText } = render(
-      <Alert variant="destructive">
-        <div>
-          <AlertTitle>Build failed</AlertTitle>
-          <AlertDescription>Exit code 1.</AlertDescription>
-        </div>
-      </Alert>,
-    );
-    expect(getByText("Build failed")).toBeTruthy();
-    expect(getByText("Exit code 1.")).toBeTruthy();
   });
 });

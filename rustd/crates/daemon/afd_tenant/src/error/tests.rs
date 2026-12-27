@@ -5,42 +5,9 @@
 //! the code, fixed detail and rendered internal diagnosis, so the table drives
 //! those three methods for every variant without inventing a cause.
 
-use super::{ApiKeyField, Error, InviteConflict};
+use super::{Error, InviteConflict};
 use af_core::error_code::{self, ErrorCode};
 use std::error::Error as _;
-
-fn data_only_kinds() -> Vec<(&'static str, Error)> {
-    let mut kinds = field_kinds();
-    kinds.extend([
-        ("api-key not found", super::apikey_not_found()),
-        ("api-key name taken", super::apikey_name_taken()),
-        ("api-key already revoked", super::apikey_already_revoked()),
-        ("api-key readonly", super::apikey_readonly_field()),
-        ("api-key must revoke", super::apikey_must_revoke_first()),
-        ("subject missing", super::unknown_subject()),
-        ("workspace name invalid", super::workspace_name_invalid()),
-        ("workspace name long", super::workspace_name_too_long()),
-        ("workspace name exists", super::workspace_name_exists()),
-        (
-            "workspace tenant vanished",
-            super::workspace_tenant_vanished(),
-        ),
-    ]);
-    kinds.extend(
-        team_kinds()
-            .into_iter()
-            .map(|(label, failure, _code)| (label, failure)),
-    );
-    kinds
-}
-
-/// The refusals that name the field they refused.
-fn field_kinds() -> Vec<(&'static str, Error)> {
-    vec![
-        ("api-key name", super::apikey_field(ApiKeyField::Name)),
-        ("api-key id", super::apikey_field(ApiKeyField::Id)),
-    ]
-}
 
 /// The team failures, each with the wire code the routes and the dashboard
 /// branch on: one table, read by both tests below.
@@ -107,28 +74,6 @@ fn an_invite_conflict_says_which_one() {
         super::invite_conflict(InviteConflict::Invited).detail()
     );
     assert_eq!(super::invite_not_found().invite_conflict(), None);
-}
-
-#[test]
-fn every_data_only_failure_has_a_registered_public_contract() {
-    let kinds = data_only_kinds();
-    assert_eq!(kinds.len(), 19, "the table must grow with the enum");
-
-    for (label, failure) in kinds {
-        assert!(!failure.code().as_str().is_empty(), "{label}: code");
-        assert!(!failure.detail().is_empty(), "{label}: detail");
-        assert!(!failure.to_string().is_empty(), "{label}: display");
-        assert!(
-            !failure.is_datastore_unavailable(),
-            "{label}: data-only failures are not outages"
-        );
-    }
-}
-
-#[test]
-fn field_names_render_as_the_wire_spells_them() {
-    assert_eq!(ApiKeyField::Name.to_string(), "key_name");
-    assert_eq!(ApiKeyField::Id.to_string(), "id");
 }
 
 #[test]

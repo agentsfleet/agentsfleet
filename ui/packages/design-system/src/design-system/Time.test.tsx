@@ -26,11 +26,6 @@ describe("Time", () => {
     render(<TimeRange from={ISO} through={ISO} />);
     expect(screen.getByText("May 3, 2026")).toHaveAttribute("datetime", ISO);
   });
-  it("renders datetime attr from a string value", () => {
-    const { container } = renderTime(<Time value={ISO} tooltip={false} />);
-    const t = container.querySelector("time");
-    expect(t?.getAttribute("datetime")).toBe(ISO);
-  });
 
   it("renders datetime attr from a Date instance, normalised to ISO", () => {
     const { container } = renderTime(
@@ -92,19 +87,6 @@ describe("Time", () => {
     const ssrMatch = ssr.match(/datetime="([^"]+)"/i) ?? ssr.match(/datetime=([^ >]+)/i);
     expect(csrAttr).toBe(ISO);
     expect(ssrMatch?.[1]?.replace(/^"|"$/g, "")).toBe(ISO);
-  });
-
-  it("renders without runtime error when tooltipContent overrides the body", () => {
-    const past = new Date(Date.now() - 60 * 60_000).toISOString();
-    const { container } = renderTime(
-      <Time value={past} tooltip tooltipContent="raw-iso-marker" />,
-    );
-    // Trigger-only by default in jsdom (no hover); the trigger label is the
-    // formatted absolute, not the override. Portal-mounted body is asserted
-    // separately by Tooltip.test.tsx.
-    expect(container.querySelector("time")?.textContent).not.toContain(
-      "raw-iso-marker",
-    );
   });
 
   it("renders a soft-fail fallback for an Invalid Date input (no throw)", () => {

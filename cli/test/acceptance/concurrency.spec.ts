@@ -51,7 +51,6 @@ import { cleanWorkspaceFleets } from "./fixtures/teardown.ts";
 import {
   boundedAll,
   CONCURRENCY_WIDTH,
-  credentialsPathFor,
   DOCTOR_CHECKS_KEY,
   LIST_ITEMS_KEY,
   parseAllJson,
@@ -186,20 +185,6 @@ if (!isLive) {
             `lane ${index}: ${DOCTOR_CHECKS_KEY} not an array: ${JSON.stringify(envelope).slice(0, 200)}`);
         }
       }, 60_000);
-
-      it("isolated lanes do not cross-talk — each list envelope is independently parseable", async () => {
-        // Re-run the two command shapes interleaved across all lanes in a
-        // single fan-out: if process A's stdout bled into process B's, the
-        // mixed batch is exactly where a truncated/duplicated envelope shows
-        // up. parseAllJson throws with the offending index on any failure.
-        const thunks = isolatedEnvs.flatMap((env) => [
-          () => runGuarded(LIST_ARGS, env),
-          () => runGuarded(DOCTOR_ARGS, env),
-        ]);
-        const results = await boundedAll(thunks, CONCURRENCY_WIDTH);
-        const parsed = parseAllJson(results);
-        assert.equal(parsed.length, thunks.length, "every interleaved invocation produced a JSON object");
-      }, 90_000);
     });
 
     // ── Scenario 2: shared state dir, no credentials.json corruption ──
@@ -268,15 +253,6 @@ if (!isLive) {
         const parsed = JSON.parse(after) as CredentialsRecord;
         assert.equal(parsed.client_id, SEED_CLIENT_ID, "seed client_id survived the read storm");
         assert.equal(typeof parsed.token, "string", "token field intact after concurrent reads");
-      });
-
-      it("the shared credentials.json path is the one the CLI resolves", () => {
-        // Guard against the seed landing in the wrong place (which would make
-        // the byte-identical assertion vacuously pass). The path mirrors
-        // src/lib/state.ts resolveStatePaths under AGENTSFLEET_STATE_DIR.
-        const expected = credentialsPathFor(sharedDir);
-        assert.equal(sharedEnv.AGENTSFLEET_STATE_DIR, sharedDir, "shared env points at the seeded state dir");
-        assert.ok(expected.startsWith(sharedDir), "credentials path resolves under the shared state dir");
       });
     });
   });

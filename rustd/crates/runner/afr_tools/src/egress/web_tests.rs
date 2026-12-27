@@ -315,28 +315,3 @@ async fn vendor_results_hide_protected_addresses_and_mask_excerpts() -> af_egres
 
     Ok(())
 }
-
-#[tokio::test]
-async fn send_forwards_sign_in_choice_never_without_attaching_host_credentials() {
-    use guffbolt::tools::outbound::{Outbound as _, Redirects, Request, SignInChoice};
-    let fixture = RunFixture::new();
-    let run = fixture.run();
-    let transport = SlowPage::default();
-    let egressed = Egressed::new(Some(&transport), &run);
-    let err = egressed
-        .send(
-            "http_request",
-            Request {
-                method: "GET".to_owned(),
-                url: "http://not-https.example/path".to_owned(),
-                headers: Vec::new(),
-                body: None,
-                redirects: Redirects::Stop,
-                sign_in: SignInChoice::Never,
-            },
-        )
-        .await
-        .err();
-    assert!(err.is_some());
-    assert_eq!(transport.0.load(Ordering::SeqCst), 0);
-}

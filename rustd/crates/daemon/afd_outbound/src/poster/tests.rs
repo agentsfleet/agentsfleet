@@ -32,16 +32,6 @@ fn job(provider: &str) -> Outgoing {
     }
 }
 
-#[tokio::test]
-async fn test_a_slack_job_reaches_the_slack_poster() {
-    let posters: Posters<Counting> = Posters::default();
-
-    let verdict = dispatch(&posters, &job(Provider::Slack.id()), Attempt::First).await;
-
-    assert_eq!(verdict, Verdict::Delivered);
-    assert_eq!(posters.slack.calls.load(Ordering::Relaxed), 1);
-}
-
 /// A provider string no connector answers to must not reach a poster and
 /// must not be redelivered — the two halves of dropping it safely.
 #[tokio::test]

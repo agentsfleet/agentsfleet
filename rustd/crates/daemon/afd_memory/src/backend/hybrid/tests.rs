@@ -261,13 +261,7 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
     assert!(matches!(err, BackendError::Timeout));
     hang_srv.abort();
 
-    let dead_env = af_core::env::MapEnv::from_pairs([(
-        afd_db::config::DbRole::Api.url_knob(),
-        "postgres://127.0.0.1:1/none",
-    )]);
-    let dead_pool = afd_db::config::PoolConfig::resolve(&dead_env, afd_db::config::DbRole::Api)
-        .expect("lazy dead pool");
-    let dead_db = afd_db::Db::unreachable(&dead_pool);
+    let dead_db = afd_db::test_util::unreachable_db();
     let scope = crate::backend::MemoryScope {
         workspace_id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("ws"),
         fleet_id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("fl"),

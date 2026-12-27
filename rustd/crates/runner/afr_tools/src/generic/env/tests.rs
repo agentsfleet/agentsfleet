@@ -15,7 +15,7 @@ use guffbolt::tools::env::{
     DirEntry, Ending, EntryKind, Env, EnvErrorKind, Pattern, ProcessEvent, Search, Stream,
 };
 
-use super::{ENDING_GRACE, LazySandboxEnv, SandboxEnv};
+use super::{LazySandboxEnv, SandboxEnv};
 use crate::testing::Live;
 
 /// The sizes a stand-in's link holds to, none of them the defaults.
@@ -119,22 +119,6 @@ async fn a_search_the_agent_refuses_reads_as_the_environments_refusal() {
     assert_eq!(refused.kind(), EnvErrorKind::Unavailable);
     assert!(refused.to_string().contains("pattern"), "{refused}");
     live.stop().await;
-}
-
-#[test]
-fn the_sandbox_reads_its_agents_sizes() {
-    let agent = Fed(|_feed| {});
-    let env = SandboxEnv::new(&agent);
-
-    assert_eq!(env.max_read_bytes(), 4096);
-    assert_eq!(env.edge_bytes(), 4);
-    assert_eq!(
-        env.ending_grace(),
-        af_guest_wire::timing::KILL_GRACE
-            + af_guest_wire::timing::DRAIN_GRACE
-            + std::time::Duration::from_secs(1)
-    );
-    assert_eq!(ENDING_GRACE, env.ending_grace());
 }
 
 #[tokio::test]

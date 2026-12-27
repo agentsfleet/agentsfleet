@@ -78,10 +78,7 @@ impl FakeAtlassian {
 
         let serving = tokio::spawn(async move {
             while let Ok((mut socket, _peer)) = listener.accept().await {
-                let mut buffer = vec![0_u8; 8192];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let received =
-                    String::from_utf8_lossy(buffer.get(..read).unwrap_or_default()).into_owned();
+                let received = read_http_request(&mut socket).await;
 
                 let (status, body) = if received.contains(SITES_PATH) {
                     ("200 OK", sites())
@@ -148,6 +145,114 @@ fn token(access_token: &str) -> String {
 /// The site listing's answer: one site, as Atlassian shapes it.
 fn sites() -> String {
     format!(r#"[{{"id":"{CLOUD_ID}","name":"{SITE_NAME}","url":"{SITE_URL}"}}]"#)
+}
+
+/// Reads a complete HTTP/1.1 request (headers through `\r\n\r\n` plus any
+/// declared `content-length` or `transfer-encoding: chunked` body) under a
+/// bounded deadline so closing the socket never races a 1 MiB header or stalls.
+async fn read_http_request(socket: &mut tokio::net::TcpStream) -> String {
+    const READ_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+    let mut bytes = Vec::with_capacity(4096);
+    let _bounded =
+        tokio::time::timeout(READ_DEADLINE, drain_http_request(socket, &mut bytes)).await;
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+async fn drain_http_request(socket: &mut tokio::net::TcpStream, bytes: &mut Vec<u8>) {
+    const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
+    let mut chunk = vec![0_u8; 65_536];
+    let mut framing: Option<RequestFraming> = None;
+    while bytes.len() < MAX_REQUEST_BYTES {
+        let limit = MAX_REQUEST_BYTES
+            .saturating_sub(bytes.len())
+            .min(chunk.len());
+        let Ok(read) = socket
+            .read(chunk.get_mut(..limit).unwrap_or_default())
+            .await
+        else {
+            break;
+        };
+        if read == 0 {
+            break;
+        }
+        let scan_start = bytes.len().saturating_sub(3);
+        bytes.extend_from_slice(chunk.get(..read).unwrap_or_default());
+        if framing.is_none()
+            && let Some(offset) = bytes
+                .get(scan_start..)
+                .unwrap_or_default()
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+        {
+            framing = Some(parse_request_framing(bytes, scan_start + offset));
+        }
+        if framing.is_some_and(|frame| frame.is_complete(bytes)) {
+            break;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum RequestFraming {
+    ContentLength(usize),
+    Chunked { body_start: usize },
+}
+
+impl RequestFraming {
+    fn is_complete(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::ContentLength(total) => bytes.len() >= total,
+            Self::Chunked { body_start } => {
+                chunked_body_complete(bytes.get(body_start..).unwrap_or_default())
+            }
+        }
+    }
+}
+
+fn chunked_body_complete(mut rest: &[u8]) -> bool {
+    loop {
+        let Some(line_end) = rest.windows(2).position(|window| window == b"\r\n") else {
+            return false;
+        };
+        let size_line = std::str::from_utf8(rest.get(..line_end).unwrap_or_default()).unwrap_or("");
+        let size_hex = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(size) = usize::from_str_radix(size_hex, 16) else {
+            return true;
+        };
+        let Some(after_line) = rest.get(line_end + 2..) else {
+            return false;
+        };
+        if size == 0 {
+            return after_line.starts_with(b"\r\n")
+                || after_line.windows(4).any(|window| window == b"\r\n\r\n");
+        }
+        let Some(next) = after_line.get(size + 2..) else {
+            return false;
+        };
+        rest = next;
+    }
+}
+
+fn parse_request_framing(bytes: &[u8], header_end: usize) -> RequestFraming {
+    let body_start = header_end + 4;
+    let headers = String::from_utf8_lossy(bytes.get(..header_end).unwrap_or_default());
+    let mut content_len = 0;
+    for line in headers.lines().skip(1) {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case("transfer-encoding")
+            && value.to_ascii_lowercase().contains("chunked")
+        {
+            return RequestFraming::Chunked { body_start };
+        }
+        if name.eq_ignore_ascii_case("content-length")
+            && let Ok(parsed) = value.trim().parse::<usize>()
+        {
+            content_len = parsed;
+        }
+    }
+    RequestFraming::ContentLength(body_start.saturating_add(content_len))
 }
 
 /// One `application/x-www-form-urlencoded` field out of a request.

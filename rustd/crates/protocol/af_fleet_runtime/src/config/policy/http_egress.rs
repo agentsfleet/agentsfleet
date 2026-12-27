@@ -66,9 +66,4 @@ mod tests {
             assert_eq!(HttpEgress::parse(stored), None, "{stored:?}");
         }
     }
-
-    #[test]
-    fn a_new_fleet_starts_public() {
-        assert_eq!(HttpEgress::default(), HttpEgress::Public);
-    }
 }

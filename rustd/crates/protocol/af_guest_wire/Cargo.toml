@@ -46,5 +46,3 @@ tokio = { workspace = true, features = ["io-util", "rt"] }
 proptest.workspace = true
 # The workspaces a quiesce's walk is proved over.
 tempfile.workspace = true
-# The codec both ends frame lines with, proved against the frame bound.
-tokio-util = { workspace = true, features = ["codec"] }

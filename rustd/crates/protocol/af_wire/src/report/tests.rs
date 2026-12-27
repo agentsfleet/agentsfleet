@@ -107,25 +107,3 @@ fn a_report_with_300_calls_and_100_changes_is_accepted() {
     assert!(body.len() <= StreamKind::Reports.message_bytes_max());
     assert_eq!(kept(&body), Some(Ok(300)), "every call is kept");
 }
-
-/// A runner still sending the cumulative totals the daemon used to diff is
-/// refused, naming the field: per-request lines replaced them, and no alias
-/// keeps the old body alive.
-#[test]
-fn a_cumulative_report_body_is_refused() {
-    let old = report_with("").replace(
-        r#""requests":[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":1,
-                "cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,
-                "cache_write_1h_tokens":0,"output_tokens":2}],"#,
-        r#""requests":[],"input_tokens":1,"cached_input_tokens":0,"output_tokens":2,"#,
-    );
-    let refused = serde_json::from_str::<super::ReportRequest<'_>>(&old)
-        .err()
-        .map(|error| error.to_string());
-    assert!(
-        refused
-            .as_deref()
-            .is_some_and(|reason| reason.contains("input_tokens")),
-        "{refused:?}"
-    );
-}

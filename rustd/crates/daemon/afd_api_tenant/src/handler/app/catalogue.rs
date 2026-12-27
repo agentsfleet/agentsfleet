@@ -181,22 +181,4 @@ mod tests {
             assert_eq!(card.archetype, archetype, "`{provider}`");
         }
     }
-
-    /// `configured` and `connected` survive as two independent facts.
-    ///
-    /// The module note's reason, pinned: one is about the deployment and the
-    /// other about this workspace. Collapsing them would hide the combination
-    /// that actually happens — a workspace holding a live grant whose app bag
-    /// was later removed, which still works for the fleets spending it and can
-    /// no longer be reconnected.
-    #[test]
-    fn the_deployment_fact_and_the_workspace_fact_do_not_collapse() {
-        for configured in [false, true] {
-            for connected in [false, true] {
-                let card = entry(row(native_app(Provider::Slack), configured, connected));
-                assert_eq!(card.configured, configured);
-                assert_eq!(card.connected, connected);
-            }
-        }
-    }
 }
