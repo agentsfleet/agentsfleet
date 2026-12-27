@@ -181,6 +181,13 @@ pub const UPDATE_RUNNER_VERDICT: &str = include_str!("update_runner_verdict.sql"
 pub const HEARTBEAT_WITH_TRANSITION_HISTORY: &str =
     include_str!("heartbeat_with_transition_history.sql");
 
+/// Connected heartbeat renewal in one atomic statement.
+///
+/// Verifies authority, reads assigned policy, updates runner liveness, cordon,
+/// and host facts, emits transition history when due, extends the active host
+/// connection heartbeat, and checks active attempts for cancellation.
+pub const RENEW_CONNECTION: &str = include_str!("renew_connection.sql");
+
 /// Store a reported self-test verdict and retire the request that asked for it,
 /// in one write.
 ///

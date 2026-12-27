@@ -24,27 +24,38 @@ pub(super) struct HostColumns {
 }
 
 impl HostColumns {
-    /// `facts` proved inside their wire bounds. Facts past them are not facts:
-    /// the beat binds none of them, and a refusal new for `runner` is logged.
-    pub(super) fn of(refused: &RefusedFacts, runner: &Uuid7, facts: HostFacts) -> Self {
-        let proved = garde::Unvalidated::new(facts).validate();
-        let mut last = refused.lock().unwrap_or_else(PoisonError::into_inner);
-        match proved {
+    /// Validates `facts` inside their wire bounds without logging or mutating
+    /// refusal state, so unauthorized callers leave no trace.
+    pub(super) fn validate(facts: HostFacts) -> Result<Self, String> {
+        match garde::Unvalidated::new(facts).validate() {
             // Proved inside the columns' types, so no conversion drops a fact.
-            Ok(proved) => {
+            Ok(proved) => Ok(Self {
+                cpus: proved.cpu_count.and_then(|cpus| i32::try_from(cpus).ok()),
+                memory: proved
+                    .memory_bytes
+                    .and_then(|bytes| i64::try_from(bytes).ok()),
+                free_disk: proved
+                    .free_disk_bytes
+                    .and_then(|bytes| i64::try_from(bytes).ok()),
+            }),
+            Err(report) => Err(fields(&report)),
+        }
+    }
+
+    /// Commits a previously validated host-fact result to `refused`, logging a
+    /// refusal when its field list is new for `runner`.
+    pub(super) fn commit(
+        refused: &RefusedFacts,
+        runner: &Uuid7,
+        validated: Result<Self, String>,
+    ) -> Self {
+        let mut last = refused.lock().unwrap_or_else(PoisonError::into_inner);
+        match validated {
+            Ok(columns) => {
                 last.remove(runner);
-                Self {
-                    cpus: proved.cpu_count.and_then(|cpus| i32::try_from(cpus).ok()),
-                    memory: proved
-                        .memory_bytes
-                        .and_then(|bytes| i64::try_from(bytes).ok()),
-                    free_disk: proved
-                        .free_disk_bytes
-                        .and_then(|bytes| i64::try_from(bytes).ok()),
-                }
+                columns
             }
-            Err(report) => {
-                let fields = fields(&report);
+            Err(fields) => {
                 if last.get(runner) != Some(&fields) {
                     log_refused(runner, &fields);
                     last.insert(runner.clone(), fields);
@@ -52,6 +63,12 @@ impl HostColumns {
                 Self::default()
             }
         }
+    }
+
+    /// `facts` proved inside their wire bounds. Facts past them are not facts:
+    /// the beat binds none of them, and a refusal new for `runner` is logged.
+    pub(super) fn of(refused: &RefusedFacts, runner: &Uuid7, facts: HostFacts) -> Self {
+        Self::commit(refused, runner, Self::validate(facts))
     }
 }
 

@@ -27,6 +27,9 @@ pub const fn tier_wire(tier: SandboxTier) -> &'static str {
     }
 }
 
+/// Every wire spelling accepted for `runner.runners.sandbox_tier`.
+pub const ALL_SANDBOX_TIERS: &[&str] = &[tier_wire(SandboxTier::Firecracker)];
+
 /// The wire spelling a `network_policy` column stores.
 #[must_use]
 pub const fn policy_wire(policy: NetworkPolicy) -> &'static str {
@@ -36,6 +39,13 @@ pub const fn policy_wire(policy: NetworkPolicy) -> &'static str {
         NetworkPolicy::AllowListEgress => "allow_list_egress",
     }
 }
+
+/// Every wire spelling accepted for `runner.runners.network_policy`.
+pub const ALL_NETWORK_POLICIES: &[&str] = &[
+    policy_wire(NetworkPolicy::AllowAll),
+    policy_wire(NetworkPolicy::DenyAllEgress),
+    policy_wire(NetworkPolicy::AllowListEgress),
+];
 
 /// Renders a list as the JSON array a `jsonb` column takes.
 ///
@@ -80,6 +90,7 @@ mod tests {
     fn test_tier_spellings_round_trip() {
         let tier = SandboxTier::Firecracker;
         assert_eq!(parse_wire::<SandboxTier>(tier_wire(tier)), Some(tier));
+        assert_eq!(ALL_SANDBOX_TIERS, &[tier_wire(tier)]);
         assert_eq!(parse_wire::<SandboxTier>("quantum_cage"), None);
     }
 
@@ -95,7 +106,9 @@ mod tests {
                 parse_wire::<NetworkPolicy>(policy_wire(policy)),
                 Some(policy)
             );
+            assert!(ALL_NETWORK_POLICIES.contains(&policy_wire(policy)));
         }
+        assert_eq!(ALL_NETWORK_POLICIES.len(), 3);
         assert_eq!(parse_wire::<NetworkPolicy>("open_sesame"), None);
     }
 }
