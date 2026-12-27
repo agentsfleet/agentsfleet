@@ -30,9 +30,9 @@ const PAGED: MatchedRoute = {query: PAGE};
 const MODELS: MatchedRoute = {query: [...PAGE, "purpose"]};
 const GITHUB_REPOS: MatchedRoute = {query: ["workspace_id", "q", "cursor"]};
 const GITHUB_BRANCHES: MatchedRoute = {query: ["workspace_id", "cursor"]};
-// The fleet list alone also takes `name`: an addressed chat message finds the
-// fleet it names through it. Every other list keeps the shared page keys.
+// An addressed chat message finds the fleet it names through the fleet list.
 const FLEET_LIST: MatchedRoute = {query: [...PAGE, "name"]};
+const MEMORY_LIST: MatchedRoute = {query: [...PAGE, "category"]};
 const FLEET_CREATE: MatchedRoute = {query: [], bodyLimit: CHAT_BODY_LIMIT_BYTES};
 // The lists beside a fleet's chat, read whole and updated one row at a time.
 const LISTS: ReadonlyMap<string | undefined, MatchedRoute> = new Map([
@@ -40,7 +40,7 @@ const LISTS: ReadonlyMap<string | undefined, MatchedRoute> = new Map([
   [SUFFIX.triggers, ORDINARY],
   [SUFFIX.access, ORDINARY],
   [SUFFIX.repositories, ORDINARY],
-  [SUFFIX.memories, PAGED],
+  [SUFFIX.memories, MEMORY_LIST],
 ]);
 const CREATABLE: ReadonlySet<string | undefined> = new Set([SUFFIX.accessRestrictions, SUFFIX.repositories]);
 const REMOVABLE: ReadonlySet<string | undefined> = new Set([SUFFIX.triggers, SUFFIX.accessRestrictions, SUFFIX.repositories]);

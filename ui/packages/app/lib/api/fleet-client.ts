@@ -197,7 +197,7 @@ export function listGithubBranches(
 
 /** The fleet's own `core` entries: other categories and other fleets' shared entries are never pinned for it. */
 export async function readPinnedMemory(workspace: string, fleet: string, signal: AbortSignal): Promise<PinnedMemory[]> {
-  const items = await readEvery("memory list", livePath(workspace, fleet, "memories"), MemoryPageSchema, signal);
+  const items = await readEvery("memory list", livePath(workspace, fleet, "memories"), MemoryPageSchema, signal, {category: PINNED_CATEGORY});
   return items.filter(entry => entry.category === PINNED_CATEGORY && entry.writer_fleet_id === fleet);
 }
 
@@ -209,10 +209,14 @@ export async function forgetPinnedMemory(workspace: string, fleet: string, key: 
   await liveRequest({path: livePath(workspace, fleet, "memories", key), method: REQUEST_METHOD.delete}, z.null(), signal);
 }
 
-async function readEvery<T>(what: string, path: string, schema: z.ZodType<ListPage<T>>, signal: AbortSignal): Promise<T[]> {
+async function readEvery<T>(
+  what: string, path: string, schema: z.ZodType<ListPage<T>>, signal: AbortSignal, filters?: Record<string, string>,
+): Promise<T[]> {
   const {items} = await walkList(what, cursor => {
-    const query = cursor === null ? "" : `?${new URLSearchParams({[QUERY_STARTING_AFTER]: cursor})}`;
-    return liveRequest({path: `${path}${query}`}, schema, signal);
+    const params = new URLSearchParams(filters);
+    if (cursor !== null) params.set(QUERY_STARTING_AFTER, cursor);
+    const query = params.toString();
+    return liveRequest({path: query ? `${path}?${query}` : path}, schema, signal);
   });
   return items;
 }

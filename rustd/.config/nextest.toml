@@ -79,6 +79,7 @@ filter = '''
 | test(/^test_integration_run_issue_uploads::/)
 | test(/^test_integration_ledger_queue::(contention|lost_rings|ordering)::/)
 | test(/^test_integration_durable_tasks::(task_runs|decisions::run_recovery)::/)
+| test(/^test_integration_host_heartbeats::contention::/)
 | test(/^test_integration_steer_races::/)
 | test(/^test_integration_subagents::/)
 | test(/^test_integration_uploads::/)

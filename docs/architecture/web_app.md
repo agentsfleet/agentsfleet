@@ -132,9 +132,13 @@ For example, `UZ-FLEET-005` means the workspace has no usable model.
 The sidebar's **Your Fleets** button shows or hides the workspace's fleet list (`components/layout/SidebarFleets.tsx`, `RecentFleetList.tsx`).
 **Fleet actions** holds **Archive**, permanent **Delete** and **Saved memories**.
 
+[Workspace search](../../ui/packages/app/components/layout/WorkspaceSearch.tsx) reuses unchanged result rows as you type or more fleets arrive.
+When a later page updates a fleet, the row shows the new name and opens the updated fleet.
+
 The fleet page loads only the lists you can read.
 Schedules require `schedule:read`, triggers and repositories require `fleet:read`, and effective access requires `access:read`.
-The page reads pinned memory and effective access separately.
+The [fleet client](../../ui/packages/app/lib/api/fleet-client.ts) requests only core memories on each page.
+It shows a pin only when the current fleet wrote the entry.
 
 The lists can refresh after a turn finishes or someone approves a request.
 `components/domain/fleet/FleetListSections.tsx` shows each list beside the chat.
@@ -145,7 +149,7 @@ In the routes below, `F` stands for the [fleet's API path](./api_resources.md#wh
 | **Wakes on** | `GET F/schedules` and `GET F/triggers` | remove a schedule or trigger |
 | **Can access** | effective workspace apps, host-bound secrets, and MCP servers from `GET F/access` | **Restrict** sends `POST F/access-restrictions`; **Allow** sends `DELETE F/access-restrictions/{id}` |
 | **Repositories** | checkout repositories from `GET F/repositories` | remove sends `DELETE F/repositories/{id}` |
-| **Remembers** | pinned entries from `GET F/memories` | remove sends `DELETE F/memories/{key}` |
+| **Remembers** | pinned entries from `GET F/memories?category=core` | remove sends `DELETE F/memories/{key}` |
 
 The fleet inherits its workspace's connected apps, host-bound secrets, and enabled MCP servers automatically.
 If you restrict a resource on a fleet, `request_access` can ask to [restore it](user_flow.md#access).

@@ -6,6 +6,7 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
+mod contention;
 mod fixture;
 mod reap;
 
@@ -19,6 +20,9 @@ use af_wire::{
 use afd_runner::{NO_REPORT, capacity::authority::Decision};
 
 use self::fixture::HeartbeatFixture;
+
+// Coverage runs these tests in one process. An expiry sweep claims every due host.
+static EXPIRY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
 async fn test_integration_host_connection_heartbeat_renews_in_one_update_and_streams_usage() {
