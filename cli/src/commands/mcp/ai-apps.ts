@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { NetworkError, ServerError, ValidationError } from "../../errors/index.ts";
+import { CLI_ERROR_TAG, NetworkError, ServerError, ValidationError } from "../../errors/index.ts";
 import { HttpClient } from "../../services/http-client.ts";
 import { Output, OUTPUT_FORMAT } from "../../services/output.ts";
 
@@ -31,7 +31,7 @@ export const aiAppsEffect = (app = "other") => Effect.gen(function* () {
       ? new NetworkError({detail: UNREADABLE, suggestion: CHECK_API, url: DISCOVERY_PATH, transient: error.transient})
       : new ServerError({
           detail: error.status === 404 ? NO_ADDRESS : UNREADABLE,
-          suggestion: CHECK_API, code: "discovery_unavailable", status: error.status, requestId: null, transient: error.transient,
+          suggestion: CHECK_API, code: CLI_ERROR_TAG.server, status: error.status, requestId: null, transient: error.transient,
         })),
   );
   const resource = document && typeof document === "object" && "resource" in document ? document.resource : null;

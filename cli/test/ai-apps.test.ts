@@ -45,6 +45,7 @@ test("says when no address is published", async () => {
   ] as const) {
     const result = await invoke(["ai-apps", "--json"], body, status);
     expect(result.code).toBe(status === 0 ? 2 : status === 200 ? 4 : 3);
+    expect(JSON.parse(result.err).error.code).toBe(status === 0 ? "NetworkError" : status === 200 ? "INVALID_ARGUMENT" : "ServerError");
     expect(result.err).toContain(status === 200 ? "administrator" : "--api");
     expect(result.err).toContain(reason);
     expect(result.err).not.toContain("secret");
