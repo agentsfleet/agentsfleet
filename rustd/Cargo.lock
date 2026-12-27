@@ -1970,6 +1970,7 @@ dependencies = [
  "afd_vault",
  "async-trait",
  "axum",
+ "backon",
  "base64 0.23.1",
  "clap",
  "futures-util",
@@ -1986,6 +1987,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "spow",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
@@ -8945,6 +8947,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9cf02766a1eb909bc7653557c66b384e44edc3ad979e6257c6173c65ea51bc7d"
 dependencies = [
  "lock_api",
+]
+
+[[package]]
+name = "spow"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7061fe3a80e9e2398c77fd660636ce4118afc0a1711ec14fe6eca5d86a6c242c"
+dependencies = [
+ "getrandom 0.4.3",
+ "sha2 0.11.3",
 ]
 
 [[package]]

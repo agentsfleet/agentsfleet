@@ -1,4 +1,10 @@
 ingress:
   - hostname: api-dev.agentsfleet.net
     service: http://agentsfleetd-dev.internal:3000
+  # AI apps reach only these paths; without `path` this hostname would also
+  # serve every /v1 route. Opened and closed by
+  # playbooks/operations/mcp_server/001_playbook.md.
+  - hostname: mcp-dev.agentsfleet.net
+    path: ^/(mcp|\.well-known/oauth-protected-resource(/mcp)?)$
+    service: http://agentsfleetd-dev.internal:3000
   - service: http_status:404
