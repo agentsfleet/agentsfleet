@@ -150,18 +150,19 @@ describe("api url resolution drives every fetch from runCli", () => {
     const ZENV = "https://fleet-env.example";
     const CREDS = "https://saved-creds.example";
 
-    test.each([
+    const cases: ReadonlyArray<{ label: string; env: NodeJS.ProcessEnv; expected: string }> = [
       {
         label: "saved creds.api_url wins over production default",
-        env: {} as NodeJS.ProcessEnv,
+        env: {},
         expected: CREDS,
       },
       {
         label: "AGENTSFLEET_API_URL wins over saved creds.api_url",
-        env: { AGENTSFLEET_API_URL: ZENV } as NodeJS.ProcessEnv,
+        env: { AGENTSFLEET_API_URL: ZENV },
         expected: ZENV,
       },
-    ])("$label → $expected", async ({ env, expected }) => {
+    ];
+    test.each(cases)("$label → $expected", async ({ env, expected }) => {
       await withFreshStateDir(async () => {
         await saveCredentials(process.env, {
           token: FIXTURE_CREDENTIAL,

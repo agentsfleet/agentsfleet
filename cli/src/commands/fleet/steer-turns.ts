@@ -110,6 +110,11 @@ const makePreIdBuffer = (signal: AbortSignal): PreIdBuffer => {
   return Object.freeze({ cb, promote });
 };
 
+// not a limit: JavaScript 32-bit signed timer upper bound; larger delays overflow to 1 ms
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const validDurationMs = (value: number, fallback: number): number =>
+  Number.isFinite(value) && value > 0 && value <= MAX_TIMEOUT_MS ? value : fallback;
+
 // Ready = headers accepted (subscription live) OR the stream settled (a
 // broken tail must not block the send) OR the bounded wait elapsed. The
 // losing timer is always cleared; the caller branches on which one won.
@@ -119,8 +124,9 @@ const boundedReady = (
   maxWaitMs: number = TAIL_OPEN_MAX_WAIT_MS,
 ): (() => Promise<TailReadiness>) => () => {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  const waitMs = validDurationMs(maxWaitMs, TAIL_OPEN_MAX_WAIT_MS);
   const bounded = new Promise<TailReadiness>((resolve) => {
-    timer = setTimeout(() => resolve(TAIL_TIMED_OUT), maxWaitMs);
+    timer = setTimeout(() => resolve(TAIL_TIMED_OUT), waitMs);
   });
   return Promise.race([
     opened.then((): TailReadiness => TAIL_OPENED),
@@ -129,6 +135,21 @@ const boundedReady = (
   ]).finally(() => {
     if (timer) clearTimeout(timer);
   });
+};
+
+const makeTurnPresentation = (output: Output) => {
+  const printText = textPrinter(output);
+  const reply = replyPrinter(output, printText);
+  const printLine = (line: string): void => { reply.breakForActivity(); printText(line); };
+  return {
+    reply,
+    printLine,
+    presentation: {
+      activity: new ActivityPrinter(printLine),
+      tools: new ToolActivityPrinter(printLine, output.screen?.style),
+      lifecycle: new LifecycleActivityPrinter(printLine),
+    },
+  };
 };
 
 // Opens the live tail BEFORE the message posts, so no frame of the steered
@@ -149,14 +170,7 @@ export const openTurnTail = (
     const output = yield* Output;
     const url = `${config.apiUrl.replace(/\/$/, "")}${wsFleetTurnsStreamPath(wsId, fleetId)}`;
     const headers = authHeaders({ token: Redacted.value(token) });
-    const printText = textPrinter(output);
-    const reply = replyPrinter(output, printText);
-    const printLine = (line: string): void => { reply.breakForActivity(); printText(line); };
-    const presentation = {
-      activity: new ActivityPrinter(printLine),
-      tools: new ToolActivityPrinter(printLine, output.screen?.style),
-      lifecycle: new LifecycleActivityPrinter(printLine),
-    };
+    const { reply, printLine, presentation } = makeTurnPresentation(output);
     let outcome: SteerOutcome = { kind: STATUS_SSE_DISCONNECTED };
     const ctrl = new AbortController();
     const streamSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
@@ -164,12 +178,7 @@ export const openTurnTail = (
     const { promise: opened, resolve: markOpened } = Promise.withResolvers<void>();
     const finished = streamGet(url, headers, buffer.cb, { signal: streamSignal, onOpen: markOpened, idleTimeoutMs: TAIL_SILENCE_TIMEOUT_MS })
       .then((): SteerOutcome | null => null)
-      .catch(
-        (err): SteerOutcome => ({
-          kind: STATUS_SSE_ERROR,
-          detail: err instanceof Error ? err.message : String(err),
-        }),
-      );
+      .catch((err): SteerOutcome => ({ kind: STATUS_SSE_ERROR, detail: err instanceof Error ? err.message : String(err) }));
     const deliverTurnId = (id: string): void => {
       const filtered = createTurnFrameHandler({ printLine, reply, turnId: id, presentation }, (done) => {
         outcome = { kind: STATUS_COMPLETE, status: done.status, turnId: done.turnId };
@@ -190,10 +199,7 @@ export const openTurnTail = (
       deliverTurnId,
       // Joins the stream's settlement so a failed turn never returns while
       // its client-side teardown is still in flight.
-      close: (): Promise<void> => {
-        ctrl.abort();
-        return finished.then(reply.flush);
-      },
+      close: (): Promise<void> => { ctrl.abort(); return finished.then(reply.flush); },
     });
   });
 
@@ -272,7 +278,7 @@ export const pollTurnTerminal = (
       }
       if (signal?.aborted) break;
       yield* Effect.tryPromise((owner) =>
-        delay(pollIntervalMs, undefined, { signal: signal ? AbortSignal.any([signal, owner]) : owner }),
+        delay(validDurationMs(pollIntervalMs, FALLBACK_POLL_MS), undefined, { signal: signal ? AbortSignal.any([signal, owner]) : owner }),
       ).pipe(Effect.ignore);
     }
     return { kind: STATUS_TIMEOUT } as PolledSteerOutcome;

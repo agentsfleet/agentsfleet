@@ -57,10 +57,12 @@ it("renders five distinct outcomes for every visible tool in the Fleet transcrip
     expect(slice.map(row => row.dataset.tool)).toEqual(visible.map(tool => tool.name));
     expect(slice.map(row => row.dataset.state)).toEqual(Array(visible.length).fill(spec.state));
     for (const [toolIndex, tool] of visible.entries()) {
-      expect(within(slice[toolIndex]!).getByRole("button", {name: new RegExp(spec.status + "$")})).toBeTruthy();
+      const row = slice[toolIndex];
+      if (!row) throw new Error(`Missing row for ${tool.name} (${spec.state})`);
+      expect(within(row).getByRole("button", {name: new RegExp(spec.status + "$")})).toBeTruthy();
       if (spec.state === "succeeded") {
         const extra = additionalToolCases.find(item => item.name === tool.name);
-        if (extra) expect(within(slice[toolIndex]!).getByRole("button").textContent).toContain(extra.label);
+        if (extra) expect(within(row).getByRole("button").textContent).toContain(extra.label);
       }
     }
   }

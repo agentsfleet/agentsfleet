@@ -61,6 +61,10 @@ const TURN_FAILURE_CODE: ReadonlyMap<string, string> = new Map([
 type RenderableSteerOutcome = PolledSteerOutcome;
 type StreamGetFn = typeof defaultStreamGet;
 type TurnServices = CliConfig | HttpClient | Output;
+interface SteerTimings {
+  readonly tailOpenMaxWaitMs?: number | undefined;
+  readonly pollIntervalMs?: number | undefined;
+}
 
 /** A turn the daemon has admitted: its id, and where it placed the message. */
 export type AdmittedTurn = MessagesResponse & { readonly turn_id: string };
@@ -104,11 +108,6 @@ export interface SteerOptions {
 // exist before the daemon can publish the turn's first frame. Acquire/release
 // structurally guarantees the tail closes on every exit — success, typed
 // failure, or defect — so no path (present or future) can leak the stream.
-interface SteerTimings {
-  readonly tailOpenMaxWaitMs?: number | undefined;
-  readonly pollIntervalMs?: number | undefined;
-}
-
 export const steerTurnEffect = (
   wsId: string,
   fleetId: string,
@@ -250,28 +249,18 @@ const resolveSteerOutcome = (
     return yield* pollTurnTerminal(wsId, fleetId, turnId, token, signal, tail.presentation, pollIntervalMs);
   });
 
-const failTerminalOutcome = (
-  fleetId: string,
-  turnId: string,
-  status: string,
-): Effect.Effect<void, CliError> => {
+const failTerminalOutcome = (fleetId: string, turnId: string, status: string): Effect.Effect<void, CliError> => {
+  const suggestion = `inspect: agentsfleet fleet turns show ${fleetId} ${turnId}`;
   if (status === TURN_STATUS.CANCELLED) {
-    return Effect.fail(
-      new InterruptedError({
-        detail: `turn ${turnId} was cancelled`,
-        suggestion: `inspect: agentsfleet fleet turns show ${fleetId} ${turnId}`,
-      }),
-    );
+    return Effect.fail(new InterruptedError({ detail: `turn ${turnId} was cancelled`, suggestion }));
   }
-  return Effect.fail(
-    new ServerError({
-      detail: `turn ${turnId} terminated with status: ${status}`,
-      suggestion: `inspect: agentsfleet fleet turns show ${fleetId} ${turnId}`,
-      code: TURN_FAILURE_CODE.get(status) ?? DEFAULT_TURN_FAILURE_CODE,
-      status: 500,
-      requestId: null,
-    }),
-  );
+  return Effect.fail(new ServerError({
+    detail: `turn ${turnId} terminated with status: ${status}`,
+    suggestion,
+    code: TURN_FAILURE_CODE.get(status) ?? DEFAULT_TURN_FAILURE_CODE,
+    status: 500,
+    requestId: null,
+  }));
 };
 
 const renderOutcome = (
@@ -315,47 +304,34 @@ export const steerEffectFromArgs = (
   message: string | undefined,
   options: SteerOptions = {},
   deps: SteerDeps = {},
-): Effect.Effect<
-  void,
-  CliError,
-  CliConfig | Credentials | HttpClient | Output | Workspaces
-> =>
+): Effect.Effect<void, CliError, CliConfig | Credentials | HttpClient | Output | Workspaces> =>
   Effect.gen(function* () {
     const streamGet = deps.streamGet ?? defaultStreamGet;
     const stdin = deps.stdin ?? (process.stdin as ReplInputStream);
-
     if (!fleetId) {
-      return yield* Effect.fail(
-        new ValidationError({ detail: "fleet_id is required", suggestion: `usage: agentsfleet fleet steer <@name|fleet_id> ${MESSAGE_PLACEHOLDER}` }),
-      );
+      return yield* Effect.fail(new ValidationError({
+        detail: "fleet_id is required",
+        suggestion: `usage: agentsfleet fleet steer <@name|fleet_id> ${MESSAGE_PLACEHOLDER}`,
+      }));
     }
-
     const attachPaths = options.attach ?? [];
     const hasAttach = attachPaths.length > 0;
     const wantsRepl = shouldEnterSteerRepl(stdin, message, options.forceTty === true);
     const interactive = !hasAttach && wantsRepl;
     const files = hasAttach ? yield* readAttachedFiles(attachPaths) : [];
-    const singleMessage = wantsRepl
-      ? ""
-      : (message ?? (yield* Effect.promise(() => readPipedMessage(stdin))));
+    const singleMessage = wantsRepl ? "" : (message ?? (yield* Effect.promise(() => readPipedMessage(stdin))));
     if (!interactive && singleMessage.trim().length === 0 && !hasAttach) {
-      return yield* Effect.fail(
-        new ValidationError({
-          detail: "message or --attach is required",
-          suggestion: `usage: agentsfleet fleet steer <@name|fleet_id> [${MESSAGE_PLACEHOLDER}] [--attach <path>]...`,
-        }),
-      );
+      return yield* Effect.fail(new ValidationError({
+        detail: "message or --attach is required",
+        suggestion: `usage: agentsfleet fleet steer <@name|fleet_id> [${MESSAGE_PLACEHOLDER}] [--attach <path>]...`,
+      }));
     }
-
     const wsId = yield* requireWorkspaceId;
     const token = yield* resolveAuthToken;
     // Once, before any tail opens: the prompt's every turn and a single message
     // both go to the fleet a `@name` names.
     const target = yield* resolveSteerTarget(wsId, fleetId, token);
-    const timings: SteerTimings = {
-      tailOpenMaxWaitMs: deps.tailOpenMaxWaitMs,
-      pollIntervalMs: deps.pollIntervalMs,
-    };
+    const timings: SteerTimings = { tailOpenMaxWaitMs: deps.tailOpenMaxWaitMs, pollIntervalMs: deps.pollIntervalMs };
     if (interactive) {
       return yield* promptTurns(
         (line, signal) => steerTurnEffect(wsId, target, line, token, streamGet, signal, [], timings),
@@ -363,6 +339,5 @@ export const steerEffectFromArgs = (
         { ...deps, stdin },
       );
     }
-
     yield* steerTurnEffect(wsId, target, singleMessage, token, streamGet, undefined, files, timings);
   });

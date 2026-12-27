@@ -24,24 +24,6 @@ pub(super) fn picture(width: u32, height: u32) -> RgbaImage {
     })
 }
 
-/// A `width` by `height` picture no compressor shrinks: each pixel's four
-/// channels from a xorshift, so its PNG weighs about its raw size.
-fn noise(width: u32, height: u32) -> RgbaImage {
-    let pixel_count = usize::try_from(width)
-        .expect("width fits usize")
-        .checked_mul(usize::try_from(height).expect("height fits usize"))
-        .expect("pixel count fits usize");
-    let mut raw = vec![0u8; pixel_count.checked_mul(4).expect("byte count fits usize")];
-    let mut state = 0x9e37_79b9_u32;
-    for px in raw.as_chunks_mut::<4>().0 {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        *px = state.to_le_bytes();
-    }
-    RgbaImage::from_raw(width, height, raw).expect("noise RGBA buffer matches dimensions")
-}
-
 /// `pixels` written as `kind`, the way a file on disk holds it.
 pub(super) fn encoded(pixels: &RgbaImage, kind: MediaType) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -287,7 +269,7 @@ async fn a_scaled_image_keeps_its_exif_and_only_an_rgb_profile() {
 #[tokio::test]
 async fn an_oversized_png_auto_compresses_and_an_unfit_cap_is_refused() {
     let desk = Desk::new();
-    let bytes = encoded(&noise(MAX_SIDE + 1, 900), MediaType::Png);
+    let bytes = encoded(&fill_noise_rgba(MAX_SIDE + 1, 900), MediaType::Png);
     assert!(
         bytes.len() > IMAGE_MAX && bytes.len() <= ONE_READ,
         "the source is over the cap and within one read: {}",

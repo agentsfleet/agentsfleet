@@ -10,7 +10,7 @@ const CREDENTIAL = {name: "anthropic", key: "sample-provider-key"};
 async function start(activate = false) {
   const fixture = await renderDialog();
   const dialog = screen.getByRole("dialog");
-  await fillKnownForm(fixture.user, dialog, CREDENTIAL);
+  fillKnownForm(dialog, CREDENTIAL);
   if (activate) await fixture.user.click(within(dialog).getByRole("checkbox", {name: "Make active"}));
   await fixture.user.click(within(dialog).getByRole("button", {name: "Create model"}));
   return {...fixture, dialog: within(dialog)};
@@ -69,7 +69,7 @@ it("excludes duplicate clicks and stops the sequence when the form unmounts", as
   createSecretActionMock.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
   const fixture = await renderDialog();
   const dialog = screen.getByRole("dialog");
-  await fillKnownForm(fixture.user, dialog, CREDENTIAL);
+  fillKnownForm(dialog, CREDENTIAL);
   await fixture.user.dblClick(within(dialog).getByRole("button", {name: "Create model"}));
   expect(createSecretActionMock).toHaveBeenCalledTimes(1);
   fixture.unmount();
@@ -80,7 +80,7 @@ it("excludes duplicate clicks and stops the sequence when the form unmounts", as
 
 it.each(["workspace", "account", "sign-out"])("clears the key and closes the form after a %s change", async scope => {
   const fixture = await renderDialog();
-  await fillKnownForm(fixture.user, screen.getByRole("dialog"), CREDENTIAL);
+  fillKnownForm(screen.getByRole("dialog"), CREDENTIAL);
   if (scope !== "workspace") modelIdentity.userId = scope === "account" ? "another-person" : null;
   fixture.rerender(scope === "workspace" ? {workspaceId: "ws_2"} : {});
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -100,7 +100,7 @@ it("keeps an in-flight write open but abandons its continuation when the workspa
   const pending = Promise.withResolvers<{ok: true; data: {name: string}}>();
   createSecretActionMock.mockReturnValueOnce(pending.promise);
   const fixture = await renderDialog();
-  await fillKnownForm(fixture.user, screen.getByRole("dialog"), CREDENTIAL);
+  fillKnownForm(screen.getByRole("dialog"), CREDENTIAL);
   await fixture.user.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Create model"}));
   await fixture.user.keyboard("{Escape}");
   await fixture.user.click(screen.getByRole("button", {name: "Close"}));
@@ -146,7 +146,7 @@ it("keeps model and new-key inputs usable as saved keys load or fail", async () 
 it("offers saved-key selection after an uncertain storage response without replaying storage", async () => {
   createSecretActionMock.mockResolvedValueOnce({ok: false, error: "Response lost"});
   const fixture = await renderDialog([ANTHROPIC_SECRET]); const dialog = within(screen.getByRole("dialog"));
-  await fillKnownForm(fixture.user, screen.getByRole("dialog"), {name: "new-provider-key", key: CREDENTIAL.key});
+  fillKnownForm(screen.getByRole("dialog"), {name: "new-provider-key", key: CREDENTIAL.key});
   await fixture.user.click(dialog.getByRole("button", {name: "Create model"}));
   await fixture.user.click(await dialog.findByRole("button", {name: "Choose credential"}));
   expect(await dialog.findByLabelText("Saved key", {exact: true})).toBeTruthy();

@@ -32,7 +32,7 @@ for (const [field, value] of [
   ["budget_used_nanos", "-1"],
 ] as const) {
   test(`the acceptance reader refuses ${field}=${String(value)}`, async () => {
-    await expect(read({...COUNTERS, [field]: value})).rejects.toThrow();
+    await expect(read({...COUNTERS, [field]: value})).rejects.toThrow(/FLEET_LIST_INVALID/);
   });
 }
 

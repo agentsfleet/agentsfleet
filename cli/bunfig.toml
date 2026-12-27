@@ -1,6 +1,5 @@
-# Coverage knobs for `bun test --coverage`. After purging zero-logic
-# coverage-filler and retired-command tests, the CLI holds ~99.8% line / ~99.35%
-# function coverage across all of src/ with zero src/ exclusions.
+# Coverage knobs for `bun test --coverage`. The CLI enforces a logic-bearing
+# floor across all of src/ with zero src/ exclusions.
 #
 # Enforced by scripts/enforce-coverage.mjs (Bun parses but does not enforce
 # the bunfig threshold itself).

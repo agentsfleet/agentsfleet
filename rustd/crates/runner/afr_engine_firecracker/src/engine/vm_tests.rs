@@ -99,12 +99,10 @@ fn asked(leaf: &tempfile::TempDir) -> String {
     fs::read_to_string(leaf.path().join("cgroup.freeze")).unwrap()
 }
 
-/// A client of a guest agent serving `root`, every process it starts placed
-/// in `tenant`'s leaf, and each method the client calls, in the order the
-/// guest agent is sent them: a relay between the two reads every call's line
-/// on its way. When `stall_method` is named, matching calls are recorded and
-/// held unanswered so deadline tests do not race an immediate guest reply.
-fn tapped_with_stall(
+/// A client of a guest agent serving `root` inside `tenant`'s leaf, recording
+/// each method name in arrival order; when `stall_method` is named, matching
+/// calls are held unanswered so deadline tests never race a fast guest reply.
+fn tapped(
     root: &Path,
     tenant: Arc<Tenant>,
     stall_method: Option<&'static str>,
@@ -136,10 +134,6 @@ fn tapped_with_stall(
     (Client::connected(ours, Sizes::DEFAULT).unwrap(), called)
 }
 
-fn tapped(root: &Path, tenant: Arc<Tenant>) -> (Client, Arc<Mutex<Vec<String>>>) {
-    tapped_with_stall(root, tenant, None)
-}
-
 /// An allowed plan changed to another hands the guest the new allowlist's
 /// hosts file whole: the new name resolves there, and the old one no longer.
 #[tokio::test]
@@ -166,7 +160,7 @@ async fn an_allowed_plan_changed_to_another_sends_the_new_hosts_file() {
 async fn a_sync_past_its_deadline_fails_the_park() {
     let root = tempfile::tempdir().unwrap();
     let (leaf, tenant) = tenant(true);
-    let (client, _called) = tapped_with_stall(root.path(), tenant, Some("fs/sync"));
+    let (client, _called) = tapped(root.path(), tenant, Some("fs/sync"));
 
     let outran = synced(&client, Duration::from_millis(25))
         .await
@@ -187,7 +181,7 @@ async fn a_sync_past_its_deadline_fails_the_park() {
 async fn a_park_freezes_the_tenant_leaf_before_it_flushes_and_leaves_it_frozen() {
     let root = tempfile::tempdir().unwrap();
     let (leaf, tenant) = tenant(true);
-    let (client, called) = tapped(root.path(), tenant);
+    let (client, called) = tapped(root.path(), tenant, None);
 
     synced(&client, Duration::from_secs(60)).await.unwrap();
 
@@ -201,7 +195,7 @@ async fn a_park_freezes_the_tenant_leaf_before_it_flushes_and_leaves_it_frozen()
 async fn a_leaf_that_will_not_freeze_fails_the_park_before_any_flush() {
     let root = tempfile::tempdir().unwrap();
     let (leaf, tenant) = tenant(false);
-    let (client, called) = tapped(root.path(), tenant);
+    let (client, called) = tapped(root.path(), tenant, None);
 
     let unfrozen = synced(&client, Duration::from_secs(60)).await.unwrap_err();
 

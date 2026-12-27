@@ -44,7 +44,6 @@ export default defineConfig({
         "src/design-system/Grid.tsx",
         "src/design-system/Label.tsx",
         "src/design-system/MetaGrid.tsx",
-        "src/design-system/NavItem.tsx",
         "src/design-system/PageHeader.tsx",
         "src/design-system/PageLayout.tsx",
         "src/design-system/PageTitle.tsx",
@@ -63,10 +62,10 @@ export default defineConfig({
       ],
       thresholds: {
         statements: 100,
-        // Remaining 0.8% branches are pure Tailwind CSS ternaries (Select
-        // composer caret spacing, Terminal green border/text color) whose
-        // className-assertion tests were purged.
-        branches: 99,
+        // Remaining ~1.5% uncovered branches are pure Tailwind CSS styling
+        // ternaries in NavItem (appearance/tone), Select (composer caret spacing),
+        // and Terminal (green border/text).
+        branches: 98,
         functions: 100,
         lines: 100,
       },

@@ -60,3 +60,75 @@ fn sealed() -> Response {
     )
         .into_response()
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::response::Response;
+    use http::{HeaderValue, StatusCode, header};
+
+    use super::{found, sealed, unsubscribed};
+
+    /// A destination the header alphabet cannot carry is `None`, not a
+    /// redirect to a truncated or mangled location.
+    #[test]
+    fn test_a_destination_the_header_cannot_carry_is_not_a_redirect() {
+        assert!(found("https://app.example/x\ny").is_none());
+    }
+
+    /// A well-formed destination is a 302 carrying it verbatim.
+    #[test]
+    fn test_a_writable_destination_is_a_found_with_that_location() {
+        let response = found("https://app.example/settings/apps");
+
+        assert_eq!(
+            response.as_ref().map(Response::status),
+            Some(StatusCode::FOUND)
+        );
+        let location = response.and_then(|found| found.headers().get(header::LOCATION).cloned());
+        assert_eq!(
+            location.as_ref().map(HeaderValue::as_bytes),
+            Some(&b"https://app.example/settings/apps"[..])
+        );
+    }
+
+    /// The landed-but-nowhere-to-go answer is a 200 JSON document, never a
+    /// bare status a client would type as returning nothing.
+    #[tokio::test]
+    async fn test_a_sealed_connect_answers_a_json_body_not_a_bare_status() {
+        let response = sealed();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .map(HeaderValue::as_bytes),
+            Some(&b"application/json"[..])
+        );
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .ok();
+        assert_eq!(bytes.as_deref(), Some(&br#"{"status":"connected"}"#[..]));
+    }
+
+    #[tokio::test]
+    async fn test_an_unsubscribed_fallback_answers_not_connected_json() {
+        let response = unsubscribed();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .map(HeaderValue::as_bytes),
+            Some(&b"application/json"[..])
+        );
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .ok();
+        assert_eq!(
+            bytes.as_deref(),
+            Some(&br#"{"status":"not_connected"}"#[..])
+        );
+    }
+}

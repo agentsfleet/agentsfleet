@@ -72,8 +72,7 @@ export async function renderDialog(secrets: Secret[] = [], secretsLoad: SecretsL
 }
 
 /** Fill the form with an exact custom identifier when the catalogue is empty. */
-export async function fillKnownForm(
-  _user: ReturnType<typeof userEvent.setup>,
+export function fillKnownForm(
   dialog: HTMLElement,
   { name, provider = "anthropic", key }: { name: string; provider?: string; key: string },
 ) {

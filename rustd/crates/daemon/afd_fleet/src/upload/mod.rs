@@ -245,7 +245,7 @@ mod tests {
     use super::{UploadRow, row_to_stored, upload_request_digest};
 
     #[test]
-    fn refusal_sentences_unconfigured_signing_and_unnamed_digest_behave_cleanly() {
+    fn unnamed_upload_digest_differs_and_negative_size_row_is_refused() {
         assert_ne!(
             upload_request_digest("abc", None),
             upload_request_digest("abc", Some("a.txt"))

@@ -2,18 +2,11 @@
 # Launchers are exercised through their public commands and external tool seams.
 set -euo pipefail
 python3 - "$(cd "$(dirname "$0")/.." && pwd -P)" <<'PY'
-import concurrent.futures
-import json
-import os
+import concurrent.futures, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
-import shutil
-import signal
-import socket
-import subprocess
-import sys
-import tempfile
-import time
-import unittest
+def _pid_alive(pid):
+    try: os.kill(pid, 0); return True
+    except ProcessLookupError: return False
 SOURCE = Path(sys.argv[1])
 DOCKER = '''#!/usr/bin/env python3
 import os, pathlib, sys, time
@@ -98,28 +91,15 @@ class LauncherTests(unittest.TestCase):
         killed = []
         for record in (self.base / "state-home/agentsfleet").glob("dev-*/worktrees/*/daemon.pid"):
             raw = record.read_text().splitlines()[0]
-            if not raw.isdigit():
-                continue
-            pid = int(raw)
-            command = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout.strip()
+            if not raw.isdigit(): continue
+            command = subprocess.run(["ps", "-ww", "-p", raw, "-o", "command="], capture_output=True, text=True).stdout.strip()
             if str(record.parent / "build/debug/agentsfleetd") in command:
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                    killed.append(pid)
-                except ProcessLookupError:
-                    pass
+                try: os.kill(int(raw), signal.SIGTERM); killed.append(int(raw))
+                except ProcessLookupError: pass
         deadline = time.monotonic() + 5
         while killed and time.monotonic() < deadline:
-            alive = []
-            for pid in killed:
-                try:
-                    os.kill(pid, 0)
-                    alive.append(pid)
-                except ProcessLookupError:
-                    pass
-            killed = alive
-            if killed:
-                time.sleep(0.05)
+            killed = [p for p in killed if _pid_alive(p)]
+            if killed: time.sleep(0.05)
         self.tmp.cleanup()
     def run_dev(self, action, repo=0, env=None, expected=0, infra=False):
         action = "infra-" + action if infra else action
@@ -286,7 +266,7 @@ class LauncherTests(unittest.TestCase):
         for i in [0, 1]:
             port = int(self.run_dev("url", i).stdout.strip().rsplit(":", 1)[1])
             self.assertEqual(self.run_dev("runner-env", i, env=env).stdout.splitlines(), [
-                f"AGENTSFLEET_API_URL=http://192.0.2.10:{port}", f"AGENTSFLEET_RUNNER_STREAM_URL=https://192.0.2.10:{port + 5003}",
+                f"AGENTSFLEET_API_URL=http://192.0.2.10:{port}", f"AGENTSFLEET_RUNNER_STREAM_URL=https://192.0.2.10:{port + 2003}",
                 f"RUNNER_STORAGE_HOME=/var/lib/agentsfleet-runner/worktrees/{self.shared().name.rsplit('-', 1)[1]}/{self.run_dev('identity', i).stdout.strip()}"])
         self.assertIn("AGENTSFLEET_API_URL=http://example.test\nAGENTSFLEET_RUNNER_STREAM_URL=https://example.test:",
                       self.run_dev("runner-env", env=dict(self.env, AGENTSFLEET_API_URL="http://example.test")).stdout)

@@ -124,7 +124,9 @@ describe("unknown commands", () => {
   // fires before any network attempt.
   for (const group of COMMAND_GROUPS) {
     it(`unknown subcommand on "${group}" exits non-zero (no network)`, () => {
-      assertNoConnectionError(groupResults.get(group)!, [group, "pogo"]);
+      const result = groupResults.get(group);
+      if (result === undefined) throw new Error(`missing result for group "${group}"`);
+      assertNoConnectionError(result, [group, "pogo"]);
     });
   }
 });
@@ -176,7 +178,8 @@ describe("auth guard short-circuits before any network call", () => {
   });
   for (const args of AUTH_REQUIRED_REPRESENTATIVE) {
     it(`"${args.join(" ")}" exits 1 with "not authenticated", no ECONNREFUSED`, () => {
-      const result = results.get(args.join(" "))!;
+      const result = results.get(args.join(" "));
+      if (result === undefined) throw new Error(`missing result for "${args.join(" ")}"`);
       assert.equal(result.code, 1, `expected exit 1; got ${result.code}; stderr=${result.stderr}`);
       const merged = `${result.stderr}\n${result.stdout}`.toLowerCase();
       assert.match(merged, /not authenticated|authentication required|please.*log/);

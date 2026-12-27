@@ -167,19 +167,7 @@ fn test_sub_cgroup_kill_eliminates_setsid_orphans_and_allows_quiesce() {
     });
 }
 
-async fn run_orphan_kill_proof(
-    tenant: &Arc<afg_agent::Tenant>,
-    tenant_dir: &Path,
-    workspace: &Path,
-    pid_file: &Path,
-    script: &str,
-) {
-    let (host_end, guest_end) = UnixStream::pair().unwrap();
-    let server = afg_agent::streamed(guest_end).with_tenant(Arc::clone(tenant));
-    let root_path = workspace.to_path_buf();
-    let serving = tokio::spawn(async move { server.serve(&root_path).await });
-
-    let mut host = TestHost::over(host_end);
+async fn spawn_and_await_orphan(host: &mut TestHost, pid_file: &Path, script: &str) -> (u64, Pid) {
     let spawned: SpawnResult = host
         .call(
             METHOD_SPAWN,
@@ -197,8 +185,6 @@ async fn run_orphan_kill_proof(
             },
         )
         .await;
-    let process_id = spawned.process_id;
-
     tokio::time::timeout(PATIENCE, async {
         while !pid_file.exists()
             || fs::read_to_string(pid_file)
@@ -211,7 +197,6 @@ async fn run_orphan_kill_proof(
     })
     .await
     .unwrap();
-
     let orphan_raw: i32 = fs::read_to_string(pid_file)
         .unwrap()
         .trim()
@@ -222,7 +207,10 @@ async fn run_orphan_kill_proof(
         test_kill_process(orphan_pid).is_ok(),
         "setsid grandchild must be alive before kill"
     );
+    (spawned.process_id, orphan_pid)
+}
 
+async fn assert_orphan_active(host: &mut TestHost, tenant_dir: &Path, process_id: u64) -> PathBuf {
     let listed: ProcessListResult = host
         .call(METHOD_LIST_PROCESSES, &ProcessListParams {})
         .await;
@@ -231,7 +219,6 @@ async fn run_orphan_kill_proof(
             && p.status == ProcessState::Running
             && p.cgroup.as_deref() == Some(&format!("{PROC_PREFIX}{process_id}"))
     }));
-
     let idle_before: bool = host
         .call(
             METHOD_RECOVERY_IDLE,
@@ -244,13 +231,19 @@ async fn run_orphan_kill_proof(
         !idle_before,
         "tenant leaf must report busy while sub-cgroup is populated"
     );
-
     let proc_dir = tenant_dir.join(format!("{PROC_PREFIX}{process_id}"));
     assert!(proc_dir.is_dir(), "per-process sub-cgroup dir must exist");
+    proc_dir
+}
 
+async fn assert_orphan_killed_and_quiescent(
+    host: &mut TestHost,
+    proc_dir: &Path,
+    process_id: u64,
+    orphan_pid: Pid,
+) {
     let _: serde_json::Value = host.call(METHOD_KILL, &KillParams { process_id }).await;
     host.wait_exited(process_id).await;
-
     let status: ProcessStatusResult = host
         .call(METHOD_PROCESS_STATUS, &ProcessStatusParams { process_id })
         .await;
@@ -266,7 +259,6 @@ async fn run_orphan_kill_proof(
     {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-
     assert!(
         !proc_dir.exists(),
         "sub-cgroup dir must be removed after cgroup.kill"
@@ -287,6 +279,24 @@ async fn run_orphan_kill_proof(
         idle_after,
         "prove_quiescent / recovery_idle must return quiet after cgroup.kill"
     );
+}
+
+async fn run_orphan_kill_proof(
+    tenant: &Arc<afg_agent::Tenant>,
+    tenant_dir: &Path,
+    workspace: &Path,
+    pid_file: &Path,
+    script: &str,
+) {
+    let (host_end, guest_end) = UnixStream::pair().unwrap();
+    let server = afg_agent::streamed(guest_end).with_tenant(Arc::clone(tenant));
+    let root_path = workspace.to_path_buf();
+    let serving = tokio::spawn(async move { server.serve(&root_path).await });
+
+    let mut host = TestHost::over(host_end);
+    let (process_id, orphan_pid) = spawn_and_await_orphan(&mut host, pid_file, script).await;
+    let proc_dir = assert_orphan_active(&mut host, tenant_dir, process_id).await;
+    assert_orphan_killed_and_quiescent(&mut host, &proc_dir, process_id, orphan_pid).await;
 
     drop(host);
     serving.await.unwrap().unwrap();

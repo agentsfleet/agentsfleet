@@ -6,7 +6,7 @@ DEV_INFRA_PORT_START=10000
 DEV_INFRA_SLOTS=500
 DEV_INFRA_STRIDE=16
 DEV_DAEMON_PORT_START=18000
-DEV_DAEMON_PORT_COUNT=5000
+DEV_DAEMON_PORT_COUNT=2000
 DEV_INFRA_LOCK_ATTEMPTS=1800
 DEV_BUILD_LOCK_ATTEMPTS=6000
 DEV_PROCESS_LOCK_ATTEMPTS=9000
@@ -44,7 +44,7 @@ PY
 
 dev_owned_process() {
   [ -s "$DEV_PID_FILE" ] || return 1
-  local pid started command state
+  local pid started command state port
   pid="$(sed -n '1p' "$DEV_PID_FILE")"
   case "$pid" in ''|*[!0-9]*) dev_fail 'invalid daemon process record' ;; esac
   kill -0 "$pid" 2>/dev/null || return 1
@@ -52,8 +52,10 @@ dev_owned_process() {
   case "$state" in *Z*) return 1 ;; esac
   started="$(dev_process_stamp "$pid")" || return 1
   command="$(ps -ww -p "$pid" -o command=)" || return 1
-  [ "$started" = "$(sed -n '2p' "$DEV_PID_FILE")" ] && \
-    [ "$command" = "$DEV_BINARY serve --port $DEV_PORT" ] && return 0
+  port="${command#"$DEV_BINARY serve --port "}"
+  if [ "$started" = "$(sed -n '2p' "$DEV_PID_FILE")" ] && [ "$port" != "$command" ]; then
+    case "$port" in ''|*[!0-9]*) ;; *) return 0 ;; esac
+  fi
   # A normal exit can change the command to a zombie between the snapshots.
   state="$(ps -p "$pid" -o stat=)" || return 1
   case "$state" in *Z*) return 1 ;; esac

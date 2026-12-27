@@ -83,16 +83,9 @@ export default defineConfig({
         // Pure `next/dynamic` lazy-loading shims (`ssr: false` + loading fallback)
         // with no state, branches, or business logic.
         'components/**/*Dynamic.tsx',
-        // Pure `React.cache` and 1-line `withToken` server-action forwarders
-        // carrying no branching or validation logic; actions with real logic
-        // (e.g. settings/models/actions.ts pagination/Zod checks) stay in.
-        'app/(dashboard)/w/[workspaceId]/secrets/lib/reads.ts',
-        'app/(dashboard)/settings/security/actions.ts',
-        'app/(dashboard)/w/[workspaceId]/fleets/actions.ts',
       ],
       thresholds: {
-        // Logic-bearing floor after purging zero-logic wrapper/filler tests
-        // (actual post-purge: ~99.97% lines, ~99.92% branches, ~99.76% funcs).
+        // Aggregate logic-bearing coverage floor across app source modules.
         statements: 99.8,
         branches: 99.9,
         functions: 99.7,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import { FleetScopeProvider } from "../../conversation/stream/FleetScope";
+import { FleetScopeProvider } from "@/components/domain/conversation/stream/FleetScope";
 import {
   ARGS_NOT_KEPT_NOTE,
   FleetToolOutput,

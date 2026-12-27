@@ -4,7 +4,7 @@ name: warm-cache
 # shards save only on it. No workflow ran a pull request's selections on main,
 # so a new branch started every Rust lane from a cold cache. This job runs on
 # main and compiles the unit shards' test binaries without executing them, so
-# the shared `rustd-unit` cache is saved there for pull requests to restore.
+# the shared `rustd-unit-v2` cache is saved there for pull requests to restore.
 #
 # It compiles and never runs a test: a second test run on main buys nothing.
 # `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` match

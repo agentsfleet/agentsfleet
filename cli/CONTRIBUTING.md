@@ -57,7 +57,7 @@ Unit tests use `bun:test`. Two patterns:
 
 Acceptance tests in `test/acceptance/` spawn the built binary and assert on stdout/exit code. They run against `AGENTSFLEET_ACCEPTANCE_TARGET` when set to an https URL; otherwise the live-API cases register as skip-only placeholders.
 
-Coverage floor is enforced by `scripts/enforce-coverage.mjs` at 99.0 percent functions and 99.5 percent lines (configured in `bunfig.toml`). `bunfig.toml` ignores `test/**` only; executable CLI source is covered by the gate.
+`scripts/enforce-coverage.mjs` enforces the coverage floor declared in `bunfig.toml` at 99.0 percent functions and 99.5 percent lines. `bunfig.toml` ignores `test/**` only, so the gate covers all executable command-line interface (CLI) source.
 
 ## Effect-TS conventions
 

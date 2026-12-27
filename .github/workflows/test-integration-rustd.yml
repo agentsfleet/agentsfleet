@@ -59,8 +59,8 @@ jobs:
     needs: plan
     name: coverage (${{ matrix.shard }})
     # Match kernel-prepare and kernel on ubuntu-24.04 so the shared
-    # Swatinem/rust-cache entries (`rustd-coverage-e2e-u24` and
-    # `rustd-coverage-runner-u24`) share identical gcc/glibc/system headers and
+    # Swatinem/rust-cache entries (`rustd-coverage-e2e-u24-v2` and
+    # `rustd-coverage-runner-u24-v2`) share identical gcc/glibc/system headers and
     # never invalidate C/system crates across the KVM matrix.
     runs-on: ubuntu-24.04
     strategy:
@@ -97,16 +97,16 @@ jobs:
       # ~900 MiB shard caches so the repository stays well under GitHub Actions'
       # 10 GiB cache cap (preventing eviction of toolbox, guest-set, and release
       # caches):
-      #   rustd-coverage-e2e-u24     saved by `e2e` on ubuntu-24.04 (superset of daemon + runner + e2e deps);
-      #                              restored read-only by `daemon*` and `kernel-build` (which compiles once for all five KVM jobs)
-      #   rustd-coverage-runner-u24  saved by `runner` on ubuntu-24.04 (non-DB runner/foundation/harness/guffbolt deps);
-      #                              restored read-only by `foundation`, `harness`, and `guffbolt`
+      #   rustd-coverage-e2e-u24-v2     saved by `e2e` on ubuntu-24.04 (superset of daemon + runner + e2e deps);
+      #                                 restored read-only by `daemon*` and `kernel-build` (which compiles once for all five KVM jobs)
+      #   rustd-coverage-runner-u24-v2  saved by `runner` on ubuntu-24.04 (non-DB runner/foundation/harness/guffbolt deps);
+      #                                 restored read-only by `foundation`, `harness`, and `guffbolt`
       # Workspace artifacts cannot go stale: rust-cache prunes them before saving,
       # and `cargo llvm-cov clean --workspace` clears any left before building.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: ${{ (matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e') && 'rustd-coverage-e2e-u24' || 'rustd-coverage-runner-u24' }}
+          shared-key: ${{ (matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e') && 'rustd-coverage-e2e-u24-v2' || 'rustd-coverage-runner-u24-v2' }}
           save-if: ${{ matrix.shard == 'e2e' || matrix.shard == 'runner' }}
       # Restore only. warm-cache.yml saves this key from main, so pull requests read
       # a complete registry rather than writing their own.
@@ -238,7 +238,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: rustd-coverage-e2e-u24
+          shared-key: rustd-coverage-e2e-u24-v2
           save-if: false
       - name: Cache cargo registry
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -78,10 +78,7 @@ impl FakeAtlassian {
 
         let serving = tokio::spawn(async move {
             while let Ok((mut socket, _peer)) = listener.accept().await {
-                let mut buffer = vec![0_u8; 8192];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let received =
-                    String::from_utf8_lossy(buffer.get(..read).unwrap_or_default()).into_owned();
+                let received = read_http_request(&mut socket).await;
 
                 let (status, body) = if received.contains(SITES_PATH) {
                     ("200 OK", sites())
@@ -148,6 +145,54 @@ fn token(access_token: &str) -> String {
 /// The site listing's answer: one site, as Atlassian shapes it.
 fn sites() -> String {
     format!(r#"[{{"id":"{CLOUD_ID}","name":"{SITE_NAME}","url":"{SITE_URL}"}}]"#)
+}
+
+/// Reads a complete HTTP/1.1 request (headers through `\r\n\r\n` plus any
+/// declared `content-length` body) before replying, so closing the socket never
+/// races a large header (`MAX_DATA_BYTES + 1` = 1 MiB bearer token) or
+/// segmented write with `BrokenPipe` / TCP `RST`.
+async fn read_http_request(socket: &mut tokio::net::TcpStream) -> String {
+    const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
+    let mut bytes = Vec::with_capacity(4096);
+    let mut chunk = vec![0_u8; 65_536];
+    let mut target_len: Option<usize> = None;
+    while bytes.len() < MAX_REQUEST_BYTES {
+        let Ok(read) = socket.read(&mut chunk).await else {
+            break;
+        };
+        if read == 0 {
+            break;
+        }
+        let scan_start = bytes.len().saturating_sub(3);
+        bytes.extend_from_slice(chunk.get(..read).unwrap_or_default());
+        if target_len.is_none()
+            && let Some(offset) = bytes
+                .get(scan_start..)
+                .unwrap_or_default()
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+        {
+            let header_end = scan_start + offset;
+            let body_start = header_end + 4;
+            let headers = String::from_utf8_lossy(bytes.get(..header_end).unwrap_or_default());
+            let content_len = headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())
+                        .flatten()
+                })
+                .unwrap_or(0);
+            target_len = Some(body_start.saturating_add(content_len));
+        }
+        if let Some(total) = target_len
+            && bytes.len() >= total
+        {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// One `application/x-www-form-urlencoded` field out of a request.

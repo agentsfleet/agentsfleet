@@ -5,7 +5,7 @@ import { createModelEntryActionMock, setProviderSelfManagedActionMock, createSec
 
 const PROVIDER = "openai-compatible";
 const URL = "https://models.example/v1";
-async function customForm(_user: Awaited<ReturnType<typeof renderDialog>>["user"], endpoint = URL) {
+function customForm(endpoint = URL) {
   const dialog = within(screen.getByRole("dialog"));
   fireEvent.change(dialog.getByLabelText("Provider", {exact: true}), {target: {value: PROVIDER}});
   fireEvent.change(dialog.getByLabelText("Model", {exact: true}), {target: {value: FORM_MODEL}});
@@ -17,7 +17,7 @@ async function customForm(_user: Awaited<ReturnType<typeof renderDialog>>["user"
 describe("Create model with a compatible endpoint", () => {
   it("requires a key for an HTTPS endpoint and supports optional activation", async () => {
     const {user} = await renderDialog();
-    const dialog = await customForm(user);
+    const dialog = customForm();
     expect(dialog.getByRole("button", {name: "Create model"}).hasAttribute("disabled")).toBe(true);
     fireEvent.change(dialog.getByLabelText("API key", {exact: true}), {target: {value: "gateway-fixture-key"}});
     await user.click(dialog.getByRole("checkbox", {name: "Make active"}));
@@ -30,7 +30,7 @@ describe("Create model with a compatible endpoint", () => {
 
   it("refuses an insecure endpoint before any write", async () => {
     const {user} = await renderDialog();
-    const dialog = await customForm(user, "http://models.example/v1");
+    const dialog = customForm("http://models.example/v1");
     fireEvent.change(dialog.getByLabelText("API key", {exact: true}), {target: {value: "gateway-fixture-key"}});
     await user.click(dialog.getByRole("button", {name: "Create model"}));
     expect(dialog.getByRole("alert").textContent).toMatch(/https/i);

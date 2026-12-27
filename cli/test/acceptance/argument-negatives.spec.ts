@@ -113,11 +113,19 @@ async function mapLimit<T, R>(
   async function worker(): Promise<void> {
     while (next < items.length) {
       const idx = next++;
-      results[idx] = await fn(items[idx]!);
+      const item = items[idx];
+      if (item === undefined) continue;
+      results[idx] = await fn(item);
     }
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
+}
+
+function requireEntry<V>(map: ReadonlyMap<string, V>, key: string): V {
+  const value = map.get(key);
+  if (value === undefined) throw new Error(`missing precomputed result for "${key}"`);
+  return value;
 }
 
 describe("missing required positional", () => {
@@ -129,7 +137,7 @@ describe("missing required positional", () => {
   for (const row of REQUIRES_POSITIONAL_ARG) {
     const label = row.args.join(" ");
     it(`"${label}" rejects in the house shape`, () => {
-      const r = results.get(label)!;
+      const r = requireEntry(results, label);
       assertHouseShape(r, label);
       const expected = row.missingArgName;
       assert.ok(r.detailLine.includes(expected),
@@ -147,7 +155,7 @@ describe("missing option value", () => {
   for (const args of MISSING_OPTION_VALUE) {
     const label = args.join(" ");
     it(`"${label}" rejects in the house shape`, () => {
-      assertHouseShape(results.get(label)!, label);
+      assertHouseShape(requireEntry(results, label), label);
     });
   }
 });
@@ -161,7 +169,7 @@ describe("missing required option", () => {
   for (const args of MISSING_REQUIRED_OPTION) {
     const label = args.join(" ");
     it(`"${label}" rejects in the house shape`, () => {
-      assertHouseShape(results.get(label)!, label);
+      assertHouseShape(requireEntry(results, label), label);
     });
   }
 });
@@ -175,7 +183,7 @@ describe("handler-validated required flag", () => {
   for (const args of HANDLER_VALIDATED_REQUIRED_FLAG) {
     const label = args.join(" ");
     it(`"${label}" rejects in the same shape every other row uses`, () => {
-      assertHouseShape(results.get(label)!, label);
+      assertHouseShape(requireEntry(results, label), label);
     });
   }
 });
@@ -189,7 +197,7 @@ describe("malformed identifier", () => {
   for (const args of MALFORMED_ID_INVOCATIONS) {
     const label = args.join(" ");
     it(`"${label}" is rejected client-side in the house shape`, () => {
-      assertHouseShape(results.get(label)!, label);
+      assertHouseShape(requireEntry(results, label), label);
     });
   }
 });
@@ -207,7 +215,7 @@ describe("invalid-format identifier — client-side rejection with validator ste
   });
   for (const { row, sample, label } of cases) {
     it(`"${label}" rejects client-side without touching the network`, () => {
-      const result = results.get(label)!;
+      const result = requireEntry(results, label);
       assert.notEqual(result.code, 0, `${label}: expected non-zero exit`);
       assert.ok(!CONNECTION_MARKERS.test(result.stderr), `${label}: reached network: ${result.stderr}`);
       const checked = row.idKind === "api_key"
@@ -261,7 +269,7 @@ describe("group nodes print help that survives a pipe", () => {
   for (const args of GROUP_NODES) {
     const label = args.join(" ");
     it(`"${label}" writes help to stdout at exit 0`, () => {
-      const result = bareResults.get(label)!;
+      const result = requireEntry(bareResults, label);
       assert.equal(result.code, 0, `${label}: expected exit 0; stderr=${result.stderr}`);
       assert.ok(result.stdout.length > 0, `${label}: help body did not reach stdout`);
       assert.match(result.stdout, /usage/i, `${label}: stdout carries no usage banner`);
@@ -272,15 +280,15 @@ describe("group nodes print help that survives a pipe", () => {
     // the previous parser's help path sent the body to stderr the moment any
     // global flag was present.
     it(`"${label}" writes help to stdout with a global flag present`, () => {
-      const result = jsonResults.get(label)!;
+      const result = requireEntry(jsonResults, label);
       assert.equal(result.code, 0, `${label} --json: expected exit 0; stderr=${result.stderr}`);
       assert.ok(result.stdout.length > 0, `${label} --json: help body did not reach stdout`);
       assert.equal(result.stderr.trim(), "", `${label} --json: help leaked to stderr`);
     });
 
     it(`"${label} --help" matches the bare invocation`, () => {
-      const bare = bareResults.get(label)!;
-      const flagged = helpResults.get(label)!;
+      const bare = requireEntry(bareResults, label);
+      const flagged = requireEntry(helpResults, label);
       assert.equal(flagged.code, 0, `${label} --help: expected exit 0`);
       assert.equal(flagged.stdout, bare.stdout,
         `${label}: bare and --help bodies differ`);
