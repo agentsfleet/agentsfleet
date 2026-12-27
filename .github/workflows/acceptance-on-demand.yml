@@ -61,8 +61,6 @@ jobs:
       - uses: ./.github/actions/setup-bun-playwright
         with:
           working-directory: ui/packages/app
-          cache-prefix: playwright-app
-          lock-file: bun.lock
 
       # `make acceptance` builds the command-line application itself.
       - name: Install workspace dependencies (before any secret)

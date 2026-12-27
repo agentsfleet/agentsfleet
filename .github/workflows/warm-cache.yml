@@ -240,3 +240,14 @@ jobs:
           export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
           cargo test --no-run --locked --all-features -p agentsfleet_runner -p afg_agent -p afg_entry -p guffbolt -p guffbolt-ai
           cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-runner --example kernel_lane
+
+  # Warm the one shared Playwright Chromium cache (~307 MiB) keyed by OS + arch +
+  # Playwright version so every PR browser lane (dry, dry-smoke, acceptance, and
+  # post-deploy smoke) restores from main without duplicating per-package caches.
+  warm-playwright:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-bun-playwright
+        with:
+          working-directory: ui/packages/app
