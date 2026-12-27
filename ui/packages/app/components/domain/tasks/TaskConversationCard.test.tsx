@@ -126,7 +126,7 @@ it("keeps one live set of controls and attributes the final goal and checkpoint 
   const [first, stopped, retry] = screen.getAllByRole("article");
   if (!first || !stopped || !retry) throw new Error("Missing task attempt");
   expect(await within(retry).findByText("Passed")).toBeTruthy();
-  expect(within(retry).getByText("Progress saved")).toBeTruthy();
+  expect(await within(retry).findByText("Progress saved")).toBeTruthy();
   expect(within(first).getByText("Recorded")).toBeTruthy();
   expect(within(stopped).getByText("Didn’t finish")).toBeTruthy();
   expect(screen.getAllByText("Progress saved")).toHaveLength(1);
