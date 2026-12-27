@@ -1,12 +1,12 @@
 "use client";
 
-import { AiAppIcon } from "@agentsfleet/design-system/ai-app-icon";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useState } from "react";
 import {
   Button, Popover, PopoverContent, PopoverTrigger,
   Tooltip, TooltipContent, TooltipTrigger,
 } from "@agentsfleet/design-system";
+import { AiAppIcon } from "@agentsfleet/design-system/ai-app-icon";
 import { AI_APPS, SETUP_PROMPT, aiAppValue, readResource, type AiApp } from "@agentsfleet/design-system/ai-setup";
 import { CopyIcon } from "@phosphor-icons/react/ssr";
 import { EVENTS } from "@/lib/analytics/events";

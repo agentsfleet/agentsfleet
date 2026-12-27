@@ -1,3 +1,7 @@
+// Match the existing OAuth reply ceiling, even for chunked discovery.
+// limit: CL03
+const MAX_OAUTH_RESPONSE_BYTES = 1024 * 1024;
+
 export const SETUP_PROMPT = "Connect me to agentsfleet in this app using https://agentsfleet.net/agents. Let me approve access and choose a fleet. Then ask it “What can you help me with?” and show me its reply.";
 export const AI_APPS = [
   { id: "claude", name: "Claude", hint: "Open Customize → Connectors → Add custom connector. Name it agentsfleet, paste the URL and continue." },
@@ -19,10 +23,6 @@ export function publishedResource(value: unknown): string | null {
   const parsed = new URL(url);
   return parsed.href === url && parsed.hostname.split(".").every(label => label && !label.startsWith("-") && !label.endsWith("-")) ? url : null;
 }
-
-// Match the existing OAuth reply ceiling, even for chunked discovery.
-// limit: CL03
-const MAX_OAUTH_RESPONSE_BYTES = 1024 * 1024;
 
 export async function readResource(response: Response): Promise<string | null> {
   if (!response.ok || !response.body) return null;

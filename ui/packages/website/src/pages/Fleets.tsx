@@ -1,3 +1,4 @@
+import { Button, DisplayLG, DisplayXL } from "@agentsfleet/design-system";
 import { AiAppIcon } from "@agentsfleet/design-system/ai-app-icon";
 import { AI_APPS, SETUP_PROMPT } from "@agentsfleet/design-system/ai-setup";
 import { CopyIcon } from "@phosphor-icons/react/dist/ssr/Copy";
@@ -10,7 +11,7 @@ export default function Fleets({ signup = DEFAULT_WAITLIST_URL }: { signup?: str
     <>
       <header className="guide-intro">
         <img src="/illustrations/guffy.webp" width="100" height="100" alt="" />
-        <h1>Talk to your fleet from your AI app</h1>
+        <DisplayXL>Talk to your fleet from your AI app</DisplayXL>
         <p className="lead">Paste this prompt into your coding agent. Sign in, choose a fleet and get its first reply.</p>
         <div className="setup-prompt">
           <p>{SETUP_PROMPT}</p>
@@ -30,7 +31,7 @@ function WorkspaceGuide({signup}: {signup: string}) {
   return (
     <>
       <section>
-        <h2>Building your own integration?</h2>
+        <DisplayLG>Building your own integration?</DisplayLG>
           <p>The workspace API below uses separate credentials. Keep them out of chats and MCP settings.</p>
         <p>
           Need a workspace? Ask your teammate to open{" "}
@@ -39,7 +40,7 @@ function WorkspaceGuide({signup}: {signup: string}) {
         </p>
       </section>
       <section id="handoff" aria-labelledby="handoff-title">
-        <h2 id="handoff-title">When to use a fleet</h2>
+        <DisplayLG id="handoff-title">When to use a fleet</DisplayLG>
         <p>
           Choose a fleet that already has the instructions, tools, or history the job needs. The other agent can
           read the reply when it is ready.
@@ -50,7 +51,7 @@ function WorkspaceGuide({signup}: {signup: string}) {
         </p>
       </section>
       <section id="authorization" aria-labelledby="authorization-title">
-        <h2 id="authorization-title">Connect to your workspace</h2>
+        <DisplayLG id="authorization-title">Connect to your workspace</DisplayLG>
         <p>
           Use your workspace ID and an API key authorized for that workspace. Set the <code>Authorization</code>{" "}
           header to <code>Bearer &lt;api_key&gt;</code> on requests to <code>https://api.agentsfleet.net</code>.
@@ -59,7 +60,7 @@ function WorkspaceGuide({signup}: {signup: string}) {
       </section>
       <ConversationGuide />
       <section id="saved-memory" aria-labelledby="saved-memory-title">
-        <h2 id="saved-memory-title">Read saved notes</h2>
+        <DisplayLG id="saved-memory-title">Read saved notes</DisplayLG>
         <p>
           With read access, list saved notes or search their keys and contents using <code>query</code>. To save
           an instruction, send your fleet a message.
@@ -84,9 +85,9 @@ function ManualSetup() {
         <fieldset className="app-choices">
           <legend>Choose your app</legend>
           {AI_APPS.map((app, index) => (
-            <button type="button" key={app.id} data-app={app.id} aria-pressed={index === 0}>
+            <Button type="button" variant="outline" key={app.id} data-app={app.id} aria-pressed={index === 0}>
               <AiAppIcon app={app.id} />{app.name}
-            </button>
+            </Button>
           ))}
         </fieldset>
         <p data-hint="" />
@@ -117,7 +118,7 @@ function ManualSetup() {
 function TerminalSetup() {
   return (
     <section id="terminal" aria-labelledby="terminal-title">
-      <h2 id="terminal-title"><TerminalWindowIcon aria-hidden="true" /> Use the terminal</h2>
+      <DisplayLG id="terminal-title"><TerminalWindowIcon aria-hidden="true" /> Use the terminal</DisplayLG>
       <p>Install the agentsfleet command-line tool in your shell.</p>
       <div className="command"><code>curl -fsSL https://agentsfleet.dev | bash</code><CopyAction label="Copy" success="Installer copied" /></div>
       <p>Then run <code>agentsfleet ai-apps</code> for the server URL. Installation alone gives no app access.</p>
@@ -128,7 +129,7 @@ function TerminalSetup() {
 function ConversationGuide() {
   return (
     <section id="conversation" aria-labelledby="conversation-title">
-      <h2 id="conversation-title">Send a job and read the reply</h2>
+      <DisplayLG id="conversation-title">Send a job and read the reply</DisplayLG>
       <p>
         Send a message using the fleet ID and save the <code>turn_id</code> the API returns.
         Messages are listed newest first. Match that ID and read <code>response_text</code> for the reply.
@@ -163,7 +164,7 @@ function ConversationGuide() {
 function CopyAction({ label, success }: { label: string; success: string }) {
   return (
     <span className="copy-action">
-      <button type="button" hidden data-copy={success}><CopyIcon aria-hidden="true" />{label}</button>
+      <Button type="button" hidden data-copy={success}><CopyIcon aria-hidden="true" />{label}</Button>
       <output />
     </span>
   );
