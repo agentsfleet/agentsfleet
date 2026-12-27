@@ -1,5 +1,5 @@
 import type { TurnRow } from "@/lib/api/turns";
-import { BASE, GITHUB_ACCESS, PIN, REPO, RESTRICTED_GRAFANA, SENTRY_ACCESS, WEBHOOK, calls, detail, identity, lists, page, router, rowLabel, section, serve } from "@/tests/helpers/fleet-lists-fixture";
+import { BASE, GITHUB_ACCESS, PIN, PINNED_PATH, REPO, RESTRICTED_GRAFANA, SENTRY_ACCESS, WEBHOOK, calls, detail, identity, lists, page, router, rowLabel, section, serve } from "@/tests/helpers/fleet-lists-fixture";
 import { StrictMode } from "react";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -137,7 +137,7 @@ describe("the lists' owner", () => {
     await act(() => result.current.load());
     rerender(snapshot());
     expect(rows.size).toBe(4);
-    expect(calls.map(call => call.path)).toEqual([`${BASE}/memories`, first, second]);
+    expect(calls.map(call => call.path)).toEqual([PINNED_PATH, first, second]);
     merge([saved("active")]);
     await act(async () => rerender(snapshot()));
     expect(calls).toHaveLength(8);
@@ -150,7 +150,7 @@ describe("the lists' owner", () => {
   it("discards the previous viewer's fleet detail and late reads on an identity change", async () => {
     lists();
     const oldMemory = Promise.withResolvers<Response>();
-    serve("GET", `${BASE}/memories`, () => oldMemory.promise);
+    serve("GET", PINNED_PATH, () => oldMemory.promise);
     const tree = (viewer: string) => <StrictMode><TooltipProvider><FleetWorkspace account="account" workspace={WORKSPACE} fleet={detail} models={[MODEL]} viewer={viewer}>
       <p>{viewer}'s conversation</p><FleetListSections />
     </FleetWorkspace></TooltipProvider></StrictMode>;
@@ -173,7 +173,7 @@ describe("the lists' owner", () => {
     expect(await screen.findByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
     await act(async () => oldMemory.resolve(response({items: [PIN], total: 1, next_cursor: null})));
     expect(screen.queryByText(PIN.content)).toBeNull();
-    expect(calls.map(call => call.path)).toEqual(Array.from({length: initialReads * 2}, () => `${BASE}/memories`));
+    expect(calls.map(call => call.path)).toEqual(Array.from({length: initialReads * 2}, () => PINNED_PATH));
   });
 
   it("checks each unseeded list on mount and shows the endpoint's refusal again after refresh", async () => {
@@ -189,7 +189,7 @@ describe("the lists' owner", () => {
     expect(screen.queryByRole("button", {name: "Restrict access: GitHub"})).toBeNull();
     expect(await within(section("Can access")).findByText(/doesn’t have access here/)).toBeTruthy();
     expect(await within(section("Wakes on")).findByText(/doesn’t have access here/)).toBeTruthy();
-    expect(calls.map(call => call.path).sort()).toEqual([`${BASE}/access`, `${BASE}/memories`, `${BASE}/schedules`]);
+    expect(calls.map(call => call.path).sort()).toEqual([`${BASE}/access`, PINNED_PATH, `${BASE}/schedules`]);
     fireEvent.click(within(section("Can access")).getByText("Access list unavailable").closest("summary")!);
     fireEvent.click(within(section("Can access")).getByRole("button", {name: "Try again"}));
     await waitFor(() => expect(calls).toHaveLength(4));

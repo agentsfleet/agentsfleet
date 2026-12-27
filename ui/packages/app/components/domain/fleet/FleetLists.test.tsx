@@ -86,7 +86,7 @@ describe("the fleet page's lists", () => {
     fireEvent.click(within(section("Sources")).getByText("org/app"));
     expect(screen.getByRole("link", {name: /org\/app/}).getAttribute("href")).toBe("https://github.com/org/app");
     await screen.findByText(PIN.content, rowLabel);
-    expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([`GET ${BASE}/memories`]);
+    expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([`GET ${BASE}/memories?category=core`]);
   });
 
   it("lists wakes, effective workspace access, repositories and memories with actions", async () => {

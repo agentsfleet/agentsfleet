@@ -24,13 +24,15 @@ WITH instant AS MATERIALIZED (
 ), locked_lanes AS MATERIALIZED (
     SELECT s.id
     FROM loops.threads s
-    WHERE s.active_connection_id IN (SELECT id FROM closed_conns)
-       OR EXISTS (
-           SELECT 1
+    -- A run can outlive the lane's connection pointer. Form both key sets once
+    -- so Postgres can combine the lane connection and primary key indexes.
+    WHERE s.active_connection_id = ANY(ARRAY(SELECT id FROM closed_conns))
+       OR s.id = ANY(ARRAY(
+           SELECT l.thread_id
            FROM loops.runs l
            JOIN closed_conns c ON c.id = l.active_connection_id
-           WHERE l.thread_id = s.id AND l.status = $1
-       )
+           WHERE l.status = $1 AND l.settled_at IS NULL
+       ))
     ORDER BY s.id ASC
     FOR NO KEY UPDATE OF s
 ), due_runs AS MATERIALIZED (
@@ -40,7 +42,7 @@ WITH instant AS MATERIALIZED (
     FROM loops.runs l
     JOIN closed_conns c ON c.id = l.active_connection_id
     JOIN locked_lanes ll ON ll.id = l.thread_id
-    WHERE l.status = $1
+    WHERE l.status = $1 AND l.settled_at IS NULL
     ORDER BY l.id ASC
     FOR NO KEY UPDATE OF l
 ), reaped_runs AS (

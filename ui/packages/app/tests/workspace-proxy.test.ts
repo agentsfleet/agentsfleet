@@ -116,9 +116,9 @@ describe("workspace proxy", () => {
     expect(new URL(upstream.mock.calls[0]?.[0]).search).toBe("?name=agentbob");
     await proxy(["fleets", FLEET_ID], {}, "?name=agentbob");
     expect(new URL(upstream.mock.calls[1]?.[0]).search).toBe("");
-    await proxy(["fleets", FLEET_ID, "memories"], {}, "?limit=100&starting_after=key&name=x");
-    expect(new URL(upstream.mock.calls[2]?.[0]).search).toBe("?limit=100&starting_after=key");
-    await proxy(["fleets", FLEET_ID, "schedules"], {}, "?starting_after=key&name=x");
+    await proxy(["fleets", FLEET_ID, "memories"], {}, "?category=core&limit=100&starting_after=key&name=x&query=x");
+    expect(new URL(upstream.mock.calls[2]?.[0]).search).toBe("?limit=100&starting_after=key&category=core");
+    await proxy(["fleets", FLEET_ID, "schedules"], {}, "?starting_after=key&name=x&category=core");
     expect(new URL(upstream.mock.calls[3]?.[0]).search).toBe("?starting_after=key");
     await proxy(["fleets", FLEET_ID, "triggers"], {}, "?limit=100");
     expect(new URL(upstream.mock.calls[4]?.[0]).search).toBe("");

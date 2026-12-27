@@ -35,6 +35,16 @@ impl HeartbeatFixture {
         let workspace = mint_id();
         let tag = format!("host-heartbeat-{}", mint_id());
         let now = clock::now();
+        // Run history and usage survive tenant deletion.
+        cleanup.record(
+            "DELETE FROM billing.usage_daily WHERE tenant_id = $1",
+            &tenant,
+        );
+        cleanup.record(
+            "DELETE FROM billing.usage_events WHERE tenant_id = $1",
+            &tenant,
+        );
+        cleanup.record("DELETE FROM loops.runs WHERE tenant_id = $1", &tenant);
         cleanup.record("DELETE FROM identity.tenants WHERE id = $1", &tenant);
         cleanup.record_text("DELETE FROM runner.runners WHERE labels ? $1::text", &tag);
 

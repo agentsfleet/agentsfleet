@@ -1,12 +1,22 @@
+import type { ComponentProps } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { FLEET_DETAIL, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
+import { PickFleet } from "./FleetSelection";
 import { NavSection } from "./SidebarNavigationSections";
 import { WORKSPACE_NAV } from "./sidebar-navigation-data";
 import { renderToString } from "react-dom/server";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 const destinations = vi.hoisted(() => vi.fn());
+const renderLink = vi.hoisted(() => vi.fn());
+vi.mock("next/link", async importOriginal => {
+  const {default: Link} = await importOriginal<typeof import("next/link")>();
+  return {default: (props: ComponentProps<typeof Link>) => {
+    renderLink(props.href);
+    return <Link {...props} />;
+  }};
+});
 vi.mock("@/app/(dashboard)/settings/apps/app-actions", () => ({serviceDestinations: destinations}));
 destinations.mockResolvedValue([]);
 
@@ -55,6 +65,27 @@ it("finds workspace fleets by keyboard, follows more results and remembers the o
   expect(screen.getByRole("dialog")).toBeTruthy();
   fireEvent.keyDown(field, {key: "Enter"});
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("skips unchanged fleet links as pages arrive and picks the updated fleet when an id repeats", async () => {
+  const old = {...FLEET_DETAIL, id: "second", name: "repair-old"};
+  const updated = {...old, name: "repair-new"};
+  const pick = vi.fn();
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(response(pageOf([FLEET_DETAIL, old], "next")))
+    .mockResolvedValueOnce(response(pageOf([updated])));
+  render(<PickFleet value={pick}><WorkspaceSearch workspace={WORKSPACE} collapsed /></PickFleet>);
+  fireEvent.keyDown(window, {key: "k", ctrlKey: true});
+  const unchanged = await screen.findByRole("link", {name: FLEET_DETAIL.name});
+  renderLink.mockClear();
+  fireEvent.change(screen.getByRole("searchbox"), {target: {value: "rep"}});
+  const link = await screen.findByRole("link", {name: updated.name});
+  fireEvent.change(screen.getByRole("searchbox"), {target: {value: "repair"}});
+  expect(screen.getByRole("link", {name: FLEET_DETAIL.name})).toBe(unchanged);
+  expect(renderLink).toHaveBeenCalledWith(link.getAttribute("href"));
+  expect(renderLink).not.toHaveBeenCalledWith(unchanged.getAttribute("href"));
+  fireEvent.click(link);
+  expect(pick).toHaveBeenCalledWith(expect.objectContaining({id: updated.id, name: updated.name}));
 });
 
 it("searches the fleets no page has shown yet, says so, and goes on after a failed page", async () => {

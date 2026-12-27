@@ -22,6 +22,17 @@ const REAP_EXPIRED: &str = include_str!("reap_expired.sql");
 const REAP_SUPERSEDED: &str = include_str!("reap_superseded.sql");
 const NEXT_EXPIRY: &str = include_str!("next_expiry.sql");
 
+/// The plan tests prepare the same statements with the same units as the daemon.
+#[cfg(feature = "test-util")]
+pub mod test_util {
+    /// Expired host cleanup.
+    pub const REAP_EXPIRED: &str = super::REAP_EXPIRED;
+    /// Restart cleanup.
+    pub const REAP_SUPERSEDED: &str = super::REAP_SUPERSEDED;
+    /// Milliseconds per second in the runtime meter.
+    pub const MS_PER_SEC: i64 = super::MS_PER_SEC;
+}
+
 /// Outcome of one bulk host-connection reap pass.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ConnectionReapSummary {
