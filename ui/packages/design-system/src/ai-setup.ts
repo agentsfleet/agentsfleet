@@ -6,7 +6,7 @@ export const SETUP_PROMPT = "Connect me to agentsfleet in this app using https:/
 export const AI_APPS = [
   { id: "claude", name: "Claude", hint: "Open Customize → Connectors → Add custom connector. Name it agentsfleet, paste the URL and continue." },
   { id: "claude_code", name: "Claude Code", hint: "Run this in your terminal. In Claude Code, open /mcp, choose agentsfleet and sign in." },
-  { id: "cursor", name: "Grok Build", hint: "Formerly Cursor. Add this entry inside mcpServers in .cursor/mcp.json. Keep your other entries. Save and sign in." },
+  { id: "grok_build", name: "Grok Build", hint: "Formerly Cursor. Add this entry inside mcpServers in .cursor/mcp.json. Keep your other entries. Save and sign in." },
   { id: "chatgpt", name: "ChatGPT", hint: "In Plugins, add a custom MCP server. Paste this URL and sign in. Your workspace may restrict custom servers." },
   { id: "vscode", name: "VS Code", hint: "Run MCP: Add Server from the command palette. Choose HTTP, paste the URL and name it agentsfleet." },
   { id: "other", name: "Other app", hint: "Paste the URL where your app asks for a remote MCP server. Use browser sign-in." },
@@ -53,6 +53,6 @@ export async function readResource(response: Response): Promise<string | null> {
 
 export function aiAppValue(app: AiApp, resource: string): string {
   if (app === "claude_code") return `claude mcp add --scope user --transport http agentsfleet ${resource}`;
-  if (app === "cursor") return `"agentsfleet": {"url": "${resource}"}`;
+  if (app === "grok_build") return `"agentsfleet": {"url": "${resource}"}`;
   return resource;
 }

@@ -23,7 +23,7 @@ Use [observability](./observability.md) to investigate a failed run and [billing
 | Marketing site, `ui/packages/website` | `posthog-js` | signup, navigation and interaction clicks | `ui/packages/website/src/analytics/posthog.ts` |
 
 The dashboard sends `ai_app_setup_used` after a successful copy.
-Its only event field is `app`, one of `claude`, `claude_code`, `cursor`, `chatgpt`, `vscode` or `other`.
+Its only event field is `app`, one of `claude`, `claude_code`, `grok_build`, `chatgpt`, `vscode` or `other`.
 
 The general setup prompt uses `other`. A clipboard refusal sends nothing.
 

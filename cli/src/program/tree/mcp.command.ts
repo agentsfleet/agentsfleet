@@ -131,7 +131,7 @@ export const mcpCommand = () =>
 
 export const aiAppsCommand = () => Command.make("ai-apps", {
   app: Argument.String("app").pipe(
-    Argument.withDescription("claude, claude-code, grok-build (alias: cursor), chatgpt, vscode or other"),
+    Argument.withDescription("claude, claude-code, grok-build, chatgpt, vscode or other"),
     Argument.optional,
   ),
 }).pipe(

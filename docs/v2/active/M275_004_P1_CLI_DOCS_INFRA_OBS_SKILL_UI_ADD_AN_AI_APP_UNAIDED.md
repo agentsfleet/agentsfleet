@@ -266,7 +266,7 @@ The daemon's public discovery document stays unchanged. The dashboard adds `GET 
 
 The website reads `GET /agents/discovery` through a rewrite to hosted discovery. The dashboard prompt names its own deployment, so an agent never substitutes the hosted server.
 
-`agentsfleet ai-apps [app] [--json]` accepts `claude`, `claude-code`, `grok-build` (alias `cursor`), `chatgpt`, `vscode` or `other` (default). JSON success returns only `{"resource":"https://mcp.agentsfleet.net/mcp"}`. Text includes the value to copy and the next step.
+`agentsfleet ai-apps [app] [--json]` accepts `claude`, `claude-code`, `grok-build`, `chatgpt`, `vscode` or `other` (default). JSON success returns only `{"resource":"https://mcp.agentsfleet.net/mcp"}`. Text includes the value to copy and the next step.
 
 ## Failure Modes
 
@@ -292,7 +292,7 @@ The website reads `GET /agents/discovery` through a rewrite to hosted discovery.
 
 | Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
 |----------------|----------|------------|--------------------|---------------|------|
-| `ai_app_setup_used` | product | a copy succeeds, or a person opens an app's link | app (`claude`, `claude_code`, `cursor`, `chatgpt`, `vscode`, `other`) | no address, workspace or person | `the setup event carries only the app` |
+| `ai_app_setup_used` | product | a copy succeeds, or a person opens an app's link | app (`claude`, `claude_code`, `grok_build`, `chatgpt`, `vscode`, `other`) | no address, workspace or person | `the setup event carries only the app` |
 | `mcp_address_unreadable` (server log) | operator | the discovery read fails, or names a malformed address | reason (`unreachable`, `malformed`) | no address, workspace or person | `logs why the address could not be read` |
 
 ## Acceptance Rubric (single scoring surface)
@@ -383,4 +383,4 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 03:55 PM IST (10:25 AM UTC)): "and the design you showed me above has mcp.example.com which is incorrect?" — context: Preview with the verified development address. Retain discovery as the only source in product code.
 - > Owner (Indy, Dec 27, 2026: 03:58 PM IST (10:28 AM UTC)): "also would the documentation (docs) repo will need an update too? use the inspiration from others to do so" — context: Prepare the companion guide, linked from the docs home and CLI, with one setup prompt, per-app alternatives and a first reply check. Publish only after real sign-ins.
 - > Owner (Indy, Dec 27, 2026: 04:06 PM IST (10:36 AM UTC)): "is everything polished, the mcp for production is mcp.agentsfleet.net/mcp" — context: Production samples and docs use the configured production endpoint. Product controls still read discovery. Check doubled text at narrow widths.
-- > Owner (Indy, Dec 27, 2026: 04:09 PM IST (10:39 AM UTC)): "is it cursor or grok build" — context: Naming question. The vendor renamed Cursor to Grok Build on 2026-11-30. Use Grok Build in setup with former-name guidance. Keep cursor as a compatible command argument and analytics value.
+- > Owner (Indy, Dec 27, 2026: 04:09 PM IST (10:39 AM UTC)): "is it cursor or grok build" — context: Naming question. The vendor renamed Cursor to Grok Build on 2026-11-30. Use Grok Build in setup with former-name guidance. Keep the vendor’s .cursor/mcp.json path. Use grok-build as the only CLI spelling.

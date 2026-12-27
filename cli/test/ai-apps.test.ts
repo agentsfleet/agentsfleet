@@ -31,10 +31,9 @@ test("prints the published address", async () => {
   expect(result.code).toBe(0);
   expect(JSON.parse((await invoke(["ai-apps", "--json"])).out)).toEqual({ resource });
   expect((await invoke(["ai-apps", "claude-code"])).out).toContain("claude mcp add --scope user --transport http agentsfleet " + resource);
-  expect((await invoke(["ai-apps", "cursor"])).out).toContain('"agentsfleet": {"url": "' + resource + '"}');
   const grok = await invoke(["ai-apps", "grok-build"]);
   expect(grok.out).toContain(".cursor/mcp.json");
-  expect(grok.out).toEqual((await invoke(["ai-apps", "cursor"])).out);
+  expect(grok.out).toContain('"agentsfleet": {"url": "' + resource + '"}');
   expect((await invoke(["ai-apps", "unknown"])).err).toContain("Choose");
   expect((await invoke(["mcp", "--help"])).out).toContain("agentsfleet ai-apps");
 });

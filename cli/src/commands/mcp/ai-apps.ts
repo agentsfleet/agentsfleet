@@ -16,12 +16,11 @@ const applications = new Map([
   ["chatgpt", "In Plugins, add a custom MCP server and paste this URL."],
   ["vscode", "Run MCP: Add Server, select HTTP and paste this URL."],
   ["claude-code", "Run this command in your terminal. Open /mcp in Claude Code and select agentsfleet, then authenticate."],
-  ["grok-build", "Grok Build (formerly Cursor): merge this entry inside mcpServers in .cursor/mcp.json. Keep existing servers. Save and enable agentsfleet."],
+  ["grok-build", "In Grok Build (formerly Cursor), merge this entry inside mcpServers in .cursor/mcp.json. Keep existing servers. Save and enable agentsfleet."],
 ]);
 
 export const aiAppsEffect = (app = "other") => Effect.gen(function* () {
-  const name = app === "cursor" ? "grok-build" : app;
-  const hint = applications.get(name);
+  const hint = applications.get(app);
   if (!hint) return yield* Effect.fail(new ValidationError({
     detail: UNKNOWN_APP, suggestion: "Choose " + [...applications.keys()].join(", ") + ".",
   }));
@@ -45,9 +44,9 @@ export const aiAppsEffect = (app = "other") => Effect.gen(function* () {
     }));
   }
   if (output.format !== OUTPUT_FORMAT.text) return yield* output.printJson({ resource });
-  const value = name === "claude-code"
+  const value = app === "claude-code"
     ? `claude mcp add --scope user --transport http agentsfleet ${resource}`
-    : name === "grok-build" ? `"agentsfleet": {"url": "${resource}"}` : resource;
+    : app === "grok-build" ? `"agentsfleet": {"url": "${resource}"}` : resource;
   yield* output.info(value);
   yield* output.info(hint);
   yield* output.info("Review access in the browser. Then ask your app to list your fleets, let you choose one and ask it “What can you help me with?”");

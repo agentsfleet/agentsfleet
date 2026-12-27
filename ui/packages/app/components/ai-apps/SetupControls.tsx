@@ -65,7 +65,7 @@ function SetupAction({resource, inline, manual = false}: {
   const [app, setApp] = useState<typeof AI_APPS[number]>(AI_APPS[0]);
   const prompt = `${SETUP_PROMPT} Use only this deployment’s MCP server: ${resource}`;
   const value = details ? aiAppValue(app.id, resource) : prompt;
-  const label = app.id === "cursor" ? "Copy configuration" : app.id === "claude_code" ? "Copy command" : "Copy server URL";
+  const label = app.id === "grok_build" ? "Copy configuration" : app.id === "claude_code" ? "Copy command" : "Copy server URL";
 
   const trigger = <PopoverTrigger asChild>
     <Button type="button" variant={inline ? "link" : "outline"}
