@@ -158,6 +158,30 @@ jobs:
           ALLOW_VAULT_READS: "1"
           ALLOW_PLATFORM_SECRET_WRITES: "1"
 
+      - name: Verify public AI app discovery and tunnel isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          host=https://mcp-dev.agentsfleet.net
+          discovery=/.well-known/oauth-protected-resource
+          issuer=$(python3 -c 'import tomllib; print(tomllib.load(open("deploy/fly/agentsfleetd-dev/agentsfleetd.toml", "rb"))["identity"]["issuer"])')
+          headers=$(mktemp)
+          trap 'rm -f "$headers"' EXIT
+          status=$(curl -sS -D "$headers" -o /dev/null -w '%{http_code}' -X POST "$host/mcp")
+          echo "$status /mcp"
+          test "$status" = 401
+          grep -i '^www-authenticate: Bearer ' "$headers" | grep -F "resource_metadata=\"$host$discovery/mcp\""
+          for url in "https://api-dev.agentsfleet.net$discovery" "$host$discovery" "$host$discovery/mcp"; do
+            echo "Checking $url"
+            curl -fsS "$url" | jq -e --arg resource "$host/mcp" --arg issuer "$issuer" \
+              '.resource == $resource and .authorization_servers == [$issuer]'
+          done
+          for path in /v1/users/me /v1/workspaces/x/mcp-servers /mcp/x /healthz; do
+            status=$(curl -sS -o /dev/null -w '%{http_code}' "$host$path")
+            echo "$status $path"
+            test "$status" = 404
+          done
+
       - name: Diagnose tunnel failure
         if: failure()
         run: |

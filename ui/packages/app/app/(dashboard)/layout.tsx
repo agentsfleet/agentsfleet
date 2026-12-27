@@ -1,3 +1,4 @@
+import { AiSetupProvider } from "@/components/ai-apps/AiSetup";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { ShellFrame } from "@/components/layout/ShellFrame";
 import { credential } from "@/lib/auth/credential";
@@ -40,13 +41,13 @@ export default async function DashboardLayout({
   // is covered too.
   return (
     <TooltipProvider>
-      <ShellFrame
+      <AiSetupProvider><ShellFrame
         workspaces={listResult?.items ?? []}
         billing={billing}
         waitingInvites={waitingInvites}
       >
         {children}
-      </ShellFrame>
+      </ShellFrame></AiSetupProvider>
     </TooltipProvider>
   );
 }

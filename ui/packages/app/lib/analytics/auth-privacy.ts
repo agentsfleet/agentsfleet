@@ -1,3 +1,5 @@
+import { EVENTS } from "./events";
+
 export type AnalyticsValue = string | number | boolean;
 
 export type AnalyticsProps = {
@@ -167,6 +169,17 @@ export function sanitizeOutgoingEvent<T>(event: T): T | null {
   if (onAuthenticationRoute()) return null;
   if (isPlainRecord(event)) {
     const props = event.properties;
+    // The SDK enriches events with person, session, route and workspace fields.
+    // Count successful setup actions without linking any two to the same user.
+    if (event.event === EVENTS.ai_app_setup_used && isPlainRecord(props)) {
+      delete event.$set;
+      delete event.$set_once;
+      Object.assign(event, { properties: {
+        token: props.token, distinct_id: crypto.randomUUID(), $process_person_profile: false,
+        $ip: null, app: props.app,
+      } });
+      return event;
+    }
     if (!scrubRecordInPlace(props)) return null;
     if (isPlainRecord(props)) {
       if (!scrubRecordInPlace(props.$set)) return null;

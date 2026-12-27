@@ -24,9 +24,9 @@ test("the homepage links people to the waitlist, open source and real product se
 
 test("the external agent guide is discoverable and links back to the connection diagram", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "How to send work through the API" }).click();
+  await page.getByRole("link", { name: "Connect your AI app" }).click();
   await expect(page).toHaveURL(/\/agents\/?$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Connect another AI agent to your fleet");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Talk to your fleet from your AI app");
   await expect(page.getByRole("link", { name: "llms-full.txt" })).toHaveAttribute("href", "/llms-full.txt");
   await expect(page.getByRole("link", { name: "API documentation" })).toHaveAttribute("href", "https://docs.agentsfleet.net/api-reference/introduction");
   await page.getByRole("link", { name: "Back to use cases" }).click();

@@ -50,6 +50,20 @@ afterEach(() => {
 });
 
 describe("posthog outgoing event scrubbing", () => {
+  it("sends no workspace, route or person on setup, even after SDK enrichment", () => {
+    vi.stubGlobal("window", makeWindow("/w/ws_1/fleets/f_1"));
+    const outgoing = () => sanitizeOutgoingEvent({
+      event: "ai_app_setup_used", $set: {email: "private"}, $set_once: {name: "private"},
+      properties: {app: "cursor", token: "project", distinct_id: "user", path: "/w/ws_1/fleets/f_1",
+        $groups: {workspace: "ws_1"}, $session_id: "session", $device_id: "device"},
+    });
+    const first = outgoing();
+    expect(first).toEqual({event: "ai_app_setup_used", properties: {
+      app: "cursor", token: "project", distinct_id: expect.any(String), $process_person_profile: false, $ip: null,
+    }});
+    expect(outgoing()?.properties.distinct_id).not.toBe(first?.properties.distinct_id);
+  });
+
   it("strips /sign-in referrers, session-entry URLs, nested $set fields, and URL query/hash", () => {
     vi.stubGlobal("window", makeWindow("/w/ws_1/fleets/f_1"));
     const event = {

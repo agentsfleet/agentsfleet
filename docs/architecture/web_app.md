@@ -105,6 +105,20 @@ The workspace owner's account supplies the models and billing details.
 Members can take only the actions their permissions allow.
 [API resources](./api_resources.md) lists the permissions for each route.
 
+### Use a fleet from an AI app
+
+The dashboard reads `/api/ai-apps` once on mount, outside rendering and the server action queue.
+Navigation cancels the read when the shell unmounts.
+The route reads the API origin's public `/.well-known/oauth-protected-resource` without credentials.
+Only a valid HTTPS `resource` ending in the exact path `/mcp` enables setup.
+A missing document hides the controls. Other failures emit `mcp_address_unreadable` with only `malformed` or `unreachable`.
+
+The shortcut above the account menu and the links on New fleet and Apps & tools copy a prompt for the person's AI app.
+Manual setup shows one value at a time. The person can select it if clipboard access fails.
+The public [setup page](https://agentsfleet.net/agents) offers the same prompt and keeps the terminal installer separate.
+The app asks for access in the browser. Only the app can tell whether setup succeeded.
+The existing MCP servers list gives tools to fleets and stays separate.
+
 ### New fleet
 
 Opening **New fleet** (`/w/{workspaceId}/fleets/new`) shows a message box.

@@ -1,0 +1,44 @@
+import { AI_APPS, aiAppValue, publishedResource } from "@agentsfleet/design-system/ai-setup";
+
+export function bindSetup(root: Document) {
+  for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-copy]")) {
+    button.hidden = false;
+    button.onclick = async () => {
+      const text = button.parentElement?.previousElementSibling?.textContent;
+      const status = button.nextElementSibling;
+      if (!text || !status) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        status.textContent = button.getAttribute("data-copy");
+      } catch {
+        status.textContent = "Couldn’t copy. Select the text and copy it yourself.";
+      }
+    };
+  }
+  const manual = root.querySelector<HTMLDetailsElement>("#manual");
+  const options = root.querySelector<HTMLElement>("[data-options]");
+  const select = options?.querySelector("select");
+  const hint = options?.querySelector("[data-hint]");
+  const code = options?.querySelector("code");
+  if (!manual || !options || !select || !hint || !code) return;
+  manual.ontoggle = async () => {
+    if (!manual.open || !options.hidden) return;
+    try {
+      const result = await fetch("/agents/discovery", { credentials: "omit" });
+      const resource = result.ok && publishedResource(await result.json());
+      if (!resource) return;
+      const update = () => {
+        const app = AI_APPS[select.selectedIndex];
+        hint.textContent = app.hint;
+        code.textContent = aiAppValue(app.id, resource);
+        options.querySelector('output')?.replaceChildren();
+      };
+      update();
+      select.onchange = update;
+      options.hidden = false;
+      root.querySelector("[data-fallback]")?.remove();
+    } catch {
+      // The static CLI instructions remain available even when discovery fails.
+    }
+  };
+}

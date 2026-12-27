@@ -50,7 +50,7 @@ test("the brand, public API and both machine guides resolve", async ({ page }) =
 });
 
 test("both legacy legal routes and the guide remain accessible", async ({ page }) => {
-  for (const [url, title] of [["/agents","Connect another AI agent to your fleet"], ["/privacy","Privacy Policy"], ["/terms","Terms of Service"]]) {
+  for (const [url, title] of [["/agents","Talk to your fleet from your AI app"], ["/privacy","Privacy Policy"], ["/terms","Terms of Service"]]) {
     await page.goto(url);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
     await expect(page.getByRole("contentinfo")).toBeVisible();

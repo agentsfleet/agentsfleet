@@ -22,6 +22,12 @@ Use [observability](./observability.md) to investigate a failed run and [billing
 | Public Orbit game | `posthog-js` | anonymous visits, first serves and finished games | `ui/packages/app/lib/analytics/events.ts` |
 | Marketing site, `ui/packages/website` | `posthog-js` | signup, navigation and interaction clicks | `ui/packages/website/src/analytics/posthog.ts` |
 
+The dashboard sends `ai_app_setup_used` after a successful copy.
+Its only event field is `app`, one of `claude`, `claude_code`, `cursor`, `chatgpt`, `vscode` or `other`.
+The general setup prompt uses `other`. A clipboard refusal sends nothing.
+The outgoing event drops SDK identity, workspace, session and URL fields and uses a new anonymous ID for each copy.
+The event measures setup attempts. It cannot establish that an app has access.
+
 ## Why it exists
 
 Ad blockers can stop browser events, and closing a tab can lose them.

@@ -1,0 +1,53 @@
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/chat-probe";
+
+const resource = "https://mcp-dev.example.test/mcp";
+
+for (const width of [320, 390, 1440]) {
+  test(`copies one setup value at a time from Apps & tools by keyboard at ${width}px`, async ({page, chatProbe}) => {
+    await page.setViewportSize({width, height: 844});
+    await page.route("**/api/ai-apps", route => route.fulfill({json: {resource}}));
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto(chatProbe + "?resourcePages=1&resource=apps");
+    const shortcut = page.getByRole("button", {name: "Connect your AI agent"});
+    await shortcut.focus();
+    await shortcut.press("Enter");
+    const panel = page.getByRole("dialog", {name: "AI app setup"});
+    await expect(panel.getByText(/Setup prompt copied/)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("https://agentsfleet.net/agents");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Use only this deployment’s MCP server: " + resource);
+    await panel.getByRole("button", {name: "Manual setup"}).press("Enter");
+    await panel.getByRole("button", {name: "Copy server URL"}).press("Enter");
+    await expect(panel.getByText("Copied", {exact: true})).toBeVisible();
+    await shortcut.press("Enter");
+    await expect(panel).toBeHidden();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(resource);
+    await shortcut.press("Enter");
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(shortcut).toBeFocused();
+    await page.getByRole("button", {name: "Manual setup"}).press("Enter");
+    let current = "Other app";
+    for (const [app, value] of [
+      ["Other app", resource], ["Claude", resource],
+      ["Claude Code", "claude mcp add --scope user --transport http agentsfleet " + resource],
+      ["Cursor", '"agentsfleet": {"url": "' + resource + '"}'],
+      ["ChatGPT", resource], ["VS Code", resource],
+    ] as const) {
+      await panel.getByRole("combobox").press("Enter");
+      await expect(page.getByRole("listbox")).toBeVisible();
+      await expect(page.getByRole("option", {name: current, exact: true})).toBeFocused();
+      if (app !== current) await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("option", {name: app, exact: true})).toBeFocused();
+      current = app;
+      await page.keyboard.press("Enter");
+      await expect(panel.getByRole("combobox")).toHaveText(app);
+      await expect(panel.locator("code")).toHaveText(value);
+      await panel.getByRole("button", {name: /^Copy /}).press("Enter");
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(value);
+      await expect(panel.getByText("Copied", {exact: true})).toBeVisible();
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    }
+  });
+}

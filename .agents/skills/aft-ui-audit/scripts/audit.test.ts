@@ -1,3 +1,4 @@
+import {SPECS} from "./workflows";
 import {afterAll, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -6,7 +7,7 @@ import {readScenarios} from "./fixtures";
 import {changes, coverage, inventory, parseGuffboltBuiltIns, select} from "./manifest";
 import {differences, result} from "./model";
 import {report} from "./report";
-import {DEV_APP_ORIGIN, recordedCase, resolveMode} from "./run";
+import {config, DEV_APP_ORIGIN, recordedCase, resolveMode} from "./run";
 
 const root = resolve(import.meta.dirname, "../../../..");
 const html = join(root, "docs/human_app.html");
@@ -137,4 +138,15 @@ test("live file evidence requires bounded recorded identities and digest", () =>
   for (const change of [{artifactId: "../other"}, {sizeBytes: 8388609}, {sha256: "bad"}, {url: "https://example.org"}]) {
     expect(recordedCase.safeParse({...mapping, files: [{...file, ...change}]}).success).toBe(false);
   }
+});
+
+test("the audit runs the ai app pages", async () => {
+  const includes = new RegExp(SPECS);
+  for (const spec of ["ai-apps", "oauth-facade"]) {
+    expect(includes.test("tests/e2e/" + spec + ".spec.ts")).toBe(true);
+    expect(includes.test("/app/tests/e2e/acceptance/" + spec + ".spec.ts")).toBe(false);
+  }
+  const options = {local: true, out: scratch};
+  expect((await config({...options, width: "375"})).widths).toEqual([375]);
+  await expect(config({...options, width: "376"})).rejects.toThrow();
 });

@@ -51,7 +51,7 @@ bun "$audit" --local --fleet 'Restore and verify' --case linkwarden-restore --ba
 bun "$audit" --local --workflows
 ```
 
-Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×844` (UTC, `en-US`, scale 1, reduced motion). Pass `--motion` for live animations while still screenshots keep animations disabled. Run `bun .agents/skills/aft-ui-audit/scripts/workflows.ts [--local]` for the app's Playwright suites, and `make test-unit-app` for unit tests.
+Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×844` (UTC, `en-US`, scale 1, reduced motion). Use `--width 375` for the narrow approval view. The workflows also cover AI app setup and OAuth consent. Pass `--motion` for live animations while still screenshots keep animations disabled. Run `bun .agents/skills/aft-ui-audit/scripts/workflows.ts [--local]` for the app's Playwright suites, and `make test-unit-app` for unit tests.
 
 ## What every audit verifies
 

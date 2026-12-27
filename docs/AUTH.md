@@ -850,6 +850,13 @@ sequenceDiagram
 
 **Sign-in.** A call with no usable token gets `401` and a `WWW-Authenticate` header. That header names `/.well-known/oauth-protected-resource/mcp`, which names the identity provider. The app signs the person in there and asks for a token for this server.
 
+**Who is asking.** Hosted apps identify themselves with Client ID Metadata Documents (CIMD).
+On `/oauth/consent` the person sees the app name and the host that supplied it.
+A missing name reads “Unknown app”. A self-chosen name or missing registration information gets an unchecked-name warning.
+A pre-registered client gets no identity line. The host identifies the source of the name and cannot prove a brand.
+The person reviews the destination and requested permissions before allowing or denying access.
+Sending a question requires `fleet:write`. The app also needs read access to show the reply.
+
 **One plane per token.** `JwksVerifier` (`rustd/crates/daemon/afd_identity/src/jwks/verifier.rs`) admits a token on `/mcp` only when its `aud` holds `resource_url`. It refuses that token on every other route, even when `aud` also names the API.
 
 An app chooses the `aud` it asks for. Every other route therefore refuses an OAuth 2.0 access token (`typ` `at+jwt`), and a token whose `client_id` is not the CLI's. A CLI token is refused as well when its `azp` names another client.

@@ -4,7 +4,7 @@ test.use({ javaScriptEnabled: false });
 
 test("the agent guide serves authorization, operations and the response contract as HTML", async ({ page }) => {
   await page.goto("/agents");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Connect another AI agent to your fleet");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Talk to your fleet from your AI app");
   await expect(page.getByText("Bearer <api_key>", { exact: true })).toBeVisible();
   const code = page.getByText("Bearer <api_key>", { exact: true });
   expect(await code.evaluate(async node => {

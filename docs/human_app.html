@@ -728,6 +728,7 @@ customElements.define('fleet-orbit', class extends HTMLElement {
       <div id="workspace-fleets"></div>
       <div id="archived-fleets"></div><p id="no-fleets" hidden>No fleets yet.</p>
     </section>
+    <button class="rail-button" data-setup-copy aria-label="Connect your AI agent" title="Connect your AI agent"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 9h12v12H9zM6 15H3V3h12v3"/></svg><span class="nav-label">Connect your AI agent</span></button>
     <div class="rail-bottom"><button class="avatar-button" id="account-toggle" aria-label="Kishore, workspace and account menu" title="Account" aria-expanded="false" aria-controls="account-menu"><span class="avatar">K</span><span class="nav-label">Kishore</span></button>
       <button type="button" class="credit-link" data-view="usage" aria-label="Usage · Credits $5.00">
         <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
@@ -5096,7 +5097,8 @@ document.addEventListener('click', event=>{
 function connectionsView() {
   const restored = appState.retried;
   const count = previewConnections.filter(item=>appState.connections[item.id]).length + Number(restored);
-  return `<div class="page connections-page">${pageHeading('Apps &amp; tools','Organization connections shared by every workspace. To restrict access for a fleet, open Can access in its Summary.')}
+  return `<div class="page connections-page">${pageHeading('Apps &amp; tools','Give your fleets access to apps and tools across your organization. To restrict access for a fleet, open Can access in its Summary.')}
+    <div>Ask a fleet from your AI app. <button class="text-button" data-setup-copy>Copy setup prompt</button> <button class="text-button" data-setup-manual>Manual setup</button></div>
     <div class="connection-tools"><input type="search" id="connection-filter" aria-label="Search apps and MCP servers" placeholder="Search apps &amp; tools">
       <button class="text-button" id="jump-mcp">MCP servers ↓</button></div>
     <div class="connection-label"><h3>App connections</h3><output id="app-count">${count} of ${previewConnections.length+1} connected</output></div>
@@ -6812,7 +6814,7 @@ const cliScopeDescriptions = [
   ['openid','Verify your identity'],
   ['profile','Read your basic profile, including your display name'],
   ['email','Read your email address and its verification status'],
-  ['offline_access','Refresh the CLI session so you can stay signed in between commands'],
+  ['offline_access','Stay signed in until you disconnect'],
 ];
 const cliAuthNavigation = `<nav class="cli-auth-views" aria-label="CLI sign-in examples">
   <a href="#cli-device-approval">Device approval</a><a href="#cli-browser-approval">Browser approval</a><a href="#cli-sign-in">Terminal confirmation</a>
@@ -6835,7 +6837,7 @@ function signInView() {
         ${device ? '<div class="cli-auth-device"><p class="cli-auth-label">Device code</p><code>ABCD-EFGH</code><p class="cli-auth-help">Make sure this matches the code in your terminal.</p></div>' : ''}
         <section class="cli-auth-scopes" aria-labelledby="cli-scopes-title"><h3 id="cli-scopes-title" class="cli-auth-label">Requested access</h3>
           <ul role="list">${cliScopeDescriptions.map(([scope, description]) => `<li><code>${scope}</code><p class="cli-auth-help">${description}</p></li>`).join('')}</ul></section>
-        ${device ? '' : '<div class="cli-auth-callback cli-auth-help"><p>Continue only if you started this sign-in.</p><p>Your browser will return to the CLI on this computer.</p></div>'}
+        ${device ? '' : '<div class="cli-auth-callback cli-auth-help"><p>Continue only if you started this sign-in.</p><p>Access goes to a program on this computer.</p></div>'}
         <div class="cli-auth-actions"><button type="button" class="cli-deny" data-action="cli-auth-result" data-destination="cli-authorization-denied">Deny</button>
           <button type="button" class="cli-allow" data-action="cli-auth-result" data-destination="${device ? 'cli-device-approved' : 'cli-sign-in'}">Allow</button></div>`;
     return `<div class="cli-auth-preview"><article class="cli-auth-card">
@@ -7007,6 +7009,23 @@ function openLinkedView() {
 }
 window.addEventListener('hashchange', openLinkedView);
 openLinkedView();
+</script>
+<script>
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-setup-copy],[data-setup-manual]');
+  if (!button) return;
+  if (button.hasAttribute('data-setup-manual')) {
+    dialog('Manual setup', '<p>Paste this URL in your app’s remote MCP server field.</p><code>https://mcp.example.test/mcp</code>');
+    return;
+  }
+  const text = 'Connect me to agentsfleet in this app using https://agentsfleet.net/agents. Let me approve access and choose a fleet. Then ask it “What can you help me with?” and show me its reply.';
+  let message;
+  try {
+    await navigator.clipboard.writeText(text);
+    message = 'Setup prompt copied — paste into your agent';
+  } catch { message = 'Couldn’t copy. Select the text and copy it yourself.'; }
+  dialog(message, '<p>' + text + '</p><button class="text-button" data-setup-manual>Manual setup</button>');
+});
 </script>
 </body>
 </html>

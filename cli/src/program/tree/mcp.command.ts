@@ -1,5 +1,6 @@
 // Organization remote HTTPS MCP servers (`agentsfleet mcp ...`).
 
+import { aiAppsEffect } from "../../commands/mcp/ai-apps.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import {
   mcpAddEffect,
@@ -117,7 +118,7 @@ const mcpProbeCommand = Command.make("probe", {
 
 export const mcpCommand = () =>
   Command.make("mcp").pipe(
-    Command.withDescription("Connect and manage remote HTTPS MCP servers"),
+    Command.withDescription("Give your fleets tools from other MCP servers. To use your fleets in an AI app, run agentsfleet ai-apps."),
     Command.withSubcommands([
       mcpListCommand,
       mcpAddCommand,
@@ -127,3 +128,13 @@ export const mcpCommand = () =>
       mcpProbeCommand,
     ]),
   );
+
+export const aiAppsCommand = () => Command.make("ai-apps", {
+  app: Argument.String("app").pipe(
+    Argument.withDescription("claude, claude-code, cursor, chatgpt, vscode or other"),
+    Argument.optional,
+  ),
+}).pipe(
+  Command.withDescription("Use your fleets in an AI app. Print the server URL or setup for one app."),
+  guardedHandler(({ app }) => aiAppsEffect(opt(app))),
+);

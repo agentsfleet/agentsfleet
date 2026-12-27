@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Connect another AI agent to your fleet | agentsfleet</title>
-  <meta name="description" content="Use the agentsfleet workspace HTTP API to send a job, read a reply, or search a fleet's saved notes.">
+  <title>Talk to your fleet from your AI app | agentsfleet</title>
+  <meta name="description" content="Connect your AI app, approve access and ask your fleet a question. Or install the agentsfleet command-line tool.">
   <meta name="theme-color" content="#10211b">
   <link rel="canonical" href="https://www.agentsfleet.net/agents">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -14,10 +14,10 @@
     {
       "@context": "https://schema.org",
       "@type": "TechArticle",
-      "headline": "Connect another AI agent to your fleet",
+      "headline": "Talk to your fleet from your AI app",
       "inLanguage": "en",
       "about": {"@type": "SoftwareApplication", "name": "agentsfleet", "url": "https://www.agentsfleet.net/"},
-      "description": "Use the workspace HTTP API to create a fleet, send a message, read a reply, or search saved notes."
+      "description": "Connect an AI app to a fleet with browser sign-in or use the workspace HTTP API."
     }
   </script>
   <link rel="stylesheet" href="/agents/styles.css">
@@ -36,6 +36,8 @@
   <script type="module">
     import { initAnalytics } from "/src/analytics/posthog.ts";
     import { bindStaticFooterLinks } from "/src/analytics/link-tracking.ts";
+    import { bindSetup } from "/src/lib/agent-setup.ts";
+    bindSetup(document);
     initAnalytics();
     bindStaticFooterLinks(document);
   </script>

@@ -65,12 +65,12 @@ function AgentHandoff() {
       </figure>
       <div className="exchange-copy">
         <p>
-          Another agent can send a job through the workspace API and read the reply later. Your fleet uses its own
+          Ask a fleet a question from your AI app and read the reply there. Your fleet uses its own
           saved instructions and approved tools.
         </p>
         <a className="guide-link" href="/agents"
             {...linkTracking("connections_agent_guide", "connections", "agent_guide")}>
-          How to send work through the API
+          Connect your AI app
         </a>
       </div>
     </article>

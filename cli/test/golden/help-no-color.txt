@@ -30,7 +30,10 @@ SUBCOMMANDS
   models       See the AI models and choose which one your account uses
   secrets      Save passwords and API keys your fleets can ask for
   apps         See which apps, like GitHub and Slack, are connected
-  mcp          Connect and manage remote HTTPS MCP servers
+  mcp          Give your fleets tools from other MCP servers. To use your fleets
+               in an AI app, run agentsfleet ai-apps.
+  ai-apps      Use your fleets in an AI app. Print the server URL or setup for
+               one app.
   api-keys     Create and manage API keys for scripts
   members      Manage who is in your account, and accept invites to others
   usage        See your balance and what your fleets cost

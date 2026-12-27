@@ -85,7 +85,7 @@ describe("website click attribution", () => {
     ["Review access requests", "security_approvals", "security", "approvals"],
     ["Connect an app", "connections_connectors", "connections", "connectors"],
     ["Read about fleet memory", "connections_memory", "connections", "memory"],
-    ["How to send work through the API", "connections_agent_guide", "connections", "agent_guide"],
+    ["Connect your AI app", "connections_agent_guide", "connections", "agent_guide"],
   ])("distinguishes %s from signup intent", async (name, source, surface, target) => {
     renderLanding();
     fireEvent.click(screen.getByRole("link", { name }));

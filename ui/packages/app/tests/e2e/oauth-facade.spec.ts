@@ -27,7 +27,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(card.getByRole("heading", {name: "Requested access"})).toHaveCSS("line-height", "16px");
       const requested = card.getByRole("region", {name: "Requested access"});
       await expect(requested.locator("code")).toHaveText(["openid", "profile", "email", "offline_access"]);
-      await expect(requested.getByText(/Refresh the CLI session/)).toBeVisible();
+      await expect(requested.getByText(/Stay signed in until you disconnect/)).toBeVisible();
       await expect(card.getByText("release-verification@example.com")).toBeVisible();
       if (type === "device") {
         await expect(card.getByText("Device code", {exact: true})).toHaveCSS("line-height", "16px");
@@ -35,7 +35,7 @@ for (const theme of ["light", "dark"] as const) {
         await expect(code).toHaveCSS("white-space", "nowrap");
         expect(await code.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(await code.evaluate(node => node.clientWidth));
       } else {
-        await expect(card.getByText("Your browser will return to the CLI on this computer.")).toBeVisible();
+        await expect(card.getByText("Access goes to a program on this computer.")).toBeVisible();
         await expect(card).not.toContainText("127.0.0.1");
       }
       const box = await card.boundingBox();
@@ -91,4 +91,21 @@ for (const theme of ["light", "dark"] as const) {
       await reference.close();
     });
   }
+}
+
+for (const kind of ["metadata", "unknown"]) {
+  test(`An app approval discloses its identity and fleet permissions (${kind})`, async ({page, chatProbe, isMobile}) => {
+    if (isMobile) await page.setViewportSize({width: 320, height: 680});
+    await page.goto(`${chatProbe}?oauth=${kind}`);
+    const card = page.getByRole("article");
+    await expect(card.getByRole("heading", {name: "Authorize Example"})).toBeVisible();
+    await expect(card.getByText(kind === "metadata" ? "Identified by client.example.test"
+      : "This app chose its own name. We have not checked it.")).toBeVisible();
+    await expect(card.getByText("https://client.example.test/callback")).toBeVisible();
+    await expect(card.getByText("See your fleets and their conversations")).toBeVisible();
+    await expect(card.getByText(/A fleet can act with the apps and secrets/)).toBeVisible();
+    await expect(card.getByText("Stay signed in until you disconnect")).toBeVisible();
+    await expect(card.getByRole("button", {name: "Deny"})).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+  });
 }

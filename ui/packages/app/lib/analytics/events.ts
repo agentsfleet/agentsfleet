@@ -1,3 +1,4 @@
+import type { AiApp } from "@agentsfleet/design-system/ai-setup";
 // Single-sourced PostHog product-event catalog. Event names and per-event prop
 // shapes live here and nowhere else — call sites import EVENTS and
 // captureProductEvent and never re-spell an event name. captureProductEvent
@@ -24,6 +25,7 @@ export const EVENTS = {
   // Only the failed step. Never send memory contents, keys, cursors or raw errors.
   fleet_memory_request_failed: "fleet_memory_request_failed",
   app_requested: "app_requested",
+  ai_app_setup_used: "ai_app_setup_used",
   approval_resolved: "approval_resolved",
   // The dashboard error boundary rendered. Until this existed the boundary
   // received the Error and dropped it, so every dashboard failure was invisible
@@ -53,6 +55,7 @@ export type EventProps = {
   [EVENTS.fleet_memory_forgotten]: { fleet_id: string; outcome: string };
   [EVENTS.fleet_memory_request_failed]: { level: "warn"; operation: "save" | "confirm" | "list" };
   [EVENTS.app_requested]: { app_id: string; app_name: string };
+  [EVENTS.ai_app_setup_used]: { app: AiApp };
   [EVENTS.approval_resolved]: { gate_id: string; decision: string; has_reason: boolean };
   // `error_name` is the error's CLASS ("TypeError"), never its message: a
   // message is free text and routinely carries a URL, id, or payload fragment
@@ -85,6 +88,7 @@ export const EVENT_PROP_KEYS = {
   [EVENTS.fleet_memory_forgotten]: ["fleet_id", "outcome"],
   [EVENTS.fleet_memory_request_failed]: ["level", "operation"],
   [EVENTS.app_requested]: ["app_id", "app_name"],
+  [EVENTS.ai_app_setup_used]: ["app"],
   [EVENTS.approval_resolved]: ["gate_id", "decision", "has_reason"],
   [EVENTS.dashboard_error_shown]: ["error_name", "digest", "attempt"],
 } as const satisfies { [E in EventName]: readonly (keyof EventProps[E])[] };

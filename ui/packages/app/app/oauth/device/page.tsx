@@ -60,7 +60,7 @@ function OAuthDeviceContent() {
   }
   return (
     <OAuthShell>
-      <OAuthApproval applicationName={verification.data.oauthApplicationName || "agentsfleet CLI"}
+      <OAuthApproval applicationName={verification.data.oauthApplicationName.trim() || "Unknown app"}
         userEmail={user?.primaryEmailAddress?.emailAddress} verification={{kind: "device", code: code.trim()}}
         scopes={verification.data.scopes} errorText={displayedError}>
         <Button type="button" variant="outline" disabled={verification.isSubmitting} onClick={() => void handleDecision("deny")}>Deny</Button>
