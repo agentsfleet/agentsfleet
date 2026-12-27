@@ -24,6 +24,12 @@ use crate::run::store::Runs;
 pub(super) const CONTEXT: &str = "turn ledger assignment";
 
 #[derive(sqlx::FromRow)]
+struct ExpiryRow {
+    earliest: Option<jiff_sqlx::Timestamp>,
+    checked_at: jiff_sqlx::Timestamp,
+}
+
+#[derive(sqlx::FromRow)]
 struct Candidate {
     fleet_id: Uuid7,
     durable_task_id: Option<Uuid7>,
@@ -200,19 +206,22 @@ impl Runs {
     }
 
     /// Returns the earliest expiry among active unsettled attempts eligible for
-    /// [`Self::reap_expired_runs`], or `None` when none exist.
+    /// [`Self::reap_expired_runs`] alongside the database clock at read time.
     ///
     /// # Errors
     /// Propagates datastore failures.
-    pub async fn next_reap_expiry(&self) -> Result<Option<Timestamp>> {
+    pub async fn next_reap_expiry(&self) -> Result<afd_runner::ExpirySnapshot> {
         const CONTEXT_NEXT_REAP: &str = "read next active attempt reap expiry";
         let mut connection = self.pool().acquire().await?;
-        let next: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(queue::NEXT_REAP_EXPIRY)
+        let row: ExpiryRow = sqlx::query_as(queue::NEXT_REAP_EXPIRY)
             .bind(sql::RUN_STATUS_ACTIVE)
             .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_NEXT_REAP))?;
-        Ok(next.map(jiff_sqlx::Timestamp::to_jiff))
+        Ok(afd_runner::ExpirySnapshot {
+            earliest: row.earliest.map(jiff_sqlx::Timestamp::to_jiff),
+            checked_at: row.checked_at.to_jiff(),
+        })
     }
 }
 

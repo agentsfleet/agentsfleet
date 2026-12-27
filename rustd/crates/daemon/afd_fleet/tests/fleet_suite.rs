@@ -61,6 +61,8 @@ mod test_integration_item_retention;
 mod test_integration_ledger_queue;
 #[path = "test_integration_memory_capture.rs"]
 mod test_integration_memory_capture;
+#[path = "test_integration_memory_capture_cost.rs"]
+mod test_integration_memory_capture_cost;
 #[path = "test_integration_memory_load_order.rs"]
 mod test_integration_memory_load_order;
 #[path = "test_integration_money_gates.rs"]
@@ -74,6 +76,8 @@ mod test_integration_reply_destination;
 mod test_integration_report_commit;
 #[path = "test_integration_report_fence.rs"]
 mod test_integration_report_fence;
+#[path = "test_integration_report_ingest_scrub.rs"]
+mod test_integration_report_ingest_scrub;
 #[path = "test_integration_report_items.rs"]
 mod test_integration_report_items;
 #[path = "test_integration_report_memory.rs"]
@@ -171,5 +175,7 @@ mod test_integration_run_issue_capacity;
 mod test_integration_checkpoint_maintenance_wake;
 #[path = "test_integration_memory_capture_race.rs"]
 mod test_integration_memory_capture_race;
+#[path = "test_integration_next_reap_expiry.rs"]
+mod test_integration_next_reap_expiry;
 #[path = "test_integration_uploads/mod.rs"]
 mod test_integration_uploads;

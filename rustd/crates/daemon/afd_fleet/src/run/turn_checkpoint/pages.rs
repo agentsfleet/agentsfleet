@@ -30,6 +30,30 @@ pub(super) struct Page {
     pub body: Option<Vec<u8>>,
 }
 
+#[derive(sqlx::FromRow)]
+struct LockedPage {
+    id: Uuid7,
+    #[sqlx(rename = "page_number")]
+    ordinal: i32,
+    digest: Option<String>,
+    body: Option<Vec<u8>>,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
+}
+
+impl LockedPage {
+    fn into_pair(self) -> (Uuid7, Page) {
+        (
+            self.id,
+            Page {
+                ordinal: self.ordinal,
+                digest: self.digest,
+                body: self.body,
+            },
+        )
+    }
+}
+
 /// One page a writer freezes: its preallocated identity, the digest it claims
 /// and the contents that digest covers.
 pub(super) struct Write<'a> {
@@ -129,6 +153,29 @@ pub(super) async fn read(
     Ok(TurnCheckpointResponse::PageRead(contents))
 }
 
+pub(super) async fn selected_all(
+    owner: &mut TurnRunGuard<'_>,
+    plan: &Plan,
+) -> Result<Vec<(Uuid7, Page)>> {
+    let rows: Vec<LockedPage> = if plan.page_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(include_str!("sql/pages_read.sql"))
+            .bind(&plan.page_ids)
+            .bind(&plan.id)
+            .fetch_all(&mut *owner.tx)
+            .await
+            .map_err(query("hold scoped turn manifest pages"))?
+    };
+    if rows.len() != plan.page_ids.len() {
+        return Err(TurnCheckpointRefusal::Incompatible.into());
+    }
+    if let Some(first) = rows.first() {
+        owner.check_live(first.checked_at)?;
+    }
+    Ok(rows.into_iter().map(LockedPage::into_pair).collect())
+}
+
 pub(super) async fn selected(
     owner: &mut TurnRunGuard<'_>,
     plan: &Plan,
@@ -200,6 +247,17 @@ pub(super) async fn validate(
     page: &CheckpointPage,
     stored: Stored,
 ) -> Result<()> {
+    let mut ids = BTreeSet::new();
+    collect_objects(plan, page, &mut ids)?;
+    let sizes = verify_objects(owner, plan, &ids, stored).await?;
+    sizes_match(page, &sizes)
+}
+
+pub(super) fn collect_objects(
+    plan: &Plan,
+    page: &CheckpointPage,
+    ids: &mut BTreeSet<Uuid7>,
+) -> Result<()> {
     if !page.history_objects.is_empty()
         || page.entries.windows(2).any(|pair| {
             pair.first().map(CheckpointEntry::path) >= pair.get(1).map(CheckpointEntry::path)
@@ -207,7 +265,6 @@ pub(super) async fn validate(
     {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     }
-    let mut ids = BTreeSet::new();
     for entry in &page.entries {
         match entry {
             CheckpointEntry::File(file) => {
@@ -225,7 +282,16 @@ pub(super) async fn validate(
             CheckpointEntry::Symlink { path, target } => link(path, target)?,
         }
     }
-    let ids: Vec<_> = ids.into_iter().collect();
+    Ok(())
+}
+
+pub(super) async fn verify_objects(
+    owner: &mut TurnRunGuard<'_>,
+    plan: &Plan,
+    ids: &BTreeSet<Uuid7>,
+    stored: Stored,
+) -> Result<BTreeMap<String, i64>> {
+    let ids: Vec<_> = ids.iter().cloned().collect();
     let objects = objects::scoped_held(owner, plan, &ids).await?;
     let kept = |object: &StoredObject| match stored {
         Stored::Verified => object.verified,
@@ -242,13 +308,10 @@ pub(super) async fn validate(
     }) {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     }
-    let sizes: BTreeMap<_, _> = objects
+    Ok(objects
         .into_iter()
         .map(|object| (object.id.to_string(), object.plaintext_size))
-        .collect();
-    sizes_match(page, &sizes)?;
-    owner.fresh().await?;
-    Ok(())
+        .collect())
 }
 
 pub(super) fn sizes_match(page: &CheckpointPage, sizes: &BTreeMap<String, i64>) -> Result<()> {

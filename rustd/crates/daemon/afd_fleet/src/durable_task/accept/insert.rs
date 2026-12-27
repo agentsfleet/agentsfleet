@@ -48,10 +48,10 @@ pub(super) async fn task(
     item: &PreparedDurableTask,
     binding: &DurableTaskBinding,
     source: &Source,
-) -> Result<()> {
+) -> Result<(Uuid7, u64)> {
     let questions =
         serde_json::to_string(&item.questions).map_err(af_core::json::Unreadable::from)?;
-    sqlx::query_scalar::<_, Uuid7>(sql::INSERT_DURABLE_TASK)
+    let (id, resource_version) = sqlx::query_as::<_, (Uuid7, i64)>(sql::INSERT_DURABLE_TASK)
         .bind(
             binding
                 .durable_task_id
@@ -75,7 +75,10 @@ pub(super) async fn task(
         .fetch_one(connection)
         .await
         .map_err(query(CONTEXT))?;
-    Ok(())
+    Ok((
+        id,
+        super::super::row::counter(resource_version, "resource version")?,
+    ))
 }
 
 pub(super) async fn bind_turn(

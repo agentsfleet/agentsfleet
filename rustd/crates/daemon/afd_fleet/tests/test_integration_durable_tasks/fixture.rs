@@ -35,7 +35,7 @@ pub(super) struct Case {
 }
 
 impl Case {
-    async fn create(lane: &TestDatabase) -> Self {
+    pub(super) async fn create(lane: &TestDatabase) -> Self {
         let actor = afd_turns::view::steer_actor("native_durable_task_owner");
         let request = json!({"message": GOALS.join("; ")}).to_string();
         let held = held_turn(

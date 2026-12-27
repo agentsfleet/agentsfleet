@@ -37,6 +37,7 @@ const POSTHOG_DEFAULT_HOST = "https://us.i.posthog.com";
 // Distinct events queue in arrival order while the analytics client loads;
 // the bound is this tab's memory, not a server rule, if loading stalls.
 const MAX_PENDING_EVENTS = 20;
+const IDLE_LOAD_DELAY_MS = 1500;
 const ALLOWED_PROPERTY_KEYS = new Set([
   "source",
   "surface",
@@ -58,6 +59,7 @@ let initialized = false;
 let analyticsEnabled = false;
 let posthogModule: Posthog | null = null;
 let loadPromise: Promise<void> | null = null;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
 const pendingEvents: Array<[AnalyticsEventName, AnalyticsProps]> = [];
 
 function readRuntimeConfig(): RuntimeConfig {
@@ -163,10 +165,13 @@ function scheduleIdle(fn: () => void): void {
     globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }
   ).requestIdleCallback;
   if (typeof ric === "function") {
-    ric(fn, { timeout: 1500 });
+    ric(fn, { timeout: IDLE_LOAD_DELAY_MS });
     return;
   }
-  setTimeout(fn, 0);
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    fn();
+  }, IDLE_LOAD_DELAY_MS);
 }
 
 export function initAnalytics(): void {
@@ -216,6 +221,10 @@ export async function flushAnalyticsForTests(): Promise<void> {
 }
 
 export function resetAnalyticsForTests(): void {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
   initialized = false;
   analyticsEnabled = false;
   posthogModule = null;

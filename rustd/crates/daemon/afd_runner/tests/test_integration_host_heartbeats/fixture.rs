@@ -28,7 +28,10 @@ pub(super) struct HeartbeatFixture {
 
 impl HeartbeatFixture {
     pub(super) async fn create(worker_count: u32) -> Self {
-        let lane = TestDatabase::shared();
+        Self::create_in_lane(TestDatabase::shared(), worker_count).await
+    }
+
+    pub(super) async fn create_in_lane(lane: TestDatabase, worker_count: u32) -> Self {
         let db = lane.open(DbRole::Api, &[]).await;
         let mut cleanup = OwnedRows::new(&lane);
         let tenant = mint_id();

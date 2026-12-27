@@ -28,6 +28,7 @@ export class ActivityPrinter {
   readonly #seen = new Map<string, string>();
   readonly #latest = new Map<string, typeof Progress.Type>();
   readonly #print: (line: string) => void;
+  #emitted = 0;
 
   constructor(print: (line: string) => void) { this.#print = print; }
 
@@ -50,14 +51,17 @@ export class ActivityPrinter {
     const line = `${PHASE[p.phase]} · ${p.operation}${p.model ? ` · ${p.provider ?? ""} / ${p.model}` : ""}${p.total === null ? "" : ` · ${p.completed}/${p.total} objects`}${bytes}`;
     if (this.#seen.get(key) === line) return true;
     this.#seen.set(key, line);
+    this.#emitted += 1;
     this.#print(activityText(line));
     return true;
   }
 
-  history(value: unknown): void {
-    if (!isRecord(value) || !Array.isArray(value["items"])) return;
+  history(value: unknown): boolean {
+    if (!isRecord(value) || !Array.isArray(value["items"])) return false;
+    const before = this.#emitted;
     for (const item of value["items"]) {
       if (isRecord(item) && isString(item["kind"])) this.frame(item["kind"], item);
     }
+    return this.#emitted > before;
   }
 }

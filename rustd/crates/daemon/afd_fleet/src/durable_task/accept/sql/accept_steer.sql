@@ -27,7 +27,7 @@ WITH instant AS MATERIALIZED (
         resource_version = resource_version + 1,
         updated_at = (SELECT at FROM instant)
     WHERE id = $1
-    RETURNING id, fleet_id, workspace_id, input_sequence, generation
+    RETURNING id, fleet_id, workspace_id, input_sequence, generation, resource_version
 ), retired_inbox AS (
     DELETE FROM loops.active_turns a
     USING updated_task t
@@ -90,4 +90,4 @@ WITH instant AS MATERIALIZED (
     CROSS JOIN updated_task
     CROSS JOIN instant
 )
-SELECT input_sequence, generation FROM updated_task
+SELECT input_sequence, generation, resource_version FROM updated_task

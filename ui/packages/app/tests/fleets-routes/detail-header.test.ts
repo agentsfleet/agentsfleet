@@ -25,6 +25,38 @@ describe("fleets routes — detail header and summary", () => {
     expect(chatProps(page).modelLabel).toBe(model);
   });
 
+  it("narrows the fleet prop serialized to FleetWorkspace to settings, list seeds, and id", async () => {
+    mockFetchBilling(happyBilling);
+    const {default: Page} = await import("@/app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
+    const page = await Page({
+      params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID}),
+    });
+    const workspace = Children.toArray(page.props.children).find(child =>
+      isValidElement(child) && child.type === FleetWorkspace);
+    expect(isValidElement<{fleet: Record<string, unknown>; archived?: boolean}>(workspace)).toBe(true);
+    if (!isValidElement<{fleet: Record<string, unknown>; archived?: boolean}>(workspace)) return;
+    expect(workspace.props.archived).toBe(false);
+    expect(Object.keys(workspace.props.fleet).sort()).toEqual([
+      "etag",
+      "http_egress",
+      "id",
+      "model_ref",
+      "name",
+      "package_domains",
+      "repositories",
+      "schedules",
+      "triggers",
+    ]);
+
+    mockFetchBilling(happyBilling, {fleet: {status: "archived"}});
+    const archivedPage = await Page({
+      params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID}),
+    });
+    const archivedWorkspace = Children.toArray(archivedPage.props.children).find(child =>
+      isValidElement(child) && child.type === FleetWorkspace);
+    expect(archivedWorkspace).toEqual(expect.objectContaining({props: expect.objectContaining({archived: true})}));
+  });
+
   it("passes fleet repositories to the live lists without seeding Sources", async () => {
     authMock.mockResolvedValue({getToken: vi.fn().mockResolvedValue("token_abc"), sessionClaims: {sub: "fleet-reader", scopes: "fleet:read access:read"}});
     const repo = {id: REPOSITORY_ID, provider: "github", repository: "org/app", base_branch: "main", created_at: "2026-11-24T10:00:00Z"};

@@ -42,10 +42,30 @@ fn hit_to_delta_and_append_helpers_respect_limits_and_visibility() {
         category: Cow::Borrowed("semantic"),
     };
     append_pg_shared(
-        vec![sh("a", "s1"), sh("b", "s2")],
-        1,
+        vec![sh("a", "s1"), sh("dup", "s1"), sh("b", "s2"), sh("c", "s3")],
+        2,
         &mut seen,
         &mut shared_out,
     );
-    assert_eq!(shared_out.len(), 1);
+    assert_eq!(shared_out.len(), 2);
+}
+
+#[test]
+fn distinct_ids_preserves_first_seen_order_and_deduplicates() {
+    let a = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").unwrap_or_else(|_| unreachable!());
+    let b = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").unwrap_or_else(|_| unreachable!());
+    assert_eq!(distinct_ids(std::iter::empty()).len(), 0);
+    assert_eq!(
+        distinct_ids([a.clone(), b.clone(), a.clone(), b.clone()].into_iter()),
+        vec![a, b]
+    );
+}
+
+#[tokio::test]
+async fn directory_names_skips_database_when_fleet_id_list_is_empty() {
+    let dir = crate::access::Directory::new(afd_db::test_util::unreachable_db());
+    let ws =
+        Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").unwrap_or_else(|_| unreachable!());
+    let names = dir.names(&ws, &[]).await;
+    assert!(names.is_ok_and(|map| map.is_empty()));
 }

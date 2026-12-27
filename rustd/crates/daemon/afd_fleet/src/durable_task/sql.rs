@@ -15,6 +15,8 @@ pub(crate) const RUN_SCOPE: &str = include_str!("sql/run_scope.sql");
 pub(crate) const LOCK_SCOPE: &str = include_str!("sql/lock_scope.sql");
 pub(super) const LOCK_ISSUE_SCOPE: &str = include_str!("sql/lock_issue_scope.sql");
 pub(super) const LOCK_WORKSPACE: &str = include_str!("checkpoint/sql/lock_workspace.sql");
+pub(super) const LOCK_WORKSPACE_STORAGE: &str =
+    include_str!("checkpoint/sql/lock_workspace_storage.sql");
 pub(crate) const PAGES_ALLOCATE: &str = include_str!("checkpoint/sql/pages_allocate.sql");
 pub(super) const LOCK_SCOPE_THREAD: &str = include_str!("sql/lock_scope_thread.sql");
 pub(super) const LOCK_SCOPE_WITH_THREADS: &str = include_str!("sql/lock_scope_with_threads.sql");

@@ -19,7 +19,6 @@ pub use delete::HeldDelete;
 use af_core::etag::versioned as etag;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
-use afd_approval::{AccessRestrictions, FleetRepositories};
 use afd_db::Db;
 use afd_turns::Turns;
 use sqlx::PgConnection;
@@ -37,8 +36,6 @@ pub struct Creations {
     pub(crate) database: Db,
     pub(crate) entropy: Entropy,
     turns: Turns,
-    restrictions: AccessRestrictions,
-    repositories: FleetRepositories,
     pub(crate) tuning: FleetTuning,
     /// The deployment's list page: what a model list serves.
     pub(crate) list_page: af_validate::Ceiling,
@@ -53,8 +50,6 @@ impl Creations {
     #[must_use]
     pub fn new(database: Db, entropy: Entropy, turns: Turns) -> Self {
         Self {
-            restrictions: AccessRestrictions::new(database.clone(), entropy.clone()),
-            repositories: FleetRepositories::new(database.clone(), entropy.clone()),
             database,
             entropy,
             turns,

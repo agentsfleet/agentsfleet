@@ -12,7 +12,7 @@
 //! that wrapped to a huge positive value.
 
 use af_core::id::Uuid7;
-use sqlx::FromRow as _;
+use sqlx::{FromRow as _, PgConnection, postgres::PgRow};
 
 use crate::error::{Result, query, sequence_corrupt};
 use crate::run::sql;
@@ -28,6 +28,10 @@ const CONTEXT_FENCE: &str = "live fence lookup";
 /// `$1` run, `$2` runner, `$3` the active status; the deadline is read on
 /// `statement_timestamp()`.
 const SELECT_LIVE_FENCE_BY_RUN: &str = include_str!("select_live_fence_by_run.sql");
+
+/// As [`SELECT_LIVE_FENCE_BY_RUN`], taking `FOR SHARE OF l` on `loops.runs`
+/// and comparing expiry against `clock_timestamp()` after the lock wait.
+const SELECT_LIVE_FENCE_BY_RUN_SHARED: &str = include_str!("select_live_fence_by_run_shared.sql");
 
 /// A live run's own token beside its thread row's live sequence.
 ///
@@ -99,22 +103,44 @@ impl Runs {
         run_id: &Uuid7,
     ) -> Result<Option<(Uuid7, Fence)>> {
         let mut connection = self.pool().acquire().await?;
-        let Some(row) = sqlx::query(SELECT_LIVE_FENCE_BY_RUN)
+        let row = sqlx::query(SELECT_LIVE_FENCE_BY_RUN)
             .bind(run_id)
             .bind(runner_id)
             .bind(sql::RUN_STATUS_ACTIVE)
             .fetch_optional(&mut *connection)
             .await
-            .map_err(query(CONTEXT_FENCE))?
-        else {
-            return Ok(None);
-        };
-        let read = LiveFence::from_row(&row).map_err(query(CONTEXT_FENCE))?;
-        Ok(Some((
-            read.fleet_id,
-            Fence::new(read.own, read.live_seq, read.attempt_matches)?,
-        )))
+            .map_err(query(CONTEXT_FENCE))?;
+        decode_live_fence(row)
     }
+
+    /// As [`Self::live_fence_for_run`], holding `FOR SHARE` on `loops.runs` inside
+    /// an open write transaction and checking expiry after the lock wait.
+    pub(crate) async fn live_fence_for_run_shared(
+        &self,
+        connection: &mut PgConnection,
+        runner_id: &Uuid7,
+        run_id: &Uuid7,
+    ) -> Result<Option<(Uuid7, Fence)>> {
+        let row = sqlx::query(SELECT_LIVE_FENCE_BY_RUN_SHARED)
+            .bind(run_id)
+            .bind(runner_id)
+            .bind(sql::RUN_STATUS_ACTIVE)
+            .fetch_optional(connection)
+            .await
+            .map_err(query(CONTEXT_FENCE))?;
+        decode_live_fence(row)
+    }
+}
+
+fn decode_live_fence(row: Option<PgRow>) -> Result<Option<(Uuid7, Fence)>> {
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let read = LiveFence::from_row(&row).map_err(query(CONTEXT_FENCE))?;
+    Ok(Some((
+        read.fleet_id,
+        Fence::new(read.own, read.live_seq, read.attempt_matches)?,
+    )))
 }
 
 /// A fence statement's answer: the run's fleet, its own token, and its row's live one.

@@ -10,6 +10,7 @@
     reason = "integration preconditions should fail the test loudly"
 )]
 
+use af_core::{error_code, id::Uuid7};
 use afd_api_wire::operator::{RunDestination, RunOutcome, RunnerRunItem};
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
@@ -143,9 +144,48 @@ async fn a_settled_run_outlives_its_fleet_and_names_its_destination() {
         RunOutcome::Unknown,
         "a reported run whose event is gone cannot prove success or failure"
     );
+    assert_deleted_fleet_totals(&history, &tenant, &workspace, &runner, &run).await;
 
     drop(connection);
     drop(history);
     drop(database);
     lane.cleanup().await;
+}
+
+/// Unfiltered and workspace-filtered totals skip `fleet.fleets` yet preserve
+/// exact counts for deleted fleets, while name-filtering excludes them.
+async fn assert_deleted_fleet_totals(
+    history: &RunnerRunHistory,
+    tenant: &Uuid7,
+    workspace: &Uuid7,
+    runner: &Uuid7,
+    run: &Uuid7,
+) {
+    for ws in [None, Some(workspace)] {
+        let page = history
+            .list(tenant, runner, ws, None, None, 10)
+            .await
+            .expect("deleted-fleet run counts without fleet.fleets join");
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items.first().expect("run listed").id, run.as_str());
+    }
+    for (ws, fleet_name) in [(Some(mint_id()), None), (None, Some("Doomed"))] {
+        let empty = history
+            .list(tenant, runner, ws.as_ref(), fleet_name, None, 10)
+            .await
+            .expect("non-matching filter reads zero");
+        assert_eq!((empty.total, empty.items.len()), (0, 0));
+    }
+    let missing_runner = mint_id();
+    for (ws, fleet_filter) in [
+        (None, None),
+        (Some(workspace), None),
+        (None, Some("Doomed")),
+    ] {
+        let missing = history
+            .list(tenant, &missing_runner, ws, fleet_filter, None, 10)
+            .await
+            .expect_err("unknown runner is refused across all total branches");
+        assert_eq!(missing.code(), error_code::RUNNER_NOT_FOUND);
+    }
 }

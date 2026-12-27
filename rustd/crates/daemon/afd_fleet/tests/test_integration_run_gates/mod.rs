@@ -41,6 +41,7 @@ mod access_history;
 mod access_history_faults;
 mod access_later;
 mod access_refusals;
+mod assign_context_cost;
 mod bare;
 mod bindings;
 mod chat;

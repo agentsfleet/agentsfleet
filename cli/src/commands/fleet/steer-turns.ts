@@ -23,7 +23,8 @@ import {
 } from "../../lib/api-paths.ts";
 import { isRecord } from "../../lib/guards.ts";
 
-const FALLBACK_POLL_MS = 1_500;
+export const FALLBACK_POLL_MS = 1_500;
+export const FALLBACK_POLL_BACKOFF_CAP_MS = 10_000;
 const TURN_NOT_FOUND_CODE = "UZ-AGT-015";
 export const STATUS_COMPLETE = "complete" as const;
 export const STATUS_SSE_DISCONNECTED = "sse_disconnected" as const;
@@ -61,6 +62,7 @@ export type PolledSteerOutcome =
   | Extract<SteerOutcome, { readonly kind: typeof STATUS_TIMEOUT }>;
 
 type StreamGetFn = typeof defaultStreamGet;
+type PollSleepFn = (ms: number, signal: AbortSignal) => Promise<void>;
 
 // How the pre-send wait ended. A timed-out tail is untrusted for the turn:
 // it may have missed the opening frames, so rendering from it could present
@@ -207,13 +209,9 @@ const defaultPresentation = (output: Output, printLine: (line: string) => void):
 });
 
 export const pollTurnTerminal = (
-  wsId: string,
-  fleetId: string,
-  turnId: string,
-  token: Redacted.Redacted<string>,
-  signal?: AbortSignal,
-  presentation?: TurnPresentation,
-  pollIntervalMs: number = FALLBACK_POLL_MS,
+  wsId: string, fleetId: string, turnId: string, token: Redacted.Redacted<string>,
+  signal?: AbortSignal, presentation?: TurnPresentation,
+  pollIntervalMs: number = FALLBACK_POLL_MS, sleepFn: PollSleepFn = defaultPollSleep,
 ): Effect.Effect<PolledSteerOutcome, CliError, HttpClient | Output> =>
   Effect.gen(function* () {
     const http = yield* HttpClient;
@@ -225,19 +223,15 @@ export const pollTurnTerminal = (
     const seen = new Set<string>([turnId]);
     let observed = false;
     let malformed = false;
+    const pollBackoffCapMs = Math.max(pollIntervalMs, FALLBACK_POLL_BACKOFF_CAP_MS);
+    let pollDelayMs = pollIntervalMs;
     while (!signal?.aborted) { // oxlint-disable-line no-unmodified-loop-condition -- external AbortSignal terminates it
-      const path = wsFleetTurnPath(wsId, fleetId, activeTurnId);
-      const res = yield* http.request<unknown>({ path, token, signal }).pipe(
-        Effect.catch((error) =>
-          signal?.aborted || (!observed && notYetSaved(error)) || isTransientPollError(error)
-            ? Effect.succeed(PENDING_READ)
-            : Effect.fail(error),
-        ),
-      );
+      const res = yield* readPollTurn(http, wsFleetTurnPath(wsId, fleetId, activeTurnId), token, observed, signal);
+      let progressed = false;
       if (isRecord(res) && isSavedTurn(res) && res.turn_id === activeTurnId) {
         observed = true;
         malformed = false;
-        shown.activity.history(res["durable_task_activity"]);
+        progressed = shown.activity.history(res["durable_task_activity"]);
         if (isTerminalTurnStatus(res.status)) {
           shown.tools.history(res["tool_calls"]);
           const next = res.status === TURN_STATUS.WAITING ? readContinuedByTurnId(res) : undefined;
@@ -245,6 +239,7 @@ export const pollTurnTerminal = (
             seen.add(next);
             activeTurnId = next;
             observed = false;
+            pollDelayMs = pollIntervalMs;
             continue;
           }
           if (res.response_text) printLine("Final reply:\n" + replyText(res.response_text, output.screen));
@@ -252,19 +247,44 @@ export const pollTurnTerminal = (
         }
       } else if (res !== PENDING_READ) {
         // Tolerate one incomplete read, but don't poll a malformed 200 forever.
-        if (malformed) return yield* Effect.fail(new ServerError({
-          code: "BAD_RESPONSE", status: 502, requestId: null,
-          detail: "Could not read the saved turn", suggestion: SUGGESTION_INSPECT_TURNS,
-        }));
+        if (malformed) return yield* Effect.fail(malformedTurnError());
         malformed = true;
       }
       if (signal?.aborted) break;
-      yield* Effect.tryPromise((owner) =>
-        delay(validDurationMs(pollIntervalMs, FALLBACK_POLL_MS), undefined, { signal: signal ? AbortSignal.any([signal, owner]) : owner }),
-      ).pipe(Effect.ignore);
+      if (progressed) pollDelayMs = pollIntervalMs;
+      const waitMs = validDurationMs(pollDelayMs, FALLBACK_POLL_MS);
+      pollDelayMs = Math.min(pollDelayMs * 2, pollBackoffCapMs);
+      yield* sleepForPoll(sleepFn, waitMs, signal);
     }
     return { kind: STATUS_TIMEOUT } as PolledSteerOutcome;
   });
+
+const defaultPollSleep: PollSleepFn = (ms, signal) => delay(ms, undefined, { signal });
+
+const readPollTurn = (
+  http: HttpClient,
+  path: string,
+  token: Redacted.Redacted<string>,
+  observed: boolean,
+  signal?: AbortSignal,
+): Effect.Effect<unknown, CliError> =>
+  http.request<unknown>({ path, token, signal }).pipe(
+    Effect.catch((error) =>
+      signal?.aborted || (!observed && notYetSaved(error)) || isTransientPollError(error)
+        ? Effect.succeed(PENDING_READ)
+        : Effect.fail(error),
+    ),
+  );
+
+const malformedTurnError = (): ServerError => new ServerError({
+  code: "BAD_RESPONSE", status: 502, requestId: null,
+  detail: "Could not read the saved turn", suggestion: SUGGESTION_INSPECT_TURNS,
+});
+
+const sleepForPoll = (sleepFn: PollSleepFn, ms: number, signal?: AbortSignal): Effect.Effect<void> =>
+  Effect.tryPromise((owner) =>
+    sleepFn(ms, signal ? AbortSignal.any([signal, owner]) : owner),
+  ).pipe(Effect.ignore);
 
 const validDurationMs = (value: number, fallback: number): number =>
   Number.isFinite(value) && value >= 1 && value <= MAX_TIMEOUT_MS ? value : fallback;

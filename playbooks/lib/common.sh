@@ -19,10 +19,18 @@ playbooks_require_vault_read_approval() {
 
 playbooks_require_op_auth() {
   playbooks_require_tool op
-  op whoami >/dev/null 2>&1 || {
-    echo "ERROR: op not authenticated; run 'op signin'" >&2
-    exit 1
-  }
+  # Service accounts and `op signin` satisfy `op whoami`; 1Password Desktop App
+  # CLI integration authenticates vault operations directly even when `op whoami`
+  # reports `account is not signed in`.
+  local vaults=""
+  if op whoami >/dev/null 2>&1; then
+    return 0
+  fi
+  if vaults="$(op vault list --format=json 2>/dev/null)" && [ -n "$vaults" ]; then
+    return 0
+  fi
+  echo "ERROR: op not authenticated; run 'op signin' or unlock 1Password Desktop App CLI integration" >&2
+  exit 1
 }
 
 playbooks_read_ref_or_empty() {

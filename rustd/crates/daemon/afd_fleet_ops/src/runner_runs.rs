@@ -60,15 +60,7 @@ impl RunnerRunHistory {
         // The fleet filter is a fleet's name, or its id when it reads as one.
         let fleet_id = fleet.and_then(|text| Uuid7::parse(text).ok());
         let fleet_id = fleet_id.as_ref();
-        let total: i64 = sqlx::query_scalar(sql::SELECT_RUNNER_RUN_TOTAL)
-            .bind(runner)
-            .bind(workspace)
-            .bind(fleet)
-            .bind(fleet_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_TOTAL))?
-            .ok_or_else(runner_not_found)?;
+        let total = runner_run_total(&mut tx, runner, workspace, fleet, fleet_id).await?;
 
         let boundary = match starting_after {
             Some(cursor) => Some((
@@ -117,6 +109,39 @@ impl RunnerRunHistory {
             next_cursor,
         })
     }
+}
+
+/// Counts runs matching the active filters, skipping the `fleet.fleets` join
+/// whenever no fleet filter is present so Postgres keeps an index-only scan.
+async fn runner_run_total(
+    tx: &mut sqlx::PgConnection,
+    runner: &Uuid7,
+    workspace: Option<&Uuid7>,
+    fleet: Option<&str>,
+    fleet_id: Option<&Uuid7>,
+) -> Result<i64> {
+    let total: Option<i64> = match (fleet, workspace) {
+        (Some(fleet), _) => sqlx::query_scalar(sql::SELECT_RUNNER_RUN_TOTAL)
+            .bind(runner)
+            .bind(workspace)
+            .bind(fleet)
+            .bind(fleet_id)
+            .fetch_optional(tx)
+            .await
+            .map_err(query(CONTEXT_TOTAL))?,
+        (None, Some(workspace)) => sqlx::query_scalar(sql::SELECT_RUNNER_RUN_TOTAL_BY_WORKSPACE)
+            .bind(runner)
+            .bind(workspace)
+            .fetch_optional(tx)
+            .await
+            .map_err(query(CONTEXT_TOTAL))?,
+        (None, None) => sqlx::query_scalar(sql::SELECT_RUNNER_RUN_TOTAL_UNFILTERED)
+            .bind(runner)
+            .fetch_optional(tx)
+            .await
+            .map_err(query(CONTEXT_TOTAL))?,
+    };
+    total.ok_or_else(runner_not_found)
 }
 
 /// One page row, by the names [`sql::SELECT_RUNNER_RUN_PAGE`] gives its

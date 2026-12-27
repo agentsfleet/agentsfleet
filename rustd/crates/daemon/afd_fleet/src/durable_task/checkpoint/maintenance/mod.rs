@@ -139,14 +139,11 @@ struct Candidate {
 }
 
 async fn lock(connection: &mut PgConnection, workspace: &Uuid7) -> Result<bool> {
-    let parent: Option<Uuid7> = sqlx::query_scalar(crate::durable_task::sql::LOCK_WORKSPACE)
-        .bind(workspace)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query("hold private storage workspace"))?;
-    if parent.is_none() {
-        return Ok(false);
-    }
-    super::lock_storage(connection, workspace).await?;
-    Ok(true)
+    let locked: Option<Uuid7> =
+        sqlx::query_scalar(crate::durable_task::sql::LOCK_WORKSPACE_STORAGE)
+            .bind(workspace)
+            .fetch_optional(connection)
+            .await
+            .map_err(query("hold private workspace checkpoint storage"))?;
+    Ok(locked.is_some())
 }

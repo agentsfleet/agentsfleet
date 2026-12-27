@@ -47,7 +47,7 @@ pub mod validate;
 pub mod view;
 
 pub use self::admin::SelftestRequested;
-pub use self::connections::ConnectionReapSummary;
+pub use self::connections::{ConnectionReapSummary, ExpirySnapshot};
 pub use self::decision_profile::{DecisionSelection, UnreadableProfile, decision_assignment_on};
 pub use self::edit::{RunnerEdit, RunnerEdited};
 pub use self::error::{

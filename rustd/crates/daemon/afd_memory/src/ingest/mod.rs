@@ -37,6 +37,19 @@ pub(crate) async fn enqueue(
         .begin()
         .await
         .map_err(error::query(CONTEXT_ENQUEUE))?;
+    let exists: Option<i32> = sqlx::query_scalar(crate::sql::LOCK_FLEET_KEY_SHARE)
+        .bind(fleet_id)
+        .bind(workspace_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(error::query(CONTEXT_ENQUEUE))?;
+    if exists.is_none() {
+        let fleet_id = fleet_id.as_str();
+        let event = "memory_ingest_enqueue_fleet_deleted";
+        tracing::debug!(fleet_id, event);
+        tx.commit().await.map_err(error::query(CONTEXT_ENQUEUE))?;
+        return Ok(false);
+    }
     sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
         .execute(&mut *tx)
         .await

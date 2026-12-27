@@ -9,6 +9,8 @@
 mod contention;
 mod fixture;
 mod reap;
+mod renew;
+mod renew_refusals;
 
 use std::time::Duration;
 

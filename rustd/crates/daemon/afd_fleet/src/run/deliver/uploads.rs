@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
-use af_crypto::entropy::Entropy;
 use af_wire::run::{RunUpload, Turn};
 use af_wire::turn::{TurnKind, uploads_of};
+#[cfg(test)]
 use afd_db::Db;
 
+use super::ContextConn;
 use crate::durable_task::storage::R2CheckpointStore;
 use crate::upload::{StoredUpload, Uploads};
 
@@ -27,25 +28,57 @@ pub(crate) const fn link_lifetime(transfer_window: Duration) -> Duration {
     transfer_window.saturating_add(FETCH_WINDOW)
 }
 
-/// Resolves fleet-scoped uploads for an assignment, hydrating `history` in place.
-pub(super) async fn resolve_for_assignment(
-    runs: &crate::run::Runs,
-    checkpoints: &crate::run::turn_checkpoint::TurnCheckpoints,
+/// Upload metadata fetched from Postgres while holding the assignment's
+/// single connection, before the connection is dropped and R2 signing runs.
+pub(super) enum PendingUploads {
+    /// No upload rows needed or lookup degraded cleanly.
+    Empty,
+    /// Checkpointed continuation carries every stored fleet upload in order.
+    Fleet(Vec<StoredUpload>),
+    /// Ordinary turn carries stored rows matching `current_ids` and `history`.
+    Turns {
+        current_ids: Vec<String>,
+        rows: Vec<StoredUpload>,
+    },
+}
+
+/// Fetches fleet-scoped upload metadata on `conn` without holding it across R2 signing.
+pub(super) async fn load_for_assignment(
+    conn: &mut ContextConn<'_>,
     checked: &crate::run::pull::CheckedFleetWork,
     has_turn_resume: bool,
     history: &mut [Turn<'_>],
-) -> Vec<RunUpload> {
+) -> PendingUploads {
     let checkpointed_continuation = checked.event_type == TurnKind::Continuation && has_turn_resume;
-    resolve_run_uploads(
-        runs.pool(),
-        checkpoints.upload_storage(),
+    load_uploads(
+        conn,
         &checked.acquired.workspace_id,
         &checked.acquired.fleet_id,
         &checked.acquired.request_json,
         checked.event_type,
         checkpointed_continuation,
         history,
-        runs.limits().turn_checkpoints.transfer_window,
+    )
+    .await
+}
+
+/// Signs download URLs for previously fetched upload rows and hydrates `history` in place.
+///
+/// Called only after the assignment's database connection has been dropped.
+pub(super) async fn sign_for_assignment(
+    storage: Option<&R2CheckpointStore>,
+    checked: &crate::run::pull::CheckedFleetWork,
+    pending: PendingUploads,
+    history: &mut [Turn<'_>],
+    transfer_window: Duration,
+) -> Vec<RunUpload> {
+    sign_loaded(
+        storage,
+        &checked.acquired.workspace_id,
+        &checked.acquired.fleet_id,
+        pending,
+        history,
+        link_lifetime(transfer_window),
     )
     .await
 }
@@ -56,6 +89,7 @@ pub(super) async fn resolve_for_assignment(
 ///
 /// Any upload ID outside `(workspace_id, fleet_id)` or lacking `stored_at` is
 /// dropped. Signing failures omit `url` rather than failing run issue.
+#[cfg(test)]
 #[expect(
     clippy::too_many_arguments,
     reason = "single run-issue helper keeping all inputs explicit without wrapper boilerplate"
@@ -71,17 +105,43 @@ pub(super) async fn resolve_run_uploads(
     history: &mut [Turn<'_>],
     transfer_window: Duration,
 ) -> Vec<RunUpload> {
-    let lifetime = link_lifetime(transfer_window);
+    let mut conn = ContextConn::new(pool);
+    let pending = load_uploads(
+        &mut conn,
+        workspace_id,
+        fleet_id,
+        current_request_json,
+        current_kind,
+        checkpointed_continuation,
+        history,
+    )
+    .await;
+    drop(conn);
+    sign_loaded(
+        storage,
+        workspace_id,
+        fleet_id,
+        pending,
+        history,
+        link_lifetime(transfer_window),
+    )
+    .await
+}
+
+async fn load_uploads(
+    conn: &mut ContextConn<'_>,
+    workspace_id: &Uuid7,
+    fleet_id: &Uuid7,
+    current_request_json: &str,
+    current_kind: TurnKind,
+    checkpointed_continuation: bool,
+    history: &mut [Turn<'_>],
+) -> PendingUploads {
     if checkpointed_continuation {
-        let Some(rows) = load_fleet_uploads(pool, workspace_id, fleet_id).await else {
-            return Vec::new();
+        let Some(rows) = load_fleet_uploads(conn, workspace_id, fleet_id).await else {
+            return PendingUploads::Empty;
         };
-        let ordered: Vec<String> = rows.iter().map(|row| row.id.as_str().to_owned()).collect();
-        let resolved = sign_uploads(storage, workspace_id, fleet_id, rows, lifetime).await;
-        return ordered
-            .iter()
-            .filter_map(|id| resolved.get(id).cloned())
-            .collect();
+        return PendingUploads::Fleet(rows);
     }
     let current_ids = if current_kind == TurnKind::Chat {
         uploads_of(current_request_json)
@@ -91,26 +151,53 @@ pub(super) async fn resolve_run_uploads(
     let unique_ids = collect_unique_ids(&current_ids, history);
     if unique_ids.is_empty() {
         clear_history_uploads(history);
-        return Vec::new();
+        return PendingUploads::Empty;
     }
-    let Some(rows) = load_upload_rows(pool, workspace_id, fleet_id, &unique_ids).await else {
+    let Some(rows) = load_upload_rows(conn, workspace_id, fleet_id, &unique_ids).await else {
         clear_history_uploads(history);
-        return Vec::new();
+        return PendingUploads::Empty;
     };
-    let resolved = sign_uploads(storage, workspace_id, fleet_id, rows, lifetime).await;
-    hydrate_turns(&current_ids, history, &resolved)
+    PendingUploads::Turns { current_ids, rows }
+}
+
+async fn sign_loaded(
+    storage: Option<&R2CheckpointStore>,
+    workspace_id: &Uuid7,
+    fleet_id: &Uuid7,
+    pending: PendingUploads,
+    history: &mut [Turn<'_>],
+    lifetime: Duration,
+) -> Vec<RunUpload> {
+    match pending {
+        PendingUploads::Empty => Vec::new(),
+        PendingUploads::Fleet(rows) => {
+            let ordered: Vec<String> = rows.iter().map(|row| row.id.as_str().to_owned()).collect();
+            let resolved = sign_uploads(storage, workspace_id, fleet_id, rows, lifetime).await;
+            ordered
+                .iter()
+                .filter_map(|id| resolved.get(id).cloned())
+                .collect()
+        }
+        PendingUploads::Turns { current_ids, rows } => {
+            let resolved = sign_uploads(storage, workspace_id, fleet_id, rows, lifetime).await;
+            hydrate_turns(&current_ids, history, &resolved)
+        }
+    }
 }
 
 async fn load_upload_rows(
-    pool: &Db,
+    conn: &mut ContextConn<'_>,
     workspace_id: &Uuid7,
     fleet_id: &Uuid7,
     unique_ids: &[Uuid7],
 ) -> Option<Vec<StoredUpload>> {
-    match Uploads::new(pool.clone(), None, Entropy::new())
-        .list_by_ids(workspace_id, fleet_id, unique_ids)
-        .await
-    {
+    let result = match conn.get().await {
+        Ok(connection) => {
+            Uploads::list_by_ids_on(connection, workspace_id, fleet_id, unique_ids).await
+        }
+        Err(failure) => Err(failure),
+    };
+    match result {
         Ok(rows) => Some(rows),
         Err(failure) => {
             log_lookup_failure(fleet_id, &failure);
@@ -120,14 +207,15 @@ async fn load_upload_rows(
 }
 
 async fn load_fleet_uploads(
-    pool: &Db,
+    conn: &mut ContextConn<'_>,
     workspace_id: &Uuid7,
     fleet_id: &Uuid7,
 ) -> Option<Vec<StoredUpload>> {
-    match Uploads::new(pool.clone(), None, Entropy::new())
-        .list_for_fleet(workspace_id, fleet_id)
-        .await
-    {
+    let result = match conn.get().await {
+        Ok(connection) => Uploads::list_for_fleet_on(connection, workspace_id, fleet_id).await,
+        Err(failure) => Err(failure),
+    };
+    match result {
         Ok(rows) => Some(rows),
         Err(failure) => {
             log_lookup_failure(fleet_id, &failure);

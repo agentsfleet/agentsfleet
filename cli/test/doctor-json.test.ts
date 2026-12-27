@@ -183,3 +183,54 @@ test("doctor without local auth → AUTH_REQUIRED before any HTTP", async () => 
     assert.equal(parsed.error.code, "AUTH_REQUIRED");
   });
 });
+
+test("doctor --json: runs healthz and ?limit=1 binding probe concurrently while preserving check order", async () => {
+  await withStateDir({ workspace: "ws_test" }, async () => {
+    const out = bufferStream();
+    const err = bufferStream();
+    const urls: string[] = [];
+    const bothStarted = Promise.withResolvers<void>();
+    const bindingFinished = Promise.withResolvers<void>();
+    let healthzArrived = false;
+    let bindingArrived = false;
+
+    const fetchImpl = asFetchOverride(async (url) => {
+      urls.push(url);
+      if (url.endsWith("/healthz")) {
+        healthzArrived = true;
+        if (bindingArrived) bothStarted.resolve();
+        // Wait for the binding probe to arrive AND finish first; a serial
+        // implementation would deadlock here instead of completing immediately.
+        await bothStarted.promise;
+        await bindingFinished.promise;
+        return jsonResponse({ status: "ok", service: "agentsfleetd" });
+      }
+      if (url.includes("/v1/workspaces/ws_test/fleets")) {
+        bindingArrived = true;
+        if (healthzArrived) bothStarted.resolve();
+        await bothStarted.promise;
+        const res = jsonResponse({ items: [] });
+        bindingFinished.resolve();
+        return res;
+      }
+      throw new Error("unexpected request: " + url);
+    });
+
+    const code = await runCli(["--json", "doctor"], {
+      env: { ...process.env, AGENTSFLEET_API_KEY: "agt_t_test" },
+      stdout: out.stream,
+      stderr: err.stream,
+      fetchImpl,
+    });
+    assert.equal(code, 0);
+    const fleetsUrl = urls.find((u) => u.includes("/v1/workspaces/ws_test/fleets"));
+    assert.ok(fleetsUrl, "expected binding probe request");
+    assert.equal(new URL(fleetsUrl).searchParams.get("limit"), "1");
+    const parsed = JSON.parse(out.read()) as DoctorResult;
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(
+      parsed.checks.map((c) => c.name),
+      ["server_reachable", "workspace_selected", "workspace_binding_valid"],
+    );
+  });
+});

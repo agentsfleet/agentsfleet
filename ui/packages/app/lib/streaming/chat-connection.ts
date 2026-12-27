@@ -217,7 +217,11 @@ export class ChatConnection {
     if (this.#window.isStable()) this.#attempts = 0;
     this.#attempts += 1;
     this.#retryTimer = setTimeout(() => {
-      this.#retryTimer = null; this.#open();
+      this.#retryTimer = null;
+      // Avoid spending reconnect requests in a hidden tab; visibilitychange
+      // recovery reconnects immediately when the tab returns to the foreground.
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      this.#open();
     }, retryAfterMs ?? retryDelayMs(this.#attempts));
     // An observer can synchronously retry or close, cancelling this timer.
     this.#window.reportLoss(() => this.#report(this.#attempts > FAST_RECONNECT_ATTEMPTS

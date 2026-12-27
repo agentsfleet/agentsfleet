@@ -64,47 +64,59 @@ pub(super) async fn wake(
     }))
 }
 
+pub(super) struct AcceptedSteer {
+    pub queued: bool,
+    pub resource_version: u64,
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal steer acceptance helper keeping transaction inputs explicit"
+)]
 pub(super) async fn accept(
     connection: &mut PgConnection,
     current: &guard::RunRow,
     plan: &PreparedPlan,
     ordinal: usize,
+    id: &Uuid7,
     text: &str,
     binding: &mut DurableTaskBinding,
     wake: Option<&Wake>,
-) -> Result<bool> {
-    let Some(id) = &binding.durable_task_id else {
-        return Ok(false);
-    };
+) -> Result<AcceptedSteer> {
     let state = lock_and_check_steer_state(connection, id, current, wake).await?;
-    let queue = wake.is_some();
+    let queued = wake.is_some();
     let ordinal = row::sql_small_counter(ordinal, "ordinal")?;
-    let (sequence, generation): (i64, i64) = sqlx::query_as(include_str!("sql/accept_steer.sql"))
-        .bind(id)
-        .bind(&current.fleet_id)
-        .bind(&current.workspace_id)
-        .bind(&binding.item_id)
-        .bind(&plan.source_turn_id)
-        .bind(&plan.binding_key)
-        .bind(ordinal)
-        .bind(&plan.digest)
-        .bind(DurableTaskInputAction::Steer.as_str())
-        .bind(queue)
-        .bind(DurableTaskState::Ready.as_str())
-        .bind([
-            afd_turns::Producer::DurableTaskContinuation.as_str(),
-            afd_turns::Producer::QuestionAnswer.as_str(),
-        ])
-        .bind(text)
-        .bind(NO_INTERPRETATION)
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(query("accept steered input and write binding receipt"))?;
+    let (sequence, generation, resource_version): (i64, i64, i64) =
+        sqlx::query_as(include_str!("sql/accept_steer.sql"))
+            .bind(id)
+            .bind(&current.fleet_id)
+            .bind(&current.workspace_id)
+            .bind(&binding.item_id)
+            .bind(&plan.source_turn_id)
+            .bind(&plan.binding_key)
+            .bind(ordinal)
+            .bind(&plan.digest)
+            .bind(DurableTaskInputAction::Steer.as_str())
+            .bind(queued)
+            .bind(DurableTaskState::Ready.as_str())
+            .bind([
+                afd_turns::Producer::DurableTaskContinuation.as_str(),
+                afd_turns::Producer::QuestionAnswer.as_str(),
+            ])
+            .bind(text)
+            .bind(NO_INTERPRETATION)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(query("accept steered input and write binding receipt"))?;
     binding.applies_here =
         current.durable_task_id.as_ref() == Some(id) && state == DurableTaskState::Running;
     binding.input_sequence = Some(row::counter(sequence, "input sequence")?);
     binding.durable_task_generation = Some(row::counter(generation, "generation")?);
-    Ok(queue)
+    let resource_version = row::counter(resource_version, "resource version")?;
+    Ok(AcceptedSteer {
+        queued,
+        resource_version,
+    })
 }
 
 async fn lock_and_check_steer_state(

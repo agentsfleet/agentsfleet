@@ -32,10 +32,9 @@ use af_observability::verb_span::{CaptureStage, LoadStage, VerbClock};
 use af_wire::memory::{
     MemoryDelta, MemoryLoadResponse, MemoryPushRequest, MemoryRecallRequest, MemoryRecallResponse,
 };
-use afd_db::Precondition as _;
-use afd_memory::Captured;
+use afd_memory::{Access, Captured};
 use jiff::Timestamp;
-use sqlx::Acquire as _;
+use sqlx::{Acquire as _, PgConnection, Postgres, Transaction};
 
 use crate::error::{Result, run_not_found, stale_fence};
 use crate::run::fence::Fence;
@@ -108,13 +107,18 @@ impl RunService {
             run_id,
             fencing_token: request.fencing_token,
         };
-        self.capture_verified(holder, &request.memory, now, &mut clock)
+        self.capture_tx(holder, &request.memory, now, &mut clock, false)
             .await
     }
 
     /// [`RunService::capture`]'s fence and write, for a caller holding the parts
     /// rather than a push body: the report verb, whose body carries the run's
     /// memory beside its result. Marks the fence and the write on `clock`.
+    ///
+    /// Proves the run fence directly inside the write transaction after locking
+    /// the fleet grants, avoiding an unlocked pre-check round-trip while
+    /// keeping `run_not_found`, `stale_fence`, `fleet_id`, and `push_failed`
+    /// semantics identical.
     pub(crate) async fn capture_for(
         &self,
         holder: Holder<'_>,
@@ -122,65 +126,41 @@ impl RunService {
         now: Timestamp,
         clock: &mut VerbClock<CaptureStage>,
     ) -> Result<Captured> {
-        let fenced = self
-            .fenced(holder.runner_id, holder.run_id, holder.fencing_token)
-            .await;
-        clock.mark(CaptureStage::Fence);
-        let fleet_id = fenced?;
-        if &fleet_id != holder.fleet_id {
-            return Err(run_not_found());
-        }
-        self.capture_verified(holder, memory, now, clock).await
+        self.capture_tx(holder, memory, now, clock, true).await
     }
 
-    async fn capture_verified(
+    /// Test entry point exercising [`Self::capture_for`] directly with an
+    /// explicit `fleet_id` holder.
+    ///
+    /// # Errors
+    /// Same as [`Self::capture`].
+    #[cfg(feature = "test-util")]
+    pub async fn capture_for_fleet(
+        &self,
+        runner_id: &Uuid7,
+        fleet_id: &Uuid7,
+        run_id: &Uuid7,
+        request: &MemoryPushRequest<'_>,
+        now: Timestamp,
+    ) -> Result<Captured> {
+        let holder = Holder {
+            runner_id,
+            fleet_id,
+            run_id,
+            fencing_token: request.fencing_token,
+        };
+        let mut clock = VerbClock::<CaptureStage>::untimed();
+        self.capture_for(holder, &request.memory, now, &mut clock)
+            .await
+    }
+
+    async fn capture_tx(
         &self,
         holder: Holder<'_>,
         memory: &[MemoryDelta<'_>],
         now: Timestamp,
         clock: &mut VerbClock<CaptureStage>,
-    ) -> Result<Captured> {
-        let fleet_id = holder.fleet_id;
-        clock.agent(fleet_id.as_str());
-        let written = self.capture_locked(holder, memory, now).await;
-        clock.mark(CaptureStage::MemoryWrite);
-        if written.is_err() {
-            af_observability::producers::memory::push_failed();
-        }
-        let counted = written?;
-
-        // The CONTENT is never logged — only the tallies and the scope.
-        let fleet = fleet_id.as_str();
-        let Captured {
-            stored,
-            skipped,
-            unpublished,
-            swept,
-        } = counted;
-        {
-            let (fleet_id, event, message) = (
-                &fleet,
-                &EVENT_CAPTURED,
-                format_args!("a run's memory was persisted"),
-            );
-            tracing::debug!(
-                message,
-                fleet_id,
-                stored,
-                skipped,
-                unpublished,
-                swept,
-                event
-            );
-        };
-        Ok(counted)
-    }
-
-    async fn capture_locked(
-        &self,
-        holder: Holder<'_>,
-        memory: &[MemoryDelta<'_>],
-        now: Timestamp,
+        record_fence: bool,
     ) -> Result<Captured> {
         let mut connection = self.runs.pool().acquire().await?;
         let mut tx = connection
@@ -190,27 +170,64 @@ impl RunService {
         let access = afd_memory::Memories::lock_capture_on(&mut tx, holder.fleet_id)
             .await?
             .ok_or_else(run_not_found)?;
-        let fence = super::write_fence::WriteFence::new(
-            holder.runner_id.clone(),
-            holder.run_id.clone(),
-            holder.fencing_token,
-        );
-        if !fence
-            .holds(&mut tx)
-            .await
-            .map_err(crate::error::query("hold memory run"))?
-        {
-            return Err(stale_fence());
+        let fenced = self.verify_locked_fence(&mut tx, holder).await;
+        if record_fence {
+            clock.mark(CaptureStage::Fence);
         }
+        fenced?;
+        clock.agent(holder.fleet_id.as_str());
+        let written = self
+            .write_and_commit(tx, holder, &access, memory, now)
+            .await;
+        clock.mark(CaptureStage::MemoryWrite);
+        if written.is_err() {
+            af_observability::producers::memory::push_failed();
+        }
+        let counted = written?;
+        log_captured(holder.fleet_id, counted);
+        Ok(counted)
+    }
+
+    async fn verify_locked_fence(
+        &self,
+        connection: &mut PgConnection,
+        holder: Holder<'_>,
+    ) -> Result<()> {
+        let Some((fleet_id, fence)) = self
+            .runs
+            .live_fence_for_run_shared(connection, holder.runner_id, holder.run_id)
+            .await?
+        else {
+            return Err(run_not_found());
+        };
+        if !fence.holds(holder.fencing_token) {
+            return Err(superseded(&fleet_id, Some(holder.fencing_token), fence));
+        }
+        if &fleet_id != holder.fleet_id {
+            return Err(run_not_found());
+        }
+        Ok(())
+    }
+
+    async fn write_and_commit(
+        &self,
+        mut tx: Transaction<'_, Postgres>,
+        holder: Holder<'_>,
+        access: &Access,
+        memory: &[MemoryDelta<'_>],
+        now: Timestamp,
+    ) -> Result<Captured> {
         let captured = self
             .memories
-            .capture_with_access_on(&mut tx, holder.fleet_id, &access, memory, now)
+            .capture_with_access_on(&mut tx, holder.fleet_id, access, memory, now)
             .await?;
-        if !fence
-            .holds(&mut tx)
-            .await
-            .map_err(crate::error::query("recheck memory run"))?
-        {
+        let rechecked = self
+            .runs
+            .live_fence_for_run_shared(&mut tx, holder.runner_id, holder.run_id)
+            .await?;
+        if !rechecked.is_some_and(|(fleet_id, fence)| {
+            &fleet_id == holder.fleet_id && fence.holds(holder.fencing_token)
+        }) {
             return Err(stale_fence());
         }
         tx.commit()
@@ -251,6 +268,33 @@ impl RunService {
         }
         Ok(fleet_id)
     }
+}
+
+/// The CONTENT is never logged — only the tallies and the scope.
+fn log_captured(fleet_id: &Uuid7, counted: Captured) {
+    let fleet = fleet_id.as_str();
+    let Captured {
+        stored,
+        skipped,
+        unpublished,
+        swept,
+    } = counted;
+    {
+        let (fleet_id, event, message) = (
+            &fleet,
+            &EVENT_CAPTURED,
+            format_args!("a run's memory was persisted"),
+        );
+        tracing::debug!(
+            message,
+            fleet_id,
+            stored,
+            skipped,
+            unpublished,
+            swept,
+            event
+        );
+    };
 }
 
 /// The refusal a fenced memory verb answers, logged once for every caller.

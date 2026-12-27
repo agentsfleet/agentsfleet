@@ -28,12 +28,18 @@ WITH source AS MATERIALIZED (
            a.workspace_id
     FROM loops.active_turns a JOIN candidates c ON c.id = a.id
     ORDER BY a.sequence FOR UPDATE OF a
+), clock AS MATERIALIZED (
+    SELECT clock_timestamp() AS checked_at
+    FROM (SELECT count(*) FROM locked) _locked
 )
-SELECT id, sequence, input_run_id, input_fence,
-       durable_task_id IS NULL AND durable_task_generation IS NULL
-       AND CASE WHEN producer = $6 THEN actor <> $7 AND actor LIKE $8
-                WHEN producer = $9 THEN COALESCE(
-                    app.slack_person_allowed(workspace_id, actor, $10, $11, $12), false)
-                WHEN producer = $13 THEN true
-                ELSE false END AS foldable
-FROM locked ORDER BY sequence
+SELECT l.id, l.sequence, l.input_run_id, l.input_fence,
+       l.durable_task_id IS NULL AND l.durable_task_generation IS NULL
+       AND CASE WHEN l.producer = $6 THEN l.actor <> $7 AND l.actor LIKE $8
+                WHEN l.producer = $9 THEN COALESCE(
+                    app.slack_person_allowed(l.workspace_id, l.actor, $10, $11, $12), false)
+                WHEN l.producer = $13 THEN true
+                ELSE false END AS foldable,
+       c.checked_at
+FROM clock c
+LEFT JOIN locked l ON true
+ORDER BY l.sequence

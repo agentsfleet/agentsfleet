@@ -43,6 +43,8 @@ pub(super) struct Plan {
     pub uploaded_bytes: i64,
     pub logical_bytes: i64,
     pub entry_count: i32,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    pub checked_at: jiff::Timestamp,
 }
 
 impl Plan {

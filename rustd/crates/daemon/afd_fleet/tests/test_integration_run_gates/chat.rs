@@ -61,7 +61,10 @@ pub(super) struct Issued {
 
 impl Chat {
     pub(super) async fn open() -> Self {
-        let fixtures = Fixtures::create().await;
+        Self::open_in(Fixtures::create().await).await
+    }
+
+    pub(super) async fn open_in(fixtures: Fixtures) -> Self {
         let (fleet, workspace, tenant, [runner, spare]) = seeded_parts::<2>(&fixtures).await;
         bind_probe(&fixtures, &fleet).await;
         fixtures.seed_wallet(&tenant, DEEP_POOL).await;

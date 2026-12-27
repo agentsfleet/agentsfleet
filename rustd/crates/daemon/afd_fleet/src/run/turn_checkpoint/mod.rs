@@ -18,7 +18,7 @@ mod root;
 mod row;
 mod signing;
 mod store;
-mod transaction;
+pub(in crate::run) mod transaction;
 mod transfer;
 
 use af_core::id::Uuid7;

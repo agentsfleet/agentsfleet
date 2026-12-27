@@ -14,6 +14,12 @@
 /// Take the role that may write memory, for this transaction only.
 pub(crate) const ASSUME_MEMORY_ROLE: &str = include_str!("assume_memory_role.sql");
 
+/// Locks a fleet row against concurrent deletion before switching into
+/// `memory_runtime` to write `memory.entries` or `memory.ingest_jobs`.
+///
+/// `$1` fleet, `$2` workspace.
+pub(crate) const LOCK_FLEET_KEY_SHARE: &str = include_str!("lock_fleet_key_share.sql");
+
 /// Upsert a deduplicated batch of entries for one fleet in one statement.
 ///
 /// The stable `(fleet_id, key)` pair is the fleet's own overwrite mechanism —

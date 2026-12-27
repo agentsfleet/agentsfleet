@@ -59,6 +59,11 @@ let tempCounter = 0;
 /** One mounted account, workspace and subject own this registry. */
 export class FleetStreams {
   readonly #entries = new Map<string, LiveEntry>();
+  readonly #live: boolean;
+
+  constructor(options?: { live?: boolean }) {
+    this.#live = options?.live ?? true;
+  }
 
 private adopt(workspaceId: string, fleetId: string, initial: TurnRow[]): LiveEntry {
   const entry: LiveEntry = {
@@ -118,6 +123,15 @@ retryConnection(fleetId: string): void {
   entry.eventSource?.retry();
 }
 
+private disconnect(entry: Entry): void {
+  if (!entry.eventSource) return;
+  cancelBackfill(entry);
+  disposeReplyStreams(entry);
+  entry.eventSource.close();
+  entry.eventSource = null;
+  patchSnapshot(entry, { connectionStatus: CONNECTION_STATUS.CONNECTING, historyRecovery: null });
+}
+
 private teardown(entry: Entry, fleetId: string): void {
   cancelBackfill(entry);
   disposeReplyStreams(entry);
@@ -131,11 +145,17 @@ subscribe(
   fleetId: string,
   initial: TurnRow[],
   listener: Listener,
+  options?: { live?: boolean },
 ): () => void {
+  const live = options?.live ?? this.#live;
   let entry = this.#entries.get(fleetId);
   if (!entry) {
     entry = this.adopt(workspaceId, fleetId, initial);
-    this.connect(entry, fleetId);
+    if (live) this.connect(entry, fleetId);
+  } else if (!live) {
+    // A permanently archived fleet keeps its local entry for history pagination
+    // without holding an SSE connection open.
+    this.disconnect(entry);
   } else if (entry.snapshot.connectionStatus === CONNECTION_STATUS.REVOKED) {
     // A new mount is a new request: access may have come back since the stream
     // ended, by a fresh invite. A caller still removed is refused once more

@@ -293,4 +293,17 @@ describe("useFleetTurnStream", () => {
     vi.useRealTimers();
   });
 
+  it("adopts local rows without opening an EventSource when live is false and keeps reconcileRows working", () => {
+    const initial = [row({ turn_id: "evt_latest", created_at: "2026-05-15T18:30:00Z" })];
+    const { result } = renderHook(() => useFleetTurnStream(WS, ZID, initial, false), { wrapper: streamWrapper });
+    expect(FakeEventSource.instances).toHaveLength(0);
+    expect(result.current.turns.map((turn) => turn.id)).toEqual(["evt_latest"]);
+
+    act(() => {
+      result.current.reconcileRows([row({ turn_id: "evt_earlier", created_at: "2026-05-15T18:00:00Z" })]);
+    });
+    expect(result.current.turns.map((turn) => turn.id)).toEqual(["evt_earlier", "evt_latest"]);
+    expect(FakeEventSource.instances).toHaveLength(0);
+  });
+
 });

@@ -5,16 +5,16 @@ use af_wire::runner::{HeartbeatRequest, ParkedFleets};
 use garde::Valid;
 use jiff::Timestamp;
 
-use super::{Beat, policy};
-use crate::capacity::authority::{Authority, Decision, Refusal};
+use super::{Beat, policy, renew::RenewInput};
+use crate::capacity::authority::{Authority, Decision};
 use crate::error::Result;
 use crate::policy::capability;
 use crate::reconcile::reconcile;
 use crate::store::Runners;
 
 impl Runners {
-    /// Record liveness and extend the host-connection heartbeat in one HOT update on
-    /// `runner.connections`, without mutating attempt or lane rows.
+    /// Record liveness and extend the host-connection heartbeat in one atomic
+    /// statement without mutating attempt or lane rows.
     ///
     /// # Errors
     /// Preserves database failures; changed credentials and owners are explicit refusals.
@@ -26,30 +26,14 @@ impl Runners {
         active_attempts: &[Uuid7],
         now: Timestamp,
     ) -> Result<Decision<Beat>> {
-        let mut connection = self.pool().acquire().await?;
-        let row = match policy::read(&mut connection, authority.runner(), Some(authority)).await? {
-            Decision::Allowed(row) => row,
-            Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
-        };
-        let mut recorded = match self
-            .record_beat(&mut connection, authority.runner(), beat, parked, now, row)
-            .await?
-        {
-            Decision::Allowed(recorded) => recorded,
-            Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
-        };
-        let Some(heartbeat_expires_at) = self
-            .extend_connection_heartbeat(&mut connection, authority)
-            .await?
-        else {
-            return Ok(Decision::Refused(Refusal::Superseded));
-        };
-        let cancel_attempts = self
-            .cancelled_attempts(&mut connection, authority.runner(), active_attempts)
-            .await?;
-        recorded.heartbeat_expires_at = Some(heartbeat_expires_at);
-        recorded.cancel_attempts = cancel_attempts;
-        Ok(Decision::Allowed(recorded))
+        self.renew_folded(&RenewInput {
+            authority,
+            beat,
+            parked,
+            active_attempts,
+            now,
+        })
+        .await
     }
 
     /// Record liveness only after the same policy read proves this physical owner.

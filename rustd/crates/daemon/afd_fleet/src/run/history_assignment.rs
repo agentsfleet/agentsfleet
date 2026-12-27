@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use super::{CallRow, EVENT_HISTORY_UNAVAILABLE, Thread, read};
+use super::{CallRow, EVENT_HISTORY_UNAVAILABLE, Thread, read, read_on};
 use af_core::id::Uuid7;
 use af_observability::producers::fleet::history as metrics;
 use af_wire::{
@@ -21,6 +21,7 @@ use crate::{
     error::query,
     run::{
         RunService,
+        deliver::ContextConn,
         envelope::{Acquired, HeadKind},
         pull::CheckedFleetWork,
         sql::history::{SELECT_ACCESS_CALL, SELECT_ANSWER_KEY, SELECT_GATE_ASKING_TURN},
@@ -42,8 +43,21 @@ struct AskingTurn {
 }
 
 impl RunService {
+    #[cfg(test)]
     pub(in crate::run) async fn assignment_history(
         &self,
+        checked: &CheckedFleetWork,
+        checkpointed: bool,
+        after_sequence: Option<i64>,
+    ) -> Vec<Turn<'static>> {
+        let mut conn = ContextConn::new(self.runs.pool());
+        self.assignment_history_on(&mut conn, checked, checkpointed, after_sequence)
+            .await
+    }
+
+    pub(in crate::run) async fn assignment_history_on(
+        &self,
+        conn: &mut ContextConn<'_>,
         checked: &CheckedFleetWork,
         checkpointed: bool,
         after_sequence: Option<i64>,
@@ -54,33 +68,52 @@ impl RunService {
         }
         let carries = carries_history(checked.event_type);
         if checked.event_type != TurnKind::Continuation || checkpointed {
+            if !carries {
+                return Vec::new();
+            }
             let at = Cursor {
                 created_at: acquired.turn_created_at,
                 turn_id: acquired.turn_id.clone(),
             };
+            if let Some(page_turns) = self.thread.page_turns_for_pool(self.runs.pool()) {
+                return turns_before_on(
+                    conn,
+                    &acquired.workspace_id,
+                    &acquired.fleet_id,
+                    &at,
+                    after_sequence,
+                    page_turns,
+                )
+                .await;
+            }
+            conn.release();
             return turns_before(
                 self.thread.as_ref(),
                 &acquired.workspace_id,
                 &acquired.fleet_id,
                 &at,
-                carries,
+                true,
                 after_sequence,
             )
             .await;
         }
         // The uncommon approval resume has its own SQL state. Keep it out of
         // the future stored by every ordinary assignment.
-        Box::pin(self.gate_asking_turn(acquired))
+        Box::pin(self.gate_asking_turn(conn, acquired))
             .await
             .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id))
     }
 
-    async fn gate_asking_turn(&self, acquired: &Acquired) -> Result<Vec<Turn<'static>>> {
+    async fn gate_asking_turn(
+        &self,
+        conn: &mut ContextConn<'_>,
+        acquired: &Acquired,
+    ) -> Result<Vec<Turn<'static>>> {
         let Some(asked) = asked_turn_id(&acquired.request_json) else {
             return Ok(Vec::new());
         };
-        let mut connection = self.runs.pool().acquire().await?;
-        let Some(action) = answer_action(&mut connection, acquired).await? else {
+        let connection = conn.get().await?;
+        let Some(action) = answer_action(connection, acquired).await? else {
             return Ok(Vec::new());
         };
         let asking: Option<AskingTurn> = sqlx::query_as(SELECT_GATE_ASKING_TURN)
@@ -97,7 +130,7 @@ impl RunService {
             return Ok(Vec::new());
         };
         let calls = if asking.access {
-            credential_call(&mut connection, acquired, &asking).await
+            credential_call(connection, acquired, &asking).await
         } else {
             Ok(Vec::new())
         }
@@ -221,6 +254,36 @@ pub async fn turns_before(
     }
 }
 
+async fn turns_before_on(
+    conn: &mut ContextConn<'_>,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    at: &Cursor,
+    after_sequence: Option<i64>,
+    page_turns: i64,
+) -> Vec<Turn<'static>> {
+    let connection = match conn.get().await {
+        Ok(connection) => connection,
+        Err(failure) => return unavailable(&failure, fleet, &at.turn_id),
+    };
+    match Box::pin(read_on(
+        connection,
+        workspace,
+        fleet,
+        at,
+        after_sequence,
+        page_turns,
+    ))
+    .await
+    {
+        Ok((turns, bytes)) => {
+            metrics::carried(bytes);
+            turns
+        }
+        Err(failure) => unavailable(&failure, fleet, &at.turn_id),
+    }
+}
+
 fn unavailable<T>(failure: &crate::Error, fleet: &Uuid7, turn: &Uuid7) -> Vec<T> {
     metrics::read_failed();
     let error_code = failure.code().as_str();
@@ -232,89 +295,5 @@ fn unavailable<T>(failure: &crate::Error, fleet: &Uuid7, turn: &Uuid7) -> Vec<T>
 }
 
 #[cfg(all(test, feature = "test-util"))]
-mod tests {
-    use af_core::test_util::trace::Capture;
-    use af_wire::turn::TurnKind;
-
-    use super::EVENT_HISTORY_UNAVAILABLE;
-    use crate::run::{
-        envelope::HeadKind, installed, pull::CheckedFleetWork, start_check, test_dead,
-    };
-
-    fn checked(head: HeadKind, request_json: &str) -> CheckedFleetWork {
-        let mut acquired = test_dead::acquired();
-        TurnKind::Continuation
-            .as_str()
-            .clone_into(&mut acquired.event_type);
-        request_json.clone_into(&mut acquired.request_json);
-        acquired.opened.head = head;
-        CheckedFleetWork {
-            attempt_id: test_dead::id(9),
-            acquired,
-            installed: installed::Installed {
-                workspace_id: test_dead::id(2),
-                name: "Support triage".to_owned(),
-                model_ref: "anthropic/claude-opus-5".to_owned(),
-                http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
-                package_domains: false,
-            },
-            event_type: TurnKind::Continuation,
-            resolved: afd_credential::provider::Resolved::new(
-                afd_billing::Posture::Platform,
-                "anthropic".into(),
-                "claude-opus-5".into(),
-                200_000,
-                None,
-                af_crypto::secret::SecretString::new("sk-ant-not-a-real-key".to_owned()),
-            ),
-            billed: start_check::Billed {
-                tenant_id: test_dead::id(3),
-                posture: afd_billing::Posture::Platform,
-                provider: "anthropic".into(),
-                model: "claude-opus-5".into(),
-            },
-        }
-    }
-
-    // Value: protects=a durable task continuation or non-question continuation
-    // returns empty history without acquiring a database pool connection;
-    // fails_when=assignment_history enters access_asking_turn and acquires a
-    // connection before checking head kind or parsing QuestionAnswer;
-    // why_new=§1 left task continuations acquiring a second pool connection;
-    // seam=`RunService::assignment_history` over a dead database pool.
-    #[tokio::test]
-    async fn a_task_or_non_question_continuation_never_acquires_a_connection() {
-        let capture = Capture::install();
-        let plane = test_dead::plane();
-
-        let task_turns = plane
-            .assignment_history(
-                &checked(
-                    HeadKind::DurableTask,
-                    r#"{"durable_task_id":"01924f4e-0000-7000-8000-0000000000a1"}"#,
-                ),
-                false,
-                None,
-            )
-            .await;
-        let plain_turns = plane
-            .assignment_history(
-                &checked(HeadKind::Plain, r#"{"message":"continue"}"#),
-                false,
-                None,
-            )
-            .await;
-
-        assert!(task_turns.is_empty(), "{task_turns:?}");
-        assert!(plain_turns.is_empty(), "{plain_turns:?}");
-        let failures: Vec<_> = capture
-            .events()
-            .into_iter()
-            .filter(|line| line.field("event") == Some(EVENT_HISTORY_UNAVAILABLE))
-            .collect();
-        assert!(
-            failures.is_empty(),
-            "continuation with no question answer must not touch the pool: {failures:?}"
-        );
-    }
-}
+#[path = "history_assignment_tests.rs"]
+mod tests;

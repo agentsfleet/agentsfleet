@@ -22,6 +22,7 @@ mod row;
 mod semantic;
 mod sql;
 pub(in crate::durable_task) use authorize::goal;
+pub(in crate::durable_task) use sql::SOURCE as READ_SOURCE;
 
 use std::fmt;
 

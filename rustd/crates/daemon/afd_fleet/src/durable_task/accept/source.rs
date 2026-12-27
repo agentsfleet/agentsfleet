@@ -27,22 +27,29 @@ pub(in crate::durable_task) async fn lock(
     current: &RunRow,
     plan: &PreparedPlan,
 ) -> Result<Source> {
-    let source = load(connection, current, &plan.source_turn_id).await?;
+    let source = fetch(connection, current, &plan.source_turn_id, sql::LOCK_SOURCE).await?;
     check_assignment(&source, run, current, &plan.source_turn_id)?;
     Ok(source)
 }
 
-pub(in crate::durable_task) async fn load(
+/// Reads a source turn without taking `FOR UPDATE`; used by read-only verbs
+/// (input reads already guarded by `replay_run`, and decision reservation
+/// pre-reads before its locking statement).
+pub(in crate::durable_task) async fn read(
     connection: &mut PgConnection,
     current: &RunRow,
     turn: &Uuid7,
 ) -> Result<Source> {
-    fetch(connection, current, turn, sql::LOCK_SOURCE).await
+    fetch(
+        connection,
+        current,
+        turn,
+        super::super::decision::READ_SOURCE,
+    )
+    .await
 }
 
-/// [`load`] through `statement`, its columns and binds: the decision reservation
-/// reads the same turn with no lock.
-pub(in crate::durable_task) async fn fetch(
+async fn fetch(
     connection: &mut PgConnection,
     current: &RunRow,
     turn: &Uuid7,

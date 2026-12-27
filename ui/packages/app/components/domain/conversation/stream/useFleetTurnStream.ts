@@ -44,7 +44,7 @@ export type UseFleetTurnStreamResult = {
   convertTurn: (turn: FleetTurn) => ThreadMessageLike;
 };
 
-function useFleetSnapshot(workspaceId: string, fleetId: string, initial: TurnRow[]) {
+function useFleetSnapshot(workspaceId: string, fleetId: string, initial: TurnRow[], live: boolean) {
   // Hold the latest `initial` without making it a `subscribe` dependency:
   // a fresh array identity each render must not resubscribe. Updating the
   // ref every render (rather than capturing first-render only) keeps the
@@ -56,8 +56,8 @@ function useFleetSnapshot(workspaceId: string, fleetId: string, initial: TurnRow
   const streams = useFleetStreams();
   const subscribeFn = useCallback(
     (listener: () => void) =>
-      streams.subscribe(workspaceId, fleetId, initialRef.current, listener),
-    [streams, workspaceId, fleetId],
+      streams.subscribe(workspaceId, fleetId, initialRef.current, listener, { live }),
+    [streams, workspaceId, fleetId, live],
   );
   const snapshotFn = useCallback(() => streams.getSnapshot(fleetId), [streams, fleetId]);
   const snapshot = useSyncExternalStore(subscribeFn, snapshotFn, snapshotFn);
@@ -84,8 +84,9 @@ export function useFleetTurnStream(
   workspaceId: string,
   fleetId: string,
   initial: TurnRow[],
+  live = true,
 ): UseFleetTurnStreamResult {
-  const {streams, snapshot} = useFleetSnapshot(workspaceId, fleetId, initial);
+  const {streams, snapshot} = useFleetSnapshot(workspaceId, fleetId, initial, live);
   const appendOptimistic = useCallback(
     (text: string, actor: string, sentAs?: string, uploads?: readonly TurnUpload[]) =>
       streams.appendOptimistic(fleetId, text, actor, sentAs, uploads),

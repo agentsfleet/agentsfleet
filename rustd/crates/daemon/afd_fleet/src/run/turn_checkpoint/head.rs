@@ -40,12 +40,37 @@ impl TurnCheckpoints {
         run: TurnRun<'_>,
     ) -> Result<(af_core::id::Uuid7, Option<TurnResume>)> {
         let mut connection = transaction::acquire(runs.pool()).await?;
-        let mut owner = TurnRunGuard::lock(runs, &mut connection, run).await?;
+        let (checkpoint_turn_id, descriptor, retire_workspace) = self
+            .resume_with_owner_on(runs, &mut connection, run)
+            .await?;
+        transaction::recycle(connection);
+        if let Some(workspace) = retire_workspace {
+            self.retire_workspace(&workspace).await?;
+        }
+        Ok((checkpoint_turn_id, descriptor))
+    }
+
+    /// Runs [`Self::resume_with_owner`] over a caller-held connection on the same pool,
+    /// returning any workspace whose unusable checkpoint generations must be retired
+    /// after releasing the connection.
+    ///
+    /// # Errors
+    /// Same as [`Self::resume`].
+    pub(crate) async fn resume_with_owner_on(
+        &self,
+        runs: &Runs,
+        connection: &mut sqlx::PgConnection,
+        run: TurnRun<'_>,
+    ) -> Result<(
+        af_core::id::Uuid7,
+        Option<TurnResume>,
+        Option<af_core::id::Uuid7>,
+    )> {
+        let mut owner = TurnRunGuard::lock(runs, connection, run).await?;
         let checkpoint_turn_id = owner.current.turn_id.clone();
         let Some(id) = allocation::head(&mut owner).await? else {
-            owner.commit().await?;
-            transaction::recycle(connection);
-            return Ok((checkpoint_turn_id, None));
+            owner.commit_checked().await?;
+            return Ok((checkpoint_turn_id, None, None));
         };
         let plan = Plan::load(&mut owner, &id).await?;
         let workspace = owner.current.workspace_id.clone();
@@ -55,11 +80,17 @@ impl TurnCheckpoints {
             None
         };
         owner.commit().await?;
-        transaction::recycle(connection);
-        if descriptor.is_none() {
-            self.keys.retire(&workspace).await?;
-        }
-        Ok((checkpoint_turn_id, descriptor))
+        let retire = descriptor.is_none().then_some(workspace);
+        Ok((checkpoint_turn_id, descriptor, retire))
+    }
+
+    /// Retires unusable checkpoint generations for `workspace` on a connection of its own.
+    ///
+    /// # Errors
+    /// Reports datastore failures during retirement.
+    pub(crate) async fn retire_workspace(&self, workspace: &af_core::id::Uuid7) -> Result<()> {
+        self.keys.retire(workspace).await?;
+        Ok(())
     }
 
     /// Whether the workspace's present key sealed this generation, judged by

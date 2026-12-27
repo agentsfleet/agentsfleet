@@ -115,47 +115,48 @@ impl RunService {
         issued: Issued,
         workspace_capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
     ) -> Result<Context<'static>> {
-        let unfinished_tasks = self.unfinished_tasks(checked, &issued).await?;
-        let (checkpoint_turn_id, turn_resume) =
-            self.load_turn_resume(runner, checked, &issued).await?;
-        let finished_calls = if checked.acquired.earlier_runs > 0 {
-            self.runs
-                .finished_calls(
-                    &checked.acquired.fleet_id,
-                    &checked.acquired.turn_id,
-                    &issued.run_id,
-                )
-                .await?
-        } else {
-            Vec::new()
-        };
-        let (compaction, after_sequence) = if issued.task.is_none()
-            && checked.event_type == af_wire::turn::TurnKind::Chat
-            && turn_resume.is_none()
-        {
-            self.load_chat_compaction(checked, policy).await
-        } else {
-            (None, None)
-        };
-        let mut history = self
-            .assignment_history(checked, turn_resume.is_some(), after_sequence)
+        let mut conn = super::ContextConn::new(self.runs.pool());
+        let unfinished_tasks = self.unfinished_tasks(&mut conn, checked, &issued).await?;
+        let (checkpoint_turn_id, turn_resume) = self
+            .load_turn_resume(&mut conn, runner, checked, &issued)
+            .await?;
+        let finished_calls = self
+            .load_finished_calls(&mut conn, checked, &issued.run_id)
+            .await?;
+        let (compaction, after_sequence) = self
+            .load_optional_chat_compaction(
+                &mut conn,
+                checked,
+                &issued,
+                turn_resume.is_some(),
+                policy,
+            )
             .await;
-        let uploads = super::uploads::resolve_for_assignment(
-            &self.runs,
-            &self.turn_checkpoints,
+        let mut history = self
+            .assignment_history_on(&mut conn, checked, turn_resume.is_some(), after_sequence)
+            .await;
+        let pending_uploads = super::uploads::load_for_assignment(
+            &mut conn,
             checked,
             turn_resume.is_some(),
             &mut history,
         )
         .await;
-        let memory = self.window_for(&checked.acquired).await;
-        let task_source = self.task_source(checked, &issued).await;
-        let subagent = crate::subagent::context_for_acquired(&checked.acquired);
+        let memory = self.window_for(&mut conn, &checked.acquired).await;
+        let task_source = self.task_source(&mut conn, checked, &issued).await;
         let share_overlays = self
-            .runs
-            .load_share_overlays(&checked.acquired.lane_id)
-            .await
-            .unwrap_or_default();
+            .load_share_overlays(&mut conn, &checked.acquired.lane_id)
+            .await;
+        // Release the single database connection before any external R2 signing I/O.
+        drop(conn);
+        let uploads = super::uploads::sign_for_assignment(
+            self.turn_checkpoints.upload_storage(),
+            checked,
+            pending_uploads,
+            &mut history,
+            self.runs.limits().turn_checkpoints.transfer_window,
+        )
+        .await;
         Ok(Context {
             history,
             memory,
@@ -169,15 +170,47 @@ impl RunService {
             expires_at: issued.expires_at,
             unfinished_tasks,
             resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
-            subagent,
+            subagent: crate::subagent::context_for_acquired(&checked.acquired),
             share_overlays,
             workspace_capabilities,
             uploads,
         })
     }
 
+    async fn load_finished_calls(
+        &self,
+        conn: &mut super::ContextConn<'_>,
+        checked: &CheckedFleetWork,
+        run_id: &Uuid7,
+    ) -> Result<Vec<af_wire::run::EarlierCall<'static>>> {
+        if checked.acquired.earlier_runs == 0 {
+            return Ok(Vec::new());
+        }
+        crate::run::Runs::finished_calls_on(
+            conn.get().await?,
+            &checked.acquired.fleet_id,
+            &checked.acquired.turn_id,
+            run_id,
+        )
+        .await
+    }
+
+    async fn load_share_overlays(
+        &self,
+        conn: &mut super::ContextConn<'_>,
+        lane_id: &Uuid7,
+    ) -> Vec<af_wire::subagent_verb::ShareOverlay<'static>> {
+        let Ok(connection) = conn.get().await else {
+            return Vec::new();
+        };
+        crate::run::Runs::load_share_overlays_on(connection, lane_id)
+            .await
+            .unwrap_or_default()
+    }
+
     async fn load_turn_resume(
         &self,
+        conn: &mut super::ContextConn<'_>,
         runner: &Uuid7,
         checked: &CheckedFleetWork,
         issued: &Issued,
@@ -193,10 +226,19 @@ impl RunService {
             run_id: &issued.run_id,
             fencing_token: checked.acquired.fence.as_u64(),
         };
-        let (owner, descriptor) = self
+        let mut guarded =
+            super::super::turn_checkpoint::transaction::guard(conn.take_or_acquire().await?);
+        let (owner, descriptor, retire_workspace) = self
             .turn_checkpoints
-            .resume_with_owner(&self.runs, run)
+            .resume_with_owner_on(&self.runs, &mut guarded, run)
             .await?;
+        conn.put(super::super::turn_checkpoint::transaction::into_inner(
+            guarded,
+        ));
+        if let Some(workspace) = retire_workspace {
+            conn.release();
+            self.turn_checkpoints.retire_workspace(&workspace).await?;
+        }
         let root = (owner != checked.acquired.turn_id).then(|| owner.as_str().to_owned());
         Ok((root, descriptor))
     }
@@ -204,25 +246,30 @@ impl RunService {
     /// Reads unfinished tasks for a judged non-task run.
     async fn unfinished_tasks(
         &self,
+        conn: &mut super::ContextConn<'_>,
         checked: &CheckedFleetWork,
         issued: &Issued,
     ) -> Result<Vec<DurableTaskInputCandidate>> {
         if !(issued.decision.is_some() && issued.task.is_none() && checked.acquired.opened.judged) {
             return Ok(Vec::new());
         }
-        let mut connection = self.runs.pool().acquire().await?;
         let acq = &checked.acquired;
-        crate::durable_task::inputs::unfinished(&mut connection, &acq.fleet_id, &acq.workspace_id)
+        crate::durable_task::inputs::unfinished(conn.get().await?, &acq.fleet_id, &acq.workspace_id)
             .await
     }
 
     /// Best-effort default `task_source` for `task_start`.
-    async fn task_source(&self, checked: &CheckedFleetWork, issued: &Issued) -> Option<TaskSource> {
+    async fn task_source(
+        &self,
+        conn: &mut super::ContextConn<'_>,
+        checked: &CheckedFleetWork,
+        issued: &Issued,
+    ) -> Option<TaskSource> {
         if issued.decision.is_none() || issued.task.is_some() {
             return None;
         }
         let acquired = &checked.acquired;
-        self.origin_task_source(acquired)
+        self.origin_task_source(conn, acquired)
             .await
             .unwrap_or_else(|failure| {
                 let Logged { error_code, reason } = failure.logged();
@@ -236,44 +283,13 @@ impl RunService {
             })
     }
 
-    /// Best-effort saved chat compaction summary and sequence watermark.
-    async fn load_chat_compaction(
+    async fn origin_task_source(
         &self,
-        checked: &CheckedFleetWork,
-        policy: &ExecutionPolicy<'_>,
-    ) -> (Option<af_wire::context::ContextLoadResponse>, Option<i64>) {
-        let fleet = &checked.acquired.fleet_id;
-        let Ok(mut connection) = self.runs.pool().acquire().await else {
-            return (None, None);
-        };
-        let Ok(checkpoint) = afd_turns::context::Repository::new(&mut connection, fleet.clone())
-            .load()
-            .await
-        else {
-            return (None, None);
-        };
-        let scope = afd_turns::context::fleet_identity(fleet);
-        let after_sequence = checkpoint
-            .as_ref()
-            .filter(|saved| {
-                chat_compaction_identity(&scope, &checked.installed.name, policy)
-                    .is_some_and(|identity| saved.belongs_to(&identity))
-            })
-            .and_then(|saved| i64::try_from(saved.covered_through).ok());
-        let response = af_wire::context::ContextLoadResponse {
-            scope,
-            resource_version: checkpoint.as_ref().map_or(0, |s| s.generation),
-            checkpoint: checkpoint
-                .as_ref()
-                .and_then(|s| serde_json::to_value(s).ok()),
-        };
-        (Some(response), after_sequence)
-    }
-
-    async fn origin_task_source(&self, acquired: &Acquired) -> Result<Option<TaskSource>> {
-        let mut conn = self.runs.pool().acquire().await?;
+        conn: &mut super::ContextConn<'_>,
+        acquired: &Acquired,
+    ) -> Result<Option<TaskSource>> {
         let origin = crate::run::origin::load(
-            &mut conn,
+            conn.get().await?,
             &acquired.turn_id,
             &acquired.fleet_id,
             &acquired.workspace_id,
@@ -281,27 +297,6 @@ impl RunService {
         .await?;
         Ok(origin.and_then(|o| o.task_source()))
     }
-}
-
-/// The `af_context::Identity` the runner computes for a fresh fleet chat run.
-fn chat_compaction_identity(
-    scope: &str,
-    fleet_name: &str,
-    policy: &ExecutionPolicy<'_>,
-) -> Option<af_context::Identity> {
-    let measured = serde_json::to_vec(&(
-        af_wire::context::CHAT_ESTIMATOR,
-        policy.context.model.as_ref(),
-        policy.inference.as_ref(),
-        policy.model_context_tokens,
-    ))
-    .ok()?;
-    let fixed = af_wire::context::fixed_chat_prompt(fleet_name);
-    Some(af_context::Identity {
-        scope: scope.to_owned(),
-        model: af_core::etag::sha256_hex(&measured),
-        pinned: af_core::etag::sha256_hex(fixed.as_bytes()),
-    })
 }
 
 fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {

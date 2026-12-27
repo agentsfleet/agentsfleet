@@ -253,23 +253,38 @@ pub(super) async fn scoped(
     scoped_held(&mut custody.owner, &custody.plan, ids).await
 }
 
+#[derive(sqlx::FromRow)]
+struct LockedObject {
+    #[sqlx(flatten)]
+    object: StoredObject,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
+}
+
 pub(super) async fn scoped_held(
     owner: &mut guard::TurnRunGuard<'_>,
     plan: &super::row::Plan,
     ids: &[Uuid7],
 ) -> Result<Vec<StoredObject>> {
-    let objects: Vec<StoredObject> = sqlx::query_as(include_str!("sql/objects_scope.sql"))
-        .bind(ids)
-        .bind(&owner.current.workspace_id)
-        .bind(&plan.id)
-        .bind(&owner.current.turn_id)
-        .fetch_all(&mut *owner.tx)
-        .await
-        .map_err(query("hold exact event-owned object scope"))?;
-    if objects.len() != ids.len() {
+    let rows: Vec<LockedObject> = if ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(include_str!("sql/objects_scope.sql"))
+            .bind(ids)
+            .bind(&owner.current.workspace_id)
+            .bind(&plan.id)
+            .bind(&owner.current.turn_id)
+            .fetch_all(&mut *owner.tx)
+            .await
+            .map_err(query("hold exact event-owned object scope"))?
+    };
+    if rows.len() != ids.len() {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
-    Ok(objects)
+    if let Some(first) = rows.first() {
+        owner.check_live(first.checked_at)?;
+    }
+    Ok(rows.into_iter().map(|row| row.object).collect())
 }
 
 pub(super) async fn protect(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Result<()> {
@@ -282,7 +297,7 @@ pub(super) async fn protect(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Resul
     .execute(&mut *custody.owner.tx)
     .await
     .map_err(query("retain turn objects beyond transfer custody"))?;
-    custody.fresh().await
+    Ok(())
 }
 
 pub(super) fn ids(ids: &[af_wire::run::CheckpointOperationId]) -> Result<Vec<Uuid7>> {

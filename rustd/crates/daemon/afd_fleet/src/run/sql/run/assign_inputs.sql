@@ -1,19 +1,48 @@
 -- Assigns, for a live chat attempt, foldable messages in `loops.active_turns` after the attempt's cursor.
 -- Returns a `fenced = true` sentinel row (updating zero inbox rows) when the attempt belongs to
 -- this runner but its fencing token or `loops.threads.active_run_id` is stale or mismatched.
+-- Pre-probes unlocked first so empty polls and already-fenced attempts skip all row locks and
+-- the `loops.done_turns` union scan.
 --
 -- $1 attempt · $2 runner · $3 fence · $4 active run status · $5 read after sequence ·
 -- $6 steer producer · $7 machine actor · $8 person actor pattern · $9 Slack mention producer ·
 -- $10 Slack provider · $11 Slack person actor pattern · $12 Slack person actor separator ·
 -- $13 durable task report producer
-WITH attempt_lane AS MATERIALIZED (
-    SELECT l.id, l.thread_id, l.fleet_id, l.fencing_token
+WITH probe AS MATERIALIZED (
+    SELECT l.id, l.thread_id, l.fleet_id, l.fencing_token,
+           v.fenced,
+           (NOT v.fenced
+            AND l.status = $4
+            AND l.durable_task_id IS NULL
+            AND l.durable_task_generation IS NULL
+            AND s.last_runner_id IS NOT NULL
+            AND s.last_runner_id = l.runner_id
+            AND s.fencing_token = l.fencing_token
+            AND EXISTS (
+                SELECT 1
+                FROM loops.active_turns a
+                WHERE a.thread_id = l.thread_id
+                  AND a.id <> l.turn_id
+                  AND a.durable_task_id IS NULL
+                  AND a.durable_task_generation IS NULL
+                  AND a.sequence > $5
+            )) AS needs_lock
     FROM loops.runs l
+    JOIN loops.threads s ON s.id = l.thread_id AND s.fleet_id = l.fleet_id
+    CROSS JOIN LATERAL (
+        VALUES (
+            l.fencing_token <> $3
+            OR l.fencing_token < s.fencing_token
+            OR (s.active_run_id IS NOT NULL AND s.active_run_id <> l.id)
+        )
+    ) AS v(fenced)
     WHERE l.id = $1 AND l.runner_id = $2
 ), fleet AS MATERIALIZED (
     SELECT f.id
     FROM fleet.fleets f
-    JOIN attempt_lane al ON al.fleet_id = f.id
+    JOIN probe p ON p.fleet_id = f.id
+    WHERE p.needs_lock
+      AND EXISTS (SELECT 1 FROM probe WHERE needs_lock)
     FOR KEY SHARE OF f
 ), lane AS MATERIALIZED (
     SELECT s.id, s.fleet_id, s.last_runner_id, s.fencing_token, s.active_run_id,
@@ -23,16 +52,18 @@ WITH attempt_lane AS MATERIALIZED (
              ELSE LEAST(c.closed_at, c.heartbeat_expires_at)
            END AS run_expires_at
     FROM loops.threads s
-    JOIN attempt_lane al ON al.thread_id = s.id
+    JOIN probe p ON p.thread_id = s.id AND p.needs_lock
     JOIN fleet ON fleet.id = s.fleet_id
     LEFT JOIN runner.connections c ON c.id = s.active_connection_id
+    WHERE EXISTS (SELECT 1 FROM probe WHERE needs_lock)
     FOR NO KEY UPDATE OF s
 ), fence_check AS MATERIALIZED (
-    SELECT (al.fencing_token <> $3
-            OR al.fencing_token < s.fencing_token
-            OR (s.active_run_id IS NOT NULL AND s.active_run_id <> al.id)) AS fenced
-    FROM attempt_lane al
-    JOIN lane s ON s.id = al.thread_id
+    SELECT (p.fencing_token <> $3
+            OR p.fencing_token < s.fencing_token
+            OR (s.active_run_id IS NOT NULL AND s.active_run_id <> p.id)) AS fenced
+    FROM probe p
+    JOIN lane s ON s.id = p.thread_id
+    WHERE p.needs_lock
 ), run AS MATERIALIZED (
     SELECT l.fleet_id, l.thread_id, head.sequence AS head_sequence,
            head.reply_provider, head.reply_address,
@@ -53,7 +84,8 @@ WITH attempt_lane AS MATERIALIZED (
         UNION ALL
         SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM loops.done_turns
     ) head ON head.id = l.turn_id AND head.fleet_id = l.fleet_id AND head.producer IS NOT NULL
-    WHERE l.id = $1 AND l.runner_id = $2
+    WHERE EXISTS (SELECT 1 FROM probe WHERE needs_lock)
+      AND l.id = $1 AND l.runner_id = $2
       AND l.fencing_token = $3 AND l.status = $4
       AND l.durable_task_id IS NULL AND l.durable_task_generation IS NULL AND head.durable_task_generation IS NULL
     FOR SHARE OF l
@@ -100,7 +132,8 @@ WITH attempt_lane AS MATERIALIZED (
     UPDATE loops.active_turns a
     SET input_run_id = $1, input_fence = $3, updated_at = now()
     FROM judged
-    WHERE a.id = judged.id AND judged.clear
+    WHERE EXISTS (SELECT 1 FROM probe WHERE needs_lock)
+      AND a.id = judged.id AND judged.clear
       AND (a.input_fence IS NULL OR a.input_fence <= $3)
     RETURNING a.id, a.sequence, a.request_json::text AS request_json
 )
@@ -108,6 +141,11 @@ SELECT a.id, a.sequence, a.request_json, false AS fenced
 FROM assigned a
 UNION ALL
 SELECT NULL::uuid AS id, NULL::bigint AS sequence, NULL::text AS request_json, true AS fenced
+FROM probe p
+WHERE p.fenced
+UNION ALL
+SELECT NULL::uuid AS id, NULL::bigint AS sequence, NULL::text AS request_json, true AS fenced
 FROM fence_check fc
-WHERE fc.fenced
+WHERE EXISTS (SELECT 1 FROM probe WHERE needs_lock)
+  AND fc.fenced
 ORDER BY sequence NULLS LAST

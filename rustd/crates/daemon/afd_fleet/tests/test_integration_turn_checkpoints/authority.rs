@@ -1,10 +1,12 @@
 //! Every protected verb rechecks its connection after a real host-row lock wait.
 
 use super::{
-    Checked, lifecycle::isolated, manifest::Pending, publication::command, storage::Files, valid,
+    Case, Checked, lifecycle::isolated, manifest::Pending, publication::command, required,
+    storage::Files, valid,
 };
 use af_core::{clock, error_code, id::Uuid7};
 use af_crypto::entropy::Entropy;
+use af_wire::durable_task::CheckpointCipher;
 use af_wire::run::{
     CheckpointOperationId, TurnCheckpointAction as Action, TurnCheckpointAdopt,
     TurnCheckpointCommit, TurnCheckpointRead, TurnCheckpointRef,
@@ -212,5 +214,40 @@ async fn wait_behind(connection: &mut PgConnection, blocker: i32) -> Checked {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_revoked_drained_or_degraded_host_cannot_allocate_a_checkpoint() -> Checked {
+    use afd_api_wire::admin::AdminState;
+
+    for state in [AdminState::Drained, AdminState::Revoked, AdminState::Active] {
+        let case = Case::new().await?;
+        let mut connection = case.fixtures.database.acquire().await?;
+        sqlx::query("UPDATE runner.runners SET status=$2,degraded_reason=$3 WHERE id=$1")
+            .bind(&case.runner)
+            .bind(required(af_core::spelling::to_spelling(&state))?)
+            .bind((state == AdminState::Active).then_some("failed self-test"))
+            .execute(&mut *connection)
+            .await?;
+        drop(connection);
+        assert!(
+            case.runs
+                .begin_turn_checkpoint(
+                    case.run(),
+                    &valid(case.command())?,
+                    CheckpointCipher::default()
+                )
+                .await
+                .is_err_and(|fault| fault.code() == error_code::RUN_LOST)
+        );
+        let mut connection = case.fixtures.database.acquire().await?;
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM runner.checkpoint_heads WHERE turn_id=$1")
+                .bind(&case.acquired.turn_id)
+                .fetch_one(&mut *connection)
+                .await?;
+        assert_eq!(count, 0);
+    }
     Ok(())
 }

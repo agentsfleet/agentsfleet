@@ -23,6 +23,8 @@ mod test_integration_store;
 
 #[path = "test_integration_capture_concurrency.rs"]
 mod test_integration_capture_concurrency;
+#[path = "test_integration_fk_race.rs"]
+mod test_integration_fk_race;
 #[path = "test_integration_forgotten_turns.rs"]
 mod test_integration_forgotten_turns;
 #[path = "test_integration_hybrid.rs"]
@@ -41,3 +43,5 @@ mod test_integration_memory_metrics;
 mod test_integration_offered_facts;
 #[path = "test_integration_quota_cooldown.rs"]
 mod test_integration_quota_cooldown;
+#[path = "test_integration_recall_short_circuit.rs"]
+mod test_integration_recall_short_circuit;

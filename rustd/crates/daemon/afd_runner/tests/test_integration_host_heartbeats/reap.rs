@@ -90,12 +90,7 @@ async fn verify_transient_reconnect_reuses_connection(
     );
 }
 
-async fn verify_expiry_bulk_reaps(
-    fixture: &HeartbeatFixture,
-    conn_id: &Uuid7,
-    attempt_ids: &[Uuid7],
-    fleet_ids: &[Uuid7],
-) {
+async fn expire_and_probe_connection(fixture: &HeartbeatFixture, conn_id: &Uuid7) {
     sqlx::query(
         "UPDATE runner.connections \
          SET heartbeat_expires_at = clock_timestamp() - interval '1 second' \
@@ -105,6 +100,25 @@ async fn verify_expiry_bulk_reaps(
     .execute(&mut *fixture.db.acquire().await.expect("pooled conn"))
     .await
     .expect("expire host heartbeat");
+
+    let due_probe = fixture
+        .runners
+        .next_connection_expiry()
+        .await
+        .expect("probe expired connection");
+    assert!(
+        due_probe.is_due(),
+        "expired open connection must report is_due()=true: {due_probe:?}"
+    );
+}
+
+async fn verify_expiry_bulk_reaps(
+    fixture: &HeartbeatFixture,
+    conn_id: &Uuid7,
+    attempt_ids: &[Uuid7],
+    fleet_ids: &[Uuid7],
+) {
+    expire_and_probe_connection(fixture, conn_id).await;
 
     let summary = fixture
         .runners

@@ -173,6 +173,7 @@ impl RunService {
             request,
             run_id,
             now,
+            scrub: &scrub,
         };
         let reconciled = self
             .finalize_report(run, committed, durable_task_plan.as_ref(), context)

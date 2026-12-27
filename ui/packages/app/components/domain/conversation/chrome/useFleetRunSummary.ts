@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useSyncExtern
 import { useRouter } from "next/navigation";
 import type { TurnRow } from "@/lib/api/turns";
 import type { FleetRunSummary } from "@/lib/turns/run-summary";
+import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
 import { useFleetStreams } from "../stream/FleetStreamProvider";
 
 /**
@@ -39,9 +40,10 @@ export function useFleetRunSummary(
   const initialRef = useRef(initial);
   useLayoutEffect(() => { initialRef.current = initial; }, [initial]);
   const streams = useFleetStreams();
+  const live = initialSummary.status !== AGENTSFLEET_STATUS.ARCHIVED;
   const subscribeFn = useCallback(
-    (listener: () => void) => streams.subscribe(workspaceId, fleetId, initialRef.current, listener),
-    [streams, workspaceId, fleetId],
+    (listener: () => void) => streams.subscribe(workspaceId, fleetId, initialRef.current, listener, { live }),
+    [streams, workspaceId, fleetId, live],
   );
   // Three selectors rather than the whole snapshot. Each is kept by identity
   // across frames that changed nothing it holds, so a chunk of a streaming

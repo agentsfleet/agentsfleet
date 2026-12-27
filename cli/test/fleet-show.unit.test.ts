@@ -36,8 +36,9 @@ const routes: MockRoutes = {
 const run = async (argv: ReadonlyArray<string>, apiOverride?: string, overrides: MockRoutes = {}) => {
   let text = "";
   let code = -1;
+  let recordedCalls: ReadonlyArray<{ method: string; path: string; search: string }> = [];
   await withAuthedStateDir({ workspaceId: WS_ID }, async () => {
-    await withMockApi({ ...routes, ...overrides }, async (apiUrl) => {
+    await withMockApi({ ...routes, ...overrides }, async (apiUrl, calls) => {
       const out = bufferStream();
       const err = bufferStream();
       code = await runCli([...argv], {
@@ -46,9 +47,10 @@ const run = async (argv: ReadonlyArray<string>, apiOverride?: string, overrides:
         env: cliEnv({ AGENTSFLEET_API_URL: apiOverride ?? apiUrl }),
       });
       text = `${out.read()}\n${err.read()}`;
+      recordedCalls = calls.map(({ method, path, search }) => ({ method, path, search }));
     });
   });
-  return { code, text };
+  return { code, text, calls: recordedCalls };
 };
 
 describe("one fleet has a one-fleet command", () => {
@@ -92,6 +94,42 @@ describe("one fleet has a one-fleet command", () => {
     expect(code).not.toBe(0);
     expect(text).toContain("INVALID_ARGUMENT");
     expect(text).not.toContain("ECONNREFUSED");
+  });
+
+  test("fleet show reads pending_approvals from the detail payload without walking /approvals", async () => {
+    const parked = await run(["fleet", "show", WANTED], undefined, {
+      [DETAIL_ROUTE]: () => jsonResponse(200, { ...FLEET_ROW, pending_approvals: 2 }),
+    });
+    expect(parked.code).toBe(0);
+    expect(parked.text).toMatch(/Waiting\s+·\s+2/);
+    expect(parked.text).toContain("agentsfleet fleet approvals list");
+    expect(parked.calls.map((c) => `${c.method} ${c.path}`)).toEqual([DETAIL_ROUTE]);
+
+    const clear = await run(["fleet", "show", WANTED], undefined, {
+      [DETAIL_ROUTE]: () => jsonResponse(200, { ...FLEET_ROW, pending_approvals: 0 }),
+    });
+    expect(clear.code).toBe(0);
+    expect(clear.text).toMatch(/Waiting\s+·\s+0/);
+    expect(clear.text).not.toContain("Some fleets are waiting on approval");
+    expect(clear.calls.map((c) => `${c.method} ${c.path}`)).toEqual([DETAIL_ROUTE]);
+  });
+
+  test("fleet show falls back to /approvals when the detail payload omits pending_approvals", async () => {
+    const { code, text, calls } = await run(["fleet", "show", WANTED], undefined, {
+      [`GET /v1/workspaces/${WS_ID}/approvals`]: () =>
+        jsonResponse(200, { items: [{ gate_id: "g-1", fleet_id: WANTED, status: "pending" }] }),
+    });
+    expect(code).toBe(0);
+    expect(text).toMatch(/Waiting\s+·\s+1/);
+    expect(calls.some((c) => c.path.endsWith("/approvals"))).toBe(true);
+  });
+
+  test.each([-1, 1.5, "2"])("rejects malformed pending_approvals on detail payload: %j", async (pending) => {
+    const { code, text } = await run(["fleet", "show", WANTED], undefined, {
+      [DETAIL_ROUTE]: () => jsonResponse(200, { ...FLEET_ROW, pending_approvals: pending }),
+    });
+    expect(code).not.toBe(0);
+    expect(text).toContain(FLEET_LIST_INVALID);
   });
 
   test("status takes no identifier at all — the workspace view is its whole job", async () => {

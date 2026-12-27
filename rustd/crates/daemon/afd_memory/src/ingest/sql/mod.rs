@@ -35,5 +35,6 @@ pub(crate) const TELL_FORGOTTEN: &str = include_str!("tell_forgotten.sql");
 /// How many unfinished jobs last failed.
 pub(crate) const UNSAVED: &str = include_str!("unsaved.sql");
 
-/// `$1` claim hold seconds, `$2` now. Seconds until the earliest due job or `NULL` when idle.
+/// `$1` claim hold seconds, `$2` now; returns seconds until earliest due job
+/// (or `NULL` when idle) together with the count of unfinished failed jobs.
 pub(crate) const NEXT_DUE: &str = include_str!("next_due.sql");

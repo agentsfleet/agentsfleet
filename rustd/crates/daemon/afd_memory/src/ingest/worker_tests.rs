@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use super::{ClaimedJob, IngestWorker, pinged};
+use super::{ClaimedJob, IngestWorker, delay_from_secs, pinged};
 use crate::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn};
 
 #[derive(Debug)]
@@ -177,4 +177,61 @@ async fn a_grant_that_cannot_be_read_puts_the_turn_back() {
         .field("reason")
         .expect("why the grant was not read");
     assert!(reason.starts_with("the datastore holding memory would not answer"));
+}
+
+#[test]
+fn delay_from_secs_handles_absent_non_positive_non_finite_and_positive_values() {
+    assert_eq!(delay_from_secs(None), None);
+    assert_eq!(delay_from_secs(Some(0.0)), Some(Duration::ZERO));
+    assert_eq!(delay_from_secs(Some(-3.5)), Some(Duration::ZERO));
+    assert_eq!(delay_from_secs(Some(f64::NAN)), Some(Duration::ZERO));
+    assert_eq!(delay_from_secs(Some(f64::INFINITY)), Some(Duration::ZERO));
+    assert_eq!(
+        delay_from_secs(Some(2.5)),
+        Some(Duration::from_millis(2500))
+    );
+}
+
+#[tokio::test]
+async fn probe_idle_withdraws_unsaved_gauge_when_database_is_unreachable() {
+    let worker = IngestWorker::new(
+        afd_db::test_util::unreachable_db(),
+        Arc::new(NoopBackend),
+        Arc::new(Notify::new()),
+    );
+    let err = worker
+        .probe_idle(af_core::clock::now())
+        .await
+        .expect_err("unreachable db fails idle probe");
+    assert_eq!(err.code(), af_core::error_code::INTERNAL_DB_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn test_integration_turn_of_skips_deleted_fleet_for_shared_turn() {
+    let capture = Capture::install();
+    let lane = afd_db::test_util::TestDatabase::shared();
+    let database = lane.open(afd_db::config::DbRole::Api, &[]).await;
+    let worker = IngestWorker::new(
+        database.clone(),
+        Arc::new(NoopBackend),
+        Arc::new(Notify::new()),
+    );
+    let job = claimed(true);
+    let turn = worker
+        .turn_of(&job, af_core::clock::now())
+        .await
+        .expect("missing fleet skips cleanly without error");
+    assert!(
+        turn.is_none(),
+        "shared turn for deleted fleet skips extraction"
+    );
+    assert!(
+        capture.events().iter().any(|event| {
+            event.field("event") == Some("memory_ingest_fleet_deleted")
+                && event.field("fleet_id") == Some(job.fleet_id.as_str())
+        }),
+        "missing fleet logs memory_ingest_fleet_deleted"
+    );
+    database.close().await;
+    lane.cleanup().await;
 }

@@ -77,7 +77,7 @@ pub(super) async fn bind(
         for wake in queued.filter_map(|ordinal| continuations.get(*ordinal)?.as_ref()) {
             wake.continuation.confirm(tasks).await;
         }
-        announce(tasks, run, &scope, &committed.bindings.items).await?;
+        announce(tasks, run, &scope, &committed.announced).await;
     }
     Ok(committed.bindings)
 }
@@ -115,16 +115,10 @@ async fn announce(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     scope: &super::DurableTaskScope,
-    identities: &[super::DurableTaskBinding],
-) -> Result<()> {
-    for binding in identities {
-        let Some(task) = &binding.durable_task_id else {
-            continue;
-        };
-        let snapshot = super::read::read(tasks, scope, task).await?;
-        tasks
-            .publish_changed(scope, task, snapshot.resource_version)
-            .await;
+    announced: &[(af_core::id::Uuid7, u64)],
+) {
+    for (task, resource_version) in announced {
+        tasks.publish_changed(scope, task, *resource_version).await;
         let (event, durable_task_id, run_id, reason) = (
             &"dt_transition",
             task.as_str(),
@@ -133,5 +127,4 @@ async fn announce(
         );
         tracing::info!(event, durable_task_id, run_id, reason);
     }
-    Ok(())
 }

@@ -57,10 +57,11 @@ impl Runs {
             let receipt = (&operation, digest.as_str());
             let id = allocation::create(self, &mut owner, begin, receipt, cipher).await?;
             let plan = Plan::load(&mut owner, &id).await?;
-            let pin = pins::insert(self, &mut owner, &id, plan.expires_at, &operation).await?;
+            let now = owner.check_live(plan.checked_at)?;
+            let pin = pins::insert(self, &mut owner, &id, plan.expires_at, &operation, now).await?;
             plan.wire(&owner, &pin, false)?
         };
-        owner.commit().await?;
+        owner.commit_checked().await?;
         transaction::recycle(connection);
         crate::durable_task::checkpoint::wake_maintenance(&self.streams()).await;
         Ok(response)
@@ -107,7 +108,7 @@ async fn replay(
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
     let plan = Plan::load(owner, &receipt.resource_id).await?;
-    if plan.expires_at <= owner.fresh().await? {
+    if plan.expires_at <= owner.check_live(plan.checked_at)? {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
     let pin = pins::writer(owner, &plan.id).await?;

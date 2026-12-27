@@ -16,17 +16,17 @@ import { FleetListsProvider } from "./FleetListsProvider";
 
 type Props = {
   account: string | null; workspace: string; fleet: FleetSettingsValue & FleetListSeed & {id: string};
-  models: readonly WorkspaceModel[]; viewer: string | null; children: ReactNode;
+  models: readonly WorkspaceModel[]; viewer: string | null; archived?: boolean; children: ReactNode;
 };
 
 /** The fleet page's client owners, keyed by who is signed in: its stream, its changeable fields and the lists beside its chat. */
-export function FleetWorkspace({account, workspace, fleet, models, viewer, children}: Props) {
+export function FleetWorkspace({account, workspace, fleet, models, viewer, archived, children}: Props) {
   const {userId, isLoaded} = useCurrentUser();
   const subject = isLoaded ? userId : viewer;
   if (isLoaded && !userId) return null;
   if (viewer && subject !== viewer) return <RefreshViewer key={subject} />;
   return <FleetWorkspaceContent key={`${account}:${workspace}:${subject}:${fleet.id}`} workspace={workspace} fleet={fleet} models={models}
-    initialLists={subject !== null && subject === viewer ? fleet : undefined}>
+    archived={archived} initialLists={subject !== null && subject === viewer ? fleet : undefined}>
     {children}
   </FleetWorkspaceContent>;
 }
@@ -44,7 +44,7 @@ function RefreshViewer() {
   return <RouteLoading />;
 }
 
-function FleetWorkspaceContent({workspace, fleet, models, children, initialLists}: Omit<Props, "account" | "viewer"> & {initialLists?: FleetListSeed}) {
+function FleetWorkspaceContent({workspace, fleet, models, archived, children, initialLists}: Omit<Props, "account" | "viewer"> & {initialLists?: FleetListSeed}) {
   const settings = useFleetSettingsOwner(workspace, fleet.id, fleet);
   const {value, pending, error, change} = settings;
   const choice = useMemo<FleetModelChoice>(() => ({
@@ -52,7 +52,7 @@ function FleetWorkspaceContent({workspace, fleet, models, children, initialLists
     error: error?.kind === "model" ? error.message : null,
     select: ref => {void change("model", {model_ref: ref});},
   }), [models, value.model_ref, pending, error, change]);
-  return <FleetStreamProvider>
+  return <FleetStreamProvider live={!archived}>
     <FleetSettingsProvider value={settings}><FleetModelContext value={choice}>
       <FleetListsProvider key={`${!!initialLists?.schedules}:${!!initialLists?.triggers}:${!!initialLists?.access}:${!!initialLists?.repositories}`}
         workspace={workspace} fleet={fleet.id} initial={initialLists}>{children}</FleetListsProvider>

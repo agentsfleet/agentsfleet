@@ -5,16 +5,15 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_db::Db;
 use jiff::Timestamp;
-use sqlx::PgConnection;
+use sqlx::{Acquire as _, PgConnection};
 
-use super::store::{PreparedMutation, acquire, begin_memory_tx, db_err};
+use super::store::{PreparedMutation, acquire, db_err};
 use crate::backend::{BackendError, IngestClaim, MemoryScope};
 use crate::window::SEMANTIC_CATEGORY;
 
 const INSERT_FACT: &str = include_str!("sql/insert_fact.sql");
 const UPDATE_FACT: &str = include_str!("sql/update_fact.sql");
 const DELETE_FACT: &str = include_str!("sql/delete_fact.sql");
-const FK_ENTRIES_FLEET_WORKSPACE: &str = "fk_entries_fleet_workspace";
 
 /// Commits all reconciled `ADD`/`UPDATE`/`DELETE` mutations in one transaction
 /// with one batch per operation kind. Queued turns must still own their claim.
@@ -35,16 +34,12 @@ pub(super) async fn apply_mutations(
     }
     let (inserts, updates, deletes) = batches(entropy, mutations, settled_at)?;
     let mut connection = acquire(database).await?;
-    let mut tx = begin_memory_tx(&mut connection).await?;
+    let Some(mut tx) = begin_locked_memory_tx(&mut connection, scope).await? else {
+        return Ok(());
+    };
     let ts = jiff_sqlx::ToSqlx::to_sqlx(settled_at);
-    if !inserts.ids.is_empty()
-        && let Err(err) = inserts.insert(&mut tx, scope, ts).await
-    {
-        if afd_db::constraint::violates_foreign_key(&err, FK_ENTRIES_FLEET_WORKSPACE) {
-            tracing::debug!(event = "memory_ingest_fleet_deleted");
-            return Ok(());
-        }
-        return Err(db_err(err));
+    if !inserts.ids.is_empty() {
+        inserts.insert(&mut tx, scope, ts).await.map_err(db_err)?;
     }
     if !updates.ids.is_empty() {
         updates.update(&mut tx, scope, ts).await?;
@@ -71,6 +66,31 @@ pub(super) async fn apply_mutations(
     }
     tx.commit().await.map_err(db_err)?;
     Ok(())
+}
+
+async fn begin_locked_memory_tx<'c>(
+    connection: &'c mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+    scope: &MemoryScope,
+) -> Result<Option<sqlx::Transaction<'c, sqlx::Postgres>>, BackendError> {
+    let mut tx = connection.begin().await.map_err(db_err)?;
+    let exists: Option<i32> = sqlx::query_scalar(crate::sql::LOCK_FLEET_KEY_SHARE)
+        .bind(&scope.fleet_id)
+        .bind(&scope.workspace_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    if exists.is_none() {
+        let fleet_id = scope.fleet_id.as_str();
+        let event = "memory_ingest_fleet_deleted";
+        tracing::debug!(fleet_id, event);
+        tx.commit().await.map_err(db_err)?;
+        return Ok(None);
+    }
+    sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    Ok(Some(tx))
 }
 
 fn batches(
@@ -199,5 +219,33 @@ impl FactBatch {
             .await
             .map_err(db_err)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::expect_used,
+        reason = "unit tests fail loudly on unmet preconditions"
+    )]
+
+    use super::*;
+
+    #[test]
+    fn batches_reports_unavailable_when_entropy_fails() {
+        let (entropy, ctrl) = Entropy::new_mocked();
+        ctrl.fail_next();
+        let err = batches(
+            &entropy,
+            vec![PreparedMutation::Insert {
+                content: "fact".into(),
+                embedding: "[0]".into(),
+                shared: false,
+            }],
+            Timestamp::UNIX_EPOCH,
+        )
+        .err()
+        .expect("entropy failure must surface as BackendError::Unavailable");
+        assert!(matches!(err, BackendError::Unavailable(_)));
     }
 }

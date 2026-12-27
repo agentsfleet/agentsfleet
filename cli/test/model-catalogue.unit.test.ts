@@ -238,3 +238,101 @@ test("an EMPTY catalogue accepts the provider — a fresh environment stays usab
   );
   expect(got.provider).toBe("anthropic");
 });
+
+/** Server-like catalogue double: applies case-insensitive `?provider=` filtering
+ *  and serves unfiltered reads across multiple cursor pages. */
+const daemonCatalogueLayer = (
+  pages: ReadonlyArray<{ models: ReadonlyArray<LibraryModel>; next_cursor?: string | null }>,
+  onPath: (path: string) => void,
+  failUnfiltered = false,
+): Layer.Layer<HttpClient> => {
+  const all = pages.flatMap((page) => page.models);
+  return Layer.succeed(HttpClient, {
+    request: ((input: { path: string }) => {
+      onPath(input.path);
+      const q = new URLSearchParams(input.path.split("?")[1] ?? "");
+      const provider = q.get("provider");
+      if (provider !== null) {
+        const filtered = all.filter((m) => m.provider.toLowerCase() === provider.toLowerCase());
+        return Effect.succeed(cataloguePage(filtered, null));
+      }
+      if (failUnfiltered) {
+        return Effect.fail(
+          new NetworkError({ detail: "unfiltered unreachable", suggestion: "retry", url: "https://api.test.local/v1/models" }),
+        );
+      }
+      const cursor = q.get("starting_after");
+      const pageIdx = cursor === null ? 0 : pages.findIndex((p) => p.next_cursor === cursor) + 1;
+      const page = pages[pageIdx] ?? { models: [], next_cursor: null };
+      return Effect.succeed(cataloguePage(page.models, page.next_cursor));
+    }) as HttpClient["request"],
+  });
+};
+
+test("resolveCatalogueTarget resolves a valid provider in 1 filtered page without walking the full catalogue", async () => {
+  const paths: string[] = [];
+  const layer = daemonCatalogueLayer(
+    [
+      { models: [OPENAI], next_cursor: "cur-1" },
+      { models: [ANTHROPIC], next_cursor: null },
+    ],
+    (path) => paths.push(path),
+  );
+  const got = await run(resolveCatalogueTarget("AnThRoPiC", "claude-opus-5", undefined), layer);
+  expect(got).toEqual({ provider: "anthropic", model: "claude-opus-5" });
+  expect(paths).toEqual(["/v1/models?provider=AnThRoPiC&advanced=true"]);
+});
+
+test("resolveCatalogueTarget falls back to the full catalogue when filtered read is empty so unknown providers still list priced ones", async () => {
+  const paths: string[] = [];
+  const layer = daemonCatalogueLayer(
+    [
+      { models: [OPENAI], next_cursor: "cur-1" },
+      { models: [ANTHROPIC], next_cursor: null },
+    ],
+    (path) => paths.push(path),
+  );
+  const err = await Effect.runPromise(
+    resolveCatalogueTarget("cerebras", undefined, undefined).pipe(
+      Effect.provide(layer),
+      Effect.flip,
+    ),
+  );
+  expect(paths).toEqual([
+    "/v1/models?provider=cerebras&advanced=true",
+    "/v1/models?advanced=true",
+    "/v1/models?starting_after=cur-1&advanced=true",
+  ]);
+  expect(err._tag).toBe("ValidationError");
+  if (err._tag !== "ValidationError") {
+    throw new Error(`expected ValidationError, got ${err._tag}`);
+  }
+  expect(err.detail).toContain("cerebras");
+  expect(err.detail).toContain("anthropic");
+  expect(err.detail).toContain("openai");
+  expect(err.detail).toContain(OPENAI_COMPATIBLE_PROVIDER);
+});
+
+test("resolveCatalogueTarget fails open when both filtered and unfiltered catalogue reads are empty or fallback fails", async () => {
+  const emptyPaths: string[] = [];
+  const emptyGot = await run(
+    resolveCatalogueTarget("anthropic", "claude-opus-5", undefined),
+    daemonCatalogueLayer([{ models: [] }], (path) => emptyPaths.push(path)),
+  );
+  expect(emptyGot).toEqual({ provider: "anthropic", model: "claude-opus-5" });
+  expect(emptyPaths).toEqual([
+    "/v1/models?provider=anthropic&advanced=true",
+    "/v1/models?advanced=true",
+  ]);
+
+  const fallbackFailPaths: string[] = [];
+  const fallbackFailGot = await run(
+    resolveCatalogueTarget("cerebras", undefined, undefined),
+    daemonCatalogueLayer([{ models: [ANTHROPIC] }], (path) => fallbackFailPaths.push(path), true),
+  );
+  expect(fallbackFailGot).toEqual({ provider: "cerebras", model: undefined });
+  expect(fallbackFailPaths).toEqual([
+    "/v1/models?provider=cerebras&advanced=true",
+    "/v1/models?advanced=true",
+  ]);
+});
