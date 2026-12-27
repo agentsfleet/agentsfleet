@@ -30,33 +30,15 @@ export function ChatThread({children, footer, label, testId, question, centered 
   children: ReactNode; footer: ReactNode; label: string; testId?: string; question?: boolean; centered?: boolean; archived?: boolean;
 }) {
   const summary = use(FleetSummaryContext);
-  const {panelId, hidden, setHidden, columns, viewport, log, returnToChat, revealSummary} = useSummaryNavigation(summary);
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const workspace = viewport.current?.closest("[data-fleet-workspace]");
-    setHeaderSlot(workspace?.querySelector<HTMLElement>("[data-summary-slot]") ?? null);
-  }, [viewport]);
-  const controls = <div className="chat-summary-controls with-summary">
-    <Button type="button" variant="ghost" size="sm" className="hidden summary:inline-flex" aria-expanded={!hidden} aria-controls={panelId} onClick={() => setHidden(!hidden)}>
-      <SidebarSimpleIcon aria-hidden="true" />Summary
-    </Button>
-    <Button type="button" variant="ghost" size="sm" className="summary:hidden" aria-controls={panelId} onClick={() => revealSummary()}>Summary</Button>
-  </div>;
+  const navigation = useSummaryNavigation(summary);
+  const {panelId, hidden, columns, viewport, log, returnToChat, revealSummary} = navigation;
   const [jumps, setJumps] = useState(0);
   useOpenAtLatest(viewport, log, jumps);
-  const aui = useAui();
-  // The runtime joins in-flight page reads and anchors existing rows on prepend.
-  const readAtStart = ({currentTarget, target, type}: SyntheticEvent<HTMLDivElement>) => {
-    if (currentTarget.scrollTop > 0 || !aui.thread.getState().hasEarlier) return;
-    // On phones the Summary button scrolls to the panel above the log.
-    const origin = type === "scroll" ? document.activeElement : target;
-    if (origin instanceof Node && document.getElementById(panelId)?.contains(origin)) return;
-    void aui.thread.loadEarlier();
-  };
+  const readAtStart = useReadAtStart(panelId);
   return <ThreadPrimitive.Root asChild data-testid={testId}>
     <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col gap-0 overflow-clip bg-background [container-type:size]",
       centered && "[--max-w-chat:var(--max-w-new-fleet)] [--chat-input-height:var(--new-fleet-input-height)] summary:[--chat-inset:var(--sp-3xl)]")}>
-      {summary && (headerSlot ? createPortal(controls, headerSlot) : controls)}
+      {summary && <SummaryControls navigation={navigation} question={question} />}
       <ThreadPrimitive.Viewport ref={viewport} turnAnchor="top" topAnchorMessageClamp={SEND_CLAMP}
         autoScroll={false} scrollToBottomOnInitialize={false}
         onScroll={readAtStart} onTouchMove={readAtStart} onWheel={event => {if (event.deltaY < 0) readAtStart(event);}}
@@ -92,6 +74,37 @@ export function ChatThread({children, footer, label, testId, question, centered 
       </ThreadPrimitive.Viewport>
     </Section>
   </ThreadPrimitive.Root>;
+}
+
+function SummaryControls({navigation, question}: {navigation: ReturnType<typeof useSummaryNavigation>; question?: boolean}) {
+  const {panelId, viewport, hidden, setHidden, revealSummary} = navigation;
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const workspace = viewport.current?.closest("[data-fleet-workspace]");
+    setHeaderSlot(workspace?.querySelector<HTMLElement>("[data-summary-slot]") ?? null);
+  }, [viewport]);
+  const controls = <div className="chat-summary-controls with-summary">
+    <Button type="button" variant="ghost" size="sm" className="hidden summary:inline-flex" aria-expanded={!hidden} aria-controls={panelId} onClick={() => setHidden(!hidden)}>
+      <SidebarSimpleIcon aria-hidden="true" />Summary
+    </Button>
+    <Button type="button" variant="ghost" size="sm" className="summary:hidden" aria-controls={panelId} onClick={() => revealSummary()}
+      aria-description={question ? "Question waiting for your reply" : undefined}>
+      Summary{question && <span aria-hidden="true" className="size-2 rounded-full bg-attention" />}
+    </Button>
+  </div>;
+  return headerSlot ? createPortal(controls, headerSlot) : controls;
+}
+
+function useReadAtStart(panelId: string) {
+  const aui = useAui();
+  // The runtime joins in-flight page reads and anchors existing rows on prepend.
+  return ({currentTarget, target, type}: SyntheticEvent<HTMLDivElement>) => {
+    if (currentTarget.scrollTop > 0 || !aui.thread.getState().hasEarlier) return;
+    // On phones the Summary button scrolls to the panel above the log.
+    const origin = type === "scroll" ? document.activeElement : target;
+    if (origin instanceof Node && document.getElementById(panelId)?.contains(origin)) return;
+    void aui.thread.loadEarlier();
+  };
 }
 
 function useSummaryNavigation(summary: ReactNode) {

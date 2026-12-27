@@ -3,7 +3,7 @@ import type { TurnDetail } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { applyLiveFrame } from "./fleet-stream-frames";
 import { OUTCOME, replyBodyFor } from "@/lib/turns/turn-summary";
-import { AGENTSFLEET_TURN_STATUS, closeReasoningSpan, rowToTurn, type FleetTurn } from "./fleet-stream-row";
+import { AGENTSFLEET_TURN_STATUS, closeReasoningSpan, rowToTurn, withServedTrigger, type FleetTurn } from "./fleet-stream-row";
 import type { ReplyDelta } from "./reply-stream-decoder";
 import { startWaiting } from "./fleet-stream-admitted";
 
@@ -74,7 +74,9 @@ export function applyFinalReply(prev: FleetTurn[], detail: TurnDetail, nowMs: nu
   if (turn === undefined) return [...prev, rowToTurn(detail)];
   const activity = readDurableTaskActivityHistory(detail.durable_task_activity);
   const next = applyFinalReplyText(prev, detail.turn_id, detail.response_text ?? "", nowMs);
-  return activity ? next.map(row => row.id === detail.turn_id ? {...row, durableTaskActivity: mergeDurableTaskActivity(row.durableTaskActivity, activity)} : row) : next;
+  const served = withServedTrigger(next[index] ?? turn, detail);
+  next[index] = activity ? {...served, durableTaskActivity: mergeDurableTaskActivity(served.durableTaskActivity, activity)} : served;
+  return next;
 }
 
 /** The completion frame carries the same saved answer as the detail route. */

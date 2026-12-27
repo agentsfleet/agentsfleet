@@ -8,6 +8,7 @@ import {
   type ExternalThreadQueueAdapter,
 } from "@assistant-ui/react";
 
+import { readTaskQuote } from "@/lib/task-quote";
 import { messageFiles } from "@/lib/api/message-files";
 import { chatMessageDraft, fleetComposerText, RETRIED_REQUEST } from "@/lib/chat-message-text";
 
@@ -50,6 +51,8 @@ export function useFleetSteerQueue(
         if (composer === undefined || sends.current !== send) return;
         const returned = chatMessageDraft(message);
         const current = composer.getState();
+        // Keep the refused message in Unsent messages if restoring it would retarget a newer draft.
+        if ((current.quote || !current.isEmpty) && (readTaskQuote(returned.quote?.text) || readTaskQuote(current.quote?.text))) return;
         // A newer quote keeps its native slot; retain the earlier quote in
         // the returned text so neither the failed message nor the new edit is lost.
         const text = current.quote ? fleetComposerText(returned) : returned.text;

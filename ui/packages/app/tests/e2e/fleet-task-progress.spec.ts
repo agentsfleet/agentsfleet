@@ -22,7 +22,7 @@ test("stopped tasks explain what happened and can resume", async ({page, chatPro
     return route.fulfill({json: saved ?? {items: tasks, next_cursor: null}, headers: {etag: `"${"a".repeat(64)}"`}});
   });
   await page.goto(chatProbe + "?taskProgress=1&stoppedRun=1");
-  const card = page.getByTestId("task-run-block").first();
+  const card = page.locator("[data-task-card]").first();
   await expect(card.getByTestId("task-run-state")).toHaveText("Stopped");
   await expect(card.getByText("The goal check couldn’t finish because the run summary was cut off.")).toBeVisible();
   await expect(card.getByText("Progress saved. You can try again from here.", {exact: true})).toBeVisible();
@@ -46,9 +46,11 @@ test("stopped tasks explain what happened and can resume", async ({page, chatPro
   const resumed = page.waitForResponse(response => response.url().endsWith(blocked.id) && response.request().method() === "PATCH");
   await resume.press("Enter");
   expect((await resumed).ok()).toBe(true);
-  await expect(card.getByTestId("task-run-state")).toHaveText("Stopped");
+  await expect(card.getByTestId("task-run-state")).toHaveText("Queued");
+  await expect(card.getByText("The goal check couldn’t finish because the run summary was cut off.")).toBeVisible();
+  await expect(card.getByRole("button", {name: "Pause", exact: true})).toBeEnabled();
   await expect(card.getByRole("button", {name: "Try again"})).toHaveCount(0);
-  await expect(card.getByRole("button", {name: /Fix the title check on PR #11 Stopped/})).toBeFocused();
+  await expect(card.getByRole("button", {name: /Fix the title check on PR #11 Queued/})).toBeFocused();
 });
 
 test("technical details keeps every entry and its Copy button reachable by keyboard", async ({page, chatProbe, isMobile}) => {
@@ -83,7 +85,7 @@ test("task replies stack mobile status labels and expose the question card", asy
   });
   await page.goto(`${chatProbe}?taskProgress=1`);
 
-  const blocks = page.getByTestId("task-run-block");
+  const blocks = page.locator("[data-task-card]");
   await expect(blocks).toHaveCount(2);
 
   const first = blocks.nth(0);
@@ -98,8 +100,16 @@ test("task replies stack mobile status labels and expose the question card", asy
   await expect(repairTitle).toHaveText(repair);
   expect(await repairTitle.evaluate(node => node.clientHeight <= Number.parseFloat(getComputedStyle(node).lineHeight))).toBe(true);
   await expect(second.getByTestId("task-run-state")).toHaveText("Waiting");
-  await expect(second.getByText(/Published commit 2222222; waiting on ci\/tests/)).toBeVisible();
+  const update = second.locator("xpath=ancestor::*[@data-role='assistant']");
+  await expect(update.getByText(/Published commit 2222222; waiting on ci\/tests/)).toBeVisible();
+  const taskSummary = page.getByRole("region", {name: "Durable tasks"});
+  await taskSummary.getByRole("button", {name: "Latest update"}).last().click();
+  await expect(update.locator("[data-task-update]")).toBeFocused();
 
+  await verifyQuestionCard(page);
+});
+
+async function verifyQuestionCard(page: Page) {
   await expect(page.getByText("Should lint-fixer upgrade eslint to v9 or pin v8?", {exact: true})).toHaveCount(1);
   const question = page.getByRole("region", {name: "Question for you"});
   await expect(question.getByText("Should lint-fixer upgrade eslint to v9 or pin v8?")).toBeVisible();
@@ -118,6 +128,44 @@ test("task replies stack mobile status labels and expose the question card", asy
     await expect(question).toHaveCSS("background-color", await sample.evaluate(node => getComputedStyle(node).backgroundColor));
   }
   await reference.close();
+}
+
+test("replies from a later task update or Summary focus the same composer and preserve its draft", async ({page, chatProbe, isMobile}) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.setViewportSize({width: isMobile ? 393 : 1440, height: 844});
+  const tasks = [{...summary(DURABLE_TASK_IDS[0], "running"), title: "lint-fixer"}, {...summary(DURABLE_TASK_IDS[1], "waiting"), title: "test-fixer"}];
+  await page.route("**/durable_tasks**", route => {
+    const task = tasks.find(item => route.request().url().endsWith(item.id));
+    if (!task) return route.fulfill({json: {items: tasks, next_cursor: null}});
+    const saved = detail(task);
+    saved.context.objective = task === tasks[0] ? "Fix the 14 lint errors on PR #88." : "Fix flaky checkout tests on PR #88. Ask before merging.";
+    return route.fulfill({json: saved});
+  });
+  await page.goto(chatProbe + "?taskProgress=1&reply=1");
+  const chat = page.getByRole("log", {name: "Chat"});
+  const update = chat.locator("[data-role=assistant]").filter({hasText: "Two checks passed"});
+  const work = page.getByRole("region", {name: "Durable tasks"});
+  await expect(work.getByText("Two checks passed. Should I merge now?")).toBeVisible();
+  await expect(chat.locator("[data-task-card]")).toHaveCount(2);
+  await expect(update.locator("[data-task-update]")).toHaveText("test-fixer");
+  await expect(update.getByRole("button", {name: "Quote reply"})).toBeVisible();
+  if (isMobile) await page.getByRole("button", {name: "Summary", exact: true}).click();
+  const latest = work.getByRole("button", {name: "Latest update"}).last();
+  await expect(latest).toHaveAccessibleDescription("test-fixer");
+  await latest.click();
+  await expect(update.locator("[data-task-update]")).toBeFocused();
+  const composer = page.getByPlaceholder("Message your fleet…");
+  await composer.fill("Wait for approval.");
+  await update.getByRole("button", {name: "Reply to task"}).click();
+  await expect(composer).toBeFocused();
+  await expect(page.getByText("Replying to test-fixer")).toBeVisible();
+  await page.getByRole("button", {name: "Cancel task reply"}).click();
+  await expect(composer).toHaveValue("Wait for approval.");
+  if (isMobile) await page.getByRole("button", {name: "Summary", exact: true}).click();
+  await work.getByRole("button", {name: "Reply to task"}).first().click();
+  await expect(page.getByText("Replying to lint-fixer")).toBeInViewport();
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue("Wait for approval.");
 });
 
 async function verifyTaskControls(page: Page, first: Locator, isMobile: boolean) {
@@ -142,12 +190,13 @@ async function verifyTaskControls(page: Page, first: Locator, isMobile: boolean)
     expect(state.x).toBeGreaterThan(title.x);
     expect(state.y + state.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
   }
-  await expect(first.getByText(/Fixed 9 of 14 lint errors; next src\/api/)).toBeVisible();
+  const reply = first.locator("xpath=ancestor::*[@data-role='assistant']");
+  await expect(reply.getByText(/Fixed 9 of 14 lint errors; next src\/api/)).toBeVisible();
 
   const heading = first.getByRole("button", {name: "lint-fixer Working"});
   await expect(heading).toHaveAttribute("aria-expanded", "true");
   await heading.click();
-  await expect(first.getByText(/Fixed 9 of 14/)).toBeVisible();
+  await expect(reply.getByText(/Fixed 9 of 14/)).toBeVisible();
   await page.getByRole("region", {name: "Durable tasks"}).getByRole("button", {name: "lint-fixer In progress"}).click();
   await expect(heading).toBeFocused();
   await expect(heading).toHaveAttribute("aria-expanded", "true");

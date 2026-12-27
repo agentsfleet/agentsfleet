@@ -182,3 +182,15 @@ describe("applyLiveFrame", () => {
     expect(out[0]?.tools).toEqual([{ name: "slow", startedAtMs: progressAt, callId: "slow", ms: 5_000, done: false }]);
   });
 });
+
+it("labels inline task completions with and without an opening frame", () => {
+  const id = "019a42b0-0000-7000-8000-000000000123";
+  const opening = {turn_id: "e9", actor: `durable_task:${id}`};
+  const running = applyLiveFrame([], {kind: FRAME_KIND.TURN_RECEIVED, ...opening});
+  const complete: LiveFrame = {kind: FRAME_KIND.TURN_COMPLETE, ...opening, status: "processed",
+    created_at: "2026-11-03T10:00:00Z", final_reply: "Booked two.", durable_task_id: id, durable_task_title: "Book demos"};
+  for (const seed of [[], running]) {
+    expect(applyLiveFrame(seed, complete)[0]).toMatchObject({durableTaskId: id, durableTaskTitle: "Book demos"});
+    expect(applyLiveFrame(seed, {...complete, durable_task_id: "wrong"})[0]?.durableTaskTitle).toBeUndefined();
+  }
+});

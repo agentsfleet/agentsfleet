@@ -1,8 +1,8 @@
 import type { TurnUpload } from "@/lib/api/message-files";
 import { readDurableTaskActivityHistory, type DurableTaskActivityHistory } from "../task-activity";
-import type { DurableTaskStatus } from "@/lib/api/tasks";
 import type { TurnDetail, TurnRow } from "@/lib/api/turns";
 import type { ContextProgress } from "../context-progress";
+import { z } from "zod";
 import { readNanos } from "@/lib/api/nanos";
 import { FLEET_ACTIVITY } from "@/lib/turns/fleet-activity";
 import {
@@ -138,7 +138,6 @@ export type FleetTurn = {
   durableTaskActivity?: DurableTaskActivityHistory;
   durableTaskId?: string | null;
   durableTaskTitle?: string | null;
-  durableTaskState?: DurableTaskStatus | null;
   contextProgressHidden?: true;
   /**
    * What the reply bubble says when `reply` is empty — the honest floor that
@@ -206,6 +205,7 @@ export function closeReasoningSpan(turn: FleetTurn, nowMs: number): FleetTurn {
 
 /// The payload stand-in for a turn whose body is not on hand — a live frame
 /// carries none, and a list row no longer does either.
+const TaskId = z.uuidv7();
 export const EMPTY_PAYLOAD = "{}";
 
 // A durable row becomes a rendered turn: the trigger (from the actor + request
@@ -241,17 +241,30 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
     costNanos: readNanos(row.cost_nanos),
     custom: { requestJson: request_json },
     durableTaskActivity: readDurableTaskActivityHistory(bodies.durable_task_activity),
-    ...(row.durable_task_id ? { durableTaskId: row.durable_task_id } : {}),
-    ...(row.durable_task_title ? { durableTaskTitle: row.durable_task_title } : {}),
+    ...turnTask(row),
     ...(trace === null ? {} : { tools: trace.calls, omittedCallCount: trace.omitted }),
   };
+}
+
+/** History, backfill and inline completions carry the same pair. Never reuse a title across IDs. */
+export function turnTask(row: Pick<TurnRow, "durable_task_id" | "durable_task_title">, prior?: FleetTurn) {
+  const id = row.durable_task_id;
+  if (!id || !TaskId.safeParse(id).success) return {};
+  const title = text(row.durable_task_title) || (prior?.durableTaskId === id ? prior.durableTaskTitle : undefined);
+  return {durableTaskId: id, durableTaskTitle: title};
 }
 
 /** A row holding no trigger body — opened by a frame, or rebuilt from a list
  * row, neither of which carries one — takes it from a served row that does.
  * A turn's body is written once, with the turn, so the served copy is the one
- * to show; nothing else on the row moves. */
+ * to show. Live frames can also omit the task identity and files. */
 export function withServedTrigger(turn: FleetTurn, row: TurnRow | TurnDetail | undefined): FleetTurn {
+  if (row?.durable_task_id) {
+    const task = turnTask(row, turn);
+    if (task.durableTaskId && (turn.durableTaskId !== task.durableTaskId || turn.durableTaskTitle !== task.durableTaskTitle)) {
+      turn = {...turn, ...task};
+    }
+  }
   if (row && "uploads" in row && row.uploads && !sameUploads(row.uploads, turn.uploads)) turn = {...turn, uploads: row.uploads};
   const body = row && "request_json" in row ? row.request_json : undefined;
   if (row === undefined || !carriesBody(body) || carriesBody(turn.custom?.requestJson)) return turn;

@@ -61,6 +61,18 @@ export const useFleetDurableTaskView = () => useContext(ViewContext);
 export const useMessagesShownNote = () => useContext(ViewContext)?.hasEarlier ? "From the messages shown" : undefined;
 export const useFleetLinkedWork = () => useContext(LinkedWorkContext);
 
+/** All surfaces prefer the newest confirmed task, even while an older list is refreshing. */
+export function useFleetTask(taskId: string | null | undefined) {
+  const read = useFleetLinkedWork()?.read;
+  const page = read && confirmed(read.resource);
+  const current = taskId ? page?.items.find(item => item.id === taskId) : undefined;
+  const resource = (taskId && page ? read.details.get(taskId) : undefined) ?? {kind: "loading", previous: null} as const;
+  const detail = confirmed(resource);
+  const task = detail && (!current || detail.resource_version >= current.resource_version)
+    ? {id: detail.context.durable_task_id, title: detail.title, status: detail.context.state, resource_version: detail.resource_version} : current;
+  return {task, current, resource, read, detail};
+}
+
 function DurableTaskReadOwner({workspaceId, fleetId, revision, turns = EMPTY_TURNS, scope, publish}: FleetDurableTaskProps & {scope: string; publish: (read: FleetDurableTaskReadState) => void}) {
   const load = useCallback((signal: AbortSignal) => readDurableTasks(workspaceId, fleetId, signal), [workspaceId, fleetId]);
   const {resource, retry} = useDurableTaskRead(load, revision);

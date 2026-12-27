@@ -166,8 +166,8 @@ The supervisor and the model provider write their own.
 A run that a person stops blocks the task as `run_stopped`, and the message says someone stopped it.
 
 History turns carry `durable_task_id` and `durable_task_title`.
-The conversation shows each reply with both fields in its own `TaskRunBlock`.
-Consecutive replies for the same task share the task identifier and keep each run’s progress with its reply.
+Each update stays in the conversation with its task name and any progress for that run.
+In Summary, **Latest update** jumps to the most recent loaded reply for that task.
 
 If unread input arrives as a run finishes, the daemon returns the task to `ready` and queues another attempt instead of blocking it.
 
@@ -292,8 +292,14 @@ Timeouts, unsupported replies and provider failures cannot count as success.
 ### Human input while a task runs
 
 Suppose you send “Run the cart tests locally first” while PR 88 waits for checks.
-The daemon records your message before acknowledging it.
-The fleet's model uses `task_input` to pass instructions about a listed task to that task.
+Choose **Reply to task** in the conversation or Summary to quote the task name and ID in one message.
+Sending clears the quote, and canceling it keeps your draft.
+
+The daemon records the message for the fleet before acknowledging it.
+The fleet's model decides whether to call `task_input` with that ID and the new instructions.
+A chat receipt confirms the fleet received the message.
+
+Only a successful `task_input` confirms the task received input.
 
 The task works in its own workspace and publishes its own changes.
 Between groups of actions, the runner reads pending input through `GET L/durable_tasks/inputs`.

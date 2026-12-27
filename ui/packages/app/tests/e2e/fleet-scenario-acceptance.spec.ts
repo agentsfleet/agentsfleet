@@ -69,13 +69,72 @@ async function openCase(page: Page, route: string, name: string) {
 test("each named case belongs to exactly one fleet in the compact sidebar", async ({page}) => {
   await page.goto(prototype);
   const list = await openList(page);
-  await expect(list.getByRole("link")).toHaveText(["Restore and verify", "Chat outcomes", "Tool walkthrough"]);
+  await expect(list.getByRole("link")).toHaveText(["Restore and verify", "Background tasks", "Chat outcomes", "Tool walkthrough"]);
   const routes = fleets.flatMap(fleet => fleet.sections.flatMap(section => section.cases));
   const expected = [...stories.map(story => story.route), ...receipts.map(({route}) => route), ...checks.map(({route}) => route)];
   expect(routes.sort()).toEqual(expected.sort());
   await expect(page.getByRole("combobox", {name: /^(Scenario|Chat status)$/})).toHaveCount(0);
   expect(tracks.map(track => track.id)).toEqual(["E1", "E2", "F1", "F2", "G1", "G2", "G3",
     "H1", "H2", "H3", "H4", "H5a", "H5b", "H6", "H7", "I1"]);
+});
+
+test("Background tasks keeps directions and replies in chat and run details on the card", async ({page}) => {
+  const chat = await visitFleet(page, "task-replies", "Background tasks");
+  const run = chat.getByRole("article", {name: "Example stopped task run"});
+  await expect(chat.getByRole("heading", {name: "Book 8 ICP-fit demos by 31 Jan 2027"})).toHaveCount(1);
+  await expect(run.getByText("Stopped", {exact: true})).toBeVisible();
+  await expect(run.getByRole("button", {name: "Try again"})).toBeVisible();
+  await expect(run.locator("dd")).toHaveText(["6 of 6 steps done", "72 used · 1 didn’t work", "Didn’t finish"]);
+  const conversation = chat.locator(".user-bubble p, .assistant-turn > p");
+  await expect(conversation).toHaveText([
+    /^Book 8 demos/, /^I’ll shortlist/, /^I found 14 matches/,
+    "Start with the five UK accounts. Hold the other nine.", /^I sent the five/,
+    "Check the calendar for bookings before doing anything else.", /^Two demos are confirmed/,
+    /^Recheck the bookings/, /^Give me a subject line/, /^What shipped this week/, /^I verified both bookings/,
+  ]);
+  await expect(chat.locator(".user-turn").nth(1)).toContainText("Start with the five UK accounts.");
+  await expect(run.locator("summary")).toHaveText(["Technical details (110 entries)"]);
+  await expect(run.getByText("Progress saved. You can try again from here.")).toBeVisible();
+  await run.getByText("Technical details (110 entries)").press("Enter");
+  await expect(run.getByRole("button", {name: "Copy output"})).toBeVisible();
+  await expect(conversation.nth(3)).toBeVisible();
+});
+
+test("Background tasks directs one reply to the task and leaves other chat alone", async ({page}) => {
+  const chat = await visitFleet(page, "task-replies", "Background tasks");
+  const update = chat.locator(".assistant-turn").filter({hasText: "I verified both bookings"});
+  const unrelated = chat.locator(".assistant-turn").filter({hasText: "What shipped this week"});
+  await expect(update).toBeInViewport();
+  await expect(update).toContainText("Book 8 demos");
+  await expect(unrelated.getByRole("button", {name: "Reply to task"})).toHaveCount(0);
+  const input = page.locator("#message");
+  const reply = update.getByRole("button", {name: "Reply to task"});
+  const clear = page.getByRole("button", {name: "Cancel task reply"});
+  expect(await reply.evaluate(button => button.scrollHeight <= button.clientHeight + 1)).toBe(true);
+  await reply.click();
+  await expect(input).toBeFocused();
+  await expect(page.getByText("Replying to Book 8 demos")).toBeInViewport();
+  await input.fill("Keep the nine on hold.");
+  await clear.click();
+  await expect(input).toHaveValue("Keep the nine on hold.");
+  await expect(clear).toBeHidden();
+  const summary = page.locator("#fleet-summary");
+  await expect(summary).toContainText("Needs reply");
+  await summary.getByRole("button", {name: "Reply to task"}).click();
+  await expect(input).toBeFocused();
+  await expect(input).toBeInViewport();
+  await expect(input).toHaveValue("Keep the nine on hold.");
+  await input.press("Enter");
+  await expect(chat.locator(".user-turn").last()).toContainText("Book 8 demos");
+  await expect(clear).toBeHidden();
+  await input.fill("Make the subject line shorter.");
+  await input.press("Enter");
+  await expect(chat.locator(".user-turn").last()).toContainText("Make the subject line shorter.");
+  await expect(chat.locator(".user-turn").last()).not.toContainText("Book 8 demos");
+  await expect(summary).toContainText("Sent to fleet");
+  await summary.getByRole("button", {name: /Latest update/}).click();
+  await expect(update).toBeFocused();
+  await expect(update).toBeInViewport();
 });
 
 test("the MCP discovery and connector examples each have a named receipt", async ({page}) => {
