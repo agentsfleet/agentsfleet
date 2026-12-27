@@ -36,9 +36,9 @@ it("logs why the address could not be read", async () => {
   expect(log).toHaveBeenCalledTimes(4);
 });
 
-function view(collapsed = false) {
+function view() {
   return render(<TooltipProvider><AiSetupProvider><div>Dashboard</div>
-    <AiSetup collapsed={collapsed} /><AiSetup inline />
+    <AiSetup /><AiSetup inline />
   </AiSetupProvider></TooltipProvider>);
 }
 
@@ -67,7 +67,7 @@ it("the setup event carries only the app", async () => {
   Object.defineProperty(navigator, "clipboard", {value: { writeText: write }, configurable: true});
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({resource})));
   try {
-    const basic = view(true);
+    const basic = view();
     fireEvent.click(await screen.findByRole("button", {name: "Connect your AI agent"}));
     expect(await screen.findByText(/Couldn’t copy/)).toBeTruthy();
     expect(screen.getByText(prompt)).toBeTruthy();

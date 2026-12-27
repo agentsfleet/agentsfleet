@@ -13,15 +13,15 @@ import { captureProductEvent } from "@/lib/analytics/posthog";
 
 const COPY_LABEL = "Connect your AI agent";
 
-export default function SetupControls({resource, inline, collapsed}: {
-  resource: string; inline?: boolean; collapsed?: boolean;
+export default function SetupControls({resource, inline}: {
+  resource: string; inline?: boolean;
 }) {
   if (inline) return <div className="flex flex-wrap items-center gap-x-sm text-label text-muted-foreground">
     Ask a fleet from your AI app.
     <SetupAction resource={resource} inline />
     <SetupAction resource={resource} inline manual />
   </div>;
-  return <SetupAction resource={resource} collapsed={collapsed} />;
+  return <SetupAction resource={resource} />;
 }
 
 function useSetupCopy() {
@@ -40,8 +40,8 @@ function useSetupCopy() {
   return {status, setStatus, copy};
 }
 
-function SetupAction({resource, collapsed, inline, manual = false}: {
-  resource: string; collapsed?: boolean; inline?: boolean; manual?: boolean;
+function SetupAction({resource, inline, manual = false}: {
+  resource: string; inline?: boolean; manual?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(manual);
@@ -54,7 +54,7 @@ function SetupAction({resource, collapsed, inline, manual = false}: {
   const trigger = <PopoverTrigger asChild>
     <Button type="button" variant={inline ? "link" : "ghost"}
       aria-label={manual ? "Manual setup" : inline ? "Copy setup prompt" : COPY_LABEL}
-      className={inline ? "ph-no-capture px-0 text-label" : "ph-no-capture min-h-11 w-full px-sm text-label"}
+      className={inline ? "ph-no-capture px-0 text-label" : "ph-no-capture size-11 max-w-full self-center px-0 md:w-12 md:self-start [&_svg]:size-5"}
       onClick={() => {
         if (open) return;
         setDetails(manual);
@@ -62,8 +62,7 @@ function SetupAction({resource, collapsed, inline, manual = false}: {
         setApp(AI_APPS[0]);
         if (!manual) void copy(prompt, "other", "Setup prompt copied — paste into your agent");
       }}>
-      {!inline && <CopyIcon aria-hidden="true" />}
-      {!collapsed && (manual ? "Manual setup" : inline ? "Copy setup prompt" : "Connect your AI agent")}
+      {inline ? (manual ? "Manual setup" : "Copy setup prompt") : <CopyIcon aria-hidden="true" />}
     </Button>
   </PopoverTrigger>;
 

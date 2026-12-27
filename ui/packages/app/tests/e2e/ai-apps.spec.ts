@@ -10,6 +10,9 @@ for (const width of [320, 390, 1440]) {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(chatProbe + "?resourcePages=1&resource=apps");
     const shortcut = page.getByRole("button", {name: "Connect your AI agent"});
+    await expect(shortcut).toHaveText("");
+    await expect(shortcut.locator("svg")).toBeVisible();
+    expect(await shortcut.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await shortcut.focus();
     await shortcut.press("Enter");
     const panel = page.getByRole("dialog", {name: "AI app setup"});

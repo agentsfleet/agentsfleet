@@ -19,10 +19,10 @@ export function AiSetupProvider({children}: {children: ReactNode}) {
   return <Resource value={resource}>{children}</Resource>;
 }
 
-export function AiSetup({collapsed, inline}: {collapsed?: boolean; inline?: boolean}) {
+export function AiSetup({inline}: {inline?: boolean}) {
   const resource = useContext(Resource);
   if (!resource) return null;
   return <Suspense fallback={null}>
-    <Controls resource={resource} collapsed={collapsed} inline={inline} />
+    <Controls resource={resource} inline={inline} />
   </Suspense>;
 }
