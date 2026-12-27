@@ -36,10 +36,11 @@ impl Rauthy {
         };
         #[expect(
             clippy::disallowed_methods,
-            reason = "Rauthy test client sets User-Agent (required on password grant) and 30s timeout for parallel Argon2id hashing"
+            reason = "Rauthy test client sets User-Agent (required on password grant), 30s timeout for parallel Argon2id hashing, and keeps Rauthy's redirects for tests to read"
         )]
         let client = reqwest::Client::builder()
             .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .user_agent("agentsfleet-integration-test/1.0")
             .timeout(Duration::from_secs(30))
             .build()
