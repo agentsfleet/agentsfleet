@@ -78,6 +78,14 @@ fn fly_deployment_files_parse_and_resolve_all_keys() -> TestResult {
         4_096
     );
     assert_eq!(
+        config
+            .runtime
+            .operations
+            .telemetry
+            .log_export_interval_seconds,
+        5
+    );
+    assert_eq!(
         config.runtime.operations.telemetry.export_timeout_seconds,
         Some(10)
     );
@@ -177,7 +185,7 @@ max_metric_series = 4_096
 otlp_endpoint = "http://otelcol-dev.internal:4318"
 metrics_export_interval_seconds = 60
 trace_export_interval_seconds = 5
-log_export_interval_seconds = 1
+log_export_interval_seconds = 5
 export_timeout_seconds = 10
 trace_queue_capacity = 2_048
 trace_batch_size = 512
