@@ -44,6 +44,11 @@ printf '%s\n' "$*" >>"$OP_CALLS"
 for arg in "$@"; do
   case "$arg" in
     whoami) exit "${OP_WHOAMI_STATUS:-0}" ;;
+    vault)
+      status="${OP_VAULT_STATUS:-${OP_WHOAMI_STATUS:-0}}"
+      if [[ "$status" -eq 0 ]]; then printf '[]\n'; fi
+      exit "$status"
+      ;;
     read)   printf 'stub-secret\n'; exit 0 ;;
   esac
 done
@@ -148,9 +153,24 @@ test_credential_rotation_allows_when_approved_and_authed() {
   ok "$name"
 }
 
+test_credential_rotation_allows_desktop_cli_integration() {
+  local name="test_credential_rotation_allows_desktop_cli_integration"
+  local script
+
+  for script in "${GATED_SCRIPTS[@]}"; do
+    run_gated_script "$script" ALLOW_VAULT_READS=1 OP_WHOAMI_STATUS=1 OP_VAULT_STATUS=0 >/dev/null 2>&1 || true
+    if ! op_read_was_called; then
+      bad "$name" "$(basename "$script") blocked desktop 1Password CLI integration when vault list succeeded"
+      return
+    fi
+  done
+  ok "$name"
+}
+
 test_credential_rotation_blocks_without_approval
 test_credential_rotation_requires_op_auth
 test_credential_rotation_allows_when_approved_and_authed
+test_credential_rotation_allows_desktop_cli_integration
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [[ "$failed" -eq 0 ]]

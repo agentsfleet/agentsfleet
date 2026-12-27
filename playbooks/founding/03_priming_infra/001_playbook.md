@@ -87,13 +87,37 @@ planetscale-<env>/migrator-connection-string
 nats-<env>/api-url
 ```
 
-Create each PlanetScale Postgres database in `us-east` (AWS us-east-1), the metro of Fly `iad`.
+Create each PlanetScale Postgres database in `us-east` (AWS us-east-1), the metro of Fly `iad` (either direct-billed or Cloudflare-billed via the Cloudflare PlanetScale integration).
 A region cannot change once a branch exists.
 
 | Field | Port | Target |
 |---|---|---|
 | `api-connection-string` | `6432` | PlanetScale PgBouncer: same host and credentials, transaction pooling |
 | `migrator-connection-string` | `5432` | Postgres directly; the migrator holds a session advisory lock |
+
+Keep `sslmode=verify-full` and strip `sslrootcert=system` from any connection string copied from PlanetScale: `sqlx` treats `sslrootcert=system` as a literal file path and refuses to boot (`os error 2`), whereas `psql` honors `PGSSLROOTCERT=system` in the environment.
+
+After the first migration creates the five shared roles (`api_runtime`, `db_migrator`, `memory_runtime`, `ops_readonly_fleet`, `ops_readonly_human`) and installs `vector`, wire and verify the new API login role via `psql`:
+
+1. Grant `api_runtime` as the migrator role on `:5432` (`<API_ROLE>` is `SELECT current_user` from the API login, without PlanetScale's `.branch_id` routing suffix):
+
+   ```sql
+   GRANT api_runtime TO "<API_ROLE>";
+   ```
+
+2. Set the `DB07` intake bounds as the API login itself on `:5432` (PlanetScale's `main` role lacks `ADMIN` on sibling API logins, so `ALTER ROLE CURRENT_USER` sets both timeouts cleanly):
+
+   ```sql
+   ALTER ROLE CURRENT_USER SET lock_timeout = '2000ms';
+   ALTER ROLE CURRENT_USER SET statement_timeout = '5000ms';
+   ```
+
+3. If PgBouncer (`:6432`) opened a backend session for `<API_ROLE>` before step 2, terminate that idle backend once via `pg_terminate_backend(pid)` so PgBouncer opens a fresh session with the new role defaults, then verify on `:6432`:
+   - `pg_has_role(current_user, 'api_runtime', 'MEMBER')` is `true`,
+   - `pg_has_role(current_user, 'memory_runtime', 'USAGE')` is `false` (dormant until `SET LOCAL ROLE memory_runtime`),
+   - `current_setting('lock_timeout')` is `2s` and `current_setting('statement_timeout')` is `5s`,
+   - `pg_extension` lists `vector`,
+   - `BEGIN; SET LOCAL ROLE memory_runtime; SELECT count(*) FROM memory.entries; ROLLBACK;` succeeds.
 
 Read the cluster's `max_connections` under **Clusters → Parameters** before sizing.
 Every replica's `[database.api] max_connections` (`100` in `deploy/fly/agentsfleetd-{dev,prod}/agentsfleetd.toml`), the migrator during a release, operator sessions and PgBouncer's `default_pool_size` (default 20) must fit inside it.
