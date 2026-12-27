@@ -1,0 +1,267 @@
+name: Detect changed workspace surfaces
+description: >
+  Fail-open path-based change detection for pull requests. Computes which
+  product surfaces (`rust`, `app`, `website`, `design_system`, `cli`,
+  `installer`) are affected by a pull request diff while ignoring pure
+  VERSION-sync bumps in `rustd/Cargo.toml`, `rustd/Cargo.lock`, and
+  `cli/package.json`. Fails open (all outputs `true`) on non-pull-request
+  events, missing diff history, or edits to shared build/workflow tooling.
+
+inputs:
+  workflow-file:
+    description: Calling workflow path (e.g. `.github/workflows/test.yml`); edits to it force all outputs true
+    required: false
+    default: ''
+
+outputs:
+  rust:
+    description: Whether Rust crates, toolbox, kernel, or runtime config changed
+    value: ${{ steps.detect.outputs.rust }}
+  app:
+    description: Whether ui/packages/app or its inputs changed
+    value: ${{ steps.detect.outputs.app }}
+  website:
+    description: Whether ui/packages/website or its inputs changed
+    value: ${{ steps.detect.outputs.website }}
+  design_system:
+    description: Whether ui/packages/design-system changed
+    value: ${{ steps.detect.outputs.design_system }}
+  cli:
+    description: Whether cli or its inputs changed
+    value: ${{ steps.detect.outputs.cli }}
+  installer:
+    description: Whether ui/agentsfleet.dev changed
+    value: ${{ steps.detect.outputs.installer }}
+
+runs:
+  using: composite
+  steps:
+    - name: Classify changed files against pull request base
+      id: detect
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        WORKFLOW_FILE: ${{ inputs.workflow-file }}
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import copy
+        import json
+        import os
+        import re
+        import subprocess
+        import sys
+        import tomllib
+
+        SURFACES = ("rust", "app", "website", "design_system", "cli", "installer")
+        SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+
+        def emit(mapping: dict[str, bool]) -> None:
+            out_path = os.environ["GITHUB_OUTPUT"]
+            summary = " ".join(f"{k}={'true' if mapping[k] else 'false'}" for k in SURFACES)
+            print(f"ci-changes: {summary}")
+            with open(out_path, "a", encoding="utf-8") as fh:
+                for k in SURFACES:
+                    fh.write(f"{k}={'true' if mapping[k] else 'false'}\n")
+
+        def fail_open(reason: str) -> None:
+            print(f"ci-changes: {reason}; failing open (all surfaces = true)")
+            emit({k: True for k in SURFACES})
+            sys.exit(0)
+
+        def git_show(ref: str, path: str) -> bytes | None:
+            res = subprocess.run(
+                ["git", "show", f"{ref}:{path}"],
+                capture_output=True,
+                check=False,
+            )
+            return res.stdout if res.returncode == 0 else None
+
+        event_name = os.environ.get("EVENT_NAME", "")
+        workflow_file = os.environ.get("WORKFLOW_FILE", "")
+        base_ref = os.environ.get("CI_CHANGES_BASE", "HEAD^1")
+        head_ref = os.environ.get("CI_CHANGES_HEAD", "HEAD")
+
+        if event_name != "pull_request":
+            fail_open(f"event '{event_name}' is not pull_request")
+
+        if subprocess.run(["git", "rev-parse", "--verify", base_ref], capture_output=True).returncode != 0:
+            fail_open(f"{base_ref} unavailable")
+
+        diff = subprocess.run(
+            ["git", "-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", "-z", base_ref, head_ref],
+            capture_output=True,
+            check=False,
+        )
+        if diff.returncode != 0:
+            fail_open("git diff failed")
+
+        changed = [p.decode("utf-8", errors="surrogateescape") for p in diff.stdout.split(b"\x00") if p]
+        if not changed:
+            fail_open(f"empty diff against {base_ref}")
+
+        def version_pair() -> tuple[str, str] | None:
+            old_raw = git_show(base_ref, "VERSION")
+            new_raw = git_show(head_ref, "VERSION")
+            if old_raw is None or new_raw is None:
+                return None
+            old_v = old_raw.decode("utf-8", errors="strict").strip()
+            new_v = new_raw.decode("utf-8", errors="strict").strip()
+            if not (SEMVER_RE.match(old_v) and SEMVER_RE.match(new_v)) or old_v == new_v:
+                return None
+            return old_v, new_v
+
+        ver_pair = version_pair()
+
+        def is_pure_cli_pkg_bump() -> bool:
+            if ver_pair is None:
+                return False
+            old_v, new_v = ver_pair
+            old_b = git_show(base_ref, "cli/package.json")
+            new_b = git_show(head_ref, "cli/package.json")
+            if old_b is None or new_b is None:
+                return False
+            try:
+                old_doc = json.loads(old_b.decode("utf-8"))
+                new_doc = json.loads(new_b.decode("utf-8"))
+            except Exception:
+                return False
+            if not isinstance(old_doc, dict) or not isinstance(new_doc, dict):
+                return False
+            if old_doc.get("version") != old_v or new_doc.get("version") != new_v:
+                return False
+            patched = copy.deepcopy(old_doc)
+            patched["version"] = new_v
+            return patched == new_doc
+
+        def is_pure_cargo_toml_bump() -> bool:
+            if ver_pair is None:
+                return False
+            old_v, new_v = ver_pair
+            old_b = git_show(base_ref, "rustd/Cargo.toml")
+            new_b = git_show(head_ref, "rustd/Cargo.toml")
+            if old_b is None or new_b is None:
+                return False
+            try:
+                old_doc = tomllib.loads(old_b.decode("utf-8"))
+                new_doc = tomllib.loads(new_b.decode("utf-8"))
+            except Exception:
+                return False
+            patched = copy.deepcopy(old_doc)
+            ws_pkg = patched.get("workspace", {}).get("package", {})
+            if ws_pkg.get("version") != old_v:
+                return False
+            ws_pkg["version"] = new_v
+            ws_deps = patched.get("workspace", {}).get("dependencies", {})
+            guffbolt_ai = ws_deps.get("guffbolt-ai")
+            if isinstance(guffbolt_ai, dict) and guffbolt_ai.get("version") == old_v:
+                guffbolt_ai["version"] = new_v
+            return patched == new_doc
+
+        def is_pure_cargo_lock_bump() -> bool:
+            if ver_pair is None:
+                return False
+            old_v, new_v = ver_pair
+            old_b = git_show(base_ref, "rustd/Cargo.lock")
+            new_b = git_show(head_ref, "rustd/Cargo.lock")
+            if old_b is None or new_b is None:
+                return False
+            try:
+                old_doc = tomllib.loads(old_b.decode("utf-8"))
+                new_doc = tomllib.loads(new_b.decode("utf-8"))
+            except Exception:
+                return False
+            patched = copy.deepcopy(old_doc)
+            changed_ws = 0
+            for pkg in patched.get("package", []):
+                if "source" not in pkg and "checksum" not in pkg and pkg.get("version") == old_v:
+                    pkg["version"] = new_v
+                    changed_ws += 1
+            return changed_ws > 0 and patched == new_doc
+
+        flags = {k: False for k in SURFACES}
+
+        GLOBAL_EXACT = {"Makefile", "package.json", "bun.lock", "sgconfig.yml", "codecov.yml"}
+        GLOBAL_PREFIXES = ("make/", ".github/actions/", ".ast-grep/", "scripts/checks/")
+
+        RUST_APP_FIXTURES = {
+            "rustd/crates/daemon/afd_http/tests/fixtures/body_limits.json",
+            "rustd/crates/runner/afr_agent/tests/golden/offered_tools.json",
+            "rustd/guffbolt/tests/fixtures/left_running.json",
+        }
+        RUST_APP_CLI_FIXTURES = {
+            "rustd/guffbolt/tests/fixtures/markdown-torture-test.md",
+        }
+
+        for path in changed:
+            if workflow_file and path == workflow_file:
+                fail_open(f"calling workflow changed ({path})")
+            if path in GLOBAL_EXACT or path.startswith(GLOBAL_PREFIXES):
+                fail_open(f"shared build/tooling file changed ({path})")
+
+            if path == "VERSION":
+                continue
+            elif path in {"rustd/Cargo.toml", "rustd/Cargo.lock"}:
+                if is_pure_cargo_toml_bump() and is_pure_cargo_lock_bump():
+                    print(f"ci-changes: ignoring pure lockstep version-sync diff in {path}")
+                else:
+                    flags["rust"] = True
+            elif path in RUST_APP_CLI_FIXTURES:
+                flags["rust"] = True
+                flags["app"] = True
+                flags["cli"] = True
+            elif path in RUST_APP_FIXTURES:
+                flags["rust"] = True
+                flags["app"] = True
+            elif path == "public/openapi.json":
+                flags["rust"] = True
+                flags["app"] = True
+                flags["website"] = True
+                flags["cli"] = True
+            elif path.startswith(("playbooks/operations/models/", "playbooks/operations/apps/")):
+                flags["rust"] = True
+                flags["app"] = True
+                flags["cli"] = True
+            elif path.startswith("tests/"):
+                flags["rust"] = True
+                flags["app"] = True
+                flags["cli"] = True
+            elif path.startswith("branding/"):
+                flags["app"] = True
+                flags["website"] = True
+            elif (
+                path in {"Dockerfile", "docs/architecture/config_reference.md"}
+                or path.startswith((
+                    "rustd/",
+                    "docker-compose",
+                    "scripts/",
+                    "deploy/baremetal/",
+                    "playbooks/operations/acceptance/",
+                    "playbooks/operations/ci_rust_images/",
+                    "playbooks/operations/teardown/database/",
+                ))
+            ):
+                flags["rust"] = True
+            elif path.startswith("ui/packages/design-system/"):
+                flags["design_system"] = True
+                flags["app"] = True
+                flags["website"] = True
+            elif path.startswith("ui/packages/app/") or path == "docs/human_app.html":
+                flags["app"] = True
+            elif path.startswith("ui/packages/website/"):
+                flags["website"] = True
+            elif path == "cli/package.json":
+                if is_pure_cli_pkg_bump():
+                    print(f"ci-changes: ignoring pure version-sync diff in {path}")
+                else:
+                    flags["cli"] = True
+                    flags["rust"] = True
+            elif path.startswith("cli/"):
+                flags["cli"] = True
+                # af_e2e's e2e shard builds and exercises cli/dist/bin/agentsfleet.js.
+                flags["rust"] = True
+            elif path.startswith("ui/agentsfleet.dev/"):
+                flags["installer"] = True
+
+        emit(flags)
+        PY

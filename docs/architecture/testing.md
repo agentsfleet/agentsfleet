@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-30
+verified: 2026-12-27
 executable: false
 ---
 
@@ -129,17 +129,17 @@ Add those tests to the override with `threads-required = "num-test-threads"` in 
 | Rust packages | `guffbolt` and `guffbolt-ai` | 99% for each package | `RUSTD_GUFFBOLT_FLOOR` in [`make/test-integration.mk`](../../make/test-integration.mk) |
 | TypeScript | `app`, `website`, `design-system`, `cli` | logic-bearing per-package floors (`website` 100%, `design-system` 100% / 98% branch, `app` 99.8% stmts / 99.9% branch / 99.7% funcs / 99.9% lines, `cli` 99.5% lines / 99.0% funcs); Codecov `typescript` 99.5% project and patch | Vitest (`vitest.config.ts` / `vite.config.ts`), `cli/scripts/enforce-coverage.mjs` (`cli/bunfig.toml`), and Codecov (`codecov.yml`, threshold 0) |
 
-Rust coverage combines unit and integration tests across eight shards. The shard names are `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon`, `e2e` and `guffbolt`.
+Rust coverage combines unit and integration tests across nine shards. The shard names are `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon-main`, `daemon`, `e2e` and `guffbolt`.
 
 If a runner test seems missing from `e2e`, check the three purpose-named KVM jobs (`kvm-runner-stream`, `kvm-runner-workflows`, and `kvm-recovery-drills`; local full run: `make test-coverage-kernel-kvm`). The `e2e` shard uses test names to exclude `af_e2e` suites that start a runner, which need Firecracker and `/dev/kvm`.
 
 Linux guest crates and sandbox conformance run in `kernel-sandbox-conformance` (`make test-coverage-kernel`). The reproducible toolbox rebuild and systemd startup check run in `kernel-toolbox-and-startup` (`make test-coverage-kernel-toolbox`). All five kernel jobs need root access, `/dev/kvm`, the toolbox image, the guest kernel and its initial filesystem (`initramfs`).
 
-CI runs the eight shards in parallel with `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>`. Each shard resets its test environment, runs `cargo llvm-cov` and writes `rustd/lcov-<shard>.info`. Rust's built-in runner, libtest, writes one profile per test binary.
+CI runs the nine shards in parallel with `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<SHARD>`. Each shard resets its test environment, runs `cargo llvm-cov` and writes `rustd/lcov-<SHARD>.info`. Rust's built-in runner, libtest, writes one profile per test binary.
 
-The `daemon` shard runs `test_integration_bus_exclusive` separately, one test at a time. To run all eight shards in sequence locally, use `make test-integration RUSTD_COVERAGE=1` without `RUSTD_SHARD`.
+The `daemon` shard runs `test_integration_bus_exclusive` separately, one test at a time. To run all nine shards in sequence locally, use `make test-integration RUSTD_COVERAGE=1` without `RUSTD_SHARD`.
 
-`make test-coverage-merge` combines the eight shard reports with all five kernel reports and checks coverage once. If the merge fails, check for a missing report or a report from another commit. Codecov displays `rust-afd` without a separate pass or fail status.
+`make test-coverage-merge` combines the nine shard reports with all five kernel reports and checks coverage once. If the merge fails, check for a missing report or a report from another commit. Codecov displays `rust-afd` without a separate pass or fail status.
 
 ### The wire
 

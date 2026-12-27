@@ -66,16 +66,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: detect
+        uses: ./.github/actions/ci-changes
+        with:
+          workflow-file: .github/workflows/test-unit-rustd.yml
+
   # The three shards restore the `rustd-unit-v2` key that warm-cache.yml saves
-  # whole from main with matching `CARGO_PROFILE_*_DEBUG=0` flags, so every
-  # shard reuses the warm dependency tree without disk bloat or a cold rebuild.
+  # whole from main with debuginfo disabled (`CARGO_PROFILE_{DEV,TEST}_DEBUG=0`)
+  # and `CARGO_INCREMENTAL=0`, cutting cache size roughly in half (~2.0 GiB ->
+  # ~900 MiB) so all three shards reuse cached dependencies safely on 4 CPUs
+  # without running out of disk or running `cargo clean`.
   # They never save: a shard that saved first would write a partial dependency
   # set under the shared key, and the others could not add theirs.
   test-unit-rustd-runner:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
+      CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -95,10 +114,14 @@ jobs:
         run: make test-unit-rust-runner
 
   test-unit-rustd-daemon:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
+      CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -118,10 +141,14 @@ jobs:
         run: make test-unit-rust-daemon
 
   test-unit-rustd-daemon-libs:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
+      CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
@@ -141,6 +168,8 @@ jobs:
         run: make test-unit-rust-daemon-libs
 
   test-miri-secret-wiping:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
       MIRI_TOOLCHAIN: nightly-2026-11-10
@@ -153,6 +182,8 @@ jobs:
         working-directory: rustd
 
   lint-rustd:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -181,15 +212,34 @@ jobs:
   # skipped required check as passing. Every job above still reports when one
   # fails, because nothing above depends on another.
   test-unit-rustd:
-    needs: [test-unit-rustd-runner, test-unit-rustd-daemon, test-unit-rustd-daemon-libs, test-miri-secret-wiping, lint-rustd]
+    needs: [changes, test-unit-rustd-runner, test-unit-rustd-daemon, test-unit-rustd-daemon-libs, test-miri-secret-wiping, lint-rustd]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Fail unless every needed job succeeded
+      - name: Fail unless every active Rust unit job succeeded
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUST_GATE: ${{ needs.changes.outputs.rust }}
+          RUNNER_RESULT: ${{ needs.test-unit-rustd-runner.result }}
+          DAEMON_RESULT: ${{ needs.test-unit-rustd-daemon.result }}
+          DAEMON_LIBS_RESULT: ${{ needs.test-unit-rustd-daemon-libs.result }}
+          MIRI_RESULT: ${{ needs.test-miri-secret-wiping.result }}
+          LINT_RESULT: ${{ needs.lint-rustd.result }}
         run: |
-          results='${{ join(needs.*.result, ' ') }}'
-          echo "needed job results: $results"
-          for result in $results; do
-            [ "$result" = "success" ] || { echo "✗ a needed job finished '$result'"; exit 1; }
+          [ "$CHANGES_RESULT" = "success" ] || { echo "✗ changes job finished '$CHANGES_RESULT'"; exit 1; }
+          if [ "$RUST_GATE" = "false" ]; then
+            echo "✓ [rustd] no Rust-affecting changes; unit, Miri, and lint-rustd skipped"
+            exit 0
+          fi
+          [ "$RUST_GATE" = "true" ] || { echo "✗ [rustd] invalid rust gate '$RUST_GATE'"; exit 1; }
+          for pair in \
+            "test-unit-rustd-runner:$RUNNER_RESULT" \
+            "test-unit-rustd-daemon:$DAEMON_RESULT" \
+            "test-unit-rustd-daemon-libs:$DAEMON_LIBS_RESULT" \
+            "test-miri-secret-wiping:$MIRI_RESULT" \
+            "lint-rustd:$LINT_RESULT"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            [ "$res" = "success" ] || { echo "✗ $name finished '$res'"; exit 1; }
           done
           echo "Rust lint, every unit shard and the Miri proof passed"

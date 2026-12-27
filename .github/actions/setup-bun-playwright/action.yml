@@ -1,22 +1,15 @@
 name: Set up Bun + Playwright browsers
 description: >
-  The one Bun + Playwright preamble every DEV acceptance job uses: pin Bun,
-  install dependencies BEFORE any secret is loaded (uniform posture — no
-  postinstall script ever sees a loaded secret), resolve the Playwright
-  version, restore the browser cache keyed on real inputs only, and install
-  Chromium (with system deps only on a cache miss). Extracted from three
-  near-identical copies in deploy-dev.yml; drift between them is what this
-  action exists to prevent.
+  The one Bun + Playwright preamble every browser lane uses: pin Bun, install
+  dependencies BEFORE any secret is loaded (uniform posture — no postinstall
+  script ever sees a loaded secret), resolve the Playwright version, restore
+  one shared Chromium cache keyed solely on OS, architecture, and Playwright
+  version (never `bun.lock`), verify binary + shared libraries via `ldd`, and
+  only install Chromium or system deps when missing.
 
 inputs:
   working-directory:
     description: Bun project directory (owns the Playwright dependency)
-    required: true
-  cache-prefix:
-    description: Cache key namespace (e.g. playwright-app, playwright-agentsfleet)
-    required: true
-  lock-file:
-    description: Lockfile path (from repo root) whose hash keys the cache
     required: true
 
 runs:
@@ -41,22 +34,44 @@ runs:
         echo "version=$PLAYWRIGHT_VERSION" >> "$GITHUB_OUTPUT"
       working-directory: ${{ inputs.working-directory }}
 
-    - name: Restore Playwright browser cache
+    - name: Restore shared Playwright browser cache
       id: playwright-cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/ms-playwright
-        # Real inputs only: the project's lockfile plus the Playwright version
-        # whose browser build the cache stores. Exact match or a fresh install
-        # — no fallback prefixes, never a silently stale partial restore.
-        key: ${{ runner.os }}-${{ inputs.cache-prefix }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles(inputs.lock-file) }}
+        # Key solely on OS + arch + Playwright version so unrelated bun.lock
+        # updates never invalidate the ~307 MiB browser binary and every app,
+        # website, CLI, and post-deploy lane shares one main-warmed cache.
+        key: playwright-chromium-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
 
-    - name: Install Playwright browsers
+    - name: Ensure Playwright Chromium and shared libraries are ready
       shell: bash
       run: |
-        if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-          bunx --bun --no-install playwright install chromium
+        set -euo pipefail
+        bin="$(bun -e 'import { chromium } from "@playwright/test"; console.log(chromium.executablePath());' 2>/dev/null || true)"
+        shell_bin="$(find "$HOME/.cache/ms-playwright" -maxdepth 4 -name 'chrome-headless-shell' -type f -executable 2>/dev/null | head -n 1 || true)"
+        if [ -n "$bin" ] && [ -x "$bin" ] && [ -n "$shell_bin" ]; then
+          ldd_out=""
+          if command -v ldd >/dev/null 2>&1; then
+            ldd_out="$(ldd "$bin" "$shell_bin" 2>&1 || true)"
+          fi
+          if [[ "$ldd_out" == *"=> not found"* ]]; then
+            echo "Chromium binaries restored from cache; installing missing shared libraries..."
+            bunx --bun --no-install playwright install-deps chromium
+          else
+            echo "Chromium binaries and shared libraries ready from cache: $bin"
+          fi
         else
+          echo "Chromium binary or headless shell missing from cache; installing with system deps..."
+          rm -rf "$HOME/.cache/ms-playwright"
           bunx --bun --no-install playwright install --with-deps chromium
         fi
       working-directory: ${{ inputs.working-directory }}
+
+    - name: Save shared Playwright browser cache on a miss
+      if: steps.playwright-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.playwright-cache.outputs.cache-primary-key }}

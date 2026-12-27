@@ -28,33 +28,47 @@ trap cleanup EXIT
 
 cat >"$stub_dir/op" <<'STUB'
 #!/usr/bin/env bash
-ref="${2:-}"
-if [ -n "${MISSING_REF:-}" ] && [ "$ref" = "$MISSING_REF" ]; then
-  exit 1
-fi
-if [ -n "${INVALID_URL_REF:-}" ] && [ "$ref" = "$INVALID_URL_REF" ]; then
-  printf 'not-a-url\n'
-  exit 0
-fi
-case "$ref" in
-  */issuer|*/grafana-url)
-    printf 'https://provider.example.test\n'
-    ;;
-  */discord-*-webhook/credential)
-    printf 'https://discord.example.test/%s\n' "${SECRET_SENTINEL:-stub-value}"
-    ;;
-  */migrator-connection-string)
-    printf 'postgres://migrator:%s@db.example.test:5432/agentsfleet?sslmode=verify-full\n' \
-      "${SECRET_SENTINEL:-stub-value}"
-    ;;
-  */api-connection-string)
-    printf 'postgres://api:%s@db.example.test:6432/agentsfleet?sslmode=verify-full\n' \
-      "${SECRET_SENTINEL:-stub-value}"
-    ;;
-  *)
-    printf '%s\n' "${SECRET_SENTINEL:-stub-value}"
-    ;;
+set -euo pipefail
+[ "${1:-}" = "item" ] && [ "${2:-}" = "get" ] || exit 2
+item="${3:-}"; vault=""
+shift 3
+while [ $# -gt 0 ]; do
+  case "$1" in --vault) vault="${2:-}"; shift 2 ;; *) shift ;; esac
+done
+case "$item" in
+  clerk-dev|clerk-prod) fields="issuer publishable-key secret-key webhook-secret" ;;
+  e2e-fixtures-email) fields="regular admin" ;;
+  agentsfleet-admin) fields="username credential" ;;
+  tailscale) fields="oauth-client-id oauth-secret" ;;
+  agentsfleet-runner-stream) fields="certificate-chain private-key ca-certificate server-name" ;;
+  cloudflare-r2) fields="account-id access-key-id secret-access-key bucket" ;;
+  planetscale-dev|planetscale-prod) fields="api-connection-string migrator-connection-string" ;;
+  nats-dev|nats-prod) fields="api-url" ;;
+  grafana-dev|grafana-prod) fields="otlp-endpoint instance-id api-key" ;;
+  toolbox-release-key) fields="private-key password" ;;
+  *) fields="credential" ;;
 esac
+printf '{"fields":['
+first=1
+for f in $fields; do
+  ref="op://$vault/$item/$f"
+  [ -n "${MISSING_REF:-}" ] && [ "$ref" = "$MISSING_REF" ] && continue
+  if [ -n "${INVALID_URL_REF:-}" ] && [ "$ref" = "$INVALID_URL_REF" ]; then
+    val="not-a-url"
+  else
+    case "$ref" in
+      */issuer|*/grafana-url) val="https://provider.example.test" ;;
+      */discord-*-webhook/credential) val="https://discord.example.test/${SECRET_SENTINEL:-stub-value}" ;;
+      */migrator-connection-string) val="postgres://migrator:${SECRET_SENTINEL:-stub-value}@db.example.test:5432/agentsfleet?sslmode=verify-full" ;;
+      */api-connection-string) val="postgres://api:${SECRET_SENTINEL:-stub-value}@db.example.test:6432/agentsfleet?sslmode=verify-full" ;;
+      *) val="${SECRET_SENTINEL:-stub-value}" ;;
+    esac
+  fi
+  [ "$first" -eq 1 ] || printf ','
+  first=0
+  printf '{"label":"%s","value":"%s"}' "$f" "$val"
+done
+printf ']}\n'
 STUB
 chmod +x "$stub_dir/op"
 

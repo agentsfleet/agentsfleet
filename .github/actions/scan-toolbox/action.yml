@@ -10,6 +10,23 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Compute Grype DB cache key
+      id: grype-day
+      shell: bash
+      run: |
+        echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+        echo "present=$(test -d "$RUNNER_TEMP/toolbox-grype-db" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore cached Grype vulnerability database
+      id: grype-cache
+      if: steps.grype-day.outputs.present != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/toolbox-grype-db
+        key: grype-db-v1-${{ steps.grype-day.outputs.day }}
+        restore-keys: |
+          grype-db-v1-
+
     - name: Scan with current vulnerability data
       shell: bash
       env:
@@ -26,3 +43,11 @@ runs:
         grype db update
         GRYPE_DB_AUTO_UPDATE=false grype "sbom:$OUTPUT_DIR/toolbox-$digest.sbom.spdx.json" \
           --only-fixed --fail-on critical -o table -o "json=$report"
+
+    - name: Save updated Grype vulnerability database
+      if: steps.grype-day.outputs.present != 'true' && steps.grype-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/toolbox-grype-db
+        key: ${{ steps.grype-cache.outputs.cache-primary-key }}

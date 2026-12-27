@@ -24,8 +24,6 @@ jobs:
       - uses: ./.github/actions/setup-bun-playwright
         with:
           working-directory: ui/packages/app
-          cache-prefix: playwright-app
-          lock-file: bun.lock
 
       - name: Build the command-line application before credentials
         run: bun install --frozen-lockfile && bun run build
