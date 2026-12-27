@@ -15,50 +15,94 @@ runs:
       shell: bash
       run: bash .github/actions/build-toolbox/install-tools.sh
 
+    # Match kernel-toolbox's builder package list so `build-release / toolbox`,
+    # `kernel-prepare`, and `warm-kernel-toolbox` share one content-addressed
+    # EROFS cache instead of maintaining duplicate ~400 MiB copies.
     - name: Fingerprint installed builder tools
       id: builder
       shell: bash
       run: |
-        fingerprint=$(dpkg-query -W -f="\${Package}=\${Version}\n" mmdebstrap erofs-utils debian-archive-keyring uidmap python3 curl | sha256sum | cut -d' ' -f1)
+        fingerprint=$(dpkg-query -W -f="\${Package}=\${Version}\n" mmdebstrap apt dpkg erofs-utils liblz4-1 debian-archive-keyring uidmap python3 curl jq | sha256sum | cut -d' ' -f1)
         echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    # The EROFS bytes depend only on the builder packages, build.sh, and
+    # manifest.txt — never on VERSION (only `.runner_versions` in the sidecar
+    # JSON carries VERSION, stamped below on every restore). Decoupling VERSION
+    # stops every release bump PR from rebuilding the toolbox from snapshot.debian.org.
+    - name: Restore the shared toolbox EROFS cache
       id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ inputs.output-dir }}
-        key: toolbox-amd64-v1-${{ steps.builder.outputs.fingerprint }}-${{ hashFiles('scripts/toolbox/build.sh', 'scripts/toolbox/manifest.txt', 'VERSION', '.github/actions/build-toolbox/action.yml', '.github/actions/toolbox-tools/action.yml') }}
+        path: ~/.cache/agentsfleet-toolbox
+        key: toolbox-erofs-amd64-v2-${{ steps.builder.outputs.fingerprint }}-${{ hashFiles('scripts/toolbox/build.sh', 'scripts/toolbox/manifest.txt') }}
 
     - name: Build from the pinned manifest on a cache miss
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      env:
-        OUTPUT_DIR: ${{ inputs.output-dir }}
       run: |
         set -euo pipefail
-        sudo make --no-print-directory toolbox-image TOOLBOX_DIR="$PWD/$OUTPUT_DIR"
-        sudo chown -R "$(id -u):$(id -g)" "$OUTPUT_DIR"
+        cache_dir="$HOME/.cache/agentsfleet-toolbox"
+        rm -rf "$cache_dir"
+        mkdir -p "$cache_dir"
+        sudo make --no-print-directory toolbox-image TOOLBOX_DIR="$cache_dir"
+        sudo chown -R "$(id -u):$(id -g)" "$cache_dir"
 
-    - name: Verify image identity and size on cache hits too
+    - name: Materialize image, stamp VERSION, and verify identity on cache hits too
       id: identity
       shell: bash
       env:
         OUTPUT_DIR: ${{ inputs.output-dir }}
       run: |
         set -euo pipefail
-        images=("$OUTPUT_DIR"/toolbox-*.erofs)
+        cache_dir="$HOME/.cache/agentsfleet-toolbox"
+        mkdir -p "$OUTPUT_DIR"
+        images=("$cache_dir"/toolbox-*.erofs)
         [ "${#images[@]}" = 1 ]
         image="${images[0]}"
         source deploy/baremetal/toolbox.sh
         digest="$(toolbox_digest_of "$image")"
         [ "$(sha256sum "$image" | cut -d' ' -f1)" = "$digest" ]
+        [ -f "$cache_dir/toolbox-$digest.json" ]
         # 500 MB, decimal, for the toolbox with Chromium, poppler-utils, and pandoc (Indy, Dec 18, 2026).
         [ "$(wc -c < "$image")" -le 500000000 ]
+        cp -f "$image" "$OUTPUT_DIR/toolbox-$digest.erofs"
+        ver="$(tr -d '[:space:]' < VERSION)"
+        jq --arg ver "$ver" '.runner_versions = [$ver]' "$cache_dir/toolbox-$digest.json" > "$OUTPUT_DIR/toolbox-$digest.json"
+        [ "$(stat -c %s "$OUTPUT_DIR/toolbox-$digest.json")" -le 2097152 ]
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+    - name: Save the shared toolbox EROFS cache on a miss
+      if: steps.cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/agentsfleet-toolbox
+        key: ${{ steps.cache.outputs.cache-primary-key }}
 
     - uses: ./.github/actions/toolbox-tools
 
+    # Cache the SBOM separately by image digest and Syft pin (~2 MiB) so
+    # repeated PR builds skip mounting the EROFS and re-running Syft while
+    # still running Grype against fresh vulnerability data below.
+    - name: Restore the cached SBOM for this toolbox digest
+      id: sbom-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/agentsfleet-toolbox-sbom
+        key: toolbox-sbom-amd64-v2-${{ steps.identity.outputs.digest }}-${{ hashFiles('.github/actions/build-toolbox/action.yml', '.github/actions/toolbox-tools/action.yml') }}
+
+    - name: Copy cached SBOM into output directory
+      if: steps.sbom-cache.outputs.cache-hit == 'true'
+      shell: bash
+      env:
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+        DIGEST: ${{ steps.identity.outputs.digest }}
+      run: |
+        set -euo pipefail
+        cp -f "$HOME/.cache/agentsfleet-toolbox-sbom/toolbox-$DIGEST.sbom.spdx.json" "$OUTPUT_DIR/toolbox-$DIGEST.sbom.spdx.json"
+
     - name: Write the SBOM over the image and its retained package records
-      if: steps.cache.outputs.cache-hit != 'true'
+      if: steps.sbom-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         OUTPUT_DIR: ${{ inputs.output-dir }}
@@ -134,6 +178,16 @@ runs:
         install -m 644 -o "$owner_uid" -g "$owner_gid" "$scratch/sbom.json" "$staged"
         mv "$staged" "$out/toolbox-$DIGEST.sbom.spdx.json"
         SCAN
+        mkdir -p "$HOME/.cache/agentsfleet-toolbox-sbom"
+        cp -f "$OUTPUT_DIR/toolbox-$DIGEST.sbom.spdx.json" "$HOME/.cache/agentsfleet-toolbox-sbom/toolbox-$DIGEST.sbom.spdx.json"
+
+    - name: Save the SBOM cache on a miss
+      if: steps.sbom-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/agentsfleet-toolbox-sbom
+        key: ${{ steps.sbom-cache.outputs.cache-primary-key }}
 
     - uses: ./.github/actions/scan-toolbox
       with:
