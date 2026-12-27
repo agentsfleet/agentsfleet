@@ -98,7 +98,7 @@ Person                                          Underneath
 | `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | EDIT, with the owner's approval | §2: the public check after a deploy |
 | `docs/AUTH.md` | EDIT | §1: what ends an app's access |
 | `.agents/skills/{aft-env,aft-readiness}/SKILL.md` | EDIT | §6: the AI app checks and the missing live cases |
-| `./VERSION`, `cli/package.json`, `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | the version on `main` plus 0.10, by the owner's rule: 0.480.0 |
+| `./VERSION`, `cli/package.json`, `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | the version on `main` plus 0.10, by the owner's rule: 0.490.0 |
 | The separate `agentsfleet/docs` repository, branch `chore/m275-mcp-server-changelog` | EDIT, landed before `M275_004`'s second PR merges, the one that carries its §1 | §5: the guide at `https://docs.agentsfleet.net/ai-apps`, and the changelog entry |
 
 ## Applicable Rules
@@ -386,4 +386,4 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 26, 2026: 11:55 PM IST (06:25 PM UTC)): "you are free to start" — context: Said on Dec 26, 2026 after PR 965 merged and after I said I would take it as the go-ahead for this spec, with version 0.460.0 first and a check before any sign-in or deploy workflow change. The tunnel config.yml, the deploy workflows and section 4 wait for the owner's yes
 - > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "dont merge your PR, since what you built in the UI is crap. And i will have codex redo it in my morning ensure you babysit and proceed. I want to know the problem statement for the UI and CLI so chatgpt codex an take over after yours is merged. So move the ui out of your scope." — context: The dashboard section, the consent page, the CLI and the aft-ui-audit row moved from M275_002 to M275_004
 - > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "or sorry merge you PR sans the UI change which goes in after your PR by Codex" — context: Corrects the first sentence of the quote above: M275_002's PR merges without the UI, and Codex builds M275_004 after it
-- > Owner (Indy, Dec 27, 2026: 03:57 AM IST (10:27 PM UTC)): "ensure the version is updated by + 0.10 (pull from latest main if another PR was merge), babysit _ version updated again to 0.10 of what in main" — context: Said on the night of Dec 26, 2026. Replaces the fixed 0.460.0. Pull requests 967 and 968 took 0.460.0 and 0.470.0 on main first, so this branch is 0.480.0
+- > Owner (Indy, Dec 27, 2026: 03:57 AM IST (10:27 PM UTC)): "ensure the version is updated by + 0.10 (pull from latest main if another PR was merge), babysit _ version updated again to 0.10 of what in main" — context: Said on the night of Dec 26, 2026. Replaces the fixed 0.460.0. Pull requests 967, 968 and 966 took 0.460.0, 0.470.0 and 0.480.0 on main first, so this branch is 0.490.0
