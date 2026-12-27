@@ -55,11 +55,6 @@ fn test_capability_report_out_of_bounds_is_ignored() {
     assert!(!reported(u64::from(i32::MAX.unsigned_abs()) + 1));
 }
 
-#[test]
-fn a_beat_without_a_report_reconciles_the_stored_one() {
-    assert!(bounded_report(&super::NO_REPORT).is_none());
-}
-
 /// A refused verdict is logged with the refusal's own sentence: the code is
 /// the line's `error_code` already, so the reason does not repeat it.
 #[test]

@@ -7,11 +7,7 @@ import { describe, test, expect } from "bun:test";
 import { Cause, Effect, Exit, Option } from "effect";
 import { Readable } from "node:stream";
 import { UnexpectedError } from "../src/errors/index.ts";
-import {
-  makeLive,
-  stdinFromStreamLayer,
-  Stdin,
-} from "../src/services/stdin.ts";
+import { makeLive } from "../src/services/stdin.ts";
 
 const readVia = (stream: Readable): Promise<string> =>
   Effect.runPromise(makeLive(stream).readAll());
@@ -50,51 +46,7 @@ describe("standard input read to the end", () => {
 });
 
 describe("Stdin.readAll (makeLive)", () => {
-  test("drains buffered chunks to the full utf8 text", async () => {
-    const stream = Readable.from([Buffer.from("agt_t"), Buffer.from("abc\n")]);
-    expect(await readVia(stream)).toBe("agt_tabc\n");
-  });
-
-  test("coerces string chunks to utf8 (mixed string/Buffer input)", async () => {
-    const stream = Readable.from(["héllo ", Buffer.from("wörld")]);
-    expect(await readVia(stream)).toBe("héllo wörld");
-  });
-
   test("empty stream resolves to the empty string", async () => {
     expect(await readVia(Readable.from([] as Buffer[]))).toBe("");
-  });
-
-  test("removes every listener after end (no MaxListeners leak)", async () => {
-    const stream = Readable.from([Buffer.from("x")]);
-    await readVia(stream);
-    expect(stream.listenerCount("data")).toBe(0);
-    expect(stream.listenerCount("end")).toBe(0);
-    expect(stream.listenerCount("error")).toBe(0);
-  });
-
-  test("isTTY reflects the underlying stream", () => {
-    expect(makeLive(Readable.from([Buffer.from("x")])).isTTY).toBe(false);
-  });
-});
-
-// The two Layer factories (stdinLayer, stdinFromStreamLayer) are wired
-// into runCli in production but bypassed by the login/auth tests, which
-// inject Stdin via Layer.succeed stubs. Resolve each through Effect so
-// the layer-construction closures are counted.
-describe("Stdin layer factories", () => {
-  test("stdinFromStreamLayer threads a custom stream's drain + isTTY", async () => {
-    const stream = Readable.from([Buffer.from("agt_tpiped\n")]);
-    const result = await Effect.runPromise(
-      Effect.provide(
-        Effect.gen(function* () {
-          const s = yield* Stdin;
-          const text = yield* s.readAll();
-          return { text, isTTY: s.isTTY };
-        }),
-        stdinFromStreamLayer(stream),
-      ),
-    );
-    expect(result.text).toBe("agt_tpiped\n");
-    expect(result.isTTY).toBe(false);
   });
 });

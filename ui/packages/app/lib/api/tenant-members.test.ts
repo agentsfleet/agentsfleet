@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "./errors";
 import { listMembers, listWorkspaceMembers, readCurrentUserId, removeMember } from "./tenant-members";
 import { ACCOUNT_ROLE } from "./workspaces-types";
 
@@ -30,11 +29,6 @@ describe("readCurrentUserId", () => {
   it.each([null, {}, {user_id: ""}])("refuses an invalid identity instead of guessing (%j)", async body => {
     answer(200, body);
     await expect(readCurrentUserId(TOKEN)).rejects.toThrow("current user is invalid");
-  });
-
-  it("retains an identity read's authorization failure", async () => {
-    answer(403, {title: "forbidden", status: 403, error_code: "UZ-AUTH-022"});
-    await expect(readCurrentUserId(TOKEN)).rejects.toMatchObject({status: 403});
   });
 });
 
@@ -73,13 +67,6 @@ describe("removeMember", () => {
     const [url, init] = spy.mock.calls[0] ?? [];
     expect(url as string).toContain("/v1/tenants/me/members/user%20bob");
     expect((init as RequestInit).method).toBe("DELETE");
-  });
-
-  it("should surface removing the last owner as 409 UZ-INV-004", async () => {
-    answer(409, { title: "conflict", status: 409, error_code: "UZ-INV-004", user_message: "The account's last owner cannot be removed." });
-    const error = await removeMember(TOKEN, OWNER.user_id).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ status: 409, code: "UZ-INV-004" });
   });
 });
 

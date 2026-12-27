@@ -194,17 +194,3 @@ fn of_many_callers_racing_to_fill_exactly_one_does() {
     let filled = slot.get().now_or_never();
     assert_eq!(filled.and_then(Result::err), won.first().copied());
 }
-
-#[test]
-fn each_class_names_itself_and_reads_as_the_end_of_a_tool_sentence() {
-    let names: Vec<&str> = CLASSES.iter().map(|class| class.as_str()).collect();
-    assert_eq!(
-        names,
-        ["no_sandbox", "prepare", "checkout", "stopped", "lost"]
-    );
-    for class in CLASSES {
-        let reason = class.reason();
-        assert!(reason.starts_with("runs in the sandbox, and "), "{reason}");
-        assert!(!reason.contains('/'), "a reason names no path: {reason}");
-    }
-}

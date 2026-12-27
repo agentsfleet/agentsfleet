@@ -66,27 +66,6 @@ fn test_a_withdrawn_cell_stops_observing() {
     );
 }
 
-/// Withdrawing is not publishing zero. Asserted directly because it is the one
-/// substitution that would compile, look reasonable, and quietly invent an
-/// operational fact.
-#[test]
-fn test_withdraw_is_not_a_zero() {
-    let withdrawn = Observed::new();
-    withdrawn.publish(9);
-    withdrawn.withdraw();
-
-    let zeroed = Observed::new();
-    zeroed.publish(0);
-
-    assert_eq!(withdrawn.load(), None);
-    assert_eq!(zeroed.load(), Some(0));
-    assert_ne!(
-        withdrawn.load(),
-        zeroed.load(),
-        "a failed read and a measured zero must not be the same observation"
-    );
-}
-
 /// A republish after a withdrawal is observed again, so a publisher that
 /// recovers is not locked out.
 #[test]

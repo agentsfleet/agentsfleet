@@ -34,8 +34,9 @@ import { reportsOwnRun } from "../../activity/replies/fleetReplyMessage";
 import { FleetConversationLayout } from "../../shared/summary/FleetWorkSidebar";
 import { FleetThreadViewport } from "./FleetThreadViewport";
 import { FleetScopeProvider } from "../stream/FleetScope";
+import { TaskRepliesEnabled } from "@/components/domain/tasks/TaskReply";
 import { FleetDurableTaskProvider } from "../../tasks/FleetTaskProvider";
-import { DurableTaskPanel } from "../../tasks/TaskPanel";
+import { DurableTaskPanel } from "@/components/domain/tasks/TaskPanel";
 import { FLEET_CHAT_CONFIG } from "../../activity/tools/FleetToolRegistry";
 import { useFleetListRefresh } from "./use-fleet-list-refresh";
 import type { BindFleetQuestion } from "../../approvals/FleetQuestion";
@@ -107,11 +108,13 @@ function OwnedFleetThread(props: FleetThreadProps) {
           <SenderNamesProvider names={names}>
             <FleetThreadPanel>
               <FleetDurableTaskProvider files={files} workspaceId={props.workspaceId} fleetId={props.fleetId} subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} schedules={props.schedules} approvals={props.approvals} approvalRevision={stream.approvalsSeq} readOnly={props.archived} hasEarlier={hasEarlier}>
+              <TaskRepliesEnabled value={Boolean(durableTaskSubject && !props.archived && !answeringQuestion)}>
               <FleetConversationLayout work={work}><FleetThreadViewport schedulesInSummary={Boolean(props.lists)} modelLabel={props.modelLabel}
                 archived={props.archived} bindQuestion={bindQuestion} answeringQuestion={answeringQuestion} historyFailed={historyFailed} historyRecovery={stream.historyRecovery}
                 turnsCount={stream.turns.length} connectionStatus={connectionStatus}
                 onRetry={stream.retryConnection} pending={ledger.pending} onResend={delivery.resend} forwarded={delivery.forwarded} onOpenAddressedChat={openFleet}
                 heldFilesFor={delivery.heldFilesFor} onDismiss={delivery.dismiss} onRestored={delivery.noteRestored} onDraft={delivery.noteDraft} turnStop={turnStop} /></FleetConversationLayout>
+              </TaskRepliesEnabled>
               </FleetDurableTaskProvider>
             </FleetThreadPanel>
           </SenderNamesProvider>

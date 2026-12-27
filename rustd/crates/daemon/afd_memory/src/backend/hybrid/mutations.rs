@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use sqlx::{Acquire as _, PgConnection};
 
 use super::store::{PreparedMutation, acquire, db_err};
-use crate::backend::{BackendError, MemoryScope};
+use crate::backend::{BackendError, IngestClaim, MemoryScope};
 use crate::window::SEMANTIC_CATEGORY;
 
 const INSERT_FACT: &str = include_str!("sql/insert_fact.sql");
@@ -16,7 +16,7 @@ const UPDATE_FACT: &str = include_str!("sql/update_fact.sql");
 const DELETE_FACT: &str = include_str!("sql/delete_fact.sql");
 
 /// Commits all reconciled `ADD`/`UPDATE`/`DELETE` mutations in one transaction
-/// using at most three batched statements (one per operation kind).
+/// with one batch per operation kind. Queued turns must still own their claim.
 ///
 /// Each fact is dated `settled_at`, when its turn settled, and none that a later
 /// turn has written since is changed. Earlier turns still to be saved are told
@@ -27,15 +27,12 @@ pub(super) async fn apply_mutations(
     scope: &MemoryScope,
     mutations: Vec<PreparedMutation>,
     settled_at: Timestamp,
+    claim: Option<&IngestClaim>,
 ) -> Result<(), BackendError> {
     if mutations.is_empty() {
         return Ok(());
     }
-    let MutationBatches {
-        inserts,
-        updates,
-        deletes,
-    } = partition_mutations(entropy, mutations, settled_at)?;
+    let (inserts, updates, deletes) = batches(entropy, mutations, settled_at)?;
     let mut connection = acquire(database).await?;
     let mut tx = connection.begin().await.map_err(db_err)?;
     let exists: Option<i32> = sqlx::query_scalar(crate::sql::LOCK_FLEET_KEY_SHARE)
@@ -57,34 +54,42 @@ pub(super) async fn apply_mutations(
         .map_err(db_err)?;
     let ts = jiff_sqlx::ToSqlx::to_sqlx(settled_at);
     if !inserts.ids.is_empty() {
-        insert_facts(&mut tx, scope, &inserts, ts).await?;
+        inserts.insert(&mut tx, scope, ts).await.map_err(db_err)?;
     }
     if !updates.ids.is_empty() {
-        update_facts(&mut tx, scope, &updates, ts).await?;
+        updates.update(&mut tx, scope, ts).await?;
     }
     if !deletes.is_empty() {
         delete_facts(&mut tx, scope, &deletes, settled_at).await?;
+    }
+    // Lock entries before jobs, just as forget does. A stale reply must roll
+    // back the entire batch, including fresh keys, before any reader sees it.
+    // The worker then releases the moved claim through complete.sql.
+    if let Some(claim) = claim
+        && sqlx::query(crate::ingest::sql::LOCK_CLAIM)
+            .bind(&claim.job_id)
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(claim.claimed_at))
+            .bind(&scope.fleet_id)
+            .bind(&scope.workspace_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?
+            .is_none()
+    {
+        tracing::debug!(event = "memory_ingest_claim_superseded");
+        return tx.rollback().await.map_err(db_err);
     }
     tx.commit().await.map_err(db_err)?;
     Ok(())
 }
 
-struct MutationBatches {
-    inserts: FactBatch,
-    updates: FactBatch,
-    deletes: Vec<Uuid7>,
-}
-
-fn partition_mutations(
+fn batches(
     entropy: &Entropy,
     mutations: Vec<PreparedMutation>,
     settled_at: Timestamp,
-) -> Result<MutationBatches, BackendError> {
-    let mut batches = MutationBatches {
-        inserts: FactBatch::default(),
-        updates: FactBatch::default(),
-        deletes: Vec::new(),
-    };
+) -> Result<(FactBatch, FactBatch, Vec<Uuid7>), BackendError> {
+    let (mut inserts, mut updates, mut deletes) =
+        (FactBatch::default(), FactBatch::default(), Vec::new());
     for mutation in mutations {
         match mutation {
             PreparedMutation::Insert {
@@ -95,62 +100,18 @@ fn partition_mutations(
                 let id = entropy
                     .uuid7(settled_at)
                     .map_err(|err| BackendError::Unavailable(err.to_string()))?;
-                batches.inserts.push(id, true, content, shared, embedding);
+                inserts.push(id, true, content, shared, embedding);
             }
             PreparedMutation::Update {
                 id,
                 content,
                 embedding,
                 shared,
-            } => batches.updates.push(id, false, content, shared, embedding),
-            PreparedMutation::Delete { id } => batches.deletes.push(id),
+            } => updates.push(id, false, content, shared, embedding),
+            PreparedMutation::Delete { id } => deletes.push(id),
         }
     }
-    Ok(batches)
-}
-
-async fn insert_facts(
-    connection: &mut PgConnection,
-    scope: &MemoryScope,
-    inserts: &FactBatch,
-    ts: jiff_sqlx::Timestamp,
-) -> Result<(), BackendError> {
-    sqlx::query(INSERT_FACT)
-        .bind(&inserts.ids)
-        .bind(&scope.fleet_id)
-        .bind(&scope.workspace_id)
-        .bind(&inserts.keys)
-        .bind(&inserts.contents)
-        .bind(SEMANTIC_CATEGORY)
-        .bind(&inserts.shared)
-        .bind(&inserts.embeddings)
-        .bind(&inserts.hashes)
-        .bind(ts)
-        .execute(connection)
-        .await
-        .map_err(db_err)?;
-    Ok(())
-}
-
-async fn update_facts(
-    connection: &mut PgConnection,
-    scope: &MemoryScope,
-    updates: &FactBatch,
-    ts: jiff_sqlx::Timestamp,
-) -> Result<(), BackendError> {
-    sqlx::query(UPDATE_FACT)
-        .bind(&updates.ids)
-        .bind(&scope.fleet_id)
-        .bind(&scope.workspace_id)
-        .bind(&updates.contents)
-        .bind(&updates.shared)
-        .bind(&updates.embeddings)
-        .bind(&updates.hashes)
-        .bind(ts)
-        .execute(connection)
-        .await
-        .map_err(db_err)?;
-    Ok(())
+    Ok((inserts, updates, deletes))
 }
 
 /// Deletes the facts `ids`, and tells the earlier turns still to be saved what
@@ -206,6 +167,49 @@ impl FactBatch {
         self.shared.push(shared);
         self.embeddings.push(embedding);
     }
+
+    async fn insert(
+        &self,
+        connection: &mut PgConnection,
+        scope: &MemoryScope,
+        ts: jiff_sqlx::Timestamp,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(INSERT_FACT)
+            .bind(&self.ids)
+            .bind(&scope.fleet_id)
+            .bind(&scope.workspace_id)
+            .bind(&self.keys)
+            .bind(&self.contents)
+            .bind(SEMANTIC_CATEGORY)
+            .bind(&self.shared)
+            .bind(&self.embeddings)
+            .bind(&self.hashes)
+            .bind(ts)
+            .execute(connection)
+            .await?;
+        Ok(())
+    }
+
+    async fn update(
+        &self,
+        connection: &mut PgConnection,
+        scope: &MemoryScope,
+        ts: jiff_sqlx::Timestamp,
+    ) -> Result<(), BackendError> {
+        sqlx::query(UPDATE_FACT)
+            .bind(&self.ids)
+            .bind(&scope.fleet_id)
+            .bind(&scope.workspace_id)
+            .bind(&self.contents)
+            .bind(&self.shared)
+            .bind(&self.embeddings)
+            .bind(&self.hashes)
+            .bind(ts)
+            .execute(connection)
+            .await
+            .map_err(db_err)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -218,10 +222,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn partition_mutations_reports_unavailable_when_entropy_fails() {
+    fn batches_reports_unavailable_when_entropy_fails() {
         let (entropy, ctrl) = Entropy::new_mocked();
         ctrl.fail_next();
-        let err = partition_mutations(
+        let err = batches(
             &entropy,
             vec![PreparedMutation::Insert {
                 content: "fact".into(),

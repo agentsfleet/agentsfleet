@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { errorOf as rejectionOf } from "./error-of.ts";
 
 import { ClerkRequestError } from "./clerk-request.ts";
 import {
@@ -79,15 +80,6 @@ function aggregateOf(error: unknown): AggregateError {
 function clerkErrorOf(error: unknown): ClerkRequestError {
   if (!(error instanceof ClerkRequestError)) throw new Error(`expected a ClerkRequestError, got ${String(error)}`);
   return error;
-}
-
-async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (error: unknown) {
-    return error;
-  }
-  throw new Error("expected a rejection");
 }
 
 beforeEach(() => {

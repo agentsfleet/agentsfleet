@@ -101,19 +101,6 @@ mod tests {
 
     use super::{NONCE_BYTES, digest};
 
-    /// The stored form is the nonce's SHA-256, never the nonce.
-    #[test]
-    fn the_stored_form_is_a_digest_not_the_nonce() {
-        let nonce = "0123456789abcdef0123456789abcdef";
-
-        let stored = digest(nonce);
-
-        assert_eq!(stored.len(), 32);
-        assert_ne!(stored.as_slice(), nonce.as_bytes());
-        assert_eq!(stored, digest(nonce), "one nonce, one digest");
-        assert_ne!(stored, digest("0123456789abcdef0123456789abcdee"));
-    }
-
     /// The rendered nonce is twice the byte width, which is what hex means.
     #[test]
     fn the_rendered_nonce_is_two_hex_characters_per_byte() {

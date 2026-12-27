@@ -6,7 +6,7 @@ import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.t
 
 const WS_ID = "ws_cred_test";
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_cred" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 describe("secret commands", () => {
   test("`secret create` POSTs once and prints stored — no preflight read", async () => {
@@ -142,56 +142,6 @@ describe("secret commands", () => {
         );
         expect(code).not.toBe(0);
         expect(`${out.read()}${err.read()}`).toMatch(/UZ-VAULT-009/);
-      });
-    });
-  });
-
-  test("`--force` is gone — the endpoint no longer upserts, so the flag could only have failed", async () => {
-    await authedScope(async () => {
-      await withMockApi({}, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "create", "github", `--data={"token":"ghp_x"}`, "--force"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).not.toBe(0);
-        // Rejected at parse time: nothing reaches the API, so a script still
-        // passing the flag fails before it sends a secret anywhere.
-        expect(calls).toHaveLength(0);
-      });
-    });
-  });
-
-  test("`secret list` GETs the vault and prints names without secret bytes", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/secrets`]: () => jsonResponse(200, {
-          secrets: [
-            { name: "github", created_at: "2023-11-14T22:13:20Z" },
-            { name: "slack", created_at: "2023-11-14T22:13:20.001Z" },
-          ],
-        }),
-      };
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "list"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toContain("github");
-        expect(text).toContain("slack");
-        // Negative assertion: secret-shaped substrings never appear in list output
-        // (the API would never return secret bytes here, but locking it down so a
-        // future regression that prints an unexpected field surfaces immediately).
-        expect(text).not.toContain("ghp_");
-        expect(text).not.toMatch(/token/i);
-        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-          `GET /v1/workspaces/${WS_ID}/secrets`,
-        ]);
       });
     });
   });

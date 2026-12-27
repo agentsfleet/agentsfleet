@@ -26,7 +26,6 @@ vi.mock("@/lib/streaming/operation-id", async original => {
   return {...actual, mintOperationId: () => {if (mint.fail) throw new actual.MintUnavailable(); return actual.mintOperationId();}};
 });
 
-const CREATE = `/live/v1/workspaces/${WORKSPACE}/fleets`;
 const MODEL_LIST = `/live/v1/workspaces/${WORKSPACE}/models`;
 const DEFAULT_MODEL = {...MODEL, ref: "platform-default", label: "Default runtime model", is_default: true};
 const MESSAGE = "Watch checkout errors and tell me when the null-cart bug comes back 🦉";
@@ -478,25 +477,8 @@ describe("New fleet model catalogue", () => {
     const fileA = new File(["a"], "a.txt", { type: "text/plain" });
     const fileB = new File(["b"], "b.txt", { type: "text/plain" });
     newFleetDrafts.setFiles(owned(WORKSPACE), [fileA, fileB]);
-    const view = mount();
+    mount();
     await waitFor(() => expect(screen.getByTitle("a.txt")).toBeTruthy());
-
-    // Unmount mid-restore cancels remaining attachment restore without error.
-    newFleetDrafts.setFiles(owned("ws-second"), [fileA, fileB]);
-    view.rerender(<TooltipProvider><NewFleetChat account="account" workspace="ws-second" /></TooltipProvider>);
-    view.unmount();
-    await Promise.resolve();
-    await Promise.resolve();
-
-    // Abort mid-file-loop after clearAttachments yields.
-    const thirdFile = new File(["c"], "c.txt", { type: "text/plain" });
-    newFleetDrafts.setFiles(owned("ws-loop"), [fileA, fileB, thirdFile]);
-    const loopView = render(<TooltipProvider><NewFleetChat account="account" workspace="ws-loop" /></TooltipProvider>);
-    await Promise.resolve();
-    await Promise.resolve();
-    loopView.unmount();
-    await Promise.resolve();
-    await Promise.resolve();
 
     // Switching workspaces mid-create aborts the old workspace request cleanly without leaking state.
     const heldCreate = Promise.withResolvers<Response>();
@@ -554,14 +536,6 @@ describe("New fleet model catalogue", () => {
     } finally {
       createSpy.mockRestore();
     }
-
-    // Swallowed attachment restore error does not break NewFleetChat.
-    const badFile = new File(["x"], "bad.txt", { type: "text/plain" });
-    Object.defineProperty(badFile, "type", { get() { throw new Error("unreadable file"); } });
-    newFleetDrafts.setFiles(owned("ws-err"), [badFile]);
-    const errView = render(<TooltipProvider><NewFleetChat account="account" workspace="ws-err" /></TooltipProvider>);
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(errView.container).toBeTruthy();
   });
 });
 

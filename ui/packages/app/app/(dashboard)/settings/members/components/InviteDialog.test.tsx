@@ -31,7 +31,6 @@ const CLOSE = "Close";
 const DONE = "Done";
 const INVITE_READY = "invite-ready";
 const INVITE_LINK = "Invite link";
-const ENTER_AN_ADDRESS = "Enter an email address";
 const DUPLICATE_REFUSED = { ok: false, status: 409, errorCode: "UZ-INV-003", error: "That address already has a pending invite." };
 
 afterEach(() => {

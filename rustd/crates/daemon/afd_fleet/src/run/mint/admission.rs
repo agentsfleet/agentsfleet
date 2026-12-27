@@ -29,7 +29,9 @@ impl RunService {
     ) -> Result<Minted> {
         let credential = self.broker.apps().resolve(app);
 
-        Self::admit_mint(scope, app)?;
+        // Refuse a restricted app before opening the organization's vault.
+        // Even reading the stored handle requires admission.
+        check_unrestricted(scope, app)?;
 
         let handle = self.handle(scope, app).await?;
         self.admit_handle(scope, app, &handle).await?;
@@ -45,12 +47,6 @@ impl RunService {
         let minted = accept(self.broker.mint(ask).await, credential)?;
         self.persist_rotation(scope, app, &handle, &minted).await;
         Ok(minted)
-    }
-
-    /// Refuses any app that has an active restriction on this fleet before
-    /// touching the organization vault.
-    fn admit_mint(scope: &MintScope, app: &str) -> Result<()> {
-        check_unrestricted(scope, app)
     }
 
     async fn handle(&self, scope: &MintScope, app: &str) -> Result<Value> {

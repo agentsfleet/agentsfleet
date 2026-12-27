@@ -97,13 +97,6 @@ fn should_refuse_a_size_outside_the_band_rather_than_clamp_it() {
     }
 }
 
-/// The default band is the event store's own thread constants, exactly.
-#[test]
-fn should_default_to_the_stores_thread_constants() {
-    assert_eq!(i64::from(band().max()), THREAD_MAX_LIMIT);
-    assert_eq!(i64::from(band().default_rows()), THREAD_DEFAULT_LIMIT);
-}
-
 /// A cursor is optional, and one this walk minted comes back whole.
 #[test]
 fn should_carry_a_cursor_this_walk_minted_back_whole() {

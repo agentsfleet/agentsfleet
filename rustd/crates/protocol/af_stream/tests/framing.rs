@@ -203,7 +203,9 @@ async fn maximum_payload_round_trips_without_crossing_its_allocation_bound() -> 
     let value = "x".repeat(MESSAGE_BYTES_MAX - 2);
     let frame = fixture.encode(&value, StreamKind::Reports).await?;
     assert_eq!(frame.as_bytes().len(), MESSAGE_BYTES_MAX);
-    let (mut output, input) = tokio::io::duplex(1024);
+    // 64 KiB pipe still streams 512 chunks across the 32 MiB bound without
+    // spending 32,768 tiny async hops racing the real-clock frame deadline.
+    let (mut output, input) = tokio::io::duplex(64 * 1024);
     let mut reader = fixture.reader(input, StreamKind::Reports);
     let ((), received) = tokio::try_join!(
         write(&mut output, &frame, &fixture.stop, Fixture::deadline()),

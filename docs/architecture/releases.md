@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-16
+verified: 2026-12-27
 executable: false
 ---
 
@@ -50,7 +50,7 @@ Shipping the same files lets you trace a production failure back to the exact bu
 | Workflow | Job | What it does |
 |---|---|---|
 | `test.yml` | `build-release` | Calls `build-release.yml`. The overall `test` job requires that build to pass. |
-| `build-release.yml` | `linux`, `toolbox`, `guest`, `assemble` | Builds the release files and uploads them as `release-<tree>`, with the commit the binaries report |
+| `build-release.yml` | `linux`, `linux-guest`, `toolbox`, `guest`, `assemble` | Builds the release files and uploads them as `release-<tree>`, with the commit the binaries report |
 | `deploy-dev-build.yml` | `promote`, `result` | Downloads `release-<tree>` from the newest successful `test.yml` run, rescans, signs, archives and publishes the image |
 | `deploy-dev.yml` | `qualify-release` and the deploy jobs | Deploys and runs acceptance; `qualify-release` runs only when every gate passed and uploads `release-dev-<tree>` |
 | `deploy-dev-fly.yml` | `deploy-fly` | Deploys the exact image by the digest the promotion published |

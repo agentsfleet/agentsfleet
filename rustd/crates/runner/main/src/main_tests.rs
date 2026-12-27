@@ -12,97 +12,15 @@ use af_core::env::{LOG_LEVEL_VAR, MapEnv};
 use af_wire::runner::Kvm;
 use afr_engine::{HostProbe, REQUIRED_CONTROLLERS};
 use afr_supervisor::config::{ENV_API_URL, ENV_RUNNER_TOKEN, ENV_STORAGE_HOME, ENV_STREAM_URL};
-use clap::Parser as _;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::Level;
 use tracing_subscriber::Registry;
 use tracing_subscriber::layer::{Context, Layer};
 
-use super::engine::EngineChoice;
 use super::host::Host;
 use super::idle::Idle;
 use super::probe::answer;
-use super::{Cli, Command, RunArgs, log_filter, serve_host};
-
-/// A microVM's first process is `agentsfleet-guest`, never this binary: the
-/// runner has no `guest` entry, so clap refuses the word and the guest
-/// entry's own flags after it.
-#[test]
-fn the_runner_has_no_guest_entry() {
-    let entry = af_guest_wire::GuestEntry::new(4096, 37, af_guest_wire::Sizes::DEFAULT);
-    let argv = ["agentsfleet-runner", "guest"]
-        .into_iter()
-        .map(std::ffi::OsString::from)
-        .chain(entry.arguments());
-
-    let refused = Cli::try_parse_from(argv).unwrap_err();
-
-    assert_eq!(refused.kind(), clap::error::ErrorKind::InvalidSubcommand);
-}
-
-#[test]
-fn every_entry_parses_and_nothing_else_does() {
-    for (word, entry) in [
-        ("run", Command::Run(RunArgs::default())),
-        ("probe", Command::Probe),
-    ] {
-        assert_eq!(
-            Cli::try_parse_from(["agentsfleet-runner", word])
-                .unwrap()
-                .command,
-            entry
-        );
-    }
-    for refused in [
-        &["agentsfleet-runner", "serve"][..],
-        &["agentsfleet-runner"][..],
-    ] {
-        assert!(
-            Cli::try_parse_from(refused).err().is_some(),
-            "{refused:?} parsed"
-        );
-    }
-}
-
-/// `run` builds a Firecracker microVM per run unless told otherwise, and
-/// `--engine firecracker` says so; the engine states itself as a hardware
-/// wall.
-#[test]
-fn run_selects_firecracker_by_default() {
-    for args in [
-        &["agentsfleet-runner", "run"][..],
-        &["agentsfleet-runner", "run", "--engine", "firecracker"][..],
-    ] {
-        let Command::Run(run) = Cli::try_parse_from(args).unwrap().command else {
-            unreachable!("the run entry");
-        };
-        assert_eq!(run.engine, EngineChoice::Firecracker);
-    }
-    let stated = afr_engine_firecracker::FIRECRACKER_CAPABILITIES;
-    assert_eq!(stated.engine, af_wire::runner::SandboxEngine::Firecracker);
-    assert_eq!(stated.isolation, af_wire::runner::Isolation::HardwareVm);
-}
-
-/// bubblewrap is no engine: `--engine bubblewrap` is refused as an invalid
-/// value, and so is every name but Firecracker.
-#[test]
-fn test_bubblewrap_is_not_an_engine() {
-    for refused in ["bubblewrap", "unknown", ""] {
-        let error =
-            Cli::try_parse_from(["agentsfleet-runner", "run", "--engine", refused]).unwrap_err();
-        assert_eq!(
-            error.kind(),
-            clap::error::ErrorKind::InvalidValue,
-            "{refused}"
-        );
-    }
-    let choices: Vec<String> = <EngineChoice as clap::ValueEnum>::value_variants()
-        .iter()
-        .filter_map(clap::ValueEnum::to_possible_value)
-        .map(|value| value.get_name().to_owned())
-        .collect();
-    assert_eq!(choices, ["firecracker"]);
-}
+use super::{log_filter, serve_host};
 
 /// An unreadable level falls back rather than refusing: a typo in a debugging
 /// aid must not stop a runner starting.

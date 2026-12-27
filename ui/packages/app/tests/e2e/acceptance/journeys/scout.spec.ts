@@ -225,6 +225,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     expect(calls[clicked]?.sources).toContainEqual({ url: DESTINATION, title: TITLE });
     expect(browserTurn.response_text).toContain(TITLE);
 
+    // Completion can precede file delivery. Match the ready link to its turn and tool receipt.
     const turnId = browserTurn.turn_id;
     await page.reload();
     const link = page.getByRole("log", { name: "Chat" })
@@ -236,12 +237,19 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     const file = ArtifactSchema.array().parse(delivered?.artifacts).find((item) =>
       href === `/live${artifactPath({ workspaceId, fleetId, turnId, artifactId: item.id })}`);
     if (!file?.available) throw new Error("The browser turn did not publish the requested PNG");
+    expect(path.posix.basename(file.reference)).toBe("screenshot.png");
+    expect(calls[shot]?.output_head).toContain(`(${file.size_bytes} bytes, image/png)`);
     const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
     expect(download.suggestedFilename()).toBe("screenshot.png");
     const bytes = readFileSync(await download.path());
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    await test.info().attach("screenshot-integrity", {
+      contentType: "application/json",
+      body: JSON.stringify({ expected: { size: file.size_bytes, sha256: file.sha256 }, downloaded: { size: bytes.length, sha256 } }),
+    });
     expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
     expect(bytes.length).toBe(file.size_bytes);
-    expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
+    expect(sha256).toBe(file.sha256);
   });
 
   test(proof(4), async () => {

@@ -153,7 +153,7 @@ export function composeEnv(fields, parentEnv = process.env) {
     // specs that assert unauthenticated behaviour — green on a clean runner,
     // red on any working machine. Default every spawn to its own empty store;
     // the specs that need a shared one already pass their own here.
-    AGENTSFLEET_STATE_DIR: mkdtempSync(path.join(os.tmpdir(), "agentsfleet-acceptance-")),
+    AGENTSFLEET_STATE_DIR: fields.AGENTSFLEET_STATE_DIR ?? mkdtempSync(path.join(os.tmpdir(), "agentsfleet-acceptance-")),
   };
   for (const name of PROXY_ENV_NAMES) {
     if (parentEnv[name] !== undefined) env[name] = parentEnv[name];

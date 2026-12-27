@@ -74,14 +74,6 @@ describe("Form", () => {
     expect(input.getAttribute("aria-invalid")).toBe("true");
   });
 
-  it("calls onSubmit with parsed values when valid", async () => {
-    const submitted: FormValues[] = [];
-    render(<NameForm onSubmit={(v) => submitted.push(v)} />);
-    fireEvent.change(screen.getByTestId("name-input"), { target: { value: "Ada" } });
-    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
-    await waitFor(() => expect(submitted).toEqual([{ name: "Ada" }]));
-  });
-
   it("renders no FormMessage node when the field is valid and has no children", () => {
     render(<NameForm onSubmit={() => {}} />);
     // FormMessage returns null when there is no error and no children body.

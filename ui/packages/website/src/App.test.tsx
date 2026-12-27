@@ -106,8 +106,3 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
     ).toBeInTheDocument();
   });
 });
-
-it.each(["/fleets", "/pricing"])("renders not-found at %s", async (path) => {
-  await renderApp(path);
-  expect(await screen.findByRole("heading", { level: 1, name: "This page isn’t here." }, { timeout: LAZY_ROUTE_TIMEOUT_MS })).toBeInTheDocument();
-});

@@ -4,9 +4,13 @@ name: warm-cache
 # shards save only on it. No workflow ran a pull request's selections on main,
 # so a new branch started every Rust lane from a cold cache. This job runs on
 # main and compiles the unit shards' test binaries without executing them, so
-# the shared `rustd-unit` cache is saved there for pull requests to restore.
+# the shared `rustd-unit-v2` cache is saved there for pull requests to restore.
 #
 # It compiles and never runs a test: a second test run on main buys nothing.
+# `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` match
+# `test-unit-rustd.yml` and `test-integration-rustd.yml`: stripping DWARF halves
+# `target/debug` on the runner disk and speeds cache restore/save without
+# weakening any unit assertion.
 on:
   push:
     branches: [main]
@@ -22,6 +26,11 @@ concurrency:
 jobs:
   warm-rustd-unit:
     runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -34,7 +43,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd
-          shared-key: rustd-unit
+          shared-key: rustd-unit-v2
           save-if: true
 
       # make build-test-unit-rust compiles through cargo-nextest, at the
@@ -105,32 +114,39 @@ jobs:
       - name: Restore or build the pinned guest files
         uses: ./.github/actions/guest-set
 
-  # The musl gate's fast-profile build, saved under the key test.yml restores.
-  # It builds the same two binaries and stops there: the static check belongs to
-  # the gate, and a second run of it on main buys nothing.
-  warm-musl-fast:
+  # Unified static musl release dependency cache read by build-release.yml
+  # (all three release binaries), test-integration-rustd.yml (kernel-prepare),
+  # and acceptance-on-demand.yml. Workspace crate outputs are pruned before
+  # saving so one ~1.1 GiB cache serves all release builds read-only on PRs
+  # while keeping the repository well under GitHub's 10 GiB cache cap.
+  warm-cargo-dist:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Restore and save the fast-profile musl cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore unified dist musl dependency cache
+        id: dist-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .cargo-cache/registry
             .cargo-cache/git
             rustd/target
-          key: cargo-fast-amd64-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml') }}
-          restore-keys: cargo-fast-amd64-
+          key: cargo-dist-deps-amd64-v1-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
+          restore-keys: |
+            cargo-dist-deps-amd64-v1-
 
-      - name: Build both binaries in the pinned builder (musl-native)
+      - name: Compile dist third-party dependencies once on cache miss
+        if: steps.dist-cache.outputs.cache-hit != 'true'
         run: |
+          set -euo pipefail
           mkdir -p .cargo-cache/registry .cargo-cache/git rustd/target
           RUST_VERSION="$(sed -n 's/^RUST_VERSION=//p' playbooks/operations/ci_rust_images/versions.env)"
           ALPINE_SERIES="$(sed -n 's/^ALPINE_SERIES=//p' playbooks/operations/ci_rust_images/versions.env)"
           IMAGE_REVISION="$(sed -n 's/^IMAGE_REVISION=//p' playbooks/operations/ci_rust_images/versions.env)"
           BUILDER="ghcr.io/agentsfleet/ci-rust-alpine:$RUST_VERSION-alpine$ALPINE_SERIES${IMAGE_REVISION:+-$IMAGE_REVISION}"
-          docker run --rm \
+          docker run --rm --platform linux/amd64 \
             -v "$PWD:/w" \
             -v "$PWD/.cargo-cache/registry:/usr/local/cargo/registry" \
             -v "$PWD/.cargo-cache/git:/usr/local/cargo/git" \
@@ -138,8 +154,138 @@ jobs:
             -w /w/rustd \
             "$BUILDER" \
             sh -c '
-              set -e
-              cargo build --profile fast-profile -p agentsfleetd --bin agentsfleetd
-              cargo build --profile fast-profile -p agentsfleet_runner --bin agentsfleet-runner
+              set -eu
+              cargo build --profile dist --no-default-features -p agentsfleetd --bin agentsfleetd
+              cargo build --profile dist --no-default-features -p agentsfleet_runner --bin agentsfleet-runner
+              cargo build --profile dist --no-default-features -p afg_entry --bin agentsfleet-guest
             '
           sudo chown -R "$(id -u):$(id -g)" .cargo-cache rustd/target
+          # Prune workspace artifacts so PRs restore only third-party deps and stay compact.
+          dist_dir="rustd/target/x86_64-unknown-linux-musl/dist"
+          rm -f "$dist_dir/agentsfleetd" "$dist_dir/agentsfleet-runner" "$dist_dir/agentsfleet-guest"
+          rm -rf "$dist_dir"/deps/libaf_* "$dist_dir"/deps/af_* \
+            "$dist_dir"/deps/libafd_* "$dist_dir"/deps/afd_* \
+            "$dist_dir"/deps/libafr_* "$dist_dir"/deps/afr_* \
+            "$dist_dir"/deps/libafg_* "$dist_dir"/deps/afg_* \
+            "$dist_dir"/deps/libagentsfleet* "$dist_dir"/deps/agentsfleet* \
+            "$dist_dir"/deps/libguffbolt* "$dist_dir"/deps/guffbolt* \
+            "$dist_dir"/.fingerprint/af_* "$dist_dir"/.fingerprint/afd_* \
+            "$dist_dir"/.fingerprint/afr_* "$dist_dir"/.fingerprint/afg_* \
+            "$dist_dir"/.fingerprint/agentsfleet* "$dist_dir"/.fingerprint/guffbolt*
+
+      - name: Save unified dist musl dependency cache
+        if: steps.dist-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cargo-cache/registry
+            .cargo-cache/git
+            rustd/target
+          key: ${{ steps.dist-cache.outputs.cache-primary-key }}
+
+  # Warm the two ubuntu-24.04 coverage dependency caches that
+  # test-integration-rustd.yml restores across all coverage shards and kernel
+  # builds. Without main warming, every new PR compiles ~750 external crates cold
+  # across 9 runners.
+  warm-rustd-coverage-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the pinned toolchain
+        run: rustup show && cargo --version
+        working-directory: rustd
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rustd -> target
+          shared-key: rustd-coverage-e2e-u24-v2
+          save-if: true
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        with:
+          tool: cargo-llvm-cov
+      - name: Compile e2e and daemon instrumented dependencies without running tests
+        working-directory: rustd
+        run: |
+          (
+            coverage_env="$(cargo llvm-cov show-env --sh)"; eval "$coverage_env"
+            export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+            cargo test --no-run --locked --all-features -p af_e2e -p agentsfleetd
+            cargo build --locked --all-features --bin agentsfleetd --bin agentsfleet-recovery-fixture
+          )
+          # Prune workspace test binaries from target/llvm-cov-target before rust-cache saves
+          # so the cached archive carries only third-party instrumented dependencies.
+          cargo llvm-cov clean --locked --workspace
+
+  warm-rustd-coverage-runner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show the pinned toolchain
+        run: rustup show && cargo --version
+        working-directory: rustd
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rustd -> target
+          shared-key: rustd-coverage-runner-u24-v2
+          save-if: true
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        with:
+          tool: cargo-llvm-cov
+      - name: Compile runner, guest and guffbolt instrumented dependencies without running tests
+        working-directory: rustd
+        run: |
+          (
+            coverage_env="$(cargo llvm-cov show-env --sh)"; eval "$coverage_env"
+            export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+            cargo test --no-run --locked --all-features -p agentsfleet_runner -p afg_agent -p afg_entry -p guffbolt -p guffbolt-ai
+            cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-runner --example kernel_lane
+          )
+          cargo llvm-cov clean --locked --workspace
+
+  # Warm the one shared Playwright Chromium cache (~307 MiB) keyed by OS + arch +
+  # Playwright version so every PR browser lane (dry, dry-smoke, acceptance, and
+  # post-deploy smoke) restores from main without duplicating per-package caches.
+  warm-playwright:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-bun-playwright
+        with:
+          working-directory: ui/packages/app
+
+  # Warm the receiver-admission Docker image cache read by lint.yml / safety-gates
+  # so first-push PRs skip the ~40s apt-get image build.
+  warm-admission-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore cached receiver-admission Docker image
+        id: admission-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/admission-image.tar.gz
+          key: admission-image-v1-${{ hashFiles('deploy/baremetal/runner-collector-admission.Dockerfile') }}
+      - name: Build and export receiver-admission Docker image on cache miss
+        if: steps.admission-cache.outputs.cache-hit != 'true'
+        run: |
+          docker build --tag agentsfleet-runner-collector-admission-test \
+            --file deploy/baremetal/runner-collector-admission.Dockerfile deploy/baremetal
+          docker save agentsfleet-runner-collector-admission-test | gzip -1 > "$RUNNER_TEMP/admission-image.tar.gz"
+      - name: Save receiver-admission Docker image cache on a miss
+        if: steps.admission-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/admission-image.tar.gz
+          key: ${{ steps.admission-cache.outputs.cache-primary-key }}

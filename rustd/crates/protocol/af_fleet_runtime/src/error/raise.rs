@@ -1,7 +1,4 @@
 //! How a failure becomes an [`Error`]: the lifts, and the raiser that binds data.
-//!
-//! Split from the type itself so [`super`] holds the vocabulary — the kinds and
-//! the code they are all read under — while this holds the ways to produce one.
 
 use af_core::json::Unreadable;
 

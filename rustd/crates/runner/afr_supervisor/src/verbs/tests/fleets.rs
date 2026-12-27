@@ -66,7 +66,7 @@ async fn a_fleets_reply_reaches_the_tool_as_its_text() {
 }
 
 /// A refused fleets read keeps its code; a daemon out of reach is unreachable.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_fleets_read_keeps_its_refusal_or_is_unreachable() {
     for (status, expected) in [
         (

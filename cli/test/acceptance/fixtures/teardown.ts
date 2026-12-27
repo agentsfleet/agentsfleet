@@ -1,57 +1,47 @@
-/**
- * `afterEach` teardown — kills any non-terminal fleets belonging to a
- * workspace AND created by the current acceptance run (filtered by
- * `runPrefix`). Tenant + billing-balance teardown is intentionally out
- * of scope (long-running PROD fixture deferral).
- *
- * Run-prefix scoping is what makes the shared-DEV-tenant invariant
- * tractable: leftover fleets from other runs/fleets are skipped, and
- * the post-teardown empty-list assertion holds *for this run's names*
- * regardless of global tenant state.
- */
-
+import { Schema } from "effect";
+import { isValidId } from "@src/lib/id";
+import { loadWorkspaces } from "@src/lib/state";
 import { ACCEPTANCE_RUN_PREFIX } from "./constants.ts";
 import { runFleetctl } from "./cli.js";
-import type { FleetRow } from "./lifecycle.ts";
 
 type Env = Readonly<Record<string, string>>;
 
+const FleetPage = Schema.Struct({
+  items: Schema.Array(Schema.Struct({ id: Schema.String.check(Schema.makeFilter(isValidId)), name: Schema.NonEmptyString })),
+  next_cursor: Schema.NullOr(Schema.NonEmptyString),
+});
+
 export interface TeardownOptions {
   readonly workspaceId?: string;
-  // Defaults to the per-process `ACCEPTANCE_RUN_PREFIX`. Override only
-  // when a spec needs to clean a separately-prefixed sub-namespace.
   readonly runPrefix?: string;
 }
 
-export async function cleanWorkspaceFleets(
-  env: Env,
-  optsOrWorkspaceId?: TeardownOptions | string,
-): Promise<number> {
-  const opts: TeardownOptions = typeof optsOrWorkspaceId === "string"
-    ? { workspaceId: optsOrWorkspaceId }
-    : (optsOrWorkspaceId ?? {});
-  const runPrefix = opts.runPrefix ?? ACCEPTANCE_RUN_PREFIX;
-  const listed = await runFleetctl(["fleet", "list", "--json"], { env });
-  if (listed.code !== 0) {
-    throw new Error(`fleet list (teardown) exited ${listed.code}: ${listed.stderr.trim()}`);
+export async function cleanWorkspaceFleets(env: Env, opts: TeardownOptions = {}): Promise<number> {
+  // Fleet summaries omit workspace_id and delete always uses the local selection.
+  const { current_workspace_id: workspace } = await loadWorkspaces(env);
+  if (!isValidId(workspace) || (opts.workspaceId !== undefined && workspace !== opts.workspaceId)) {
+    throw new Error("teardown requires the selected workspace to match the fixture");
   }
-  const payload = JSON.parse(listed.stdout.trim() || "{}") as { items?: unknown };
-  const items: FleetRow[] = Array.isArray(payload.items) ? (payload.items as FleetRow[]) : [];
-  // EVERY prefixed row, archived or not: delete removes a fleet in any
-  // status, and skipping archived rows is how ~100 acc-* rows once
-  // accumulated in the shared dev workspace.
-  const mine = items.filter((z) => {
-    if (opts.workspaceId && z.workspace_id && z.workspace_id !== opts.workspaceId) return false;
-    return Boolean(z.name && z.name.startsWith(runPrefix));
-  });
-  for (const fleet of mine) {
-    // List responses may carry `fleet_id` instead of `id`; lifecycle.ts
-    // already guards both.
-    const fleetId = fleet.id ?? fleet.fleet_id;
-    if (!fleetId) continue;
-    await deleteFixtureFleet(env, fleetId);
+  const prefix = opts.runPrefix ?? ACCEPTANCE_RUN_PREFIX;
+  if (!prefix) throw new Error("teardown requires a run prefix");
+  const cursors = new Set<string>();
+  const mine = new Set<string>();
+  let cursor: string | null = null;
+  for (;;) {
+    const args = ["fleet", "list", "--workspace", workspace];
+    if (cursor) args.push("--starting-after", cursor);
+    const listed = await runFleetctl([...args, "--json"], { env });
+    if (listed.code !== 0) throw new Error(`fleet list (teardown) exited ${listed.code}: ${listed.stderr.trim()}`);
+    const page = Schema.decodeUnknownSync(FleetPage)(JSON.parse(listed.stdout));
+    for (const row of page.items) if (row.name.startsWith(`${prefix}-`)) mine.add(row.id);
+    cursor = page.next_cursor;
+    if (cursor === null) break;
+    if (cursors.has(cursor)) throw new Error("fleet list repeated a teardown cursor");
+    cursors.add(cursor);
   }
-  return mine.length;
+  // Complete the read before changing the collection, including archived rows.
+  for (const id of mine) await deleteFixtureFleet(env, id);
+  return mine.size;
 }
 
 /**

@@ -28,4 +28,4 @@ export const CATALOGUE_MODEL = "claude-opus-5";
 export const NON_HTTPS_BASE_URL = "http://vllm.corp.example/v1";
 
 export const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_custom_cred" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);

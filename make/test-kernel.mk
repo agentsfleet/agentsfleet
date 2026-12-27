@@ -1,7 +1,7 @@
 # The runner's Firecracker sandbox on a real Linux kernel: the kernel lane, the
 # systemd startup proof, and the daemon-and-runner suites that start a runner.
 # Each FAILS naming what is missing rather than skipping.
-.PHONY: test-kernel test-kernel-startup _kernel-lane-run test-coverage-kernel-build test-coverage-kernel test-coverage-kernel-toolbox test-coverage-kernel-kvm test-coverage-kvm-stream test-coverage-kvm-workflows test-coverage-kvm-drills test-integration-kvm test-integration-kvm-stream test-integration-kvm-workflows test-integration-kvm-drills
+.PHONY: test-kernel test-kernel-startup _kernel-lane-run test-coverage-kernel-build test-coverage-kernel-build-sandbox test-coverage-kernel-build-kvm test-coverage-kernel test-coverage-kernel-toolbox test-coverage-kernel-kvm test-coverage-kvm-stream test-coverage-kvm-workflows test-coverage-kvm-drills test-integration-kvm test-integration-kvm-stream test-integration-kvm-workflows test-integration-kvm-drills
 
 # Optional directory holding prebuilt llvm-cov-instrumented binaries and nextest
 # archives produced once by `test-coverage-kernel-build`. When set, the five
@@ -133,25 +133,43 @@ test-integration-kvm: $(TEST_STATE_DEP) _migrate-test-db  ## Run all daemon-and-
 # The indirection keeps a dry run dry; a real run recurses the same way.
 _SUB_MAKE = $(MAKE)
 
-test-coverage-kernel-build:  ## Build instrumented kernel/KVM binaries and nextest archives once into KERNEL_PREBUILT_DIR
+# Build the sandbox and KVM instrumented artifacts into `target/llvm-cov-target`
+# so CI reuses the warmed `Swatinem/rust-cache` dependency builds instead of
+# compiling ~565 third-party crates cold in `target/debug`, and keep `--all-features`
+# uniform across every cargo invocation to eliminate mid-job feature-graph churn.
+test-coverage-kernel-build-sandbox:  ## Build instrumented sandbox binaries and guest test archive into KERNEL_PREBUILT_DIR/sandbox
 	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
 	@$(_RUSTD_NEED_NEXTEST)
 	@test -n "$(_KERNEL_PREBUILT)" || { echo "✗ KERNEL_PREBUILT_DIR is required"; exit 1; }
 	@set -e; \
-	  mkdir -p "$(_KERNEL_PREBUILT)/sandbox/examples" "$(_KERNEL_PREBUILT)/kvm"; \
+	  mkdir -p "$(_KERNEL_PREBUILT)/sandbox/examples"; \
 	  cd $(RUSTD_DIR); \
-	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
 	  cargo llvm-cov clean --locked --workspace; \
-	  cargo build --locked --all-features --bin agentsfleetd; \
-	  cargo build --locked -p agentsfleet_runner --bin agentsfleet-runner; \
-	  cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-recovery-fixture; \
-	  cargo build --locked -p agentsfleet_runner --features test-util --example kernel_lane; \
+	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
+	  export CARGO_TARGET_DIR="$$PWD/target/llvm-cov-target"; \
+	  cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-runner --example kernel_lane; \
 	  cargo nextest archive --locked -p afg_agent -p afg_entry --all-features --archive-file "$(_KERNEL_PREBUILT)/sandbox/guest-tests.tar.zst"; \
+	  cp -f target/llvm-cov-target/debug/agentsfleet-runner "$(_KERNEL_PREBUILT)/sandbox/agentsfleet-runner"; \
+	  cp -f target/llvm-cov-target/debug/examples/kernel_lane "$(_KERNEL_PREBUILT)/sandbox/examples/kernel_lane"
+	@echo "✓ [rustd] prebuilt instrumented sandbox artifacts ready in $(_KERNEL_PREBUILT)/sandbox"
+
+test-coverage-kernel-build-kvm:  ## Build instrumented KVM binaries and e2e test archive into KERNEL_PREBUILT_DIR/kvm
+	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
+	@$(_RUSTD_NEED_NEXTEST)
+	@test -n "$(_KERNEL_PREBUILT)" || { echo "✗ KERNEL_PREBUILT_DIR is required"; exit 1; }
+	@set -e; \
+	  mkdir -p "$(_KERNEL_PREBUILT)/kvm"; \
+	  cd $(RUSTD_DIR); \
+	  cargo llvm-cov clean --locked --workspace; \
+	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
+	  export CARGO_TARGET_DIR="$$PWD/target/llvm-cov-target"; \
+	  cargo build --locked --all-features --bin agentsfleetd --bin agentsfleet-recovery-fixture; \
 	  cargo nextest archive --locked -p af_e2e --all-features --test e2e_suite --archive-file "$(_KERNEL_PREBUILT)/kvm/kvm-e2e.tar.zst"; \
-	  cp -f target/debug/agentsfleet-runner "$(_KERNEL_PREBUILT)/sandbox/agentsfleet-runner"; \
-	  cp -f target/debug/examples/kernel_lane "$(_KERNEL_PREBUILT)/sandbox/examples/kernel_lane"; \
-	  cp -f target/debug/agentsfleetd "$(_KERNEL_PREBUILT)/kvm/agentsfleetd"; \
-	  cp -f target/debug/agentsfleet-recovery-fixture "$(_KERNEL_PREBUILT)/kvm/agentsfleet-recovery-fixture"
+	  cp -f target/llvm-cov-target/debug/agentsfleetd "$(_KERNEL_PREBUILT)/kvm/agentsfleetd"; \
+	  cp -f target/llvm-cov-target/debug/agentsfleet-recovery-fixture "$(_KERNEL_PREBUILT)/kvm/agentsfleet-recovery-fixture"
+	@echo "✓ [rustd] prebuilt instrumented KVM artifacts ready in $(_KERNEL_PREBUILT)/kvm"
+
+test-coverage-kernel-build: test-coverage-kernel-build-sandbox test-coverage-kernel-build-kvm  ## Build instrumented kernel/KVM binaries and nextest archives once into KERNEL_PREBUILT_DIR
 	@echo "✓ [rustd] prebuilt instrumented kernel and KVM artifacts ready in $(_KERNEL_PREBUILT)"
 
 define _run_kvm_coverage
@@ -159,10 +177,10 @@ define _run_kvm_coverage
 	@$(_RUSTD_NEED_NEXTEST)
 	@set -e; cd $(RUSTD_DIR); \
 	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
-	  $(if $(_KERNEL_PREBUILT),cargo llvm-cov clean --locked --profraw-only; $(_stage_kernel_prebuilt); test -x target/debug/agentsfleetd || { echo "✗ missing prebuilt agentsfleetd in $(_KERNEL_PREBUILT)"; exit 1; },cargo llvm-cov clean --locked --workspace); \
+	  $(if $(_KERNEL_PREBUILT),cargo llvm-cov clean --locked --profraw-only; $(_stage_kernel_prebuilt); test -x target/debug/agentsfleetd || { echo "✗ missing prebuilt agentsfleetd in $(_KERNEL_PREBUILT)"; exit 1; }; mkdir -p target/llvm-cov-target; ln -sfn ../debug target/llvm-cov-target/debug,cargo llvm-cov clean --locked --workspace); \
 	  cd ..; \
 	  $(_SUB_MAKE) --no-print-directory $(1)$(if $(_KERNEL_PREBUILT), KERNEL_PREBUILT_DIR="$(_KERNEL_PREBUILT)"); \
-	  $(if $(_KERNEL_PREBUILT),cd $(RUSTD_DIR); $(_index_extracted_test_bins); cd ..;) \
+	  $(if $(_KERNEL_PREBUILT),cd $(RUSTD_DIR); rm -f target/llvm-cov-target/debug; rmdir target/llvm-cov-target 2>/dev/null || true; $(_index_extracted_test_bins); cd ..;) \
 	  $(call _lcov_report,lcov-$(2).info,lcov-$(2).rev)
 	@echo "✓ [rustd] $(3) measured: $(RUSTD_DIR)/lcov-$(2).info"
 endef
@@ -172,11 +190,11 @@ test-coverage-kernel:  ## Measure guest crates and Firecracker sandbox conforman
 	@$(_RUSTD_NEED_NEXTEST)
 	@set -e; cd $(RUSTD_DIR); \
 	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
-	  $(if $(_KERNEL_PREBUILT),cargo llvm-cov clean --locked --profraw-only; $(_stage_kernel_prebuilt); test -x target/debug/examples/kernel_lane || { echo "✗ missing prebuilt kernel_lane in $(_KERNEL_PREBUILT)"; exit 1; },cargo llvm-cov clean --locked --workspace); \
+	  $(if $(_KERNEL_PREBUILT),cargo llvm-cov clean --locked --profraw-only; $(_stage_kernel_prebuilt); test -x target/debug/examples/kernel_lane || { echo "✗ missing prebuilt kernel_lane in $(_KERNEL_PREBUILT)"; exit 1; }; mkdir -p target/llvm-cov-target; ln -sfn ../debug target/llvm-cov-target/debug,cargo llvm-cov clean --locked --workspace); \
 	  cd ..; \
 	  $(call _rust_lane,rustd-coverage-guest.log,[rustd] guest crates as root,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo nextest run --profile unit $(if $(_KERNEL_PREBUILT),--archive-file "$(_KERNEL_PREBUILT)/guest-tests.tar.zst" --workspace-remap . --extract-to . --extract-overwrite,--locked -p afg_agent -p afg_entry --all-features)); \
 	  $(_SUB_MAKE) --no-print-directory _kernel-lane-run KERNEL_LANE_ARGS="--skip test_toolbox_build_is_reproducible"$(if $(_KERNEL_PREBUILT), KERNEL_PREBUILT_DIR="$(_KERNEL_PREBUILT)"); \
-	  $(if $(_KERNEL_PREBUILT),cd $(RUSTD_DIR); $(_index_extracted_test_bins); cd ..;) \
+	  $(if $(_KERNEL_PREBUILT),cd $(RUSTD_DIR); rm -f target/llvm-cov-target/debug; rmdir target/llvm-cov-target 2>/dev/null || true; $(_index_extracted_test_bins); cd ..;) \
 	  $(call _lcov_report,lcov-kernel-sandbox.info,lcov-kernel-sandbox.rev)
 	@echo "✓ [rustd] kernel sandbox conformance measured: $(RUSTD_DIR)/lcov-kernel-sandbox.info"
 

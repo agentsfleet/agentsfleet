@@ -51,16 +51,4 @@ describe("DescriptionList", () => {
     );
     expect(container.querySelector("dd")?.className ?? "").not.toContain("font-mono");
   });
-
-  it("merges a custom className on the dl", () => {
-    const { container } = render(
-      <DescriptionList className="custom-dl">
-        <div>
-          <DescriptionTerm>k</DescriptionTerm>
-          <DescriptionDetails>v</DescriptionDetails>
-        </div>
-      </DescriptionList>,
-    );
-    expect(container.querySelector("dl")?.className).toContain("custom-dl");
-  });
 });

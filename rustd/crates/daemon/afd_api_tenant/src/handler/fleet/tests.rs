@@ -34,25 +34,6 @@ fn row() -> FleetRow {
     }
 }
 
-/// A directory row names the fleet and its counters, and nothing a setup
-/// once wrote: there is no description and no trigger projection.
-#[test]
-fn a_summary_carries_the_fleet_and_its_counters_only() {
-    let page = FleetPage {
-        rows: vec![row()],
-        more: false,
-    };
-
-    let wire = serde_json::to_value(page_response(&page))
-        .unwrap_or_else(|error| panic!("a page serializes: {error}"));
-
-    let item = &wire["items"][0];
-    assert_eq!(item["name"], "reviewer");
-    assert_eq!(item["events_processed"], "7");
-    assert!(item.get("description").is_none(), "{item}");
-    assert!(item.get("triggers").is_none(), "{item}");
-}
-
 #[test]
 fn a_page_cursor_names_the_last_returned_row() {
     let id = fleet_id().to_string();

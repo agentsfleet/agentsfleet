@@ -34,6 +34,8 @@ test("creates and updates a priced catalogue model from JSON", async () => {
 });
 
 test.each([{}, {...MODEL_INPUT, prices: []}, {...MODEL_INPUT, prices: [MODEL.prices[0], MODEL.prices[0]]},
+  {...MODEL_INPUT, prices: [{...MODEL.prices[0], effective_from: "2026-13-17T18:06:49Z"}]},
+  {...MODEL_INPUT, prices: [{...MODEL.prices[0], effective_until: "2026-02-29T18:06:49Z"}]},
   {...MODEL_INPUT, prices: [{...MODEL.prices[0], input_nanos_per_mtok: "-1"}]}])("refuses invalid catalogue input without writing", async input => {
   const result = await fixture.run(["models", "create", "--file", "-", "--json"], JSON.stringify(input));
   expect(result.code).toBe(4); expect(JSON.parse(result.stderr).error.code).toBe("INVALID_ARGUMENT"); expect(fixture.calls).toEqual([]);
@@ -89,13 +91,6 @@ test("surfaces a scoped model refusal without retrying", async () => {
   expect(JSON.parse(result.stderr).error).toMatchObject({code: "UZ-AUTH-022", message: "Missing model administration scope",
     suggestion: "ask your administrator to grant the required permissions"});
   expect(result.stdout).toBe(""); expect(fixture.calls).toHaveLength(1);
-});
-
-test.each(["list", "show", "stage", "update", "publish", "unpublish", "delete"])("platform_catalogue_routes_and_commands_are_removed: %s", async verb => {
-  const result = await fixture.run(["fleet-library", verb, "--json"]);
-  expect(result.code).toBe(4);
-  expect(JSON.parse(result.stderr).error.code).toBe("UNKNOWN_COMMAND");
-  expect(fixture.calls.map(call => `${call.method} ${call.url.pathname}`)).toEqual(["GET /v1/users/me"]);
 });
 
 test("reads provider defaults without credential material", async () => {

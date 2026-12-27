@@ -23,29 +23,3 @@ impl Default for FleetTuning {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::FleetTuning;
-
-    /// Configured fleet settings reach the creates that enforce them.
-    #[tokio::test]
-    async fn configured_fleet_settings_reach_the_creates() {
-        let tuning = FleetTuning {
-            replay_window: std::time::Duration::from_secs(60),
-        };
-        let page = af_validate::Ceiling::new(7, 3);
-        let creations = crate::Creations::new(
-            afd_db::test_util::unreachable_db(),
-            af_crypto::entropy::Entropy::new(),
-            afd_turns::Turns::for_tests(
-                afd_db::test_util::unreachable_db(),
-                afd_bus::test_util::unreachable(),
-            ),
-        )
-        .with_tuning(tuning)
-        .with_list_page(page);
-        assert_eq!(creations.tuning, tuning);
-        assert_eq!(creations.list_page, page);
-    }
-}

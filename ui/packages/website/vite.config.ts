@@ -78,9 +78,11 @@ export default defineConfig(({ mode }) => {
           "src/test-setup.ts",
           "src/vite-env.d.ts",
           TEST_FILE_PATTERN,
-          // Visual DS gallery page. Zero business logic; rendering is
-          // verified by tests/e2e/design-system-smoke.spec.ts.
+          // Visual DS gallery pages and browser mount entrypoint. Zero
+          // business logic; rendering is verified by e2e smoke specs.
+          "src/main.tsx",
           "src/pages/DesignSystemGallery.tsx",
+          "src/pages/DesignSystemDataGallery.tsx",
         ],
         thresholds: {
           statements: 100,

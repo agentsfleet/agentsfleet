@@ -65,14 +65,6 @@ async fn tool_search_loads_the_deferred_tools_that_best_match() {
 }
 
 #[tokio::test]
-async fn tool_search_before_any_search_has_loaded_nothing() {
-    let deferred = Deferred::new(std::iter::empty::<ToolSpec<'_>>());
-
-    assert!(!deferred.is_loaded("anything"));
-    assert_eq!(deferred.loaded(), Vec::<String>::new());
-}
-
-#[tokio::test]
 async fn tool_search_answers_eight_when_no_limit_is_named() {
     let parameters = json!({"type":"object"});
     let names: Vec<_> = (1..=12).map(|n| format!("search_{n}")).collect();

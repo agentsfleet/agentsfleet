@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const {credential, workspaces, chat, request} = vi.hoisted(() => ({credential: vi.fn(), workspaces: vi.fn(), chat: vi.fn(), request: vi.fn()}));
-vi.mock("@/lib/auth/platform", () => ({hasScope: () => Promise.resolve(false)}));
 vi.mock("@/lib/auth/credential", () => ({requireCredential: credential}));
 vi.mock("@/lib/workspace", () => ({listTenantWorkspacesCached: workspaces}));
 vi.mock("@/lib/api/client", () => ({request}));

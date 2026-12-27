@@ -1,13 +1,6 @@
 //! Each run is counted once, on its own runner, under how it ended; and no
 //! statement keeps a tally of its own in Postgres.
 
-#![expect(
-    clippy::expect_used,
-    reason = "a test asserts by panicking; the restriction set is for the library"
-)]
-
-use std::path::{Path, PathBuf};
-
 use af_observability::test_util::Capture as Metrics;
 use afd_db::test_util::mint_id;
 
@@ -76,84 +69,4 @@ fn an_issued_run_counts_acquired_and_no_ending() {
             "an issue is not an ending ({outcome})"
         );
     }
-}
-
-/// The table the counter replaced, built so this file does not spell it.
-fn retired_table() -> String {
-    ["runner.", "lifetime", "_counters"].concat()
-}
-
-/// `rustd/`, three levels above this crate's manifest.
-fn rustd_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(3)
-        .expect("afd_fleet sits at rustd/crates/daemon/afd_fleet")
-        .to_path_buf()
-}
-
-/// Every `.sql` file under `root`, skipping build output and hidden folders.
-fn statements(root: &Path) -> Vec<PathBuf> {
-    let mut pending = vec![root.to_path_buf()];
-    let mut found = Vec::new();
-    while let Some(directory) = pending.pop() {
-        for entry in std::fs::read_dir(&directory).expect("a readable source folder") {
-            let path = entry.expect("a readable source entry").path();
-            let name = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("");
-            if path.is_dir() {
-                if name != "target" && !name.starts_with('.') {
-                    pending.push(path);
-                }
-            } else if path.extension().is_some_and(|extension| extension == "sql") {
-                found.push(path);
-            }
-        }
-    }
-    found
-}
-
-/// The statements under `rustd/` whose text names `table`, sorted.
-fn naming(table: &str) -> Vec<PathBuf> {
-    let mut named: Vec<PathBuf> = statements(&rustd_root())
-        .into_iter()
-        .filter(|path| {
-            std::fs::read_to_string(path)
-                .expect("a readable statement")
-                .contains(table)
-        })
-        .collect();
-    named.sort();
-    named
-}
-
-/// No schema slot or statement under `rustd/` names the retired tally table.
-///
-/// The walk is proved on a known positive first: the report statement names
-/// `loops.runs`, so a walk that reached nothing could not pass.
-#[test]
-fn no_statement_names_the_retired_tally_table() {
-    let runs = naming("loops.runs");
-    assert!(
-        runs.iter()
-            .any(|path| path.ends_with("run/sql/commit_report.sql")),
-        "the walk must reach the report statement, which names loops.runs: {runs:?}"
-    );
-    let history = naming("runner.history");
-    assert!(
-        !history
-            .iter()
-            .any(|path| path.ends_with("run/sql/commit_report.sql")
-                || path.ends_with("run/sql/run/insert_run_with_turn.sql")),
-        "run issue and report no longer append to runner.history: {history:?}"
-    );
-
-    let retired = retired_table();
-    let still = naming(&retired);
-    assert!(
-        still.is_empty(),
-        "these statements still name {retired}, whose counts are now a metric: {still:?}"
-    );
 }

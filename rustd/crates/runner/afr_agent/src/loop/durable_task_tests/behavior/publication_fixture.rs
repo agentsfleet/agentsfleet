@@ -147,7 +147,7 @@ pub(super) async fn publish(
     };
     engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             run: &this_run,

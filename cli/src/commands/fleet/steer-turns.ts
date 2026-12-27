@@ -44,6 +44,8 @@ export const TAIL_OPEN_MAX_WAIT_MS = 10_000;
 // Three missed 15 s server heartbeats hand a silent tail back to durable polling.
 // limit: CL02
 const TAIL_SILENCE_TIMEOUT_MS = 45_000;
+// not a limit: JavaScript 32-bit signed timer upper bound; larger delays overflow to 1 ms
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export type SteerOutcome =
   | {
@@ -117,10 +119,12 @@ const makePreIdBuffer = (signal: AbortSignal): PreIdBuffer => {
 const boundedReady = (
   opened: Promise<void>,
   finished: Promise<unknown>,
+  maxWaitMs: number = TAIL_OPEN_MAX_WAIT_MS,
 ): (() => Promise<TailReadiness>) => () => {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  const waitMs = validDurationMs(maxWaitMs, TAIL_OPEN_MAX_WAIT_MS);
   const bounded = new Promise<TailReadiness>((resolve) => {
-    timer = setTimeout(() => resolve(TAIL_TIMED_OUT), TAIL_OPEN_MAX_WAIT_MS);
+    timer = setTimeout(() => resolve(TAIL_TIMED_OUT), waitMs);
   });
   return Promise.race([
     opened.then((): TailReadiness => TAIL_OPENED),
@@ -142,20 +146,14 @@ export const openTurnTail = (
   token: Redacted.Redacted<string>,
   streamGet: StreamGetFn,
   signal?: AbortSignal,
+  tailOpenMaxWaitMs: number = TAIL_OPEN_MAX_WAIT_MS,
 ): Effect.Effect<TurnTailHandle, never, CliConfig | Output> =>
   Effect.gen(function* () {
     const config = yield* CliConfig;
     const output = yield* Output;
     const url = `${config.apiUrl.replace(/\/$/, "")}${wsFleetTurnsStreamPath(wsId, fleetId)}`;
     const headers = authHeaders({ token: Redacted.value(token) });
-    const printText = textPrinter(output);
-    const reply = replyPrinter(output, printText);
-    const printLine = (line: string): void => { reply.breakForActivity(); printText(line); };
-    const presentation = {
-      activity: new ActivityPrinter(printLine),
-      tools: new ToolActivityPrinter(printLine, output.screen?.style),
-      lifecycle: new LifecycleActivityPrinter(printLine),
-    };
+    const { reply, printLine, presentation } = makeTurnPresentation(output);
     let outcome: SteerOutcome = { kind: STATUS_SSE_DISCONNECTED };
     const ctrl = new AbortController();
     const streamSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
@@ -163,12 +161,7 @@ export const openTurnTail = (
     const { promise: opened, resolve: markOpened } = Promise.withResolvers<void>();
     const finished = streamGet(url, headers, buffer.cb, { signal: streamSignal, onOpen: markOpened, idleTimeoutMs: TAIL_SILENCE_TIMEOUT_MS })
       .then((): SteerOutcome | null => null)
-      .catch(
-        (err): SteerOutcome => ({
-          kind: STATUS_SSE_ERROR,
-          detail: err instanceof Error ? err.message : String(err),
-        }),
-      );
+      .catch((err): SteerOutcome => ({ kind: STATUS_SSE_ERROR, detail: err instanceof Error ? err.message : String(err) }));
     const deliverTurnId = (id: string): void => {
       const filtered = createTurnFrameHandler({ printLine, reply, turnId: id, presentation }, (done) => {
         outcome = { kind: STATUS_COMPLETE, status: done.status, turnId: done.turnId };
@@ -178,7 +171,7 @@ export const openTurnTail = (
     return Object.freeze({
       presentation,
       restoreReply: reply.complete,
-      awaitReady: boundedReady(opened, finished),
+      awaitReady: boundedReady(opened, finished, tailOpenMaxWaitMs),
       // A buffered turn_complete wins over a late stream error — the answer
       // is already known, so no redundant poll.
       awaitOutcome: (): Promise<SteerOutcome> =>
@@ -189,10 +182,7 @@ export const openTurnTail = (
       deliverTurnId,
       // Joins the stream's settlement so a failed turn never returns while
       // its client-side teardown is still in flight.
-      close: (): Promise<void> => {
-        ctrl.abort();
-        return finished.then(reply.flush);
-      },
+      close: (): Promise<void> => { ctrl.abort(); return finished.then(reply.flush); },
     });
   });
 
@@ -289,9 +279,27 @@ export const pollTurnTerminal = (
       }
       if (signal?.aborted) break;
       if (progressed) pollDelayMs = pollIntervalMs;
-      const waitMs = pollDelayMs;
+      const waitMs = validDurationMs(pollDelayMs, FALLBACK_POLL_MS);
       pollDelayMs = Math.min(pollDelayMs * 2, pollBackoffCapMs);
       yield* sleepForPoll(sleepFn, waitMs, signal);
     }
     return { kind: STATUS_TIMEOUT } as PolledSteerOutcome;
   });
+
+const validDurationMs = (value: number, fallback: number): number =>
+  Number.isFinite(value) && value >= 1 && value <= MAX_TIMEOUT_MS ? value : fallback;
+
+const makeTurnPresentation = (output: Output) => {
+  const printText = textPrinter(output);
+  const reply = replyPrinter(output, printText);
+  const printLine = (line: string): void => { reply.breakForActivity(); printText(line); };
+  return {
+    reply,
+    printLine,
+    presentation: {
+      activity: new ActivityPrinter(printLine),
+      tools: new ToolActivityPrinter(printLine, output.screen?.style),
+      lifecycle: new LifecycleActivityPrinter(printLine),
+    },
+  };
+};

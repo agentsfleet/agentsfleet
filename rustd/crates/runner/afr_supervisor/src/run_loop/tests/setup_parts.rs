@@ -12,17 +12,15 @@ use std::time::Duration;
 
 use af_core::test_util::trace::{Capture, CapturedEvent};
 use af_wire::credentials::MintCredentialResponse;
-use af_wire::policy::{RepositoryAccess, RepositoryBinding};
-use af_wire::run::RunPayload;
 use af_wire::runner::NetworkPolicy;
-use afr_tools::catalog::GIT;
 use bytes::Bytes;
 
 use super::super::{EVENT_COMPLETED, EVENT_FAILED};
 use crate::client::{Call, Verb};
+use crate::run_loop::tests::build::{bound, served};
 use crate::test_support::{
-    Answer, Behaviour, FIXTURE_BRANCH, FLEET_ID, FakeAgent, FakeEngine, FakeResolver,
-    GRANTED_UNTIL, RUN_ID, Rig, Stalled, assigned, daemon, payload, repository,
+    Answer, Behaviour, FLEET_ID, FakeAgent, FakeEngine, FakeResolver, GRANTED_UNTIL, RUN_ID, Rig,
+    Stalled, assigned, daemon, payload,
 };
 
 const SANDBOX_MS: &str = "sandbox_ms";
@@ -39,8 +37,6 @@ const MINT_TAKES: Duration = Duration::from_millis(50);
 /// A registry host the resolver answers, and the address it answers with.
 const REGISTRY: &str = "registry.example";
 const REGISTRY_ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 7);
-const REPOSITORY: &str = "acme/widget";
-const WORKSPACE_ID: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
 const TOKEN: &str = "ghs_partsTokenNeverInTheWorkspace";
 
 fn millis(line: &CapturedEvent, field: &str) -> Option<u64> {
@@ -49,22 +45,6 @@ fn millis(line: &CapturedEvent, field: &str) -> Option<u64> {
 
 fn ms(duration: Duration) -> Option<u64> {
     u64::try_from(duration.as_millis()).ok()
-}
-
-/// A run offering `git`, bound to [`REPOSITORY`] at the fixture branch.
-fn bound() -> RunPayload<'static> {
-    let mut payload = payload(RUN_ID, FLEET_ID);
-    payload.event.workspace_id = WORKSPACE_ID.into();
-    payload.policy.tools = vec![GIT.name().into()];
-    payload.policy.repository_binding = Some(RepositoryBinding {
-        repositories: vec![REPOSITORY.into()],
-        access: RepositoryAccess::Write,
-        bases: std::collections::BTreeMap::from([(REPOSITORY.into(), FIXTURE_BRANCH.into())]),
-        providers: std::collections::BTreeMap::new(),
-        origins: std::collections::BTreeMap::new(),
-        repair_branch: None,
-    });
-    payload
 }
 
 /// A daemon that answers the token mint with `minted` only after
@@ -103,7 +83,7 @@ async fn test_run_completed_splits_prepare_and_checkout() {
     };
     let agent = FakeAgent::new(Behaviour::Answer);
     let rig = Rig::resolving(minting(token()), engine, agent, resolving());
-    repository(&rig.origins().join(format!("{REPOSITORY}.git")));
+    served(&rig);
     let egress = assigned(NetworkPolicy::AllowListEgress, &[REGISTRY]);
 
     rig.run_under(&bound(), &egress).await.unwrap();

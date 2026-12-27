@@ -4,7 +4,6 @@
 //! repair branch, relevant recalled memory, current date).
 
 use std::borrow::Cow;
-use std::fmt::Write as _;
 
 use af_wire::policy::{HttpEgress, McpServerPolicy, NetworkPolicy};
 use af_wire::run::WorkspaceCapabilities;
@@ -138,9 +137,8 @@ pub(super) fn apps_block(
     }
     let mut out = String::from(WORKSPACE_APPS);
     for line in lines {
-        if write!(out, "\n{line}").is_err() {
-            break;
-        }
+        out.push('\n');
+        out.push_str(&line);
     }
     Some(out)
 }

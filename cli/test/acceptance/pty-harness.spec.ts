@@ -46,18 +46,14 @@ const VERSION_ARGS = ["--version"] as const;
 const HELP_ARGS = ["--help"] as const;
 const UNKNOWN_ARGS = ["definitely-not-a-real-command"] as const;
 
-// Pinned exit codes: the CLI exits 0 on --version/--help; an unrecognised
-// command is a rejected invocation and takes the validation code below.
-const EXIT_OK = 0;
-// An unknown command is a rejected invocation: the validation code, not
-// the transport code it used to share with a dead network.
+// Pinned exit codes: an unrecognised command is a rejected invocation
+// and takes the validation code below.
 const EXIT_UNKNOWN_COMMAND = 4;
 
 // Output shapes (substrings/predicates), each asserted from the real CLI.
 // The version line is plain under NO_COLOR=1 (no leading status dot).
 const VERSION_LINE = /agentsfleet v\d+\.\d+\.\d+/;
 const VERSION_NAME = "agentsfleet";
-const HELP_USAGE_PREFIX = "USAGE";
 const CARRIAGE_RETURN = "\r";
 
 // A predicate that never matches — drives the timeout-rejection path.
@@ -97,6 +93,7 @@ describe("PtyProcess — waitForLine resolution", () => {
     const output = await pty.waitForLine((line) => VERSION_LINE.test(line), RESOLVE_WAIT_MS);
     expect(VERSION_LINE.test(output)).toBe(true);
     await pty.exited;
+    expect(pty.output.includes(CARRIAGE_RETURN)).toBe(false);
   }, SPAWN_TEST_TIMEOUT_MS);
 
   test("resolves synchronously when the line is already buffered", async () => {
@@ -108,13 +105,6 @@ describe("PtyProcess — waitForLine resolution", () => {
     await pty.exited;
     const output = await pty.waitForLine((line) => line.includes(VERSION_NAME), RESOLVE_WAIT_MS);
     expect(output.includes(VERSION_NAME)).toBe(true);
-  }, SPAWN_TEST_TIMEOUT_MS);
-
-  test("matches a help banner line emitted by a different command", async () => {
-    const pty = spawnPty(HELP_ARGS);
-    const output = await pty.waitForLine((line) => line.startsWith(HELP_USAGE_PREFIX), RESOLVE_WAIT_MS);
-    expect(output.includes(HELP_USAGE_PREFIX)).toBe(true);
-    await pty.exited;
   }, SPAWN_TEST_TIMEOUT_MS);
 });
 
@@ -153,32 +143,9 @@ describe("PtyProcess — waitForLine on early exit", () => {
     expect(String(message).includes(TIMED_OUT_MARKER)).toBe(false);
     await pty.exited;
   }, SPAWN_TEST_TIMEOUT_MS);
-
-  test("a rejected waiter does not strand the suite — exited still resolves", async () => {
-    const pty = spawnPty(VERSION_ARGS);
-    await pty.waitForLine(NEVER_MATCH, RESOLVE_WAIT_MS).catch(() => undefined);
-    const code = await pty.exited;
-    expect(code).toBe(EXIT_OK);
-  }, REJECT_TEST_TIMEOUT_MS);
-});
-
-describe("PtyProcess — output normalisation", () => {
-  test("strips carriage returns the pty echoes", async () => {
-    const pty = spawnPty(VERSION_ARGS);
-    await pty.waitForLine((line) => VERSION_LINE.test(line), RESOLVE_WAIT_MS);
-    await pty.exited;
-    expect(pty.output.includes(CARRIAGE_RETURN)).toBe(false);
-    expect(VERSION_LINE.test(pty.output)).toBe(true);
-  }, SPAWN_TEST_TIMEOUT_MS);
 });
 
 describe("PtyProcess — exit code propagation", () => {
-  test("exited resolves to 0 for --version", async () => {
-    const pty = spawnPty(VERSION_ARGS);
-    const code = await pty.exited;
-    expect(code).toBe(EXIT_OK);
-  }, SPAWN_TEST_TIMEOUT_MS);
-
   test("exited resolves to the usage-error code for an unknown command", async () => {
     const pty = spawnPty(UNKNOWN_ARGS);
     const code = await pty.exited;

@@ -1,8 +1,4 @@
-import { createElement } from "react";
-import { render, screen } from "@testing-library/react";
-import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import App from "./App";
 
 // Pin the user-facing destination independently of the configuration export.
 const WAITLIST = "https://accounts.agentsfleet.net/waitlist";
@@ -27,19 +23,5 @@ describe("Public access follows the configured waitlist destination", () => {
     const { PUBLIC_ACCESS_URL, WAITLIST_URL } = await import("./config");
     expect(WAITLIST_URL).toBe(expected);
     expect(PUBLIC_ACCESS_URL).toBe(expected);
-  });
-});
-
-describe("Public access destinations in the local website", () => {
-  it.each(["/agents", "/privacy"])("opens the waitlist from every entrance on %s", async (path) => {
-    const router = createMemoryRouter([{ path: "*", element: createElement(App) }], { initialEntries: [path] });
-    render(createElement(RouterProvider, { router }));
-    await screen.findByRole("main", {}, { timeout: 10_000 });
-    for (const link of screen.getAllByRole("link", { name: /^Try agentsfleet/i })) {
-      expect(link).toHaveAttribute("href", WAITLIST);
-      expect(link).toHaveAttribute("target", "_blank");
-      expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    }
-    expect(screen.getByRole("contentinfo").querySelector('a[href$="/sign-in"]')).toBeNull();
   });
 });

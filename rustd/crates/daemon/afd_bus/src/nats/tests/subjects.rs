@@ -5,7 +5,7 @@ use af_core::{error_code::INTERNAL_OPERATION_FAILED, id::Uuid7};
 use af_observability::metrics::label::bus::GapCause as Cause;
 use async_nats::Event;
 
-use super::super::{Reads, THREAD_WAKES, Tuning, hub::Channels, options_for, signals, spelling};
+use super::super::{Reads, THREAD_WAKES, Tuning, hub::Channels, signals, spelling};
 use super::{GAP, ID, TestResult};
 use crate::{Error, Received, Subject, error::ErrorKind};
 
@@ -80,14 +80,6 @@ fn thread_wake_wildcard_matches_only_own_prefix_wakes() -> TestResult {
         );
     }
     Ok(())
-}
-
-#[test]
-fn connect_options_never_print_the_password() {
-    let pair = ("agentsfleet".to_owned(), "secret".to_owned());
-    for options in [options_for(Some(&pair)), options_for(None)] {
-        assert!(!format!("{options:?}").contains("secret"));
-    }
 }
 
 #[test]

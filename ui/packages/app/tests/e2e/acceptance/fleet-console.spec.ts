@@ -79,7 +79,6 @@ test.describe("fleet console", () => {
     await expect(textarea).toBeFocused();
     await page.keyboard.type(FOLLOW_UP);
     await expect(textarea).toHaveValue(FOLLOW_UP);
-    await expect(textarea).toHaveValue(FOLLOW_UP);
 
     await page.getByRole("button", {name: "Fleet actions", exact: true}).click();
     await page.getByRole("menuitem", {name: SAVED_MEMORIES, exact: true}).click();

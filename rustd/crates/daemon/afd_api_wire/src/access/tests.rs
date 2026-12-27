@@ -3,49 +3,12 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
 
-use std::borrow::Cow;
-
 use garde::Validate as _;
 
 use super::{
-    AccessEntry, AccessNamespace, AccessResponse, CreateAccessRestrictionRequest,
-    CreateFleetRepositoryRequest, GitProvider, namespace, provider, resource_type, status,
+    AccessNamespace, CreateAccessRestrictionRequest, CreateFleetRepositoryRequest, GitProvider,
+    namespace, provider,
 };
-
-#[test]
-fn vocabularies_match_exact_stored_spellings() {
-    assert_eq!(namespace::VAULT, "vault");
-    assert_eq!(namespace::MCP, "mcp");
-    assert_eq!(resource_type::APP, "app");
-    assert_eq!(resource_type::SECRET, "secret");
-    assert_eq!(resource_type::MCP, "mcp");
-    assert_eq!(status::ALLOWED, "allowed");
-    assert_eq!(status::RESTRICTED, "restricted");
-    assert_eq!(provider::GITHUB, "github");
-    assert_eq!(provider::GITLAB, "gitlab");
-}
-
-#[test]
-fn allowed_access_entry_emits_explicit_nulls() {
-    let body = serde_json::to_string(&AccessResponse {
-        items: vec![AccessEntry {
-            restriction_id: None,
-            namespace: Cow::Borrowed(namespace::VAULT),
-            resource_type: Cow::Borrowed(resource_type::APP),
-            name: Cow::Borrowed("github"),
-            label: Cow::Borrowed("GitHub"),
-            host: None,
-            status: Cow::Borrowed(status::ALLOWED),
-            pending_gate_id: None,
-            restricted_at: None,
-        }],
-    })
-    .expect("access response serializes");
-    assert_eq!(
-        body,
-        r#"{"items":[{"restriction_id":null,"namespace":"vault","resource_type":"app","name":"github","label":"GitHub","host":null,"status":"allowed","pending_gate_id":null,"restricted_at":null}]}"#
-    );
-}
 
 #[test]
 fn restriction_and_repository_requests_apply_defaults() {

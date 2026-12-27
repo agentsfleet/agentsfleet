@@ -1,29 +1,6 @@
-// Shared test scaffolding for CLI integration tests.
-//
-// Every in-process CLI test resolves three things through this file, and
-// there is no per-suite copy: (a) a Writable buffer that captures
-// stdout/stderr, (b) a mkdtemp-based AGENTSFLEET_STATE_DIR scope guard, and
-// (c) an authed variant of the same that pre-seeds credentials.json +
-// workspaces.json so auth-required commands don't bounce off the auth guard.
-//
-// IMPORTANT — serial-execution assumption:
-//
-// `withFreshStateDir` and `withAuthedStateDir` mutate
-// `process.env.AGENTSFLEET_STATE_DIR` during the body of `fn` and restore in
-// `finally`. This is safe only because `bun test` runs all files in a
-// single worker process serially within a file, and (as of Bun 1.3.x)
-// does not parallelize across files within a single `bun test` run.
-//
-// If that assumption ever changes — e.g., a `--parallel` flag is enabled,
-// or a shard runner forks — two tests could trample each other's
-// AGENTSFLEET_STATE_DIR mid-flight and one test would see the other's
-// pre-seeded credentials. The clean fix exists: the store reads the
-// environment `runCli` is handed, so a test that injects
-// `{ ...stateDirEnv(), … }` (or its own directory) is immune to the
-// process-global entirely. These mutation-scoped helpers remain for suites
-// still seeding through the process environment; converting them wholesale
-// belongs to the `useFreshStateDir` conversion stream.
-
+// These hooks change process.env for one test at a time. Parallel tests
+// must inject a private state directory into runCli instead.
+import type { TestStream } from "./helpers.ts";
 import { afterEach, beforeEach } from "bun:test";
 import fs from "node:fs/promises";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -80,25 +57,11 @@ export function cliEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   return { ...base, ...overrides };
 }
 
-// Mirror of helpers.ts:TestStream — Writable + optional isTTY so tests
-// can flip TTY-dependent code paths without an `as` cast at every site.
-export type TestStream = Writable & { isTTY?: boolean };
+export { makeBufferStream as bufferStream, type TestStream } from "./helpers.ts";
 
 /** Discard-all writable stream — handy when a test only cares about return code or stderr. */
 export function makeNoop(): TestStream {
   return new Writable({ write(_c, _e, cb) { cb(); } });
-}
-
-/**
- * Writable that buffers everything into a string. Use one per test to
- * avoid leaking output between cases.
- */
-export function bufferStream(): { stream: TestStream; read: () => string } {
-  let data = "";
-  return {
-    stream: new Writable({ write(chunk, _enc, cb) { data += String(chunk); cb(); } }),
-    read: () => data,
-  };
 }
 
 /**
@@ -147,28 +110,9 @@ export function useFreshStateDir(): () => string {
   return () => dir;
 }
 
-/**
- * Save/restore only — no directory is created. For files whose individual tests
- * assign their own state dir because they seed its contents before the CLI
- * reads it (the telemetry suites write `telemetry.json` first). Those tests own
- * the directory; this only guarantees the environment variable is put back, so
- * one file cannot leak its state dir into the next.
- */
-export function preserveStateDirEnv(): void {
-  let previous: string | undefined;
-  beforeEach(() => {
-    previous = process.env[STATE_DIR_ENV];
-  });
-  afterEach(() => {
-    if (previous === undefined) delete process.env[STATE_DIR_ENV];
-    else process.env[STATE_DIR_ENV] = previous;
-  });
-}
-
 export interface AuthedStateDirOpts {
   workspaceId: string;
   workspaceName?: string;
-  sessionId?: string;
   token?: string;
   apiUrl?: string | null;
 }

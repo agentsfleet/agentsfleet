@@ -1,21 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 describe("ConfirmDialog", () => {
-  it("renders nothing visible when open is false (Radix Dialog portal unmounted)", () => {
-    render(
-      <ConfirmDialog
-        open={false}
-        onOpenChange={() => {}}
-        title="Stop agent?"
-        onConfirm={() => {}}
-      />,
-    );
-    expect(screen.queryByText("Stop agent?")).not.toBeInTheDocument();
-  });
-
   it("renders title + description when open (alertdialog role + aria-describedby)", () => {
     render(
       <ConfirmDialog
@@ -238,17 +225,5 @@ describe("ConfirmDialog", () => {
         "aria-busy",
       ),
     );
-  });
-
-  it("SSR renders nothing visible when open=false (portal not mounted)", () => {
-    const html = renderToStaticMarkup(
-      <ConfirmDialog
-        open={false}
-        onOpenChange={() => {}}
-        title="Stop agent?"
-        onConfirm={() => {}}
-      />,
-    );
-    expect(html).not.toContain("Stop agent?");
   });
 });

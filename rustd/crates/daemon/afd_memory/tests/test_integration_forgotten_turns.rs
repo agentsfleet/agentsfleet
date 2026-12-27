@@ -6,6 +6,8 @@
 )]
 
 use std::borrow::Cow;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use af_core::id::Uuid7;
@@ -16,8 +18,9 @@ use afd_db::test_util::mint_id;
 use afd_memory::Memories;
 use afd_memory::backend::{MemoryBackend as _, MemoryScope, ScrubbedTurn};
 use serde_json::json;
+use tokio::sync::Barrier;
 
-use crate::provider::{Account, LEARNED, backend, job, queued};
+use crate::provider::{Account, LEARNED, backend, job, queued, queued_as};
 use crate::test_integration_hybrid::INGEST_QUEUE_LOCK;
 use crate::workspace::{Grants, Workspace};
 
@@ -64,6 +67,9 @@ async fn test_integration_a_forgotten_fact_is_not_brought_back_by_a_turn_saved_l
     let hour_ago = af_core::clock::before(now, Duration::from_hours(1));
     for (name, while_saving) in [("waiting-wren", false), ("saving-swift", true)] {
         let account = Account::funded();
+        // Even a fresh answer can ignore the instruction to leave this fact out.
+        *account.asks.lock().expect("fixture mutex is unpoisoned") =
+            Some(json!({ "op": "ADD", "text": LEARNED }));
         let backend = backend(&ws, &account).await;
         let fleet = taught(&ws, name).await;
         let (turn, worker) = queued(&ws, &fleet, &backend, hour_ago).await;
@@ -82,6 +88,61 @@ async fn test_integration_a_forgotten_fact_is_not_brought_back_by_a_turn_saved_l
         assert!(job(&ws, &turn).await.saved, "{name}");
         assert_eq!(known(&ws, &fleet).await, Vec::<String>::new(), "{name}");
     }
+    ws.cleanup().await;
+}
+
+// Value: protects=forget takes effect before a retry can repair a stale ADD;
+// fails_when=an old claim commits a new fact key; seam=the live memory window
+// while the second reconciliation is blocked, unavailable, and then a no-op.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_integration_a_forgotten_fact_stays_absent_while_the_retry_cannot_save() {
+    let _guard = INGEST_QUEUE_LOCK.lock().await;
+    let ws = Workspace::create().await;
+    let fleet = taught(&ws, "quiet-quail").await;
+    let now = af_core::clock::now();
+    let hour_ago = af_core::clock::before(now, Duration::from_hours(1));
+    let account = Account::funded();
+    let backend = backend(&ws, &account).await;
+    let (turn, worker) = queued_as(&ws, &fleet, &backend, (hour_ago, true)).await;
+    let memories = Memories::new(ws.database.clone(), af_crypto::entropy::Entropy::new());
+    *account.forgets.lock().await = Some((memories, [ws.id.clone(), fleet.clone()], KEY));
+    let pause = Arc::new(Barrier::new(2));
+    *account.pause_retry.lock().await = Some(Arc::clone(&pause));
+    let metrics = af_observability::test_util::Capture::install();
+    let saved_at = || metrics.gauge("agentsfleet_memory_last_save_seconds", &[]);
+    let before = saved_at();
+
+    let inspect = async {
+        tokio::time::timeout(Duration::from_secs(10), pause.wait())
+            .await
+            .expect("the second prompt carries the deletion");
+        assert!(
+            known(&ws, &fleet).await.is_empty(),
+            "before the retry replies"
+        );
+        assert_eq!(
+            saved_at(),
+            before,
+            "a rolled-back save cannot clear an alert"
+        );
+        account.is_down.store(true, Ordering::SeqCst);
+        pause.wait().await;
+    };
+    let claim_at = af_core::clock::after(now, Duration::from_mins(5));
+    let (saves, ()) = tokio::join!(worker.process_once(claim_at), inspect);
+    assert_eq!(saves.expect("a drain"), 2);
+    let pending = job(&ws, &turn).await;
+    assert!(pending.waits_after(1));
+    assert!(known(&ws, &fleet).await.is_empty(), "during the outage");
+    assert_eq!(saved_at(), before);
+
+    account.is_down.store(false, Ordering::SeqCst);
+    let later = pending.next_attempt_at.to_jiff();
+    assert_eq!(worker.process_once(later).await.expect("a drain"), 1);
+    assert!(job(&ws, &turn).await.saved);
+    let retried = u64::try_from(later.as_second()).expect("a time after 1970");
+    assert!(saved_at() >= Some(retried), "the no-op saved the turn");
+    assert!(known(&ws, &fleet).await.is_empty(), "after the no-op reply");
     ws.cleanup().await;
 }
 

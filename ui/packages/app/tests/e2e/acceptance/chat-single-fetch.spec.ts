@@ -8,40 +8,18 @@
  * the assertion is a number, not a latency eyeball — re-runnable against any
  * deployment with the audit enabled.
  */
-import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import {
-  AUDITED_PATH,
-  type WorkspaceFetchAuditSnapshot,
-} from "@/lib/acceptance/workspace-fetch-audit";
+import { AUDITED_PATH } from "@/lib/acceptance/workspace-fetch-audit";
+import { readAudit, resetAudit } from "./fixtures/fetch-audit";
 import { signInAs } from "./fixtures/auth";
 import { FIXTURE_KEY } from "./fixtures/constants";
 import { getDefaultWorkspaceId, seedFleet, expectFleetActive } from "./fixtures/seed";
 import { cleanWorkspaceFleets } from "./fixtures/teardown";
 import { workspaceHref } from "./fixtures/nav";
 
-const AUDIT_URL = "/acceptance-audit/workspace-fetches";
-const NOT_FOUND_STATUS = 404;
 const CHAT_SEED_PREFIX = "chat-fetch-spec-";
 const EXPECTED_THREAD_FETCHES = 1;
 const EXPECTED_DETAIL_FETCHES = 0;
-const AUDIT_HEADERS = {
-  "x-acceptance-token": process.env.AGENTSFLEET_E2E_AUDIT_TOKEN ?? "local-acceptance-audit-token",
-} as const;
-
-async function resetAudit(page: Page): Promise<boolean> {
-  const response = await page.request.post(AUDIT_URL, { headers: AUDIT_HEADERS });
-  if (response.status() === NOT_FOUND_STATUS) return false;
-  expect(response.ok()).toBe(true);
-  return true;
-}
-
-async function readAudit(page: Page): Promise<WorkspaceFetchAuditSnapshot> {
-  const response = await page.request.get(AUDIT_URL, { headers: AUDIT_HEADERS });
-  expect(response.ok()).toBe(true);
-  return await response.json() as WorkspaceFetchAuditSnapshot;
-}
-
 test.describe("chat view request profile", () => {
   test.afterEach(async () => {
     const ws = await getDefaultWorkspaceId(FIXTURE_KEY.regular);

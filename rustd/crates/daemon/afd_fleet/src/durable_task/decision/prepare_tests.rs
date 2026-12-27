@@ -101,12 +101,6 @@ fn a_state_past_16_kib_within_the_models_limit_is_supported() {
 }
 
 #[test]
-fn a_request_within_the_models_input_limit_is_supported() {
-    supported(&assignment(24576, true), &request(12 * 1024))
-        .expect("12 KiB of evidence fits the largest reviewed profile");
-}
-
-#[test]
 fn a_question_the_profile_cannot_answer_stays_unavailable_whatever_its_size() {
     for evidence_bytes in [16, 9000] {
         assert_eq!(

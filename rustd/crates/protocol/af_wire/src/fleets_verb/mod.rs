@@ -82,6 +82,3 @@ pub struct FleetTurnsPage<'a> {
     #[serde(borrow)]
     pub next_cursor: Option<Cow<'a, str>>,
 }
-
-#[cfg(test)]
-mod tests;

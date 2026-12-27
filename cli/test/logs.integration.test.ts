@@ -7,7 +7,7 @@ import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.t
 const WS_ID = "01900000-0000-7000-8000-00000010c105";
 const FLEET_ID = "01900000-0000-7000-8000-0000007090c5";
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_logs" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 describe("logs (paginated event tail)", () => {
   test("`logs <fleet_id>` with no events prints the empty-state message and exits 0", async () => {

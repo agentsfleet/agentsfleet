@@ -16,14 +16,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use af_crypto::entropy::Entropy;
-use af_wire::runner::NetworkPolicy;
 use afd_state::sql::{RUN_STATUS_ACTIVE, RUN_STATUS_REPORTED};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::e2e::Scenario;
-use crate::e2e_seed::scenario_enrolment;
 use crate::e2e_seed_keys::seed_tenant_key;
 use crate::test_integration_tenant_registry::mint_tenant_token;
 
@@ -138,19 +135,6 @@ pub(super) async fn wait_for_reported_tasks(scene: &Scenario, tasks: &[Uuid7]) {
         tokio::time::sleep(POLL).await;
     }
     assert!(all_done, "timed out waiting for task runs to report");
-}
-
-pub(super) async fn register_replacement_runner(scene: &Scenario) -> (Uuid7, String) {
-    let mut request = scenario_enrolment(&scene.fleet);
-    request.assigned_policy.durable_tasks_enabled = true;
-    request.assigned_policy.network_policy = NetworkPolicy::AllowAll;
-    request.assigned_policy.registry_allowlist.clear();
-    request.assigned_policy.worker_count = 2;
-    let enrolled = afd_runner::Runners::new(scene.booted.database.clone(), Entropy::new())
-        .register(&request, "kvm-failover-replacement", af_core::clock::now())
-        .await
-        .expect("replacement runner registers");
-    (enrolled.runner_id, enrolled.token.expose().to_owned())
 }
 
 pub(super) async fn wait_for_replacement_active(

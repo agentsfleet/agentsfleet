@@ -36,20 +36,16 @@ mod tests {
     use super::{mcp_grant, narrowed};
     use crate::scope::{Scope, ScopeSet, parse_claim};
 
-    fn held(claim: &str) -> ScopeSet {
-        parse_claim(claim)
-    }
-
     #[test]
     fn a_grant_never_exceeds_the_person() {
-        let reader = held("fleet:read");
+        let reader = parse_claim("fleet:read");
         assert_eq!(
             narrowed(reader, mcp_grant(Some("fleet:write"))),
             reader,
             "a grant of write gives a reader read, and no more"
         );
 
-        let operator = held("fleet:admin workspace:any runner:write");
+        let operator = parse_claim("fleet:admin workspace:any runner:write");
         for refused in ["fleet:admin", "workspace:any", "runner:write", "made:up"] {
             assert_eq!(
                 narrowed(operator, mcp_grant(Some(refused))),
@@ -59,7 +55,7 @@ mod tests {
         }
 
         let both = narrowed(operator, mcp_grant(Some("openid fleet:read fleet:write")));
-        assert_eq!(both, held("fleet:write"));
+        assert_eq!(both, parse_claim("fleet:write"));
         assert!(!both.contains(Scope::FleetAdmin));
         assert!(!both.contains(Scope::WorkspaceAny));
     }

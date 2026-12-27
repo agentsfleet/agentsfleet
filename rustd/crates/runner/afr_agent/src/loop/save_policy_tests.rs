@@ -116,7 +116,7 @@ async fn ran(run: &RunPayload<'_>, sink: &Counting, tool: &'static afr_tools::En
     let meter = Meter::default();
     let output = engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: Some(sink),
             recovered_durable_task: None,

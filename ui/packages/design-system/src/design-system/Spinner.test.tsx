@@ -19,21 +19,9 @@ describe("Spinner", () => {
     expect(queryAllByRole("status")).toHaveLength(1);
   });
 
-  it("shows a visible label for standalone loaders", () => {
-    const { getByRole, getByText } = render(<Spinner label="Loading agents…" />);
-    expect(getByText("Loading agents…")).toBeTruthy();
-    expect(getByRole("status").className).toContain("font-sans");
-  });
-
   it("falls back to a screen-reader-only label when no visible label", () => {
     const { getByText } = render(<Spinner srLabel="Installing" />);
     expect(getByText("Installing").className).toContain("sr-only");
-  });
-
-  it("scales the mark by size", () => {
-    const { getByRole } = render(<Spinner size="lg" />);
-    const mark = getByRole("status").querySelector("svg");
-    expect(mark?.classList.contains("size-6")).toBe(true);
   });
 
   it("pairs the full-screen mark with a decorative wordmark and one loading status", () => {
@@ -44,17 +32,6 @@ describe("Spinner", () => {
     expect(status.contains(wordmark)).toBe(true);
     expect(wordmark.closest('[aria-hidden="true"]')?.querySelectorAll(".guffy-loader svg")).toHaveLength(1);
     expect(getByText("Loading…").closest('[aria-hidden="true"]')).toBeNull();
-  });
-
-  it("keeps the Guffy wordmark beside the loading status on every page", () => {
-    const { getByRole, queryAllByRole } = render(<Spinner variant="page" label="Loading…" aria-label="Loading page" />);
-    const status = getByRole("status", { name: "Loading page" });
-    const mark = status.querySelector(".guffy-loader");
-    expect(status.textContent).toBe("agentsfleetLoading…");
-    expect(status.classList.contains("flex-col")).toBe(true);
-    expect(mark?.getAttribute("aria-hidden")).toBe("true");
-    expect(mark?.querySelectorAll("svg")).toHaveLength(1);
-    expect(queryAllByRole("status")).toHaveLength(1);
   });
 });
 

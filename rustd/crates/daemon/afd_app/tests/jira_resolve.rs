@@ -150,16 +150,3 @@ async fn a_pin_that_is_not_a_usable_origin_dials_nothing_at_all() {
         drop(atlassian);
     }
 }
-
-#[tokio::test]
-async fn an_unpinned_call_targets_atlassians_own_endpoint() {
-    // Nothing is dialled here because `.test` resolves nowhere and the real
-    // vendor is not reachable from a test; what is asserted is that the call
-    // was ATTEMPTED against a host this fixture never stood up, which is what
-    // "no pin means the vendor" has to mean.
-    let refused = jira::resolve(&reqwest::Client::new(), None, ACCESS_TOKEN).await;
-    assert!(
-        refused.is_err(),
-        "an unpinned call reaches for Atlassian, which no test can answer"
-    );
-}

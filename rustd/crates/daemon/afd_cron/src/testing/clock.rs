@@ -1,4 +1,4 @@
-//! Controllable monotonic clock for deterministic timer and liveness tests.
+//! Controllable monotonic clock for deterministic timer tests.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

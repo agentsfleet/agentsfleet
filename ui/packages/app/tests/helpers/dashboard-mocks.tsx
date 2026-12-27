@@ -24,7 +24,6 @@ export const authMock = vi.fn();
 export const getTokenFn = vi.fn().mockResolvedValue("token_abc");
 export const listTenantWorkspacesCached = vi.fn().mockResolvedValue({ items: [], total: 0 });
 export const fetchMock = vi.fn();
-export const clipboardWriteText = vi.fn().mockResolvedValue(undefined);
 
 // ── Module factories (delegated to from each shard's vi.mock call) ──────────
 export function nextNavigationMock() {

@@ -3,7 +3,7 @@ import type { TurnDetail } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { applyLiveFrame } from "./fleet-stream-frames";
 import { OUTCOME, replyBodyFor } from "@/lib/turns/turn-summary";
-import { AGENTSFLEET_TURN_STATUS, closeReasoningSpan, rowToTurn, type FleetTurn } from "./fleet-stream-row";
+import { AGENTSFLEET_TURN_STATUS, closeReasoningSpan, rowToTurn, withServedTrigger, type FleetTurn } from "./fleet-stream-row";
 import type { ReplyDelta } from "./reply-stream-decoder";
 import { startWaiting } from "./fleet-stream-admitted";
 
@@ -73,8 +73,10 @@ export function applyFinalReply(prev: FleetTurn[], detail: TurnDetail, nowMs: nu
   const turn = prev[index];
   if (turn === undefined) return [...prev, rowToTurn(detail)];
   const activity = readDurableTaskActivityHistory(detail.durable_task_activity);
-  const next = applyFinalReplyText(prev, detail.turn_id, detail.response_text ?? "", nowMs);
-  return activity ? next.map(row => row.id === detail.turn_id ? {...row, durableTaskActivity: mergeDurableTaskActivity(row.durableTaskActivity, activity)} : row) : next;
+  const served = withServedTrigger(settleReply(turn, detail.response_text ?? "", nowMs), detail);
+  const next = [...prev];
+  next[index] = activity ? {...served, durableTaskActivity: mergeDurableTaskActivity(served.durableTaskActivity, activity)} : served;
+  return next;
 }
 
 /** The completion frame carries the same saved answer as the detail route. */
@@ -88,13 +90,17 @@ export function applyFinalReplyText(
   const turn = prev[index];
   if (turn === undefined) return prev;
   const next = [...prev];
+  next[index] = settleReply(turn, reply, nowMs);
+  return next;
+}
+
+function settleReply(turn: FleetTurn, reply: string, nowMs: number): FleetTurn {
   // An interrupted run can lack a saved answer even after the reader
   // received partial text. An authoritative non-empty answer still wins.
   const interrupted = turn.status === AGENTSFLEET_TURN_STATUS.CANCELLED || turn.failureLabel === "transport_loss";
   const text = replyBodyFor({response_text: reply});
-  next[index] = closeReasoningSpan({ ...turn, reply: interrupted && !text ? turn.reply : text,
+  return closeReasoningSpan({ ...turn, reply: interrupted && !text ? turn.reply : text,
     thinking: false, replyRecovering: false }, nowMs);
-  return next;
 }
 
 // The span opens on the first reasoning text and closes on the next answer

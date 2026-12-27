@@ -44,7 +44,7 @@ const SINGLE_ROUND_TRIP = 1 as const;
 const REQUEST_ID = "req_read_path_test" as const;
 
 const authedRead = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_read" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 function errorEnvelope(
   code: string,

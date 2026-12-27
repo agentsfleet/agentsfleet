@@ -53,7 +53,7 @@ const expiredEnvelope = {
 } as const;
 
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_stale" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 function countCalls(calls: ReadonlyArray<{ method: string; path: string }>, route: string): number {
   const [method, pathname] = route.split(" ");

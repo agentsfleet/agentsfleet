@@ -1,10 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type TurnDetail, type LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { NO_FACTS } from "@/lib/turns/run-summary";
-import { FakeEventSource } from "@/tests/helpers/fake-event-source";
+import { row as registryRow, setupRegistryTests, sourceAt, WS } from "@/tests/helpers/fleet-stream-registry-fixtures";
 import {
-  __resetRegistryForTests,
   appendOptimistic,
   getSnapshot,
   reconcileServerFacts,
@@ -12,34 +11,13 @@ import {
   subscribe,
 } from "@/tests/helpers/fleet-streams";
 
-// The registry as the strip's store: the fleet facts the tail carries, and
-// the newest row's figures. Split from the registry suite by concern.
-
-const WS = "ws_1";
 const FLEET = "fleet_a";
 const SEED_AT = Date.UTC(2026, 4, 15, 18, 30, 0);
 
+setupRegistryTests();
+
 function row(over: Partial<TurnDetail> = {}): TurnDetail {
-  return {
-    turn_id: "evt_seed",
-    fleet_id: FLEET,
-    workspace_id: WS,
-    actor: "cron:*",
-    event_type: "cron",
-    status: "processed",
-    request_json: "{}",
-    response_text: "seed body",
-    tool_calls: null,
-    tokens: 1500,
-    wall_ms: 10,
-    cost_nanos: null,
-    failure_label: null,
-    failure_detail: null,
-    resumes_turn_id: null,
-    created_at: new Date(SEED_AT).toISOString(),
-    updated_at: new Date(SEED_AT).toISOString(),
-    ...over,
-  };
+  return registryRow({ fleet_id: FLEET, actor: "cron:*", event_type: "cron", tokens: 1500, ...over });
 }
 
 function completion(over: Partial<Extract<LiveFrame, { kind: "turn_complete" }>> = {}): LiveFrame {
@@ -54,20 +32,9 @@ function completion(over: Partial<Extract<LiveFrame, { kind: "turn_complete" }>>
 
 function open(initial: TurnDetail[] = [row()]) {
   const release = subscribe(WS, FLEET, initial, () => {});
-  const es = FakeEventSource.instances[0]!;
+  const es = sourceAt(0);
   return { release, emit: (frame: LiveFrame) => es.emit(frame) };
 }
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  FakeEventSource.install();
-  __resetRegistryForTests();
-});
-afterEach(() => {
-  __resetRegistryForTests();
-  vi.useRealTimers();
-  FakeEventSource.uninstall();
-});
 
 describe("fleet-stream-registry — fleet facts", () => {
   it("seeds with no facts and the seed's newest figures", () => {
@@ -116,7 +83,7 @@ describe("fleet-stream-registry — fleet facts", () => {
   it("a completion wakes subscribers once, with its row and its facts in one snapshot", () => {
     const listener = vi.fn();
     const release = subscribe(WS, FLEET, [row()], listener);
-    const es = FakeEventSource.instances[0]!;
+    const es = sourceAt(0);
     es.emit({ kind: FRAME_KIND.TURN_RECEIVED, turn_id: "evt_live", actor: "cron:*" });
     const woken = listener.mock.calls.length;
     es.emit(completion({ fleet_status: "archived", pending_approvals: 3 }));
@@ -162,7 +129,7 @@ describe("fleet-stream-registry — fleet facts", () => {
   it("a different gate invalidates details even when the pending count is unchanged", () => {
     const listener = vi.fn();
     const release = subscribe(WS, FLEET, [row()], listener);
-    const es = FakeEventSource.instances[0]!;
+    const es = sourceAt(0);
     es.emit({ kind: FRAME_KIND.GATE_OPENED, gate_id: "g", turn_id: "e", pending_approvals: 1 });
     const woken = listener.mock.calls.length;
     const before = getSnapshot(FLEET);

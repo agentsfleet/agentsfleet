@@ -22,7 +22,7 @@ const routes: MockRoutes = {
 
 const runAt = async (level: ReadonlyArray<string>): Promise<string> => {
   let combined = "";
-  await withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_log_level" }, async () => {
+  await withAuthedStateDir({ workspaceId: WS_ID }, async () => {
     await withMockApi(routes, async (apiUrl) => {
       const out = bufferStream();
       const err = bufferStream();

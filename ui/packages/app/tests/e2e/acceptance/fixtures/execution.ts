@@ -38,6 +38,9 @@ export const TURN_STATUS = {
   gateBlocked: "gate_blocked",
   // A run that asked a person — a question, or `request_access` — settles its turn here.
   waiting: "waiting",
+  cancelled: "cancelled",
+  sleeping: "sleeping",
+  recorded: "recorded",
 } as const;
 
 /** The statuses a turn holds while its work is still owed: admitted, or taken by a run. */

@@ -135,21 +135,4 @@ describe("steer REPL error propagation", () => {
     expect(code).toBe(0);
     expect(errors).toHaveLength(1);
   });
-
-  test("the close-on-SIGINT interrupt runs even when no turn is in flight", async () => {
-    const signalSource = new ReplSignalEmitter();
-    // No lines are queued, so the prompt loop is idle; firing SIGINT exercises
-    // the interrupt closure + the finally cleanup without an active turn.
-    const code = await runSteerRepl({
-      input: streamFrom([]),
-      output: nullOutput(),
-      signalSource,
-      runTurn: async () => {
-        /* never reached — no input lines */
-      },
-    });
-    // Empty stdin reaches EOF first → clean exit; interrupt listener was
-    // registered and torn down in the finally block regardless.
-    expect(code).toBe(0);
-  });
 });

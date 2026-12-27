@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MemoryAccessSchema } from "./memory-schemas";
 import { Instant } from "./decode";
 import { nanosSchema } from "./nanos";
 import { SchedulePageSchema } from "./schedule-types";
@@ -67,7 +68,7 @@ export const FleetDetailSchema = z.object({
   triggers: z.array(TriggerSchema),
   access_restrictions: z.array(AccessRestrictionSchema),
   repositories: z.array(FleetRepositorySchema),
-  memory_access: z.object({read: z.boolean(), publish: z.boolean()}),
+  memory_access: MemoryAccessSchema,
   created_at: Instant, updated_at: Instant,
   events_processed: DecimalSchema, budget_used_nanos: nanosSchema,
   pending_approvals: z.number().int().nonnegative(),

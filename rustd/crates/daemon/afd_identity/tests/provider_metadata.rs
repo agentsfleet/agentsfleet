@@ -18,6 +18,8 @@ use afd_auth::principal::Subject;
 use afd_identity::error::MetadataUnwritten;
 use afd_identity::{ProviderMetadata, ProviderSecret};
 
+use crate::support::block_on;
+
 const DIRECT: &afd_identity::Transport = &afd_identity::Transport::Direct;
 
 const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -38,14 +40,6 @@ fn secret() -> ProviderSecret {
 
 fn subject() -> Subject {
     Subject::new("user_2aXyTest").expect("a non-blank subject")
-}
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a current-thread runtime")
-        .block_on(future)
 }
 
 /// Serves one response on a loopback port, recording the whole request.

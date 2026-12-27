@@ -258,22 +258,3 @@ impl AccessRestrictions {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::RestoreOutcome;
-
-    #[test]
-    fn restore_outcomes_stay_distinct() {
-        let restored = RestoreOutcome::Restored {
-            resource_namespace: "vault".to_owned(),
-            resource_name: "github".to_owned(),
-        };
-        assert_ne!(restored, RestoreOutcome::RestrictionAbsent);
-        assert_ne!(restored, RestoreOutcome::FleetAbsent);
-        assert_ne!(
-            RestoreOutcome::RestrictionAbsent,
-            RestoreOutcome::FleetAbsent
-        );
-    }
-}

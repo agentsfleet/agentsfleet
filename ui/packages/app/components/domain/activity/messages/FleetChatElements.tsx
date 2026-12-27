@@ -4,6 +4,8 @@ import { useState, type ReactNode } from "react";
 import { senderLabelFor } from "@/lib/turns/turn-summary";
 import { FleetMessageRow, FleetGroupRow, ROW_TONE, useSenderLabel } from "./FleetMessageRow";
 import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
+import { splitTaskReply } from "@/lib/task-quote";
+import { TaskLabel } from "@/components/domain/tasks/TaskCardLinks";
 import { FleetReply } from "../replies/FleetReplyBody";
 import { MessageUploadAttachments } from "../../conversation/composer/UploadAttachments";
 import { useNameSender } from "../../shared/identity/SenderNames";
@@ -36,11 +38,13 @@ function ReplyElement({data}: {data: FleetChatElementData["reply-turn"]}) {
 
 function OperatorElement({data}: {data: FleetChatElementData["operator-turn"]}) {
   const sender = useNameSender()(data.actor);
+  const task = splitTaskReply(data.text, data.uploads.length > 0);
+  const text = task?.text ?? data.text;
   const receipt = data.receipt ? <span className="inline-flex items-center gap-sm"><span aria-hidden="true">·</span>{data.receipt}</span> : null;
   return <FleetMessageRow sender={data.fleetSender ? `@${data.fleetSender}` : sender.label} tone={ROW_TONE.OPERATOR} messageRole="user"
-    dimmed={data.optimistic} showSender={sender.shown} createdAt={data.createdAt} annotation={receipt}>
+    dimmed={data.optimistic} showSender={sender.shown} createdAt={data.createdAt} annotation={task ? <><TaskLabel title={task.title} />{receipt}</> : receipt}>
     <MessageUploadAttachments uploads={data.uploads} turnId={data.optimistic ? null : data.turnId} />
-    {data.text.trim() ? <FleetMarkdown expandable preserveBreaks>{data.text}</FleetMarkdown> : data.uploads.length ? null : <p className="text-muted-foreground">Content preview unavailable.</p>}
+    {text.trim() ? <FleetMarkdown expandable preserveBreaks>{text}</FleetMarkdown> : data.uploads.length ? null : <p className="text-muted-foreground">Content preview unavailable.</p>}
   </FleetMessageRow>;
 }
 

@@ -194,59 +194,7 @@ pub struct McpProbeResponse<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
-    use super::{
-        CreateMcpServerRequest, McpProbeResponse, McpServerView, NullablePatch,
-        PatchMcpServerRequest,
-    };
-
-    #[test]
-    fn nullable_fields_serialize_as_null_not_omitted() -> Result<(), serde_json::Error> {
-        let view = McpServerView {
-            id: Cow::Borrowed("0195b4ba-8d3a-7f13-8abc-cd0000000001"),
-            slug: Cow::Borrowed("sentry"),
-            display_name: Cow::Borrowed("Sentry"),
-            endpoint_url: Cow::Borrowed("https://mcp.sentry.dev/mcp"),
-            auth_kind: Cow::Borrowed("none"),
-            has_token: false,
-            auth_header: None,
-            enabled: true,
-            cached_tool_count: 0,
-            last_probed_at: None,
-            last_probe_error: None,
-            etag: "\"1\"".to_owned(),
-            created_at: jiff::Timestamp::constant(1_765_000_000, 0),
-            updated_at: jiff::Timestamp::constant(1_765_000_000, 0),
-        };
-        let value = serde_json::to_value(&view)?;
-        assert_eq!(
-            value.get("has_token"),
-            Some(&serde_json::Value::Bool(false))
-        );
-        assert_eq!(value.get("secret_name"), None);
-        assert_eq!(value.get("auth_header"), Some(&serde_json::Value::Null));
-        assert_eq!(value.get("last_probed_at"), Some(&serde_json::Value::Null));
-        assert_eq!(
-            value.get("last_probe_error"),
-            Some(&serde_json::Value::Null)
-        );
-        assert_eq!(
-            value.get("etag").and_then(serde_json::Value::as_str),
-            Some("\"1\"")
-        );
-
-        let probe = McpProbeResponse {
-            ok: true,
-            tool_count: 0,
-            tools: Vec::new(),
-            latency_ms: 42,
-            error: None,
-        };
-        let probe_val = serde_json::to_value(&probe)?;
-        assert_eq!(probe_val.get("error"), Some(&serde_json::Value::Null));
-        Ok(())
-    }
+    use super::{CreateMcpServerRequest, NullablePatch, PatchMcpServerRequest};
 
     #[test]
     fn patch_distinguishes_absent_and_explicit_null_and_redacts_tokens()

@@ -37,15 +37,6 @@ impl HarnessGithub {
     pub(crate) fn set_state(&self, next: GithubState) {
         *self.state.write().expect("github stub lock") = next;
     }
-
-    pub(crate) fn with_repos(
-        repos: Vec<GithubRepository>,
-        branches: BTreeMap<String, Vec<String>>,
-    ) -> Self {
-        Self {
-            state: Arc::new(RwLock::new(GithubState::Connected { repos, branches })),
-        }
-    }
 }
 
 impl GithubDirectory for HarnessGithub {

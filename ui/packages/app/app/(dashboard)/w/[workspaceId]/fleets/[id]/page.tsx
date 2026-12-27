@@ -1,5 +1,5 @@
 import { claims, requireCredential } from "@/lib/auth/credential";
-import { expandScopes, SCOPE } from "@/lib/auth/scopes";
+import { parseScopeClaim, SCOPE } from "@/lib/auth/scopes";
 import { notFound, redirect } from "next/navigation";
 import { workspacePath } from "@/lib/workspace-routes";
 import { ApiError } from "@/lib/api/errors";
@@ -51,8 +51,7 @@ export default async function FleetDetailPage({
 
   const account = workspaces.items?.find(item => item.id === workspaceId)?.account.tenant_id ?? null;
   const viewer = typeof sessionClaims?.sub === "string" ? sessionClaims.sub : null;
-  // afd_auth::scope::parse_claim separates a session token's scopes on literal spaces.
-  const scopes = expandScopes(typeof sessionClaims?.scopes === "string" ? sessionClaims.scopes.split(" ") : []);
+  const scopes = parseScopeClaim(sessionClaims?.scopes);
   const {schedules, triggers, access_restrictions, repositories, ...fields} = fleetResult.fleet;
   // The fleet detail includes these lists, but each list has its own read permission.
   const canReadAccess = Boolean(viewer && scopes.has(SCOPE.ACCESS_READ));

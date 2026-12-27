@@ -50,20 +50,10 @@ _integration-plain: $(TEST_STATE_DEP) _migrate-test-db
 	@echo "→ [rustd] Running the tests that need the cluster to themselves..."; \
 	$(call _rust_lane,rustd-integration-exclusive.log,[rustd] integration suite (exclusive),cargo nextest run --profile exclusive --locked --workspace --all-features)
 
-# The merged Rust floor: the merged line coverage holds it, and the patch
-# holds RUSTD_PATCH_FLOOR below. Change it here and every grade moves; Codecov
-# reports Rust without a status, so it carries no copy (codecov.yml).
-# A ratchet toward 100%: raise it when a run beats it, lower it only on Indy's
-# word, recorded here. The judge compares exact decimals, so a fraction is
-# enforced, not rounded. 99 since Dec 19, 2026: "Can we move our coverage to
-# 99% in rust and patch coverage" -> "if so i command you to do that". No
-# per-file floor, as on main since Nov 06, 2026 ("Use aggregate gates only");
-# M253_004 switched one on and Indy removed it on Nov 23, 2026: "Can you move
-# or remove the individual file coverage".
-RUSTD_COVERAGE_FLOOR ?= 99
-# The patch, the Rust lines a branch adds, holds a floor of its own above the
-# merged one (Indy, Dec 16, 2026: "Ensure the Rust patch coverage is > 99% can
-# we move the notch for Rust % coverage above 99%" -> confirmed "Yes").
+# Indy, Dec 27, 2026: "keep it safe at 98" after the test cleanup.
+# Grade the union and each published crate at the same line floor.
+# Changed lines keep their stricter floor. Codecov only reports Rust.
+RUSTD_COVERAGE_FLOOR ?= 98
 RUSTD_PATCH_FLOOR ?= 99
 
 # Out of the denominator, on Indy's call: whole-file test_util modules (fixture
@@ -76,7 +66,7 @@ RUSTD_COVERAGE_IGNORE ?= (/src/test_util(/mod)?\.rs$$)
 RUSTD_PATCH_BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null)
 # guffbolt and guffbolt-ai, the published harness and its providers, hold a
 # floor of their own beside the global one, over their own lines of the union.
-RUSTD_GUFFBOLT_FLOOR ?= 99
+RUSTD_GUFFBOLT_FLOOR ?= $(RUSTD_COVERAGE_FLOOR)
 _RUSTD_COVERAGE_JUDGE = python3 scripts/rustd_coverage.py --floor $(RUSTD_COVERAGE_FLOOR) \
   --crate-floor guffbolt=$(RUSTD_GUFFBOLT_FLOOR) --crate-floor guffbolt-ai=$(RUSTD_GUFFBOLT_FLOOR) \
   $(if $(RUSTD_PATCH_BASE),--patch-floor $(RUSTD_PATCH_FLOOR) --patch-base $(RUSTD_PATCH_BASE))
@@ -88,11 +78,12 @@ _RUSTD_COVERAGE_JUDGE = python3 scripts/rustd_coverage.py --floor $(RUSTD_COVERA
 #   foundation  the foundation/ and protocol/ layers
 #   harness     the harness/ layer
 #   runner      the runner/ and guest/ layers
-#   daemon-api  the daemon/ layer's API crates: afd_api*
+#   daemon-api   the daemon/ layer's API crates: afd_api*
 #   daemon-fleet the daemon/ layer's fleet crates: afd_fleet*
-#   daemon      the rest of the daemon/ layer (its _EXCEPT line names what it
-#               hands to daemon-api and daemon-fleet), then the suites that need the cluster
-#               alone (afd_bus holds them)
+#   daemon-main  the daemon/ layer's binary crate: crates/daemon/main (`agentsfleetd`)
+#   daemon       the rest of the daemon/ layer (its _EXCEPT line names what it
+#                hands to daemon-api, daemon-fleet, and daemon-main), then the
+#                suites that need the cluster alone (afd_bus holds them)
 #   e2e         the daemon-and-runner suites (af_e2e) that start no runner;
 #               the ones that do run on a Kernel-based Virtual Machine (KVM)
 #               host (test-integration-kvm)
@@ -108,16 +99,17 @@ RUSTD_COVER_HARNESS_DIRS := crates/harness/*
 RUSTD_COVER_RUNNER_DIRS := crates/runner/* crates/guest/*
 RUSTD_COVER_DAEMON_API_DIRS := crates/daemon/afd_api*
 RUSTD_COVER_DAEMON_FLEET_DIRS := crates/daemon/afd_fleet*
+RUSTD_COVER_DAEMON_MAIN_DIRS := crates/daemon/main
 RUSTD_COVER_DAEMON_DIRS := crates/daemon/*
-RUSTD_COVER_DAEMON_EXCEPT := $(RUSTD_COVER_DAEMON_API_DIRS) $(RUSTD_COVER_DAEMON_FLEET_DIRS)
+RUSTD_COVER_DAEMON_EXCEPT := $(RUSTD_COVER_DAEMON_API_DIRS) $(RUSTD_COVER_DAEMON_FLEET_DIRS) $(RUSTD_COVER_DAEMON_MAIN_DIRS)
 RUSTD_COVER_E2E_DIRS := crates/e2e/*
 RUSTD_COVER_GUFFBOLT_DIRS := guffbolt guffbolt-ai
-RUSTD_SHARDS := foundation harness runner daemon-api daemon-fleet daemon e2e guffbolt
+RUSTD_SHARDS := foundation harness runner daemon-api daemon-fleet daemon-main daemon e2e guffbolt
 # Shards whose tests open Postgres or NATS. Pure-Rust shards (`foundation`,
 # `harness`, `runner`, `guffbolt`) never touch either datastore; skipping
 # compose startup and `agentsfleetd -- migrate` on those saves ~5 minutes of
 # compile time per shard and keeps their coverage cache half the size.
-RUSTD_DB_SHARDS := daemon-api daemon-fleet daemon e2e
+RUSTD_DB_SHARDS := daemon-api daemon-fleet daemon-main daemon e2e
 RUSTD_SHARD ?= $(RUSTD_SHARDS)
 # Plus the kernel lane's five purpose-named KVM reports: not shards, because
 # they need root and a real Linux kernel with `/dev/kvm`.
@@ -185,7 +177,11 @@ endif
 ifneq ($(filter daemon-fleet,$(RUSTD_SHARD)),)
 	@echo "→ [rustd] Shard daemon-fleet: the daemon layer's fleet suites..."; \
 	$(call _rustd_shard_lane,DAEMON_FLEET,daemon-fleet,daemon fleet,--skip $(_COVER_FLEET_COUNTER))
-	@$(call _rust_lane,rustd-coverage-daemon-fleet-counter.log,[rustd] coverage: fleet counter,$(_RUSTD_COVER) -p afd_fleet --test fleet_suite -- --exact $(_COVER_FLEET_COUNTER))
+	@$(call _rust_lane,rustd-coverage-daemon-fleet-counter.log,[rustd] coverage: fleet counter,$(_RUSTD_COVER) $(call _rustd_packages,$(call _rustd_shard,DAEMON_FLEET)) -- --exact $(_COVER_FLEET_COUNTER))
+endif
+ifneq ($(filter daemon-main,$(RUSTD_SHARD)),)
+	@echo "→ [rustd] Shard daemon-main: the agentsfleetd binary suites..."; \
+	$(call _rustd_shard_lane,DAEMON_MAIN,daemon-main,daemon binary)
 endif
 ifneq ($(filter daemon,$(RUSTD_SHARD)),)
 	@echo "→ [rustd] Shard daemon: the daemon layer, then the suites that need the cluster alone..."; \

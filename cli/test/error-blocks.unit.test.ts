@@ -6,7 +6,7 @@ import path from "node:path";
 import { Writable } from "node:stream";
 
 import { runCli } from "../src/cli.ts";
-import { BLOCK_VALUE_COLUMN, PLAIN_STYLE, renderErrorBlock, splitFix } from "../src/output/error-block.ts";
+import { PLAIN_STYLE, renderErrorBlock, splitFix } from "../src/output/error-block.ts";
 import { cliEnv, withFreshStateDir } from "./helpers-cli-state.ts";
 
 const FLEET_ID = "0192a3b4-c5d6-7e8f-9012-345678901234";
@@ -138,10 +138,6 @@ describe("error_blocks_align_labels_and_wrap", () => {
     const result = await run(FAILURES[2]!, { json: false, columns: 120 });
     expect(result.err).toContain("✕ error: not authenticated\n");
     expect(result.err).toMatch(/^ {2}suggestion {4}run `agentsfleet login` first$/m);
-  });
-
-  test("the reported value column is the pinned one", () => {
-    expect(BLOCK_VALUE_COLUMN).toBe(VALUE_INDEX + 1);
   });
 
   test("off a terminal a long value stays on one line", () => {

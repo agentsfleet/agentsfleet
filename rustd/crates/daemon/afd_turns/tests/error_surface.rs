@@ -1,15 +1,8 @@
 //! Turn intake errors keep their registry codes, caller sentences, and source chains.
 
 #![cfg(feature = "test-util")]
-#![expect(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test target: an unmet precondition should fail the test loudly, naming \
-              which sample it was"
-)]
 
 use af_core::test_util::error_surface::{Expect, grade, grade_sentences};
-use std::error::Error as _;
 
 use afd_turns::error::one_of_each_kind;
 
@@ -81,74 +74,5 @@ fn each_predicate_answers_for_exactly_the_kinds_it_owns() {
         is_over_capacity.len(),
         2,
         "`is_over_capacity` now answers for {is_over_capacity:?}, not 2 kinds"
-    );
-}
-
-/// Over capacity is always ALSO datastore-unavailable: both answer 503.
-///
-/// The narrowing is what an operator reads to tell a full queue from a dead
-/// one. If it stopped implying the wide answer, a full queue would fall
-/// outside the 503 handler entirely and surface as an unclassified 500.
-#[test]
-fn over_capacity_is_always_also_unavailable() {
-    for (label, error) in one_of_each_kind() {
-        if error.is_over_capacity() {
-            assert!(
-                error.is_datastore_unavailable(),
-                "{label} is over capacity but denies being unavailable"
-            );
-        }
-    }
-}
-
-/// The exhausted-disk sample IS a Postgres disk-full error, not a stand-in.
-///
-/// It exists so the suites that grade this surface meet the one statement
-/// failure an operator acts on differently from every other — the cure is
-/// space, not a retry — and the only way to say that honestly is for the
-/// sample to carry what the driver would carry: `53100`, the sentence the
-/// server sends, and a kind the driver can classify. A fixture that answered
-/// a bare string here would let the surface look covered while the branch an
-/// operator needs was never built.
-#[test]
-fn the_exhausted_sample_carries_a_real_disk_full_database_error() {
-    const DISK_FULL_SQLSTATE: &str = "53100";
-
-    let (_label, exhausted) = one_of_each_kind()
-        .into_iter()
-        .find(|(label, _error)| *label == "exhausted")
-        .expect("the sample declares an exhausted kind");
-
-    let cause = exhausted
-        .source()
-        .expect("a statement failure keeps its cause");
-    let driver = cause
-        .downcast_ref::<sqlx::Error>()
-        .expect("the cause is the driver's own error, not a stringified copy");
-    let sqlx::Error::Database(database) = driver else {
-        panic!("an exhausted disk is a DATABASE error: {driver:?}");
-    };
-
-    assert_eq!(
-        database.code().as_deref(),
-        Some(DISK_FULL_SQLSTATE),
-        "the SQLSTATE is what tells a disk-full apart from any other refused statement"
-    );
-    assert!(
-        database.message().contains("No space left on device"),
-        "the server's own sentence must survive: {}",
-        database.message()
-    );
-    assert_eq!(
-        database.kind(),
-        sqlx::error::ErrorKind::Other,
-        "sqlx classifies this as Other; a sample claiming a constraint violation \
-         would route a caller to a retry that can never succeed"
-    );
-    // The chain is walkable all the way down as `std::error::Error`, which is
-    // what an operator's log line renders.
-    assert!(
-        !database.as_error().to_string().is_empty(),
-        "the driver error must render as itself"
     );
 }

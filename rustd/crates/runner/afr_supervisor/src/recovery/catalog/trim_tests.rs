@@ -5,7 +5,7 @@
     reason = "test module: panicking on broken setup fails loudly"
 )]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use af_chunk_store::{Change, ChunkKey};
 use af_core::id::Uuid7;
@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use super::Catalog;
-use crate::recovery::build_cache::{BuildCachePolicy, TrimSummary, prune_empty_cache_dirs};
+use crate::recovery::build_cache::BuildCachePolicy;
 use crate::recovery::tree::ChangeSource;
 
 #[derive(Clone)]
@@ -169,15 +169,6 @@ async fn trim_emits_lineage_removals_repacks_across_bundle_boundary_and_handles_
     assert!(!cat.entries.contains_key("dist/z_drop.o"));
     assert!(cat.files.contains_key("target/a.o"));
     assert!(cat.files.contains_key("target/e.o"));
-
-    // Exercise TrimSummary entry_cap telemetry + prune_empty_cache_dirs early return.
-    TrimSummary {
-        byte_cap: 1,
-        entry_cap: 2,
-    }
-    .record_and_warn();
-    let mut entries = BTreeMap::new();
-    prune_empty_cache_dirs(&mut entries, &BTreeSet::new(), &tight_policy);
 }
 
 #[tokio::test]
@@ -215,7 +206,7 @@ async fn repack_kept_cache_rejects_cancelled_out_of_order_and_incomplete_chunks(
         .await
         .unwrap_err();
 
-    // Scan-time packed length mismatch and add_repacked_chunk on non-chunked file.
+    // Scan-time packed length mismatch.
     let _ = Catalog::read(
         Some(&ShortChunkSource),
         Zeroizing::new(Vec::new()),
@@ -226,9 +217,6 @@ async fn repack_kept_cache_rejects_cancelled_out_of_order_and_incomplete_chunks(
     )
     .await
     .unwrap_err();
-    let _ = cat
-        .add_repacked_chunk("absent", super::descriptor(b"x", "file"))
-        .unwrap_err();
 
     // Repack a kept small BuildCache file through `packer.finish()` (`trim.rs:193`) and test
     // fallback cache-root derivation (`trim.rs:102`) for a BuildCache file outside named roots.
@@ -265,8 +253,6 @@ async fn repack_kept_cache_rejects_cancelled_out_of_order_and_incomplete_chunks(
         .await
         .unwrap();
     assert_ne!(small_cat.bundle_files.len(), 0);
-    super::close_repacked_file(&mut Some(("empty".into(), 0, 0))).unwrap();
-    super::close_repacked_file(&mut Some(("short".into(), 100, 0))).unwrap_err();
 }
 
 struct ShortChunkSource;

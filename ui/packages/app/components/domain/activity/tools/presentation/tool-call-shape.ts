@@ -65,8 +65,6 @@ export const TOOL_BODY = {
   PLAN: "plan",
 } as const;
 
-export type ToolBodyKind = (typeof TOOL_BODY)[keyof typeof TOOL_BODY];
-
 /** `afr_tools::plan` step statuses. */
 export const PLAN_STATUS = {
   PENDING: "pending",

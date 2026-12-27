@@ -9,7 +9,7 @@ const WS_ID = "01900000-0000-7000-8000-0000005e4e71";
 const FLEET_ID = "01900000-0000-7000-8000-0000005e4e72";
 const TURNS_ROUTE = `GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns`;
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_events" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 const run = (routes: MockRoutes, args: string[]) =>
   authedScope(() =>

@@ -1,8 +1,8 @@
 import { ev, mockStream, renderThread } from "./harness";
+import { DURABLE_TASK_IDS } from "../helpers/task-reads";
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { OUTCOME, RUNNER_REFUSAL_SENTENCE } from "@/lib/turns/turn-summary";
-import { FleetThread } from "@/components/domain/conversation/thread/FleetThread";
 
 describe("FleetThread — role rendering: activity groups and traces", () => {
   it("shows the received Slack message instead of raw event JSON", () => {
@@ -47,6 +47,24 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     renderThread();
     expect(screen.queryByText(text)).toBeNull();
     expect(screen.getByRole("button", {name: "Recorded event data"})).toBeTruthy();
+  });
+
+  it("annotates the right task after unrelated chat without repeating empty run cards", () => {
+    const [task, other] = DURABLE_TASK_IDS;
+    const assistant = ev({role: "assistant", actor: "fleet"});
+    const lint = {...assistant, durableTaskId: task, durableTaskTitle: "Lint"};
+    mockStream([
+      {...lint, id: "first", reply: "Waiting for checks."},
+      {...assistant, id: "chat", reply: "Here’s a release headline."},
+      {...assistant, id: "third", reply: "Starting tests.", durableTaskId: other, durableTaskTitle: "Test"},
+      {...lint, id: "second", reply: "Checks passed."},
+    ]);
+    renderThread();
+    const headers = screen.getAllByTestId("chat-message-header");
+    expect(headers.map(header => header.querySelector("[data-task-update]")?.textContent)).toEqual(["Lint", undefined, "Test", "Lint"]);
+    expect(headers.map(header => header.querySelector("[data-task-update]")?.getAttribute("data-task-update"))).toEqual([task, undefined, other, task]);
+    expect(screen.getByText("Checks passed.")).toBeTruthy();
+    expect(screen.queryByRole("region", {name: "Run progress"})).toBeNull();
   });
 
   it("keeps distinct task reports and gate responses out of repeated receipt groups", () => {

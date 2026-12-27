@@ -28,6 +28,7 @@
  * callers assert against different value types.
  */
 
+import type { FleetRow } from "./lifecycle.ts";
 import assert from "node:assert/strict";
 
 import { runFleetctl } from "./cli.js";
@@ -44,23 +45,11 @@ export const AGENT_LIST_ITEMS_KEY = "items" as const;
 export const AGENT_ID_KEY = "fleet_id" as const;
 export const AGENT_NAME_KEY = "name" as const;
 export const FLAG_JSON = "--json" as const;
-// Top-level `list` scopes to a workspace via `--workspace` (per
-// cli-tree-fleet.ts line 55). NOT `--workspace` — that's the per-resource
-// flag on grant subcommands.
 export const FLAG_WORKSPACE = "--workspace" as const;
 
 export interface WorkspaceRow {
   readonly workspace_id: string;
   readonly name: string | null;
-  readonly [key: string]: unknown;
-}
-
-export interface FleetRow {
-  readonly id?: string;
-  readonly fleet_id?: string;
-  readonly name?: string;
-  readonly status?: string;
-  readonly workspace_id?: string;
   readonly [key: string]: unknown;
 }
 
@@ -113,20 +102,6 @@ export async function listFleetsIn(env: Env, workspaceId: string): Promise<Reado
   assert.ok(Array.isArray(items),
     `list ${FLAG_WORKSPACE} ${workspaceId}: ${AGENT_LIST_ITEMS_KEY} not an array: ${result.stdout}`);
   return items as ReadonlyArray<FleetRow>;
-}
-
-/**
- * Extract the fleet id from an install envelope, tolerating both `fleet_id`
- * (the documented install JSON key) and `id` (some list/route variants).
- * Throws rather than returning undefined so callers never `.startsWith` /
- * compare against an undefined id.
- */
-export function fleetIdOf(installed: { readonly id?: unknown; readonly fleet_id?: unknown }): string {
-  const raw = (typeof installed.fleet_id === "string" && installed.fleet_id)
-    || (typeof installed.id === "string" && installed.id);
-  assert.ok(typeof raw === "string" && raw.length > 0,
-    `install envelope missing ${AGENT_ID_KEY}/id: ${JSON.stringify(installed)}`);
-  return raw;
 }
 
 /** True iff a row whose `fleet_id`/`id` equals `fleetId` is present. */

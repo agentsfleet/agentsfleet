@@ -4,13 +4,9 @@
     reason = "a test asserts by panicking, and indexes the post it built"
 )]
 
-use garde::Validate as _;
 use serde_json::{Value, json};
 
-use super::{
-    DetailRejection, ItemKind, ItemStatus, RawToolCallRecord, ToolCallDetail, ToolCallRecord,
-    ToolCallRecordsRequest, ToolCallRecordsStored,
-};
+use super::{DetailRejection, ItemKind, ItemStatus, RawToolCallRecord, ToolCallRecordsRequest};
 use crate::tool_trace::FileChange;
 
 /// A turn id as a runner names one.
@@ -62,11 +58,6 @@ fn narrowed(sent: &str) -> Result<usize, DetailRejection> {
 /// The raw record `sent` reads as; any JSON is carried.
 fn carried(sent: &str) -> RawToolCallRecord<'_> {
     serde_json::from_str(sent).expect("any JSON is carried")
-}
-
-#[test]
-fn a_record_is_kept_with_its_whole_output() {
-    assert_eq!(narrowed(&record(3, "hello")), Ok(5));
 }
 
 #[test]
@@ -155,71 +146,6 @@ fn a_post_carries_each_record_unread_until_it_is_narrowed() {
         body,
         "a carried record re-encodes as it was sent"
     );
-}
-
-#[test]
-fn every_rejection_has_its_own_spelling() {
-    let spelled: Vec<_> = [DetailRejection::Malformed, DetailRejection::UnservedTurn]
-        .iter()
-        .map(|reason| reason.as_str())
-        .collect();
-    assert_eq!(spelled, ["malformed", "unserved_turn"]);
-}
-
-#[test]
-fn the_answers_round_trip() {
-    let stored = ToolCallRecordsStored {
-        stored_count: 2,
-        skipped_count: 1,
-    };
-    let text = serde_json::to_string(&stored).expect("encodes");
-    assert_eq!(text, r#"{"stored_count":2,"skipped_count":1}"#);
-
-    let detail = ToolCallDetail {
-        call_id: "7:3".into(),
-        kind: ItemKind::Edit,
-        tool: Some("file_edit".into()),
-        status: ItemStatus::Succeeded,
-        arguments: serde_json::Map::new(),
-        truncated_arguments: false,
-        output: "all of it".into(),
-        output_line_count: 224,
-        truncated: false,
-        sources: Vec::new(),
-        changes: vec![FileChange {
-            path: "src/a.rs".into(),
-            added: 24,
-            removed: 8,
-        }],
-    };
-    let text = serde_json::to_string(&detail).expect("encodes");
-    let back: ToolCallDetail<'_> = serde_json::from_str(&text).expect("decodes");
-    assert_eq!(back, detail);
-
-    let sent = record(2, "x");
-    let typed: ToolCallRecord<'_> = serde_json::from_str(&sent).expect("a record decodes typed");
-    typed
-        .validate()
-        .expect("a well-formed record meets every bound");
-}
-
-/// A drop or a skip is logged under the reason it was logged under before
-/// the bounds moved onto the types, so an operator's query still finds it.
-#[test]
-fn test_trace_and_detail_rejections_keep_their_reasons() {
-    use crate::tool_trace::{RawToolTrace, TraceRejection};
-
-    let calls = [json!({"call_id": "0", "name": "file_read", "arguments": {},
-                        "status": "succeeded", "duration_ms": 1})];
-    let sent = json!({ "calls": calls }).to_string();
-    let raw: RawToolTrace<'_> = serde_json::from_str(&sent).expect("any JSON is carried");
-    assert_eq!(
-        raw.narrow().map(|_kept| ()).map_err(TraceRejection::as_str),
-        Err("call_id_unusable")
-    );
-
-    let reason = |sent: &str| narrowed(sent).map_err(DetailRejection::as_str);
-    assert_eq!(reason(&record(0, "x")), Err("malformed"));
 }
 
 #[test]

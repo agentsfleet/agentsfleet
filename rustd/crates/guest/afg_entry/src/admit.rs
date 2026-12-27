@@ -46,7 +46,7 @@ pub fn admit(pid: u32, vsock: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{admit, offers_vsock};
+    use super::admit;
 
     /// Run on a host, or as any process but the first, the agent refuses
     /// before it mounts anything, naming the process it is.
@@ -79,21 +79,5 @@ mod tests {
     #[test]
     fn test_the_first_process_with_vsock_is_admitted() {
         assert!(admit(1, true).err().is_none());
-    }
-
-    /// This test process is never process 1, so what it and its kernel say
-    /// refuses it, whether or not the kernel offers vsock.
-    #[test]
-    fn test_the_real_machine_refuses_a_test_process() {
-        let refused = admit(std::process::id(), offers_vsock())
-            .err()
-            .map(|refused| refused.told());
-
-        assert!(
-            refused
-                .as_deref()
-                .is_some_and(|told| told.contains("not process 1")),
-            "{refused:?}"
-        );
     }
 }

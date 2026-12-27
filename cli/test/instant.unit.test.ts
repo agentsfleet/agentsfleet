@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { byInstant } from "../src/lib/instant.ts";
+import { Schema } from "effect";
+import { byInstant, instant } from "../src/lib/instant.ts";
 
 const WHOLE = "2026-10-17T18:06:49Z";
 const WHOLE_MILLIS = "2026-10-17T18:06:49.000Z";
@@ -25,4 +26,10 @@ describe("instant ordering", () => {
     expect([QUARTER, LATER_MILLIS, WHOLE, EARLIER_MILLIS, WHOLE_MILLIS].sort(byInstant))
       .toEqual([WHOLE, WHOLE_MILLIS, EARLIER_MILLIS, LATER_MILLIS, QUARTER]);
   });
+});
+
+test("the wire schema rejects invalid dates before nanosecond conversion", () => {
+  expect(Schema.is(instant)("2026-13-17T18:06:49Z")).toBe(false);
+  expect(Schema.is(instant)("2026-02-29T18:06:49Z")).toBe(false);
+  expect(Schema.is(instant)("2024-02-29T18:06:49.123456789Z")).toBe(true);
 });

@@ -15,7 +15,6 @@ use af_observability::producers::memory as memory_metrics;
 use afd_bus::Subscription;
 use afd_db::Db;
 use jiff::Timestamp;
-use sqlx::Acquire as _;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -26,7 +25,7 @@ use crate::ingest::sql;
 #[path = "worker_marks.rs"]
 mod marks;
 
-const BATCH_LIMIT: i64 = 8;
+const BATCH_LIMIT: usize = 8;
 /// How long one provider call about a turn may take. Nobody waits on it.
 // limit: ME02
 pub const DEFAULT_INGEST_TIMEOUT: Duration = Duration::from_mins(2);
@@ -158,6 +157,21 @@ impl IngestWorker {
         }
     }
 
+    async fn begin_job_tx(
+        &self,
+        context: &'static str,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>> {
+        let connection = self.database.acquire().await?;
+        let mut tx = sqlx::Transaction::begin(connection, None)
+            .await
+            .map_err(error::query(context))?;
+        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
+            .execute(&mut *tx)
+            .await
+            .map_err(error::query(context))?;
+        Ok(tx)
+    }
+
     /// Reads the earliest pending backoff or claim-hold expiry deadline and
     /// publishes the count of waiting failed turns in one SQL round-trip.
     async fn probe_idle(&self, now: Timestamp) -> Result<Option<Duration>> {
@@ -176,12 +190,7 @@ impl IngestWorker {
 
     async fn read_idle_probe(&self, now: Timestamp) -> Result<IdleProbe> {
         const CONTEXT: &str = "read next due memory ingest job";
-        let mut connection = self.database.acquire().await?;
-        let mut tx = connection.begin().await.map_err(error::query(CONTEXT))?;
-        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
-            .execute(&mut *tx)
-            .await
-            .map_err(error::query(CONTEXT))?;
+        let mut tx = self.begin_job_tx(CONTEXT).await?;
         let probe = sqlx::query_as::<_, IdleProbe>(sql::NEXT_DUE)
             .bind(self.claim_hold().as_secs_f64())
             .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
@@ -207,8 +216,7 @@ impl IngestWorker {
     async fn drain(&self, now: Timestamp, stop: &CancellationToken) -> Result<Pass> {
         let started = std::time::Instant::now();
         let mut pass = Pass::default();
-        let max_jobs = usize::try_from(BATCH_LIMIT).unwrap_or(8);
-        for _ in 0..max_jobs {
+        for _ in 0..BATCH_LIMIT {
             if stop.is_cancelled() {
                 break;
             }
@@ -227,15 +235,7 @@ impl IngestWorker {
 
     async fn claim_one(&self, now: Timestamp) -> Result<Option<ClaimedJob>> {
         let claim_cutoff = af_core::clock::before(now, self.claim_hold());
-        let mut connection = self.database.acquire().await?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(error::query("claim memory ingest jobs"))?;
-        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
-            .execute(&mut *tx)
-            .await
-            .map_err(error::query("claim memory ingest jobs"))?;
+        let mut tx = self.begin_job_tx("claim memory ingest jobs").await?;
         let job = sqlx::query_as::<_, ClaimedJob>(sql::CLAIM)
             .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
             .bind(jiff_sqlx::ToSqlx::to_sqlx(claim_cutoff))
@@ -276,19 +276,22 @@ impl IngestWorker {
         if let Err(held @ BackendError::CoolingDown { .. }) = &outcome {
             return self.settle_failed(&job, held, finished_at).await;
         }
+        let elapsed = ingest_started.elapsed();
+        // A superseded claim can neither save the turn nor clear a failure alert.
+        if outcome.is_ok() && !self.mark_completed(&job, finished_at).await? {
+            return Ok(None);
+        }
         let metric_outcome = outcome
             .as_ref()
             .map_or_else(BackendError::metric_outcome, |()| MemoryOpOutcome::Ok);
         memory_metrics::ingest_observed(
             MemoryBackendKind::of(self.backend.name()),
             metric_outcome,
-            ingest_started.elapsed(),
+            elapsed,
         );
         match outcome {
             Ok(()) => {
                 marks::tried(true, finished_at);
-                self.mark_completed(&job.id, job.claimed_at, finished_at)
-                    .await?;
                 Ok(None)
             }
             Err(err) => {

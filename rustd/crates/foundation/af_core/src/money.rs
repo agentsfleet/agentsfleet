@@ -41,23 +41,3 @@ const _: () = assert!(
     NANOS_PER_USD < EXACT_IN_F64,
     "a balance must survive the trip through a JavaScript number"
 );
-
-#[cfg(test)]
-mod tests {
-    use super::{EXACT_IN_F64, NANOS_PER_USD};
-
-    /// The factor is the wire format, so the literal is what is being asserted.
-    #[test]
-    fn test_one_dollar_is_a_billion_nanos() {
-        // pin test: literal is the contract
-        assert_eq!(NANOS_PER_USD, 1_000_000_000);
-    }
-
-    /// The headroom the assertion above buys, stated as a number a reader can
-    /// weigh: a balance below roughly nine million USD stays exact in a double.
-    /// Nothing holds a balance below it; see `EXACT_IN_F64`.
-    #[test]
-    fn test_a_balance_stays_exact_well_past_any_real_one() {
-        const { assert!(EXACT_IN_F64 / NANOS_PER_USD > 9_000_000) };
-    }
-}

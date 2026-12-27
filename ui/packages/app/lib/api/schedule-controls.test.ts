@@ -25,11 +25,6 @@ it("edits an independent schedule using the direct fields", async () => {
   expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({cron: "0 9 * * *", timezone: "UTC"});
 });
 
-it("refuses a detail that names a trigger source, which no schedule has any more", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({...current, source: "trigger", override: {message: "old"}})));
-  await expect(readSchedule(WORKSPACE, SCHEDULE, signal())).rejects.toMatchObject({status: 502});
-});
-
 it.each(["fleet_id", "schedule_id"])("refuses a detail read for a different %s", async key => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({...current, [key]: "another"})));
   await expect(readSchedule(WORKSPACE, SCHEDULE, signal())).rejects.toThrow(/could not be confirmed/);

@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LibraryModel } from "@/lib/api/model-library-types";
 import type { Secret } from "@/lib/api/secrets";
@@ -25,13 +25,6 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/settings/models/actions", () => ({
 vi.mock("@/app/(dashboard)/w/[workspaceId]/secrets/actions", () => ({
   createSecretAction: createSecretActionMock,
 }));
-vi.mock("@/components/domain/shared/dialogs/CreateModelFormDynamic", async () => {
-  const ReactModule = await import("react");
-  const { CreateModelForm } = await import(
-    "@/app/(dashboard)/w/[workspaceId]/settings/models/components/CreateModelForm"
-  );
-  return { default: (props: Parameters<typeof CreateModelForm>[0]) => ReactModule.createElement(CreateModelForm, props) };
-});
 
 // Model catalogue state the Provider/Model pickers read — empty by default
 // (free-text provider fallback); tests populate it to exercise the
@@ -79,15 +72,14 @@ export async function renderDialog(secrets: Secret[] = [], secretsLoad: SecretsL
 }
 
 /** Fill the form with an exact custom identifier when the catalogue is empty. */
-export async function fillKnownForm(
-  user: ReturnType<typeof userEvent.setup>,
+export function fillKnownForm(
   dialog: HTMLElement,
   { name, provider = "anthropic", key }: { name: string; provider?: string; key: string },
 ) {
-  await user.type(within(dialog).getByLabelText(/^key name$/i), name);
-  await user.type(within(dialog).getByLabelText(/^provider$/i), provider);
-  await user.type(within(dialog).getByLabelText(/^model$/i), FORM_MODEL);
-  await user.type(within(dialog).getByLabelText(/^api key$/i), key);
+  fireEvent.change(within(dialog).getByLabelText(/^key name$/i), { target: { value: name } });
+  fireEvent.change(within(dialog).getByLabelText(/^provider$/i), { target: { value: provider } });
+  fireEvent.change(within(dialog).getByLabelText(/^model$/i), { target: { value: FORM_MODEL } });
+  fireEvent.change(within(dialog).getByLabelText(/^api key$/i), { target: { value: key } });
 }
 
 beforeEach(() => {

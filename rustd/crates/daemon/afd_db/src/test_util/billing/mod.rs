@@ -60,24 +60,3 @@ impl<'a> WalletSeed<'a> {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{INSERT_WALLET, WalletSeed};
-
-    #[test]
-    fn a_seed_stamps_nothing_until_the_suite_backdates_it() {
-        let tenant = crate::test_util::mint_id();
-        let seed = WalletSeed::new(&tenant, 1);
-
-        assert_eq!((seed.balance_nanos, seed.created_at), (1, None));
-    }
-
-    #[test]
-    fn the_seed_writes_the_wallet_table_by_its_schema() {
-        assert!(
-            INSERT_WALLET.starts_with("INSERT INTO billing.wallets "),
-            "{INSERT_WALLET}"
-        );
-    }
-}

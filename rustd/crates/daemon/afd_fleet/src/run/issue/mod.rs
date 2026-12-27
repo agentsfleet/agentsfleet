@@ -70,11 +70,7 @@ pub struct Issued {
 }
 
 impl Runs {
-    /// Write the run row for `acquired`, and the audit row that explains it.
-    ///
-    /// One statement lands the run, its `run_acquired` event and a fresh run's
-    /// meter reset, so an observer can never see a run with no audit row, or a
-    /// fresh run metering from a previous run's cursor.
+    /// Issue the run for `acquired` and initialize its metering cursor.
     ///
     /// [`Refused`] when a guard wrote no run, such as an assignment that is no
     /// longer this pass's: its fence was superseded or it lapsed, so another

@@ -44,7 +44,7 @@ it("opens the inline editor from Fleet actions and saves once when the field blu
   const user = userEvent.setup();
   render(<Header canGrant />);
   await user.click(actions());
-  expect(screen.getByRole("menuitemcheckbox", {name: "Read shared memories"})).toBeTruthy();
+  expect(screen.getByRole("menuitem", {name: "Saved memories"})).toBeTruthy();
   await user.click(screen.getByRole("menuitem", {name: "Rename fleet"}));
   await waitFor(() => expect(document.activeElement).toBe(field()));
   await user.clear(field());

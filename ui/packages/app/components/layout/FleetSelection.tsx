@@ -27,6 +27,6 @@ export function FleetSelectionProvider({children}: {children: ReactNode}) {
 export function ArchivedDate({fleet, search = false}: {fleet: NativeFleetSummary; search?: boolean}) {
   return <span className="shrink-0 whitespace-nowrap text-eyebrow font-medium text-text-dim">
     <span className={search ? undefined : "sr-only"}>Archived · </span><span className="sr-only">Last updated </span>
-    <Time value={fleet.updated_at} format="date" />
+    <Time value={fleet.updated_at} format="date" tooltip={false} />
   </span>;
 }

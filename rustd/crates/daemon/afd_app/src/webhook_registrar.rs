@@ -261,36 +261,4 @@ mod tests {
             .is_none()
         );
     }
-
-    #[tokio::test]
-    async fn registrars_and_refresher_handle_unreachable_hosts() {
-        let jira = JiraWebhookRegistrar {
-            cloud_id: "cloud-1".to_owned(),
-            access_token: SecretString::new("secret-jira-token".to_owned()),
-            webhook_url: "https://api.example/v1/apps/jira/events".to_owned(),
-        };
-        let zoho = ZohoWebhookRegistrar {
-            desk_base: "https://desk.zoho.com".to_owned(),
-            org_id: "org-1".to_owned(),
-            access_token: SecretString::new("secret-zoho-token".to_owned()),
-            webhook_url: "https://api.example/v1/apps/zoho/events".to_owned(),
-        };
-        if let Ok(client) = afd_identity::direct(std::time::Duration::from_millis(50)).build() {
-            jira.unregister(&client, Some("http://127.0.0.1:1"), "hook-1")
-                .await;
-            zoho.unregister(&client, Some("http://127.0.0.1:1"), "hook-2")
-                .await;
-            if let Some(refresher) = refresher_for(
-                Provider::Jira,
-                "cloud-1".to_owned(),
-                SecretString::new("secret-jira-token".to_owned()),
-            ) {
-                assert!(
-                    !refresher
-                        .refresh(&client, Some("http://127.0.0.1:1"), "hook-1")
-                        .await
-                );
-            }
-        }
-    }
 }

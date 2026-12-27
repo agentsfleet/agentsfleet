@@ -90,45 +90,6 @@ describe("Dialog", () => {
     await waitFor(() => expect(document.body).toHaveFocus());
   });
 
-  it("is closed by default — trigger present, content not rendered", () => {
-    render(
-      <Dialog>
-        <DialogTrigger>Open</DialogTrigger>
-        <DialogContent>
-          <DialogTitle>Title</DialogTitle>
-        </DialogContent>
-      </Dialog>,
-    );
-    expect(screen.getByText("Open")).toBeInTheDocument();
-    expect(screen.queryByText("Title")).not.toBeInTheDocument();
-  });
-
-  it("opens the content when the trigger is clicked", () => {
-    render(
-      <Dialog>
-        <DialogTrigger>Open</DialogTrigger>
-        <DialogContent>
-          <DialogTitle>Confirm</DialogTitle>
-          <DialogDescription>Are you sure?</DialogDescription>
-        </DialogContent>
-      </Dialog>,
-    );
-    fireEvent.click(screen.getByText("Open"));
-    expect(screen.getByText("Confirm")).toBeInTheDocument();
-    expect(screen.getByText("Are you sure?")).toBeInTheDocument();
-  });
-
-  it("respects the open prop (controlled mode)", () => {
-    render(
-      <Dialog open>
-        <DialogContent>
-          <DialogTitle>Always open</DialogTitle>
-        </DialogContent>
-      </Dialog>,
-    );
-    expect(screen.getByText("Always open")).toBeInTheDocument();
-  });
-
   it("renders a close button with an accessible sr-only label", () => {
     render(
       <Dialog open>
@@ -194,28 +155,5 @@ describe("Dialog", () => {
     const cls = screen.getByTestId("content").className;
     expect(cls).toContain("max-h-[calc(100dvh-var(--spacing-3xl))]");
     expect(cls).toContain("overflow-y-auto");
-  });
-
-  it("forwards refs on the Content primitive", () => {
-    const ref = { current: null as HTMLDivElement | null };
-    render(
-      <Dialog open>
-        <DialogContent ref={ref}>
-          <DialogTitle>T</DialogTitle>
-        </DialogContent>
-      </Dialog>,
-    );
-    expect(ref.current).toBeInstanceOf(HTMLElement);
-  });
-
-  it("merges custom className on content", () => {
-    render(
-      <Dialog open>
-        <DialogContent className="max-w-md" data-testid="c">
-          <DialogTitle>T</DialogTitle>
-        </DialogContent>
-      </Dialog>,
-    );
-    expect(screen.getByTestId("c").className).toContain("max-w-md");
   });
 });

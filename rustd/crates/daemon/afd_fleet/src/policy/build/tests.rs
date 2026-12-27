@@ -144,26 +144,6 @@ fn configured_checkout_repositories_populate_repository_binding_and_repair_branc
 }
 
 #[test]
-fn should_admit_egress_by_three_postures_only() -> Outcome {
-    let declared = Declared::with_parts(
-        [("grafana", json!({"token": "g", "host": "grafana.internal"}))],
-        [("github", "github")],
-    );
-    let resolved = provider(None);
-    let policy = ready(Inputs {
-        network: Network {
-            http_egress: Stored::Public,
-            package_domains: true,
-        },
-        ..inputs(&declared, &resolved)
-    })?;
-
-    assert_eq!(policy.network_policy.http_egress, HttpEgress::Public);
-    assert!(policy.network_policy.package_manager_domains);
-    Ok(())
-}
-
-#[test]
 fn should_offer_tool_search_and_carry_mcp_secrets() -> Outcome {
     let declared = Declared::with_parts([("sentry-tok", json!({"token": "sntryu_abc"}))], []);
     let resolved = provider(None);

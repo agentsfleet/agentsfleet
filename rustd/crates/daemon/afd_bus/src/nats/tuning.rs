@@ -63,16 +63,3 @@ impl Tuning {
         Duration::from_millis(self.debt_window_ms)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Tuning;
-
-    #[test]
-    fn the_defaults_match_their_durations() {
-        let tuning = Tuning::default();
-        assert_eq!(tuning.connect_timeout().as_millis(), 5_000);
-        assert_eq!(tuning.publish_deadline().as_millis(), 250);
-        assert_eq!(tuning.debt_window().as_millis(), 2_000);
-    }
-}

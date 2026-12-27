@@ -43,7 +43,6 @@ import { JWT_CACHE_PATH, VERCEL_BYPASS_STATE_FILENAME, type FixtureKey } from ".
 
 export type { FixtureKey } from "./constants";
 
-
 interface FixtureCacheEntry {
   email: string;
   clerkUserId: string;
@@ -114,10 +113,6 @@ export async function signInAsUser(page: Page, clerkUserId: string): Promise<voi
   }, sessionId);
   await page.waitForFunction(() => Boolean(window.Clerk?.user));
   await page.goto("about:blank");
-}
-
-export function fixtureEmail(key: FixtureKey): string {
-  return getFixtureEntry(loadCache(), key).email;
 }
 
 /** The identity-provider subject a fixture signs in as — what the daemon

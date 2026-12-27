@@ -18,7 +18,7 @@ const WS_ID = "ws_models_test";
 const MILLION_CONTEXT_TOKENS = 1_000_000;
 
 const authedScope = <T>(fn: () => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_models" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 const PRICED = catalogueModel("claude-opus-5", "anthropic");
 const UNPRICED = catalogueModel("qwen3.7-max", "qwen", {

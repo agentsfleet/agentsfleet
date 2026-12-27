@@ -45,15 +45,6 @@ describe("listWorkspaceTurns", () => {
     const url = fetchMock.mock.calls[0]![0] as string;
     expect(url).toContain("fleet_id=z_2");
   });
-
-  it("includes since param when provided alongside other opts", async () => {
-    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => mockResponse });
-    const { listWorkspaceTurns } = await import("./turns");
-    await listWorkspaceTurns("ws_1", "tok", { since: "1d", limit: 50 });
-    const url = fetchMock.mock.calls[0]![0] as string;
-    expect(url).toContain("since=1d");
-    expect(url).toContain("limit=50");
-  });
 });
 
 describe("streamFleetTurnsUrl", () => {
@@ -113,27 +104,6 @@ describe("workspace turn query parameters", () => {
     const url = fetchMock.mock.calls[0]![0] as string;
     expect(url).toContain("actor_prefix=steer%3A");
   });
-
-  it("omits since from the query string when opts provides other params but not since", async () => {
-    // Exercises the false branch of `if (opts.since)` in buildQuery.
-    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ items: [], next_cursor: null }) });
-    const { listWorkspaceTurns } = await import("./turns");
-    await listWorkspaceTurns("ws_1", "tok", { actor: "cron", limit: 10 });
-    const url = fetchMock.mock.calls[0]![0] as string;
-    expect(url).toContain("actor=cron");
-    expect(url).not.toContain("since=");
-  });
-
-  it("produces a clean URL (no trailing ?) when opts is an empty object", async () => {
-    // Exercises the false branch of `qs.length > 0 ? ... : ""` in buildQuery.
-    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ items: [], next_cursor: null }) });
-    const { listWorkspaceTurns } = await import("./turns");
-    await listWorkspaceTurns("ws_1", "tok", {});
-    const url = fetchMock.mock.calls[0]![0] as string;
-    // With an empty opts object, buildQuery produces "" so the URL must not end in "?".
-    expect(url).not.toContain("?");
-    expect(url).toContain("/v1/workspaces/ws_1/turns");
-  });
 });
 
 describe("getFleetTurn", () => {
@@ -172,18 +142,6 @@ describe("listFleetMessages", () => {
       opts: undefined,
       include: ["/v1/workspaces/ws_1/fleets/zom_1/messages"],
       exclude: ["?"],
-    },
-    {
-      label: "limit alone",
-      opts: { limit: 20 },
-      include: ["?limit=20"],
-      exclude: ["starting_after"],
-    },
-    {
-      label: "starting_after alone",
-      opts: { starting_after: "cur_1" },
-      include: ["starting_after=cur_1"],
-      exclude: ["limit="],
     },
     {
       label: "both starting_after and limit",

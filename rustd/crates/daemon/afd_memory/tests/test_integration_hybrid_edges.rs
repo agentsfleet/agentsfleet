@@ -256,7 +256,7 @@ async fn verify_unreachable_worker_loop(ws: &Workspace, fleet: &Uuid7) {
             afd_db::config::DbRole::Api.url_knob(),
             "postgres://127.0.0.1:1/none",
         ),
-        ("DB_ACQUIRE_TIMEOUT_MS", "50"),
+        (afd_db::config::ACQUIRE_TIMEOUT_KNOB, "50"),
     ]);
     let dead_pool = afd_db::config::PoolConfig::resolve(&dead_env, afd_db::config::DbRole::Api)
         .expect("lazy dead pool");

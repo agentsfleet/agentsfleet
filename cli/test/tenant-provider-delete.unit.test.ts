@@ -1,4 +1,4 @@
-// `tenant provider delete` — reverting to the platform default, plus the low
+// `models reset` — reverting to the platform default, plus the low
 // balance warning it reads on the way out. The billing snapshot is best
 // effort: its failure must not turn a completed delete into a failed one.
 
@@ -7,11 +7,11 @@ import { Effect, Exit } from "effect";
 import { tenantProviderDeleteEffect } from "../src/commands/tenant/tenant.ts";
 import { OUTPUT_FORMAT } from "../src/services/output.ts";
 import { ServerError } from "../src/errors/index.ts";
-import { PROVIDER_MODE } from "../src/constants/billing.ts";
 import {
   TENANT_PROVIDER_PATH,
   TENANT_BILLING_PATH,
   ONE_CENT_NANOS,
+  PLATFORM_PROVIDER,
   makeRecorder,
   outputLayer,
   credentialsLayer,
@@ -31,12 +31,7 @@ describe("tenantProviderDeleteEffect", () => {
       Effect.provide(
         httpClientLayer((path) => {
           if (path === TENANT_PROVIDER_PATH) {
-            return Effect.succeed({
-              mode: PROVIDER_MODE.platform,
-              provider: "fireworks",
-              model: "kimi-k2.6",
-              context_cap_tokens: 256000,
-            }) as Effect.Effect<unknown, ServerError>;
+            return Effect.succeed(PLATFORM_PROVIDER);
           }
           return Effect.succeed({
             balance_nanos,
@@ -65,11 +60,7 @@ describe("tenantProviderDeleteEffect", () => {
       Effect.provide(
         httpClientLayer((path) => {
           if (path === TENANT_PROVIDER_PATH) {
-            return Effect.succeed({
-              mode: PROVIDER_MODE.platform,
-              provider: "fireworks",
-              model: "kimi-k2.6",
-            }) as Effect.Effect<unknown, ServerError>;
+            return Effect.succeed(PLATFORM_PROVIDER);
           }
           return Effect.succeed({
             balance_nanos: String(999 * ONE_CENT_NANOS),
@@ -92,11 +83,7 @@ describe("tenantProviderDeleteEffect", () => {
       Effect.provide(
         httpClientLayer((path) => {
           if (path === TENANT_PROVIDER_PATH) {
-            return Effect.succeed({
-              mode: PROVIDER_MODE.platform,
-              provider: "fireworks",
-              model: "kimi-k2.6",
-            }) as Effect.Effect<unknown, ServerError>;
+            return Effect.succeed(PLATFORM_PROVIDER);
           }
           return Effect.fail(
             new ServerError({
@@ -122,11 +109,6 @@ describe("tenantProviderDeleteEffect", () => {
 
   test("--json mode prints raw response", async () => {
     const rec = makeRecorder();
-    const payload = {
-      mode: PROVIDER_MODE.platform,
-      provider: "fireworks",
-      model: "kimi-k2.6",
-    };
     const program = tenantProviderDeleteEffect.pipe(
       Effect.provide(configLayer({ jsonMode: true })),
       Effect.provide(credentialsLayer()),
@@ -134,7 +116,7 @@ describe("tenantProviderDeleteEffect", () => {
         httpClientLayer(
           (path) => {
             if (path === TENANT_PROVIDER_PATH) {
-              return Effect.succeed(payload) as Effect.Effect<unknown, ServerError>;
+              return Effect.succeed(PLATFORM_PROVIDER);
             }
             return Effect.succeed({
               balance_nanos: String(999 * ONE_CENT_NANOS),
@@ -146,6 +128,6 @@ describe("tenantProviderDeleteEffect", () => {
       Effect.provide(outputLayer(rec, OUTPUT_FORMAT.json)),
     );
     await runWith(program);
-    expect(rec.stdout[0]).toBe(JSON.stringify(payload));
+    expect(rec.stdout[0]).toBe(JSON.stringify(PLATFORM_PROVIDER));
   });
 });

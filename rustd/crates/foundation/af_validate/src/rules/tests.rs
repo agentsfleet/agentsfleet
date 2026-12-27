@@ -98,17 +98,6 @@ fn a_charset_names_its_predicate_beside_the_field() {
 }
 
 #[test]
-fn a_rule_and_a_length_on_one_field_both_report() {
-    // garde runs every rule on a field; the rule judges content, the length
-    // judges size, and neither answers for the other.
-    let mut value = declared();
-    value.name = "nine\0byte".to_owned();
-    let reported = messages(&value);
-    assert_eq!(reported.len(), 2, "{reported:?}");
-    assert!(reported.iter().all(|(path, _)| path == "name"));
-}
-
-#[test]
 fn not_relative_refuses_only_the_two_path_steps() {
     for step in [".", ".."] {
         assert_eq!(

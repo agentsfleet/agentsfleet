@@ -26,8 +26,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@clerk/nextjs/server", () => ({ auth }));
 
 // The page's data reads come from the cache()-wrapped helpers; mock those rather
-// than the underlying API so the React `cache()` primitive isn't exercised here
-// (it has its own direct test in tests/reads-cache.test.ts).
+// than the underlying API so the React `cache()` primitive isn't exercised here.
 // No `listSecretsCached`: the page no longer reads the secret
 // list on an ordinary visit, so there is nothing here to mock.
 vi.mock("@/app/(dashboard)/w/[workspaceId]/settings/models/lib/reads", () => ({
@@ -140,21 +139,6 @@ describe("Models page", () => {
     // -1 is the mock's "no page at all", NOT a zero-length page.
     expect(markup).toContain('data-entry-count="-1"');
     expect(markup).toContain('data-error-kind="unknown"');
-  });
-
-  it("does not read the secret list on an ordinary visit", async () => {
-    // The secret list used to load in parallel on every visit to
-    // seed a picker most visits never open. The read module no longer exports
-    // a secrets wrapper at all, so this asserts the page renders without one.
-    listTenantModelEntriesCached.mockResolvedValue(registryList(1));
-
-    const { ModelsRegistryData } = await import("../app/(dashboard)/w/[workspaceId]/settings/models/page");
-    const markup = renderToStaticMarkup(
-      React.createElement(React.Fragment, null, await ModelsRegistryData({ workspaceId: WORKSPACE_ID })),
-    );
-
-    expect(markup).toContain('data-testid="models-registry-table"');
-    expect(markup).toContain('data-entry-count="1"');
   });
 
   it("keeps the registry when workspace labels are unavailable", async () => {

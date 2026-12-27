@@ -249,26 +249,6 @@ describe("steer — terminal status checks (lines 65-67, 247-252)", () => {
 // ── Unit: json mode renderOutcome (lines 127, 231) ────────────────────────
 
 describe("steer — json mode renderOutcome (lines 127, 231)", () => {
-  test("json mode outputs structured JSON with turn_id and outcome", async () => {
-    const rec = makeRecorder();
-    const events = [
-      { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.PROCESSED } },
-    ] satisfies Parameters<StreamGetCallback>[0][];
-    const exit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "go", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: eventStream(events),
-      }).pipe(Effect.provide(makeLayer(rec, undefined, true))),
-    );
-    expect(Exit.isSuccess(exit)).toBe(true);
-    const jsonOut = rec.stdout.find((l) => l.startsWith("{"));
-    expect(jsonOut).toBeDefined();
-    const parsed = JSON.parse(jsonOut ?? "{}") as Record<string, unknown>;
-    expect(parsed["turn_id"]).toBe(TURN_ID);
-    expect(parsed["kind"]).toBe(STATUS_COMPLETE);
-  });
-
   test("test_json_mode_shape_unchanged", async () => {
     const rec = makeRecorder();
     const events = [

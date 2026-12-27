@@ -2,14 +2,12 @@ import { runtimeModelLabel } from "@/lib/api/workspace-models";
 import { describe, expect, it, vi } from "vitest";
 
 const listFleetMessagesMock = vi.hoisted(() => vi.fn());
-const listAllMemoriesMock = vi.hoisted(() => vi.fn());
 const listWorkspaceMembersMock = vi.hoisted(() => vi.fn());
 const requestMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api/turns", () => ({
   listFleetMessages: listFleetMessagesMock,
 }));
-vi.mock("@/lib/api/memory", () => ({ listAllMemories: listAllMemoriesMock }));
 vi.mock("@/lib/api/tenant-members", () => ({ listWorkspaceMembers: listWorkspaceMembersMock }));
 vi.mock("@/lib/api/client", () => ({request: requestMock}));
 
@@ -37,7 +35,6 @@ function startChat(): ChatViewData {
 function resetMocks() {
   for (const mock of [
     listFleetMessagesMock,
-    listAllMemoriesMock,
     listWorkspaceMembersMock,
     requestMock,
   ]) {

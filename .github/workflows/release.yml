@@ -314,24 +314,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Load PROD deploy secrets from 1Password
-        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        uses: ./.github/actions/load-1p-secrets
         with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          FLY_API_TOKEN: op://${{ vars.VAULT_PROD }}/fly-api-token/credential
-          TUNNEL_TOKEN: op://${{ vars.VAULT_PROD }}/cloudflare-tunnel-prod/credential
-          DATABASE_URL_API: op://${{ vars.VAULT_PROD }}/planetscale-prod/api-connection-string
-          DATABASE_URL_MIGRATOR: op://${{ vars.VAULT_PROD }}/planetscale-prod/migrator-connection-string
-          NATS_URL: op://${{ vars.VAULT_PROD }}/nats-prod/api-url
-          ENCRYPTION_MASTER_KEY: op://${{ vars.VAULT_PROD }}/encryption-master-key/credential
-          RUNNER_STREAM_CERTIFICATE_CHAIN: op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/certificate-chain
-          RUNNER_STREAM_PRIVATE_KEY: op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/private-key
-          CLERK_SECRET_KEY: op://${{ vars.VAULT_PROD }}/clerk-prod/secret-key
-          CLERK_WEBHOOK_SECRET: op://${{ vars.VAULT_PROD }}/clerk-prod/webhook-secret
-          GRAFANA_OTLP_ENDPOINT: op://${{ vars.VAULT_PROD }}/grafana-prod/otlp-endpoint
-          GRAFANA_OTLP_INSTANCE_ID: op://${{ vars.VAULT_PROD }}/grafana-prod/instance-id
-          GRAFANA_OTLP_API_KEY: op://${{ vars.VAULT_PROD }}/grafana-prod/api-key
+          op-service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          refs: |
+            FLY_API_TOKEN=op://${{ vars.VAULT_PROD }}/fly-api-token/credential
+            TUNNEL_TOKEN=op://${{ vars.VAULT_PROD }}/cloudflare-tunnel-prod/credential
+            DATABASE_URL_API=op://${{ vars.VAULT_PROD }}/planetscale-prod/api-connection-string
+            DATABASE_URL_MIGRATOR=op://${{ vars.VAULT_PROD }}/planetscale-prod/migrator-connection-string
+            NATS_URL=op://${{ vars.VAULT_PROD }}/nats-prod/api-url
+            ENCRYPTION_MASTER_KEY=op://${{ vars.VAULT_PROD }}/encryption-master-key/credential
+            RUNNER_STREAM_CERTIFICATE_CHAIN=op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/certificate-chain
+            RUNNER_STREAM_PRIVATE_KEY=op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/private-key
+            CLERK_SECRET_KEY=op://${{ vars.VAULT_PROD }}/clerk-prod/secret-key
+            CLERK_WEBHOOK_SECRET=op://${{ vars.VAULT_PROD }}/clerk-prod/webhook-secret
+            GRAFANA_OTLP_ENDPOINT=op://${{ vars.VAULT_PROD }}/grafana-prod/otlp-endpoint
+            GRAFANA_OTLP_INSTANCE_ID=op://${{ vars.VAULT_PROD }}/grafana-prod/instance-id
+            GRAFANA_OTLP_API_KEY=op://${{ vars.VAULT_PROD }}/grafana-prod/api-key
       - uses: 1password/install-cli-action@1a3160d5e9de1ae0803eaa08a88746f5ae3daa50 # v4.1.0
 
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master, 2026-04-08
@@ -545,15 +544,14 @@ jobs:
           path: dist/toolbox
 
       - name: Load Tailscale credentials from 1Password
-        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        uses: ./.github/actions/load-1p-secrets
         with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          TS_OAUTH_CLIENT_ID: op://${{ vars.VAULT_PROD }}/tailscale/oauth-client-id
-          TS_OAUTH_SECRET: op://${{ vars.VAULT_PROD }}/tailscale/oauth-secret
-          RUNNER_STREAM_CA_CERTIFICATE: op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/ca-certificate
-          RUNNER_STREAM_SERVER_NAME: op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/server-name
+          op-service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          refs: |
+            TS_OAUTH_CLIENT_ID=op://${{ vars.VAULT_PROD }}/tailscale/oauth-client-id
+            TS_OAUTH_SECRET=op://${{ vars.VAULT_PROD }}/tailscale/oauth-secret
+            RUNNER_STREAM_CA_CERTIFICATE=op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/ca-certificate
+            RUNNER_STREAM_SERVER_NAME=op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/server-name
 
       - name: Parse canary host from fleet config
         id: canary
@@ -615,15 +613,14 @@ jobs:
           path: dist/toolbox
 
       - name: Load Tailscale credentials from 1Password
-        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        uses: ./.github/actions/load-1p-secrets
         with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          TS_OAUTH_CLIENT_ID: op://${{ vars.VAULT_PROD }}/tailscale/oauth-client-id
-          TS_OAUTH_SECRET: op://${{ vars.VAULT_PROD }}/tailscale/oauth-secret
-          RUNNER_STREAM_CA_CERTIFICATE: op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/ca-certificate
-          RUNNER_STREAM_SERVER_NAME: op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/server-name
+          op-service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          refs: |
+            TS_OAUTH_CLIENT_ID=op://${{ vars.VAULT_PROD }}/tailscale/oauth-client-id
+            TS_OAUTH_SECRET=op://${{ vars.VAULT_PROD }}/tailscale/oauth-secret
+            RUNNER_STREAM_CA_CERTIFICATE=op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/ca-certificate
+            RUNNER_STREAM_SERVER_NAME=op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/server-name
 
       - name: Join Tailscale network
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0

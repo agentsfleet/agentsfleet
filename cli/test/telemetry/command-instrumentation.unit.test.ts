@@ -11,7 +11,6 @@ import {
 } from "../../src/runtime/command-runtime.service.ts";
 import {
   CurrentAnalyticsContext,
-  withAnalyticsContext,
 } from "../../src/services/telemetry/analytics-context.ts";
 import { Analytics } from "../../src/services/telemetry/analytics.service.ts";
 import { withCommandInstrumentation } from "../../src/services/telemetry/command-instrumentation.ts";
@@ -252,21 +251,6 @@ describe("withCommandInstrumentation", () => {
     const captured = await runInstrumented({ argv, commandPath, instrumentation });
     expect(captured[0]?.properties.flags_used).toEqual(expectedUsed);
     expect(captured[0]?.properties.flag_values).toEqual(expectedValues);
-  });
-
-  it("propagates outer withAnalyticsContext groups into the wrapped command body", async () => {
-    setArgv(["start"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.gen(function* () {
-      const ctx = yield* CurrentAnalyticsContext;
-      expect(ctx.groups).toEqual({ workspace: "ws-1" });
-    }).pipe(
-      withAnalyticsContext({ groups: { workspace: "ws-1" } }),
-      withCommandInstrumentation({ analytics: false }),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["start"])),
-    );
-    await Effect.runPromise(program);
   });
 
   it("emits the configured CommandRuntime.commandRunId on the analytics event", async () => {

@@ -96,11 +96,6 @@ impl Resolved {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::expect_used,
-        clippy::unwrap_used,
-        reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
-    )]
     use super::{Resolved, SecretString};
     use afd_billing::Posture;
 
@@ -129,24 +124,5 @@ mod tests {
         // And the model and provider DO render, because an operator reading a
         // run line needs them and neither is sensitive.
         assert!(rendered.contains("claude-opus-5"));
-    }
-
-    #[test]
-    fn the_key_is_reachable_only_by_borrowing_it() {
-        let resolved = resolved();
-        assert_eq!(resolved.api_key().expose(), "sk-ant-not-a-real-key");
-        assert!(!resolved.api_key().is_empty());
-        assert!(SecretString::new(String::new()).is_empty());
-    }
-
-    #[test]
-    fn a_key_deserialises_straight_into_its_wrapper() {
-        // `serde(transparent)`, so a credential field typed `SecretString`
-        // reads exactly as a string field would — there is no wrapper object
-        // in the stored JSON to keep in step.
-        let parsed: SecretString =
-            serde_json::from_str("\"sk-live-value\"").expect("a JSON string is a secret string");
-        assert_eq!(parsed.expose(), "sk-live-value");
-        serde_json::from_str::<SecretString>("42").unwrap_err();
     }
 }

@@ -29,6 +29,8 @@ use afd_identity::{JwksVerifier, StaticKeySet, VerifierConfig};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 
+use super::block_on;
+
 /// The instant every verification below is judged at.
 ///
 /// Named because two test targets assert time bounds against it: `exp` and
@@ -159,13 +161,4 @@ fn verifier(config: VerifierConfig, now: jiff::Timestamp) -> JwksVerifier<Static
         config,
         Arc::new(FixedClock::at(now)) as Arc<dyn Clock>,
     )
-}
-
-/// Drives `future` to its end on a runtime of its own.
-fn block_on<F: Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a current-thread runtime")
-        .block_on(future)
 }

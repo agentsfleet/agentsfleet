@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { errorOf } from "./error-of.ts";
 
 import {
   type ApprovalLocator,
@@ -74,15 +75,6 @@ function scenePage(scene: ApprovalScene): ScenePage {
     continued: () => continued,
     routed: () => routes.length,
   };
-}
-
-async function errorOf(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (error: unknown) {
-    return error;
-  }
-  throw new Error("expected a rejection");
 }
 
 describe("approveOnPage", () => {

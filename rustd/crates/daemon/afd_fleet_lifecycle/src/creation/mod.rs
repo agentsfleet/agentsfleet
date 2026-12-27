@@ -16,6 +16,7 @@ mod triggers;
 
 pub use delete::HeldDelete;
 
+use af_core::etag::versioned as etag;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_db::Db;
@@ -104,10 +105,6 @@ const CONTEXT: &str = "create, read or change a fleet";
 const ACTIVE: &str = afd_state::FleetStatus::Active.as_str();
 const ARCHIVED: &str = afd_state::FleetStatus::Archived.as_str();
 const INITIAL_VERSION: i64 = 1;
-
-fn etag(id: &Uuid7, version: i64) -> String {
-    af_core::etag::versioned(id, version)
-}
 
 /// Refuses `fleet` unless `workspace` holds it; locks nothing.
 pub(crate) async fn exists(

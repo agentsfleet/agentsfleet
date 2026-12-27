@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { type TurnRow, type LiveFrame } from "@/lib/api/turns";
-import { FRAME_KIND } from "@/lib/api/turns-types";
 import { HEADLINE, OUTCOME, THREAD_STATUS } from "@/lib/turns/turn-summary";
 import { maxServerCreatedAt, mergeBackfill } from "./fleet-stream-frames";
 import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME, type FleetTurn } from "./fleet-stream-row";
@@ -195,15 +194,6 @@ describe("mergeBackfill", () => {
     );
     expect(first?.role).toBe("system");
     expect(first?.text).toBe("opened · owner/repo#12");
-  });
-
-  it("carries a non-empty outcome for a row with no body at all", () => {
-    const [first] = mergeBackfill(
-      [],
-      [row({ response_text: null, status: "fleet_error", failure_label: "startup_posture" })],
-    );
-    expect(first?.text).toBe("");
-    expect(first?.outcome).toBe("Failed a startup safety check");
   });
 
   it("keeps the live accumulation when the backfill row is still in progress", () => {

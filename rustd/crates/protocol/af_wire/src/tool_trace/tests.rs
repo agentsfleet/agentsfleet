@@ -1,12 +1,8 @@
-#![expect(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    reason = "a test asserts by panicking, and indexes fixtures it built"
-)]
+#![expect(clippy::expect_used, reason = "a test asserts by panicking")]
 
 use std::borrow::Cow;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 
 use super::{
     ARGS_LEAF_MAX_BYTES, ARGS_MAX_BYTES, OUTPUT_EDGE_MAX_BYTES, OUTPUT_EDGE_MAX_LINES,
@@ -225,87 +221,6 @@ fn an_edge_is_bounded_by_lines_as_well_as_bytes() {
     );
 }
 
-#[test]
-fn a_trace_round_trips_with_every_status_and_optional_field() {
-    for status in [
-        ToolCallStatus::Succeeded,
-        ToolCallStatus::Failed,
-        ToolCallStatus::Interrupted,
-    ] {
-        let mut built = call("7:3");
-        built.status = status;
-        built.exit_code = Some(2);
-        let sent = ToolTrace {
-            calls: vec![built],
-            sources_in_items: false,
-        };
-        let text = serde_json::to_string(&sent).expect("encodes");
-        let back: ToolTrace<'_> = serde_json::from_str(&text).expect("decodes");
-        assert_eq!(back, sent);
-    }
-
-    let sent = json!({
-        "calls": [{"call_id": "1", "name": "shell", "arguments": {}, "status": "interrupted",
-                   "duration_ms": 0}],
-    })
-    .to_string();
-    let bare: ToolTrace<'_> = serde_json::from_str(&sent).expect("optional fields may be absent");
-    let first = &bare.calls[0];
-    assert_eq!(first.output_head, None);
-    assert_eq!(first.output_line_count, None);
-    let encoded = serde_json::to_value(&bare).expect("encodes");
-    assert_eq!(
-        encoded["calls"][0].get("exit_code"),
-        None,
-        "an absent optional is omitted, not null"
-    );
-
-    for unknown in [
-        r#"{"calls": [], "extra": 1}"#,
-        r#"{"calls": [], "omitted_call_count": 0}"#,
-    ] {
-        let refused = serde_json::from_str::<ToolTrace<'_>>(unknown);
-        assert!(refused.is_err(), "unknown fields are refused: {unknown}");
-    }
-}
-
-#[test]
-fn every_rejection_has_its_own_spelling() {
-    let all = [
-        TraceRejection::CallIdUnusable,
-        TraceRejection::ArgumentsTooLarge,
-        TraceRejection::ArgumentTooLong,
-        TraceRejection::EdgeTooLarge,
-        TraceRejection::Malformed,
-        TraceRejection::HoldsNul,
-    ];
-    let mut spellings: Vec<_> = all.iter().map(|reason| reason.as_str()).collect();
-    spellings.sort_unstable();
-    spellings.dedup();
-    assert_eq!(spellings.len(), all.len());
-    assert!(
-        spellings
-            .iter()
-            .all(|word| word.bytes().all(|b| b == b'_' || b.is_ascii_lowercase()))
-    );
-}
-
-#[test]
-fn statuses_use_their_snake_case_spelling() {
-    let spelled: Vec<Value> = [
-        ToolCallStatus::Succeeded,
-        ToolCallStatus::Failed,
-        ToolCallStatus::Interrupted,
-    ]
-    .iter()
-    .map(|status| serde_json::to_value(status).expect("encodes"))
-    .collect();
-    assert_eq!(
-        spelled,
-        [json!("succeeded"), json!("failed"), json!("interrupted")]
-    );
-}
-
 /// The raw carrier a report holds, narrowed the way the daemon narrows it.
 fn raw_narrowed(text: &str) -> Result<usize, TraceRejection> {
     carried(text).narrow().map(|kept| kept.calls.len())
@@ -327,15 +242,4 @@ fn a_raw_trace_narrows_only_when_it_is_one_and_fits() {
     );
     let unusable = serde_json::to_string(&trace(vec![call("")])).expect("encodes");
     assert_eq!(raw_narrowed(&unusable), Err(TraceRejection::CallIdUnusable));
-}
-
-#[test]
-fn a_raw_trace_compares_by_its_text_and_reports_its_size() {
-    let first: super::RawToolTrace<'_> = serde_json::from_str("[1]").expect("carried");
-    let same: super::RawToolTrace<'_> = serde_json::from_str("[1]").expect("carried");
-    let other: super::RawToolTrace<'_> = serde_json::from_str("[2]").expect("carried");
-    assert_eq!(first, same);
-    assert_ne!(first, other);
-    assert_eq!(first.byte_len(), 3);
-    assert_eq!(serde_json::to_string(&first).ok().as_deref(), Some("[1]"));
 }

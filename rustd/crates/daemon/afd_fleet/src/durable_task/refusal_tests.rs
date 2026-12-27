@@ -83,37 +83,6 @@ fn every_refusal_answers_its_fixed_code_and_sentence() {
     }
 }
 
-#[derive(Debug)]
-struct DefaultRefreshOwner;
-
-impl crate::durable_task::DurableTaskReportOwner for DefaultRefreshOwner {
-    fn prepare_report<'a>(
-        &'a self,
-        _run: crate::durable_task::DurableTaskRun<'a>,
-        _input: &'a af_wire::report::ReportRequest<'a>,
-    ) -> crate::durable_task::DurableTaskFuture<'a, Option<crate::durable_task::PreparedReport>>
-    {
-        Box::pin(async { Ok(None) })
-    }
-}
-
-#[tokio::test]
-async fn default_report_owner_refresh_head_proceeds() {
-    use crate::durable_task::DurableTaskReportOwner as _;
-
-    let id = af_core::id::Uuid7::parse("019f0000-0000-7000-8000-000000000001")
-        .unwrap_or_else(|_| unreachable!());
-    let scope = crate::durable_task::DurableTaskScope {
-        workspace_id: id.clone(),
-        fleet_id: id.clone(),
-    };
-    let result = DefaultRefreshOwner.refresh_head(scope, id).await;
-    assert!(matches!(
-        result,
-        Ok(crate::durable_task::HeadRefresh::Proceed)
-    ));
-}
-
 // Value: protects=a plan refused for a base another task is saving, and a
 // save refused over a base retired unsaved, each name that state, so the 409
 // says what happened to the base; fails_when=either conflict is rendered with

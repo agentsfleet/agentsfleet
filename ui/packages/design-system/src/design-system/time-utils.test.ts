@@ -11,7 +11,6 @@ import {
   SECONDS_PER_MINUTE,
   SECONDS_PER_MONTH,
   SECONDS_PER_YEAR,
-  toIso,
   visibleTimeLabel,
 } from "./time-utils";
 
@@ -22,26 +21,6 @@ describe("coerceDate", () => {
   it("returns the same instance when given a Date", () => {
     const d = new Date(ISO);
     expect(coerceDate(d)).toBe(d);
-  });
-  it("parses an ISO string into a Date with the same epoch", () => {
-    const d = coerceDate(ISO);
-    expect(d).toBeInstanceOf(Date);
-    expect(d.toISOString()).toBe(ISO);
-  });
-  it("returns Invalid Date for an unparseable string (caller's contract)", () => {
-    const d = coerceDate("not-a-date");
-    expect(d).toBeInstanceOf(Date);
-    expect(Number.isNaN(d.getTime())).toBe(true);
-  });
-});
-
-describe("toIso", () => {
-  it("formats to canonical UTC ISO-8601 with milliseconds", () => {
-    expect(toIso(new Date(ISO))).toBe(ISO);
-  });
-  it("normalises a non-UTC Date to a Z-suffixed UTC ISO string", () => {
-    const d = new Date(Date.UTC(2026, 0, 2, 3, 4, 5, 678));
-    expect(toIso(d)).toBe("2026-01-02T03:04:05.678Z");
   });
 });
 

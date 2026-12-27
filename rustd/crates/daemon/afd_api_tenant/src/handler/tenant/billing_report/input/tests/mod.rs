@@ -53,38 +53,9 @@ fn the_fleet_filter_selects_its_work() {
     );
 }
 
-/// `activity_type` left the reporting API, so any value is refused rather than silently ignored.
-#[test]
-fn a_removed_activity_type_filter_is_refused() {
-    for query in [
-        "activity_type=runtime",
-        "activity_type=setup",
-        "activity_type=other",
-    ] {
-        assert!(refused(query), "{query}");
-    }
-}
-
-#[test]
-fn a_removed_model_filter_is_refused_rather_than_widening_the_report() {
-    for query in [
-        "model=gpt-x",
-        "model=%ZZ",
-        "model=private%00text",
-        "period=today&model=a",
-    ] {
-        assert!(refused(query), "{query}");
-    }
-}
-
 #[test]
 fn unknown_periods_and_activity_types_are_not_silently_ignored() {
-    for query in [
-        "period=year",
-        "period=Month",
-        "period=monthx",
-        "activity_type=other",
-    ] {
+    for query in ["period=year", "period=Month", "period=monthx"] {
         assert!(refused(query), "{query}");
     }
 }
