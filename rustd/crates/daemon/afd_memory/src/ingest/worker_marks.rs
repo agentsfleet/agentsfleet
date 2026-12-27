@@ -91,7 +91,13 @@ impl IngestWorker {
             .await
         {
             Ok(Some(access)) if access.grants.publish => turn,
-            Ok(_) => turn.kept_private(),
+            Ok(Some(_)) => turn.kept_private(),
+            Ok(None) => {
+                let fleet_id = job.fleet_id.as_str();
+                let event = "memory_ingest_fleet_deleted";
+                tracing::debug!(fleet_id, event);
+                return Ok(None);
+            }
             Err(unread) => {
                 let failure = BackendError::from(unread);
                 tried(false, now);

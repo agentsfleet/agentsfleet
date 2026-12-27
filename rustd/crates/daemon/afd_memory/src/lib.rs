@@ -30,6 +30,7 @@ mod memories;
 mod memories_backend;
 pub mod page;
 mod postgres;
+mod recall;
 mod record;
 mod sql;
 pub mod window;

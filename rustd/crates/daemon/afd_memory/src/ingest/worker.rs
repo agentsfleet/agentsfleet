@@ -50,6 +50,13 @@ struct ClaimedJob {
     created_at: jiff_sqlx::Timestamp,
 }
 
+/// Result of the combined idle probe over `memory.ingest_jobs`.
+#[derive(Debug, sqlx::FromRow)]
+struct IdleProbe {
+    delay_secs: Option<f64>,
+    unsaved_count: i64,
+}
+
 /// What one pass over the queue did.
 #[derive(Debug, Clone, Copy, Default)]
 struct Pass {
@@ -106,20 +113,34 @@ impl IngestWorker {
     /// [`afd_bus::Subject::MemoryIngestWake`] subscription until `token` is cancelled.
     pub async fn run_with_wake(self, mut wake_bus: Option<Subscription>, token: CancellationToken) {
         let mut wake_lost = false;
+        let batch_limit = usize::try_from(BATCH_LIMIT).unwrap_or(8);
         while !token.is_cancelled() {
             let now = af_core::clock::now();
-            let next_due = match self.pass(now, &token).await {
+            let pass = self.drain(now, &token).await;
+            if token.is_cancelled() {
+                break;
+            }
+            let next_due = match pass {
                 Ok(Pass {
                     held: Some(wait), ..
-                }) => Some(tokio::time::Instant::now() + wait),
-                Ok(pass) if pass.processed > 0 => continue,
-                Ok(_) => match self.next_due_delay(af_core::clock::now()).await {
+                }) => {
+                    self.observe_unsaved().await;
+                    Some(tokio::time::Instant::now() + wait)
+                }
+                Ok(pass) if pass.processed >= batch_limit => {
+                    self.observe_unsaved().await;
+                    continue;
+                }
+                Ok(_) => match self.probe_idle(af_core::clock::now()).await {
                     Ok(delay) => {
                         delay.map(|d| tokio::time::Instant::now() + d.max(CONTENDED_RETRY_FLOOR))
                     }
                     Err(err) => Some(retry_after_db_error("memory_ingest_next_due_failed", &err)),
                 },
-                Err(err) => Some(retry_after_db_error("memory_ingest_worker_failed", &err)),
+                Err(err) => {
+                    self.observe_unsaved().await;
+                    Some(retry_after_db_error("memory_ingest_worker_failed", &err))
+                }
             };
             let sleep_until = if wake_lost {
                 let cap = tokio::time::Instant::now() + DB_ERROR_RETRY;
@@ -137,34 +158,38 @@ impl IngestWorker {
         }
     }
 
-    /// Reads the exact duration until the earliest pending backoff or claim-hold expiry deadline,
-    /// or `None` when no unfinished jobs exist.
-    async fn next_due_delay(&self, now: Timestamp) -> Result<Option<Duration>> {
+    /// Reads the earliest pending backoff or claim-hold expiry deadline and
+    /// publishes the count of waiting failed turns in one SQL round-trip.
+    async fn probe_idle(&self, now: Timestamp) -> Result<Option<Duration>> {
+        match self.read_idle_probe(now).await {
+            Ok(probe) => {
+                let waiting = u64::try_from(probe.unsaved_count).unwrap_or_default();
+                memory_metrics::unsaved_turns(Some(waiting));
+                Ok(delay_from_secs(probe.delay_secs))
+            }
+            Err(err) => {
+                memory_metrics::unsaved_turns(None);
+                Err(err)
+            }
+        }
+    }
+
+    async fn read_idle_probe(&self, now: Timestamp) -> Result<IdleProbe> {
+        const CONTEXT: &str = "read next due memory ingest job";
         let mut connection = self.database.acquire().await?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(error::query("read next due memory ingest job"))?;
+        let mut tx = connection.begin().await.map_err(error::query(CONTEXT))?;
         sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
             .execute(&mut *tx)
             .await
-            .map_err(error::query("read next due memory ingest job"))?;
-        let delay_secs: Option<f64> = sqlx::query_scalar(sql::NEXT_DUE)
+            .map_err(error::query(CONTEXT))?;
+        let probe = sqlx::query_as::<_, IdleProbe>(sql::NEXT_DUE)
             .bind(self.claim_hold().as_secs_f64())
             .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
             .fetch_one(&mut *tx)
             .await
-            .map_err(error::query("read next due memory ingest job"))?;
-        tx.commit()
-            .await
-            .map_err(error::query("read next due memory ingest job"))?;
-        let Some(secs) = delay_secs else {
-            return Ok(None);
-        };
-        if secs <= 0.0 || !secs.is_finite() {
-            return Ok(Some(Duration::ZERO));
-        }
-        Ok(Some(Duration::from_secs_f64(secs)))
+            .map_err(error::query(CONTEXT))?;
+        tx.commit().await.map_err(error::query(CONTEXT))?;
+        Ok(probe)
     }
 
     /// Claims up to one batch of due jobs one at a time so each job runs under
@@ -174,19 +199,9 @@ impl IngestWorker {
     /// # Errors
     /// Reports a datastore failure while claiming or recording job status.
     pub async fn process_once(&self, now: Timestamp) -> Result<usize> {
-        Ok(self.pass(now, &CancellationToken::new()).await?.processed)
-    }
-
-    /// One batch, cut short when the provider turned the key away or shutdown
-    /// was requested: the jobs behind would only be claimed and put back, so
-    /// they are left as they are. Every completed pass ends by counting the
-    /// turns that wait, so a worker that never goes idle still reports them.
-    async fn pass(&self, now: Timestamp, stop: &CancellationToken) -> Result<Pass> {
-        let pass = self.drain(now, stop).await;
-        if !stop.is_cancelled() {
-            self.observe_unsaved().await;
-        }
-        pass
+        let pass = self.drain(now, &CancellationToken::new()).await;
+        self.observe_unsaved().await;
+        Ok(pass?.processed)
     }
 
     async fn drain(&self, now: Timestamp, stop: &CancellationToken) -> Result<Pass> {
@@ -286,6 +301,14 @@ impl IngestWorker {
             }
         }
     }
+}
+
+fn delay_from_secs(delay_secs: Option<f64>) -> Option<Duration> {
+    let secs = delay_secs?;
+    if secs <= 0.0 || !secs.is_finite() {
+        return Some(Duration::ZERO);
+    }
+    Some(Duration::from_secs_f64(secs))
 }
 
 fn retry_after_db_error(event: &'static str, err: &crate::Error) -> tokio::time::Instant {

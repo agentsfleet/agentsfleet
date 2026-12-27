@@ -63,7 +63,7 @@ pub(super) async fn search_hybrid(
     let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(10);
     let candidate_limit = limit_i64.saturating_mul(4).max(20);
     let mut connection = acquire(database).await?;
-    let mut tx = begin_memory_tx(&mut connection).await?;
+    let mut tx = begin_memory_tx(&mut connection, true).await?;
     let rows = sqlx::query_as::<_, SearchRow>(SEARCH_HYBRID)
         .bind(&scope.fleet_id)
         .bind(&scope.workspace_id)
@@ -88,7 +88,7 @@ pub(super) async fn search_fts(
 ) -> Result<Vec<MemoryHit>, BackendError> {
     let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(10);
     let mut connection = acquire(database).await?;
-    let mut tx = begin_memory_tx(&mut connection).await?;
+    let mut tx = begin_memory_tx(&mut connection, false).await?;
     let rows = sqlx::query_as::<_, SearchRow>(SEARCH_FTS)
         .bind(&scope.fleet_id)
         .bind(&scope.workspace_id)
@@ -120,7 +120,7 @@ pub(super) async fn offered_facts(
     offer: &Offer<'_>,
 ) -> Result<Vec<ExistingFact>, BackendError> {
     let mut connection = acquire(database).await?;
-    let mut tx = begin_memory_tx(&mut connection).await?;
+    let mut tx = begin_memory_tx(&mut connection, offer.embedding.is_some()).await?;
     let rows = sqlx::query_as::<_, FactRow>(OFFERED_FACTS)
         .bind(&scope.fleet_id)
         .bind(&scope.workspace_id)
@@ -159,18 +159,21 @@ pub(super) async fn acquire(
     Ok(database.acquire().await.map_err(crate::Error::from)?)
 }
 
-pub(super) async fn begin_memory_tx(
+async fn begin_memory_tx(
     connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+    hnsw_scan: bool,
 ) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, BackendError> {
     let mut tx = connection.begin().await.map_err(db_err)?;
     sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
-    sqlx::query(SET_HNSW_ITERATIVE_SCAN)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
+    if hnsw_scan {
+        sqlx::query(SET_HNSW_ITERATIVE_SCAN)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    }
     Ok(tx)
 }
 
