@@ -2,7 +2,7 @@
 //
 // Runs three checks: server reachable (/healthz, no auth), workspace
 // selected (read from Workspaces service), workspace binding valid
-// (GET /v1/workspaces/{ws}/fleets, authed). Aggregates the results
+// (GET /v1/workspaces/{ws}/fleets?limit=1, authed). Aggregates the results
 // and exits 0/1 by the all-checks-ok fold.
 //
 // CliError variants are mapped down into per-check `ok=false, detail`
@@ -23,6 +23,7 @@ import {
   wsFleetsPath,
   HEALTHZ_PATH,
   HEALTHZ_STATUS_OK,
+  QUERY_LIMIT,
 } from "../../lib/api-paths.ts";
 import { DOCTOR_CHECK } from "../../constants/doctor-checks.ts";
 import type { CliError } from "../../errors/index.ts";
@@ -34,6 +35,7 @@ const SERVER_ERROR_TAG = "ServerError";
 // Surfaced on the doctor JSON envelope's error.code field.
 const REQUEST_FAILED = "REQUEST_FAILED";
 const WORKSPACE_ACCESS_DENIED = "UZ-AUTH-001";
+const DOCTOR_CONCURRENCY = 2;
 const CHECK_TEXT = {
   [DOCTOR_CHECK.SERVER_REACHABLE]: {passed: "API responding", failed: "API check failed"},
   [DOCTOR_CHECK.WORKSPACE_SELECTED]: {passed: "Workspace selected", failed: "Select a workspace"},
@@ -44,6 +46,12 @@ interface DoctorCheckResult {
   readonly name: keyof typeof CHECK_TEXT;
   readonly ok: boolean;
   readonly detail: string;
+}
+
+interface WorkspaceChecksResult {
+  readonly wsCheck: DoctorCheckResult;
+  readonly bindingCheck: DoctorCheckResult;
+  readonly workspaceLabel: string | null;
 }
 
 const renderErrorDetail = (err: CliError): string => {
@@ -108,7 +116,7 @@ const runBindingCheck = (
     }
     return yield* http
       .request<unknown>({
-        path: wsFleetsPath(wsId),
+        path: `${wsFleetsPath(wsId)}?${QUERY_LIMIT}=1`,
         token: tokenResult.token,
       })
       .pipe(
@@ -162,17 +170,12 @@ const renderHuman = (
     );
   });
 
-export const doctorEffect: Effect.Effect<
-  number,
+const runWorkspaceChecks: Effect.Effect<
+  WorkspaceChecksResult,
   CliError,
-  CliConfig | Credentials | HttpClient | Output | Workspaces
+  CliConfig | Credentials | HttpClient | Workspaces
 > = Effect.gen(function* () {
-  const config = yield* CliConfig;
-  const output = yield* Output;
   const workspaces = yield* Workspaces;
-
-  const healthz = yield* runHealthzCheck;
-
   const state = yield* workspaces.load;
   const wsId = state.current_workspace_id;
   const wsSelected = Boolean(wsId);
@@ -183,7 +186,6 @@ export const doctorEffect: Effect.Effect<
       ? String(wsId)
       : `Run \`agentsfleet workspace list\` to see your workspaces, then \`agentsfleet workspace use <id>\`. To create one, run \`${WORKSPACE_CREATE_USAGE}\`.`,
   };
-
   const bindingCheck: DoctorCheckResult = wsId
     ? yield* runBindingCheck(wsId)
     : {
@@ -191,6 +193,22 @@ export const doctorEffect: Effect.Effect<
         ok: false,
         detail: "skipped: no workspace selected",
       };
+  const workspaceLabel = state.items.find((item) => item.workspace_id === wsId)?.name ?? wsId;
+  return { wsCheck, bindingCheck, workspaceLabel };
+});
+
+export const doctorEffect: Effect.Effect<
+  number,
+  CliError,
+  CliConfig | Credentials | HttpClient | Output | Workspaces
+> = Effect.gen(function* () {
+  const config = yield* CliConfig;
+  const output = yield* Output;
+
+  const [healthz, { wsCheck, bindingCheck, workspaceLabel }] = yield* Effect.all(
+    [runHealthzCheck, runWorkspaceChecks],
+    { concurrency: DOCTOR_CONCURRENCY },
+  );
 
   const checks: ReadonlyArray<DoctorCheckResult> = [
     healthz,
@@ -203,7 +221,7 @@ export const doctorEffect: Effect.Effect<
   if (output.format !== OUTPUT_FORMAT.text) {
     yield* output.printJson(report);
   } else {
-    yield* renderHuman(checks, ok, state.items.find(item => item.workspace_id === wsId)?.name ?? wsId);
+    yield* renderHuman(checks, ok, workspaceLabel);
   }
   return ok ? 0 : 1;
 });

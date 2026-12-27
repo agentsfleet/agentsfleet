@@ -13,10 +13,14 @@ export const decimal = Schema.String.check(Schema.isPattern(DECIMAL));
 /** `http_egress` on the fleet row: private by default, and a person may open it. */
 export const HTTP_EGRESS = {restricted: "restricted", public: "public"} as const;
 
-// FleetSummary in rustd/crates/daemon/afd_api_wire/src/fleet/collection.rs.
+const nonNegativeInt = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+
+// FleetSummary in rustd/crates/daemon/afd_api_wire/src/fleet/collection.rs;
+// single-fleet detail (afd_api_wire/src/fleet/output.rs) also carries `pending_approvals`.
 const FleetSummarySchema = Schema.Struct({
   id: Schema.String, name: Schema.String, status: Schema.String,
   events_processed: decimal, budget_used_nanos: nanosSchema,
+  pending_approvals: Schema.optionalKey(nonNegativeInt),
 });
 const FleetListSchema = Schema.Struct({
   items: Schema.Array(FleetSummarySchema), next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),

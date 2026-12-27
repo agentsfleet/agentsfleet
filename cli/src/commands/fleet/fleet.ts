@@ -91,8 +91,15 @@ const statusEffectFromId = (
     yield* output.info(NO_FLEETS_HINT);
     return;
   }
-  // The list omits pending approvals; an unreadable inbox must stay unknown.
-  yield* printFleetRows(read.fleets, yield* pendingGateCounts(wsId, token));
+  // Single-fleet detail carries `pending_approvals` directly; only fall back
+  // to walking the workspace approvals inbox for the list view or when the
+  // detail omits it so an unknown count never renders as 0.
+  const single = fleetId === undefined ? undefined : read.fleets[0];
+  const waitingByFleet =
+    single?.pending_approvals !== undefined
+      ? new Map([[single.id, single.pending_approvals]])
+      : yield* pendingGateCounts(wsId, token);
+  yield* printFleetRows(read.fleets, waitingByFleet);
 });
 
 /** `agentsfleet fleet status` — every fleet in the active workspace. */

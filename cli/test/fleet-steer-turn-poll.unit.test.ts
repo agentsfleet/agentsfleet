@@ -6,7 +6,13 @@ import { outputDouble } from "./helpers-output-double.ts";
 import { describe, expect, test } from "bun:test";
 import { Effect, Layer, Redacted } from "effect";
 import { TURN_STATUS } from "../src/constants/turn-status.ts";
-import { pollTurnTerminal, STATUS_COMPLETE, STATUS_TIMEOUT } from "../src/commands/fleet/steer-turns.ts";
+import {
+  FALLBACK_POLL_BACKOFF_CAP_MS,
+  FALLBACK_POLL_MS,
+  pollTurnTerminal,
+  STATUS_COMPLETE,
+  STATUS_TIMEOUT,
+} from "../src/commands/fleet/steer-turns.ts";
 import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
 
 const WORKSPACE = "01910000-0000-7000-8000-000000000001";
@@ -120,5 +126,90 @@ describe("steer recovery reads the admitted event directly", () => {
     );
     expect(outcome).toEqual({ kind: STATUS_TIMEOUT });
     expect(requests).toBe(0);
+  });
+
+  test("backs off exponentially up to the cap and resets when activity or continuation advances", async () => {
+    const NEXT_TURN = "019febb0-272b-78aa-aa3a-03f92e543015";
+    const progress = {
+      activity_id: TURN,
+      operation: "capture",
+      phase: "uploading",
+      provider: null,
+      model: null,
+      sequence: 1,
+      completed: 1,
+      total: 2,
+      bytes: { acknowledged: 64, missing: 64, reused: 0 },
+    };
+    const activity = { items: [{ kind: "durable_task_transfer_progress", progress }] };
+    const replies: ReadonlyArray<Record<string, unknown>> = [
+      { turn_id: TURN, status: "received" },
+      { turn_id: TURN, status: "received" },
+      { turn_id: TURN, status: "received" },
+      { turn_id: TURN, status: "received" },
+      { turn_id: TURN, status: "received" },
+      { turn_id: TURN, status: "received", durable_task_activity: activity },
+      { turn_id: TURN, status: "received", durable_task_activity: activity },
+      { turn_id: TURN, status: TURN_STATUS.WAITING, continued_by_turn_id: NEXT_TURN },
+      { turn_id: NEXT_TURN, status: "received" },
+      { turn_id: NEXT_TURN, status: TURN_STATUS.PROCESSED },
+    ];
+    let index = 0;
+    const delays: number[] = [];
+    const http = Layer.succeed(HttpClient, {
+      request: <T>() => Effect.sync(() => replies[index++] as T),
+    });
+    const outcome = await Effect.runPromise(
+      pollTurnTerminal(
+        WORKSPACE,
+        FLEET,
+        TURN,
+        TOKEN,
+        undefined,
+        undefined,
+        FALLBACK_POLL_MS,
+        async (ms) => { delays.push(ms); },
+      ).pipe(Effect.provide(Layer.merge(http, Layer.succeed(Output, outputDouble())))),
+    );
+    expect(outcome).toMatchObject({ kind: STATUS_COMPLETE, status: TURN_STATUS.PROCESSED, turnId: NEXT_TURN });
+    expect(delays).toEqual([
+      FALLBACK_POLL_MS,
+      FALLBACK_POLL_MS * 2,
+      FALLBACK_POLL_MS * 4,
+      FALLBACK_POLL_BACKOFF_CAP_MS,
+      FALLBACK_POLL_BACKOFF_CAP_MS,
+      FALLBACK_POLL_MS,
+      FALLBACK_POLL_MS * 2,
+      FALLBACK_POLL_MS,
+    ]);
+  });
+
+  test("caps a 60s stalled run to 8 polls instead of 41 fixed-interval polls", async () => {
+    const abort = new AbortController();
+    let polls = 0;
+    let elapsedMs = 0;
+    const http = Layer.succeed(HttpClient, {
+      request: <T>() => Effect.sync(() => {
+        polls += 1;
+        return { turn_id: TURN, status: "received" } as T;
+      }),
+    });
+    const outcome = await Effect.runPromise(
+      pollTurnTerminal(
+        WORKSPACE,
+        FLEET,
+        TURN,
+        TOKEN,
+        abort.signal,
+        undefined,
+        FALLBACK_POLL_MS,
+        async (ms) => {
+          elapsedMs += ms;
+          if (elapsedMs >= 60_000) abort.abort();
+        },
+      ).pipe(Effect.provide(Layer.merge(http, Layer.succeed(Output, outputDouble())))),
+    );
+    expect(outcome).toEqual({ kind: STATUS_TIMEOUT });
+    expect(polls).toBe(8);
   });
 });
