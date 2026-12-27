@@ -6,11 +6,26 @@
 //! `test_every_sql_file_prepares`. Every one filters the same way: `workspace`
 //! when set, and `fleet` as an identifier or a case-insensitive name when set.
 
-/// The runner's filtered run total, or no row when the runner does not exist,
-/// so an unknown runner and an empty history answer differently.
+/// The runner's fleet-filtered run total, or no row when the runner does not
+/// exist, so an unknown runner and an empty history answer differently.
 ///
-/// `$1` runner · `$2` workspace or NULL · `$3` fleet id or name or NULL.
+/// `$1` runner · `$2` workspace or NULL · `$3` fleet id or name · `$4` parsed
+/// fleet id or NULL.
 pub(crate) const SELECT_RUNNER_RUN_TOTAL: &str = include_str!("select_runner_run_total.sql");
+
+/// The runner's unfiltered run total without joining `fleet.fleets`, so
+/// generic plans stay on an index-only scan over `loops.runs`.
+///
+/// `$1` runner.
+pub(crate) const SELECT_RUNNER_RUN_TOTAL_UNFILTERED: &str =
+    include_str!("select_runner_run_total_unfiltered.sql");
+
+/// The runner's workspace-filtered run total without joining `fleet.fleets`,
+/// so generic plans index-only scan `(runner_id, workspace_id, ...)`.
+///
+/// `$1` runner · `$2` workspace.
+pub(crate) const SELECT_RUNNER_RUN_TOTAL_BY_WORKSPACE: &str =
+    include_str!("select_runner_run_total_by_workspace.sql");
 
 /// The `created_at` of the cursor run, when it sits inside the filtered
 /// history; no row otherwise.

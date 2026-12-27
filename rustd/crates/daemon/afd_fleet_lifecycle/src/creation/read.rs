@@ -53,26 +53,18 @@ impl Creations {
     /// A caller who is not a current member, a fleet outside the workspace,
     /// and datastore failures.
     pub async fn read(&self, access: Access<'_>, fleet: &Uuid7) -> Result<SavedFleet> {
-        let (row, triggers) = {
-            let mut connection = self.database.acquire().await?;
-            person::unlocked(&mut connection, access).await?;
-            let row = stored(&mut connection, access.workspace, fleet).await?;
-            let triggers =
-                afd_ingress::trigger::list(&mut connection, access.workspace, fleet).await?;
-            (row, triggers)
-        };
-        // Read after the fleet's connection went back: the access stores take
-        // their own, and a request holds one at a time.
-        let access_restrictions = self
-            .restrictions
-            .list(access.workspace, fleet)
-            .await?
-            .ok_or(ErrorKind::NotFound)?;
-        let repositories = self
-            .repositories
-            .list(access.workspace, fleet)
-            .await?
-            .ok_or(ErrorKind::NotFound)?;
+        let mut connection = self.database.acquire().await?;
+        person::unlocked(&mut connection, access).await?;
+        let row = stored(&mut connection, access.workspace, fleet).await?;
+        let triggers = afd_ingress::trigger::list(&mut connection, access.workspace, fleet).await?;
+        let access_restrictions =
+            afd_approval::AccessRestrictions::list_in(&mut connection, access.workspace, fleet)
+                .await?
+                .ok_or(ErrorKind::NotFound)?;
+        let repositories =
+            afd_approval::FleetRepositories::list_in(&mut connection, access.workspace, fleet)
+                .await?
+                .ok_or(ErrorKind::NotFound)?;
         project(row, triggers, access_restrictions, repositories)
     }
 }

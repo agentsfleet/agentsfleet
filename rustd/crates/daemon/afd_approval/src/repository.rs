@@ -103,10 +103,24 @@ impl FleetRepositories {
         fleet: &Uuid7,
     ) -> Result<Option<Vec<RepositoryRow>>> {
         let mut connection = self.database.acquire().await?;
+        Self::list_in(&mut connection, workspace, fleet).await
+    }
+
+    /// Lists configured checkout repositories for `fleet` on a caller-held
+    /// connection, oldest first. Returns `Ok(None)` when `workspace` holds no
+    /// fleet with that id.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn list_in(
+        connection: &mut PgConnection,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+    ) -> Result<Option<Vec<RepositoryRow>>> {
         let rows = sqlx::query_as::<_, StoredRepository>(repository_sql::SELECT_FLEET_REPOSITORIES)
             .bind(fleet)
             .bind(workspace)
-            .fetch_all(&mut *connection)
+            .fetch_all(connection)
             .await
             .map_err(error::query(CONTEXT_LIST))?;
         if rows.is_empty() {
