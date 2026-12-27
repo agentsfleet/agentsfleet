@@ -77,7 +77,7 @@ These settings also admit an app that Rauthy has never seen, such as Claude or C
 | `DYN_CLIENT_RATE_LIMIT_REG` | a wait with its unit, such as `10m` | How long one network address waits between two registrations, which stops a flood of them. The default is `1h`. |
 
 An app that names no fleet scope, as some do when they first connect, can do nothing.
-Our server refuses its call and tells it which scopes to ask for.
+`agentsfleetd` refuses its call and tells the app which scopes to ask for.
 
 An app that publishes who it is gets no refresh token from Rauthy `0.38.5`, so the person signs in again when its token expires.
 
