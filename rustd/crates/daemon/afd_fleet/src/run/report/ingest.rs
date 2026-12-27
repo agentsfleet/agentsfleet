@@ -1,10 +1,11 @@
-//! Best-effort async memory ingestion enqueue after a turn settles (`M269_001` §3).
+//! Best-effort async memory ingestion enqueue after a turn settles.
 //!
 //! Runs after `Committed::Settled` commits so a slow or degraded memory queue
-//! never delays or fails turn settlement. Every turn passes through
-//! `af_secrets::Scrub` over all workspace static secrets before entering
+//! never delays or fails turn settlement. Every turn passes through the
+//! workspace [`Scrub`] already built for the report before entering
 //! `memory.ingest_jobs`.
 
+use af_secrets::Scrub;
 use af_wire::turn::message_of;
 use afd_memory::ScrubbedTurn;
 use jiff::Timestamp;
@@ -16,7 +17,13 @@ const SELECT_TURN_REQUEST: &str = include_str!("../sql/select_turn_request.sql")
 impl RunService {
     /// Enqueues a settled turn into `memory.ingest_jobs` when an external
     /// semantic memory backend is attached. Never fails the report.
-    pub(super) async fn enqueue_memory_ingest(&self, run: &Reported, answer: &str, now: Timestamp) {
+    pub(super) async fn enqueue_memory_ingest(
+        &self,
+        run: &Reported,
+        answer: &str,
+        now: Timestamp,
+        scrub: &Scrub,
+    ) {
         let Some(backend) = self.memories.backend() else {
             return;
         };
@@ -26,18 +33,10 @@ impl RunService {
         let user_message = self
             .load_turn_prompt(&run.workspace_id, &run.fleet_id, &run.turn_id)
             .await;
-        let Ok(scrub) = self
-            .workspace_scrubber(&run.tenant_id, &run.workspace_id)
-            .await
-        else {
-            let (fleet_id, turn_id) = (run.fleet_id.as_str(), run.turn_id.as_str());
-            tracing::warn!(fleet_id, turn_id, event = "memory_ingest_scrub_failed");
-            return;
-        };
         let shared = self.fleet_publishes_memory(&run.fleet_id).await;
         let scrubbed = ScrubbedTurn::scrub(
             run.turn_id.clone(),
-            &scrub,
+            scrub,
             user_message,
             answer.to_owned(),
             shared,

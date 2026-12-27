@@ -1,6 +1,7 @@
 //! All postcommit effects consume the same committed result and report identity.
 
 use af_core::id::Uuid7;
+use af_secrets::Scrub;
 use af_wire::report::ReportRequest;
 use jiff::Timestamp;
 
@@ -14,6 +15,7 @@ pub(super) struct Context<'a> {
     pub(super) request: &'a ReportRequest<'a>,
     pub(super) run_id: &'a Uuid7,
     pub(super) now: Timestamp,
+    pub(super) scrub: &'a Scrub,
 }
 
 impl RunService {
@@ -29,6 +31,7 @@ impl RunService {
             request,
             run_id,
             now,
+            scrub,
         } = context;
         match committed {
             Committed::Fenced { .. } => Err(stale_fence()),
@@ -72,7 +75,7 @@ impl RunService {
                 self.announce_folds(&run, run_id.as_str(), folds, answer)
                     .await;
                 if matches!(request.outcome, af_wire::report::Outcome::Processed) {
-                    self.enqueue_memory_ingest(&run, answer, now).await;
+                    self.enqueue_memory_ingest(&run, answer, now, scrub).await;
                 }
                 if matches!(
                     request.outcome,

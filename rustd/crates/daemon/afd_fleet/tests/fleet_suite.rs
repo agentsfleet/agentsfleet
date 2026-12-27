@@ -74,6 +74,8 @@ mod test_integration_reply_destination;
 mod test_integration_report_commit;
 #[path = "test_integration_report_fence.rs"]
 mod test_integration_report_fence;
+#[path = "test_integration_report_ingest_scrub.rs"]
+mod test_integration_report_ingest_scrub;
 #[path = "test_integration_report_items.rs"]
 mod test_integration_report_items;
 #[path = "test_integration_report_memory.rs"]
