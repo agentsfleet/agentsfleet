@@ -1,4 +1,4 @@
-//! Unit tests for `issue` assignment preparation.
+//! Unit tests for `issue` assignment preparation and single-connection degradation paths.
 
 use super::withhold_task_tools;
 use crate::policy::catalog::{TASK_TOOLS, offered};
@@ -20,4 +20,104 @@ fn a_run_without_a_decision_profile_is_offered_no_task_tools() {
     assert_eq!(count(&unprofiled), 0);
     assert_eq!(count(&judged), TASK_TOOLS.len());
     assert_eq!(unprofiled.len(), incapable.len(), "only the task tools go");
+}
+
+#[cfg(feature = "test-util")]
+fn dead_checked() -> crate::run::pull::CheckedFleetWork {
+    use crate::run::{installed, pull::CheckedFleetWork, start_check, test_dead};
+    CheckedFleetWork {
+        attempt_id: test_dead::id(9),
+        acquired: test_dead::acquired(),
+        installed: installed::Installed {
+            workspace_id: test_dead::id(2),
+            name: "Support triage".to_owned(),
+            model_ref: "anthropic/claude-opus-5".to_owned(),
+            http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
+            package_domains: false,
+        },
+        event_type: af_wire::turn::TurnKind::Chat,
+        resolved: afd_credential::provider::Resolved::new(
+            afd_billing::Posture::Platform,
+            "anthropic".into(),
+            "claude-opus-5".into(),
+            200_000,
+            None,
+            af_crypto::secret::SecretString::new("sk-ant-not-a-real-key".to_owned()),
+        ),
+        billed: start_check::Billed {
+            tenant_id: test_dead::id(3),
+            posture: afd_billing::Posture::Platform,
+            provider: "anthropic".into(),
+            model: "claude-opus-5".into(),
+        },
+    }
+}
+
+#[cfg(feature = "test-util")]
+fn dead_policy() -> af_wire::policy::ExecutionPolicy<'static> {
+    use std::borrow::Cow;
+    af_wire::policy::ExecutionPolicy {
+        inference: None,
+        model_context_tokens: 0,
+        network_policy: af_wire::policy::NetworkPolicy::default(),
+        tools: Vec::new(),
+        secrets_map: None,
+        mintable: Vec::new(),
+        mcp_servers: Vec::new(),
+        provider: Cow::Borrowed("anthropic"),
+        api_key: Cow::Borrowed("fixture-key"),
+        inference_host: Cow::Borrowed("api.example"),
+        base_url: None,
+        repository_binding: None,
+        context: af_wire::policy::ContextBudget {
+            memory_checkpoint_every: 5,
+            stage_chunk_threshold: 0.75,
+            model: Cow::Borrowed("model"),
+            context_cap_tokens: 0,
+        },
+    }
+}
+
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn best_effort_context_loaders_degrade_cleanly_when_shared_pool_is_unreachable() {
+    use super::super::ContextConn;
+    use crate::run::test_dead;
+
+    let plane = test_dead::plane();
+    let checked = dead_checked();
+    let policy = dead_policy();
+    let mut conn = ContextConn::new(plane.runs.pool());
+    assert!(
+        plane
+            .window_for(&mut conn, &checked.acquired)
+            .await
+            .is_none()
+    );
+    assert_eq!(
+        plane
+            .load_share_overlays(&mut conn, &checked.acquired.lane_id)
+            .await,
+        Vec::new()
+    );
+    assert_eq!(
+        plane
+            .load_chat_compaction(&mut conn, &checked, &policy)
+            .await,
+        (None, None)
+    );
+    assert_eq!(
+        plane
+            .assignment_history_on(&mut conn, &checked, false, None)
+            .await,
+        Vec::new()
+    );
+    assert_eq!(
+        conn.take_or_acquire()
+            .await
+            .map(|_conn| ())
+            .map_err(|err| err.code()),
+        Err(af_core::error_code::INTERNAL_DB_UNAVAILABLE)
+    );
+    conn.release();
 }

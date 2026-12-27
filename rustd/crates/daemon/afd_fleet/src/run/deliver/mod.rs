@@ -294,10 +294,14 @@ impl RunService {
     }
 }
 
+mod compaction;
+mod conn;
 mod issue;
 mod queue_wait;
 mod uploads;
 mod window;
+
+pub(in crate::run) use self::conn::ContextConn;
 
 fn log_issued(runner_id: &Uuid7, run_id: &Uuid7, acquired: &Acquired, issued_at: Timestamp) {
     let runner_id = runner_id.as_str();

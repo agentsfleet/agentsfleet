@@ -265,6 +265,12 @@ impl Db {
         self.role
     }
 
+    /// Whether `self` and `other` draw connections from the same underlying pool.
+    #[must_use]
+    pub fn same_pool(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.waiting, &other.waiting)
+    }
+
     /// Closes the pool and waits for its connections to drain.
     ///
     /// Named rather than left to `Drop`: closing is asynchronous, `Drop` cannot
@@ -272,5 +278,19 @@ impl Db {
     /// is still holding open. The daemon's supervisor calls this in stop order.
     pub async fn close(&self) {
         self.pool.close().await;
+    }
+}
+
+#[cfg(all(test, feature = "test-util"))]
+mod tests {
+    use crate::test_util::unreachable_db;
+
+    #[tokio::test]
+    async fn same_pool_matches_clones_and_distinguishes_distinct_pools() {
+        let first = unreachable_db();
+        let cloned = first.clone();
+        let second = unreachable_db();
+        assert!(first.same_pool(&cloned));
+        assert!(!first.same_pool(&second));
     }
 }

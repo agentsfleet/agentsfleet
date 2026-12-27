@@ -10,6 +10,7 @@
 use af_core::error_code::{Coded as _, Logged};
 use af_wire::memory::MemoryLoadResponse;
 
+use super::ContextConn;
 use crate::run::envelope::Acquired;
 use crate::run::pull::RunService;
 
@@ -23,14 +24,30 @@ impl RunService {
     /// change reaches the next run without a read here.
     pub(super) async fn window_for(
         &self,
+        conn: &mut ContextConn<'_>,
         acquired: &Acquired,
     ) -> Option<MemoryLoadResponse<'static>> {
         let fleet_id = &acquired.fleet_id;
         let grants = acquired.opened.memory;
-        let window = self
-            .memories
-            .load_scoped(fleet_id, &acquired.workspace_id, grants)
-            .await;
+        let window = if self.memories.uses_pool(self.runs.pool()) {
+            match conn.get().await {
+                Ok(connection) => afd_memory::Memories::load_scoped_on(
+                    connection,
+                    fleet_id,
+                    &acquired.workspace_id,
+                    grants,
+                )
+                .await
+                .map_err(crate::Error::from),
+                Err(failure) => Err(failure),
+            }
+        } else {
+            conn.release();
+            self.memories
+                .load_scoped(fleet_id, &acquired.workspace_id, grants)
+                .await
+                .map_err(crate::Error::from)
+        };
         match window {
             Ok(window) => Some(window),
             Err(failure) => {

@@ -7,6 +7,7 @@
 
 mod artifact;
 pub use artifact::ArtifactReader;
+mod read;
 mod sniff;
 mod store;
 

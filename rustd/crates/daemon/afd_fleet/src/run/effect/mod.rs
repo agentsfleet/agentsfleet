@@ -28,26 +28,22 @@
 //! that takes a dead run's turn over reads what it finished
 //! ([`Runs::finished_calls`]).
 
+mod finished;
+
 use af_core::id::Uuid7;
-use af_wire::run::EarlierCall;
 use af_wire::tool_detail::{ItemKind, ItemStatus};
 use sqlx::{Postgres, Transaction};
 
 use crate::error::{Result, query};
-use crate::run::history::{CallRow, call};
 use crate::run::pull::RunService;
 use crate::run::sql::effect as statement;
 use crate::run::standing::Standing;
-use crate::run::store::Runs;
 
 /// Statement name, for the context a query failure carries.
 const CONTEXT_CLAIM: &str = "claim an effect's item";
 
 /// Statement name, for the context a query failure carries.
 const CONTEXT_RECORD: &str = "record an effect's item";
-
-/// Statement name, for the context a query failure carries.
-const CONTEXT_FINISHED: &str = "read a turn's finished calls";
 
 /// A retried call found its item and answered what the first stored.
 const EVENT_DEDUPLICATED: &str = "effect_deduplicated";
@@ -308,30 +304,6 @@ impl RunService {
         let (effect_kind, event) = (effect.tool, EVENT_DEDUPLICATED);
         tracing::info!(run_id, item_id, effect_kind, event);
         Ok(Claim::Done(output))
-    }
-}
-
-impl Runs {
-    /// Every call another run of `turn` finished, oldest first: what `run`,
-    /// taking the turn over, reconciles before it acts again.
-    ///
-    /// # Errors
-    /// Reports a datastore that would not answer.
-    pub async fn finished_calls(
-        &self,
-        fleet: &Uuid7,
-        turn: &Uuid7,
-        run: &Uuid7,
-    ) -> Result<Vec<EarlierCall<'static>>> {
-        let mut connection = self.pool().acquire().await?;
-        let rows: Vec<CallRow> = sqlx::query_as(statement::SELECT_FINISHED_CALLS)
-            .bind(fleet)
-            .bind(turn)
-            .bind(run)
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(query(CONTEXT_FINISHED))?;
-        Ok(rows.into_iter().filter_map(call).collect())
     }
 }
 

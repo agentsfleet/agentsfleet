@@ -27,15 +27,14 @@ struct ActiveAttemptRow {
 
 impl Runs {
     /// Loads pending settled `share` child overlays embedded in `loops.active_turns` for
-    /// a waking parent lane.
+    /// a waking parent lane, reusing the caller's connection.
     ///
     /// # Errors
     /// Reports datastore failures.
-    pub(crate) async fn load_share_overlays(
-        &self,
+    pub(crate) async fn load_share_overlays_on(
+        connection: &mut PgConnection,
         lane_id: &Uuid7,
     ) -> Result<Vec<ShareOverlay<'static>>> {
-        let mut connection = self.pool().acquire().await?;
         let raw_list: Vec<String> = sqlx::query_scalar(sql::LOAD_SHARE_OVERLAYS)
             .bind(lane_id)
             .bind(TurnKind::SubagentMsg.as_str())

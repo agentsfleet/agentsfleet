@@ -70,8 +70,17 @@ impl PgStore {
         owner: Owner<'_>,
         reads: bool,
     ) -> Result<Vec<WindowEntry>> {
-        let failure = Failure::Runner(CONTEXT_LIST);
         let mut connection = self.database.acquire().await?;
+        Self::window_named_on(&mut connection, owner, reads).await
+    }
+
+    /// Runs [`Self::window_named`] over a caller-held connection on the same pool.
+    pub(crate) async fn window_named_on(
+        connection: &mut PgConnection,
+        owner: Owner<'_>,
+        reads: bool,
+    ) -> Result<Vec<WindowEntry>> {
+        let failure = Failure::Runner(CONTEXT_LIST);
         let rows = sqlx::query(sql::SELECT_WINDOW)
             .bind(owner.fleet)
             .bind(owner.workspace)

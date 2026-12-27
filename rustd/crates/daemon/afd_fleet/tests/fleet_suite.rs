@@ -61,6 +61,8 @@ mod test_integration_item_retention;
 mod test_integration_ledger_queue;
 #[path = "test_integration_memory_capture.rs"]
 mod test_integration_memory_capture;
+#[path = "test_integration_memory_capture_cost.rs"]
+mod test_integration_memory_capture_cost;
 #[path = "test_integration_memory_load_order.rs"]
 mod test_integration_memory_load_order;
 #[path = "test_integration_money_gates.rs"]

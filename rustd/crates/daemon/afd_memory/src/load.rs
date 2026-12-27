@@ -9,10 +9,13 @@ use std::borrow::Cow;
 use af_core::id::Uuid7;
 use af_wire::memory::{LOAD_SHARED_BYTES, LOAD_WINDOW_BYTES, MemoryLoadResponse, SharedMemory};
 use afd_api_wire::fleet::MemoryAccess;
+use afd_db::Db;
+use sqlx::PgConnection;
 
 use crate::access::Access;
 use crate::error::Result;
 use crate::memories::Memories;
+use crate::postgres::PgStore;
 use crate::record::{Owner, Record};
 use crate::window::{self, Window};
 
@@ -20,6 +23,12 @@ use crate::window::{self, Window};
 const EVENT_LOADED: &str = "memory_loaded";
 
 impl Memories {
+    /// Whether this memory store reads through the same underlying connection pool as `pool`.
+    #[must_use]
+    pub fn uses_pool(&self, pool: &Db) -> bool {
+        self.store().database.same_pool(pool)
+    }
+
     /// The window that seeds one run of `fleet`.
     ///
     /// # Errors
@@ -44,12 +53,22 @@ impl Memories {
         workspace: &Uuid7,
         grants: MemoryAccess,
     ) -> Result<MemoryLoadResponse<'static>> {
-        let workspace = workspace.clone();
-        let owner = Owner {
-            workspace: &workspace,
-            fleet,
-        };
-        let entries = self.store().window_named(owner, grants.read).await?;
+        let mut connection = self.store().database.acquire().await?;
+        Self::load_scoped_on(&mut connection, fleet, workspace, grants).await
+    }
+
+    /// As [`Self::load_scoped`], reusing a caller-held connection on the same pool.
+    ///
+    /// # Errors
+    /// Reports a store that would not answer.
+    pub async fn load_scoped_on(
+        connection: &mut PgConnection,
+        fleet: &Uuid7,
+        workspace: &Uuid7,
+        grants: MemoryAccess,
+    ) -> Result<MemoryLoadResponse<'static>> {
+        let owner = Owner { workspace, fleet };
+        let entries = PgStore::window_named_on(connection, owner, grants.read).await?;
         let mut own = Vec::new();
         let mut shared = Vec::new();
         for entry in entries {
