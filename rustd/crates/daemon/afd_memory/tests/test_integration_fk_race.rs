@@ -88,10 +88,9 @@ async fn race_enqueue_deletes(fixture: &IsolatedFixture, tenant: &Uuid7, scrub: 
     clippy::disallowed_methods,
     reason = "loopback test client reaches only local stub"
 )]
-async fn race_mutation_deletes(fixture: &IsolatedFixture, tenant: &Uuid7, scrub: &Scrub) {
-    let (base_url, _state, _handle) = start_stub().await;
-    let backend = Arc::new(PgHybridBackend::new(
-        fixture.database.clone(),
+fn stub_hybrid_backend(database: afd_db::Db, base_url: String) -> Arc<PgHybridBackend> {
+    Arc::new(PgHybridBackend::new(
+        database,
         Entropy::new(),
         reqwest::Client::builder()
             .no_proxy()
@@ -105,7 +104,12 @@ async fn race_mutation_deletes(fixture: &IsolatedFixture, tenant: &Uuid7, scrub:
         Arc::new(StaticKeySource::some(SecretString::new(
             "test-key".to_owned(),
         ))),
-    ));
+    ))
+}
+
+async fn race_mutation_deletes(fixture: &IsolatedFixture, tenant: &Uuid7, scrub: &Scrub) {
+    let (base_url, _state, _handle) = start_stub().await;
+    let backend = stub_hybrid_backend(fixture.database.clone(), base_url);
     for i in 0..5 {
         let fleet = seed_ephemeral_fleet(fixture, tenant, &format!("fk-race-mut-{i}")).await;
         let barrier = Arc::new(Barrier::new(2));
@@ -197,7 +201,7 @@ impl MemoryBackend for CountingBackend {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_integration_worker_drains_over_batch_limit_and_stops_on_mid_drain_cancel() {
+async fn test_integration_worker_drains_over_batch_limit() {
     let fixture = IsolatedFixture::create().await;
     let memories = Memories::new(fixture.database.clone(), Entropy::new());
     let now = af_core::clock::now();
@@ -234,7 +238,13 @@ async fn test_integration_worker_drains_over_batch_limit_and_stops_on_mid_drain_
     token.cancel();
     task.await.expect("worker stopped cleanly");
     assert_eq!(backend.processed.load(Ordering::SeqCst), 9);
+    fixture.cleanup().await;
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_integration_worker_stops_on_mid_drain_cancel() {
+    let fixture = IsolatedFixture::create().await;
+    let memories = Memories::new(fixture.database.clone(), Entropy::new());
     memories
         .enqueue_turn(
             &fixture.workspace_id,
@@ -256,6 +266,5 @@ async fn test_integration_worker_drains_over_batch_limit_and_stops_on_mid_drain_
     );
     cancel_worker.run(cancel_token).await;
     assert_eq!(cancelling.processed.load(Ordering::SeqCst), 1);
-
     fixture.cleanup().await;
 }

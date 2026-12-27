@@ -159,19 +159,20 @@ pub(super) async fn bases(tasks: &DurableTasks) -> Result<u64> {
 }
 
 async fn erase_bases(tasks: &DurableTasks, workspace: &Uuid7, ids: &[Uuid7]) -> Result<u64> {
-    let mut removed = 0;
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
-    if super::lock(&mut tx, workspace).await? {
-        removed = sqlx::query(include_str!("../sql/base_delete.sql"))
+    let removed = if super::lock(&mut tx, workspace).await? {
+        sqlx::query(include_str!("../sql/base_delete.sql"))
             .bind(ids)
             .bind(workspace)
             .bind(tasks.times().orphan_seconds())
             .execute(&mut *tx)
             .await
             .map_err(query("remove only still-unreferenced retained bases"))?
-            .rows_affected();
-    }
+            .rows_affected()
+    } else {
+        0
+    };
     tx.commit()
         .await
         .map_err(query("commit unreferenced base retention"))?;

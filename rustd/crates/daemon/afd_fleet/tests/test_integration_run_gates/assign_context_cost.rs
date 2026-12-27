@@ -73,14 +73,7 @@ fn assert_follow_up_payload(answer: &serde_json::Value, follow_up_id: &af_core::
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_assign_context_shares_one_pool_checkout_sequentially() {
-    let metrics = Capture::install();
-    let fixtures = Fixtures::create_isolated().await;
-    let owner = fixtures.open(DbRole::Migrator).await;
-    statements::install(&owner).await;
-    let chat = Chat::open_in(fixtures).await;
-
+async fn seed_follow_up_turn(chat: &Chat) -> (af_core::id::Uuid7, afd_fleet::run::Acquired) {
     chat.ask(TurnKind::Chat, FIRST_MESSAGE, chat.fixtures.enrolled_at())
         .await;
     let first = chat.run(&chat.runner, chat.fixtures.enrolled_at()).await;
@@ -99,6 +92,17 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
         .assign(&chat.runner)
         .await
         .expect("follow-up turn assigns");
+    (follow_up_id, assigned)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_assign_context_shares_one_pool_checkout_sequentially() {
+    let metrics = Capture::install();
+    let fixtures = Fixtures::create_isolated().await;
+    let owner = fixtures.open(DbRole::Migrator).await;
+    statements::install(&owner).await;
+    let chat = Chat::open_in(fixtures).await;
+    let (follow_up_id, assigned) = seed_follow_up_turn(&chat).await;
 
     let plane = chat.fixtures.plane();
     let acquires_before = api_acquires(&metrics);

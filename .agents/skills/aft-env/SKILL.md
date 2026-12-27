@@ -18,7 +18,8 @@ Never print, log, or pass any raw secret in argv.
 Export your row in the shell first, with `ENV` for the first column, because every command below reads those names.
 The outputs are what a terminal shows. In a shell without one, the `platform` commands print the same facts as JSON.
 
-When running locally with **1Password Desktop App → Settings → Developer → Integrate with 1Password CLI** enabled, run `unset OP_SERVICE_ACCOUNT_TOKEN` first so local reads use your desktop session instead of sharing the 1,000/day account-wide Service Account cap with GitHub Actions.
+When 1Password Desktop App → Settings → Developer → Integrate with 1Password CLI is enabled, run `unset OP_SERVICE_ACCOUNT_TOKEN` first.
+Local reads then use your desktop session instead of sharing the 1,000/day Service Account cap with GitHub Actions.
 
 ## Approvals required up front
 
@@ -124,7 +125,9 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev".
 
 ### 2. Deploy and migrate
 
-If `<ENV>` points at a newly provisioned PlanetScale database rather than a torn-down existing one, confirm `api-connection-string` (`:6432`) and `migrator-connection-string` (`:5432`) omit `sslrootcert=system` (keep `sslmode=verify-full`), run `agentsfleetd migrate` once on `:5432`, then follow [step 2 of infrastructure priming](../../../playbooks/founding/03_priming_infra/001_playbook.md#2-create-datastores) to grant `api_runtime`, set `lock_timeout = '2000ms'` and `statement_timeout = '5000ms'` via `ALTER ROLE CURRENT_USER`, and verify `:6432` PgBouncer + `vector` + `memory_runtime` with `psql` before starting `$FLY_APP`.
+If `<ENV>` points at a newly created PlanetScale database, check both connection strings first.
+Confirm `api-connection-string` (`:6432`) and `migrator-connection-string` (`:5432`) omit `sslrootcert=system` and keep `sslmode=verify-full`.
+Run `agentsfleetd migrate` once on `:5432`, then follow [step 2 of infrastructure priming](../../../playbooks/founding/03_priming_infra/001_playbook.md#2-create-datastores) before starting `$FLY_APP`.
 
 1. Deploy the latest candidate (`gh workflow run deploy-dev.yml --ref main` on `dev`, or start stopped Fly machines if the image is current).
    GitHub Actions stages boot-only Fly secrets from 1Password.

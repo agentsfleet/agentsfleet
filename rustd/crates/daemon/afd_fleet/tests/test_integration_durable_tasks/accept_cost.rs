@@ -206,6 +206,22 @@ fn pr_target_plan(source: Uuid7, digest: &str) -> afd_fleet::durable_task::Prepa
     afd_fleet::durable_task::PreparedPlan::from_parts(source, digest.to_owned(), vec![item])
 }
 
+async fn bind_webhook_target(case: &Case, digest: &str) -> Uuid7 {
+    let src = case
+        .source(afd_turns::Producer::Webhook, "webhook:github")
+        .await;
+    case.assign(&src).await;
+    case.tasks
+        .bind(case.run(), &pr_target_plan(src, digest))
+        .await
+        .expect("webhook task binds")
+        .items
+        .first()
+        .and_then(|item| item.durable_task_id.as_ref())
+        .expect("created task id")
+        .clone()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_durable_task_accept_deduped_event_target_publishes_version_without_read() {
     let (lane, owner) = counted_database().await;
@@ -218,21 +234,7 @@ async fn test_durable_task_accept_deduped_event_target_publishes_version_without
         .await
         .expect("tail subscribes");
 
-    let first_src = case
-        .source(afd_turns::Producer::Webhook, "webhook:github")
-        .await;
-    case.assign(&first_src).await;
-    let first = case
-        .tasks
-        .bind(case.run(), &pr_target_plan(first_src, "webhook-first"))
-        .await
-        .expect("first webhook task binds");
-    let task_id = first
-        .items
-        .first()
-        .and_then(|item| item.durable_task_id.as_ref())
-        .expect("created task id")
-        .clone();
+    let task_id = bind_webhook_target(&case, "webhook-first").await;
     assert_eq!(next_task_changed(&mut tail).await, (task_id.to_string(), 1));
 
     let dup_src = case

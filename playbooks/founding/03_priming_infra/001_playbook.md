@@ -95,9 +95,11 @@ A region cannot change once a branch exists.
 | `api-connection-string` | `6432` | PlanetScale PgBouncer: same host and credentials, transaction pooling |
 | `migrator-connection-string` | `5432` | Postgres directly; the migrator holds a session advisory lock |
 
-Keep `sslmode=verify-full` and strip `sslrootcert=system` from any connection string copied from PlanetScale: `sqlx` treats `sslrootcert=system` as a literal file path and refuses to boot (`os error 2`), whereas `psql` honors `PGSSLROOTCERT=system` in the environment.
+Keep `sslmode=verify-full` and strip `sslrootcert=system` from PlanetScale connection strings.
+`sqlx` treats `sslrootcert=system` as a file path and refuses to boot (`os error 2`), while `psql` honors `PGSSLROOTCERT=system`.
 
-After the first migration creates the five shared roles (`api_runtime`, `db_migrator`, `memory_runtime`, `ops_readonly_fleet`, `ops_readonly_human`) and installs `vector`, wire and verify the new API login role via `psql`:
+The first migration creates the five shared roles and installs `vector`.
+Wire and verify the new API login role with `psql`:
 
 1. Grant `api_runtime` as the migrator role on `:5432` (`<API_ROLE>` is `SELECT current_user` from the API login, without PlanetScale's `.branch_id` routing suffix):
 
@@ -105,14 +107,18 @@ After the first migration creates the five shared roles (`api_runtime`, `db_migr
    GRANT api_runtime TO "<API_ROLE>";
    ```
 
-2. Set the `DB07` intake bounds as the API login itself on `:5432` (PlanetScale's `main` role lacks `ADMIN` on sibling API logins, so `ALTER ROLE CURRENT_USER` sets both timeouts cleanly):
+2. Set the `DB07` intake bounds as the API login on `:5432`.
+   PlanetScale's `main` role lacks `ADMIN` on sibling API logins, so `ALTER ROLE CURRENT_USER` sets both timeouts:
 
    ```sql
    ALTER ROLE CURRENT_USER SET lock_timeout = '2000ms';
    ALTER ROLE CURRENT_USER SET statement_timeout = '5000ms';
    ```
 
-3. If PgBouncer (`:6432`) opened a backend session for `<API_ROLE>` before step 2, terminate that idle backend once via `pg_terminate_backend(pid)` so PgBouncer opens a fresh session with the new role defaults, then verify on `:6432`:
+3. If PgBouncer (`:6432`) opened an idle backend for `<API_ROLE>` before step 2, close it once with `pg_terminate_backend(pid)`.
+   PgBouncer then opens a fresh backend using the new role defaults.
+
+4. Verify the API login on `:6432`:
    - `pg_has_role(current_user, 'api_runtime', 'MEMBER')` is `true`,
    - `pg_has_role(current_user, 'memory_runtime', 'USAGE')` is `false` (dormant until `SET LOCAL ROLE memory_runtime`),
    - `current_setting('lock_timeout')` is `2s` and `current_setting('statement_timeout')` is `5s`,

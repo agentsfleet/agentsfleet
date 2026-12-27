@@ -27,7 +27,7 @@ describe("fleets routes — detail header and summary", () => {
 
   it("narrows the fleet prop serialized to FleetWorkspace to settings, list seeds, and id", async () => {
     mockFetchBilling(happyBilling);
-    const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
+    const {default: Page} = await import("@/app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
     const page = await Page({
       params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID}),
     });

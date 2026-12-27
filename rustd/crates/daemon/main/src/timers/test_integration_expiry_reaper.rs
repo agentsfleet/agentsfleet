@@ -21,16 +21,9 @@ use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 use super::SYSTEM_RETRY_BACKOFF;
 use super::test_integration_timers::{handler_with, open_healthy_connection};
 
-async fn bind_fleet_lane_to_connection(
-    api_db: &afd_db::Db,
-    bus: &afd_bus::Handle,
-    runner_id: &Uuid7,
-    authority: Authority,
-) -> Uuid7 {
+async fn seed_expiry_reaper_fleet(api_db: &afd_db::Db) -> (Uuid7, Uuid7) {
     let now = clock::now();
-    let tenant = mint_id();
-    let workspace = mint_id();
-    let fleet = mint_id();
+    let (tenant, workspace, fleet) = (mint_id(), mint_id(), mint_id());
     let mut conn = api_db.acquire().await.expect("api conn");
     TenantSeed::new(&tenant)
         .at(now)
@@ -54,8 +47,16 @@ async fn bind_fleet_lane_to_connection(
     .insert(&mut *conn)
     .await
     .expect("seed fleet");
-    drop(conn);
+    (workspace, fleet)
+}
 
+async fn bind_fleet_lane_to_connection(
+    api_db: &afd_db::Db,
+    bus: &afd_bus::Handle,
+    runner_id: &Uuid7,
+    authority: Authority,
+) -> Uuid7 {
+    let (workspace, fleet) = seed_expiry_reaper_fleet(api_db).await;
     let turns = Turns::new(api_db.clone(), bus.clone(), Entropy::new());
     turns
         .admit(IncomingTurn {
@@ -106,6 +107,20 @@ fn assert_event_code(capture: &Capture, event: &str) {
     );
 }
 
+fn rescheduled_at(outcome: TimerOutcome) -> jiff::Timestamp {
+    match outcome {
+        TimerOutcome::RescheduleAt(at) => Some(at),
+        TimerOutcome::Fired | TimerOutcome::CancelledRace | TimerOutcome::Exhausted => None,
+    }
+    .expect("healthy runner tick must reschedule")
+}
+
+fn assert_probe_only(ran: &afd_db::test_util::statements::Ran, label: &str) {
+    assert_eq!(ran.total(), 2, "{label}: {:?}", ran.statements());
+    assert_eq!(ran.calls_containing("expired_conns"), 0);
+    assert_eq!(ran.calls_containing("reaped AS"), 0);
+}
+
 #[tokio::test]
 async fn healthy_expiry_reaper_tick_skips_reap_ctes() {
     let (database, owner) = counted_database().await;
@@ -116,17 +131,8 @@ async fn healthy_expiry_reaper_tick_skips_reap_ctes() {
     let handler = handler_with(api_db.clone(), bus, runners.clone(), runs);
 
     let idle_window = Window::open(&owner).await;
-    let idle_outcome = handler.handle_expiry_reaper().await;
-    let idle_ran = idle_window.close().await;
-    assert_eq!(idle_outcome, TimerOutcome::Fired);
-    assert_eq!(
-        idle_ran.total(),
-        2,
-        "idle tick runs 2 probes only: {:?}",
-        idle_ran.statements()
-    );
-    assert_eq!(idle_ran.calls_containing("expired_conns"), 0);
-    assert_eq!(idle_ran.calls_containing("reaped AS"), 0);
+    assert_eq!(handler.handle_expiry_reaper().await, TimerOutcome::Fired);
+    assert_probe_only(&idle_window.close().await, "idle tick runs 2 probes only");
 
     let (_runner_id, confirmed) = open_healthy_connection(&runners, "timer-healthy-host").await;
     let window = Window::open(&owner).await;
@@ -137,24 +143,13 @@ async fn healthy_expiry_reaper_tick_skips_reap_ctes() {
     owner.close().await;
     database.cleanup().await;
 
-    let next_at = match outcome {
-        TimerOutcome::RescheduleAt(at) => Some(at),
-        TimerOutcome::Fired | TimerOutcome::CancelledRace | TimerOutcome::Exhausted => None,
-    }
-    .expect("healthy runner tick reschedules");
+    let next_at = rescheduled_at(outcome);
     let expected = confirmed.heartbeat_expires_at;
     assert!(
         next_at.duration_since(expected).abs() < jiff::SignedDuration::from_millis(50),
         "expected reschedule near {expected}, got {next_at}"
     );
-    assert_eq!(
-        ran.total(),
-        2,
-        "healthy tick must execute only the 2 MIN() probes: {:?}",
-        ran.statements()
-    );
-    assert_eq!(ran.calls_containing("expired_conns"), 0);
-    assert_eq!(ran.calls_containing("reaped AS"), 0);
+    assert_probe_only(&ran, "healthy tick must execute only the 2 MIN() probes");
     assert_eq!(ran.calls_containing("MIN(heartbeat_expires_at)"), 1);
     assert_eq!(ran.calls_containing("FROM loops.runs"), 1);
 }

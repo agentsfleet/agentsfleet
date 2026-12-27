@@ -62,6 +62,7 @@ export type PolledSteerOutcome =
   | Extract<SteerOutcome, { readonly kind: typeof STATUS_TIMEOUT }>;
 
 type StreamGetFn = typeof defaultStreamGet;
+type PollSleepFn = (ms: number, signal: AbortSignal) => Promise<void>;
 
 // How the pre-send wait ended. A timed-out tail is untrusted for the turn:
 // it may have missed the opening frames, so rendering from it could present
@@ -207,34 +208,6 @@ const defaultPresentation = (output: Output, printLine: (line: string) => void):
   lifecycle: new LifecycleActivityPrinter(printLine),
 });
 
-type PollSleepFn = (ms: number, signal: AbortSignal) => Promise<void>;
-const defaultPollSleep: PollSleepFn = (ms, signal) => delay(ms, undefined, { signal });
-
-const readPollTurn = (
-  http: HttpClient,
-  path: string,
-  token: Redacted.Redacted<string>,
-  observed: boolean,
-  signal?: AbortSignal,
-): Effect.Effect<unknown, CliError> =>
-  http.request<unknown>({ path, token, signal }).pipe(
-    Effect.catch((error) =>
-      signal?.aborted || (!observed && notYetSaved(error)) || isTransientPollError(error)
-        ? Effect.succeed(PENDING_READ)
-        : Effect.fail(error),
-    ),
-  );
-
-const malformedTurnError = (): ServerError => new ServerError({
-  code: "BAD_RESPONSE", status: 502, requestId: null,
-  detail: "Could not read the saved turn", suggestion: SUGGESTION_INSPECT_TURNS,
-});
-
-const sleepForPoll = (sleepFn: PollSleepFn, ms: number, signal?: AbortSignal): Effect.Effect<void> =>
-  Effect.tryPromise((owner) =>
-    sleepFn(ms, signal ? AbortSignal.any([signal, owner]) : owner),
-  ).pipe(Effect.ignore);
-
 export const pollTurnTerminal = (
   wsId: string, fleetId: string, turnId: string, token: Redacted.Redacted<string>,
   signal?: AbortSignal, presentation?: TurnPresentation,
@@ -285,6 +258,33 @@ export const pollTurnTerminal = (
     }
     return { kind: STATUS_TIMEOUT } as PolledSteerOutcome;
   });
+
+const defaultPollSleep: PollSleepFn = (ms, signal) => delay(ms, undefined, { signal });
+
+const readPollTurn = (
+  http: HttpClient,
+  path: string,
+  token: Redacted.Redacted<string>,
+  observed: boolean,
+  signal?: AbortSignal,
+): Effect.Effect<unknown, CliError> =>
+  http.request<unknown>({ path, token, signal }).pipe(
+    Effect.catch((error) =>
+      signal?.aborted || (!observed && notYetSaved(error)) || isTransientPollError(error)
+        ? Effect.succeed(PENDING_READ)
+        : Effect.fail(error),
+    ),
+  );
+
+const malformedTurnError = (): ServerError => new ServerError({
+  code: "BAD_RESPONSE", status: 502, requestId: null,
+  detail: "Could not read the saved turn", suggestion: SUGGESTION_INSPECT_TURNS,
+});
+
+const sleepForPoll = (sleepFn: PollSleepFn, ms: number, signal?: AbortSignal): Effect.Effect<void> =>
+  Effect.tryPromise((owner) =>
+    sleepFn(ms, signal ? AbortSignal.any([signal, owner]) : owner),
+  ).pipe(Effect.ignore);
 
 const validDurationMs = (value: number, fallback: number): number =>
   Number.isFinite(value) && value >= 1 && value <= MAX_TIMEOUT_MS ? value : fallback;

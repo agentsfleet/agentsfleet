@@ -212,6 +212,16 @@ async fn assert_fallback_refusal(
     assert_eq!(actual, expected);
 }
 
+async fn expire_connection(fixture: &HeartbeatFixture, conn_id: &Uuid7) {
+    sqlx::query(
+        "UPDATE runner.connections SET heartbeat_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
+    )
+    .bind(conn_id)
+    .execute(&mut *fixture.db.acquire().await.expect("pooled conn"))
+    .await
+    .expect("expire connection for fallback");
+}
+
 #[tokio::test]
 async fn renew_connection_entropy_fallback_preserves_allow_and_refusals() {
     let fixture = HeartbeatFixture::create(2).await;
@@ -235,13 +245,7 @@ async fn renew_connection_entropy_fallback_preserves_allow_and_refusals() {
     assert!(ok.heartbeat_expires_at.is_some());
     assert_eq!(ok.cancel_attempts, vec![missing]);
 
-    sqlx::query(
-        "UPDATE runner.connections SET heartbeat_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
-    )
-    .bind(confirmed.authority.connection())
-    .execute(&mut *fixture.db.acquire().await.expect("pooled conn"))
-    .await
-    .expect("expire connection for fallback");
+    expire_connection(&fixture, confirmed.authority.connection()).await;
     assert_fallback_refusal(
         &fixture,
         &confirmed.authority,

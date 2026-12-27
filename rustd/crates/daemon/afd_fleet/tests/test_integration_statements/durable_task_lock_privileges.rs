@@ -111,19 +111,23 @@ async fn api_parent_locks_preserve_immutability_and_exact_scope() {
     assert_parent_locked(&mut contender, &scope.workspace).await;
     checkpoint.commit().await.expect("release checkpoint lock");
     assert_folded_workspace_storage_lock(&mut connection, &mut contender, &scope.workspace).await;
+    assert_delete_workspace(&mut contender, &scope.workspace).await;
+    drop(contender);
+    drop(connection);
+    db.close().await;
+    lane.cleanup().await;
+}
+
+async fn assert_delete_workspace(connection: &mut PgConnection, workspace: &Uuid7) {
     assert_eq!(
         sqlx::query("DELETE FROM identity.workspaces WHERE id=$1")
-            .bind(&scope.workspace)
-            .execute(&mut *contender)
+            .bind(workspace)
+            .execute(connection)
             .await
             .expect("deletion proceeds after commit")
             .rows_affected(),
         1
     );
-    drop(contender);
-    drop(connection);
-    db.close().await;
-    lane.cleanup().await;
 }
 
 async fn blocked_parent_and_unrelated_delete(connection: &mut PgConnection, scope: &Scope) {

@@ -90,7 +90,7 @@ impl RenewParams<'_> {
     async fn execute(
         &self,
         connection: &mut PgConnection,
-    ) -> std::result::Result<Option<RenewedRow>, sqlx::Error> {
+    ) -> Result<Option<RenewedRow>, sqlx::Error> {
         sqlx::query_as::<_, RenewedRow>(sql::runner::RENEW_CONNECTION)
             .bind(self.authority.runner())
             .bind(self.authority.digest().as_str())
@@ -170,7 +170,7 @@ impl Runners {
         connection: &mut PgConnection,
         input: &RenewInput<'_>,
         incoming: Option<&CapabilityReport<'_>>,
-        validated_host: std::result::Result<HostColumns, String>,
+        validated_host: Result<HostColumns, String>,
         row: Option<RenewedRow>,
     ) -> Result<Decision<Beat>> {
         let row = match check_authority(row) {

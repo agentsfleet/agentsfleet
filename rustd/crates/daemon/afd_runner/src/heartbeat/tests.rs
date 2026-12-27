@@ -92,6 +92,14 @@ fn an_unattempted_beat_step_reason_carries_no_code_prefix() {
     );
 }
 
+fn refusal_event_count(capture: &Capture) -> usize {
+    capture
+        .events()
+        .iter()
+        .filter(|e| e.field("event") == Some("runner_host_facts_refused"))
+        .count()
+}
+
 #[test]
 fn host_columns_validate_and_commit_logs_only_new_refusals() {
     let refused = super::RefusedFacts::default();
@@ -127,11 +135,7 @@ fn host_columns_validate_and_commit_logs_only_new_refusals() {
         HostColumns::default()
     );
     assert_eq!(
-        capture
-            .events()
-            .iter()
-            .filter(|e| e.field("event") == Some("runner_host_facts_refused"))
-            .count(),
+        refusal_event_count(&capture),
         1,
         "identical consecutive refusals log once"
     );
@@ -141,11 +145,7 @@ fn host_columns_validate_and_commit_logs_only_new_refusals() {
         HostColumns::default()
     );
     assert_eq!(
-        capture
-            .events()
-            .iter()
-            .filter(|e| e.field("event") == Some("runner_host_facts_refused"))
-            .count(),
+        refusal_event_count(&capture),
         2,
         "valid facts clear refusal tracking so a later refusal logs again"
     );

@@ -74,19 +74,9 @@ async fn assert_refused(
     assert_eq!(push_failures(metrics) - fail_before, 0);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
-    let metrics = Capture::install();
-    let fixtures = Fixtures::create_isolated().await;
-    let owner = fixtures.open(DbRole::Migrator).await;
-    statements::install(&owner).await;
-    let run = held_in(fixtures).await;
-    let plane = run.fixtures.plane();
-    let body = report(&run, run.fence.as_u64(), learned());
-
-    let acq_before = api_acquires(&metrics);
-    let fail_before = push_failures(&metrics);
-    let window = Window::open(&owner).await;
+async fn run_report_window(owner: &afd_db::Db, plane: &RunService, run: &Held) -> statements::Ran {
+    let body = report(run, run.fence.as_u64(), learned());
+    let window = Window::open(owner).await;
     plane
         .report_with(
             &run.runner,
@@ -97,13 +87,30 @@ async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
         )
         .await
         .expect("holder report settles");
-    let ran = window.close().await;
-    let acquires = api_acquires(&metrics) - acq_before;
+    window.close().await
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
+    let metrics = Capture::install();
+    let fixtures = Fixtures::create_isolated().await;
+    let owner = fixtures.open(DbRole::Migrator).await;
+    statements::install(&owner).await;
+    let run = held_in(fixtures).await;
+    let plane = run.fixtures.plane();
+
+    let acq_before = api_acquires(&metrics);
+    let fail_before = push_failures(&metrics);
+    let ran = run_report_window(&owner, &plane, &run).await;
     assert_eq!(push_failures(&metrics) - fail_before, 0);
     // Eliminates the unlocked `self.fenced` checkout/query in `capture_for`:
     // api checkouts drop 7 -> 6, total SQL drops 12 -> 11, loops.runs drops 5 -> 4.
-    assert_eq!(acquires, 6, "{:?}", ran.statements());
+    assert_eq!(
+        api_acquires(&metrics) - acq_before,
+        6,
+        "{:?}",
+        ran.statements()
+    );
     assert_eq!(ran.total(), 11, "{:?}", ran.statements());
     assert_eq!(
         ran.calls_containing("loops.runs"),
@@ -113,7 +120,7 @@ async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
     );
     assert_eq!(ran.calls_containing("statement_timestamp"), 0);
 
-    // Repeated report: settled run -> run_not_found skipped cleanly with 0 push_failed.
+    let body = report(&run, run.fence.as_u64(), learned());
     let fail_before = push_failures(&metrics);
     let repeated = plane
         .report_with(
@@ -133,47 +140,46 @@ async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_capture_for_preserves_run_not_found_fleet_id_and_stale_fence() {
+async fn test_capture_for_preserves_run_not_found_refusals() {
     let metrics = Capture::install();
     let run: Held = held().await;
     let (_other_run, other_fleet) = hold_another(&run).await;
     let plane = run.fixtures.plane();
     let token = run.fence.as_u64();
+    let missing_fleet = afd_db::test_util::mint_id();
+    for (runner, fleet) in [
+        (&run.runner, &other_fleet),
+        (&run.spare, &run.fleet),
+        (&run.runner, &missing_fleet),
+    ] {
+        assert_refused(
+            &plane,
+            &metrics,
+            (runner, fleet, &run.issued.run_id),
+            token,
+            error_code::RUN_NOT_FOUND,
+            run.now,
+        )
+        .await;
+    }
+    let store = Memories::new(run.fixtures.database.clone(), Entropy::new());
+    assert_eq!(
+        store.load(&run.fleet).await.expect("own load").memory,
+        Vec::new()
+    );
+    assert_eq!(
+        store.load(&other_fleet).await.expect("other load").memory,
+        Vec::new()
+    );
+    run.fixtures.cleanup().await;
+}
 
-    // Mismatched fleet_id, wrong runner, and missing fleet -> RUN_NOT_FOUND, 0 push_failed.
-    assert_refused(
-        &plane,
-        &metrics,
-        (&run.runner, &other_fleet, &run.issued.run_id),
-        token,
-        error_code::RUN_NOT_FOUND,
-        run.now,
-    )
-    .await;
-    assert_refused(
-        &plane,
-        &metrics,
-        (&run.spare, &run.fleet, &run.issued.run_id),
-        token,
-        error_code::RUN_NOT_FOUND,
-        run.now,
-    )
-    .await;
-    assert_refused(
-        &plane,
-        &metrics,
-        (
-            &run.runner,
-            &afd_db::test_util::mint_id(),
-            &run.issued.run_id,
-        ),
-        token,
-        error_code::RUN_NOT_FOUND,
-        run.now,
-    )
-    .await;
-
-    // Wrong token and superseded run -> RUN_STALE_FENCING_TOKEN, 0 push_failed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_capture_for_preserves_stale_fence_refusals() {
+    let metrics = Capture::install();
+    let run: Held = held().await;
+    let plane = run.fixtures.plane();
+    let token = run.fence.as_u64();
     assert_refused(
         &plane,
         &metrics,
@@ -193,14 +199,9 @@ async fn test_capture_for_preserves_run_not_found_fleet_id_and_stale_fence() {
         run.now,
     )
     .await;
-
     let store = Memories::new(run.fixtures.database.clone(), Entropy::new());
     assert_eq!(
         store.load(&run.fleet).await.expect("own load").memory,
-        Vec::new()
-    );
-    assert_eq!(
-        store.load(&other_fleet).await.expect("other load").memory,
         Vec::new()
     );
     run.fixtures.cleanup().await;

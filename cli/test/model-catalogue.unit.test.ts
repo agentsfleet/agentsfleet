@@ -296,13 +296,17 @@ test("resolveCatalogueTarget falls back to the full catalogue when filtered read
     resolveCatalogueTarget("cerebras", undefined, undefined).pipe(
       Effect.provide(layer),
       Effect.flip,
-    ) as unknown as Effect.Effect<{ detail: string }>,
+    ),
   );
   expect(paths).toEqual([
     "/v1/models?provider=cerebras&advanced=true",
     "/v1/models?advanced=true",
     "/v1/models?starting_after=cur-1&advanced=true",
   ]);
+  expect(err._tag).toBe("ValidationError");
+  if (err._tag !== "ValidationError") {
+    throw new Error(`expected ValidationError, got ${err._tag}`);
+  }
   expect(err.detail).toContain("cerebras");
   expect(err.detail).toContain("anthropic");
   expect(err.detail).toContain("openai");

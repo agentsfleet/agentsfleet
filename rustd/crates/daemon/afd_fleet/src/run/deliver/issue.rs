@@ -120,25 +120,18 @@ impl RunService {
         let (checkpoint_turn_id, turn_resume) = self
             .load_turn_resume(&mut conn, runner, checked, &issued)
             .await?;
-        let finished_calls = if checked.acquired.earlier_runs > 0 {
-            crate::run::Runs::finished_calls_on(
-                conn.get().await?,
-                &checked.acquired.fleet_id,
-                &checked.acquired.turn_id,
-                &issued.run_id,
+        let finished_calls = self
+            .load_finished_calls(&mut conn, checked, &issued.run_id)
+            .await?;
+        let (compaction, after_sequence) = self
+            .load_optional_chat_compaction(
+                &mut conn,
+                checked,
+                &issued,
+                turn_resume.is_some(),
+                policy,
             )
-            .await?
-        } else {
-            Vec::new()
-        };
-        let (compaction, after_sequence) = if issued.task.is_none()
-            && checked.event_type == af_wire::turn::TurnKind::Chat
-            && turn_resume.is_none()
-        {
-            self.load_chat_compaction(&mut conn, checked, policy).await
-        } else {
-            (None, None)
-        };
+            .await;
         let mut history = self
             .assignment_history_on(&mut conn, checked, turn_resume.is_some(), after_sequence)
             .await;
@@ -164,7 +157,6 @@ impl RunService {
             self.runs.limits().turn_checkpoints.transfer_window,
         )
         .await;
-        let subagent = crate::subagent::context_for_acquired(&checked.acquired);
         Ok(Context {
             history,
             memory,
@@ -178,11 +170,47 @@ impl RunService {
             expires_at: issued.expires_at,
             unfinished_tasks,
             resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
-            subagent,
+            subagent: crate::subagent::context_for_acquired(&checked.acquired),
             share_overlays,
             workspace_capabilities,
             uploads,
         })
+    }
+
+    async fn load_finished_calls(
+        &self,
+        conn: &mut super::ContextConn<'_>,
+        checked: &CheckedFleetWork,
+        run_id: &Uuid7,
+    ) -> Result<Vec<af_wire::run::EarlierCall<'static>>> {
+        if checked.acquired.earlier_runs == 0 {
+            return Ok(Vec::new());
+        }
+        crate::run::Runs::finished_calls_on(
+            conn.get().await?,
+            &checked.acquired.fleet_id,
+            &checked.acquired.turn_id,
+            run_id,
+        )
+        .await
+    }
+
+    async fn load_optional_chat_compaction(
+        &self,
+        conn: &mut super::ContextConn<'_>,
+        checked: &CheckedFleetWork,
+        issued: &Issued,
+        has_turn_resume: bool,
+        policy: &ExecutionPolicy<'_>,
+    ) -> (Option<af_wire::context::ContextLoadResponse>, Option<i64>) {
+        if issued.task.is_none()
+            && checked.event_type == af_wire::turn::TurnKind::Chat
+            && !has_turn_resume
+        {
+            self.load_chat_compaction(conn, checked, policy).await
+        } else {
+            (None, None)
+        }
     }
 
     async fn load_share_overlays(

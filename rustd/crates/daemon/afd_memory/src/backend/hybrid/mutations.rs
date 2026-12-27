@@ -34,24 +34,9 @@ pub(super) async fn apply_mutations(
     }
     let (inserts, updates, deletes) = batches(entropy, mutations, settled_at)?;
     let mut connection = acquire(database).await?;
-    let mut tx = connection.begin().await.map_err(db_err)?;
-    let exists: Option<i32> = sqlx::query_scalar(crate::sql::LOCK_FLEET_KEY_SHARE)
-        .bind(&scope.fleet_id)
-        .bind(&scope.workspace_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_err)?;
-    if exists.is_none() {
-        let fleet_id = scope.fleet_id.as_str();
-        let event = "memory_ingest_fleet_deleted";
-        tracing::debug!(fleet_id, event);
-        tx.commit().await.map_err(db_err)?;
+    let Some(mut tx) = begin_locked_memory_tx(&mut connection, scope).await? else {
         return Ok(());
-    }
-    sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
+    };
     let ts = jiff_sqlx::ToSqlx::to_sqlx(settled_at);
     if !inserts.ids.is_empty() {
         inserts.insert(&mut tx, scope, ts).await.map_err(db_err)?;
@@ -81,6 +66,31 @@ pub(super) async fn apply_mutations(
     }
     tx.commit().await.map_err(db_err)?;
     Ok(())
+}
+
+async fn begin_locked_memory_tx<'c>(
+    connection: &'c mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+    scope: &MemoryScope,
+) -> Result<Option<sqlx::Transaction<'c, sqlx::Postgres>>, BackendError> {
+    let mut tx = connection.begin().await.map_err(db_err)?;
+    let exists: Option<i32> = sqlx::query_scalar(crate::sql::LOCK_FLEET_KEY_SHARE)
+        .bind(&scope.fleet_id)
+        .bind(&scope.workspace_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    if exists.is_none() {
+        let fleet_id = scope.fleet_id.as_str();
+        let event = "memory_ingest_fleet_deleted";
+        tracing::debug!(fleet_id, event);
+        tx.commit().await.map_err(db_err)?;
+        return Ok(None);
+    }
+    sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    Ok(Some(tx))
 }
 
 fn batches(

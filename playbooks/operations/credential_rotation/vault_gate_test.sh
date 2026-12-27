@@ -46,7 +46,11 @@ for arg in "$@"; do
     whoami) exit "${OP_WHOAMI_STATUS:-0}" ;;
     vault)
       status="${OP_VAULT_STATUS:-${OP_WHOAMI_STATUS:-0}}"
-      if [[ "$status" -eq 0 ]]; then printf '[]\n'; fi
+      if [[ -n "${OP_VAULT_STDOUT:-}" ]]; then
+        printf '%s\n' "$OP_VAULT_STDOUT"
+      elif [[ "$status" -eq 0 ]]; then
+        printf '[]\n'
+      fi
       exit "$status"
       ;;
     read)   printf 'stub-secret\n'; exit 0 ;;
@@ -167,10 +171,30 @@ test_credential_rotation_allows_desktop_cli_integration() {
   ok "$name"
 }
 
+test_credential_rotation_rejects_nonzero_vault_list_with_stdout() {
+  local name="test_credential_rotation_rejects_nonzero_vault_list_with_stdout"
+  local script output status
+
+  for script in "${GATED_SCRIPTS[@]}"; do
+    status=0
+    output="$(run_gated_script "$script" ALLOW_VAULT_READS=1 OP_WHOAMI_STATUS=1 OP_VAULT_STATUS=1 OP_VAULT_STDOUT='{"error":"locked"}')" || status=$?
+    if [[ "$status" -eq 0 ]]; then
+      bad "$name" "$(basename "$script") exited 0 when op vault list exited non-zero with stdout"
+      return
+    fi
+    if op_read_was_called; then
+      bad "$name" "$(basename "$script") reached the vault read after non-zero op vault list"
+      return
+    fi
+  done
+  ok "$name"
+}
+
 test_credential_rotation_blocks_without_approval
 test_credential_rotation_requires_op_auth
 test_credential_rotation_allows_when_approved_and_authed
 test_credential_rotation_allows_desktop_cli_integration
+test_credential_rotation_rejects_nonzero_vault_list_with_stdout
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [[ "$failed" -eq 0 ]]

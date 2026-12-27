@@ -112,7 +112,6 @@ impl IngestWorker {
     /// [`afd_bus::Subject::MemoryIngestWake`] subscription until `token` is cancelled.
     pub async fn run_with_wake(self, mut wake_bus: Option<Subscription>, token: CancellationToken) {
         let mut wake_lost = false;
-        let batch_limit = usize::try_from(BATCH_LIMIT).unwrap_or(8);
         while !token.is_cancelled() {
             let now = af_core::clock::now();
             let pass = self.drain(now, &token).await;
@@ -126,7 +125,7 @@ impl IngestWorker {
                     self.observe_unsaved().await;
                     Some(tokio::time::Instant::now() + wait)
                 }
-                Ok(pass) if pass.processed >= batch_limit => {
+                Ok(pass) if pass.processed >= BATCH_LIMIT => {
                     self.observe_unsaved().await;
                     continue;
                 }

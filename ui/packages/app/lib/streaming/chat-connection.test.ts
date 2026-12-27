@@ -152,7 +152,9 @@ it("pauses reconnect timers while the tab is hidden and reconnects immediately w
 
   const callbacks = setup();
   expect(FakeEventSource.instances).toHaveLength(1);
-  FakeEventSource.instances[0]!.fail();
+  const first = FakeEventSource.instances[0];
+  if (!first) throw new Error("expected initial EventSource");
+  first.fail();
 
   // Over 60s in a hidden tab, zero background reconnect attempts fire.
   await vi.advanceTimersByTimeAsync(60_000);
@@ -163,8 +165,10 @@ it("pauses reconnect timers while the tab is hidden and reconnects immediately w
   visibility.mockReturnValue("visible");
   document.dispatchEvent(new Event("visibilitychange"));
   expect(FakeEventSource.instances).toHaveLength(2);
-  FakeEventSource.instances[1]!.open();
-  FakeEventSource.instances[1]!.heartbeat();
+  const second = FakeEventSource.instances[1];
+  if (!second) throw new Error("expected reconnected EventSource");
+  second.open();
+  second.heartbeat();
   expect(callbacks.onOpen).toHaveBeenLastCalledWith(true);
   expect(callbacks.onStatus).toHaveBeenLastCalledWith(CHAT_CONNECTION_STATUS.LIVE);
 });

@@ -26,8 +26,7 @@ playbooks_require_op_auth() {
   if op whoami >/dev/null 2>&1; then
     return 0
   fi
-  vaults="$(op vault list --format=json 2>/dev/null || true)"
-  if [ -n "$vaults" ]; then
+  if vaults="$(op vault list --format=json 2>/dev/null)" && [ -n "$vaults" ]; then
     return 0
   fi
   echo "ERROR: op not authenticated; run 'op signin' or unlock 1Password Desktop App CLI integration" >&2

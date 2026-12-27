@@ -232,7 +232,7 @@ fn expiry_window_healthy_and_empty_take_fast_path() {
 }
 
 #[test]
-fn expiry_window_inclusive_boundary_and_probe_failures_trigger_reap() {
+fn expiry_window_inclusive_boundary_and_overdue_trigger_reap() {
     let checked = clock::now();
     let later = clock::after(checked, Duration::from_secs(45));
     let past = clock::before(checked, Duration::from_secs(1));
@@ -265,6 +265,15 @@ fn expiry_window_inclusive_boundary_and_probe_failures_trigger_reap() {
     };
     assert_eq!(conn_overdue.decision(), PreProbeDecision::Reap);
     assert!(conn_overdue.connections.needs_reap() && !conn_overdue.runs.needs_reap());
+}
+
+#[test]
+fn expiry_window_probe_failures_trigger_reap() {
+    let checked = clock::now();
+    let healthy_side = SideProbe::Ready(ExpirySnapshot {
+        earliest: Some(clock::after(checked, Duration::from_secs(45))),
+        checked_at: checked,
+    });
 
     let conn_failed = ExpiryWindow {
         connections: SideProbe::Failed,

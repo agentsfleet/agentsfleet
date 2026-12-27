@@ -1,3 +1,6 @@
+import type { FleetDetail } from "@/lib/types";
+import type { FleetListSeed } from "@/components/domain/fleet/FleetListsProvider";
+import type { FleetSettingsValue } from "@/components/domain/fleet/FleetSettings";
 import { claims, requireCredential } from "@/lib/auth/credential";
 import { parseScopeClaim, SCOPE } from "@/lib/auth/scopes";
 import { notFound, redirect } from "next/navigation";
@@ -18,9 +21,6 @@ import { buildRunSummary } from "@/lib/turns/run-summary";
 import { FleetViewedTracker } from "./components/FleetViewedTracker";
 import { namedMembers } from "@/lib/turns/sender-names";
 import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
-import type { FleetDetail } from "@/lib/types";
-import type { FleetListSeed } from "@/components/domain/fleet/FleetListsProvider";
-import type { FleetSettingsValue } from "@/components/domain/fleet/FleetSettings";
 
 export const dynamic = "force-dynamic";
 
