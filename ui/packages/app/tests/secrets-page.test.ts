@@ -73,13 +73,14 @@ function renderPage(Page: (args: { params: Promise<{ workspaceId: string }> }) =
   return Page({ params: Promise.resolve({ workspaceId: WORKSPACE_ID }) });
 }
 
-function selfManagedProvider(secretRef: string | null) {
+function selfManagedProvider(secretRef: string) {
   return {
     mode: PROVIDER_MODE.self_managed,
     provider: "anthropic",
     model: "claude-sonnet-4-6",
     context_cap_tokens: 256000,
     secret_ref: secretRef,
+    platform_default_available: true,
   };
 }
 
@@ -89,7 +90,7 @@ function platformProvider() {
     provider: "fireworks",
     model: "accounts/fireworks/models/kimi-k2.6",
     context_cap_tokens: 128000,
-    secret_ref: null,
+    platform_default_available: true,
   };
 }
 

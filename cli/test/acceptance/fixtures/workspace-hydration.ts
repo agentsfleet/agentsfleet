@@ -48,7 +48,6 @@ export interface HydrateResult {
 }
 
 interface RawWorkspaceItem {
-  workspace_id?: unknown;
   id?: unknown;
   name?: unknown;
   created_at?: unknown;
@@ -146,9 +145,7 @@ function normalizeWorkspace(
   fallbackCreatedAt: string,
 ): HydratedWorkspace | null {
   if (!item || typeof item !== "object") return null;
-  const workspaceId = typeof item.workspace_id === "string"
-    ? item.workspace_id
-    : typeof item.id === "string" ? item.id : null;
+  const workspaceId = typeof item.id === "string" ? item.id : null;
   if (!workspaceId) return null;
   const accountTenantId = item.account?.tenant_id;
   const joined = typeof accountTenantId === "string" && accountTenantId !== tenantId;

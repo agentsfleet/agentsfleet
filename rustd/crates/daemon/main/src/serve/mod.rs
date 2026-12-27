@@ -114,15 +114,7 @@ pub async fn boot<E: EnvSource + ?Sized + Sync>(
     //    and a preflight that failed is a preflight that did not read it. The
     //    fault is on stderr, which is where an operator reading a container that
     //    will not start is already looking.
-    boot_configured(preflight(env)?, port, supervisor).await
-}
-
-async fn boot_configured(
-    config: BootConfig,
-    port: u16,
-    supervisor: &mut Supervisor,
-) -> Result<Booted, BootFailure> {
-    open(config, port, supervisor).await
+    open(preflight(env)?, port, supervisor).await
 }
 
 /// [`boot`], with every credential minted through `exchanger` in place of the

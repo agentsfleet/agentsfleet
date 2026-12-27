@@ -2,7 +2,6 @@
  * page's own EventSource: the Thought chip live then folded, a timed tool row,
  * and what the reply costs the main thread while it streams. */
 import { startFrameProbe, stopFrameProbe } from "./fixtures/reply-frame-probe";
-import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { formatMs } from "@/lib/utils";
@@ -65,7 +64,6 @@ test("test_slack_received_uses_readable_label_without_empty_details", async ({pa
     await expect(chat.getByRole("button", {name: "View message", exact: true})).toHaveCount(0);
   });
 });
-
 
 test("test_stream_reply_parts_live_then_folded", async ({ page }) => {
   await withReplyPage(page, FLEET_NAME, async ({ chat, stream }) => {
@@ -275,7 +273,6 @@ test("test_settled_row_keeps_its_focus_ring", async ({ page }) => {
     expect(control.y + control.height + RING_REACH_PX).toBeLessThanOrEqual(painted.y + painted.height);
   });
 });
-
 
 // Settled operator turns, each opened and completed with its answer inline, the
 // way the daemon publishes a finished turn (`final_reply` on the completion).

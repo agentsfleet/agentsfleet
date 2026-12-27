@@ -25,6 +25,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use crate::e2e::{Scenario, scenario_with_provider};
+use crate::e2e_runner_tasks::{configure_runner, settle_initial_turn};
 use crate::e2e_seed_keys::seed_tenant_key;
 use crate::fake_model::{Asked, FakeModel, call, say};
 use crate::test_integration_tenant_registry::{mint_tenant_token, provider_granting};
@@ -32,8 +33,7 @@ use crate::test_integration_tenant_registry::{mint_tenant_token, provider_granti
 use self::cli::{ensure_built_cli, run_cli_json, seed_cli_state};
 use self::local_engine::LocalGuestEngine;
 use self::verify::{
-    assert_cli_logs, assert_cli_steer_events, assert_wallet_and_subagent_rollup, configure_runner,
-    settle_initial_turn, wait_final_summary,
+    assert_cli_logs, assert_cli_steer_events, assert_wallet_and_subagent_rollup, wait_final_summary,
 };
 
 const ROLE_A: &str = "Refactor A";
@@ -198,7 +198,7 @@ async fn test_integration_e2e_manage_process_and_async_subagent_orchestration() 
     let provider = provider_granting("fleet:read fleet:write").await;
     let scene = scenario_with_provider(&mut supervisor, Some(&provider)).await;
     settle_initial_turn(&scene).await;
-    configure_runner(&scene, 4).await;
+    configure_runner(&scene, &scene.runner_id, 4, None).await;
     let api_key = mint_tenant_token();
     seed_tenant_key(&scene.booted, &scene.tenant, &api_key, scene.seeded_at).await;
 

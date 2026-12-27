@@ -65,7 +65,7 @@ pub(super) async fn drive_in(
     let frames = Frames::default();
     let sink = frames.sink();
     let run = AgentRun {
-        uploads: &[],
+        workspace: crate::PreparedWorkspace::default(),
         browser: None,
         recovery: None,
         recovered_durable_task: None,
@@ -237,7 +237,7 @@ async fn resume_last_user(run: &RunPayload<'_>, saved: &TurnRecovery) -> String 
     let events = frames.sink();
     let resumed_out = resume_engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             recovered_durable_task: None,
@@ -299,7 +299,7 @@ async fn test_daemon_survives_boundary_checkpoint_and_injects_migrate_notice_on_
     let output = scoped(tally, async {
         engine
             .run(AgentRun {
-                uploads: &[],
+                workspace: crate::PreparedWorkspace::default(),
                 browser: None,
                 recovery: Some(&sink),
                 recovered_durable_task: None,

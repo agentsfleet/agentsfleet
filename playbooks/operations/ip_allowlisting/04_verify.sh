@@ -8,7 +8,6 @@ source "$SCRIPT_DIR/../../lib/common.sh"
 
 env_mode="${ENV:-all}"
 planetscale_api="https://api.planetscale.com/v1"
-max_age_days="${MAX_ALLOWLIST_ATTESTATION_AGE_DAYS:-7}"
 tmp_dir="$(mktemp -d)"
 auth_file="$tmp_dir/authorization"
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -92,26 +91,18 @@ verify_planetscale() {
 # store it verified: a self-hosted NATS cluster has no public endpoint, no
 # provider allowlist to attest, and no management API to read one back from. It
 # is reached over 6PN, which admits nothing from outside the private network.
-verify_env() {
-  local label="$1"
-  local vault="$2"
-  local database_item="$3"
-  verify_planetscale "$label" "$vault" "$database_item"
-}
-
 playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool curl
 playbooks_require_tool jq
-playbooks_require_tool python3
 
 case "$env_mode" in
   all)
-    verify_env development "${VAULT_DEV:-ZMB_CD_DEV}" planetscale-dev
-    verify_env production "${VAULT_PROD:-ZMB_CD_PROD}" planetscale-prod
+    verify_planetscale development "${VAULT_DEV:-ZMB_CD_DEV}" planetscale-dev
+    verify_planetscale production "${VAULT_PROD:-ZMB_CD_PROD}" planetscale-prod
     ;;
-  dev) verify_env development "${VAULT_DEV:-ZMB_CD_DEV}" planetscale-dev ;;
-  prod) verify_env production "${VAULT_PROD:-ZMB_CD_PROD}" planetscale-prod ;;
+  dev) verify_planetscale development "${VAULT_DEV:-ZMB_CD_DEV}" planetscale-dev ;;
+  prod) verify_planetscale production "${VAULT_PROD:-ZMB_CD_PROD}" planetscale-prod ;;
   *)
     echo "ERROR: ENV must be all, dev, or prod" >&2
     exit 2

@@ -99,9 +99,7 @@ const statusEffectFromId = (
 export const statusEffect = statusEffectFromId(undefined);
 
 /** `agentsfleet fleet show <fleet_id>` — that one fleet. */
-export const fleetShowEffectFromId = (
-  fleetId: string | undefined,
-): Effect.Effect<void, CliError, FleetServices> => statusEffectFromId(fleetId);
+export const fleetShowEffectFromId = statusEffectFromId;
 
 // Archive is terminal: the server cancels the fleet's live work and keeps its
 // history, and the fleet never runs again. One PATCH under the tag the GET

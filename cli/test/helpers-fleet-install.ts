@@ -8,6 +8,6 @@ export const WS_ID = "01900000-0000-7000-8000-000000c1a170";
 export const FLEET_ID = "01900000-0000-7000-8000-000000c1a171";
 
 export const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_install" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 export { withMockApi, jsonResponse, type MockRoutes };

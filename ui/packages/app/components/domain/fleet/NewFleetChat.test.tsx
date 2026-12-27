@@ -26,7 +26,6 @@ vi.mock("@/lib/streaming/operation-id", async original => {
   return {...actual, mintOperationId: () => {if (mint.fail) throw new actual.MintUnavailable(); return actual.mintOperationId();}};
 });
 
-const CREATE = `/live/v1/workspaces/${WORKSPACE}/fleets`;
 const MODEL_LIST = `/live/v1/workspaces/${WORKSPACE}/models`;
 const DEFAULT_MODEL = {...MODEL, ref: "platform-default", label: "Default runtime model", is_default: true};
 const MESSAGE = "Watch checkout errors and tell me when the null-cart bug comes back 🦉";

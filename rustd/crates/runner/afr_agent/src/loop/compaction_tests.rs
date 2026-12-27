@@ -184,7 +184,7 @@ async fn run_of(
     let frames = Frames::default();
     let output = engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             recovered_durable_task: None,

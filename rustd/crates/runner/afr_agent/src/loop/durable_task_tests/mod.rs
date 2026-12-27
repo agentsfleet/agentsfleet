@@ -140,7 +140,7 @@ async fn run(
 ) -> crate::Result<crate::RunOutput> {
     engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             run,

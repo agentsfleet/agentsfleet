@@ -116,6 +116,7 @@ pub(super) struct Run<'a> {
     /// runs, so committed changes made during the child's run are included in
     /// its handback patch across all bound repositories.
     share_base_oids: parking_lot::Mutex<std::collections::BTreeMap<String, String>>,
+    overlay_results: std::sync::OnceLock<Vec<Vec<afr_agent::OverlayOutcome>>>,
     artifacts: parking_lot::Mutex<Vec<af_wire::artifact::Manifest>>,
 }
 
@@ -169,6 +170,7 @@ impl Lessee {
             started: Instant::now(),
             timeline: Timeline::default(),
             share_base_oids: parking_lot::Mutex::default(),
+            overlay_results: std::sync::OnceLock::new(),
             artifacts: parking_lot::Mutex::default(),
         };
         let _busy = self.parks.occupy(crate::parks::Occupant {

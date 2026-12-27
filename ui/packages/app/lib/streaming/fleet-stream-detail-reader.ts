@@ -1,6 +1,7 @@
 import type { ActionResult } from "@/lib/actions/with-token";
 import type { TurnDetail } from "@/lib/api/turns";
 import { HTTP_STATUS_UNAUTHORIZED } from "@/lib/api/errors";
+import { readTurnDetail } from "@/lib/api/turn-stop";
 import { fleetTurnDetailUrl } from "@/lib/api/turns-types";
 import { ERROR_CODE } from "@/lib/errors";
 
@@ -34,19 +35,11 @@ export async function readTurnDetailRoute(
       return { ok: false, error: SIGNED_OUT, status: HTTP_STATUS_UNAUTHORIZED, errorCode: ERROR_CODE.AUTH_401 };
     }
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, status: res.status };
-    const body: unknown = await res.json();
-    return isTurnDetail(body) ? { ok: true, data: body } : { ok: false, error: MALFORMED_DETAIL };
+    const data = readTurnDetail(await res.json());
+    return data ? { ok: true, data } : { ok: false, error: MALFORMED_DETAIL };
   } catch (err) {
     // A cancelled read, a dropped connection or an unreadable body: the caller
     // keeps the row as it is and reads again on its own cadence.
     return { ok: false, error: String(err) };
   }
-}
-
-// The two fields the registry settles a row by. The rest of the row is the
-// daemon's to shape; a body without these is not a row at all.
-function isTurnDetail(body: unknown): body is TurnDetail {
-  return typeof body === "object" && body !== null
-    && "turn_id" in body && typeof body.turn_id === "string"
-    && "status" in body && typeof body.status === "string";
 }

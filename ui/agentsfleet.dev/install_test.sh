@@ -29,6 +29,7 @@ new_sandbox() {
   NPM_LOG="$SANDBOX/npm.argv"
   mkdir -p "$FAKE_BIN" "$HOME_DIR"
   : >"$NPM_LOG"
+  fake_present bun
   UZ_INSTALL_ENV="$PREFIX_DIR"
   local tool path
   for tool in $REAL_TOOLS; do
@@ -44,6 +45,12 @@ fake_logged() {
   path="$FAKE_BIN/$name"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$log" >"$path"
   [[ -n "$msg" ]] && printf 'printf "%%s\\n" "%s" >&2\n' "$msg" >>"$path"
+  if [[ "$name" == npm && "$code" == 0 ]]; then
+    cat >>"$path" <<'SH'
+printf '#!/bin/sh\necho "$*" > "%s"\nexit %s\n' "$PROBE_LOG" "$PROBE_EXIT" >"$4/bin/agentsfleet"
+chmod +x "$4/bin/agentsfleet"
+SH
+  fi
   printf 'exit %s\n' "$code" >>"$path"
   chmod +x "$path"
 }
@@ -56,6 +63,7 @@ fake_present() {
 run_install() {
   OUT="$(
     env "PATH=$FAKE_BIN" "HOME=$HOME_DIR" "SHELL=/bin/bash" \
+        "PROBE_LOG=$SANDBOX/probe" "PROBE_EXIT=${PROBE_EXIT:-0}" \
         "AGENTSFLEET_INSTALL=$UZ_INSTALL_ENV" \
         bash "$INSTALL_SH" "$@" </dev/null 2>&1
   )"
@@ -68,6 +76,7 @@ test_happy_path_posix() {
   new_sandbox; fake_present node; fake_logged npm "$NPM_LOG" 0
   run_install
   assert_rc "happy_path: exit 0" 0
+  assert_log "installed executable checked" "--version" "$SANDBOX/probe"
   assert_log "happy_path: npm install argv" "install -g" "$NPM_LOG"
   assert_log "happy_path: npm package" "@agentsfleet/cli" "$NPM_LOG"
   assert_out "happy_path: next-command hint" "agentsfleet login"
@@ -75,6 +84,29 @@ test_happy_path_posix() {
 }
 
 
+
+test_bun_required() {
+  new_sandbox; fake_present node; fake_logged npm "$NPM_LOG" 0
+  rm "$FAKE_BIN/bun"
+  run_install
+  assert_rc "missing Bun" 5
+  assert_out "missing Bun diagnostic" "Bun"
+  fake_logged bun "$SANDBOX/bun.argv" 1
+  run_install
+  assert_rc "unsupported Bun" 5
+  assert_log "minimum Bun version" ">=1.5.0" "$SANDBOX/bun.argv"
+  assert_log_empty "$NPM_LOG" "runtime checked before install"
+  cleanup
+}
+
+test_launch_failed() {
+  new_sandbox; fake_present node; fake_logged npm "$NPM_LOG" 0
+  PROBE_EXIT=1 run_install
+  assert_rc "broken executable" 2
+  assert_out "launch error" "failed to run"
+  if [[ -e "$HOME_DIR/.bashrc" ]]; then fail "PATH" "modified"; else pass "PATH unchanged"; fi
+  cleanup
+}
 
 test_node_missing() {
   new_sandbox
@@ -174,6 +206,8 @@ main() {
   printf 'install.sh smoke tests\n'
   test_happy_path_posix
   test_node_missing
+  test_bun_required
+  test_launch_failed
   test_network_failure
   test_npm_install_failed
   test_install_dir_not_writable

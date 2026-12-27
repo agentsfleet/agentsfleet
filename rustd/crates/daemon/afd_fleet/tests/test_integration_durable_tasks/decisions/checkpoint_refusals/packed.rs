@@ -5,8 +5,7 @@
 use af_core::{error_code, etag::sha256_hex};
 use af_wire::durable_task::{
     CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointObject, CheckpointObjectsInput,
-    CheckpointPage, CheckpointPageInput, CheckpointPlaintext, CheckpointPlan,
-    DecisionDurableTaskVersion,
+    CheckpointPlaintext, CheckpointPlan, DecisionDurableTaskVersion,
 };
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
 
@@ -18,7 +17,7 @@ use super::{
         checkpoint_server::Server,
         fixture::Decisions,
     },
-    api_only, digest_of, incremental, page, planned, refused, write,
+    api_only, incremental, page, planned, refused, write, write_page,
 };
 
 /// Two small files side by side, as one bundle registers them.
@@ -142,29 +141,4 @@ async fn register(
         .into_iter()
         .next()
         .expect("one object")
-}
-
-/// Writes `contents` as `plan`'s first page, answering whatever the daemon does.
-async fn write_page(
-    tasks: &DurableTasks,
-    case: &Case,
-    task: &DecisionDurableTaskVersion,
-    plan: &CheckpointPlan,
-    contents: CheckpointPage,
-) -> Result<CheckpointPage, afd_fleet::Error> {
-    let page = plan.page_ids.first().expect("allocated page");
-    tasks
-        .write_checkpoint_page(
-            case.run(),
-            &id(&plan.checkpoint_id),
-            &id(page),
-            &valid(CheckpointPageInput {
-                fencing_token: case.run().fencing_token,
-                durable_task: task.clone(),
-                pin_id: plan.pin.id.clone(),
-                digest: digest_of(&contents),
-                contents,
-            }),
-        )
-        .await
 }

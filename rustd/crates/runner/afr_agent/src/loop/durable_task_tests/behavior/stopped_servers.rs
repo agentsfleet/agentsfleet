@@ -76,7 +76,7 @@ async fn execute(
     };
     engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: Some(sink),
             run: &this_run,

@@ -26,7 +26,7 @@ const problem = (status: number, code: string, userMessage: string) =>
   jsonResponse(status, { type: "about:blank", title: "refused", status, code, detail: code, user_message: userMessage });
 
 const authed = <T>(fn: () => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: OWN_WS, sessionId: "sess_members" }, fn);
+  withAuthedStateDir({ workspaceId: OWN_WS }, fn);
 
 const run = async (apiUrl: string, args: string[]) => {
   const out = bufferStream();
@@ -117,7 +117,7 @@ describe("members list and show", () => {
   test("members_list_as_a_member_reads_the_callers_own_account", async () => {
     // The current workspace is one in an account the caller joined; the list
     // still asks for the caller's own account, which `tenants/me` resolves.
-    await withAuthedStateDir({ workspaceId: JOINED_WS, sessionId: "sess_members" }, () =>
+    await withAuthedStateDir({ workspaceId: JOINED_WS }, () =>
       withMockApi(membersRoute(), async (apiUrl, calls) => {
         const listed = await run(apiUrl, ["members", "list"]);
         expect(listed.code).toBe(0);

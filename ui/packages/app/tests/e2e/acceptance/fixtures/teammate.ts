@@ -10,7 +10,6 @@
  */
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import type { EmailStatus } from "@/lib/api/invites-types";
-import type { ClientHandle } from "./api-client";
 import * as crypto from "node:crypto";
 import * as path from "node:path";
 import { clientFor } from "./api-client";
@@ -42,11 +41,6 @@ export async function signUpInvitee(browser: Browser, email: string): Promise<In
   const page = await context.newPage();
   const { sessionJwt, sessionId } = await signUpAs(page, email, PASSWORD);
   return { email, sessionJwt, sessionId, page, context };
-}
-
-/** The invitee's API handle; it re-mints its token on the same session when a long walk outlives it. */
-export function inviteeHandle(invitee: Invitee): ClientHandle {
-  return { sessionJwt: invitee.sessionJwt, sessionId: invitee.sessionId };
 }
 
 /** The admin fixture removes `email` from its account; the person keeps their own sign-in. */

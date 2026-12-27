@@ -24,7 +24,16 @@ export async function readAuthContext(env: Readonly<Record<string, string>>): Pr
 
 export async function nativeRequest(ctx: AuthContext, suffix: string, method = "GET", body?: unknown,
   headers?: Readonly<Record<string, string>>): Promise<unknown> {
-  const response = await fetch(`${ctx.apiUrl}/v1/workspaces/${encodeURIComponent(ctx.workspaceId)}${suffix}`, {
+  return request(ctx, `/workspaces/${encodeURIComponent(ctx.workspaceId)}${suffix}`, method, body, headers);
+}
+
+export async function tenantModelsRequest(ctx: AuthContext, suffix: string, method: "GET" | "POST" | "DELETE", body?: unknown) {
+  return request(ctx, `/tenants/me/models${suffix}`, method, body);
+}
+
+async function request(ctx: AuthContext, path: string, method: string, body?: unknown,
+  headers?: Readonly<Record<string, string>>): Promise<unknown> {
+  const response = await fetch(`${ctx.apiUrl}/v1${path}`, {
     method, body: body === undefined ? undefined : JSON.stringify(body),
     headers: {Authorization: `Bearer ${ctx.token}`, "Content-Type": "application/json", ...headers},
     cache: "no-store", redirect: "error", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

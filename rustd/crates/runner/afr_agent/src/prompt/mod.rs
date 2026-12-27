@@ -19,6 +19,7 @@ use afr_tools::sandbox::{Checkout, checkouts};
 use jiff::tz::TimeZone;
 
 use memory::MemoryBlocks;
+pub use overlays::OverlayOutcome;
 use overlays::overlays_block;
 use sections::{ENVIRONMENT, apps_block, environment, tool_guidance};
 use tasks::Tasks;
@@ -80,7 +81,12 @@ pub(crate) struct Prompt {
 
 impl Prompt {
     /// Builds the structured prompt for `run` and `memory`.
-    pub(crate) fn new(run: &RunPayload<'_>, memory: &Seed<'_>, sandbox: bool) -> Self {
+    pub(crate) fn new(
+        run: &RunPayload<'_>,
+        memory: &Seed<'_>,
+        sandbox: bool,
+        overlay_results: &[Vec<OverlayOutcome>],
+    ) -> Self {
         let raw_message = message_of(&run.event.request_json);
         let message = turn_message(&raw_message, Some(run.event.event_type), &run.event.actor);
         let fixed = fixed(run);
@@ -125,7 +131,7 @@ impl Prompt {
             ),
             Workspace::of(&run.policy).map(|workspace| workspace.to_string()),
             RepairContext::of(&run.policy).map(|context| context.to_string()),
-            overlays_block(&run.share_overlays),
+            overlays_block(run.share_overlays.len(), overlay_results),
             memory_blocks.render_relevant(),
             Some(format!(
                 "Today is {} (UTC).",

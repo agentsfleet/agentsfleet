@@ -34,10 +34,3 @@ export const APPROVAL_GATE_TYPE = {
   QUESTION: "question",
   ACCESS: "access_restore",
 } as const;
-
-export type AccessRestoreEvidence = {
-  service?: string;
-  namespace?: string;
-  kind?: string;
-  hosts?: readonly string[];
-};

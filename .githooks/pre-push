@@ -77,7 +77,7 @@ pushed_files="$(git diff --name-only "$upstream_ref"..HEAD 2>/dev/null || true)"
 # cost about seven minutes of every Rust push to re-answer what `orly gate pr`
 # and Continuous Integration (CI) both ask again anyway, while clippy — the
 # cheaper failure, and the one a reviewer should never have to catch — costs
-# about one. Pre-commit routes Rust to nothing, so this is the only local
+# about one. Pre-commit runs Rust source checks, so this is the only local
 # clippy: keeping it is what stops a `-D warnings` error reaching the remote.
 needs_rustd=0
 needs_test_cli=0
@@ -140,9 +140,6 @@ echo "  lanes:$plan"
 # the JavaScript ones for free. When a push touches only one class — the common
 # case — behaviour is bit-for-bit what it was.
 #
-# `lint-rustd` is one cargo invocation over one target directory. The unit lane
-# that used to run beside it is now `orly gate pr`'s and CI's; a clippy error is
-# the cheaper failure and is what this lane exists to report.
 failed_names=()
 
 run_lane() {
@@ -190,8 +187,6 @@ if [ -n "$rustd_pid" ]; then
     fi
   done
   if ! wait "$rustd_pid"; then
-    # One name for both: make stops at the first failing target, and the log
-    # replayed below names which one it was.
     failed_names+=(lint-rustd)
     echo "✗ lint-rustd failed after $(fmt_elapsed "$rustd_waited")"
   else

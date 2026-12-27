@@ -1,6 +1,3 @@
-// The read-side workspace handlers: list, use and show. Grouped because each
-// is small and none writes workspace state.
-
 import { describe, test, expect } from "bun:test";
 import { Effect, Exit } from "effect";
 import {

@@ -10,7 +10,7 @@ const RESTRICTION_ID = "01900000-0000-7000-8000-000000067a01";
 const REPO_ID = "01900000-0000-7000-8000-00000007e901";
 
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_access" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 describe("fleet access and repos commands", () => {
   test("`fleet access list --fleet <id>` GETs effective access and prints the table", async () => {

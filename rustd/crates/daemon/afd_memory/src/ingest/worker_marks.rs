@@ -5,7 +5,6 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use af_observability::producers::memory as memory_metrics;
 use jiff::Timestamp;
-use sqlx::Acquire as _;
 
 use af_observability::metrics::label::memory::MemoryOperation;
 
@@ -81,8 +80,13 @@ impl IngestWorker {
                 return Ok(None);
             }
         };
+        let turn = turn.claimed(
+            job.id.clone(),
+            job.claimed_at.to_jiff(),
+            job.created_at.to_jiff(),
+        );
         if !turn.is_shared() {
-            return Ok(Some(turn.settled(job.created_at.to_jiff())));
+            return Ok(Some(turn));
         }
         // Read at save time: a queued turn can outlast the grant it was queued
         // under. A grant that cannot be read is neither a yes nor a no.
@@ -100,7 +104,7 @@ impl IngestWorker {
                 return Ok(None);
             }
         };
-        Ok(Some(turn.settled(job.created_at.to_jiff())))
+        Ok(Some(turn))
     }
 
     /// Publishes how many queued turns last failed to save, or withdraws the
@@ -121,12 +125,7 @@ impl IngestWorker {
 
     async fn unsaved(&self) -> Result<u64> {
         const CONTEXT: &str = "count memory turns whose last save failed";
-        let mut connection = self.database.acquire().await?;
-        let mut tx = connection.begin().await.map_err(error::query(CONTEXT))?;
-        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
-            .execute(&mut *tx)
-            .await
-            .map_err(error::query(CONTEXT))?;
+        let mut tx = self.begin_job_tx(CONTEXT).await?;
         let waiting: i64 = sqlx::query_scalar(sql::UNSAVED)
             .fetch_one(&mut *tx)
             .await
@@ -135,14 +134,18 @@ impl IngestWorker {
         Ok(u64::try_from(waiting).unwrap_or_default())
     }
 
-    pub(super) async fn mark_completed(
-        &self,
-        job_id: &Uuid7,
-        claimed_at: jiff_sqlx::Timestamp,
-        now: Timestamp,
-    ) -> Result<()> {
-        self.update_job(sql::COMPLETE, job_id, claimed_at, Some(now), None, None)
+    pub(super) async fn mark_completed(&self, job: &ClaimedJob, now: Timestamp) -> Result<bool> {
+        const CONTEXT: &str = "complete memory ingest job";
+        let mut tx = self.begin_job_tx(CONTEXT).await?;
+        let saved: Option<bool> = sqlx::query_scalar(sql::COMPLETE)
+            .bind(&job.id)
+            .bind(job.claimed_at)
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
+            .fetch_optional(&mut *tx)
             .await
+            .map_err(error::query(CONTEXT))?;
+        tx.commit().await.map_err(error::query(CONTEXT))?;
+        Ok(saved.unwrap_or(false))
     }
 
     async fn mark_retry(
@@ -213,15 +216,7 @@ impl IngestWorker {
         error_code: Option<&str>,
         next_attempt_at: Option<Timestamp>,
     ) -> Result<()> {
-        let mut connection = self.database.acquire().await?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(error::query("update memory ingest job"))?;
-        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
-            .execute(&mut *tx)
-            .await
-            .map_err(error::query("update memory ingest job"))?;
+        let mut tx = self.begin_job_tx("update memory ingest job").await?;
         let mut query = sqlx::query(statement).bind(job_id).bind(claimed_at);
         if let Some(now) = now {
             query = query.bind(jiff_sqlx::ToSqlx::to_sqlx(now));

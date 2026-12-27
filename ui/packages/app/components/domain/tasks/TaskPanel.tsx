@@ -1,6 +1,6 @@
 "use client";
 
-import type { DurableTaskSummary, DurableTaskPage, DurableTaskStatus } from "@/lib/api/tasks";
+import type { DurableTaskDetail, DurableTaskSummary, DurableTaskPage, DurableTaskStatus } from "@/lib/api/tasks";
 import { latestServerTurn } from "@/lib/turns/run-summary";
 import { OUTCOME, TURN_STATUS, failureSentenceFor } from "@/lib/turns/turn-summary";
 import { FailureInSummary } from "../shared/summary/SummaryProgress";
@@ -14,7 +14,8 @@ import { use, useMemo, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Section, cn } from "@agentsfleet/design-system";
 import { ArchiveBoxIcon, CaretRightIcon, StackIcon, TerminalWindowIcon } from "@phosphor-icons/react/ssr";
 import { usePendingFleetRequest } from "@/components/domain/approvals/FleetQuestionPresentation";
-import { revealTaskCard, useTaskCardLocations } from "./TaskCardLinks";
+import { revealTaskCard, revealUpdate, useTaskCardLocations, type TaskUpdate } from "./TaskCardLinks";
+import { TaskReplyButton } from "./TaskReply";
 import { DurableTaskControls } from "./TaskControls";
 import { DurableTaskDetailView } from "./TaskDetail";
 import { trackingChecks } from "./TaskNextStep";
@@ -145,15 +146,21 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
       const resource = details.get(task.id) ?? {kind: "loading", previous: null} as const;
       const detail = confirmed(resource);
       const active = !readOnly && view?.read?.resource.kind === "ready" && (task.status === "running" || trackingChecks(task, resource));
-      const location = locations?.get(task.id)?.[0];
+      const links = locations?.get(task.id);
+      const location = links?.find(entry => "heading" in entry)?.heading;
+      const latest = links?.findLast(entry => "node" in entry);
+      const reply = !readOnly && <TaskReplyButton taskId={task.id} title={task.title} messageId={latest?.messageId} />;
       const title = <SummaryRowContent icon={StackIcon} title={task.title} labelClassName="task-label font-[650] leading-label" trailing={
         <span data-chat-loading={active} className={cn(showStatus ? "shrink-0 text-eyebrow font-normal leading-eyebrow" : "sr-only", status.attention ? "text-attention" : "text-muted-foreground")}>{status.label}</span>
       }>{task.title}</SummaryRowContent>;
-      if (location) return <button type="button" key={task.id} title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}
-        className={cn(SUMMARY_ROW, "w-full rounded-chip py-sm text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring")}>
-        {title}
-        <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      </button>;
+      if (location) return <div key={task.id} className="min-w-0 pb-md">
+        <Button variant="ghost" size="compact" title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}
+          className={cn(SUMMARY_ROW, "w-full justify-start rounded-chip px-0 text-left text-foreground")}>
+          {title}
+          <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </Button>
+        <TaskUpdateSummary task={task} detail={detail} latest={latest}>{reply}</TaskUpdateSummary>
+      </div>;
       return <AccordionItem key={task.id} value={task.id} className="border-0">
         <div className="summary-task-row group/task relative flex min-w-0 flex-wrap items-start [&>h3]:min-w-0 [&>h3]:flex-1 [&>h3]:basis-40">
           <AccordionTrigger data-task-heading="" title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "rounded-chip py-sm hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 [&>svg:last-child]:ml-0")}>
@@ -162,9 +169,27 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
           {detail && !readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail}
             enabled={resource.kind === "ready" && view?.read?.resource.kind === "ready"} onChanged={retry} /> : null}
         </div>
+        {reply}
         <AccordionContent className="pb-md pt-sm pl-6"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}
           task={task} onChanged={retry} resource={resource} retry={retryDetails} /></AccordionContent>
       </AccordionItem>;
     })}
   </Accordion>}</SummaryItems>;
+}
+
+function TaskUpdateSummary({task, detail, latest, children}: {
+  task: DurableTaskSummary; detail: DurableTaskDetail | null; latest?: TaskUpdate; children: ReactNode;
+}) {
+  const context = detail?.context;
+  return <div className="space-y-sm ps-6 text-description text-muted-foreground">
+    {context?.objective && context.objective !== task.title && <p className="line-clamp-3 wrap-anywhere">{context.objective}</p>}
+    {context && <p>{context.usage.runs} {context.usage.runs === 1 ? "run" : "runs"}{context.checkpoint_id && " · Progress saved"}</p>}
+    {latest?.answer && <p className="line-clamp-3 wrap-anywhere text-foreground">{latest.answer}</p>}
+    <div className="flex flex-wrap items-center gap-x-lg">
+      {latest && <Button variant="link" size="compact" aria-description={task.title} className="min-h-9 px-0 pointer-coarse:min-h-11" onClick={() => revealUpdate(latest.node)}>
+        Latest update<CaretRightIcon size={16} aria-hidden="true" />
+      </Button>}
+      {children}
+    </div>
+  </div>;
 }

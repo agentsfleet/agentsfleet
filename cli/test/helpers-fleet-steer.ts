@@ -33,7 +33,7 @@ export const SINGLE_MESSAGE = "go";
 export const postedTurn = <T>(): T => ({ turn_id: TURN_ID } as T);
 
 export const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_steer" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 export const streamFrom = (chunks: ReadonlyArray<string>, isTTY: boolean) => {
   const stream = Readable.from(chunks);

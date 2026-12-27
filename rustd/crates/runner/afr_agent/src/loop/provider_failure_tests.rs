@@ -83,7 +83,7 @@ async fn a_provider_that_cannot_be_reached_is_admitted_then_an_engine_error() {
     );
     let failure = engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             recovered_durable_task: None,

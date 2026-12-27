@@ -6,9 +6,6 @@
 //! run's plane — runs, gates, the vault a run opens — and this crate is the
 //! HOST's: enrolment, liveness, the verdict matrix over what a machine may
 //! assert about itself.
-//! The two meet at exactly one point, the `run_released` audit row the
-//! run's finalize writes, and that meeting is a vocabulary import from
-//! [`sql`] rather than a shared module.
 //!
 //! # Shape
 //!

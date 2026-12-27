@@ -1,15 +1,23 @@
-//! Shared scaffolding for this crate's test targets.
-//!
-//! Each test target compiles this module separately, so a helper only some
-//! targets reach for reads as dead in the others. That is a property of how
-//! Cargo builds integration tests, not unused code.
+//! Signing and capability fixtures shared by the identity suite.
 #![allow(
     dead_code,
-    reason = "shared test support is compiled into every including target; not all of them use all of it"
+    reason = "the identity suite shares fixtures across distinct signing and capability scenarios"
 )]
 
 pub(crate) mod capability;
 pub(crate) mod signing;
+
+#[expect(
+    clippy::expect_used,
+    reason = "a test cannot proceed without its own runtime"
+)]
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a current-thread runtime")
+        .block_on(future)
+}
 
 /// One millisecond, the step that puts a clock just past a window's edge.
 pub(crate) const ONE_MS: std::time::Duration = std::time::Duration::from_millis(1);

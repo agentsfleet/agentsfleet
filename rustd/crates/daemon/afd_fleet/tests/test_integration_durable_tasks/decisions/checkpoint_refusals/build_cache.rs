@@ -4,8 +4,8 @@ use af_core::{error_code, etag::sha256_hex};
 use af_wire::durable_task::{
     BuildCacheCaps, CHECKPOINT_BUILD_CACHE_KIND, CHECKPOINT_FILE_KIND, CheckpointCommitInput,
     CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointObject, CheckpointObjectsInput,
-    CheckpointPage, CheckpointPageInput, CheckpointPlaintext, CheckpointPlan, CheckpointTier,
-    CheckpointUpload, CheckpointUploadsInput, DecisionDurableTaskVersion,
+    CheckpointPlaintext, CheckpointPlan, CheckpointTier, CheckpointUpload, CheckpointUploadsInput,
+    DecisionDurableTaskVersion,
 };
 use afd_fleet::{
     durable_task::{DurableTaskLifecycle as _, DurableTasks, policy::DurableTaskTimes},
@@ -20,7 +20,7 @@ use super::{
         checkpoint_server::Server,
         fixture::Decisions,
     },
-    api_only, digest_of, incremental, page, planned, refused, write,
+    api_only, digest_of, incremental, page, planned, refused, write, write_page,
 };
 
 const REQUIRED_BYTES: &[u8] = b"dist/keep.txt tracked content";
@@ -329,28 +329,4 @@ async fn upload_object(
         put = put.header(name, value);
     }
     assert_eq!(put.send().await.expect("PUT ciphertext").status(), 200);
-}
-
-async fn write_page(
-    tasks: &DurableTasks,
-    case: &Case,
-    task: &DecisionDurableTaskVersion,
-    plan: &CheckpointPlan,
-    contents: CheckpointPage,
-) -> Result<CheckpointPage, afd_fleet::Error> {
-    let page = plan.page_ids.first().expect("allocated page");
-    tasks
-        .write_checkpoint_page(
-            case.run(),
-            &id(&plan.checkpoint_id),
-            &id(page),
-            &valid(CheckpointPageInput {
-                fencing_token: case.run().fencing_token,
-                durable_task: task.clone(),
-                pin_id: plan.pin.id.clone(),
-                digest: digest_of(&contents),
-                contents,
-            }),
-        )
-        .await
 }

@@ -10,6 +10,7 @@ export const DURABLE_TASK_STATUS = {
 const Status = z.enum(Object.values(DURABLE_TASK_STATUS));
 const Count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const Identity = z.uuidv7();
+export const DurableTaskId = Identity.brand<"DurableTaskId">();
 const GitOid = z.string().regex(/^[0-9a-f]{40}$/u);
 const Target = z.discriminatedUnion("kind", [z.object({kind: z.literal("api_only")}), z.object({
   kind: z.literal("existing_pr"), repository: z.string(), number: Count, branch: z.string(),

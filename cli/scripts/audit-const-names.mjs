@@ -13,11 +13,10 @@
 //
 // Override (rare): suffix the const declaration line with `// audit-const-names: keep`.
 
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 
-const ROOT = resolve(new URL("..", import.meta.url).pathname);
-const SOURCE_DIRS = ["src", "bin"];
+const ROOT = resolve(import.meta.dir, "..");
+const SOURCES = new Bun.Glob("{src,bin}/**/*.{ts,tsx,mts,cts,js,mjs,cjs,jsx}");
 const OVERRIDE_TAG = "audit-const-names: keep";
 
 const PATTERNS = [
@@ -34,9 +33,11 @@ const PATTERNS = [
 ];
 
 const failures = [];
+let scanned = 0;
 
-for (const file of listJsFiles(SOURCE_DIRS.map((d) => join(ROOT, d)))) {
-  const source = readFileSync(file, "utf8");
+for await (const file of SOURCES.scan({ cwd: ROOT })) {
+  const source = await Bun.file(resolve(ROOT, file)).text();
+  scanned++;
   const lines = source.split("\n");
   for (const { name, re, hint } of PATTERNS) {
     re.lastIndex = 0;
@@ -44,9 +45,14 @@ for (const file of listJsFiles(SOURCE_DIRS.map((d) => join(ROOT, d)))) {
     while ((m = re.exec(source))) {
       const line = source.slice(0, m.index).split("\n").length;
       if (lines[line - 1].includes(OVERRIDE_TAG)) continue;
-      failures.push({ file: file.slice(ROOT.length + 1), line, ident: m[1], pattern: name, hint });
+      failures.push({ file, line, ident: m[1], pattern: name, hint });
     }
   }
+}
+
+if (scanned === 0) {
+  console.error("Const-name audit failed: no source files in src or bin");
+  process.exit(1);
 }
 
 if (failures.length > 0) {
@@ -59,26 +65,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log("Const-name audit passed");
-
-function listJsFiles(roots) {
-  const out = [];
-  for (const root of roots) {
-    if (!safeIsDir(root)) continue;
-    walk(root, out);
-  }
-  return out;
-}
-
-function walk(dir, out) {
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    const stat = statSync(full);
-    if (stat.isDirectory()) walk(full, out);
-    else if (stat.isFile() && [".js", ".mjs"].includes(extname(full))) out.push(full);
-  }
-}
-
-function safeIsDir(p) {
-  try { return statSync(p).isDirectory(); } catch { return false; }
-}
+console.log(`Const-name audit passed (${scanned} files)`);

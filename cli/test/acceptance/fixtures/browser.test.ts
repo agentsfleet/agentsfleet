@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { errorOf } from "./error-of.ts";
 
 import { type PortalPage, type PortalSignIn, signInOnPortal } from "./browser.ts";
 import { ClerkRequestError } from "./clerk-request.ts";
@@ -103,15 +104,6 @@ function portalPage(urls: ReadonlyArray<string>, failures: PageFailures): Portal
       return { jsonValue: async (): Promise<unknown> => CLIENT_ID };
     },
   };
-}
-
-async function errorOf(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (error: unknown) {
-    return error;
-  }
-  throw new Error("expected a rejection");
 }
 
 async function rejectionOf(promise: Promise<unknown>): Promise<string> {

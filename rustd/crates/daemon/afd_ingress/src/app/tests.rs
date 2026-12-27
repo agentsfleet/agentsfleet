@@ -1,14 +1,4 @@
 //! The App ingress rules that hold with no datastore in the test.
-//!
-//! Two things live here: what identifies a repeat delivery, and where the
-//! fan-out ceiling falls. Both are pure functions of their input on purpose —
-//! the replay identity is what stops one captured delivery from running every
-//! subscribed fleet twice, and the ceiling is what stops one delivery from
-//! spending a hundred models. Neither should need a Postgres to prove.
-//!
-//! The two database readers above are not covered here. They are integration
-//! surface — real rows, real joins — and belong to the ingress integration
-//! suite rather than to a unit test that would only restate the SQL.
 
 #![expect(
     clippy::expect_used,
@@ -48,11 +38,6 @@ fn subscriber() -> Binding {
     .expect("the row names a registry source")
 }
 
-/// `n` subscribers, for the ceiling's boundary.
-fn subscribers(count: usize) -> Vec<Binding> {
-    (0..count).map(|_seat| subscriber()).collect()
-}
-
 #[test]
 fn a_different_body_is_a_different_delivery() {
     let first = replay_id(br#"{"action":"opened","number":7}"#);
@@ -77,7 +62,7 @@ fn nobody_subscribed_is_its_own_answer_and_not_an_empty_fan_out() {
 #[test]
 fn one_subscriber_fans_out() {
     assert!(
-        matches!(fanout(subscribers(1)), Fanout::To(ref fleets) if fleets.len() == 1),
+        matches!(fanout(vec![subscriber()]), Fanout::To(ref fleets) if fleets.len() == 1),
         "a single match is a delivery to make, carrying exactly that fleet"
     );
 }

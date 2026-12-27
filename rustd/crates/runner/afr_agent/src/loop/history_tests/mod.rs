@@ -130,7 +130,7 @@ fn test_history_message_matches_its_first_reading() {
     ] {
         let mut run = payload(&[], unbounded());
         run.event.request_json = request.into();
-        let message = Prompt::new(&run, &afr_memory::Seed::default(), false).message;
+        let message = Prompt::new(&run, &afr_memory::Seed::default(), false, &[]).message;
         assert_eq!(message, message_of(request));
     }
 }

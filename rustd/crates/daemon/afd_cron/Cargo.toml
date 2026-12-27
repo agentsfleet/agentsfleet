@@ -13,8 +13,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-# M-TEST-UTIL. Unlocks `one_of_each_kind` and the deterministic `testing`
-# fake clock, fake scheduler, and fake liveness monitor harness.
+# Error samples and the deterministic timer harness.
 test-util = [
     "afd_turns/test-util",
     "af_core/test-util",

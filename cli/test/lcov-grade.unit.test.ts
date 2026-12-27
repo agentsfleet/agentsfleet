@@ -58,3 +58,11 @@ describe("LCOV function grading", () => {
     expect(() => gradeLcov(`${first}\n${second}`)).toThrow("count sum exceeded");
   });
 });
+
+test("invalid per-source hit counts cannot cancel out misses in other files", () => {
+  const miss = "SF:a.ts\nLF:1\nLH:0\nFNF:1\nFNH:0\nDA:1,0\nend_of_record\n";
+  for (const [lines, functions] of [[2, 1], [1, 2]]) {
+    const malformed = `${miss}SF:b.ts\nLF:1\nLH:${lines}\nFNF:1\nFNH:${functions}\nend_of_record`;
+    expect(() => gradeLcov(malformed)).toThrow("hit counts greater than found counts");
+  }
+});

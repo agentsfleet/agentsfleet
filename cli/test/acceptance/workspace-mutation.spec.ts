@@ -68,7 +68,6 @@ import {
   listWorkspaces,
   useWorkspace,
   listFleetsIn,
-  fleetIdOf,
   hasFleetWithId,
 } from "./fixtures/workspace-ops.ts";
 
@@ -207,7 +206,8 @@ if (!isLive) {
         // the install command), so select WS-A first.
         await useWorkspace(env, wsA);
         const installed = await createProbeFleet({ env, timeoutMs: INSTALL_TIMEOUT_MS });
-        fleetId = fleetIdOf(installed);
+        assert.ok(installed.id.length > 0, "expected a nonempty fleet ID");
+        fleetId = installed.id;
         const installedName = installed[AGENT_NAME_KEY];
         assert.ok(
           typeof installedName === "string" && installedName.startsWith(ACCEPTANCE_RUN_PREFIX),

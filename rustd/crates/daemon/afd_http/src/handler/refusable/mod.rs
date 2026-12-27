@@ -1,11 +1,5 @@
 //! What a service failure tells the HTTP edge, and the one line every refusal
 //! leaves behind.
-//!
-//! Split from [`super`] along the seam the two halves already draw: this file
-//! is about ERRORS — what each domain crate can be asked about its own — while
-//! the module beside it is about RESPONSES. Every crate that grows a fallible
-//! surface adds an impl here and touches nothing else, which is why the list
-//! below is long and the file it used to share is no longer over its cap.
 
 use axum::response::{IntoResponse as _, Response};
 
@@ -14,14 +8,7 @@ use af_core::error_code::ErrorCode;
 use crate::envelope::ProblemResponse;
 use crate::request_id::RequestId;
 
-/// What a domain crate's error can tell the HTTP edge about itself.
-///
-/// Three questions, and every plane answers all three: which registry code,
-/// which sentence, and whether the datastore was the thing that failed. A trait
-/// rather than one concrete type because there is now more than one plane —
-/// `afd_fleet` answers for the runner, `afd_tenant` for the tenant — and each
-/// owns its own error per `RUST_ERROR_STANDARD`. The edge does not need to know
-/// which it is holding; it needs these three answers.
+/// The public refusal and private diagnostic supplied by a domain error.
 pub trait Refusable {
     /// The registry code this failure answers with.
     fn code(&self) -> ErrorCode;
@@ -33,35 +20,47 @@ pub trait Refusable {
     fn reason(&self) -> String;
 }
 
-impl Refusable for afd_billing::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
+macro_rules! domain_refusal {
+    ($(#[$attr:meta])* $error:ty) => {
+        $(#[$attr])*
+        impl Refusable for $error {
+            fn code(&self) -> ErrorCode {
+                Self::code(self)
+            }
+            fn detail(&self) -> &'static str {
+                Self::detail(self)
+            }
+            fn is_datastore_unavailable(&self) -> bool {
+                Self::is_datastore_unavailable(self)
+            }
+            fn reason(&self) -> String {
+                self.to_string()
+            }
+        }
+    };
 }
 
-impl Refusable for afd_memory::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
+domain_refusal!(afd_billing::Error);
+domain_refusal!(afd_memory::Error);
+domain_refusal!(afd_approval::Error);
+domain_refusal!(afd_runner::Error);
+domain_refusal!(afd_fleet::Error);
+domain_refusal!(
+    /// The credential plane: the provider a run dials, and the vault it opens.
+    ///
+    /// Answers ONE code for the whole provider family by design — which credential
+    /// check failed is an oracle a caller does not get. The tenant surface's finer
+    /// `UZ-PROVIDER-*` refusals are not raised here at all: they are decisions the
+    /// handler makes from values it already holds, so they never become errors and
+    /// never need a variant.
+    afd_credential::Error
+);
+domain_refusal!(afd_vault::Error);
+domain_refusal!(afd_turns::view::Error);
+domain_refusal!(afd_tenant::Error);
+domain_refusal!(afd_fleet_ops::Error);
+domain_refusal!(afd_admin::Error);
+domain_refusal!(afd_ingress::Error);
 
 impl Refusable for afd_cron::Error {
     fn code(&self) -> ErrorCode {
@@ -91,163 +90,6 @@ impl Refusable for afd_app::Error {
     /// a second predicate would be a second place for the two to disagree.
     fn is_datastore_unavailable(&self) -> bool {
         Self::code(self) == af_core::error_code::INTERNAL_DB_UNAVAILABLE
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl Refusable for afd_approval::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl Refusable for afd_runner::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl Refusable for afd_fleet::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-/// The credential plane: the provider a run dials, and the vault it opens.
-///
-/// Answers ONE code for the whole provider family by design — which credential
-/// check failed is an oracle a caller does not get. The tenant surface's finer
-/// `UZ-PROVIDER-*` refusals are not raised here at all: they are decisions the
-/// handler makes from values it already holds, so they never become errors and
-/// never need a variant.
-impl Refusable for afd_credential::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl Refusable for afd_vault::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl Refusable for afd_turns::view::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl Refusable for afd_tenant::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl Refusable for afd_fleet_ops::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl Refusable for afd_admin::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
-    }
-    fn reason(&self) -> String {
-        self.to_string()
-    }
-}
-
-impl Refusable for afd_ingress::Error {
-    fn code(&self) -> ErrorCode {
-        Self::code(self)
-    }
-    fn detail(&self) -> &'static str {
-        Self::detail(self)
-    }
-    fn is_datastore_unavailable(&self) -> bool {
-        Self::is_datastore_unavailable(self)
     }
     fn reason(&self) -> String {
         self.to_string()

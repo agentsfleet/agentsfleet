@@ -4,7 +4,7 @@
 use std::fs::{self, File};
 use std::io;
 use std::os::fd::{AsFd as _, OwnedFd};
-use std::os::unix::fs::{MetadataExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 
 use af_core::test_util::trace::Capture;
@@ -78,17 +78,15 @@ fn a_handle_is_none_for_a_link_that_leads_nowhere_and_refused_where_a_file_syste
     }
 }
 
-/// A process of another user is not read by one without privilege, and the
-/// refusal stands, never taken for a process that holds nothing; with
-/// privilege it is read like any other.
+/// A refused maps read must not look like an empty set. PID 1 can belong
+/// to the caller inside a container, so control access on the fixture itself.
 #[test]
 fn a_process_whose_files_the_caller_may_not_read_is_refused_not_taken_for_holding_none() {
     let scratch = tempfile::tempdir().unwrap();
-    let leaf = scratch.path().join("cgroup.procs");
-    fs::write(&leaf, "1\n").unwrap();
-    let device = MetadataExt::dev(&fs::metadata(&leaf).unwrap());
-
-    let listed = held(&leaf, device);
+    let (thread, process) = process_of(scratch.path(), "restricted", "");
+    let device = MetadataExt::dev(&fs::metadata(&thread).unwrap());
+    fs::set_permissions(thread.join("maps"), fs::Permissions::from_mode(0o000)).unwrap();
+    let listed = held_of(scratch.path(), &process, device);
 
     if rustix::process::geteuid().is_root() {
         listed.unwrap();

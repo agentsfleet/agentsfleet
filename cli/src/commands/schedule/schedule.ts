@@ -19,6 +19,7 @@ import { readEveryPage } from "../../lib/every-page.ts";
 import { ValidationError, type CliError } from "../../errors/index.ts";
 import {
   requireValidId,
+  requireValue,
   resolveAuthToken,
   resolveWorkspaceId,
   WORKSPACE_FLAG,
@@ -70,15 +71,6 @@ export interface ScheduleUpdateFlags extends ScheduleCommonFlags {
   readonly status?: string | undefined;
 }
 
-const requireText = (
-  value: string | undefined,
-  detail: string,
-  suggestion: string,
-): Effect.Effect<string, ValidationError> =>
-  isString(value) && value.length > 0
-    ? Effect.succeed(value)
-    : Effect.fail(new ValidationError({ detail, suggestion }));
-
 const parseStatus = (value: string | undefined): Effect.Effect<string | undefined, ValidationError> => {
   if (!isString(value) || value.length === 0) return Effect.succeed(undefined);
   if (value === STATUS_ACTIVE || value === STATUS_PAUSED) return Effect.succeed(value);
@@ -108,7 +100,7 @@ const printSchedule = (
 const scheduleContext = (
   flags: ScheduleCommonFlags,
 ): Effect.Effect<
-  { wsId: string; token: Redacted.Redacted<string>; config: CliConfig; output: Output; http: HttpClient },
+  { wsId: string; token: Redacted.Redacted<string>; output: Output; http: HttpClient },
   CliError,
   CliConfig | Credentials | HttpClient | Output | Workspaces
 > =>
@@ -116,7 +108,6 @@ const scheduleContext = (
     return {
       wsId: yield* resolveWorkspaceId(flags.workspaceId, WORKSPACE_FLAG),
       token: yield* resolveAuthToken,
-      config: yield* CliConfig,
       output: yield* Output,
       http: yield* HttpClient,
     };
@@ -128,8 +119,8 @@ export const scheduleAddEffectFromArgs = (
 ): Effect.Effect<void, CliError, CliConfig | Credentials | HttpClient | Output | Workspaces> =>
   Effect.gen(function* () {
     const fleetId = yield* requireValidId(fleetIdRaw, FIELD_FLEET_ID, USAGE_CREATE);
-    const cron = yield* requireText(flags.cron, "--cron <expr> is required", USAGE_CREATE);
-    const message = yield* requireText(flags.message, "--message <text> is required", USAGE_CREATE);
+    const cron = yield* requireValue(flags.cron, "--cron <expr> is required", USAGE_CREATE);
+    const message = yield* requireValue(flags.message, "--message <text> is required", USAGE_CREATE);
     const ctx = yield* scheduleContext(flags);
     const row = yield* ctx.http.request<unknown>({
       path: wsFleetSchedulesPath(ctx.wsId, fleetId),

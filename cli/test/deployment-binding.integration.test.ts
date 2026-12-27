@@ -22,7 +22,7 @@ const FLEET_ID = "01900000-0000-7000-8000-0000005e4e72";
 describe("scenario 5 — a named target wins, and a wrong pair fails at the server", () => {
   test("--api sends the request to the named deployment even though the credential came from another", async () => {
     await withAuthedStateDir(
-      { workspaceId: WS_ID, sessionId: "sess_bind", apiUrl: DEFAULT_API_URL },
+      { workspaceId: WS_ID, apiUrl: DEFAULT_API_URL },
       async () => {
         const routes: MockRoutes = {
           [`GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns`]: () =>

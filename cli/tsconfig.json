@@ -1,6 +1,10 @@
 {
   "compilerOptions": {
     "target": "ES2024",
+    "paths": {
+      "@src/*": ["./src/*.ts"],
+      "@tests/*": ["./test/*.ts"]
+    },
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "lib": ["ES2024"],

@@ -6,6 +6,7 @@
   Conversation and Summary: assistantMeta, journeyFor, summaryTask, summaryWebSources
   Tools and examples: chatToolCall, chatToolDetail, catalogToolExamples
   File delivery: #files-delivered, #chat-files, #files-restored
+  Background tasks: #task-replies, backgroundTaskConversation, backgroundTaskSummary
   Tool walkthrough: #tool-audit, #task-run-preview, #tool-code-examples
   Chat outcomes: #chat-outcomes, #chat-attention, #chat-approval, #chat-retry
   Sample states before the hash: ?fleet-history=sample&credits=exhausted
@@ -606,6 +607,18 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 .summary .wake-strip[open] > summary > i:last-child { transform:rotate(90deg); }
 .summary .wake-strip .wake-actions { margin:0; gap:0; }
 .summary .wake-strip .icon-button { width:var(--access-control); height:var(--access-control); margin:0; }
+.message-meta:has(.task-ref) { flex-wrap:wrap; row-gap:var(--s1); }
+.task-ref, .task-reply-action, #task-recipient { display:inline-flex; align-items:center; gap:var(--s1); color:var(--aurora); }
+.task-ref { color:var(--secondary); }
+.task-ref i, .task-reply-action i, #task-recipient > i { width:16px; height:16px; flex:none; }
+.message-actions .task-reply-action { width:auto; white-space:nowrap; margin-inline-start:var(--s1); }
+.summary .task-reply-action { color:var(--aurora); }
+.summary #outreach-status { margin-inline-start:auto; }
+.summary #outreach-status[data-pending] { color:var(--attention); }
+.summary [data-outcome^="outreach-"] time { margin-inline-start:auto; color:var(--muted); }
+#task-recipient { display:flex; font-size:13px; font-weight:600; padding-inline-start:var(--s2); }
+#task-recipient button { margin-inline-start:auto; }
+@media (pointer:coarse) { .task-reply-action, #task-recipient button { min-height:44px; } }
 .summary .example-plan { overflow-wrap:anywhere; }
 .summary .example-plan + div { display:flex; gap:4px; height:4px; }
 .summary .example-plan + div span { flex:1; border-radius:4px; background:var(--muted); }
@@ -1257,7 +1270,7 @@ const appState = {
   liveUpdates: 'offline', taskDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable',
   rejectNextCheckSave: new URLSearchParams(location.search).get('task-save') === 'refused',
   restoreDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable', restoreWriteDecision: null, outcomeDecision: null,
-  inputs: {}, messages: {}, removed: {},
+  inputs: {}, messages: {}, removed: {}, replyingToDemo: false,
   network: {'curious-otter': {public:true, packages:false}, 'nosy-magpie': {public:true, packages:false}},
   statements: {},
   memoryAccess: {conversation: true},
@@ -1296,9 +1309,10 @@ const fleetByScenario = new Map();
 // Keep every fixture addressable without duplicating receipts in the sidebar.
 const toolAudit = verificationFixtures.audit;
 const restoreFleet = {view:'linkwarden-restore', name:'Restore and verify', sections:[]};
+const backgroundFleet = {view:'task-replies', name:'Background tasks', sections:[]};
 const outcomesFleet = {view:'chat-outcomes', name:'Chat outcomes', sections:[]};
 const walkthroughFleet = {view:toolAudit.route, name:'Tool walkthrough', sections:[]};
-const workspaceFleets = [restoreFleet, outcomesFleet, walkthroughFleet];
+const workspaceFleets = [restoreFleet, backgroundFleet, outcomesFleet, walkthroughFleet];
 for (const fleet of workspaceFleets) {
   fleet.address = fleet.view;
   fleetByScenario.set(fleet.view, fleet);
@@ -1336,6 +1350,7 @@ function fleetTitle(view) {
   return scenarioFleet(view)?.name ?? fleetNames[view];
 }
 registerScenario(toolAudit.route, toolAudit.name);
+registerScenario(backgroundFleet.view, backgroundFleet.name);
 registerScenario('chat-outcomes', 'Chat outcomes');
 const outcomeTurns = {
   'chat-outcomes': ['Tool recovery', '11:42', 'check-circle'],
@@ -1998,7 +2013,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'vault-key',connections:'app-grid',review:'check-circle',empty:'new-flight','cli-sign-in':'key',terminal:'shell'})[view] || 'fleet-layers';
   const recordedRun=view==='guffbolt-review';
   const secondaryFleetView=recordedRun;
-  const hasTaskStatus=view === toolAudit.route || view === 'chat-outcomes' || verificationFleets.has(view) || isRestoreTask(view) || recordedRun || evidenceViews.has(view) || statusFleets.has(view) || receiptFleets.has(view) || view==='linkwarden-tools' || view==='linkwarden-retry';
+  const hasTaskStatus=view === toolAudit.route || view === backgroundFleet.view || view === 'chat-outcomes' || verificationFleets.has(view) || isRestoreTask(view) || recordedRun || evidenceViews.has(view) || statusFleets.has(view) || receiptFleets.has(view) || view==='linkwarden-tools' || view==='linkwarden-retry';
   const webChat=view==='curious-otter'||view==='nosy-magpie';
   $('#fleet-more').hidden=!isChat||appLoading||secondaryFleetView; $('#header-state').hidden=!isChat||appLoading||webChat||hasTaskStatus; $('#run-cost').hidden=!isChat||appLoading||webChat||hasTaskStatus;
   $('.review-caption').textContent=recordedRun?'Recorded app-dev':'Sample data';
@@ -2021,6 +2036,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   if (examples && firstReply?.previousElementSibling) firstReply.previousElementSibling.before(examples);
   $('#summary-toggle').classList.remove('needs-reply');
   mountSummary();
+  if (view === backgroundFleet.view && $('#message')) syncDemoTask();
   const currentTask = $('.summary-task');
   if (previousTask && currentTask) {
     currentTask.open = previousTask.open;
@@ -2068,6 +2084,10 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   }
   if (view === 'chat-outcomes' && !archived && (phoneLayout.matches || route !== view)) jumpToOutcome(route);
   if (view === toolAudit.route && !archived) bindWalkthrough();
+  if (view === backgroundFleet.view && !archived) {
+    const port = restoreScrollPort();
+    port.scrollTop = port.scrollHeight;
+  }
   if (phoneLayout.matches && evidenceViews.has(view)) $('#main').scrollTop = $('#main').scrollHeight;
   if (statusFleets.has(view) && !archived) openStatusFleet(view);
   if (outage) $('#action-announcement').textContent = pageTitles[view] + '. ' + RETRY_PREVIEWS[view].description;
@@ -2114,7 +2134,7 @@ function refreshDraftFiles() {
 function userTurn(text, meta='You · 11:42', files=[]) {
   return `<article class="user-turn"><div class="user-bubble">${files.map(chatFile).join('')}${text ? `<p>${text}</p>` : ''}</div><div class="message-meta">${meta}</div></article>`;
 }
-function assistantMeta(view,time,portrait=pixelGuffy('still')) { return `<div class="message-meta"><span class="guffy-portrait">${portrait}</span><strong data-fleet-sender="${esc(fleetView(view))}">${esc(fleetTitle(view))}</strong>${time ? `<span>· ${time}</span>` : ''}</div>`; }
+function assistantMeta(view,time,portrait=pixelGuffy('still'),context='') { return `<div class="message-meta"><span class="guffy-portrait">${portrait}</span><strong data-fleet-sender="${esc(fleetView(view))}">${esc(fleetTitle(view))}</strong>${time ? `<span>· ${time}</span>` : ''}${context}</div>`; }
 function workGroup() {
   return toolExampleGroup('Worked for 2m 18s · 3 tools, 1 command', 'check-circle-fill', [
     chatToolCall('image-build-files', 'file_edit', {label: 'Edited 3 files', target: 'Dockerfile', result: 'At least +1 −1',
@@ -2124,7 +2144,7 @@ function workGroup() {
       output: ['Build completed', 'Trivy: no critical findings', 'Gitleaks: no secrets detected'], result: 'Exit 0'}),
   ]);
 }
-function actions() { return `<div class="message-actions"><button class="icon-button" data-action="copy-reply" aria-label="Copy response" title="Copy response">${icon('copy')}</button><button class="icon-button" data-action="quote" aria-label="Quote response" title="Quote response">${icon('quotes')}</button></div>`; }
+function actions(extra = '') { return `<div class="message-actions"><button class="icon-button" data-action="copy-reply" aria-label="Copy response" title="Copy response">${icon('copy')}</button><button class="icon-button" data-action="quote" aria-label="Quote response" title="Quote response">${icon('quotes')}</button>${extra}</div>`; }
 // These fixture entries summarize multiple observations rather than a specific tool invocation.
 function activityRow(id, glyph, label, output, result = '') {
   return chatToolCall(id, 'activity', {presentation: {label, glyph, panel: 'Activity'}, output: output ? [output] : [], result});
@@ -2579,6 +2599,7 @@ function previousAttempt() {
   return `<p class="outcome-note previous" role="status">${icon('arrow-clockwise')}Previous attempt stopped — retried and succeeded below</p>`;
 }
 function conversation(view) {
+  if (view === backgroundFleet.view) return backgroundTaskConversation(view) + localMessages(view);
   if (view === 'chat-outcomes') return outcomeConversation(view) + localMessages(view);
   if (view === toolAudit.route) return walkthrough() + localMessages(view);
   if (verificationFleets.has(view)) return verificationConversation(view);
@@ -2613,7 +2634,8 @@ function replyProgress(label) {
   return `<output class="reply-progress" aria-label="${esc(label)}"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span data-chat-loading="true">${esc(label)}</span></output>`;
 }
 function localMessage(view, message) {
-  const prompt=userTurn(esc(message.text),'You · Preview',message.files);
+  const meta = message.forDemo ? 'You · Sent to fleet ' + demoTaskRef() : 'You · Preview';
+  const prompt=userTurn(esc(message.text),meta,message.files);
   if(!message.reply)return prompt;
   return `${prompt}<article class="assistant-turn" data-preview-reply="${message.reply.id}">${assistantMeta(view,'Preview')}<div class="preview-reply-body">${previewReplyBody(message.reply)}</div></article>`;
 }
@@ -3073,6 +3095,7 @@ function networkSummary(view) {
     </section>`;
 }
 function summary(view) {
+  if (view === backgroundFleet.view) return backgroundTaskSummary();
   if (view === toolAudit.route) return walkthroughSummary();
   if (verificationFleets.has(view)) return verificationSummary(view);
   if (evidenceViews.has(view)) return reviewEvidenceSummary(view);
@@ -3179,7 +3202,10 @@ function composer(empty=false) {
     <button type="button" class="icon-button" data-action="mention" aria-label="${mention}" title="${mention}">${icon('at')}</button>`;
   const controls = empty ? `${composerModel(view)}${inputActions}` : `${inputActions}${composerModel(view)}`;
   const showStop = !empty && turnRuns(view) && !appState.files[view]?.length;
-  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}${empty ? draftRepositories() : ''}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${addressed?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${addressed?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*">${controls}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${showStop?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message" ${showStop?'hidden':''}>${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
+  return `<div class="composer-wrap">${isRestoreTask(view) ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${isRestoreTask(view) ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${isRestoreTask(view) ? '' : wakeStrip(view)}${empty ? draftRepositories() : ''}<div class="composer">${view===backgroundFleet.view ? `<div id="task-recipient" hidden>
+      ${icon('stack')}<span>Replying to ${demoTaskName}</span>
+      <button type="button" class="icon-button" data-action="clear-task-reply" aria-label="Cancel task reply" title="Cancel task reply">${icon('x')}</button>
+    </div>` : ''}<div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetTitle(view)}</label>${addressed?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${addressed?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*">${controls}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${showStop?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message" ${showStop?'hidden':''}>${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
     ${empty?`<div class="fleet-create-refusal" id="fleet-create-refusal" hidden><span role="alert">Couldn’t start your fleet. Your message is still here.</span><button class="secondary" data-action="send-message">Resend</button></div>`:''}
   </div>`;
 }
@@ -4511,41 +4537,102 @@ function recordedPrTurns() {
       <p><a class="reply-citation" href="#linkwarden-tools">Tool examples</a> · <a class="reply-citation" href="#posthog-sources">PostHog sources</a>
         · <a class="reply-citation" href="#recorded-changes">Linkwarden file changes</a> · <a class="reply-citation" href="#many-changed-files">32 changed files</a></p>`;
 }
+const demoTaskTitle = 'Book 8 ICP-fit demos by 31 Jan 2027';
+function taskRunCard(working) {
+  const state = working ? 'working' : 'stopped';
+  const rows = [
+    ['checks', 'Plan', working ? '2 of 6 steps done' : '6 of 6 steps done'],
+    ['terminal-window', 'Tools', working ? '31 used' : '72 used · 1 didn’t work'],
+    ['shield-check', 'Goal check', working ? 'Not run yet' : 'Didn’t finish'],
+  ];
+  const logId = 'task-proposal-log-' + state;
+  const rawLines = working ? 'Preparing recovery files\nScanning frozen recovery files\n1 of 1 objects' :
+    'Scanning frozen recovery files\n1 of 1 objects\n41962 bytes acknowledged · 0 known missing bytes · 0 bytes reused';
+  return `<article class="task-run-proposal task-run-${state}" aria-label="Example ${state} task run">
+    <header>
+      <h3>${demoTaskTitle}</h3>
+      <span class="task-run-badge">${working ? 'Working' : 'Stopped'}</span>
+    </header>
+    <div class="task-run-update">
+      ${working
+        ? `<p class="task-run-lead"><span>Step 3 of 6</span>Draft outreach for the first 14 accounts</p>
+           <p class="task-run-note">${icon('cloud')} Saving progress</p>`
+        : `<p class="task-run-lead">The goal check couldn’t finish because the run summary was cut off.</p>
+           <p class="task-run-note">${icon('cloud')} Progress saved. You can try again from here.</p>
+           <button type="button" class="task-run-resume" disabled>${icon('clock-clockwise')} Try again</button>`}
+    </div>
+    <dl>${rows.map(([glyph, label, value]) => `<div><dt>${icon(glyph)}${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+    <details><summary>Technical details (${working ? 42 : 110} entries)</summary>
+      <div class="task-run-log"><div>Sample entries ${copyToolText(logId, 'Copy output')}</div>
+      <pre><code id="${logId}">${esc(rawLines)}</code></pre></div>
+    </details>
+  </article>`;
+}
 function taskRunProposal() {
-  const card = (working) => {
-    const state = working ? 'working' : 'stopped';
-    const rows = [
-      ['checks', 'Plan', working ? '2 of 6 steps done' : '6 of 6 steps done'],
-      ['terminal-window', 'Tools', working ? '31 used' : '72 used · 1 didn’t work'],
-      ['shield-check', 'Goal check', working ? 'Not run yet' : 'Didn’t finish'],
-    ];
-    const logId = 'task-proposal-log-' + state;
-    const rawLines = working ? 'Preparing recovery files\nScanning frozen recovery files\n1 of 1 objects' :
-      'Scanning frozen recovery files\n1 of 1 objects\n41962 bytes acknowledged · 0 known missing bytes · 0 bytes reused';
-    return `<article class="task-run-proposal task-run-${state}" aria-label="Example ${state} task run">
-      <header>
-        <h3>Book 8 ICP-fit demos by 31 Jan 2027</h3>
-        <span class="task-run-badge">${working ? 'Working' : 'Stopped'}</span>
-      </header>
-      <div class="task-run-update">
-        ${working
-          ? `<p class="task-run-lead"><span>Step 3 of 6</span>Draft outreach for the first 14 accounts</p>
-             <p class="task-run-note">${icon('cloud')} Saving progress</p>`
-          : `<p class="task-run-lead">The goal check couldn’t finish because the run summary was cut off.</p>
-             <p class="task-run-note">${icon('cloud')} Progress saved. You can try again from here.</p>
-             <button type="button" class="task-run-resume" disabled>${icon('clock-clockwise')} Try again</button>`}
-      </div>
-      <dl>${rows.map(([glyph, label, value]) => `<div><dt>${icon(glyph)}${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
-      <details><summary>Technical details (${working ? 42 : 110} entries)</summary>
-        <div class="task-run-log"><div>Sample entries ${copyToolText(logId, 'Copy output')}</div>
-        <pre><code id="${logId}">${esc(rawLines)}</code></pre></div>
-      </details>
-    </article>`;
-  };
   return `<section class="task-proposal" id="task-run-preview" tabindex="-1" aria-label="Task run design proposal">
     <h2>Task run design proposal</h2>
-    ${card(false)}${card(true)}
+    ${taskRunCard(false)}${taskRunCard(true)}
   </section>`;
+}
+const demoTaskName = 'Book 8 demos';
+const demoQuestion = 'Should I draft emails for the 10 new UK prospects?';
+function demoTaskRef() {
+  return `<span class="task-ref" title="${demoTaskTitle}">${icon('stack')}${demoTaskName}</span>`;
+}
+function demoReplyAction() {
+  return `<button type="button" class="text-button task-reply-action" data-action="reply-to-task">${icon('chat-circle-text')}Reply to task</button>`;
+}
+function backgroundTaskConversation(view) {
+  const reply = (time, text, task = true, id = '') => `<article class="assistant-turn" ${id ? `id="${id}" tabindex="-1"` : ''} data-reply-text="${esc(text)}">
+    ${assistantMeta(view,time,undefined,task ? demoTaskRef() : '')}<p>${esc(text)}</p>${actions(task ? demoReplyAction() : '')}
+  </article>`;
+  const steer = (time, text) => userTurn(text, 'You · ' + time + ' ' + demoTaskRef());
+  return userTurn('Book 8 demos with customers who fit our profile by 31 Jan 2027. Ask before sending any emails.', 'You · 09:00')
+    + reply('09:01', 'I’ll shortlist accounts and draft the emails for your review.')
+    + reply('09:14', 'I found 14 matches among 62 accounts. Five are in the UK. Which drafts should I send?')
+    + steer('09:16', 'Start with the five UK accounts. Hold the other nine.')
+    + reply('09:18', 'I sent the five UK emails and kept the other nine as drafts.')
+    + steer('11:40', 'Check the calendar for bookings before doing anything else.')
+    + reply('11:41', 'Two demos are confirmed on the calendar. We need six more. The other nine drafts are still on hold.')
+    + `<article class="assistant-turn" id="outreach-run" tabindex="-1">${assistantMeta(view,'11:42')}${taskRunCard(false)}</article>`
+    + steer('11:43', 'Recheck the bookings and find more UK prospects. Keep all drafts on hold.')
+    + userTurn('Give me a subject line for Friday’s release notes.', 'You · 11:44')
+    + reply('11:44', 'What shipped this week in agentsfleet', false)
+    + reply('11:47', `I verified both bookings. That’s 2 of 8 demos confirmed. The nine drafts are still on hold. ${demoQuestion}`, true, 'outreach-update');
+}
+function backgroundTaskSummary() {
+  return `<div class="summary-stack"><aside class="summary" aria-label="Fleet summary">
+    ${summarySection('Background task', `<div class="summary-row">${icon('stack')}<strong>${demoTaskTitle}</strong></div>
+      <p class="summary-detail">Ask before sending any emails.</p>
+      <div class="summary-row">${icon('checks')}<strong>2 of 8 confirmed</strong><small id="outreach-status" role="status"></small></div>
+      <button type="button" class="summary-row" data-outcome="outreach-update">${icon('chat-circle-text')}Latest update<time>11:47</time>${icon('caret-right')}</button>
+      <p class="summary-detail">${demoQuestion}</p>
+      ${demoReplyAction()}`)}
+    ${summarySection('Outreach', `<div class="summary-row">${icon('paper-plane-tilt')}Emails sent<small>5</small></div>
+      <div class="summary-row">${icon('clock')}Replies pending<small>3</small></div>
+      <div class="summary-row">${icon('note-pencil')}Drafts on hold<small>9</small></div>`)}
+    ${summarySection('Run history', `<button type="button" class="summary-row" data-outcome="outreach-run">${icon('clock-clockwise')}Stopped run<time>11:42</time>${icon('caret-right')}</button>`)}
+    </aside></div>`;
+}
+function syncDemoTask() {
+  const sent = appState.messages[backgroundFleet.view]?.some(entry => entry.forDemo);
+  $('#outreach-status').textContent = sent ? 'Sent to fleet' : 'Needs reply';
+  $('#outreach-status').toggleAttribute('data-pending', !sent);
+  $('#summary-toggle').classList.toggle('needs-reply', !sent);
+  $('#task-recipient').hidden = !appState.replyingToDemo;
+  const input = $('#message');
+  if (appState.replyingToDemo) input.setAttribute('aria-describedby', 'task-recipient');
+  else input.removeAttribute('aria-describedby');
+  input.placeholder = appState.replyingToDemo ? 'Reply to this task…' : 'Message your fleet…';
+}
+function targetDemoTask(active) {
+  const port = restoreScrollPort();
+  const atBottom = port.scrollHeight - port.scrollTop - port.clientHeight < 2;
+  appState.replyingToDemo = active;
+  syncDemoTask();
+  $('#composer-status').hidden = true;
+  $('#message').focus({preventScroll:true});
+  if (atBottom || phoneLayout.matches) port.scrollTop = port.scrollHeight;
 }
 function recordedPrWorkspace() {
   const taskSummary = summarySection('Durable tasks', `
@@ -5487,6 +5574,7 @@ function walkthroughSummary() {
     ${summarySection('In this chat', `<div class="audit-links">
       <button class="summary-row" data-outcome="delivered-files">Delivered files${icon('caret-right')}</button>
       <a class="summary-row" href="#task-run-preview">Task run design proposal${icon('caret-right')}</a>
+      <a class="summary-row" href="#task-replies">Background tasks${icon('caret-right')}</a>
       <a class="summary-row" href="#tool-code-examples">Task report formatting${icon('caret-right')}</a>${links}</div>`)}
     ${summarySection('Reference', '<a class="summary-row" href="#linkwarden-tools">Tool catalog' + icon('caret-right') + '</a>')}
     </aside></div>`;
@@ -5933,6 +6021,13 @@ function sendMessage() {
     return;
   }
   const address=view!=='empty' && $('#address-options') && /^\s*@([a-z0-9-]+)(?:$|[\s:,]\s*)/i.exec(text);
+  const demo = view === backgroundFleet.view;
+  if (demo && appState.replyingToDemo && address) {
+    $('#composer-status').textContent = 'Cancel the task reply to message another fleet.';
+    $('#composer-status').hidden = false;
+    input.focus();
+    return;
+  }
   const target=address && eligibleFleets().find(fleet=>!fleet.readOnly && fleet.address===address[1].toLowerCase());
   const words=address?text.slice(address[0].length):text;
   if(address && (!target || (!words && !appState.files[view]?.length))){
@@ -5962,6 +6057,18 @@ function sendMessage() {
   }
   const destination = target?.view || view;
   const messages = appState.messages[destination] ||= [];
+  if (demo && view === destination) {
+    entry.forDemo = appState.replyingToDemo;
+    messages.push(entry);
+    $('.attached-files').replaceChildren();
+    closeAddresses();
+    $('.conversation').insertAdjacentHTML('beforeend', localMessage(view,entry));
+    icons($('.conversation').lastElementChild);
+    targetDemoTask(false);
+    const port = restoreScrollPort();
+    port.scrollTop = port.scrollHeight;
+    return;
+  }
   entry.reply = {id:messages.length,text:'',status:'running'};
   messages.push(entry);
   $('.attached-files').replaceChildren();
@@ -6459,6 +6566,8 @@ document.addEventListener('click', e=>{
       dismissedAddress=null;showAddresses(input,true);break;
     }dialog('Mention in your message',`<p>Choose a source for this fleet.</p><div class="modal-options"><button class="secondary" data-action="insert-source">${icon('folder-simple')}platform-images</button></div>`);break;
     case 'insert-source':$('#modal').close();insertText('@platform-images');break;
+    case 'reply-to-task':targetDemoTask(true);break;
+    case 'clear-task-reply':targetDemoTask(false);break;
     case 'quote':{
       const preview=b.closest('[data-preview-reply]')?.querySelector('.preview-reply-text')?.textContent;
       const text=b.closest('[data-reply-text]')?.dataset.replyText??preview??(appState.view==='chief'?'Bob confirmed receipt of the morning handoff.':appState.view==='bob'?'I sent the receipt to @chief-of-staff.':appState.view==='activity'?'The changes are ready.':appState.view==='failure'?'The health check hasn’t run.':appState.view==='scheduled'?'Next check at '+scheduleFor().wake+' UTC.':'The runner update is ready.');
@@ -6679,6 +6788,7 @@ document.addEventListener('keydown',e=>{
       }
       if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(options[addressIndex])selectAddress(options[addressIndex].dataset.address);return;}
     }
+    if(e.key==='Escape' && $('#task-recipient:not([hidden])')){e.preventDefault();targetDemoTask(false);return;}
     if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage();return;}
   }
   if(e.key==='Escape'&&!$('#modal').open){

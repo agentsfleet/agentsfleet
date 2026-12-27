@@ -1,6 +1,8 @@
 //! What a turn may change: the facts put before the extraction model, and the
 //! writes its answer asks for.
 
+use std::collections::HashSet;
+
 use super::openai::{ExistingFact, ReconcileAction};
 use super::store::PreparedMutation;
 use crate::backend::ScrubbedTurn;
@@ -26,6 +28,23 @@ pub(super) fn turn_query_text(turn: &ScrubbedTurn) -> String {
     }
     combined.truncate(combined.floor_char_boundary(TURN_QUERY_MAX_BYTES));
     combined
+}
+
+/// Reject exact repeats before embedding. The model can still suggest deletes
+/// and reconcile facts that differ in wording.
+pub(super) fn exclude_forgotten<'a>(
+    actions: &mut Vec<ReconcileAction>,
+    forgotten: impl Iterator<Item = &'a str>,
+) {
+    let forgotten: HashSet<_> = forgotten.map(str::trim).collect();
+    if !forgotten.is_empty() {
+        actions.retain(|action| match action {
+            ReconcileAction::Add { text } | ReconcileAction::Update { text, .. } => {
+                !forgotten.contains(text.trim())
+            }
+            ReconcileAction::Delete { .. } => true,
+        });
+    }
 }
 
 pub(super) fn collect_texts(actions: &[ReconcileAction]) -> Vec<String> {
@@ -88,4 +107,33 @@ pub(super) fn prepare_mutations(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ReconcileAction, exclude_forgotten};
+
+    // Value: protects=an older turn cannot restore a forgotten fact under a new
+    // key or overwrite a surviving one; fails_when=the model repeats the text;
+    // seam=the ordered actions passed on for embedding and mutation.
+    #[test]
+    fn forgetting_blocks_matching_writes_and_preserves_unrelated_actions() {
+        let mut actions = vec![
+            ReconcileAction::Add { text: "old".into() },
+            ReconcileAction::Delete { index: 1 },
+            ReconcileAction::Update {
+                index: 2,
+                text: "old".into(),
+            },
+            ReconcileAction::Add { text: "new".into() },
+        ];
+        exclude_forgotten(&mut actions, std::iter::once(" old\n"));
+        assert_eq!(
+            actions,
+            [
+                ReconcileAction::Delete { index: 1 },
+                ReconcileAction::Add { text: "new".into() },
+            ]
+        );
+    }
 }

@@ -3,7 +3,7 @@ import type { LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { applyLiveFrame, mergeBackfill } from "./fleet-stream-frames";
 import { OUTCOME } from "@/lib/turns/turn-summary";
-import { applyFinalReplyText, applyReplyDelta, applyReplyGone, applyReplyRecovery } from "./fleet-stream-reply-frames";
+import { applyFinalReply, applyFinalReplyText, applyReplyDelta, applyReplyGone, applyReplyRecovery } from "./fleet-stream-reply-frames";
 import { AGENTSFLEET_TURN_STATUS } from "./fleet-stream-row";
 import type { FleetTurn } from "./fleet-stream-row";
 import type { ReplyDelta } from "./reply-stream-decoder";
@@ -146,5 +146,20 @@ describe("applyReplyGone", () => {
       reasoningEndedAtMs: LATER_AT,
     });
     expect(rows[1]).toBe(other);
+  });
+});
+
+it("recovers a live reply's task annotation when its saved detail arrives", () => {
+  const taskId = "019f0000-0000-7000-8000-000000000001";
+  const live = evt({id: TURN, status: "received"});
+  const saved = row({turn_id: TURN, status: "received", durable_task_id: taskId, durable_task_title: "Book demos"});
+  expect(only(mergeBackfill([live], [saved]))).toMatchObject({durableTaskId: taskId, durableTaskTitle: "Book demos"});
+  const previous = {...live, durableTaskId: taskId, durableTaskTitle: "Retained title"};
+  const withoutTitle = {...saved, durable_task_title: null};
+  expect(only(mergeBackfill([previous], [withoutTitle])).durableTaskTitle).toBe("Retained title");
+  const changed = {...withoutTitle, durable_task_id: "019f0000-0000-7000-8000-000000000002"};
+  expect(only(mergeBackfill([previous], [changed])).durableTaskTitle).toBeUndefined();
+  expect(only(applyFinalReply([live], {...saved, response_text: "Booked two."}))).toMatchObject({
+    durableTaskId: taskId, durableTaskTitle: "Book demos", reply: "Booked two.",
   });
 });

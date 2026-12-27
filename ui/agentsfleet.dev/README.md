@@ -12,7 +12,7 @@ This is a static site with no build step. `dist/` is committed and served by Ver
 
 | Path | Purpose | Served? |
 |------|---------|---------|
-| `dist/install.sh` | POSIX (Linux/macOS) installer. npm-only — see below. | yes (at `/` and `/install.sh`) |
+| `dist/install.sh` | Bash installer for Linux and macOS. Uses npm and Bun. | yes (at `/` and `/install.sh`) |
 | `dist/vercel.json` | Rewrites the bare root to the installer (`/  →  /install.sh`), sets the shell content-type + 5-min cache. | config |
 | `install_test.sh` | Hermetic black-box smoke tests for `dist/install.sh`. | no |
 | `README.md` | This file. | no |
@@ -21,9 +21,9 @@ The Windows PowerShell installer (`install.ps1`) is a separate follow-up and is 
 
 ## What `dist/install.sh` does
 
-1. Requires Node.js (`node` + `npm`): `agentsfleet` is an npm-distributed Node CLI (`bin: ./dist/bin/agentsfleet.js`), so there is no standalone binary to fall back to. Missing Node exits `5` with an install link.
-2. `npm install -g --prefix "$AGENTSFLEET_INSTALL" @agentsfleet/cli[@version]` (default prefix `~/.agentsfleet`), then adds `<prefix>/bin` to PATH.
-3. Prints the next command: `agentsfleet login`.
+1. Check for Node.js and npm, then check that Bun satisfies the CLI runtime requirement (1.5.0 or later).
+2. Install the requested package with npm under the selected prefix and run the installed executable with `--version`.
+3. Add the prefix to PATH and suggest `agentsfleet login` only after a successful launch.
 
 ### Environment / flags
 
@@ -35,13 +35,19 @@ The Windows PowerShell installer (`install.ps1`) is a separate follow-up and is 
 
 ### Exit codes
 
-`0` ok · `1` network/DNS · `2` npm install failed · `3` prefix not writable · `5` Node missing.
+| Code | Meaning |
+|------|---------|
+| 0 | The installed command launched, or you declined the upgrade. |
+| 1 | The registry or DNS was unreachable. |
+| 2 | An option or version was invalid, npm failed, or the command could not launch. |
+| 3 | The install prefix was invalid or unwritable. |
+| 5 | Node, npm or a supported Bun version was unavailable. |
 
 ## Testing locally
 
 ```
 shellcheck -s bash dist/install.sh install_test.sh   # zero warnings
-bash install_test.sh                                  # hermetic — fakes npm/node, no real install
+bash install_test.sh                                  # hermetic — fakes npm, Node and Bun, no real install
 ```
 
 `install_test.sh` builds a sandbox PATH of real coreutils plus per-scenario fakes; no real npm or

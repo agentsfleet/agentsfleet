@@ -70,10 +70,6 @@ export default defineConfig({
         'playwright.config.ts',
         'global.d.ts',
         'proxy.ts',
-        // Test infrastructure, not production code. The shared mock harnesses
-        // (tests/helpers/*.tsx) build React elements via React.createElement,
-        // so the `app/**/*.tsx` include glob otherwise sweeps them into the
-        // production-coverage denominator. Coverage measures shipped code.
         'tests/**',
         // Next.js route-loading skeletons: each is a single `RouteLoading`
         // element built from two title constants, with no branch, no state and

@@ -36,7 +36,7 @@ const routes: MockRoutes = {
 const run = async (argv: ReadonlyArray<string>, apiOverride?: string, overrides: MockRoutes = {}) => {
   let text = "";
   let code = -1;
-  await withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_status_arg" }, async () => {
+  await withAuthedStateDir({ workspaceId: WS_ID }, async () => {
     await withMockApi({ ...routes, ...overrides }, async (apiUrl) => {
       const out = bufferStream();
       const err = bufferStream();

@@ -47,7 +47,6 @@ export type CreatedFleet = {fleetId: string; turnId: string; replayed: boolean};
 export type FleetChange = {name: string} | {model_ref: string} | {http_egress: HttpEgress} | {package_domains: boolean};
 export type PinnedMemory = z.infer<typeof MemoryEntrySchema>;
 export type CreateRestriction = {namespace?: string; name: string};
-export type GithubRepository = z.infer<typeof GithubRepositorySchema>;
 export type GithubRepositoriesPage = z.infer<typeof GithubRepositoriesSchema>;
 export type GithubBranchesPage = z.infer<typeof GithubBranchesSchema>;
 

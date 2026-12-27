@@ -30,7 +30,7 @@ const ttyStream = (): { stream: TestStream; read: () => string } => {
 };
 
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_memory" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 describe("memory list — human table on a terminal", () => {
   test("test_memory_list_table_newest_first: keys, categories, ages, previews", async () => {

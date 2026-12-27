@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { type TurnRow, type LiveFrame } from "@/lib/api/turns";
-import { FRAME_KIND } from "@/lib/api/turns-types";
 import { HEADLINE, OUTCOME, THREAD_STATUS } from "@/lib/turns/turn-summary";
 import { maxServerCreatedAt, mergeBackfill } from "./fleet-stream-frames";
 import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME, type FleetTurn } from "./fleet-stream-row";

@@ -75,6 +75,7 @@ impl MemoryBackend for SlowBackend {
 /// One queued turn, one worker whose provider has not answered, and a second
 /// replica that looks for work at each of `looks`; how many turns it took.
 async fn taken_by_a_second_replica(timeout: Option<Duration>, looks: &[Duration]) -> Vec<usize> {
+    let _guard = INGEST_QUEUE_LOCK.lock().await;
     let fixture = IsolatedFixture::create().await;
     let slow = Arc::new(SlowBackend::default());
     let replica = || {
@@ -108,11 +109,15 @@ async fn taken_by_a_second_replica(timeout: Option<Duration>, looks: &[Duration]
         let found = second.process_once(after(queued_at, *look)).await;
         taken.push(found.expect("the second replica looks"));
     }
+    let metrics = af_observability::test_util::Capture::install();
+    let saved_at = || metrics.gauge("agentsfleet_memory_last_save_seconds", &[]);
+    let second_saved = saved_at();
     slow.release.notify_one();
     working
         .await
         .expect("the first worker ends")
         .expect("its write is fenced, not failed");
+    assert_eq!(saved_at(), second_saved, "the first replica lost its claim");
     fixture.cleanup().await;
     taken
 }

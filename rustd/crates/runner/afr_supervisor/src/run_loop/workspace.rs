@@ -106,10 +106,7 @@ impl Run<'_> {
             });
             let driving = Box::pin(async {
                 if !self.workspace_ready(&slot, prepared_durable_task).await {
-                    return failed(
-                        FailureClass::StartupPosture,
-                        "recovery workspace was not prepared",
-                    );
+                    return failed(FailureClass::StartupPosture, "workspace was not prepared");
                 }
                 if super::uploads::has_uploads(self.payload) && !self.uploads_ready(&slot).await {
                     return failed(FailureClass::RenewalTerminate, super::DETAIL_RENEWAL);
@@ -143,7 +140,11 @@ impl Run<'_> {
         slot: &AgentSlot<'_>,
         prepared: Option<&afr_agent::PreparedDurableTask>,
     ) -> bool {
-        if prepared.is_none() && self.payload.turn_resume.is_none() {
+        // A parent needs actual patch results before its first model call.
+        if prepared.is_none()
+            && self.payload.turn_resume.is_none()
+            && self.payload.share_overlays.is_empty()
+        {
             return true;
         }
         tokio::select! {

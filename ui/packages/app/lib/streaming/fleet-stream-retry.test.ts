@@ -1,29 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  __resetRegistryForTests,
   CONNECTION_STATUS,
   getSnapshot,
   retryConnection,
   subscribe,
 } from "@/tests/helpers/fleet-streams";
 import { FakeEventSource } from "@/tests/helpers/fake-event-source";
+import { setupRegistryTests, sourceAt } from "@/tests/helpers/fleet-stream-registry-fixtures";
 
 const FLEET_ID = "fleet_retry";
 
-beforeEach(() => {
-  vi.useFakeTimers();
-  FakeEventSource.install();
-  __resetRegistryForTests();
-});
-
-afterEach(() => {
-  __resetRegistryForTests();
-  vi.useRealTimers();
-  FakeEventSource.uninstall();
-});
+setupRegistryTests();
 
 function failCurrentConnection() {
-  FakeEventSource.instances.at(-1)!.fail();
+  sourceAt(-1).fail();
 }
 
 describe("fleet stream retry lifecycle", () => {
@@ -34,7 +24,7 @@ describe("fleet stream retry lifecycle", () => {
 
   it("deduplicates repeated errors from one connection", () => {
     const unsubscribe = subscribe("ws_1", FLEET_ID, [], () => {});
-    const source = FakeEventSource.instances[0]!;
+    const source = sourceAt(0);
     source.fail();
     source.fail();
     vi.runOnlyPendingTimers();

@@ -293,7 +293,6 @@ export const workspaceDeleteEffectFromArgs = (
     const state = yield* workspaces.load;
     const next: WorkspacesValue = {
       ...state,
-      current_workspace_id: state.current_workspace_id,
       items: state.items.filter((x) => x.workspace_id !== workspaceId),
     };
     if (next.current_workspace_id === workspaceId) {

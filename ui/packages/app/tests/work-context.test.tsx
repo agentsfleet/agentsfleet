@@ -1,12 +1,9 @@
-import type { DurableTaskActivity } from "@/lib/task-activity";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { FleetWorkSidebar } from "@/components/domain/shared/summary/FleetWorkSidebar";
-import { workActivity } from "@/components/domain/conversation/summary/WorkActivity";
 import { DurableTaskNextStep } from "@/components/domain/tasks/TaskNextStep";
-import { evt } from "./helpers/fleet-stream-fixtures";
-import { detail, summary, DURABLE_TASK_IDS } from "./helpers/task-reads";
+import { detail, summary } from "./helpers/task-reads";
 afterEach(() => {cleanup(); vi.restoreAllMocks();});
 
 it("shows Summary inline on mobile without touching the conversation draft", () => {
@@ -49,18 +46,6 @@ it("pans only an overflowing, manually scrollable summary label with unmodified 
   expect(label.scrollLeft).toBe(60);
   expect(fireEvent.keyDown(row, {key: "ArrowLeft"})).toBe(false);
   expect(label.scrollLeft).toBe(0);
-});
-
-it("attributes actions only to explicit task identities and retains recorded provenance", () => {
-  const item: DurableTaskActivity = {kind: "durable_task_transfer_progress", progress: {activity_id: DURABLE_TASK_IDS[0], durable_task_id: DURABLE_TASK_IDS[0],
-    source_turn_id: null, operation: "capture", phase: "uploading", provider: null, model: null, completed: 1, total: 2}};
-  const turns = [evt(), evt({durableTaskActivity: {items: [item, {...item, progress: {...item.progress, durable_task_id: null}}]}})];
-  const history = workActivity(turns, DURABLE_TASK_IDS[0]);
-  expect(history.items).toEqual([item]);
-  const recent = {...item, progress: {...item.progress, sequence: 1, phase: "saved" as const}};
-  expect(workActivity([...turns, evt({durableTaskActivity: {items: [recent]}})], DURABLE_TASK_IDS[0]).items).toEqual([recent]);
-  expect(workActivity(turns, DURABLE_TASK_IDS[1])).toEqual({items: []});
-
 });
 
 it("explains saved dependencies without inventing a next action from status", () => {
