@@ -189,4 +189,19 @@ fn beat_inputs_healthy_checks_closing_capability_and_selftest_bounds() {
         ..super::NO_REPORT
     };
     assert!(!cordon::beat_inputs_healthy(&bad_selftest, None));
+    assert!(cordon::healthy(
+        &super::NO_REPORT,
+        None,
+        crate::reconcile::Verdict::Healthy
+    ));
+    assert!(!cordon::healthy(
+        &super::NO_REPORT,
+        None,
+        crate::reconcile::Verdict::Degraded { reason: "failed" }
+    ));
+    assert!(!cordon::healthy(
+        &closing,
+        None,
+        crate::reconcile::Verdict::Healthy
+    ));
 }

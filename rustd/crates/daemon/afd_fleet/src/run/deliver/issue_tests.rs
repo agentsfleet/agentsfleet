@@ -121,3 +121,54 @@ async fn best_effort_context_loaders_degrade_cleanly_when_shared_pool_is_unreach
     );
     conn.release();
 }
+
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn shared_pool_context_loaders_degrade_cleanly_when_pool_is_unreachable() {
+    use super::super::ContextConn;
+    use crate::run::test_dead;
+
+    let mut plane = test_dead::plane();
+    let shared = plane.runs.pool().clone();
+    plane.memories = afd_memory::Memories::new(shared.clone(), af_crypto::entropy::Entropy::new());
+    plane.thread = std::sync::Arc::new(crate::run::history::Conversations::new(shared));
+    let checked = dead_checked();
+    let mut conn = ContextConn::new(plane.runs.pool());
+    assert!(
+        plane
+            .window_for(&mut conn, &checked.acquired)
+            .await
+            .is_none()
+    );
+    assert_eq!(
+        plane
+            .assignment_history_on(&mut conn, &checked, false, None)
+            .await,
+        Vec::new()
+    );
+}
+
+#[cfg(feature = "test-util")]
+#[tokio::test]
+#[expect(
+    clippy::expect_used,
+    reason = "integration unit test fails loudly on unmet preconditions"
+)]
+async fn test_integration_context_conn_reuses_and_hands_off_connection() {
+    use afd_db::config::DbRole;
+    use afd_db::test_util::TestDatabase;
+
+    use super::super::ContextConn;
+
+    let lane = TestDatabase::shared();
+    let db = lane.open(DbRole::Api, &[]).await;
+    let before = db.acquires();
+    let mut conn = ContextConn::new(&db);
+    let _ = conn.get().await.expect("lazy acquire");
+    let taken = conn.take_or_acquire().await.expect("hand off existing");
+    conn.put(taken);
+    conn.release();
+    assert_eq!(db.acquires() - before, 1);
+    db.close().await;
+    lane.cleanup().await;
+}

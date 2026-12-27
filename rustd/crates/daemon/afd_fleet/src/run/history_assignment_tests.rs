@@ -76,3 +76,63 @@ async fn a_task_or_non_question_continuation_never_acquires_a_connection() {
         "continuation with no question answer must not touch the pool: {failures:?}"
     );
 }
+
+#[derive(Debug)]
+struct StubThread;
+
+#[async_trait::async_trait]
+impl crate::run::history::Thread for StubThread {
+    async fn finished_before(
+        &self,
+        _workspace: &af_core::id::Uuid7,
+        _fleet: &af_core::id::Uuid7,
+        _at: &crate::run::history::Cursor,
+        _after_sequence: Option<i64>,
+        _limit: i64,
+    ) -> crate::Result<Vec<crate::run::history::FinishedTurn>> {
+        Ok(Vec::new())
+    }
+
+    async fn calls_of_turns(
+        &self,
+        _workspace: &af_core::id::Uuid7,
+        _fleet: &af_core::id::Uuid7,
+        _turns: &[af_core::id::Uuid7],
+        _max_bytes: usize,
+    ) -> crate::Result<Vec<crate::run::history::CallRow>> {
+        Ok(Vec::new())
+    }
+
+    fn page_turns(&self) -> i64 {
+        1
+    }
+}
+
+#[tokio::test]
+async fn default_thread_reports_no_shared_pool_page_size() {
+    use crate::run::history::{Cursor, Thread as _};
+    let store = StubThread;
+    let id = test_dead::id(1);
+    let cursor = Cursor {
+        created_at: jiff::Timestamp::UNIX_EPOCH,
+        turn_id: id.clone(),
+    };
+    assert_eq!(format!("{store:?}"), "StubThread");
+    assert_eq!(store.page_turns(), 1);
+    assert_eq!(
+        store.page_turns_for_pool(&afd_db::test_util::unreachable_db()),
+        None
+    );
+    assert!(
+        store
+            .finished_before(&id, &id, &cursor, None, 1)
+            .await
+            .is_ok_and(|rows| rows.is_empty())
+    );
+    assert!(
+        store
+            .calls_of_turns(&id, &id, &[], 1)
+            .await
+            .is_ok_and(|rows| rows.is_empty())
+    );
+}
