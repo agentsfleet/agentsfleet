@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AiAppIcon } from "./ai-app-icon";
+import { AiAppIcon, AiAppMarks } from "./ai-app-icon";
 import { expect, it } from "vitest";
 import { AI_APPS, aiAppValue, publishedResource, readResource } from "./ai-setup";
 
@@ -36,6 +36,8 @@ it("reads chunked discovery within the OAuth response limit", async () => {
 });
 
 it("every app has an icon alongside its visible name", () => {
+  const marks = renderToStaticMarkup(createElement(AiAppMarks, {}));
+  expect(marks.match(/<circle/g)).toHaveLength(3);
   for (const {id} of AI_APPS) {
     const icon = renderToStaticMarkup(createElement(AiAppIcon, {app: id}));
     expect(icon).toContain("<svg");

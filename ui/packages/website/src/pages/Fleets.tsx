@@ -1,5 +1,5 @@
 import { Button, DisplayLG, DisplayXL } from "@agentsfleet/design-system";
-import { AiAppIcon } from "@agentsfleet/design-system/ai-app-icon";
+import { AiAppIcon, AiAppMarks } from "@agentsfleet/design-system/ai-app-icon";
 import { AI_APPS, SETUP_PROMPT } from "@agentsfleet/design-system/ai-setup";
 import { CopyIcon } from "@phosphor-icons/react/dist/ssr/Copy";
 import { TerminalWindowIcon } from "@phosphor-icons/react/dist/ssr/TerminalWindow";
@@ -12,8 +12,9 @@ export default function Fleets({ signup = DEFAULT_WAITLIST_URL }: { signup?: str
       <header className="guide-intro">
         <img src="/illustrations/guffy.webp" width="100" height="100" alt="" />
         <DisplayXL>Talk to your fleet from your AI app</DisplayXL>
-        <p className="lead">Paste this prompt into your coding agent. Sign in, choose a fleet and get its first reply.</p>
+        <p className="lead">Paste the prompt into your AI app. Sign in, choose a fleet and get its first reply.</p>
         <div className="setup-prompt">
+          <AiAppMarks />
           <p>{SETUP_PROMPT}</p>
           <CopyAction label="Copy setup prompt" success="Setup prompt copied — paste into your agent" />
         </div>
@@ -32,7 +33,7 @@ function WorkspaceGuide({signup}: {signup: string}) {
     <>
       <section>
         <DisplayLG>Building your own integration?</DisplayLG>
-          <p>The workspace API below uses separate credentials. Keep them out of chats and MCP settings.</p>
+        <p>The workspace API below uses separate credentials. Keep them out of chats and MCP settings.</p>
         <p>
           Need a workspace? Ask your teammate to open{" "}
           <a href={signup} data-source="agent_guide_signup" target="_blank" rel="noopener noreferrer">{SIGNUP_LABEL}</a>{" "}
@@ -80,7 +81,6 @@ function ManualSetup() {
   return (
     <details id="manual">
       <summary>Manual setup</summary>
-      <p>Use this if your app asks for a Model Context Protocol (MCP) server URL or cannot run setup prompts.</p>
       <div data-options="" hidden>
         <fieldset className="app-choices">
           <legend>Choose your app</legend>
@@ -95,8 +95,8 @@ function ManualSetup() {
       </div>
       <p data-fallback="">Run <code>agentsfleet ai-apps</code> in the terminal to see the published address. If your server has no address, AI app access is unavailable.</p>
 
-      <p>Check the app name, identity source, destination and permissions. Deny unexpected requests.
-        Then ask your app to list your fleets. Choose one and ask it “What can you help me with?”</p>
+      <p>Before you approve, check the app’s name, who identified it and where access goes. Deny unexpected requests.</p>
+      <p>Ask your app to list your fleets. Choose one and ask it “What can you help me with?”</p>
       <details>
         <summary>Instructions for coding agents</summary>
         <p>Use browser sign-in for the hosted MCP service. Do not ask for an API key or install a command-line tool.

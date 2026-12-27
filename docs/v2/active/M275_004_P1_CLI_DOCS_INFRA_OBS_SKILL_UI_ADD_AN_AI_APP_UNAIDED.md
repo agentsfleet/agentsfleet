@@ -378,3 +378,7 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 03:02 PM IST (09:32 AM UTC)): "once you have the webiste page show a sample" — context: Show the rendered website, including installer placement.
 - > Owner (Indy, Dec 27, 2026: 03:21 PM IST (09:51 AM UTC)): "why not use icons? i think that is how everyone does?" — context: Manual setup should make the choices recognizable.
 - > Owner (Indy, Dec 27, 2026: 03:21 PM IST (09:51 AM UTC)): "avoid selection combo?" — context: Use visible icon choices and one selected copy value on the website and dashboard.
+- > Owner (Indy, Dec 27, 2026: 03:55 PM IST (10:25 AM UTC)): "make it like what clerk had done with icons of agent harnesses" — context: Group recognizable app marks next to the copy action.
+- > Owner (Indy, Dec 27, 2026: 03:55 PM IST (10:25 AM UTC)): "and the design needs to be polished well spaced and alinged, its not very good." — context: Refine spacing and alignment, including the manual setup panel.
+- > Owner (Indy, Dec 27, 2026: 03:55 PM IST (10:25 AM UTC)): "and the design you showed me above has mcp.example.com which is incorrect?" — context: Preview with the verified development address. Retain discovery as the only source in product code.
+- > Owner (Indy, Dec 27, 2026: 03:58 PM IST (10:28 AM UTC)): "also would the documentation (docs) repo will need an update too? use the inspiration from others to do so" — context: Prepare the companion guide, linked from the docs home and CLI, with one setup prompt, per-app alternatives and a first reply check. Publish only after real sign-ins.

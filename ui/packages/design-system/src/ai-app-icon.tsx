@@ -69,3 +69,22 @@ export function AiAppIcon({ app }: {app: AiApp}) {
     <path fillRule="evenodd" clipRule="evenodd" d={d} />
   </svg>;
 }
+
+// One decorative mark for the single prompt action. The app choices below
+// Manual setup use separate, labeled controls.
+export function AiAppMarks({className}: {className?: string}) {
+  return <svg aria-hidden="true" data-app-marks="" width="76" height="34" viewBox="0 0 76 34" className={className}>
+    <g transform="translate(59 17)">
+      <circle r="16" fill="#17191a" stroke="white" strokeWidth="2" />
+      <path fill="white" transform="translate(-10 -10) scale(.8333)" fillRule="evenodd" d={marks.cursor.d} />
+    </g>
+    <g transform="translate(38 17)">
+      <circle r="16" fill="#087b67" stroke="white" strokeWidth="2" />
+      <path fill="white" transform="translate(-10 -10) scale(.8333)" fillRule="evenodd" d={marks.chatgpt.d} />
+    </g>
+    <g transform="translate(17 17)">
+      <circle r="16" fill="#d97757" stroke="white" strokeWidth="2" />
+      <path fill="white" transform="translate(-10 -10) scale(.8333)" fillRule="evenodd" d={marks.claude.d} />
+    </g>
+  </svg>;
+}

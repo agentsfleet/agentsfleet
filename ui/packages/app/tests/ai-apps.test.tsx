@@ -68,13 +68,13 @@ it("the setup event carries only the app", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({resource})));
   try {
     const basic = view();
-    fireEvent.click(await screen.findByRole("button", {name: "Connect your AI agent"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Copy prompt — Connect your AI agent"}));
     expect(await screen.findByText(/Couldn’t copy/)).toBeTruthy();
     expect(screen.getByText(prompt)).toBeTruthy();
     expect(captureProductEvent).not.toHaveBeenCalled();
     basic.unmount();
     view();
-    fireEvent.click(await screen.findByRole("button", {name: "Connect your AI agent"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Copy prompt — Connect your AI agent"}));
     expect(await screen.findByText(/Setup prompt copied/)).toBeTruthy();
     expect(write).toHaveBeenLastCalledWith(prompt);
     expect(captureProductEvent).toHaveBeenCalledWith("ai_app_setup_used", {app: "other"});
@@ -88,7 +88,7 @@ it("the setup event carries only the app", async () => {
     expect(write).toHaveBeenLastCalledWith('"agentsfleet": {"url": "' + resource + '"}');
     fireEvent.click(screen.getByRole("button", {name: "Claude Code"}));
     expect(screen.getByText("Copy command")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", {name: "Connect your AI agent"}));
+    fireEvent.click(screen.getByRole("button", {name: "Copy prompt — Connect your AI agent"}));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(write).toHaveBeenCalledTimes(4);
     expect(captureProductEvent).toHaveBeenCalledTimes(3);

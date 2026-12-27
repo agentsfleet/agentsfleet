@@ -5,23 +5,39 @@ import {
   Button, Popover, PopoverContent, PopoverTrigger,
   Tooltip, TooltipContent, TooltipTrigger,
 } from "@agentsfleet/design-system";
-import { AiAppIcon } from "@agentsfleet/design-system/ai-app-icon";
+import { AiAppIcon, AiAppMarks } from "@agentsfleet/design-system/ai-app-icon";
 import { AI_APPS, SETUP_PROMPT, aiAppValue, type AiApp } from "@agentsfleet/design-system/ai-setup";
-import { CopyIcon } from "@phosphor-icons/react/ssr";
+import { ArrowRightIcon, CheckCircleIcon, CopyIcon } from "@phosphor-icons/react/ssr";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 
 const COPY_LABEL = "Connect your AI agent";
+const COPY_FAILURE = "Couldn’t copy. Select the text and copy it yourself.";
 
 export default function SetupControls({resource, inline}: {
   resource: string; inline?: boolean;
 }) {
-  if (inline) return <div className="flex flex-wrap items-center gap-x-sm text-label text-muted-foreground">
-    Ask a fleet from your AI app.
-    <SetupAction resource={resource} inline />
-    <SetupAction resource={resource} inline manual />
+  if (inline) return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body-sm">
+    <span>Ask a fleet from your AI app</span>
+    <div className="flex flex-wrap items-center gap-x-4">
+      <SetupAction resource={resource} inline />
+      <SetupAction resource={resource} inline manual />
+    </div>
   </div>;
-  return <SetupAction resource={resource} />;
+  return <div className="@container/setup">
+    <SetupAction resource={resource} />
+  </div>;
+}
+
+function SidebarAction() {
+  return <>
+    <span className="flex w-full max-w-12 shrink-0 items-center @min-[176px]/setup:max-w-16">
+      <AiAppMarks className="!h-auto !w-full" />
+    </span>
+    <span className="hidden items-center gap-2 @min-[176px]/setup:flex">
+      Copy prompt <CopyIcon aria-hidden="true" />
+    </span>
+  </>;
 }
 
 function useSetupCopy() {
@@ -30,7 +46,7 @@ function useSetupCopy() {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      setStatus("Couldn’t copy. Select the text and copy it yourself.");
+      setStatus(COPY_FAILURE);
       return;
     }
     setStatus(message);
@@ -52,9 +68,10 @@ function SetupAction({resource, inline, manual = false}: {
   const label = app.id === "cursor" ? "Copy configuration" : app.id === "claude_code" ? "Copy command" : "Copy server URL";
 
   const trigger = <PopoverTrigger asChild>
-    <Button type="button" variant={inline ? "link" : "ghost"}
-      aria-label={manual ? "Manual setup" : inline ? "Copy setup prompt" : COPY_LABEL}
-      className={inline ? "ph-no-capture px-0 text-label" : "ph-no-capture size-11 max-w-full self-center px-0 md:w-12 md:self-start [&_svg]:size-5"}
+    <Button type="button" variant={inline ? "link" : "outline"}
+      aria-label={manual ? "Manual setup" : inline ? "Copy setup prompt" : `Copy prompt — ${COPY_LABEL}`}
+      className={inline ? "ph-no-capture px-0 text-label" :
+        "ph-no-capture min-h-11 w-full gap-0 rounded-full border-transparent bg-transparent px-0 py-0 text-label @min-[176px]/setup:justify-between @min-[176px]/setup:border-border @min-[176px]/setup:bg-card @min-[176px]/setup:pr-3 @min-[176px]/setup:pl-1.5"}
       onClick={() => {
         if (open) return;
         setDetails(manual);
@@ -62,7 +79,7 @@ function SetupAction({resource, inline, manual = false}: {
         setApp(AI_APPS[0]);
         if (!manual) void copy(prompt, "other", "Setup prompt copied — paste into your agent");
       }}>
-      {inline ? (manual ? "Manual setup" : "Copy setup prompt") : <CopyIcon aria-hidden="true" />}
+      {inline ? (manual ? "Manual setup" : "Copy setup prompt") : <SidebarAction />}
     </Button>
   </PopoverTrigger>;
 
@@ -71,25 +88,31 @@ function SetupAction({resource, inline, manual = false}: {
       <TooltipTrigger asChild>{trigger}</TooltipTrigger>
       <TooltipContent side="right">{COPY_LABEL}</TooltipContent>
     </Tooltip>}
-    <PopoverContent aria-label="AI app setup" className="ph-no-capture grid max-h-[var(--radix-popover-content-available-height)] w-80 gap-md overflow-y-auto">
-      <output className="empty:hidden">{status}</output>
+    <PopoverContent aria-label="AI app setup" align={inline ? "center" : "start"} sideOffset={10}
+      className="ph-no-capture grid max-h-[var(--radix-popover-content-available-height)] w-[23rem] gap-4 overflow-y-auto rounded-2xl p-4">
       {details && <>
         <AppChoices selected={app.id} choose={item => {setApp(item); setStatus("");}} />
-        <p>{app.hint}</p>
+        <p className="leading-relaxed text-muted-foreground">{app.hint}</p>
       </>}
-      <code className="select-all rounded-sm bg-muted p-sm font-mono text-label wrap-anywhere">{value}</code>
-      {details ? <Button type="button" variant="outline" onClick={() => void copy(value, app.id, "Copied")}>
+      <output className="flex items-start gap-2 font-medium leading-normal empty:hidden">
+        {status && status !== COPY_FAILURE && <CheckCircleIcon aria-hidden="true" size={18} className="mt-px shrink-0 text-primary" />}
+        {status}
+      </output>
+      <code className="select-all rounded-lg border border-border bg-muted p-3 font-mono text-label leading-relaxed wrap-anywhere">{value}</code>
+      {details ? <Button type="button" onClick={() => void copy(value, app.id, "Copied")}>
         <CopyIcon aria-hidden="true" />{label}
-      </Button> : <Button type="button" variant="outline" onClick={() => {setDetails(true); setStatus("");}}>Manual setup</Button>}
+      </Button> : <Button type="button" variant="outline" onClick={() => {setDetails(true); setStatus("");}}>
+        Manual setup <ArrowRightIcon aria-hidden="true" />
+      </Button>}
     </PopoverContent>
   </Popover>;
 }
 
 function AppChoices({selected, choose}: {selected: AiApp; choose: (item: typeof AI_APPS[number]) => void}) {
-  return <fieldset className="grid min-w-0 grid-cols-3 gap-xs">
-    <legend className="sr-only">AI app</legend>
+  return <fieldset className="grid min-w-0 grid-cols-3 gap-2">
+    <legend className="mb-3 text-body font-semibold">Choose your app</legend>
     {AI_APPS.map(item => <Button key={item.id} type="button" aria-pressed={selected === item.id}
-      variant="outline" className="h-auto min-h-11 flex-col gap-xs whitespace-normal px-0 py-sm text-label leading-label aria-pressed:border-foreground aria-pressed:bg-muted"
+      variant="outline" className="h-auto min-h-16 flex-col gap-1.5 whitespace-normal rounded-xl px-0 py-2 text-label leading-label aria-pressed:border-primary aria-pressed:bg-muted aria-pressed:ring-1 aria-pressed:ring-primary [&_svg]:size-5"
       onClick={() => choose(item)}>
       <AiAppIcon app={item.id} />{item.name}
     </Button>)}

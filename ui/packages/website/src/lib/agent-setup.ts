@@ -9,8 +9,10 @@ export function bindSetup(root: Document) {
       if (!text || !status) return;
       try {
         await navigator.clipboard.writeText(text);
+        button.removeAttribute("data-copy-error");
         status.textContent = button.getAttribute("data-copy");
       } catch {
+        button.setAttribute("data-copy-error", "");
         status.textContent = "Couldn’t copy. Select the text and copy it yourself.";
       }
     };
