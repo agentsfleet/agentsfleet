@@ -20,5 +20,4 @@ const RunnerRunSchema = z.object({
 export const RunnerRunsSchema = z.object({
   items: z.array(RunnerRunSchema), total: count.nullable(), next_cursor: z.string().nullable(),
 });
-export type RunnerRun = z.infer<typeof RunnerRunSchema>;
 export type RunnerRunResponse = z.infer<typeof RunnerRunsSchema>;

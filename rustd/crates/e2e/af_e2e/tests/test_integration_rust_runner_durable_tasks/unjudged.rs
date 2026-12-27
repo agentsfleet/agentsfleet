@@ -86,7 +86,7 @@ impl AgentEngine for WaitingJudge {
         };
         self.inner
             .run(AgentRun {
-                uploads: &[],
+                workspace: afr_agent::PreparedWorkspace::default(),
                 verbs: &verbs,
                 ..run
             })

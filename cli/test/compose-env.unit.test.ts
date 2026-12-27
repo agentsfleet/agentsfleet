@@ -3,8 +3,8 @@
 // ~5s on a PostHog flush when the runner is offline; the CLI's own consent
 // resolver decides here whether that default still turns telemetry off.
 
-import { rmSync } from "node:fs";
-import { afterEach, describe, expect, test } from "bun:test";
+import fs, { rmSync } from "node:fs";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { STATE_DIR_ENV } from "../src/constants/env.ts";
 import { getEffectiveConsent } from "../src/services/telemetry/consent.ts";
@@ -38,4 +38,12 @@ describe("composeEnv's telemetry default", () => {
     expect(env[TELEMETRY_DISABLED_ENV]).toBe(TELEMETRY_ENABLED);
     expect(getEffectiveConsent(null, env)).toBe("granted");
   });
+});
+
+test("an explicit state directory does not allocate a discarded temporary directory", () => {
+  const allocate = spyOn(fs, "mkdtempSync");
+  try {
+    expect(composeEnv({ [STATE_DIR_ENV]: "/test-state" })[STATE_DIR_ENV]).toBe("/test-state");
+    expect(allocate).not.toHaveBeenCalled();
+  } finally { allocate.mockRestore(); }
 });

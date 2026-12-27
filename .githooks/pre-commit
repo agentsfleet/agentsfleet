@@ -2,34 +2,6 @@
 # Pre-commit: reject partial staging, run gitleaks, then run scoped checks
 # scoped to the changed surfaces.
 #
-# Stage shape:
-#   1. reject files with staged and unstaged edits
-#   2. orly gate work                 (serial — branch shape and declared
-#                                       commands, no test execution)
-#   3. gitleaks --staged              (serial, always), then the
-#      .gitleaks.toml self-test
-#   4. classify staged files by surface
-#   5. run one parallel Make graph plus the direct auth test
-#
-# Surfaces:
-#   - lint-source             (sgconfig.yml, .ast-grep/*, *.rs, tests/fixtures/*, scripts/*.py,
-#                               scripts/*.sh, .github/*, Makefile, make/*.mk, playbooks/*,
-#                               deploy/*, public/*, src/* — the ast-grep
-#                               source rules, under a second; lint-app,
-#                               lint-design-system and lint-cli depend on it)
-#   - lint-website            (ui/packages/website/*)
-#   - lint-app                 (ui/packages/app/*, design-system/* triggers both)
-#   - lint-design-system       (ui/packages/design-system/*)
-#   - lint-cli                 (cli/*)
-#   - lint-shell               (scripts/*.sh)
-#   - check-gh-actions-valid   (.github/workflows/*, Makefile, make/*.mk)
-#   - check-playbooks          (playbooks/*, deploy/* — the full gate: static
-#                               analysis + the 21 regression suites + refs)
-#   - check-playbooks-refs     (.github/workflows/*, Makefile, make/*.mk —
-#                               ref integrity only, ~1s. A
-#                               Makefile edit can re-point a playbooks/ path
-#                               but cannot change a playbook's behaviour.)
-#
 # `lint-rustd` is NOT here. It is `cargo clippy -D warnings` over the whole
 # workspace, and it was the single most expensive thing a commit could trigger:
 # 36s to 3m16s per commit, measured across six commits on one branch. That is a
@@ -150,10 +122,6 @@ while IFS= read -r f; do
   [ -z "$f" ] && continue
   case "$f" in
     *.rs|rustd/*)
-      # Deliberately routes to NOTHING at commit time — an arm rather than an
-      # absence, so somebody looking for the Rust lane reads why it is not here
-      # instead of concluding it was forgotten. See the header note: clippy is
-      # pre-push's now. The ast-grep source rules are not clippy.
       needs_lint_source=1
       staged_rustd=1 ;;
     sgconfig.yml|.ast-grep/*)
@@ -222,19 +190,6 @@ if [ "$any_needed" -eq 0 ]; then
 fi
 
 # --- Scoped checks -----------------------------------------------------------
-# One Make graph lets shared prerequisites run once. The auth portability test
-# has no Make target, so it runs beside that graph.
-pids=()
-names=()
-
-launch() {
-  local name="$1"; shift
-  echo "→ $name: $*"
-  "$@" &
-  pids+=("$!")
-  names+=("$name")
-}
-
 make_targets=()
 [ "$needs_lint_source"         = 1 ] && make_targets+=(lint-source)
 [ "$needs_lint_website"        = 1 ] && make_targets+=(lint-website)
@@ -246,32 +201,6 @@ make_targets=()
 [ "$needs_check_playbooks"      = 1 ] && make_targets+=(check-playbooks)
 [ "$needs_check_playbooks_refs" = 1 ] && make_targets+=(check-playbooks-refs)
 
-# The plan, before anything runs: a developer who knows which targets were
-# selected can tell "still going" from "picked the wrong surface".
-if [ "${#make_targets[@]}" -gt 0 ]; then
-  echo "  targets: ${make_targets[*]}"
-fi
-
-graph_started_at="$(date +%s)"
-[ "${#make_targets[@]}" -gt 0 ] && launch make-graph make -j "${make_targets[@]}"
-
-failed_names=()
-for i in "${!pids[@]}"; do
-  if ! wait "${pids[$i]}"; then
-    failed_names+=("${names[$i]}")
-  fi
-done
-if [ "${#pids[@]}" -gt 0 ] && [ "${#failed_names[@]}" -eq 0 ]; then
-  echo "✓ make-graph ($(since "$graph_started_at"))"
-fi
-
-if [ "${#failed_names[@]}" -gt 0 ]; then
-  echo "✗ pre-commit: failed lanes — ${failed_names[*]} (after $(since "$hook_started_at"))"
-  exit 1
-fi
-
+echo "  targets: ${make_targets[*]}"
+step make-graph make -j "${make_targets[@]}" </dev/null || exit 1
 echo "✔ pre-commit passed in $(since "$hook_started_at")"
-
-# Force exit 0 even if a stray short-circuit ended on a falsy test (bash
-# `[ X -eq 1 ] && { … }` final-statement quirk under set -e).
-exit 0

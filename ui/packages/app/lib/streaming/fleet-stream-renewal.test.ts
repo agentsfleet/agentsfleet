@@ -1,4 +1,3 @@
-// Vitest is the app's coverage runner; approved for this change.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FakeEventSource } from "@/tests/helpers/fake-event-source";
 import { FRAME_KIND } from "@/lib/api/turns-types";

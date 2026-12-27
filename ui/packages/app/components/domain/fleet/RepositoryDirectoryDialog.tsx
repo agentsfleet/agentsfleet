@@ -74,8 +74,6 @@ function RepositoryDirectoryBody({
   const loadMoreController = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    loadMoreController.current?.abort();
-    loadMoreController.current = null;
     const controller = new AbortController();
     setDirectory({ kind: "loading" });
     setSearchResults(null);

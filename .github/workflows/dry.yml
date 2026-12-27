@@ -16,28 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup-bun-playwright
         with:
-          bun-version-file: package.json
-      - name: Install website dependencies
-        run: bun install --frozen-lockfile
-        working-directory: ui/packages/website
-      - name: Restore Playwright browser cache
-        id: playwright-cache-website
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-website-${{ hashFiles('bun.lock', 'ui/packages/website/package.json') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-website-
-      - name: Install Playwright browsers
-        run: |
-          if [ "${{ steps.playwright-cache-website.outputs.cache-hit }}" = "true" ]; then
-            bunx --bun --no-install playwright install chromium
-          else
-            bunx --bun --no-install playwright install --with-deps chromium
-          fi
-        working-directory: ui/packages/website
+          working-directory: ui/packages/website
+          cache-prefix: playwright-website
+          lock-file: bun.lock
       - name: Run website dry Playwright lane
         run: make dry-website
 
@@ -50,28 +33,11 @@ jobs:
         shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup-bun-playwright
         with:
-          bun-version-file: package.json
-      - name: Install app dependencies
-        run: bun install --frozen-lockfile
-        working-directory: ui/packages/app
-      - name: Restore Playwright browser cache
-        id: playwright-cache-app
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-app-${{ hashFiles('bun.lock', 'ui/packages/app/package.json') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-app-
-      - name: Install Playwright browsers
-        run: |
-          if [ "${{ steps.playwright-cache-app.outputs.cache-hit }}" = "true" ]; then
-            bunx --bun --no-install playwright install chromium
-          else
-            bunx --bun --no-install playwright install --with-deps chromium
-          fi
-        working-directory: ui/packages/app
+          working-directory: ui/packages/app
+          cache-prefix: playwright-app
+          lock-file: bun.lock
       - name: Load Clerk dev keys from 1Password
         uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
         with:
@@ -89,6 +55,16 @@ jobs:
   dry:
     runs-on: ubuntu-latest
     needs: [dry-website, dry-app]
+    if: ${{ !cancelled() }}
     steps:
-      - name: All dry lanes green
-        run: echo "All dry lanes passed"
+      - name: Require success from every dependency
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          test -n "$RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "Dependency results: $RESULTS" >&2
+              exit 1
+            fi
+          done

@@ -279,6 +279,7 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
         &scope,
         Vec::new(),
         jiff::Timestamp::UNIX_EPOCH,
+        None,
     )
     .await
     .expect("empty mutations short-circuit");

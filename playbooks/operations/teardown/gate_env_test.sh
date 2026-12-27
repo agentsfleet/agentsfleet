@@ -138,5 +138,48 @@ for gate_dir in "${GATE_DIRS[@]}"; do
   assert_accepted "${gate_dir}_accepts_prod" "$gate" prod
 done
 
+
+# Run only the read-only verifier, replacing both external commands.
+verify_result() {
+  local name="$1" expected="$2" output="$3" code="$4" url="$5"
+  local status=0
+  PATH="$work_dir/bin:$PATH" ALLOW_VAULT_READS=1 ENV=dev FAKE_URL="$url" \
+    RESULT="$output" DOCKER_STATUS="$code" \
+    bash "$SCRIPT_DIR/database/03_verify.sh" >"$work_dir/out" 2>&1 || status=$?
+  if [[ "$status" -eq "$expected" ]]; then
+    ok "$name"
+  else
+    bad "$name" "expected $expected, got $status"
+  fi
+}
+
+mkdir -p "$work_dir/bin"
+cat >"$work_dir/bin/op" <<'SH'
+#!/bin/sh
+case "$1" in
+  whoami) exit 0 ;;
+  read) echo "$FAKE_URL" ;;
+  *) exit 1 ;;
+esac
+SH
+cat >"$work_dir/bin/docker" <<'SH'
+#!/bin/sh
+cat >/dev/null
+case "$*" in
+  *ON_ERROR_STOP=1*) printf '%s\n' "$RESULT"; exit "$DOCKER_STATUS" ;;
+  *) echo "unchecked"; exit 0 ;;
+esac
+SH
+chmod +x "$work_dir/bin/op" "$work_dir/bin/docker"
+verify_result "empty database" 0 '0|0|0|7' 0 mock
+verify_result "missing connection" 1 '0|0|0|7' 0 ''
+verify_result "database query failed" 1 '0|0|0|7' 3 mock
+verify_result "user schema remains" 1 '1|0|0|7' 0 mock
+verify_result "user tables remain" 1 '0|4|0|7' 0 mock
+verify_result "public table remains" 1 '0|0|1|7' 0 mock
+verify_result "missing roles" 1 '0|0|0|0' 0 mock
+verify_result "missing query output" 1 '' 0 mock
+verify_result "unexpected query output" 1 'error' 0 mock
+
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

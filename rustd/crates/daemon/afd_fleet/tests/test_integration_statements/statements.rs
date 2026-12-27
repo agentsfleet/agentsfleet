@@ -70,6 +70,8 @@ async fn refusals_under_role(
     set_role_sql: &'static str,
     statements: impl IntoIterator<Item = (String, String)>,
 ) -> Vec<String> {
+    // A statement cached by the migrator would bypass preparation under this role.
+    connection.clear_cached_statements().await.unwrap();
     let mut tx = connection.begin().await.unwrap();
     sqlx::query(set_role_sql).execute(&mut *tx).await.unwrap();
     let mut refused = Vec::new();
@@ -123,9 +125,10 @@ fn sql_files(dir: &Path, found: &mut Vec<PathBuf>) {
 }
 
 /// The runtime statements: `.sql` files under each crate's `src/`.
-fn runtime_statements() -> Vec<PathBuf> {
+fn runtime_statements() -> Vec<(String, String)> {
+    let root = crates_root();
     let mut found = Vec::new();
-    for layer in children(&crates_root()) {
+    for layer in children(&root) {
         for src in children(&layer).into_iter().map(|krate| krate.join("src")) {
             if src.is_dir() {
                 sql_files(&src, &mut found);
@@ -133,28 +136,82 @@ fn runtime_statements() -> Vec<PathBuf> {
         }
     }
     found
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn test_every_sql_file_prepares() {
-    let files = runtime_statements();
-    assert!(
-        !files.is_empty(),
-        "no .sql file under any crate's src/; the walk is broken"
-    );
-
-    let (database, db) = migrated().await;
-    let mut connection = db.acquire().await.unwrap();
-    let on_disk: Vec<(String, String)> = files
         .iter()
         .map(|file| {
-            let name = file.strip_prefix(crates_root()).unwrap_or(file);
+            let name = file.strip_prefix(&root).unwrap_or(file);
             (
                 name.display().to_string(),
                 std::fs::read_to_string(file).unwrap(),
             )
         })
-        .collect();
+        .collect()
+}
+
+fn runs_as_memory(name: &str) -> bool {
+    let Some(path) = name.strip_prefix("daemon/afd_memory/src/") else {
+        return false;
+    };
+    // The window function and fleet access checks run as API callers.
+    path.starts_with("backend/hybrid/sql/")
+        || path.starts_with("ingest/sql/")
+        || path.starts_with("postgres/sql/")
+        || matches!(
+            path,
+            "sql/delete_entry_by_key.sql"
+                | "sql/search_own.sql"
+                | "sql/search_shared.sql"
+                | "sql/upsert_entry.sql"
+        )
+}
+
+async fn check_runtime_roles(
+    connection: &mut PgConnection,
+    on_disk: Vec<(String, String)>,
+    joined: Vec<(String, String)>,
+) {
+    // The migration suite separately exercises the table grants under each
+    // role. Here each statement must also parse under the role that runs it.
+    let (mem_statements, mut api_statements): (Vec<_>, Vec<_>) = on_disk
+        .into_iter()
+        .filter(|(name, _)| {
+            !name.starts_with("daemon/afd_db/src/migrate/")
+                && !name.starts_with("daemon/afd_db/src/test_util/")
+        })
+        .partition(|(name, _)| runs_as_memory(name));
+    for directory in ["backend/hybrid/sql/", "ingest/sql/", "postgres/sql/"] {
+        let prefix = format!("daemon/afd_memory/src/{directory}");
+        assert!(
+            mem_statements
+                .iter()
+                .any(|(name, _)| name.starts_with(&prefix)),
+            "{prefix} must be checked as memory_runtime"
+        );
+    }
+    api_statements.extend(joined);
+    for (role, statements) in [
+        ("SET LOCAL ROLE api_runtime", api_statements),
+        ("SET LOCAL ROLE memory_runtime", mem_statements),
+    ] {
+        let refused = refusals_under_role(connection, role, statements).await;
+        assert!(
+            refused.is_empty(),
+            "{} statements refused after {role}:\n{}",
+            refused.len(),
+            refused.join("\n")
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_every_sql_file_prepares() {
+    let on_disk = runtime_statements();
+    assert!(
+        !on_disk.is_empty(),
+        "no .sql file under any crate's src/; the walk is broken"
+    );
+
+    let (database, db) = migrated().await;
+    let mut connection = db.acquire().await.unwrap();
     let joined: Vec<(String, String)> = JOINED
         .iter()
         .map(|(name, sql)| ((*name).to_owned(), (*sql).to_owned()))
@@ -172,50 +229,7 @@ async fn test_every_sql_file_prepares() {
         refused.join("\n")
     );
 
-    // Every non-migrator statement must also PREPARE under its runtime role
-    // (`api_runtime` or `memory_runtime`), catching schema/function privilege drift.
-    let api_statements = on_disk
-        .iter()
-        .filter(|(name, sql)| {
-            let migrator = name.starts_with("daemon/afd_db/src/migrate/")
-                || name.starts_with("daemon/afd_db/src/test_util/");
-            let memory_only =
-                name.starts_with("daemon/afd_memory/") && sql.contains("memory.entries");
-            !(migrator || memory_only)
-        })
-        .chain(joined.iter())
-        .cloned();
-    let api_refused = refusals_under_role(
-        &mut connection,
-        "SET LOCAL ROLE api_runtime",
-        api_statements,
-    )
-    .await;
-    assert!(
-        api_refused.is_empty(),
-        "{} statements refused under api_runtime:\n{}",
-        api_refused.len(),
-        api_refused.join("\n")
-    );
-
-    let mem_statements = on_disk
-        .iter()
-        .filter(|(name, sql)| {
-            name.starts_with("daemon/afd_memory/") && sql.contains("memory.entries")
-        })
-        .cloned();
-    let mem_refused = refusals_under_role(
-        &mut connection,
-        "SET LOCAL ROLE memory_runtime",
-        mem_statements,
-    )
-    .await;
-    assert!(
-        mem_refused.is_empty(),
-        "{} statements refused under memory_runtime:\n{}",
-        mem_refused.len(),
-        mem_refused.join("\n")
-    );
+    check_runtime_roles(&mut connection, on_disk, joined).await;
 
     // The walk is only worth its green if it can go red: a statement naming a
     // dropped column is refused, and the refusal names it.

@@ -36,11 +36,10 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::{
     e2e::{PROVIDER, Scenario, unique_ids},
+    e2e_runner_tasks::settle_initial_turn,
     e2e_seed_keys::seed_tenant_key,
     test_integration_e2e_packed_cas::{
-        guest_engine::EmptyGuestEngine,
-        s3_server::S3Server,
-        seed::{seed_s3_custody, settle_initial_turn},
+        guest_engine::EmptyGuestEngine, s3_server::S3Server, seed::seed_s3_custody,
     },
     test_integration_tenant_registry::{mint_tenant_token, provider_granting},
 };

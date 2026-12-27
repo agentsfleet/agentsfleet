@@ -39,12 +39,15 @@ describe("fleets routes — detail header and summary", () => {
   });
 
   it.each([
-    ["fleet:read", false, false],
-    ["fleet:read access:read", false, true],
-    ["fleet:read schedule:read", true, false],
-    ["fleet:write schedule:write access:write", true, true],
-    ["fleet:read \tschedule:read \taccess:read", false, false],
-  ] as const)("sends only the lists %s can read to the chat, header and workspace", async (scopes, schedules, canReadAccess) => {
+    ["fleet:read", false, false, true],
+    ["fleet:read access:read", false, true, true],
+    ["fleet:read schedule:read", true, false, true],
+    ["fleet:write schedule:write access:write", true, true, true],
+    ["constructor fleet:admin  schedule:read", true, false, true],
+    [["fleet:read", "access:read", "schedule:read"], false, false, false],
+    ["fleet:read\nschedule:read", false, false, false],
+    ["fleet:read \tschedule:read \taccess:read", false, false, true],
+  ] as const)("sends only the lists %s can read to the chat, header and workspace", async (scopes, schedules, canReadAccess, canReadFleet) => {
     authMock.mockResolvedValue({getToken: vi.fn().mockResolvedValue("token_abc"), sessionClaims: {sub: "fleet-reader", scopes}});
     const restriction = {id: RESTRICTION_ID, namespace: "vault", name: "restricted-secret", created_at: "2026-11-24T10:00:00Z"};
     const trigger = {id: TRIGGER_ID, kind: "webhook", source: "readable-webhook", created_at: "2026-11-24T10:00:00Z"};
@@ -54,7 +57,7 @@ describe("fleets routes — detail header and summary", () => {
     const payload = JSON.stringify(page);
     expect(payload.includes(SCHEDULE.message)).toBe(schedules);
     expect(payload.includes(restriction.name)).toBe(canReadAccess);
-    expect(payload).toContain(trigger.source);
+    expect(payload.includes(trigger.source)).toBe(canReadFleet);
     expect(chatProps(page).schedules).toEqual(schedules ? [SCHEDULE] : []);
     expect(chatProps(page)).not.toHaveProperty("sources");
   });

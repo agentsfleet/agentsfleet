@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { INFERENCE_API } from "./admin-model-library-types";
 import { nanosSchema } from "./nanos";
 export { nanosSchema } from "./nanos";
 
@@ -26,13 +25,6 @@ export const priceSchema = z.object({
   output_nanos_per_mtok: nanosSchema,
   source_url: z.string().min(1),
   verified_at: instantSchema, conditions: z.string(),
-});
-export const inferenceSchema = z.object({
-  api: z.enum(INFERENCE_API), base_url: z.string().min(1),
-  dialect: z.string().min(1).optional(),
-  max_output_tokens: z.uint32().positive(),
-  /** The longest prompt, where the provider refuses one before the window is full. */
-  max_input_tokens: z.uint32().positive().optional(),
 });
 export type CatalogueMetadata = z.infer<typeof metadataSchema>;
 export type CataloguePrice = z.infer<typeof priceSchema>;

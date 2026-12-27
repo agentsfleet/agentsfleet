@@ -1,5 +1,4 @@
-//! Unit proofs for `afd_cron::testing` deterministic fake clock, fake scheduler,
-//! and fake liveness monitor (zero external containers, zero wall-clock sleeps).
+//! Deterministic clock and scheduler tests.
 
 #![cfg(feature = "test-util")]
 #![expect(
@@ -10,7 +9,7 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use afd_cron::testing::{FakeClock, FakeLivenessMonitor, FakeScheduler, LivenessEvent};
+use afd_cron::testing::{FakeClock, FakeScheduler};
 use afd_cron::{CancelCondition, TimerOutcome};
 use jiff::Timestamp;
 
@@ -170,46 +169,4 @@ fn verify_scheduler_edge_accessors(clock: &FakeClock, scheduler: &mut FakeSchedu
             )
             .is_none()
     );
-}
-
-#[test]
-fn fake_liveness_monitor_skips_reap_when_unarmed_and_ignores_unknown_runner_supersede() {
-    let start = Timestamp::constant(1_773_565_200, 0);
-    let clock = FakeClock::new(start);
-    let mut monitor = FakeLivenessMonitor::new(clock);
-    assert_eq!(monitor.reap_due(), [] as [Uuid7; 0]);
-    monitor.supersede_runner(&id("000000000099"));
-    monitor.drain_replica();
-    assert!(!monitor.reaper_armed());
-}
-
-#[test]
-fn fake_liveness_monitor_tracks_min_expiry_supersede_drain_and_silence() {
-    let start = Timestamp::constant(1_773_565_200, 0);
-    let clock = FakeClock::new(start);
-    let mut monitor = FakeLivenessMonitor::new(clock.clone());
-
-    let runner = id("000000000030");
-    let fleet = id("000000000031");
-    let short_run = id("000000000032");
-    let long_run = id("000000000033");
-
-    let short_exp = Timestamp::constant(1_773_565_203, 0);
-    let long_exp = Timestamp::constant(1_773_565_238, 0);
-    monitor.register_run(short_run.clone(), runner.clone(), fleet.clone(), short_exp);
-    monitor.register_run(long_run, runner.clone(), fleet.clone(), long_exp);
-    assert_eq!(monitor.earliest_expiry(), Some(short_exp));
-
-    monitor.supersede_runner(&runner);
-    monitor.drain_replica();
-    assert!(monitor.reaper_armed());
-
-    assert!(clock.advance(Duration::from_secs(3)) >= short_exp);
-    assert_eq!(monitor.reap_due(), vec![short_run]);
-    assert!(monitor.reaper_armed());
-
-    monitor.record_silence(std::slice::from_ref(&fleet));
-    assert!(monitor.events().iter().any(|event| {
-        matches!(event, LivenessEvent::ThreadWoken { fleet_id, .. } if fleet_id == &fleet)
-    }));
 }

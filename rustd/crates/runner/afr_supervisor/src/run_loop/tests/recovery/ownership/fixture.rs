@@ -94,6 +94,7 @@ impl Fixture {
             started: tokio::time::Instant::now(),
             timeline: Timeline::default(),
             share_base_oids: parking_lot::Mutex::default(),
+            overlay_results: OnceLock::new(),
             artifacts: parking_lot::Mutex::default(),
         })
     }

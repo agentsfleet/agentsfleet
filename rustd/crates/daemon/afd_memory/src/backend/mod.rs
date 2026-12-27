@@ -65,10 +65,17 @@ pub struct ScrubbedTurn {
     user_message: Clean<String>,
     assistant_message: Clean<String>,
     shared: bool,
-    /// When the turn settled, for one read back from the queue.
-    settled_at: Option<Timestamp>,
+    /// Only the worker can attach the current claim. Never persisted in the payload.
+    claim: Option<IngestClaim>,
     /// What the fleet's facts said that were forgotten while the turn waited.
     forgotten: Vec<Clean<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct IngestClaim {
+    job_id: Uuid7,
+    claimed_at: Timestamp,
+    settled_at: Timestamp,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -97,7 +104,7 @@ impl ScrubbedTurn {
             user_message: scrub.clean(user_message),
             assistant_message: scrub.clean(assistant_message),
             shared,
-            settled_at: None,
+            claim: None,
             forgotten: Vec::new(),
         }
     }
@@ -126,11 +133,19 @@ impl ScrubbedTurn {
         self.shared
     }
 
-    /// The same turn, settled at `at` rather than when it is read: a turn that
-    /// waited in the queue must not pass for news.
+    /// A queued turn keeps its original date and the claim that permits its writes.
     #[must_use]
-    pub(crate) const fn settled(mut self, at: Timestamp) -> Self {
-        self.settled_at = Some(at);
+    pub(crate) fn claimed(
+        mut self,
+        job_id: Uuid7,
+        claimed_at: Timestamp,
+        settled_at: Timestamp,
+    ) -> Self {
+        self.claim = Some(IngestClaim {
+            job_id,
+            claimed_at,
+            settled_at,
+        });
         self
     }
 
@@ -148,7 +163,9 @@ impl ScrubbedTurn {
 
     /// When the turn settled: now, unless it waited in the queue.
     pub(crate) fn settled_at(&self) -> Timestamp {
-        self.settled_at.unwrap_or_else(af_core::clock::now)
+        self.claim
+            .as_ref()
+            .map_or_else(af_core::clock::now, |claim| claim.settled_at)
     }
 
     pub(crate) fn to_persisted_json(&self) -> Result<String, serde_json::Error> {
@@ -175,7 +192,7 @@ impl ScrubbedTurn {
             user_message: empty.clean(parsed.user_message),
             assistant_message: empty.clean(parsed.assistant_message),
             shared: parsed.shared,
-            settled_at: None,
+            claim: None,
             forgotten: parsed
                 .forgotten
                 .into_iter()

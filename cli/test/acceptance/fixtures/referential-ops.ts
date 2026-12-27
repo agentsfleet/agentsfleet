@@ -1,80 +1,68 @@
-/**
- * Shared wire literals and the one owned assertion for the
- * referential-integrity acceptance slice.
- *
- * The exported `SUB_*` / `FLAG_*` / `ENV_*` consts exist so no spec in the
- * suite inlines a subcommand, flag, or credential env-var name (RULE UFS).
- * The env-var names mirror `cli/src/services/config.ts` and `cli/src/cli.ts`;
- * change them there and here in the same commit.
- *
- * `assertSecretDeleteDisjunction` is the slice's real logic — see its own
- * comment for the refused-versus-cascades rule it pins.
- *
- * Auth boundary worth knowing before adding a bearer-swap test here: an
- * `agt_a…` fleet key is NOT a control-plane credential. The tenant plane
- * (`rustd/crates/daemon/afd_auth/src/plane.rs`, whose `accepts` table is fed by the
- * prefix table in `credential.rs`) admits only an OpenID Connect (OIDC) JSON
- * Web Token (JWT), a tenant `agt_t` key or an `afc_` CLI credential, and
- * answers 401 otherwise; `agt_a` is not a class the daemon knows at all — it
- * was recognised only on the retired daemon's fleet-self integration-grant
- * path, which had no read-only Command-Line Interface (CLI) command and has
- * no successor here. So every control-plane CLI read performed with an
- * `agt_a` bearer is rejected at the auth boundary — before AND after the key
- * is revoked.
- */
-
-import assert from "node:assert/strict";
-
+import type { AuthContext } from "./native-api.ts";
 import type { RunResult } from "./cli.js";
-import type { ProviderSnapshot } from "./tenant-provider-ops.ts";
+import assert from "node:assert/strict";
+import { Schema } from "effect";
+import { tenantModelsRequest } from "./native-api.ts";
+import { isValidId } from "@src/lib/id";
+import { refusalCode } from "./negatives.ts";
 
-// A secret delete refused for referential reasons surfaces as a conflict
-// (HTTP_409); the alternative is a clean cascade (exit 0). Dropped the bare
-// `UZ-` alternative — it matched any UZ-* code, including unrelated ones.
-const CONFLICT_RE = /HTTP_409|\b409\b|conflict|in[_ -]?use|referenced/i;
-// `tenant provider show` flags a dangling credential reference via this marker
-// (per cli/src/commands/tenant/tenant.ts).
-const CREDENTIAL_MISSING = "credential_missing" as const;
-// secret-delete JSON envelope key + the success status it carries.
-const KEY_DELETE_STATUS = "status" as const;
-const STATUS_DELETED = "deleted" as const;
+const Catalogue = Schema.Struct({ models: Schema.Array(Schema.Struct({
+  id: Schema.NonEmptyString, provider: Schema.NonEmptyString,
+})) });
+const StoredEntry = Schema.Struct({
+  id: Schema.String.check(Schema.makeFilter(isValidId)), secret_ref: Schema.String, workspace_id: Schema.String, model_id: Schema.String,
+});
 
-/**
- * Discover-and-assert the secret-delete-under-reference disjunction so the
- * spec's `it` body stays thin (RULE: fn ≤ 50). `del` is the raw delete result;
- * `showProvider` re-reads the live posture; `providerMutated` says whether the
- * provider actually recorded a reference (only then is the posture re-checked).
- *
- *   REFUSED  : non-zero exit with a recognisable conflict; the provider still
- *              references the (still-present) secret.
- *   CASCADES : exit 0; the provider no longer hard-references a LIVE secret
- *              — the ref was dropped OR it dangles WITH a credential_missing
- *              flag. A silently-healthy posture pointing at a vanished secret is
- *              the one outcome rejected.
- */
-export async function assertSecretDeleteDisjunction(opts: {
-  readonly del: RunResult;
-  readonly secretName: string;
-  readonly providerMutated: boolean;
-  readonly showProvider: () => Promise<ProviderSnapshot>;
-}): Promise<void> {
-  const { del, secretName, providerMutated, showProvider } = opts;
-  if (del.code !== 0) {
-    assert.match(`${del.stdout}\n${del.stderr}`, CONFLICT_RE,
-      `refused delete had an unexpected error shape: ${del.stdout}\n${del.stderr}`);
-    if (providerMutated) {
-      const still = await showProvider();
-      assert.equal(still.secret_ref, secretName,
-        `refused delete must leave the provider reference intact: ${JSON.stringify(still)}`);
+const RegistryPage = Schema.Struct({
+  models: Schema.Array(Schema.Struct({ ...StoredEntry.fields, workspace_id: Schema.optionalKey(Schema.String) })),
+  next_cursor: Schema.NullOr(Schema.NonEmptyString),
+});
+
+export async function probeModel(run: (args: string[]) => Promise<RunResult>): Promise<string> {
+  const listed = await run(["models", "list", "--provider", "anthropic", "--advanced", "--json"]);
+  assert.equal(listed.code, 0, listed.stderr);
+  const page = Schema.decodeUnknownSync(Catalogue)(JSON.parse(listed.stdout));
+  const model = page.models.find((row) => row.provider === "anthropic");
+  assert.ok(model, "the referenced-secret scenario needs a priced Anthropic model");
+  return model.id;
+}
+
+// A committed POST can still return an unreadable reply. Only trust an ID
+// when the whole reference matches a credential created by this run.
+export async function removeOwnedEntry(context: AuthContext, secret: string, model: string): Promise<void> {
+  const cursors = new Set<string>();
+  let query = "";
+  for (;;) {
+    const page = Schema.decodeUnknownSync(RegistryPage)(await tenantModelsRequest(context, query, "GET"));
+    const entry = page.models.find(row => row.workspace_id === context.workspaceId &&
+      row.secret_ref === secret && row.model_id === model);
+    if (entry) {
+      await tenantModelsRequest(context, `/${entry.id}`, "DELETE");
+      return;
     }
-    return;
+    if (page.next_cursor === null) return;
+    assert.ok(!cursors.has(page.next_cursor), "model registry repeated a cursor");
+    cursors.add(page.next_cursor);
+    query = "?starting_after=" + encodeURIComponent(page.next_cursor);
   }
-  const status = (JSON.parse(del.stdout.trim() || "{}") as Record<string, unknown>)[KEY_DELETE_STATUS];
-  assert.equal(status, STATUS_DELETED, `unexpected secret delete status: ${del.stdout}`);
-  if (!providerMutated) return;
-  const after = await showProvider();
-  const danglingButFlagged = after.secret_ref === secretName && after.error === CREDENTIAL_MISSING;
-  const refDropped = after.secret_ref !== secretName;
-  assert.ok(danglingButFlagged || refDropped,
-    `cascading secret delete left an unflagged dangling provider reference: ${JSON.stringify(after)}`);
+}
+
+// The foreign key protects every registered credential. Never activate a
+// dummy key for the tenant just to exercise this constraint.
+export async function assertReferencedSecretProtected(
+  context: AuthContext, secret: string, model: string, remove: () => Promise<RunResult>,
+): Promise<void> {
+  const reference = { workspace_id: context.workspaceId, secret_ref: secret, model_id: model };
+  let ownedId: string | undefined;
+  try {
+    const { id, ...stored } = Schema.decodeUnknownSync(StoredEntry)(
+      await tenantModelsRequest(context, "", "POST", reference),
+    );
+    assert.deepEqual(stored, reference, "registered model did not match the requested reference");
+    ownedId = id;
+    assert.equal(refusalCode(await remove()), "UZ-VAULT-004");
+  } finally {
+    if (ownedId) await tenantModelsRequest(context, `/${ownedId}`, "DELETE");
+    else await removeOwnedEntry(context, secret, model);
+  }
 }

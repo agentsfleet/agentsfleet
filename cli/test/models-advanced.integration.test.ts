@@ -5,7 +5,7 @@ import { withMockApi, jsonResponse } from "./helpers-mock-api.ts";
 import { catalogueModel, cataloguePage } from "./helpers-catalogue.ts";
 
 test("models --advanced pages the inclusive catalogue without duplicating regular models", async () => {
-  await withAuthedStateDir({ workspaceId: "ws_models_advanced", sessionId: "session_models_advanced" }, async () => {
+  await withAuthedStateDir({ workspaceId: "ws_models_advanced" }, async () => {
     const paths: URL[] = [];
     const regular = catalogueModel("regular", "provider");
     const advanced = catalogueModel("advanced", "provider", { advanced: true });

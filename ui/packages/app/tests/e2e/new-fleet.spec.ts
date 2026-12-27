@@ -6,7 +6,6 @@ import { MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 
 // The probe mounts New fleet and the fleet page under a router that moves the
 // address bar; its server stands in for `POST W/fleets` and the new fleet's thread read.
-const CREATE_PATH = `/live/v1/workspaces/${WORKSPACE}/fleets`;
 const DIRECT_CREATE_PATH = `/v1/workspaces/${WORKSPACE}/fleets`;
 const MODELS_PATH = `/live/v1/workspaces/${WORKSPACE}/models`;
 const MESSAGE = "Triage the newest support tickets and draft replies for the duplicates.";

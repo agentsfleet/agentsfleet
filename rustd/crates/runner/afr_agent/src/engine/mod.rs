@@ -139,6 +139,15 @@ pub struct PreparedUpload {
     pub verified_bytes: Option<bytes::Bytes>,
 }
 
+/// Files and patch results prepared for the agent in the run's sandbox.
+#[derive(Debug, Default)]
+pub struct PreparedWorkspace<'run> {
+    /// Supervisor-prepared uploads (placement outcomes and verified current-turn bytes).
+    pub uploads: &'run [PreparedUpload],
+    /// Per-repository patch outcomes in the same order as the incoming overlays.
+    pub overlay_results: &'run [Vec<crate::OverlayOutcome>],
+}
+
 /// Everything one run is given.
 pub struct AgentRun<'run> {
     /// Optional live capture owner; absence cannot acknowledge a checkpoint.
@@ -151,8 +160,8 @@ pub struct AgentRun<'run> {
     pub prepared_durable_task: Option<&'run crate::PreparedDurableTask>,
     /// The run being run.
     pub run: &'run RunPayload<'run>,
-    /// Supervisor-prepared uploads (placement outcomes and verified current-turn bytes).
-    pub uploads: &'run [PreparedUpload],
+    /// What the supervisor made available before the first agent request.
+    pub workspace: PreparedWorkspace<'run>,
     /// The fleet's memory, loaded before the run started, and where a
     /// recall past it asks.
     pub memory: Seed<'run>,

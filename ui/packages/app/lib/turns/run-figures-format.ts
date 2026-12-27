@@ -10,7 +10,6 @@ const COMPACT_COUNT_FORMAT = new Intl.NumberFormat(LOCALE, { notation: "compact"
 const HOURS = unitFormat("hour");
 const MINUTES = unitFormat("minute");
 const SECONDS = unitFormat("second");
-const MILLISECONDS = unitFormat("millisecond");
 const MINUTES_PER_HOUR = 60;
 
 /** "12,400" */
@@ -31,12 +30,6 @@ export function formatElapsed(ms: number): string {
   return elapsedSeconds(seconds);
 }
 
-/** Reported run duration retains milliseconds; the live waiting clock stays quiet. */
-export function formatRunDuration(ms: number): string {
-  const duration = Number.isFinite(ms) ? Math.round(Math.max(0, ms)) : 0;
-  return duration < MS_PER_SECOND ? MILLISECONDS.format(duration) : elapsedSeconds(duration / MS_PER_SECOND);
-}
-
 function elapsedSeconds(seconds: number): string {
   const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
   const hours = Math.floor(minutes / MINUTES_PER_HOUR);
@@ -48,6 +41,6 @@ function elapsedSeconds(seconds: number): string {
   return shown.filter((unit) => unit !== null).join(" ");
 }
 
-function unitFormat(unit: "hour" | "minute" | "second" | "millisecond"): Intl.NumberFormat {
+function unitFormat(unit: "hour" | "minute" | "second"): Intl.NumberFormat {
   return new Intl.NumberFormat(LOCALE, { style: "unit", unit, unitDisplay: "narrow" });
 }

@@ -8,8 +8,6 @@
 
 use std::time::Duration;
 
-use af_crypto::entropy::Entropy;
-use af_wire::runner::{AssignedPolicy, NetworkPolicy, SandboxTier};
 use serde_json::{Value, json};
 use sqlx::Row as _;
 
@@ -118,50 +116,4 @@ pub(super) fn assert_cli_logs(logs: &Value) {
         subagent_turns >= 4,
         "expected child + parent subagent_msg turns processed in CLI logs: {logs}"
     );
-}
-
-pub(super) async fn settle_initial_turn(scene: &Scenario) {
-    let mut conn = scene.booted.database.acquire().await.expect("db conn");
-    sqlx::query(
-        "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \
-         INSERT INTO loops.done_turns \
-           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
-            producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
-            resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
-            settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
-            durable_task_activity_sequence, opening_counted, created_at) \
-         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, 'processed', \
-                producer, producer_key, payload_digest, request_json, reply_provider, \
-                reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
-                now(), interpreted_at, now(), durable_task_id, durable_task_generation, \
-                durable_task_activity, durable_task_activity_sequence, (opened_at IS NOT NULL), \
-                created_at FROM moved",
-    )
-    .bind(&scene.turn_id)
-    .execute(&mut *conn)
-    .await
-    .expect("settle initial turn");
-}
-
-pub(super) async fn configure_runner(scene: &Scenario, workers: u32) {
-    let policy = AssignedPolicy {
-        durable_tasks_enabled: true,
-        decision_model_id: None,
-        sandbox_tier: SandboxTier::Firecracker,
-        network_policy: NetworkPolicy::AllowAll,
-        registry_allowlist: Vec::new(),
-        worker_count: workers,
-    };
-    afd_runner::Runners::new(scene.booted.database.clone(), Entropy::new())
-        .platform()
-        .edit(
-            &scene.runner_id,
-            afd_runner::RunnerEdit {
-                assigned_policy: Some(&policy),
-                labels: None,
-            },
-            af_core::clock::now(),
-        )
-        .await
-        .expect("configure runner worker_count");
 }

@@ -85,7 +85,7 @@ async fn test_meter_holds_what_the_report_sums() {
 
     let output = engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             recovered_durable_task: None,

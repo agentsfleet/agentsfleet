@@ -34,6 +34,8 @@ test("creates and updates a priced catalogue model from JSON", async () => {
 });
 
 test.each([{}, {...MODEL_INPUT, prices: []}, {...MODEL_INPUT, prices: [MODEL.prices[0], MODEL.prices[0]]},
+  {...MODEL_INPUT, prices: [{...MODEL.prices[0], effective_from: "2026-13-17T18:06:49Z"}]},
+  {...MODEL_INPUT, prices: [{...MODEL.prices[0], effective_until: "2026-02-29T18:06:49Z"}]},
   {...MODEL_INPUT, prices: [{...MODEL.prices[0], input_nanos_per_mtok: "-1"}]}])("refuses invalid catalogue input without writing", async input => {
   const result = await fixture.run(["models", "create", "--file", "-", "--json"], JSON.stringify(input));
   expect(result.code).toBe(4); expect(JSON.parse(result.stderr).error.code).toBe("INVALID_ARGUMENT"); expect(fixture.calls).toEqual([]);

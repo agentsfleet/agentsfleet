@@ -9,6 +9,3 @@ export const AGENTSFLEET_STATUS = Object.freeze({
   ACTIVE: "active",
   ARCHIVED: "archived",
 });
-
-export type FleetStatus =
-  (typeof AGENTSFLEET_STATUS)[keyof typeof AGENTSFLEET_STATUS];

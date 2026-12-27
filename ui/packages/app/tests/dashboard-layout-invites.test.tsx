@@ -19,7 +19,6 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/workspace", () => ({
   listTenantWorkspacesCached: () => Promise.resolve({ items: [], total: 0 }),
 }));
-vi.mock("@/lib/auth/platform", () => ({ readSessionScopes: () => Promise.resolve(new Set<string>()) }));
 vi.mock("@/lib/api/tenant_billing", () => ({ getTenantBillingCached: () => Promise.resolve(null) }));
 vi.mock("@/lib/invites", () => ({ listWaitingInvitesCached }));
 vi.mock("@/lib/model-labels-server", () => ({ modelLabelsCached }));

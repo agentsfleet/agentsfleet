@@ -120,7 +120,7 @@ pub(super) fn format_truncated_notice(cwd: &str, stat: &str, max_bytes: usize) -
     }
     let mut notice = format!(
         "{OVERLAY_TRUNCATED_HEADER}\n\
-         # Warning: diff for '{cwd}' exceeded the {SHARE_OVERLAY_MAX_BYTES}-byte inline overlay \
+         # Warning: diff for '{cwd}' could not fit the {SHARE_OVERLAY_MAX_BYTES}-byte UTF-8 overlay \
          limit and was not applied automatically.\n"
     );
     if stat.trim().is_empty() {

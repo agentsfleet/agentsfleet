@@ -10,7 +10,7 @@ const SCHEDULE_ID = "01900000-0000-7000-8000-000000000013";
 const OTHER_SCHEDULE_ID = "01900000-0000-7000-8000-000000000014";
 
 const authedScope = <T>(fn: () => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_schedule" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 const row = {
   schedule_id: SCHEDULE_ID,

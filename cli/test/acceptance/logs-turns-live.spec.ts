@@ -1,64 +1,14 @@
-/**
- * logs-turns-live — live `fleet logs` + `fleet turns` read paths against
- * scout, the prime set's core chat fleet (seeded-credentials session,
- * mirrors lifecycle-with-token.spec.ts).
- *
- * Scenario:
- *   - mint a Clerk session JWT via the admin path
- *   - hydrate workspaces.json directly from the API (the CLI only
- *     hydrates inside the login flow)
- *   - prime the fleet and wait out its first turn, the first row on the
- *     fleet's timeline
- *   - `fleet logs --fleet <id> --json` returns a bounded, parseable
- *     `{items, next_cursor}` envelope; the read is time-bounded via
- *     `runFleetctl`'s `timeoutMs` so a wedged backend can't hang the suite
- *   - `fleet turns <id> --json` cursor walk: page across the paginator until it
- *     stops returning `next_cursor`, asserting (a) no infinite loop — the
- *     walk is capped at MAX_PAGES, (b) cursor monotonicity — a re-emitted
- *     cursor aborts the walk, (c) every page is exit-0 with a parseable
- *     `{items, next_cursor}` envelope and a valid timestamp string on
- *     every row that carries one. The CLI streams the server's row order
- *     through untouched (`printJson(res)`) and promises NO ascending or
- *     descending direction, so the per-row check asserts only that
- *     timestamps are well-formed, never their direction — a directional
- *     assertion would flake the moment the timeline is served newest-first.
- *
- * Negative paths (no network residue / structured errors):
- *   - `fleet turns` with a missing `<fleet_id>` rejected by the parser
- *   - `fleet logs --limit` out of bounds rejected client-side (TURNS_LIMIT_BOUNDS)
- *
- * Teardown: the session deletes the fleet it primed, by its id.
- *
- * The minted JWT must not appear in any spawn's stdout/stderr
- * (`assertNoSecretLeak` after every `runFleetctl`).
- *
- * Live-only: registers real tests only when `AGENTSFLEET_ACCEPTANCE_TARGET`
- * is an https URL; otherwise every test is skipped (local runs skip; CI
- * runs them live).
- */
-
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
 
 import { ACCEPTANCE_TARGET_ENV } from "./fixtures/constants.ts";
 import { assertNoSecretLeak, expectMissingArg } from "./fixtures/negatives.ts";
-import { primeFleet as primeFixture } from "./fixtures/prime-fleets.ts";
+import { entry, primeFleet as primeFixture } from "./fixtures/prime-fleets.ts";
 import { isLive, ownWorkspace, primeFleet, primeSession } from "./fixtures/prime-session.ts";
-import { awaitTurn, processed } from "./fixtures/prime-turns.ts";
+import { awaitTurn, processed, steer, STEER_TIMEOUT_MS } from "./fixtures/prime-turns.ts";
 import {
-  AGENT_FLAG,
-  CURSOR_FLAG,
-  TURNS_COMMAND,
-  ITEMS_KEY,
-  JSON_FLAG,
-  LIMIT_FLAG,
-  LOGS_COMMAND,
-  MAX_PAGES,
-  NEXT_CURSOR_KEY,
-  walkTurnsCursor,
+  AGENT_FLAG, TURNS_COMMAND, JSON_FLAG, LIMIT_FLAG, LOGS_COMMAND, decodeTurns, walkTurnsCursor,
 } from "./fixtures/logs-turns-ops.ts";
-import type { TurnItem, TurnsEnvelope } from "./fixtures/logs-turns-ops.ts";
-import { isInstant } from "../../src/lib/instant.ts";
 
 const fixture = primeFixture("scout");
 // This file's own workspace: other files create a scout too, and a
@@ -76,15 +26,6 @@ const LOGS_READ_TIMEOUT_MS = 30_000;
 // the client-side `parseIntOption` validator before any network call.
 const OUT_OF_BOUNDS_LIMIT = "0" as const;
 
-const CREATED_AT_KEY = "created_at" as const;
-const TURN_ID_KEY = "turn_id" as const;
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-// Per-page `--limit` used by the supplied-cursor round-trip (>=2x → UFS).
-const CURSOR_PROBE_LIMIT = "2" as const;
-
-// Cursor walks fan out a page per round-trip; give them generous live
-// budgets so a cold DEV fleet doesn't trip the default test timeout.
 const WALK_TIMEOUT_MS = 60_000;
 const CURSOR_ROUNDTRIP_TIMEOUT_MS = 30_000;
 
@@ -97,14 +38,17 @@ if (!isLive) {
     const session = primeSession(ownWorkspace(WORKSPACE));
     const runWithEnv = session.run;
     let fleetId = "";
+    let firstTurn = "";
+    let secondTurn = "";
 
     beforeAll(async () => {
-      // Primed once for the whole suite. Its first turn is waited out, so the
-      // logs tail and the turns walk both read a timeline that holds a row.
       const created = await primeFleet(session, fixture);
       fleetId = created.fleet_id;
+      firstTurn = created.turn_id;
       await awaitTurn(session, fleetId, processed((turn) => turn.turn_id === created.turn_id), "answered first turn");
-    }, SETUP_TIMEOUT_MS);
+      secondTurn = await steer(session, fleetId, entry(fixture.follow_ups, 0, "follow-up"));
+      assert.notEqual(secondTurn, firstTurn);
+    }, SETUP_TIMEOUT_MS + STEER_TIMEOUT_MS);
 
     describe("logs tail (bounded)", () => {
       it("fleet logs --fleet <id> --json returns a parseable {items,next_cursor} envelope", async () => {
@@ -113,95 +57,28 @@ if (!isLive) {
           LOGS_READ_TIMEOUT_MS,
         );
         assert.equal(result.code, 0, `logs exited ${result.code}: ${result.stderr}`);
-        const parsed = JSON.parse(result.stdout.trim() || "{}") as Record<string, unknown>;
-        assert.equal(typeof parsed, "object", `logs payload not an object: ${result.stdout}`);
-        // `items` may be absent on a brand-new fleet, but when present it
-        // must be an array; `next_cursor`, when present, is a string|null.
-        if (ITEMS_KEY in parsed) {
-          assert.ok(Array.isArray(parsed[ITEMS_KEY]), `logs ${ITEMS_KEY} not an array: ${result.stdout}`);
-        }
-        if (NEXT_CURSOR_KEY in parsed) {
-          const nc = parsed[NEXT_CURSOR_KEY];
-          assert.ok(nc === null || typeof nc === "string", `logs ${NEXT_CURSOR_KEY} not string|null`);
-        }
+        assert.ok(decodeTurns(JSON.parse(result.stdout)).items.some((row) => row.turn_id === firstTurn));
       });
 
       it("fleet logs honours --limit and never overruns the cap", async () => {
-        const limit = 3;
-        const result = await runWithEnv(
-          [...LOGS_COMMAND, AGENT_FLAG, fleetId, LIMIT_FLAG, String(limit), JSON_FLAG],
-          LOGS_READ_TIMEOUT_MS,
-        );
-        assert.equal(result.code, 0, `logs --limit exited ${result.code}: ${result.stderr}`);
-        const parsed = JSON.parse(result.stdout.trim() || "{}") as { items?: unknown };
-        const items = Array.isArray(parsed.items) ? parsed.items : [];
-        assert.ok(items.length <= limit, `logs returned ${items.length} items, exceeds --limit ${limit}`);
+        const page = decodeTurns(await session.json(
+          [...LOGS_COMMAND, AGENT_FLAG, fleetId, LIMIT_FLAG, "1"], LOGS_READ_TIMEOUT_MS,
+        ));
+        assert.equal(page.items.length, 1);
+        assert.ok(page.next_cursor, "another seeded turn should remain");
       });
     });
 
-    describe("turn rows", () => {
-      it("fleet_turns_lists_turns: `fleet turns <id> --json` lists rows that each name their turn_id", async () => {
-        const result = await runWithEnv([...TURNS_COMMAND, fleetId, JSON_FLAG], CURSOR_ROUNDTRIP_TIMEOUT_MS);
-        assert.equal(result.code, 0, `fleet turns exited ${result.code}: ${result.stderr}`);
-        const parsed = JSON.parse(result.stdout.trim() || "{}") as { items?: unknown };
-        assert.ok(Array.isArray(parsed.items), `fleet turns ${ITEMS_KEY} not an array: ${result.stdout}`);
-        const rows = parsed.items as ReadonlyArray<TurnItem>;
-        assert.ok(rows.length > 0, `a fleet lists the turn its first message made: ${result.stdout}`);
-        for (const row of rows) {
-          const id = row[TURN_ID_KEY];
-          assert.ok(typeof id === "string" && UUID_PATTERN.test(id),
-            `row without a ${TURN_ID_KEY}: ${JSON.stringify(row)}`);
-        }
-      }, CURSOR_ROUNDTRIP_TIMEOUT_MS);
-    });
+    it("the default turns page contains the first message", async () => {
+      const page = decodeTurns(await session.json([...TURNS_COMMAND, fleetId], CURSOR_ROUNDTRIP_TIMEOUT_MS));
+      assert.ok(page.items.some((row) => row.turn_id === firstTurn));
+    }, CURSOR_ROUNDTRIP_TIMEOUT_MS);
 
-    describe("events cursor walk", () => {
-      it("walks pages to exhaustion without an infinite loop", async () => {
-        const walk = await walkTurnsCursor(session.env(), fleetId, (page, idx) => {
-          assertEnvelopeShape(page, idx);
-          assertTimestampsWellFormed(page, idx);
-        });
-        // The walk either exhausted the paginator (server stopped sending
-        // next_cursor) or hit the page cap. Hitting the cap means the
-        // server never terminated pagination on a small fixture — that's a
-        // failure, not a tolerated outcome.
-        assert.ok(walk.exhausted, `events paginator never exhausted within ${MAX_PAGES} pages`);
-        assert.ok(walk.pages >= 1, `expected >=1 page walked, got ${walk.pages}`);
-        // Bound proof: pages walked never exceeds the hard cap.
-        assert.ok(walk.pages <= MAX_PAGES, `walked ${walk.pages} pages, exceeds cap ${MAX_PAGES}`);
-      }, WALK_TIMEOUT_MS);
-
-      it("emitted cursors are strictly distinct (monotonic, no cycles)", async () => {
-        const walk = await walkTurnsCursor(session.env(), fleetId);
-        const unique = new Set(walk.cursors);
-        assert.equal(unique.size, walk.cursors.length,
-          `cursor sequence had duplicates: ${JSON.stringify(walk.cursors)}`);
-        // Every cursor we sent on a follow-up page is a real string token.
-        for (const cursor of walk.cursors) {
-          assert.equal(typeof cursor, "string");
-          assert.ok(cursor.length > 0, "empty cursor token returned by paginator");
-        }
-      }, WALK_TIMEOUT_MS);
-
-      it("a supplied cursor is accepted and re-paginates deterministically", async () => {
-        const first = await runWithEnv(
-          [...TURNS_COMMAND, fleetId, LIMIT_FLAG, CURSOR_PROBE_LIMIT, JSON_FLAG],
-          CURSOR_ROUNDTRIP_TIMEOUT_MS,
-        );
-        assert.equal(first.code, 0, `events first page exited ${first.code}: ${first.stderr}`);
-        const firstParsed = JSON.parse(first.stdout.trim() || "{}") as { next_cursor?: unknown };
-        const cursor = typeof firstParsed.next_cursor === "string" ? firstParsed.next_cursor : null;
-        if (!cursor) return; // single-page fixture — nothing further to assert.
-        const second = await runWithEnv(
-          [...TURNS_COMMAND, fleetId, LIMIT_FLAG, CURSOR_PROBE_LIMIT, CURSOR_FLAG, cursor, JSON_FLAG],
-          CURSOR_ROUNDTRIP_TIMEOUT_MS,
-        );
-        assert.equal(second.code, 0, `events --cursor exited ${second.code}: ${second.stderr}`);
-        const secondParsed = JSON.parse(second.stdout.trim() || "{}") as Record<string, unknown>;
-        assert.ok(ITEMS_KEY in secondParsed, `cursor page missing ${ITEMS_KEY}: ${second.stdout}`);
-        assert.ok(Array.isArray(secondParsed[ITEMS_KEY]), `cursor page ${ITEMS_KEY} not an array`);
-      }, CURSOR_ROUNDTRIP_TIMEOUT_MS);
-    });
+    it("walks distinct cursor pages to exhaustion and reads both seeded turns", async () => {
+      const ids = await walkTurnsCursor(session.env(), fleetId, session.token());
+      assert.ok(ids.has(firstTurn), "turns missed the initial message");
+      assert.ok(ids.has(secondTurn), "turns missed the follow-up");
+    }, WALK_TIMEOUT_MS);
 
     describe("negative paths (no residue)", () => {
       it("fleet turns with no <fleet_id> is rejected before any request", async () => {
@@ -218,33 +95,4 @@ if (!isLive) {
       });
     });
   });
-}
-
-/**
- * Per-page envelope shape: `{items: array, next_cursor: string|null}`.
- * `fetchTurnsPage` already guarantees exit-0 and JSON parse — this
- * tightens the structural rules every page must satisfy.
- */
-function assertEnvelopeShape(page: TurnsEnvelope, pageIndex: number): void {
-  assert.ok(Array.isArray(page.items), `page ${pageIndex}: ${ITEMS_KEY} not an array`);
-  const nc = page.nextCursor;
-  assert.ok(nc === null || typeof nc === "string", `page ${pageIndex}: ${NEXT_CURSOR_KEY} not string|null`);
-}
-
-/**
- * Every `created_at` a row carries must match the daemon's timestamp string
- * using the same validation as the command's read decoders. The CLI
- * passes the server's row order through verbatim and promises no
- * ascending/descending direction, so this asserts well-formedness only,
- * never ordering — a directional check would flake on a newest-first
- * timeline. Rows without a `created_at` are tolerated (not every event
- * row carries one) but a present malformed value is a wire-format failure.
- */
-function assertTimestampsWellFormed(page: TurnsEnvelope, pageIndex: number): void {
-  for (const item of page.items as ReadonlyArray<TurnItem>) {
-    const raw = item[CREATED_AT_KEY];
-    if (raw === undefined || raw === null) continue;
-    assert.ok(isInstant(raw),
-      `page ${pageIndex}: ${CREATED_AT_KEY} present but not a supported timestamp: ${JSON.stringify(raw)}`);
-  }
 }

@@ -170,6 +170,5 @@ describe("fleets routes — detail views", () => {
     const markup = renderToStaticMarkup(await Page({params: Promise.resolve({workspaceId: "ws_1", id: FLEET_ID})}));
     expect(markup).not.toContain('aria-label="Fleet sections"');
     expect(markup).toContain('aria-label="Fleet actions"');
-    expect(markup).toContain('aria-label="Fleet actions"');
   });
 });

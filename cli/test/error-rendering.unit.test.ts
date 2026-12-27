@@ -66,7 +66,7 @@ describe("rendered failure — which string reaches the terminal", () => {
   const RESTRICTION = `/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/access-restrictions/${RESTRICTION_ID}`;
 
   const scope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-    withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_err" }, fn);
+    withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
   const refuseWith = (status: number, body: Record<string, unknown>): MockRoutes => ({
     [`DELETE ${RESTRICTION}`]: () => jsonResponse(status, body),

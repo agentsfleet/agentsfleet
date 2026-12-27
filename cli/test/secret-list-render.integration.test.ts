@@ -28,7 +28,7 @@ const routes: MockRoutes = {
 };
 
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_secret_list" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 const run = (
   mockRoutes: MockRoutes,

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { usdPerMtokToNanos } from "@/lib/api/admin-model-library-types";
 import { EMPTY_VALUE, PRICE_UNKNOWN, formatRatePerMtok, formatContextTokens, formatRatesPerMtok, modelLabel } from "./display";
 
 describe("model display", () => {
@@ -16,15 +15,16 @@ describe("model display", () => {
     expect(formatRatesPerMtok(null)).toBe(PRICE_UNKNOWN);
   });
 
-  it.each(["0.006", "0.015", "0.0375", "0.075", "0.125", "0.1875", "0.000000001"])(
-    "keeps the exact sub-cent rate %s visible", (rate) => {
-        expect(formatRatesPerMtok({
-        input_nanos_per_mtok: usdPerMtokToNanos("0.15"),
-        cached_input_nanos_per_mtok: usdPerMtokToNanos(rate),
-        output_nanos_per_mtok: usdPerMtokToNanos("0.5"),
-      })).toBe(`0.15 / ${rate} / 0.50`);
-    },
-  );
+  it.each([
+    ["0.006", "6000000"], ["0.015", "15000000"], ["0.0375", "37500000"], ["0.075", "75000000"],
+    ["0.125", "125000000"], ["0.1875", "187500000"], ["0.000000001", "1"],
+  ])("keeps the exact rate %s visible", (rate, nanos) => {
+    expect(formatRatesPerMtok({
+      input_nanos_per_mtok: "150000000",
+      cached_input_nanos_per_mtok: nanos,
+      output_nanos_per_mtok: "500000000",
+    })).toBe(`0.15 / ${rate} / 0.50`);
+  });
 });
 
 it("keeps unknown and int64 prices exact", () => {

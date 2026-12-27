@@ -88,7 +88,7 @@ function hydrate(scope: LedgerScope): readonly PendingSend[] {
   );
 }
 
-function read(scope: LedgerScope): readonly PendingSend[] {
+export function getPendingSends(scope: LedgerScope): readonly PendingSend[] {
   const key = ledgerKey(scope);
   const held = LEDGERS.get(key);
   if (held !== undefined) return held;
@@ -157,7 +157,7 @@ function mutate(
   change: (entries: readonly PendingSend[]) => PendingSend[],
 ): void {
   const key = ledgerKey(scope);
-  const held = read(scope);
+  const held = getPendingSends(scope);
   const store = writable(scope);
   const stored = store === null ? null : readLedger(store, key);
   const nowMs = Date.now();
@@ -251,10 +251,6 @@ function claim(subject: string): void {
   purgeOtherUsers(subject);
 }
 
-export function getPendingSends(scope: LedgerScope): readonly PendingSend[] {
-  return read(scope);
-}
-
 export function subscribePendingSends(scope: LedgerScope, listener: () => void): () => void {
   if (scope.subject !== null) claim(scope.subject);
   const key = ledgerKey(scope);
@@ -312,7 +308,7 @@ function end(scope: LedgerScope, operationId: string, change: (entries: readonly
 /** One entry an operator can act on, by operation id — read from the ledger,
  * not from a render. A tombstone is not one. */
 export function findPendingSend(scope: LedgerScope, operationId: string): PendingSend | undefined {
-  return read(scope).find((entry) => entry.operationId === operationId && entry.state !== PENDING_SEND_STATE.DISMISSED);
+  return getPendingSends(scope).find((entry) => entry.operationId === operationId && entry.state !== PENDING_SEND_STATE.DISMISSED);
 }
 
 /** The snapshot a server render reads: nothing, because no browser wrote here. */

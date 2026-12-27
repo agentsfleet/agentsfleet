@@ -8,6 +8,7 @@ use std::time::Duration;
 use af_core::error_code;
 use af_guest_wire::{Ending as GuestEnding, Stream};
 use af_wire::subagent_verb::{ShareOverlay, WorkspaceMode};
+use afr_agent::OverlayOutcome;
 use afr_engine::Sandbox;
 use afr_guest_client::{GuestAgent, Spawn};
 use afr_tools::sandbox::checkouts;
@@ -50,11 +51,11 @@ impl Run<'_> {
                 *self.share_base_oids.lock() = oids;
             }
         }
-        if !self.payload.share_overlays.is_empty() {
-            for overlay in &self.payload.share_overlays {
-                apply_overlay(sandbox.agent(), &repos, overlay).await;
-            }
+        let mut results = Vec::with_capacity(self.payload.share_overlays.len());
+        for overlay in &self.payload.share_overlays {
+            results.push(apply_overlay(sandbox.agent(), &repos, overlay).await);
         }
+        let _set = self.overlay_results.set(results);
     }
 
     /// Captures a settled `share`-mode subagent's diff patch across all bound
@@ -123,7 +124,10 @@ async fn run_git_limited(
         })
         .await?;
     let ok = matches!(ended, GuestEnding::Exited(0));
-    Some((ok, String::from_utf8_lossy(&stdout).into_owned(), truncated))
+    Some(
+        String::from_utf8(stdout)
+            .map_or_else(|_| (ok, String::new(), true), |text| (ok, text, truncated)),
+    )
 }
 
 async fn run_git(agent: &dyn GuestAgent, cwd: &str, args: &[&str]) -> Option<(bool, String, bool)> {
@@ -216,12 +220,17 @@ async fn capture_repos_diff(
     assembler.finish()
 }
 
-async fn apply_overlay(agent: &dyn GuestAgent, repos: &[String], overlay: &ShareOverlay<'_>) {
+async fn apply_overlay(
+    agent: &dyn GuestAgent,
+    repos: &[String],
+    overlay: &ShareOverlay<'_>,
+) -> Vec<OverlayOutcome> {
+    let mut results = Vec::new();
     let Some(patch) = overlay.diff_patch.as_deref() else {
-        return;
+        return results;
     };
     if patch.trim().is_empty() || !is_safe_lane_component(overlay.child_lane_id.as_ref()) {
-        return;
+        return results;
     }
     let default_cwd = repos.first().map_or(".", String::as_str);
     for (cwd, section) in parse_overlay_sections(patch, default_cwd) {
@@ -234,15 +243,17 @@ async fn apply_overlay(agent: &dyn GuestAgent, repos: &[String], overlay: &Share
                 child_lane_id,
                 cwd
             );
+            results.push(OverlayOutcome::UnknownRepository);
             continue;
         }
-        match section {
+        results.push(match section {
             OverlaySection::Patch(body) => apply_repo_patch(agent, cwd, overlay, body).await,
             OverlaySection::Truncated(notice) => {
-                record_truncated_overlay(agent, cwd, overlay, notice).await;
+                record_truncated_overlay(agent, cwd, overlay, notice).await
             }
-        }
+        });
     }
+    results
 }
 
 async fn record_truncated_overlay(
@@ -250,18 +261,19 @@ async fn record_truncated_overlay(
     cwd: &str,
     overlay: &ShareOverlay<'_>,
     notice: &str,
-) {
+) -> OverlayOutcome {
     let notice_name = format!(
         ".agentsfleet_overlay_{}_truncated.txt",
         overlay.child_lane_id
     );
     let notice_path = overlay_file_path(cwd, &notice_name);
-    let _written = agent
+    let written = agent
         .write_file(
             &notice_path,
             bytes::Bytes::copy_from_slice(notice.as_bytes()),
         )
-        .await;
+        .await
+        .is_ok();
     let error_code = error_code::PAYLOAD_TOO_LARGE.as_str();
     let child_lane_id = overlay.child_lane_id.as_ref();
     let branch = overlay.branch.as_ref();
@@ -272,8 +284,13 @@ async fn record_truncated_overlay(
         branch,
         cwd,
         notice_path = %notice_path,
-        "subagent diff exceeded inline overlay limit; wrote summary notice instead of applying"
+        written,
+        "subagent diff could not be applied automatically"
     );
+    OverlayOutcome::Truncated {
+        repo: cwd.to_owned(),
+        path: written.then_some(notice_path),
+    }
 }
 
 async fn apply_repo_patch(
@@ -281,7 +298,7 @@ async fn apply_repo_patch(
     cwd: &str,
     overlay: &ShareOverlay<'_>,
     patch: &str,
-) {
+) -> OverlayOutcome {
     let patch_name = format!(".agentsfleet_overlay_{}.patch", overlay.child_lane_id);
     let patch_path = overlay_file_path(cwd, &patch_name);
     if agent
@@ -294,7 +311,7 @@ async fn apply_repo_patch(
             child_lane_id = overlay.child_lane_id.as_ref(),
             cwd
         );
-        return;
+        return OverlayOutcome::StageFailed(cwd.to_owned());
     }
     let applied = run_git(
         agent,
@@ -310,6 +327,7 @@ async fn apply_repo_patch(
         )
         .await;
         let _deleted = agent.delete_file(&patch_path).await;
+        OverlayOutcome::Applied(cwd.to_owned())
     } else {
         tracing::warn!(
             event = "subagent_overlay_merge_conflict",
@@ -319,6 +337,7 @@ async fn apply_repo_patch(
             patch_path = %patch_path,
             "retained overlay patch file in workspace for manual conflict resolution"
         );
+        OverlayOutcome::ApplyFailed { path: patch_path }
     }
 }
 

@@ -157,7 +157,8 @@ impl PgHybridBackend {
             settled_at,
             timeout,
         );
-        let actions = self.asked(api_key, reconciled).await?;
+        let mut actions = self.asked(api_key, reconciled).await?;
+        reconcile::exclude_forgotten(&mut actions, turn.forgotten());
         if actions.is_empty() {
             return Ok(());
         }
@@ -176,7 +177,15 @@ impl PgHybridBackend {
             embeddings,
             (settled_at, turn.is_shared()),
         );
-        store::apply_mutations(&self.database, &self.entropy, scope, mutations, settled_at).await
+        store::apply_mutations(
+            &self.database,
+            &self.entropy,
+            scope,
+            mutations,
+            settled_at,
+            turn.claim.as_ref(),
+        )
+        .await
     }
 }
 

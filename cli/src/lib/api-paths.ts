@@ -40,8 +40,7 @@ export const USERS_ME_PATH = "/v1/users/me";
 // Healthz body envelope — the server's `{status: "ok"}` response.
 export const HEALTHZ_STATUS_OK = "ok";
 
-// The precondition every fleet and schedule PATCH or DELETE carries: the tag
-// the read before it answered. The daemon refuses a write without one (428).
+// Fleet and schedule PATCH requests use the tag returned by the preceding read.
 export const HEADER_IF_MATCH = "If-Match";
 
 const enc = (s: string): string => encodeURIComponent(s);
@@ -51,7 +50,6 @@ const enc = (s: string): string => encodeURIComponent(s);
 export const wsFleetsPath = (wsId: string): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/fleets`;
 
-// Workspace-scoped single fleet.
 export const wsFleetPath = (wsId: string, fleetId: string): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}`;
 
@@ -59,7 +57,6 @@ export const wsFleetPath = (wsId: string, fleetId: string): string =>
 export const wsFleetMessagesPath = (wsId: string, fleetId: string): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/messages`;
 
-// Workspace-scoped per-fleet turn history.
 export const wsFleetTurnsPath = (wsId: string, fleetId: string): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/turns`;
 

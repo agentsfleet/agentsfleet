@@ -6,7 +6,7 @@ import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.t
 
 const WS_ID = "ws_cred_test";
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_cred" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 describe("secret commands", () => {
   test("`secret create` POSTs once and prints stored — no preflight read", async () => {

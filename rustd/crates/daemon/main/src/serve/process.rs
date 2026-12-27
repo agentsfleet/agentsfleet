@@ -1,6 +1,6 @@
 //! The process owns booted pools until supervised shutdown has joined their borrowers.
 
-use super::{BootFailure, Booted, boot_configured};
+use super::{BootFailure, Booted, open};
 use crate::daemon::{Daemon, Outcome};
 use crate::preflight::BootConfig;
 use crate::supervisor::Supervisor;
@@ -79,7 +79,7 @@ async fn boot_supervised(
     //
     // `shutdown` consumes the supervisor, which is why this is a match: the
     // borrow `boot` held has to end before the move.
-    let booted = match boot_configured(config, port, &mut supervisor).await {
+    let booted = match open(config, port, &mut supervisor).await {
         Ok(booted) => booted,
         Err(failure) => {
             // The supervisor logs each task that would not stop by name, so the

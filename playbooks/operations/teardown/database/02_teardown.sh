@@ -40,13 +40,6 @@ if [ "$env_mode" != "dev" ] && [ "$env_mode" != "prod" ]; then
 	exit 1
 fi
 
-# Read connection strings from 1Password
-get_connection_string() {
-	local ref="$1"
-	playbooks_read_ref_or_empty "$ref"
-}
-
-# Execute teardown on a database
 teardown_database() {
 	local url="$1"
 	local env_label="$2"
@@ -97,7 +90,7 @@ teardown_database() {
 exit_code=0
 
 if [ "$env_mode" = "dev" ]; then
-	dev_url=$(get_connection_string "op://$vault_dev/planetscale-dev/migrator-connection-string")
+	dev_url=$(playbooks_read_ref_or_empty "op://$vault_dev/planetscale-dev/migrator-connection-string")
 	if [ -n "$dev_url" ]; then
 		teardown_database "$dev_url" "DEVELOPMENT" || exit_code=1
 	else
@@ -107,7 +100,7 @@ if [ "$env_mode" = "dev" ]; then
 fi
 
 if [ "$env_mode" = "prod" ]; then
-	prod_url=$(get_connection_string "op://$vault_prod/planetscale-prod/migrator-connection-string")
+	prod_url=$(playbooks_read_ref_or_empty "op://$vault_prod/planetscale-prod/migrator-connection-string")
 	if [ -n "$prod_url" ]; then
 		teardown_database "$prod_url" "PRODUCTION" || exit_code=1
 	else

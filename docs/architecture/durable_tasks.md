@@ -166,7 +166,9 @@ The supervisor and the model provider write their own.
 A run that a person stops blocks the task as `run_stopped`, and the message says someone stopped it.
 
 History turns carry `durable_task_id` and `durable_task_title`.
-The conversation groups them by task in `TaskRunBlock`.
+The conversation shows each reply with both fields in its own `TaskRunBlock`.
+Consecutive replies for the same task share the task identifier and keep each run’s progress with its reply.
+
 If unread input arrives as a run finishes, the daemon returns the task to `ready` and queues another attempt instead of blocking it.
 
 Waiting frees the task's row; the fleet chat row stays free throughout so status questions run beside active tasks.

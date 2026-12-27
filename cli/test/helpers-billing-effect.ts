@@ -1,17 +1,12 @@
+import type { ServerError } from "../src/errors/index.ts";
+import { Effect, Layer } from "effect";
 import { AGE_KEY, ago } from "../src/output/index.ts";
-// Shared in-memory layers for the Effect-shaped billing handler tests.
-//
-// Extracted when billing-effect.unit.test.ts passed the repository's 350-line
-// cap. Both billing suites compose these doubles.
-
-import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
-import { CliConfig } from "../src/services/config.ts";
-import { Credentials } from "../src/services/credentials.ts";
 import { HttpClient } from "../src/services/http-client.ts";
 import { Output, OUTPUT_FORMAT, type OutputFormat } from "../src/services/output.ts";
 import { outputDouble } from "./helpers-output-double.ts";
-import { ServerError, type CliError } from "../src/errors/index.ts";
 import { CHARGE_TYPE, NANOS_PER_USD, PROVIDER_MODE } from "../src/constants/billing.ts";
+
+export { configLayer, credentialsLayer, expectFailure, runWith } from "./helpers-effect.ts";
 
 export const BILLING_PATH = "/v1/tenants/me/billing";
 export const CHARGES_PATH_PREFIX = "/v1/tenants/me/billing/charges";
@@ -76,22 +71,6 @@ export const outputLayer = (
       }),
   });
 
-export const credentialsLayer = (): Layer.Layer<Credentials> =>
-  Layer.succeed(Credentials, {
-    getAccessToken: Effect.succeed(Option.some(Redacted.make("test-token"))),
-    snapshot: Effect.succeed({
-      accessToken: Option.some(Redacted.make("test-token")),
-      refreshToken: Option.none(),
-      expiresAt: null,
-      issuer: null,
-      clientId: null,
-      savedAt: null,
-      apiUrl: null,
-    }),
-    saveAccessToken: () => Effect.void,
-    clearAccessToken: Effect.void,
-  });
-
 export const httpClientLayer = (
   responder: (path: string) => Effect.Effect<unknown, ServerError>,
   rec: Recorder,
@@ -102,31 +81,6 @@ export const httpClientLayer = (
       return responder(input.path) as Effect.Effect<never, ServerError | never>;
     },
   });
-
-export const configLayer = (
-  overrides: Partial<{ jsonMode: boolean; dashboardUrl: string }> = {},
-): Layer.Layer<CliConfig> =>
-  Layer.succeed(CliConfig, {
-    apiUrl: "https://api.test.local",
-    dashboardUrl: overrides.dashboardUrl ?? "https://dash.test.local",
-    accessToken: Option.none(),
-    jsonMode: overrides.jsonMode ?? false,
-    telemetryPosthogKey: "phc_test",
-    telemetryPosthogHost: "https://us.i.posthog.com",
-  });
-
-export const runWith = <E extends CliError>(
-  effect: Effect.Effect<void, E, never>,
-): Promise<Exit.Exit<void, E>> => Effect.runPromiseExit(effect);
-
-export const expectFailure = <E extends CliError>(
-  exit: Exit.Exit<void, E>,
-): E => {
-  if (Exit.isSuccess(exit)) throw new Error("expected failure");
-  const failure = Option.getOrNull(Cause.findErrorOption(exit.cause));
-  if (failure === null) throw new Error("no typed failure in cause");
-  return failure;
-};
 
 export const RECEIVE_ROW = {
   turn_id: "evt_1",

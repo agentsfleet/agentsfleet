@@ -44,7 +44,7 @@ describe("workspace fixture hydration", () => {
     installResponses({
       tenant_id: TENANT_ID,
       items: [{
-        workspace_id: WORKSPACE_ID,
+        id: WORKSPACE_ID,
         name: WORKSPACE_NAME,
         created_at: CREATED_AT,
       }],
@@ -89,7 +89,7 @@ describe("workspace fixture hydration", () => {
 
   it("refuses a workspace response without tenant identity", async () => {
     installResponses({
-      items: [{ workspace_id: WORKSPACE_ID, name: WORKSPACE_NAME }],
+      items: [{ id: WORKSPACE_ID, name: WORKSPACE_NAME }],
     });
 
     await expect(hydrateWorkspacesForToken({

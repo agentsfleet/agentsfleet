@@ -24,7 +24,6 @@ const MEMORIES_ROUTE = `GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/memories`
 const SUBPROCESS_TIMEOUT_MS = 10_000;
 const SUBPROCESS_TEST_TIMEOUT_MS = 15_000;
 
-// The wire shape: numeric epoch milliseconds (schema/013 BIGINT).
 const ENVELOPE = {
   items: [
     { key: "acme_contact", content: "ops@acme.test is the escalation contact", category: "core", updated_at: "2025-12-12T00:45:00Z" },

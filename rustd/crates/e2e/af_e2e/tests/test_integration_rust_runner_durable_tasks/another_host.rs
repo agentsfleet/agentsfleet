@@ -21,12 +21,15 @@ use tokio_util::sync::CancellationToken;
 
 use super::failing_check::{fail_check, installation, seal_webhook_secret};
 use super::failing_pr::{FIX_ONE, FIX_TWO, FLEET, PullRequest, fixer};
-use super::harness::{configure_runner, seed_ready_task_on, settle_initial_turn, spawn_supervisor};
+use super::harness::spawn_supervisor;
 use super::pr_waits::{confirmed, wait_for_chat_settled, wait_for_drained, wait_for_waiting_on};
 use super::unjudged::WaitingJudge;
-use super::wait::{register_replacement_runner, wait_for_replacement_report};
+use super::wait::wait_for_replacement_report;
 use crate::custody::Custody;
 use crate::e2e::Scenario;
+use crate::e2e_runner_tasks::{
+    configure_runner, register_replacement_runner, seed_ready_task_on, settle_initial_turn,
+};
 use crate::fake_model::{Asked, FakeModel, Transcript};
 
 /// A booted host: its engine, its probe, and what releases it once its
@@ -43,7 +46,7 @@ pub(super) async fn drive_fix_on_another_host(boot: impl Fn() -> Host) {
     let mut supervisor = Supervisor::new();
     let (scene, decision) = stage(&mut supervisor, &custody, &github).await;
     let installation = installation(&scene).await;
-    let task = seed_ready_task_on(&scene, FLEET, &pr.target(installation)).await;
+    let task = seed_ready_task_on(&scene, FLEET, &pr.target(installation), "run task").await;
 
     pr.script_first(&github);
     let (model_one, asked_one) = fixer(&FIX_ONE);
@@ -53,7 +56,8 @@ pub(super) async fn drive_fix_on_another_host(boot: impl Fn() -> Host) {
     wait_for_chat_settled(&scene, &task, &github).await;
     first.stop().await;
 
-    let (replacement_id, replacement_token) = register_replacement_runner(&scene).await;
+    let (replacement_id, replacement_token) =
+        register_replacement_runner(&scene, "kvm-failover-replacement").await;
     configure_runner(&scene, &replacement_id, 2, Some(&decision.model.id)).await;
     pr.script_second(&github);
     let (model_two, asked_two) = fixer(&FIX_TWO);

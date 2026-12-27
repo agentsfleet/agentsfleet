@@ -14,7 +14,6 @@
  * logic (RULE UFS).
  */
 import * as fs from "node:fs";
-import * as path from "node:path";
 import { JWT_CACHE_PATH, type FixtureKey } from "./constants";
 import { refreshSessionToken } from "./clerk-admin";
 

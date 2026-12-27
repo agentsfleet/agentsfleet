@@ -20,8 +20,7 @@ function worktreePort(): string {
 const E2E_PORT = process.env.E2E_PORT ?? worktreePort();
 const BASE_URL = process.env.BASE_URL ?? `http://localhost:${E2E_PORT}`;
 const REPORTER_LINE = "line" as const;
-// Retries are zero, so on-first-retry capture would never fire; failed tests
-// keep their first (only) trace and video instead.
+// With zero retries, capture the trace on the first failure.
 const RETAIN_ON_FAILURE = "retain-on-failure" as const;
 const ACCEPTANCE_AUDIT_ENABLED = "1";
 const ACCEPTANCE_AUDIT_TOKEN =
@@ -79,7 +78,7 @@ const PREFLIGHT_SPEC = "**/_smoke.spec.ts";
 const WORKSPACE_ADMIN_SPEC = "**/workspace-admin-journey.spec.ts";
 const FLEET_HISTORY_SPEC = "**/fleet-sidebar.spec.ts";
 const MULTI_FLEET_SPEC = "**/multi-fleet.spec.ts";
-const FETCH_AUDIT_SPEC = "**/workspace-fetch-dedupe.spec.ts";
+const FETCH_AUDIT_SPECS = ["**/workspace-fetch-dedupe.spec.ts", "**/chat-single-fetch.spec.ts"];
 const SOAK_SPEC = "**/fleet-soak.spec.ts";
 // Local-only soak helpers: run from playwright.soak-local.config.ts, never in the ladder.
 const SOAK_LOCAL_SPECS = ["**/soak-cli-smoke.spec.ts", "**/soak-hold.spec.ts"];
@@ -143,7 +142,7 @@ export default defineConfig({
         WORKSPACE_ADMIN_SPEC,
         FLEET_HISTORY_SPEC,
         MULTI_FLEET_SPEC,
-        FETCH_AUDIT_SPEC,
+        ...FETCH_AUDIT_SPECS,
         SOAK_SPEC,
         ...SOAK_LOCAL_SPECS,
         ...(POST_DEPLOY ? [] : DEPLOYED_ONLY_SPECS),
@@ -179,9 +178,9 @@ export default defineConfig({
     },
     {
       name: PROJECT_FETCH_AUDIT,
-      testMatch: FETCH_AUDIT_SPEC,
-      // Strictly last: the audit reset touches an app-global counter, so it
-      // must outlast BOTH the fleet-history chain and the workspace-admin chain.
+      testMatch: FETCH_AUDIT_SPECS,
+      // Only one page may reset and measure the app-wide counters at a time.
+      workers: 1,
       dependencies: [PROJECT_FRAME_BUDGET],
       use: CHROMIUM,
     },

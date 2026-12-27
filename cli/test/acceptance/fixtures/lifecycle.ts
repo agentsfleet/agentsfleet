@@ -1,10 +1,3 @@
-/**
- * Shared lifecycle action helpers — stop / resume / kill / expectStatus.
- *
- * Each helper composes a `runFleetctl` call, asserts exit 0, and
- * (for status) returns the parsed JSON envelope.
- */
-
 import { runFleetctl } from "./cli.js";
 import { Schema } from "effect";
 import { decimal } from "../../../src/commands/fleet/read.ts";

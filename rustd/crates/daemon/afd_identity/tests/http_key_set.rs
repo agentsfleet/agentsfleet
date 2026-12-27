@@ -19,6 +19,8 @@ use afd_auth::verifier::VerifyError;
 use afd_identity::HttpKeySet;
 use afd_identity::jwks::source::KeySetSource;
 
+use crate::support::block_on;
+
 const DIRECT: &afd_identity::Transport = &afd_identity::Transport::Direct;
 
 /// How long a fetch waits before giving up. Generous for a loopback socket and
@@ -101,14 +103,6 @@ async fn serve_once(what: Serve) -> (String, tokio::task::JoinHandle<()>) {
     });
 
     (url, handle)
-}
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a current-thread runtime")
-        .block_on(future)
 }
 
 /// A served document arrives whole.

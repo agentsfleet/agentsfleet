@@ -97,7 +97,7 @@ export type TenantProvider = {
   provider: string;
   model: string;
   context_cap_tokens: number;
-  secret_ref: string | null;
+  secret_ref?: string;
   workspace_id?: string;
   /** Whether an active platform default exists, independent of `mode` — lets
    * the Models page gate "Switch to Default" before the click. */

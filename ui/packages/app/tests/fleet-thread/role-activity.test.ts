@@ -1,8 +1,8 @@
 import { ev, mockStream, renderThread } from "./harness";
+import { DURABLE_TASK_IDS } from "../helpers/task-reads";
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { OUTCOME, RUNNER_REFUSAL_SENTENCE } from "@/lib/turns/turn-summary";
-import { FleetThread } from "@/components/domain/conversation/thread/FleetThread";
 
 describe("FleetThread — role rendering: activity groups and traces", () => {
   it("shows the received Slack message instead of raw event JSON", () => {
@@ -47,6 +47,28 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     renderThread();
     expect(screen.queryByText(text)).toBeNull();
     expect(screen.getByRole("button", {name: "Recorded event data"})).toBeTruthy();
+  });
+
+  it("keeps adjacent runs for one task in transcript order with their own status and progress", () => {
+    const [task, other] = DURABLE_TASK_IDS;
+    const assistant = ev({ role: "assistant", actor: "fleet" });
+    const lint = { ...assistant, durableTaskId: task, durableTaskTitle: "Lint" };
+    mockStream([
+      { ...lint, id: "first", reply: "Waiting for checks.", durableTaskState: "waiting" },
+      { ...lint, id: "second", reply: "Checks passed.", durableTaskState: "done" },
+      { ...assistant, id: "chat", reply: "Both updates are visible." },
+      { ...assistant, id: "third", reply: "Starting tests.", durableTaskId: other, durableTaskTitle: "Test" },
+    ]);
+    renderThread();
+    const blocks = screen.getAllByTestId("task-run-block");
+    expect(blocks.map(block => block.dataset.durableTaskId)).toEqual([task, task, other]);
+    expect(blocks.map(block => block.getAttribute("aria-label"))).toEqual(["Lint · Waiting", "Lint · Done", "Test"]);
+    const progress = blocks.map(block => within(block).getByRole("region", { name: "Run progress" }));
+    expect(progress[0]?.textContent).toContain("Not run yet");
+    expect(progress[1]?.textContent).toContain("Passed");
+    expect(screen.getByText("Waiting for checks.").closest("section[data-durable-task-id]")).toBe(blocks[0]);
+    expect(screen.getByText("Checks passed.").closest("section[data-durable-task-id]")).toBe(blocks[1]);
+    expect(screen.getByText("Both updates are visible.").closest("section[data-durable-task-id]")).toBeNull();
   });
 
   it("keeps distinct task reports and gate responses out of repeated receipt groups", () => {

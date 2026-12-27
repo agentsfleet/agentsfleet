@@ -13,7 +13,6 @@ import {
   type FakeCredsState,
   credentialsLayer,
   configLayer,
-  unused,
   runWith,
 } from "./helpers-auth-effect.ts";
 
@@ -92,5 +91,3 @@ describe("logoutEffect", () => {
     expect(rec.stderr.some((line) => line.includes("this machine's refresh token could not be revoked"))).toBe(true);
   });
 });
-
-void unused;

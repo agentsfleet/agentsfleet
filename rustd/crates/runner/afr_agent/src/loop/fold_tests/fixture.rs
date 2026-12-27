@@ -111,7 +111,7 @@ pub(super) async fn run_with(
     let engine = engine(vec![Canned::boxed(&HTTP_REQUEST, "deployed")], script);
     engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             recovered_durable_task: None,

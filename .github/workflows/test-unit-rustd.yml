@@ -33,11 +33,6 @@ name: test-unit-rustd
 # over proc-macro cache corruption (mozilla/sccache#1924), and a cache that must
 # be disabled per job to stay correct is not one to adopt on that evidence.
 #
-# One key per job, because the four jobs build four different things. Actions
-# caches are immutable, so under one shared key whichever job reached its post
-# step first would save and the others would restore its artifacts, not their
-# own. Only `main` saves (`test.yml` explains why `main` rarely runs).
-#
 # `rust-cache` is pinned to the commit `v2` resolved to, not the tag. A tag is
 # mutable: retargeting it upstream changes the code that runs against this
 # checkout and the build cache, with no diff here to review. The trailing

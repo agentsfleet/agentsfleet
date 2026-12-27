@@ -177,7 +177,7 @@ async fn a_credential_minted_during_a_run_is_logged_under_the_runs_run() {
 
     let output = engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             recovered_durable_task: None,

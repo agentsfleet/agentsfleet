@@ -31,7 +31,7 @@ const gate = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_approvals" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 /** A mock that narrows the way the daemon does, so a client that stopped
  *  filtering server-side would fail here rather than quietly pass. */

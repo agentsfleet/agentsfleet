@@ -35,7 +35,7 @@ const routes: MockRoutes = {
 };
 
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_json_regression" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 const runJson = async (argv: ReadonlyArray<string>): Promise<string> => {
   let text = "";

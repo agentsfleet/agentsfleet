@@ -117,7 +117,10 @@ impl Run<'_> {
             recovered_turn: recovered.turn,
             prepared_durable_task,
             run: self.payload,
-            uploads,
+            workspace: afr_agent::PreparedWorkspace {
+                uploads,
+                overlay_results: self.overlay_results.get().map_or(&[][..], Vec::as_slice),
+            },
             memory,
             agent,
             mint: &mint,
