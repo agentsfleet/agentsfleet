@@ -87,6 +87,7 @@ The approved design may add rows. Update this table before the first edit.
 |------|--------|-----|
 | `docs/v2/pending/M275_004_P1_CLI_DOCS_INFRA_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED.md` | MOVE to `active/`, then close into Notion | this spec |
 | `ui/packages/app/app/(dashboard)/settings/apps/**` | EDIT | §1: where the feature lives, unless the design moves it |
+| `ui/packages/website/**`, `public/llms.txt`, `ui/agentsfleet.dev/**` | EDIT, only what the approved findings ask for | §1: where people look first |
 | `ui/packages/app/lib/analytics/events.ts`, `docs/architecture/product_analytics.md` | EDIT | §1: one event |
 | `ui/packages/app/app/oauth/OAuthShell.tsx`, `ui/packages/app/app/oauth/{consent,device}/page.tsx` | EDIT, with the owner's approval | §2: who is asking |
 | `ui/packages/app/tests/**` | EDIT | §1, §2: unit and browser proofs, with their probe pages |
@@ -125,6 +126,25 @@ The approved design may add rows. Update this table before the first edit.
 
 ### §1 — A person finds the way in, and picks the right direction
 
+**Research comes before design.** Nobody can use what they never find, so first learn how others solve it. Start as a new visitor at Notion, Sentry and Linear, whose way the owner wants matched. Add two or three developer products that do it well. Try each path for real, and note the date. For each product, answer:
+
+- Where does a person first learn that it works inside their AI app: the home page, the product, the docs, the terminal, or the AI app's own directory?
+- How many steps from there to a first useful answer, and where would someone give up?
+- How does it tell "use us inside Claude" apart from "connect Claude's tools to us"?
+- What does it do for an app it does not name?
+
+Then say what each of our own places should do about it, and why. "Nothing" is a fine answer for some:
+
+| Place | Today |
+|---|---|
+| The dashboard | says nothing about AI apps |
+| `agentsfleet` in the terminal | says nothing; `agentsfleet mcp` means the other direction |
+| `docs.agentsfleet.net` | no guide yet (§5) |
+| `agentsfleet.net`, the website | its pages never mention it; only `llms.txt` lists `POST /mcp`, for machines |
+| `agentsfleet.dev` | serves the installer script at its root and nothing else. `curl -fsSL https://agentsfleet.dev \| bash` must keep working |
+
+The owner reads the findings with the design. Both cover two questions: will people find it, and can they finish without help?
+
 **[?] The design is open, and the owner approves it first.** Bring one recommended design with its reasons, drawn at 1440 and 390 pixels wide, dark and light. Questions it must answer:
 
 - Is this a section of **Apps & tools**, a page of its own, or a step people meet elsewhere?
@@ -150,6 +170,7 @@ These facts hold whatever the design:
 
 A named app stays only once someone has signed in from it. The public guide will be at `https://docs.agentsfleet.net/ai-apps`, one heading for each app, and §5 owns it.
 
+- **Dimension 1.0** — the design rests on what others do → Test `owner_approves_the_findings` (manual, by the owner): before any code, the owner has read the comparison of at least five products and the recommendation for all five places. Their words go in through `orly note`
 - **Dimension 1.1** — the shown address is the published one → Test `shows only the published address` (unit, Vitest): a document naming `https://mcp-dev.example.test/mcp` shows that address in every value, and each value is asserted in full
 - **Dimension 1.2** — an unready deployment promises nothing → Test `shows nothing without a published address` (unit, Vitest): a `404`, a dropped connection and a malformed address each show nothing, and the page still works
 - **Dimension 1.3** — a person can finish it in a browser → Test `ai-apps.spec.ts` (e2e, Playwright): from **Apps & tools**, each app's value is copied and shown, at 320, 390 and 1440 pixels, by keyboard alone
@@ -265,17 +286,19 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 
 ## Acceptance Rubric (single scoring surface)
 
+`<SPEC_PR>` is the number of the PR that built this spec, where the evidence of real sign-ins is posted.
+
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
 | R1 | The pages behave in a browser (§1, §2) | `make dry-app` | exit 0 | P0 | |
 | R2 | The shown address already works (§1) | `curl -s -o /dev/null -w "%{http_code}" -X POST https://mcp-dev.agentsfleet.net/mcp` | `401` | P0 | |
 | R3 | The approval page no longer assumes our CLI (§2) | `git grep -n -E "[^e] .agentsfleet CLI" -- ui/packages/app/app/oauth` | no output, exit 1 | P0 | |
 | R4 | The guide the pages link to exists (§1) | `curl -s -o /dev/null -w "%{http_code}" https://docs.agentsfleet.net/ai-apps` | `200` | P0 | |
-| R5 | A first-time user finished it unaided (§1) | `gh pr view --json body --jq .body` | the body says who tried, where they started and what they got stuck on | P0 | |
+| R5 | A first-time user finished it unaided (§1) | `gh pr view <SPEC_PR> --json comments --jq ".comments[].body"` | a comment says who tried, where they started and what they got stuck on | P0 | |
 | R6 | The audit reaches the new pages (§4) | `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts` | exit 0 | P0 | |
 | R7 | The hostname serves only MCP (§5) | `curl -s -o /dev/null -w "%{http_code}" https://mcp-dev.agentsfleet.net/v1/workspaces/x/mcp-servers` | `404` | P0 | |
 | R8 | Apps can say who they are, both ways (§5) | `bash -c 'mkdir -p .tmp && curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.registration_endpoint != null)" .tmp/issuer.json'` | `true` | P0 | |
-| R9 | The owner connected Claude, Cursor and an app Clerk had never seen (§5) | `gh pr view --json comments --jq ".comments[].body"` | three screenshots, each with a fleet's reply | P0 | |
+| R9 | The owner connected Claude, Cursor and an app Clerk had never seen (§5) | `gh pr view <SPEC_PR> --json comments --jq ".comments[].body"` | three screenshots, each with a fleet's reply | P0 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
@@ -288,10 +311,10 @@ N/A: no files deleted.
 
 ## Out of Scope
 
-- **Rauthy.** `M275_003` proves the same sign-in there.
+- **Rauthy.** `M275_003` proved the same sign-in there, by test.
 - **Production.** The founding playbook for the first production deploy opens it.
 - **`aft-readiness`'s other new cases.** They run in its next run, because they spend money and the owner names that budget.
-- **Listing in Claude's, Cursor's or ChatGPT's directories.** Each vendor reviews separately, after real use.
+- **Listing in Claude's, Cursor's or ChatGPT's directories.** Each vendor reviews separately, after real use. The research may recommend one.
 - **A page listing connected apps with a disconnect button.** The provider interface it needs was not found documented.
 - **One-click install links,** until a vendor documents one again.
 
@@ -321,7 +344,7 @@ N/A: no files deleted.
 - **Consults** — Source revision `8801363786`.
 - **Evidence** — Dec 27, 2026: `mcp-dev.agentsfleet.net` had no address record, and the guide's URL answered `404`. `claude mcp add --help` gives `local` as its default scope. `agentsfleet mcp --help` was read from the CLI built at 0.460.0.
 - **Model reviews** — none yet. The reviews of the rejected section left four open points, all covered above: the merge order (R2), and in §1 a stalled read, a failed read that nothing logs, and the search box's label.
-- **Open blockers** — the owner's approval of §1's design, §3's command and §2's edits to the sign-in pages; the owner's steps in Clerk and Cloudflare. The owner was also asked on Dec 27, 2026 whether to drop DCR, which the MCP standard has deprecated. Until they answer, both ways stay.
+- **Open blockers** — the owner's approval of §1's design, §3's command and §2's edits to the sign-in pages; the owner's steps in Clerk and Cloudflare. The owner was also asked on Dec 27, 2026 whether to drop DCR, which [the MCP standard has deprecated](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration.md). Until they answer, both ways stay.
 - **Deferrals and transfers** — received from `M275_002`, which closed into Notion on Dec 27, 2026:
   - its §3, §4 and Dimension 6.5 are §1 to §4 here, and its R4 and R7 are R1 and R6;
   - its Dimensions 1.1, 1.2 and 1.3 are 5.1, 5.2 and 5.3; its 2.1, 2.2, 2.3 and 2.4 are 5.4, 5.5, 5.6 and 5.9;
@@ -332,3 +355,4 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "or sorry merge you PR sans the UI change which goes in after your PR by Codex" — context: Corrects the first sentence of the quote above: M275_002's PR merges without the UI, and Codex builds M275_004 after it
 - > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "Yes signed off, arent they all ready done, in fly.toml you added [mcp] or so?" [trigger: deploy/] — context: From `M275_002`. Asked to approve two deploy edits: the MCP hostname in both tunnels' config.yml, and a check after each deploy. The [mcp] resource_url was already set; the tunnel rule was not. The rule goes in now and the check follows once development answers
 - > Owner (Indy, Dec 27, 2026: 09:52 AM IST (04:22 AM UTC)): "Close M275_002 now" — context: Answers a question that named the change: move what M275_002 left open into M275_004 (the sign-ins with real apps, the Cloudflare and Clerk steps, the public guide and the check after a deploy) and close M275_002 in its pull request
+- > Owner (Indy, Dec 27, 2026: 10:21 AM IST (04:51 AM UTC)): "can you add in the spec for finding how to build this approach(discoverability - usability), as we have agentsfleet.dev too so we need to find how to add discoverability by looking at other players." — context: About where people learn that they can use agentsfleet inside their AI app. Section 1 starts with that research, before any design
