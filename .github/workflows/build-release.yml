@@ -14,26 +14,15 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            cache: cargo-dist-amd64
             runner: ubuntu-latest
             package: agentsfleetd
             binary: agentsfleetd
             filename: agentsfleetd-linux-amd64
           - arch: amd64
-            cache: cargo-dist-runner-amd64
             runner: ubuntu-latest
             package: agentsfleet_runner
             binary: agentsfleet-runner
             filename: agentsfleet-runner-linux-amd64
-          # The in-VM agent: a release file so guest.json's `init` is
-          # checked against it, packed only into guest.cpio, never released
-          # as an archive of its own.
-          - arch: amd64
-            cache: cargo-dist-guest-amd64
-            runner: ubuntu-latest
-            package: afg_entry
-            binary: agentsfleet-guest
-            filename: agentsfleet-guest-linux-amd64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,7 +37,6 @@ jobs:
           key: cargo-dist-deps-amd64-v1-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
           restore-keys: |
             cargo-dist-deps-amd64-v1-
-            ${{ matrix.cache }}-
 
       # Separate Cargo invocations preserve each binary's own feature graph.
       - name: Compile the shipping profile and verify static ELF
@@ -72,6 +60,41 @@ jobs:
           path: dist/release/
           if-no-files-found: error
           retention-days: 3
+          compression-level: 1
+
+  # The in-VM agent: a release file so guest.json's `init` is checked against it,
+  # packed only into guest.cpio, never released as an archive of its own. Kept as
+  # a separate job from `linux` so `guest` starts as soon as this ~1m build ends
+  # instead of blocking behind `agentsfleetd` and `make release-image`.
+  linux-guest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cargo-cache/registry
+            .cargo-cache/git
+            rustd/target
+          key: cargo-dist-deps-amd64-v1-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
+          restore-keys: |
+            cargo-dist-deps-amd64-v1-
+
+      - name: Compile the shipping profile and verify static ELF
+        env:
+          RELEASE_PACKAGE: afg_entry
+          RELEASE_BINARY: agentsfleet-guest
+          RELEASE_FILENAME: agentsfleet-guest-linux-amd64
+          RELEASE_ARCH: amd64
+        run: make release-native-linux
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-part-agentsfleet-guest-linux-amd64
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 1
 
   toolbox:
     # The image's bytes are the builder's output, so the builder is pinned like
@@ -97,13 +120,14 @@ jobs:
           path: dist/release/
           if-no-files-found: error
           retention-days: 3
+          compression-level: 0
 
   guest:
     # What a Firecracker microVM boots from, beside the toolbox it mounts. The
     # kernel's bytes are the compiler's output, so the builder is pinned like
     # the toolbox's. The initramfs is built around this run's own guest agent,
     # agentsfleet-guest.
-    needs: linux
+    needs: linux-guest
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,9 +156,10 @@ jobs:
           path: dist/release/
           if-no-files-found: error
           retention-days: 3
+          compression-level: 1
 
   assemble:
-    needs: [linux, toolbox, guest]
+    needs: [linux, linux-guest, toolbox, guest]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,3 +181,4 @@ jobs:
           if-no-files-found: error
           retention-days: 90
           overwrite: true
+          compression-level: 1
