@@ -26,7 +26,7 @@ describe("listMemories", () => {
   });
 
   it("GET …/memories returns entries with content/category/updated_at", async () => {
-    const entry = { key: "convention", content: "reviewers use spaces", category: "core", updated_at: "1970-01-01T00:00:00.005Z" };
+    const entry = { key: "convention", content: "reviewers use spaces", category: "core", visibility: "fleet", writer_fleet_id: "z_1", updated_at: "1970-01-01T00:00:00.005Z" };
     fetchMock.mockResolvedValue({
       ok: true,
       status: 200,
@@ -57,8 +57,8 @@ describe("listMemories", () => {
   });
 
   it("returns the first page before fetching older memories on demand", async () => {
-    const alpha = { key: "alpha", content: "a", category: "core", updated_at: "1970-01-01T00:00:00.002Z" };
-    const beta = { key: "beta", content: "b", category: "core", updated_at: "1970-01-01T00:00:00.001Z" };
+    const alpha = { key: "alpha", content: "a", category: "core", visibility: "fleet", writer_fleet_id: "z_1", updated_at: "1970-01-01T00:00:00.002Z" };
+    const beta = { key: "beta", content: "b", category: "core", visibility: "fleet", writer_fleet_id: "z_1", updated_at: "1970-01-01T00:00:00.001Z" };
     fetchMock
       .mockResolvedValueOnce({
         ok: true,

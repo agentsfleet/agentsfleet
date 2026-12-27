@@ -51,6 +51,7 @@ Fleets with one permission keep it until someone changes the setting.
 
 The API tracks the two permissions separately.
 Only fleets with read access can use another fleet's shared entries.
+
 Each entry names its writer, and only the writer can replace or remove it.
 A fleet with publish access can share new entries.
 

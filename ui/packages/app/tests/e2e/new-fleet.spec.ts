@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import { NEW_FLEET } from "./fixtures/new-fleet-data";
-import { FLEET_DETAIL, FLEET_ID, MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
+import { MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 
 // The probe mounts New fleet and the fleet page under a router that moves the
 // address bar; its server stands in for `POST W/fleets` and the new fleet's thread read.
@@ -170,107 +170,6 @@ test("a file alone creates a fleet and appears in the saved first turn", async (
   const [saved] = await Promise.all([page.waitForEvent("download"), isMobile ? link.tap() : link.press("Enter")]);
   expect(saved.suggestedFilename()).toBe(name);
   expect(readFileSync(await saved.path())).toEqual(bytes);
-});
-
-test("a rename refreshes the fleet label and sidebar, and saved memories preserve an unsent message", async ({page, chatProbe, isMobile}) => {
-  const resource = `${CREATE_PATH}/${NEW_FLEET.id}`;
-  const renamed = "support-review";
-  let name: string = NEW_FLEET.name;
-  const mutations: unknown[] = [];
-  await page.route(`**${resource}`, async route => {
-    const request = route.request();
-    if (request.method() === "GET") {
-      await route.fulfill({json: {...FLEET_DETAIL, id: NEW_FLEET.id, name, etag: name === renamed ? '"renamed"' : FLEET_DETAIL.etag}});
-      return;
-    }
-    mutations.push({method: request.method(), tag: request.headers()["if-match"], body: request.postDataJSON()});
-    name = renamed;
-    await route.fulfill({json: {...FLEET_DETAIL, id: NEW_FLEET.id, name, etag: '"renamed"'}});
-  });
-  await page.route(url => url.pathname === CREATE_PATH, route => route.request().method() !== "GET" ? route.fallback() :
-    route.fulfill({json: {items: [{...FLEET_DETAIL, id: NEW_FLEET.id, name}], total: null, next_cursor: null}}));
-  const changes: unknown[] = [];
-  let reading = true;
-  await page.route(`**${resource}/memory-access`, async route => {
-    const request = route.request();
-    const change = request.postDataJSON();
-    changes.push({method: request.method(), change});
-    reading = change.read;
-    await route.fulfill({json: change});
-  });
-  const requested = Promise.withResolvers<void>();
-  const cursors: (string | null)[] = [];
-  await page.route(url => url.pathname === `${resource}/memories` && !url.searchParams.has("category"), async route => {
-    const cursor = new URL(route.request().url()).searchParams.get("starting_after");
-    cursors.push(cursor);
-    await requested.promise;
-    const memory = {category: "core", updated_at: FLEET_DETAIL.updated_at};
-    await route.fulfill({json: {next_cursor: cursor || !reading ? null : "first:page", items: [cursor ?
-      {...memory, key: "release-notes", content: "Check the release notes.", visibility: "workspace", writer_fleet_id: FLEET_ID} :
-      {...memory, key: "support-queue", content: "Use the support queue.", visibility: "fleet", writer_fleet_id: NEW_FLEET.id},
-    ]}});
-  });
-
-  await page.goto(`${chatProbe}?newFleet=1`);
-  const firstMessage = page.getByRole("textbox", {name: "What would you like your fleet to do?"});
-  await firstMessage.fill(MESSAGE);
-  await firstMessage.press("Enter");
-  await expect(page.getByRole("heading", {name: NEW_FLEET.name, exact: true})).toBeVisible();
-  if (isMobile) await page.setViewportSize({width: 320, height: 840});
-  const composer = page.getByRole("textbox");
-  await composer.fill("Keep this draft.");
-  const actions = page.getByRole("button", {name: "Fleet actions", exact: true});
-  await actions.click();
-  await page.getByRole("menuitem", {name: "Rename fleet"}).click();
-  const editor = page.getByRole("textbox", {name: "Fleet name", exact: true});
-  await expect(editor).toBeFocused();
-  await editor.fill("Support Review");
-  await editor.press("Enter");
-  await expect(page.getByRole("heading", {name: renamed, exact: true})).toBeVisible();
-  await expect(page.getByRole("log", {name: "Chat"}).getByText(renamed, {exact: true})).toBeVisible();
-  expect(mutations).toEqual([{method: "PATCH", tag: FLEET_DETAIL.etag, body: {name: renamed}}]);
-
-  await actions.click();
-  const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(0);
-  expect(cursors).toEqual([]);
-  await menu.getByRole("menuitem", {name: "Saved memories"}).click();
-  const memories = page.getByRole("dialog", {name: "Saved memories"});
-  await expect(memories.getByText("Loading saved memories")).toBeVisible();
-  await expect(memories.getByRole("switch")).toHaveCount(1);
-  const sharing = memories.getByRole("switch", {name: "Share memories"});
-  await expect(sharing).toBeChecked();
-  expect(changes).toEqual([]);
-  const before = await memories.boundingBox();
-  requested.resolve();
-  await expect(memories.getByRole("region", {name: "Saved by this fleet"}).getByText("Use the support queue.")).toBeVisible();
-  expect(cursors).toEqual([null]);
-  expect(await memories.boundingBox()).toEqual(before);
-  await memories.getByRole("button", {name: "Show more memories"}).click();
-  const shared = memories.getByRole("region", {name: "Shared by other fleets"});
-  await expect(shared.getByText("Check the release notes.")).toBeVisible();
-  await expect(shared.getByRole("button")).toHaveCount(0);
-  expect(cursors).toEqual([null, "first:page"]);
-  const more = memories.getByRole("button", {name: "Show more memories"});
-  await expect(more).toHaveCount(0);
-  await sharing.click();
-  await expect(sharing).not.toBeChecked();
-  await expect(shared).toHaveCount(0);
-  await expect(memories.getByText("Use the support queue.")).toBeVisible();
-  await expect(more).toHaveCount(0);
-  await sharing.press("Space");
-  await expect(sharing).toBeChecked();
-  await expect(more).toBeVisible();
-  expect(changes).toEqual([
-    {method: "PATCH", change: {read: false, publish: false}},
-    {method: "PATCH", change: {read: true, publish: true}},
-  ]);
-  await page.keyboard.press("Escape");
-  await expect(actions).toBeFocused();
-  await expect(composer).toHaveValue("Keep this draft.");
-  if (isMobile) await page.getByRole("button", {name: "Open navigation", exact: true}).click();
-  const nav = page.getByRole("navigation", {name: isMobile ? "Expanded navigation" : "Primary"});
-  await expect(nav.getByRole("link", {name: renamed, exact: true})).toHaveAttribute("href", `/w/${WORKSPACE}/fleets/${NEW_FLEET.id}`);
 });
 
 test("an answer saves only the verified generated file from its recorded turn", async ({page, chatProbe, isMobile}) => {

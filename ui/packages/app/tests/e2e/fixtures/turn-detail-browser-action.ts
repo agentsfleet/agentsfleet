@@ -1,5 +1,6 @@
 import type { TurnDetail } from "@/lib/api/turns";
-import type { MemoryAccess, MemoryEntry } from "@/lib/types";
+import type { MemoryAccess } from "@/lib/types";
+import { MemoryAccessSchema, MemoryPageSchema } from "@/lib/api/memory-schemas";
 import { fleetPath } from "@/lib/api/fleet-paths";
 
 const READ_TIMEOUT_MS = 5_000;
@@ -20,7 +21,7 @@ export async function listFleetMemoriesAction(workspace: string, fleet: string, 
   const query = cursor ? `?${new URLSearchParams({starting_after: cursor})}` : "";
   const response = await fetch(`/live${fleetPath(workspace, fleet)}/memories${query}`, {signal: AbortSignal.timeout(READ_TIMEOUT_MS)});
   if (!response.ok) return {ok: false as const, error: "Saved memories unavailable"};
-  const data: {items: MemoryEntry[]; next_cursor: string | null} = await response.json();
+  const data = MemoryPageSchema.parse(await response.json());
   return {ok: true as const, data};
 }
 export async function setMemoryAccessAction(workspace: string, fleet: string, change: Partial<MemoryAccess>) {
@@ -28,7 +29,7 @@ export async function setMemoryAccessAction(workspace: string, fleet: string, ch
     method: "PATCH", body: JSON.stringify(change), headers: {"Content-Type": "application/json"}, signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   });
   if (!response.ok) return {ok: false as const, error: "Memory sharing unavailable"};
-  const data: MemoryAccess = await response.json();
+  const data = MemoryAccessSchema.parse(await response.json());
   return {ok: true as const, data};
 }
 export async function forgetMemoryAction() {return {ok: false, error: "Visual fixture does not remove memories"};}

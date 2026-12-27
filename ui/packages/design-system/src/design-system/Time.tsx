@@ -24,7 +24,7 @@ import {
  *
  * `relative` opts into `suppressHydrationWarning` because the visible
  * label depends on Date.now() which differs between SSR and the first
- * client paint. Tooltip defaults on for `relative` so the absolute form
+ * client paint. Tooltip defaults on for `relative` and `date` so the absolute form
  * is always one hover away.
  *
  * Pure formatting helpers (formatTimeAbsolute / formatTimeRelative) live
@@ -74,7 +74,7 @@ export function Time({
   const iso = toIso(d);
   const local = !timeZone && ["absolute", "clock", "date", "compact", "minute"].includes(format);
   const label = labelOverride ?? (local && !localReady ? TIME_INVALID_FALLBACK : visibleTimeLabel(value, format, locale, iso, timeZone));
-  const showTooltip = tooltip ?? format === "relative";
+  const showTooltip = tooltip ?? (format === "relative" || format === "date");
   const isRelative = format === "relative";
   // Local labels wait for the browser snapshot. Relative labels can move
   // during hydration as the elapsed clock advances.
@@ -85,6 +85,7 @@ export function Time({
       ref={ref}
       dateTime={iso}
       className={className}
+      tabIndex={showTooltip && format === "date" ? 0 : undefined}
       suppressHydrationWarning={labelIsEnvironmentDependent}
       {...rest}
     >

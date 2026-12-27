@@ -12,10 +12,10 @@ afterEach(() => {vi.resetAllMocks(); vi.unstubAllGlobals();});
 // Value: protects=authenticated fleet memory reads; fails_when=workspace or fleet scope is lost, or the server credential reaches returned data;
 // why_new=component tests replace the server action; seam=none; no_claim=identity verification or backend authorization.
 it("reads fleet memories with the server credential and returns only response data", async () => {
-  const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({items: [], next_cursor: null}));
+  const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({items: [], total: null, next_cursor: null}));
   vi.stubGlobal("fetch", fetch);
   const result = await listFleetMemoriesAction(WORKSPACE, FLEET);
-  expect(result).toEqual({ok: true, data: {items: [], next_cursor: null}});
+  expect(result).toEqual({ok: true, data: {items: [], total: null, next_cursor: null}});
   expect(fetch).toHaveBeenCalledOnce();
   const [url, init] = fetch.mock.calls[0] ?? [];
   expect(url).toBe(`/backend/v1/workspaces/${WORKSPACE}/fleets/${FLEET}/memories`);
@@ -40,4 +40,14 @@ it("preserves a denied fleet memory read instead of returning an empty success",
   vi.stubGlobal("fetch", fetch);
   expect(await listFleetMemoriesAction(WORKSPACE, FLEET)).toMatchObject({ok: false, status: 403, error: "Workspace access refused", errorCode: "UZ-AUTH-022"});
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+// Value: protects=the dialog cannot mistake a missing cursor for the last page; fails_when=an incomplete page reaches the client;
+// why_new=transport status alone says nothing about the payload; seam=fetch; no_claim=daemon serialization.
+it("rejects an incomplete memory page without returning unvalidated data", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({items: [], total: null})));
+  const result = await listFleetMemoriesAction(WORKSPACE, FLEET);
+  expect(result).toMatchObject({ok: false});
+  expect(result).not.toHaveProperty("data");
+  expect(JSON.stringify(result)).not.toContain("next_cursor");
 });

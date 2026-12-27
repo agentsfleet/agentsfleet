@@ -1,6 +1,8 @@
+import type { z } from "zod";
+import type { MemoryAccess, MemoryEntry } from "../types";
+import { MemoryAccessSchema, MemoryPageSchema } from "./memory-schemas";
 import { request } from "./client";
 import { QUERY_STARTING_AFTER } from "./paging";
-import type { MemoryAccess, MemoryEntry } from "../types";
 
 export type { MemoryAccess, MemoryEntry };
 
@@ -9,11 +11,7 @@ export type { MemoryAccess, MemoryEntry };
 // keyset (`starting_after` → `next_cursor`, newest-created first); the forget
 // is `fleet:write`.
 
-export type MemoryListResponse = {
-  items: MemoryEntry[];
-  total: number;
-  next_cursor: string | null;
-};
+export type MemoryListResponse = z.infer<typeof MemoryPageSchema>;
 
 // GET …/fleets/{id}/memories — one page of what the fleet knows, as long as the server makes it.
 // `content` is the entry body (the column name is `content`, not `text`).
@@ -24,11 +22,11 @@ export async function listMemories(
   startingAfter: string | null = null,
 ): Promise<MemoryListResponse> {
   const q = startingAfter === null ? "" : `?${new URLSearchParams({ [QUERY_STARTING_AFTER]: startingAfter })}`;
-  return request<MemoryListResponse>(
+  return MemoryPageSchema.parse(await request<unknown>(
     `/v1/workspaces/${workspaceId}/fleets/${fleetId}/memories${q}`,
     { method: "GET" },
     token,
-  );
+  ));
 }
 
 // DELETE …/fleets/{id}/memories/{key} — the operator's correction path when a
@@ -57,9 +55,9 @@ export async function setMemoryAccess(
   change: Partial<MemoryAccess>,
   token: string,
 ): Promise<MemoryAccess> {
-  return request<MemoryAccess>(
+  return MemoryAccessSchema.parse(await request<unknown>(
     `/v1/workspaces/${workspaceId}/fleets/${fleetId}/memory-access`,
     { method: "PATCH", body: JSON.stringify(change) },
     token,
-  );
+  ));
 }

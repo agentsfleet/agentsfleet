@@ -61,7 +61,7 @@ export function FleetActions({workspaceId, fleet, canGrant = false}: Props) {
         </DropdownMenuItem> : null}
       </DropdownMenuContent>
     </DropdownMenu>
-    {dialog === "memory" ? <SavedMemoriesDialog sharing={sharing} workspaceId={workspaceId} fleetId={fleet.id} onClose={() => setDialog(null)}
+    {dialog === "memory" ? <SavedMemoriesDialog sharing={sharing} reading={fleet.memory_access.read} workspaceId={workspaceId} fleetId={fleet.id} onClose={() => setDialog(null)}
       restoreFocus={() => actions.current?.focus({preventScroll: true})} /> : null}
     {dialog === "archive" || dialog === "delete" ? <FleetLifecycleDialog workspace={workspaceId} fleet={{id: fleet.id, name}} action={dialog}
       onClose={() => {setDialog(null); router.refresh();}} onRemoved={() => router.replace(`/w/${workspaceId}/fleets/new`)} /> : null}
