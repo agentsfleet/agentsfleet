@@ -121,7 +121,7 @@ Indy chose it on 2026-12-24 so that every app can connect. A client holds no acc
 
 ## Verify it works
 
-Run checks 1, 2, 3 and 6 once the hostname is open. Run 4, 5 and 7 once any app can ask for access.
+Run checks 1, 2 and 3 once the hostname is open. Run 4 to 7 once any app can ask for access.
 
 1. The server asks for sign-in:
 

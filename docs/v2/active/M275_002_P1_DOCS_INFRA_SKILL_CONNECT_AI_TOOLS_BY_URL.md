@@ -95,7 +95,7 @@ Person                                          Underneath
 | `playbooks/operations/mcp_server/001_playbook.md` | CREATE | §1, §2: provider settings, hostname, check, undo |
 | `playbooks/operations/README.md`, `playbooks/ARCHITECTURE.md`, `playbooks/founding/03_priming_infra/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT | §2: index the playbook; name the second hostname; add the production steps |
 | `deploy/fly/cloudflared-dev/config.yml`, `deploy/fly/cloudflared-prod/config.yml` | EDIT, with the owner's approval | §2: the MCP hostname, limited to the MCP paths |
-| `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | EDIT, approved, in the PR that closes this spec | §2: the public check after a deploy |
+| `.github/workflows/deploy-dev-verify.yml`, `.github/workflows/release.yml` | EDIT, approved: development's in the PR that closes this spec, `release.yml` once production's registration is open | §2: the public check after a deploy |
 | `docs/AUTH.md` | EDIT | §1: what ends an app's access |
 | `.agents/skills/{aft-env,aft-readiness}/SKILL.md` | EDIT | §6: the AI app checks and the missing live cases |
 | `./VERSION`, `cli/package.json`, `rustd/Cargo.toml`, `rustd/Cargo.lock` | EDIT | the version on `main` plus 0.10, by the owner's rule: 0.490.0 |
@@ -208,7 +208,7 @@ That deploy is a step of its own. Both deploy workflows restart a stopped tunnel
 
 The public check runs inline in the existing workflows and adds no script. It fails when the hostname has no address record. It is added once registration is open on development, because it also reads Clerk's settings and would fail every deploy until then.
 
-**In production, step 2 comes before the daemon's first deploy.** Its `[mcp] resource_url` is already set, so that deploy publishes the address, and the dashboard never shows one that does not resolve. Step 1 follows that deploy. Step 4 waits for the web app that carries `M275_004`'s consent page, and step 5 follows it. The tunnel's rule is merged before the development run that qualifies the release, because a later edit changes the tag's source tree. A value in the file beats the environment, so no secret can unset it: removing the hostname is the fast way to close the server, and a new image is the other. The founding playbook for the first production deploy gains these steps. The check in `release.yml` covers the `401`, the discovery document and the `404`s. It leaves out Clerk's settings, because registration opens after that deploy.
+**In production, step 2 comes before the daemon's first deploy.** Its `[mcp] resource_url` is already set, so that deploy publishes the address, and the dashboard never shows one that does not resolve. Step 1 follows that deploy. Step 4 waits for the web app that carries `M275_004`'s consent page, and step 5 follows it. The tunnel's rule is merged before the development run that qualifies the release, because a later edit changes the tag's source tree. A value in the file beats the environment, so no secret can unset it: removing the hostname is the fast way to close the server, and a new image is the other. The founding playbook for the first production deploy gains these steps. `release.yml` gains the same check only once registration is open in production, so it cannot fail the first release. Until then the playbook's own checks prove production.
 
 > Owner (Indy, Dec 24, 2026): "Yes to Dev MCP Address, in prod add mcp.agentsfleet.net/mcp" — context: asked whether to set the development address; the first draft left production unset until a release.
 
@@ -294,7 +294,7 @@ The provider settings are made once in each environment, because each has its ow
 |------|------|-------|--------------------------------------------------|------|
 | Registration flood | security | anyone can register an app without signing in | the owner turns **Publish DCR support** off; apps that publish who they are, and the CLI, keep working | `closed_admission_refuses_new_apps` |
 | Hostname exposes the API | security | a loose tunnel path | `404` outside the three MCP paths | `mcp_host_serves_only_mcp` |
-| CIMD or DCR switched off | failure | a changed provider setting | the check after each deploy fails and names the missing field | `public_mcp_check` |
+| CIMD or DCR switched off | failure | a changed provider setting | the check after each deploy fails and names the missing field; in production, the playbook's check 4 until `release.yml` has it | `public_mcp_check` |
 | A skill skips a closed server | failure | an environment prepared without the hostname | `aft-env` stops and names the hostname | `aft_env_stops_when_the_server_is_closed` |
 | The opening goes wrong | failure | any fault after step 2 | the hostname is removed and the API is untouched | `hostname_removal_leaves_the_api` |
 

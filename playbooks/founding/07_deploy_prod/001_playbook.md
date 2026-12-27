@@ -51,7 +51,7 @@ If it already has machines, running or stopped, deploy it after the release with
 - `verify-npm` passes for the exact version in `VERSION`.
 - `https://api.agentsfleet.net/readyz` passes through Cloudflare, and Fly's private `/readyz` check passes.
 - [MCP server checks](../../operations/mcp_server/001_playbook.md#verify-it-works) 1, 2, 3 and 6 pass for production.
-- Checks 4 and 5 pass once step 6 is done. While step 6 is open, record them as open with it.
+- Checks 4 and 5 pass once step 6 is done, and check 6 passes again. While step 6 is open, record 4 and 5 as open with it.
 - Check 7 needs step 6 and a running fleet, so record it as open.
 
 An open step 6 does not hold step 08. Finish it and its open checks with the live acceptance in [step 09](../09_verify_prod/001_playbook.md).
