@@ -45,7 +45,7 @@ function requireCommands() {
 
 function unitTestFiles() {
   const files = [...new Bun.Glob("test/**/*.{test,spec}.{js,ts}").scanSync({ cwd: CLI_DIR })]
-    .filter((file) => !file.startsWith("test/acceptance/"))
+    .filter((file) => !(file.startsWith("test/acceptance/") && file.endsWith(".spec.ts")))
     .sort();
   if (files.length === 0) {
     console.error("enforce-coverage: no unit test files matched under test/");
@@ -59,10 +59,11 @@ function runTests() {
   // run that exits 0 without rewriting it (a dropped reporter, a bun path
   // change) must fail on a missing file, never grade a stale green.
   rmSync(join(CLI_DIR, "coverage", "lcov.info"), { force: true });
-  // Run every test outside test/acceptance/ under coverage;
-  // test/acceptance/**/*.spec.ts runs once in test:acceptance:deterministic:run
-  // rather than twice. Default NO_COLOR=1 so interactive TTY runs match piped
-  // CI output deterministically.
+  // Run every test file outside test/acceptance/**/*.spec.ts under coverage
+  // (including test/acceptance/**/*.test.ts harness checks and
+  // test/login.acceptance.spec.ts); test/acceptance/**/*.spec.ts runs once in
+  // test:acceptance:deterministic:run or live acceptance rather than twice.
+  // Default NO_COLOR=1 so interactive TTY runs match piped CI output deterministically.
   // --timeout 30000: spawn-based help-e2e / PTY tests flake at bun's 5s default
   // under parallel test-lane load; give the built-binary spawns realistic time.
   const files = unitTestFiles();

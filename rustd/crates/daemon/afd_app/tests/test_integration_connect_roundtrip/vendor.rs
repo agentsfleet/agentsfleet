@@ -148,16 +148,28 @@ fn sites() -> String {
 }
 
 /// Reads a complete HTTP/1.1 request (headers through `\r\n\r\n` plus any
-/// declared `content-length` body) before replying, so closing the socket never
-/// races a large header (`MAX_DATA_BYTES + 1` = 1 MiB bearer token) or
-/// segmented write with `BrokenPipe` / TCP `RST`.
+/// declared `content-length` or `transfer-encoding: chunked` body) under a
+/// bounded deadline so closing the socket never races a 1 MiB header or stalls.
 async fn read_http_request(socket: &mut tokio::net::TcpStream) -> String {
-    const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
+    const READ_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
     let mut bytes = Vec::with_capacity(4096);
+    let _bounded =
+        tokio::time::timeout(READ_DEADLINE, drain_http_request(socket, &mut bytes)).await;
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+async fn drain_http_request(socket: &mut tokio::net::TcpStream, bytes: &mut Vec<u8>) {
+    const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
     let mut chunk = vec![0_u8; 65_536];
-    let mut target_len: Option<usize> = None;
+    let mut framing: Option<RequestFraming> = None;
     while bytes.len() < MAX_REQUEST_BYTES {
-        let Ok(read) = socket.read(&mut chunk).await else {
+        let limit = MAX_REQUEST_BYTES
+            .saturating_sub(bytes.len())
+            .min(chunk.len());
+        let Ok(read) = socket
+            .read(chunk.get_mut(..limit).unwrap_or_default())
+            .await
+        else {
             break;
         };
         if read == 0 {
@@ -165,34 +177,60 @@ async fn read_http_request(socket: &mut tokio::net::TcpStream) -> String {
         }
         let scan_start = bytes.len().saturating_sub(3);
         bytes.extend_from_slice(chunk.get(..read).unwrap_or_default());
-        if target_len.is_none()
+        if framing.is_none()
             && let Some(offset) = bytes
                 .get(scan_start..)
                 .unwrap_or_default()
                 .windows(4)
                 .position(|window| window == b"\r\n\r\n")
         {
-            let header_end = scan_start + offset;
-            let body_start = header_end + 4;
-            let headers = String::from_utf8_lossy(bytes.get(..header_end).unwrap_or_default());
-            let content_len = headers
-                .lines()
-                .find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    name.eq_ignore_ascii_case("content-length")
-                        .then(|| value.trim().parse::<usize>().ok())
-                        .flatten()
-                })
-                .unwrap_or(0);
-            target_len = Some(body_start.saturating_add(content_len));
+            framing = Some(parse_request_framing(bytes, scan_start + offset));
         }
-        if let Some(total) = target_len
-            && bytes.len() >= total
-        {
+        if framing.is_some_and(|frame| frame.is_complete(bytes)) {
             break;
         }
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[derive(Clone, Copy)]
+enum RequestFraming {
+    ContentLength(usize),
+    Chunked { body_start: usize },
+}
+
+impl RequestFraming {
+    fn is_complete(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::ContentLength(total) => bytes.len() >= total,
+            Self::Chunked { body_start } => bytes
+                .get(body_start..)
+                .unwrap_or_default()
+                .windows(5)
+                .any(|window| window == b"0\r\n\r\n"),
+        }
+    }
+}
+
+fn parse_request_framing(bytes: &[u8], header_end: usize) -> RequestFraming {
+    let body_start = header_end + 4;
+    let headers = String::from_utf8_lossy(bytes.get(..header_end).unwrap_or_default());
+    let mut content_len = 0;
+    for line in headers.lines().skip(1) {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case("transfer-encoding")
+            && value.to_ascii_lowercase().contains("chunked")
+        {
+            return RequestFraming::Chunked { body_start };
+        }
+        if name.eq_ignore_ascii_case("content-length")
+            && let Ok(parsed) = value.trim().parse::<usize>()
+        {
+            content_len = parsed;
+        }
+    }
+    RequestFraming::ContentLength(body_start.saturating_add(content_len))
 }
 
 /// One `application/x-www-form-urlencoded` field out of a request.

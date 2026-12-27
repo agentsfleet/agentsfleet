@@ -157,15 +157,25 @@ class LauncherTests(unittest.TestCase):
         for i in [0, 1]:
             os.kill(int((self.state(i) / "daemon.pid").read_text().splitlines()[0]), 0)
     def test_development_down_preserves_sibling_processes(self):
-        self.run_dev("up")
-        self.run_dev("up", 1)
+        self.run_dev("up"); self.run_dev("up", 1)
         sibling = int((self.state(1) / "daemon.pid").read_text().splitlines()[0])
-        self.run_dev("down")
-        os.kill(sibling, 0)
+        self.run_dev("down"); os.kill(sibling, 0)
         self.assertFalse((self.state() / "daemon.pid").exists())
         self.assertNotIn("down", (self.shared() / "docker-calls").read_text().splitlines())
-        self.run_dev("down", 1)
-        self.run_dev("down", 1)
+        self.run_dev("down", 1); self.run_dev("down", 1)
+    def test_old_port_daemon_stops_cleanly_and_up_checks_new_port_before_killing(self):
+        self.run_dev("up")
+        old_pid = int((self.state() / "daemon.pid").read_text().splitlines()[0])
+        launcher = self.repos[0] / "scripts/local-dev.sh"
+        launcher.write_text(launcher.read_text().replace("DEV_DAEMON_PORT_START=18000", "DEV_DAEMON_PORT_START=18001"))
+        new_port = int(self.run_dev("url").stdout.strip().rsplit(":", 1)[1])
+        with socket.socket() as occupied:
+            occupied.bind(("0.0.0.0", new_port))
+            self.run_dev("up", expected=1)
+        os.kill(old_pid, 0)
+        self.run_dev("down")
+        self.assertFalse((self.state() / "daemon.pid").exists())
+        self.assertFalse(_pid_alive(old_pid))
     def test_shutdown_retains_ownership_when_environment_changes(self):
         other = self.base / "other-temp"
         other.mkdir()
@@ -220,45 +230,32 @@ class LauncherTests(unittest.TestCase):
     def test_occupied_daemon_port_refuses_before_starting_infrastructure(self):
         port = int(self.run_dev("url").stdout.strip().rsplit(":", 1)[1])
         with socket.socket() as occupied:
-            occupied.bind(("0.0.0.0", port))
-            self.run_dev("up", expected=1)
+            occupied.bind(("0.0.0.0", port)); self.run_dev("up", expected=1)
         self.assertFalse(list((self.base / "state-home/agentsfleet").glob("dev-*/docker-calls")))
     def test_corrupt_process_record_cannot_signal_another_process(self):
-        self.run_dev("up", infra=True)
-        record = self.state() / "daemon.pid"
-        record.write_text("unsafe\n")
-        self.run_dev("down", expected=1)
-        self.assertTrue(record.exists())
+        self.run_dev("up", infra=True); record = self.state() / "daemon.pid"
+        record.write_text("unsafe\n"); self.run_dev("down", expected=1); self.assertTrue(record.exists())
     def test_machine_environment_cannot_replace_shared_datastore_addresses(self):
-        machine = self.base / "machine.env"
-        machine.write_text('AGENTSFLEET_PG_HOST_PORT=1\nNATS_URL=nats://wrong:1\n')
+        machine = self.base / "machine.env"; machine.write_text('AGENTSFLEET_PG_HOST_PORT=1\nNATS_URL=nats://wrong:1\n')
         self.run_dev("up", env=dict(self.env, AGENTSFLEET_RUSTD_ENV_FILE=str(machine)))
         config = json.loads((self.shared() / "runtime-env.json").read_text())
         self.assertEqual(config["DATABASE_URL_API"], config["DATABASE_URL_MIGRATOR"])
-        self.assertNotIn(":1/", config["DATABASE_URL_API"])
-        self.assertNotIn("wrong", config["NATS_URL"])
+        self.assertNotIn(":1/", config["DATABASE_URL_API"]); self.assertNotIn("wrong", config["NATS_URL"])
         self.assertEqual(config["AGENTSFLEET_DEV_NAMESPACE"], self.run_dev("identity").stdout.strip())
         self.assertEqual(config["API_URL"], self.run_dev("url").stdout.strip().replace("127.0.0.1", "192.0.2.10"))
     def test_a_daemon_that_fails_to_boot_or_bind_is_never_reported_ready(self):
         for failure in ["FAIL_BOOT", "FAIL_LISTENER"]:
             self.assertNotIn("API:", self.run_dev("up", env=dict(self.env, **{failure: "1"}), expected=1).stdout)
     def test_repository_identity_collision_refuses_reuse(self):
-        self.run_dev("up", infra=True)
-        (self.shared() / "repository").write_text("foreign repository")
+        self.run_dev("up", infra=True); (self.shared() / "repository").write_text("foreign repository")
         self.assertIn("identifier collision", self.run_dev("up", infra=True, expected=1).stderr)
     def test_held_lock_has_a_bounded_refusal(self):
-        self.run_dev("up", infra=True)
-        lock = self.shared() / "infrastructure.lock"
-        lock.touch()
-        started = time.monotonic()
-        result = self.run_dev("up", expected=1)
-        self.assertIn("lock wait expired", result.stderr)
-        self.assertLess(time.monotonic() - started, 40)
-        self.assertFalse(list(self.shared().glob("worktrees/*/daemon.pid")))
-        self.assertTrue(lock.exists())
+        self.run_dev("up", infra=True); lock = self.shared() / "infrastructure.lock"; lock.touch()
+        started = time.monotonic(); result = self.run_dev("up", expected=1)
+        self.assertIn("lock wait expired", result.stderr); self.assertLess(time.monotonic() - started, 40)
+        self.assertFalse(list(self.shared().glob("worktrees/*/daemon.pid"))); self.assertTrue(lock.exists())
     def test_incomplete_snapshot_refuses_application_start(self):
-        self.run_dev("up", infra=True)
-        (self.shared() / "infrastructure/ports.env").unlink()
+        self.run_dev("up", infra=True); (self.shared() / "infrastructure/ports.env").unlink()
         self.assertIn("incomplete infrastructure snapshot", self.run_dev("up", expected=1).stderr)
         self.assertFalse(list(self.shared().glob("worktrees/*/daemon.pid")))
     def test_runner_environment_is_worktree_scoped_and_defaults_to_the_lan_origin(self):

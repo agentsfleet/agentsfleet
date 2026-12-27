@@ -100,8 +100,7 @@ fn asked(leaf: &tempfile::TempDir) -> String {
 }
 
 /// A client of a guest agent serving `root` inside `tenant`'s leaf, recording
-/// each method name in arrival order; when `stall_method` is named, matching
-/// calls are held unanswered so deadline tests never race a fast guest reply.
+/// each method name in order; `stall_method` holds matching calls unanswered.
 fn tapped(
     root: &Path,
     tenant: Arc<Tenant>,
@@ -121,14 +120,19 @@ fn tapped(
         let mut lines = BufReader::new(from_client).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             let call: serde_json::Value = serde_json::from_str(&line).unwrap();
-            let method = call.get("method").and_then(serde_json::Value::as_str);
-            let name = method.unwrap().to_owned();
+            let name = call
+                .get("method")
+                .and_then(serde_json::Value::as_str)
+                .unwrap()
+                .to_owned();
             heard.lock().unwrap().push(name.clone());
             if stall_method == Some(name.as_str()) {
                 std::future::pending::<()>().await;
             }
-            let line = format!("{line}\n");
-            to_agent.write_all(line.as_bytes()).await.unwrap();
+            to_agent
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .unwrap();
         }
     });
     (Client::connected(ours, Sizes::DEFAULT).unwrap(), called)
@@ -165,7 +169,6 @@ async fn a_sync_past_its_deadline_fails_the_park() {
     let outran = synced(&client, Duration::from_millis(25))
         .await
         .unwrap_err();
-
     assert_eq!(
         outran.told(),
         "the sandbox's guest agent failed: the guest agent did not answer fs/sync in time"
@@ -173,18 +176,13 @@ async fn a_sync_past_its_deadline_fails_the_park() {
     assert_eq!(asked(&leaf), "1");
 }
 
-/// A park stops every tenant process before the guest's writes are flushed,
-/// so none writes behind the flush, and flushes from the guest agent, outside
-/// the leaf it froze: a process placed in a frozen leaf never runs. Nothing
-/// thaws the leaf, which stays frozen until the monitor's end.
+/// A park freezes the tenant leaf before flushing outside it and keeps it frozen.
 #[tokio::test]
 async fn a_park_freezes_the_tenant_leaf_before_it_flushes_and_leaves_it_frozen() {
     let root = tempfile::tempdir().unwrap();
     let (leaf, tenant) = tenant(true);
     let (client, called) = tapped(root.path(), tenant, None);
-
     synced(&client, Duration::from_secs(60)).await.unwrap();
-
     assert_eq!(*called.lock().unwrap(), ["env/freeze", "fs/sync"]);
     assert_eq!(asked(&leaf), "1");
 }

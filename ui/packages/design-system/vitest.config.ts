@@ -34,7 +34,6 @@ export default defineConfig({
         "src/design-system/ActionForm.tsx",
         "src/design-system/Badge.tsx",
         "src/design-system/BrandMark.tsx",
-        "src/design-system/Button.tsx",
         "src/design-system/Card.tsx",
         "src/design-system/Checkbox.tsx",
         "src/design-system/DashboardPanel.tsx",

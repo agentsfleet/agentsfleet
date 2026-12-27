@@ -336,12 +336,18 @@ mod tests {
     /// caller holds — which is exactly why it may not be logged.
     #[test]
     fn a_type_refusal_is_returned_but_carries_the_value_it_rejected() {
+        let capture = Capture::install();
         let refused = read_body::<Closed>(br#"{"api_key":123}"#)
             .expect_err("a number is not a string and the type refuses it");
         assert!(
             !refused.to_string().starts_with("unknown field `"),
             "a type refusal is not an unknown-field refusal, so the name filter \
              answers None and nothing is logged: {refused}"
+        );
+        assert!(
+            capture.events().is_empty(),
+            "a type refusal carrying a rejected value must emit no tracing event: {:?}",
+            capture.events()
         );
     }
 }

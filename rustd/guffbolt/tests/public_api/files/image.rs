@@ -317,35 +317,31 @@ async fn image_refuses_a_wire_without_images_and_a_file_that_is_not_one() {
     let blind = desk.tools(false);
     let tools = desk.tools(true);
 
+    const NOT_IMG: &str = "is not a PNG, JPEG, GIF or WebP image";
     let no_wire = call(&blind, "image", json!({"path": "p.png"})).await;
-    let text = call(&tools, "image", json!({"path": "t.txt"})).await;
-    let wave = call(&tools, "image", json!({"path": "riff.wav"})).await;
-    let empty = call(&tools, "image", json!({"path": "empty.png"})).await;
-    let large = call(&tools, "image", json!({"path": "big.png"})).await;
-    let missing = call(&tools, "image", json!({"path": "nowhere.png"})).await;
-    let outside = call(&tools, "image", json!({"path": "../p.png"})).await;
-
     assert_eq!(
         no_wire.text,
         "[image_input_unavailable] this model's wire takes no image in a tool result"
     );
+    for (path, expected) in [
+        ("t.txt", format!("[not_an_image] t.txt {NOT_IMG}")),
+        ("riff.wav", format!("[not_an_image] riff.wav {NOT_IMG}")),
+        ("empty.png", format!("[not_an_image] empty.png {NOT_IMG}")),
+        (
+            "big.png",
+            "[file_too_large] big.png is longer than 8388608 bytes".to_owned(),
+        ),
+    ] {
+        let output = call(&tools, "image", json!({"path": path})).await;
+        assert_eq!(output.text, expected, "{path}");
+        assert_eq!(output.media, [], "{path}");
+    }
     assert_eq!(
-        text.text,
-        "[not_an_image] t.txt is not a PNG, JPEG, GIF or WebP image"
+        code(&call(&tools, "image", json!({"path": "nowhere.png"})).await),
+        Some("file_not_found")
     );
     assert_eq!(
-        wave.text,
-        "[not_an_image] riff.wav is not a PNG, JPEG, GIF or WebP image"
+        code(&call(&tools, "image", json!({"path": "../p.png"})).await),
+        Some("path_not_allowed")
     );
-    assert_eq!(
-        empty.text,
-        "[not_an_image] empty.png is not a PNG, JPEG, GIF or WebP image"
-    );
-    assert_eq!(
-        large.text,
-        "[file_too_large] big.png is longer than 8388608 bytes"
-    );
-    assert_eq!(code(&missing), Some("file_not_found"));
-    assert_eq!(code(&outside), Some("path_not_allowed"));
-    assert_eq!(large.media, []);
 }

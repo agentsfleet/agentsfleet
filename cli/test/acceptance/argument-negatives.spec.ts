@@ -44,6 +44,7 @@ const FIX_LINE = /^(suggestion|usage)\s{2,}(.+)$/;
 // which is a command name, not evidence of a socket.
 const CONNECTION_MARKERS = /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|fetch failed/i;
 const EXIT_VALIDATION = EXIT_CODE.ValidationError;
+const SUBPROCESS_CONCURRENCY = 8;
 
 // A syntactically valid but never-honoured credential. The auth guard runs
 // BEFORE handler-side argument validation, so an empty state directory would
@@ -100,8 +101,6 @@ function assertHouseShape(r: Rejection, label: string): void {
   assert.ok(!CONNECTION_MARKERS.test(r.stderr),
     `${label}: rejection reached the network; stderr=${r.stderr}`);
 }
-
-const SUBPROCESS_CONCURRENCY = 8;
 
 async function mapLimit<T, R>(
   items: ReadonlyArray<T>,

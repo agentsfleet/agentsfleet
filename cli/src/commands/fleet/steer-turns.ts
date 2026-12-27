@@ -43,6 +43,8 @@ export const TAIL_OPEN_MAX_WAIT_MS = 10_000;
 // Three missed 15 s server heartbeats hand a silent tail back to durable polling.
 // limit: CL02
 const TAIL_SILENCE_TIMEOUT_MS = 45_000;
+// not a limit: JavaScript 32-bit signed timer upper bound; larger delays overflow to 1 ms
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export type SteerOutcome =
   | {
@@ -110,11 +112,6 @@ const makePreIdBuffer = (signal: AbortSignal): PreIdBuffer => {
   return Object.freeze({ cb, promote });
 };
 
-// not a limit: JavaScript 32-bit signed timer upper bound; larger delays overflow to 1 ms
-const MAX_TIMEOUT_MS = 2_147_483_647;
-const validDurationMs = (value: number, fallback: number): number =>
-  Number.isFinite(value) && value > 0 && value <= MAX_TIMEOUT_MS ? value : fallback;
-
 // Ready = headers accepted (subscription live) OR the stream settled (a
 // broken tail must not block the send) OR the bounded wait elapsed. The
 // losing timer is always cleared; the caller branches on which one won.
@@ -135,21 +132,6 @@ const boundedReady = (
   ]).finally(() => {
     if (timer) clearTimeout(timer);
   });
-};
-
-const makeTurnPresentation = (output: Output) => {
-  const printText = textPrinter(output);
-  const reply = replyPrinter(output, printText);
-  const printLine = (line: string): void => { reply.breakForActivity(); printText(line); };
-  return {
-    reply,
-    printLine,
-    presentation: {
-      activity: new ActivityPrinter(printLine),
-      tools: new ToolActivityPrinter(printLine, output.screen?.style),
-      lifecycle: new LifecycleActivityPrinter(printLine),
-    },
-  };
 };
 
 // Opens the live tail BEFORE the message posts, so no frame of the steered
@@ -283,3 +265,21 @@ export const pollTurnTerminal = (
     }
     return { kind: STATUS_TIMEOUT } as PolledSteerOutcome;
   });
+
+const validDurationMs = (value: number, fallback: number): number =>
+  Number.isFinite(value) && value >= 1 && value <= MAX_TIMEOUT_MS ? value : fallback;
+
+const makeTurnPresentation = (output: Output) => {
+  const printText = textPrinter(output);
+  const reply = replyPrinter(output, printText);
+  const printLine = (line: string): void => { reply.breakForActivity(); printText(line); };
+  return {
+    reply,
+    printLine,
+    presentation: {
+      activity: new ActivityPrinter(printLine),
+      tools: new ToolActivityPrinter(printLine, output.screen?.style),
+      lifecycle: new LifecycleActivityPrinter(printLine),
+    },
+  };
+};

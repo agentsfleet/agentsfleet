@@ -80,9 +80,18 @@ export default defineConfig({
         // no handler. A render assertion here would pin the framework's file
         // convention rather than any behaviour of ours.
         'app/**/loading.tsx',
-        // Pure `next/dynamic` lazy-loading shims (`ssr: false` + loading fallback)
-        // with no state, branches, or business logic.
-        'components/**/*Dynamic.tsx',
+        // Pure `next/dynamic` lazy-loading shims with no state, branches, or
+        // business logic. Listed explicitly so a future `*Dynamic.tsx` file
+        // with real logic cannot silently escape coverage.
+        'components/domain/conversation/thread/FleetThreadDynamic.tsx',
+        'components/domain/fleet/FleetListSectionsDynamic.tsx',
+        'components/domain/fleet/NewFleetChatDynamic.tsx',
+        'components/domain/network/FleetNetworkSectionDynamic.tsx',
+        'components/domain/shared/dialogs/AddSecretFormDynamic.tsx',
+        'components/domain/shared/dialogs/CreateApiKeyDialogDynamic.tsx',
+        'components/domain/shared/dialogs/CreateWorkspaceDialogDynamic.tsx',
+        'components/domain/shared/dialogs/EditSecretDialogDynamic.tsx',
+        'components/domain/shared/dialogs/InviteDialogDynamic.tsx',
       ],
       thresholds: {
         // Aggregate logic-bearing coverage floor across app source modules.

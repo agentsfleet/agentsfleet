@@ -13,6 +13,7 @@ import {
   STATUS_COMPLETE,
   STATUS_SSE_DISCONNECTED,
   openTurnTail,
+  pollTurnTerminal,
 } from "../src/commands/fleet/steer-turns.ts";
 import { TURN_STATUS } from "../src/constants/turn-status.ts";
 import type { HttpRequestInput } from "../src/services/http-client.ts";
@@ -314,4 +315,33 @@ test("a parent abort after tail open stops the stream without rendering a reply"
   expect(streamSignal?.aborted).toBe(true);
   expect((await handle.awaitOutcome()).kind).toBe(STATUS_SSE_DISCONNECTED);
   expect(rec.stdout).toEqual([]);
+});
+
+test("invalid, sub-millisecond, and overflowing timer overrides fall back to safe defaults", async () => {
+  for (const bad of [0, 0.5, -1, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+    const rec = makeRecorder();
+    const pending: typeof import("../src/lib/sse.ts").streamGet = (_u, _h, _c, opts) =>
+      new Promise<void>((resolve) => {
+        setTimeout(() => opts?.onOpen?.(), 15);
+        opts?.signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+    const handle = await Effect.runPromise(
+      openTurnTail(WS_ID, FLEET_ID, Redacted.make(TOKEN), pending, undefined, bad).pipe(
+        Effect.provide(makeLayer(rec)),
+      ),
+    );
+    expect(await handle.awaitReady()).toBe("tail_opened");
+    await handle.close();
+
+    const pollRec = makeRecorder();
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), 35);
+    const outcome = await Effect.runPromise(
+      pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), ctrl.signal, undefined, bad).pipe(
+        Effect.provide(makeLayer(pollRec, () => ({ turn_id: TURN_ID, status: TURN_STATUS.QUEUED }) as never)),
+      ),
+    );
+    expect(outcome.kind).toBe("timeout");
+    expect(pollRec.requests).toHaveLength(1);
+  }
 });

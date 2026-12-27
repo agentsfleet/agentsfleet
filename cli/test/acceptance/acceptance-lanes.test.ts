@@ -199,6 +199,20 @@ describe("CLI acceptance lane membership", () => {
     expect(result.exitCode).toBe(124);
   });
 
+  it("partitions every test file cleanly across unit coverage, deterministic acceptance, and live acceptance", () => {
+    const all = [...new Bun.Glob("test/**/*.{test,spec}.{js,ts}").scanSync({ cwd: CLI_ROOT })].sort();
+    const acceptanceSpecs = new Set([
+      ...deterministicAcceptanceFiles(CLI_ROOT),
+      liveExecutionPlan().handshake,
+      ...liveExecutionPlan().units.flat(),
+    ]);
+    const unitCoverage = all.filter((file) => !(file.startsWith("test/acceptance/") && file.endsWith(".spec.ts")));
+    expect(unitCoverage).toContain("test/acceptance/acceptance-lanes.test.ts");
+    expect(unitCoverage).toContain("test/login.acceptance.spec.ts");
+    expect(unitCoverage.filter((file) => acceptanceSpecs.has(file))).toEqual([]);
+    expect([...new Set([...unitCoverage, ...acceptanceSpecs])].sort()).toEqual(all);
+  });
+
   it("extracts login URLs from human and colon-delimited output", () => {
     expect(extractLoginUrl("  login_url   ·  https://app.test/oauth/device?user_code=ABCD")).toBe(
       "https://app.test/oauth/device?user_code=ABCD",
