@@ -39,6 +39,7 @@ const RAW_RESULTS_JSON = `${RAW_RESULTS_DIR}/results.json`;
 // prefix- or tenant-scoped, so worker count is a throughput knob, not a
 // correctness knob.
 const SUITE_WORKERS = 2;
+const POST_DEPLOY_WORKERS = 4;
 
 // Latency budgets for a live remote environment at two-way parallelism —
 // Playwright's defaults (30s test / 5s expect) assume a local dev server.
@@ -62,7 +63,7 @@ const POST_DEPLOY = SCOPE === SCOPE_POST_DEPLOY;
 const PRIME_SPECS = "**/prime-*.spec.ts";
 // Woken by GitHub and Slack themselves, which deliver to a deployed stack and
 // never to one a machine started for itself: post-deploy only.
-const DEPLOYED_ONLY_SPECS = ["**/prime-live-apps.spec.ts"];
+const DEPLOYED_ONLY_SPECS = ["**/prime-sam.spec.ts"];
 
 // ── Suite groups ─────────────────────────────────────────────────────────────
 // preflight  — environment prerequisites + auth wire (_smoke). Everything else
@@ -103,7 +104,7 @@ export default defineConfig({
   // once with its first useful trace. A genuinely transient boundary earns an
   // explicit, named retry at the call site — not a blanket second attempt.
   retries: 0,
-  workers: SUITE_WORKERS,
+  workers: POST_DEPLOY ? POST_DEPLOY_WORKERS : SUITE_WORKERS,
   timeout: REMOTE_ENV_TEST_TIMEOUT_MS,
   expect: { timeout: REMOTE_ENV_EXPECT_TIMEOUT_MS },
   reporter: process.env.CI

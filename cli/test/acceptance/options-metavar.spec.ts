@@ -179,12 +179,12 @@ describe("option values flow end-to-end into the wire request", () => {
       updated_at: "2026-10-19T00:00:00Z", exhausted_at: null,
     },
     [`GET /v1/workspaces/${FIXTURE_UUIDV7}/fleets/${FIXTURE_UUIDV7}`]: {
-      id: FIXTURE_UUIDV7, name: "research-chat", status: "active",
+      id: FIXTURE_UUIDV7, name: "clara", status: "active",
       model_ref: "anthropic/claude-sonnet-4-6", http_egress: "restricted",
       package_domains: false, etag: "\"etag-1\"",
     },
     [`PATCH /v1/workspaces/${FIXTURE_UUIDV7}/fleets/${FIXTURE_UUIDV7}`]: {
-      id: FIXTURE_UUIDV7, name: "research-chat", status: "active",
+      id: FIXTURE_UUIDV7, name: "clara", status: "active",
       model_ref: "anthropic/claude-sonnet-4-6", http_egress: "restricted",
       package_domains: true, etag: "\"etag-2\"",
     },

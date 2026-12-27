@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
@@ -10,10 +9,7 @@ import { z } from "zod";
 import { SUMMARY_PREVIEW_MAX_ROWS } from "@/components/domain/shared/summary/SummaryPreview";
 import { Accepted } from "./chat-walk";
 import { refreshSessionToken } from "./clerk-admin";
-import { cliEnv, deleteCliKey, makeCliStateDir, mintCliKey, spawnAgentsfleet, writeCliState } from "./cli-runner";
 import { JWT_CACHE_PATH } from "./constants";
-import { runtimeModelRef } from "./fleet-create";
-import { uniqueTag } from "./observation";
 import { PRIME_PERSON } from "./prime-walk";
 import { matchesFetchedPageUrl } from "./research-url";
 
@@ -32,25 +28,6 @@ export const RENDER_TIMEOUT_MS = 15_000;
 const cacheSchema = z.record(z.string(), z.object({ sessionJwt: z.string(), sessionId: z.string() }));
 const ToolSources = z.array(z.object({ url: z.url({ protocol: /^https?$/ }), title: z.string().nullish() })).min(1);
 const Reservation = z.object({ run_id: z.uuidv7(), vendor: z.string(), operation: z.string(), call_count: z.number().int() });
-
-export async function createFromCommandLine(workspaceId: string, name: string, message: string) {
-  const api = process.env.NEXT_PUBLIC_API_URL;
-  if (!api) throw new Error("NEXT_PUBLIC_API_URL is required");
-  const jwt = cacheSchema.parse(JSON.parse(readFileSync(JWT_CACHE_PATH, "utf8")))[PRIME_PERSON]?.sessionJwt;
-  if (!jwt) throw new Error("signed-in person session is missing from fixture cache");
-  const key = await mintCliKey(api, jwt, `prime-research-cli-${uniqueTag()}`);
-  const { root, stateDir } = await makeCliStateDir("prime-research-cli-");
-  try {
-    await writeCliState(stateDir, workspaceId, key.key, api, "prime-workspace");
-    const model = await runtimeModelRef({ sessionJwt: key.key }, workspaceId);
-    const env = cliEnv({ AGENTSFLEET_STATE_DIR: stateDir, AGENTSFLEET_API_URL: api, AGENTSFLEET_API_KEY: key.key });
-    const result = await spawnAgentsfleet(["--json", "fleet", "create", message, "--name", name, "--model", model], env, ANSWER_TIMEOUT_MS);
-    return { result, model };
-  } finally {
-    await deleteCliKey(api, jwt, key.id);
-    await rm(root, { recursive: true, force: true });
-  }
-}
 
 export function verifyResearchWebCalls(
   calls: ReadonlyArray<ResearchToolCall>,

@@ -8,7 +8,7 @@ import { Schema } from "effect";
 
 const API = "https://slack.com/api";
 const REQUEST_TIMEOUT_MS = 30_000;
-const POLL_MS = 3_000;
+const POLL_MS = 1_000;
 
 const RefusedSchema = Schema.Struct({ ok: Schema.Boolean, error: Schema.optionalKey(Schema.String) });
 const MessageSchema = Schema.Struct({

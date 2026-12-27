@@ -165,8 +165,10 @@ impl Handler for Screenshot<'_> {
         match image::screenshot_image(bytes, self.limits) {
             Ok(media) => {
                 let bytes = media.data.len();
-                ToolOutput::succeeded(format!("Attached a screenshot ({bytes} bytes, image/png)"))
-                    .with_media(media)
+                ToolOutput::succeeded(format!(
+                    "Attached a screenshot ({bytes} bytes, image/png). This image is held in memory (not written to disk); do not write it with file_write."
+                ))
+                .with_media(media)
             }
             Err(refusal) => refusal,
         }

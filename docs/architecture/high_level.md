@@ -82,7 +82,7 @@ The watching fleet can ask another fleet to investigate the failing example and 
 Start a new repair for the regression, then repeat the same test after the next deployment.
 The six checks end the watch unless someone schedules more.
 
-The [`release-scout` test fleet](../../tests/fixtures/fleets/release-scout.json) exercises scheduled work, webhook delivery, delegation and status reporting from GitHub to Slack.
+The [`maya` test fleet](../../tests/fixtures/fleets/maya.json) exercises scheduled work, webhook delivery, delegation and status reporting from GitHub to Slack.
 The example above combines these capabilities with a team's own tests, release pipeline and monitoring access.
 
 ### The pieces

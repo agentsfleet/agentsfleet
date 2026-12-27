@@ -181,14 +181,13 @@ export default async function globalSetup(): Promise<void> {
   //      succeed.
   const users = fixtureUsers();
   const provisioned = await Promise.all(users.map(provisionUser));
-  for (const user of provisioned) {
-    await bootstrapTenant(user);
-    await finalizeFixtureMetadata(user);
-  }
-  const fixtures: MintedFixture[] = [];
-  for (const user of provisioned) {
-    fixtures.push(await attachJwt(user));
-  }
+  const fixtures = await Promise.all(
+    provisioned.map(async (user) => {
+      await bootstrapTenant(user);
+      await finalizeFixtureMetadata(user);
+      return attachJwt(user);
+    }),
+  );
   writeCache(fixtures);
   // A shared development account can have CLI tests running before the first
   // browser worker starts. Only the local stack can sweep the whole workspace.

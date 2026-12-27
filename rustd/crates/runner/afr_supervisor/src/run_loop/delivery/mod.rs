@@ -189,10 +189,7 @@ impl Sources<'_> {
         } else {
             None
         };
-        let record = write
-            .into_iter()
-            .chain(other)
-            .max_by_key(|record| record.call_number)?;
+        let record = select_producer(path, write, other)?;
         let original = if record.tool == "file_write" {
             Some(record.arguments.get("content")?.as_str()?.as_bytes())
         } else {
@@ -213,6 +210,26 @@ impl Sources<'_> {
         };
         Some((record.call_number, file))
     }
+}
+
+// Prefer the live browser capture over an accidental file_write("screenshot.png")
+// so a model that tries to materialize the virtual screenshot on disk cannot
+// shadow the genuine PNG bytes (or serve placeholder text when capture fails).
+fn select_producer<'a>(
+    path: &str,
+    write: Option<&'a ToolCallRecord<'static>>,
+    other: Option<&'a ToolCallRecord<'static>>,
+) -> Option<&'a ToolCallRecord<'static>> {
+    if path == SCREENSHOT
+        && let Some(capture) = other
+        && capture.tool == "screenshot"
+    {
+        return Some(capture);
+    }
+    write
+        .into_iter()
+        .chain(other)
+        .max_by_key(|record| record.call_number)
 }
 
 fn written_path<'a>(record: &'a ToolCallRecord<'_>) -> Option<&'a str> {
@@ -258,38 +275,4 @@ fn produces(record: &ToolCallRecord<'_>, path: &str, run_id: &str, request: &str
 }
 
 #[cfg(test)]
-mod tests {
-    use super::produces;
-    use crate::test_support::with_calls;
-
-    #[test]
-    fn artifact_selection_requires_the_producer_and_run() -> Result<(), &'static str> {
-        let mut record = with_calls(1).records.pop().ok_or("missing record")?;
-        record.tool = "run_command".into();
-        record.arguments.insert(
-            "command_line".into(),
-            "zip outputs/run-a/results.zip report.csv".into(),
-        );
-        assert!(produces(&record, "outputs/run-a/results.zip", "run-a", ""));
-        assert!(!produces(&record, "outputs/run-a/results.zip", "run-b", ""));
-        assert!(!produces(&record, "outputs/run-a/another.zip", "run-a", ""));
-        assert!(!produces(&record, "report.csv", "run-a", ""));
-        record.tool = "screenshot".into();
-        assert!(!produces(
-            &record,
-            "screenshot.png",
-            "run-a",
-            "Inspect the page"
-        ));
-        assert!(produces(
-            &record,
-            "screenshot.png",
-            "run-a",
-            "Send a screenshot"
-        ));
-        record.tool = "file_read".into();
-        record.arguments.insert("path".into(), "report.csv".into());
-        assert!(!produces(&record, "report.csv", "run-a", ""));
-        Ok(())
-    }
-}
+mod tests;

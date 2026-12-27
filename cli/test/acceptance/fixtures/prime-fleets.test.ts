@@ -53,7 +53,7 @@ describe("the prime set's loader", () => {
   });
 
   it("decodes file_cases with both committed files and generated entries", () => {
-    const research = primeFleet("research-chat");
+    const research = primeFleet("clara");
     expect(research.file_cases?.length).toBe(6);
     expect(research.file_cases?.some((entry) => "generated" in entry && entry.generated)).toBe(true);
     expect(() => decodePrimeFleet({ ...WHOLE, file_cases: [{ question: "missing file", answer: "1" }] })).toThrow();

@@ -4,24 +4,9 @@
 // the suites that read them are unchanged.
 
 import crypto from "node:crypto";
-import path from "node:path";
-import url from "node:url";
-
-export const HERE = path.dirname(url.fileURLToPath(import.meta.url));
-export const CLI_ROOT = path.resolve(HERE, "..", "..");
 
 export const target = process.env.AGENTSFLEET_ACCEPTANCE_TARGET ?? "";
 export const isLive = target.startsWith("https://");
-
-export interface ValidateResult {
-  readonly ok: boolean;
-  readonly message: string;
-}
-
-export interface ValidateModule {
-  validateRequiredId(value: string, label: string): ValidateResult;
-  validateRequiredApiKeyId(value: string, label: string): ValidateResult;
-}
 
 // Random uuidv7 for the invalid-arg-value sweep — backend's `isUuidV7`
 // rejects v4, so `crypto.randomUUID()` would surface as a 400/validation

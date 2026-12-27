@@ -24,6 +24,7 @@ import { Option, Schema } from "effect";
 import { ensureFixtureTenantBootstrapped } from "./bootstrap.ts";
 import { clerkRequest } from "./clerk-request.ts";
 import { mintedSessions } from "./clerk-sessions.ts";
+import { readCachedSession } from "./session-cache.ts";
 
 interface ClerkUser {
   readonly id: string;
@@ -35,7 +36,6 @@ interface ClerkUser {
 export interface MintedTokens {
   readonly sessionId: string;
   readonly sessionJwt: string;
-  readonly cookieJwt: string;
 }
 
 export interface AttachedJwt extends MintedTokens {
@@ -134,19 +134,15 @@ async function mintTokens(
 ): Promise<MintedTokens> {
   const sessionId = await mintedSessions.create(clerkSecret, clerkUserId);
   const ttl = opts?.ttlSeconds ?? SESSION_TOKEN_TTL_SECONDS;
-  // Two tokens per session: the template-minted JWT goes to the backend as
-  // Bearer auth (carried via the env credential slot, AGENTSFLEET_API_KEY),
-  // and the default (no-template) JWT goes into the `__session` cookie so
-  // clerkMiddleware accepts the dashboard request.
-  // Parallel mint matches the dashboard suite's posture verbatim.
+  // Mint only the api-template JWT carried as Bearer auth by CLI commands.
   try {
-    const [sessionJwt, cookieJwt] = await Promise.all([
-      clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/tokens/${JWT_TEMPLATE}`,
-        { expires_in_seconds: ttl }).then(jwtOf),
-      clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/tokens`,
-        { expires_in_seconds: ttl }).then(jwtOf),
-    ]);
-    return { sessionId, sessionJwt, cookieJwt };
+    const sessionJwt = jwtOf(await clerkRequest(
+      clerkSecret,
+      "POST",
+      `/sessions/${sessionId}/tokens/${JWT_TEMPLATE}`,
+      { expires_in_seconds: ttl },
+    ));
+    return { sessionId, sessionJwt };
   } catch (err: unknown) {
     try {
       await mintedSessions.revoke(sessionId);
@@ -223,7 +219,7 @@ export async function ensureFixtureTenantReady(
   const user = await provisionUser(clerkSecret, opts);
   // Snapshot the tenant_id Clerk holds BEFORE this bootstrap — it may be stale
   // metadata from an older dev DB.
-  const staleTenantId = readTenantId(await getUser(clerkSecret, user.id));
+  const staleTenantId = readTenantId(user);
   // Replay user.created (idempotent); `created` distinguishes a fresh tenant from
   // an idempotent replay.
   const { created } = await ensureFixtureTenantBootstrapped({ clerkUserId: user.id, email: opts.email });
@@ -231,7 +227,9 @@ export async function ensureFixtureTenantReady(
   // create, REJECT the stale pre-bootstrap value so we don't mint a JWT for the
   // old tenant; on a replay the existing value is already correct. Minting before
   // the right tenant_id lands produces a JWT agentsfleetd rejects (UZ-AUTH-001).
-  await waitForTenantMetadata(clerkSecret, user.id, created ? staleTenantId : null);
+  if (created || staleTenantId === null) {
+    await waitForTenantMetadata(clerkSecret, user.id, created ? staleTenantId : null);
+  }
   return user;
 }
 
@@ -248,6 +246,17 @@ async function writeScopes(clerkSecret: string, userId: string, scopes: Iterable
 }
 
 export async function attachJwt(clerkSecret: string, opts: AttachJwtOptions): Promise<AttachedJwt> {
+  if (!opts.scopes && opts.ttlSeconds === undefined) {
+    const cached = readCachedSession(opts.email);
+    if (cached !== null) {
+      return {
+        clerkUserId: cached.clerkUserId,
+        email: cached.email,
+        sessionId: cached.sessionId,
+        sessionJwt: cached.sessionJwt,
+      };
+    }
+  }
   const user = await ensureFixtureTenantReady(clerkSecret, opts);
   if (opts.scopes) {
     const current = await getUser(clerkSecret, user.id);

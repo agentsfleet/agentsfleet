@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { test } from "./fixtures/chat-probe";
-import researchChat from "../../../../../tests/fixtures/fleets/research-chat.json";
+import clara from "../../../../../tests/fixtures/fleets/clara.json";
 
 test("keeps a large tool group collapsed and previews the changed-file list before opening it", async ({page, chatProbe}, info) => {
   await page.emulateMedia({reducedMotion: "reduce"});
@@ -150,7 +150,7 @@ test("a refused multipart send keeps its draft and resends the same file", async
   await (await chooser).setFiles([{name: "picture.png", mimeType: "image/png", buffer: bytes}]);
   await expect(form.getByTitle("picture.png")).toBeVisible();
   expect(posts).toEqual([]);
-  const message = researchChat.follow_ups[2];
+  const message = clara.follow_ups[2];
   if (!message) throw new Error("Expected third research follow-up");
   await form.getByRole("textbox").fill(message);
   await form.getByRole("button", {name: "Send", exact: true}).click();

@@ -27,8 +27,9 @@
 # Preload forces telemetry-off so the suite is network-free (see
 # test/setup.ts). Without it, in-process runCli tests hang on the
 # PostHog flush and time out at 5s when the runner is offline.
+# `scripts/enforce-coverage.mjs` passes `--coverage` explicitly so acceptance
+# lanes do not pay JSC coverage instrumentation or race writing lcov.info.
 preload = ["./test/setup.ts"]
-coverage = true
 coverageThreshold = { line = 1.0, function = 1.0 }
 coverageReporter = ["text", "lcov"]
 coverageDir = "coverage"

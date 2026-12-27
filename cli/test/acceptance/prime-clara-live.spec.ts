@@ -1,6 +1,6 @@
-// The core research-chat journey, from a terminal: one message creates
-// research-chat, its first turn is answered, and follow-up messages answer in
-// the same chat. Reads `tests/fixtures/fleets/research-chat.json`.
+// The core clara journey, from a terminal: one message creates
+// clara, its first turn is answered, and follow-up messages answer in
+// the same chat. Reads `tests/fixtures/fleets/clara.json`.
 
 import { describe, it } from "bun:test";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ import { awaitTurn, processed, runWord, steer, steerForReply, turnsOf } from "./
 import { REJECTION_CODE } from "../../src/constants/rejection.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
 
-const fixture = primeFixture("research-chat");
+const fixture = primeFixture("clara");
 const followUp = entry(fixture.follow_ups, 0, "follow-up");
 const WORKSPACE = `fixture-cli-${fixture.journey}`;
 const JOURNEY_TIMEOUT_MS = 300_000;
@@ -33,11 +33,11 @@ const FleetListSchema = Schema.Struct({
 const askFor = (word: string): string => said(followUp, `End your reply with the word ${word}.`);
 
 if (!isLive) {
-  describe("prime-research-chat-live.spec.ts", () => {
+  describe("prime-clara-live.spec.ts", () => {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else {
-  describe("research-chat: one message creates a fleet that answers in its own chat", () => {
+  describe("clara: one message creates a fleet that answers in its own chat", () => {
     const session = primeSession(ownWorkspace(WORKSPACE));
     let fleetId = "";
 

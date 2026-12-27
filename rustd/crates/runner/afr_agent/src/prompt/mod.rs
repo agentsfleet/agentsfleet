@@ -108,7 +108,7 @@ impl Prompt {
             tool_guidance(&run.policy.tools),
             memory_blocks.render_pinned(),
             (sandbox && run.durable_task.is_none() && run.subagent.is_none()).then(||format!(
-                "Deliver files only when requested. Link each finished file in the final answer with [report.md](/workspace/report.md) after file_write. For shell-generated files create outputs/{0}/ and write there, e.g. [report.zip](/workspace/outputs/{0}/report.zip). To share the last requested screenshot use [screenshot.png](/workspace/screenshot.png). Use only new, non-sensitive files. Never link private files or credentials.", run.run_id
+                "Deliver files only when requested. Link each finished file in the final answer with [report.md](/workspace/report.md) after file_write. For shell-generated files create outputs/{0}/ and write there, e.g. [report.zip](/workspace/outputs/{0}/report.zip). The screenshot tool keeps its PNG in memory (not on disk); to share the last requested screenshot, include [screenshot.png](/workspace/screenshot.png) as a plain Markdown link (not inside backticks) in your final answer without writing screenshot.png to disk. Use only new, non-sensitive files. Never link private files or credentials.", run.run_id
             )),
             Some(environment(
                 run.policy.network_policy,

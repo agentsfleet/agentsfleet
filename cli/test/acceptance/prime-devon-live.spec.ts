@@ -1,7 +1,7 @@
-// The vault-sandbox journey, from a terminal: workspace-default secret access
+// The devon journey, from a terminal: workspace-default secret access
 // with zero approval cards, per-fleet access restriction, `access_restore`
 // human approval/denial, and disposable sandbox tool receipts.
-// Reads `tests/fixtures/fleets/vault-sandbox.json`.
+// Reads `tests/fixtures/fleets/devon.json`.
 
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
@@ -31,7 +31,7 @@ import { randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
 import { GATE_STATUS } from "../../src/constants/approvals.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
 
-const fixture = primeFixture("vault-sandbox");
+const fixture = primeFixture("devon");
 const secretFollowUp = entry(fixture.follow_ups, 0, "secret follow-up");
 const restoreFollowUp = entry(fixture.follow_ups, 1, "restore follow-up");
 const secret = entry(fixture.asks_for, 0, "secret access");
@@ -41,11 +41,11 @@ const CODE_GATE_NOT_FOUND = "UZ-APPROVAL-002";
 const APPROVALS = ["fleet", "approvals"] as const;
 
 if (!isLive) {
-  describe("prime-vault-sandbox-live.spec.ts", () => {
+  describe("prime-devon-live.spec.ts", () => {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else {
-  describe("vault-sandbox: workspace-default secret access, restriction, restore, and sandbox receipts", () => {
+  describe("devon: workspace-default secret access, restriction, restore, and sandbox receipts", () => {
     const session = primeSession(ownWorkspace(WORKSPACE));
     let fleetId = "";
     let restrictionId = "";

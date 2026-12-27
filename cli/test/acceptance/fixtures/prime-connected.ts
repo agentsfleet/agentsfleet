@@ -1,32 +1,25 @@
-// The journeys that need an app the fixture person connected: GitHub for
-// live-apps (GitHub and Slack) and release-scout (connected durable tasks).
+// The journeys that need an app the fixture person connected: GitHub and Slack
+// for sam (live-apps) and maya (connected durable tasks).
 //
 // A connection is one workspace's: a provider account routes to the workspace
 // that connected it, and no fixture can make that connection, because it ends
-// in the provider's own consent screen. So these journeys run in whichever
-// workspace `apps show` reads as connected, beside the fleets other
-// suites create there. They run only against the deployed development API: a
-// local stack holds no connected app, and the production release run is not
-// set up for them.
-//
-// The connected workspace belongs to another account, so the fixture person
-// reaches it as a member. That membership lives in the environment, not here:
-// the account's owner runs `agentsfleet members invite <fixture email>`, and
-// the fixture person runs `agentsfleet members accept <invite link>`, once per
-// environment.
+// in the provider's own consent screen. So these journeys probe the person's
+// workspaces concurrently via the tenant apps catalogue (checking joined
+// workspaces first) and run beside other fleets there.
 
-import assert from "node:assert/strict";
+import type { CreatedFleet } from "./fleet-create.ts";
+import type { PrimeFleet } from "./prime-fleets.ts";
+import type { PrimeSession, WorkspaceChoice } from "./prime-session.ts";
+import path from "node:path";
 import { Schema } from "effect";
 
-import { APP_STATE } from "../../../src/services/apps.ts";
+import { API_URL_ENV, STATE_DIR_ENV } from "../../../src/constants/env.ts";
 import { EXIT_CODE } from "../../../src/errors/index.ts";
-import { runFleetctl } from "./cli.js";
 import { API_URL_DEV } from "./constants.ts";
-import type { CreatedFleet } from "./fleet-create.ts";
 import { refusalCode } from "./negatives.ts";
-import { said, type PrimeFleet } from "./prime-fleets.ts";
-import { LIVE_TARGET, removeFleet, type PrimeSession, type WorkspaceChoice } from "./prime-session.ts";
-import { listWorkspaces } from "./workspace-ops.ts";
+import { said } from "./prime-fleets.ts";
+import { LIVE_TARGET, removeFleet } from "./prime-session.ts";
+import { readCachedWorkspaces } from "./session-cache.ts";
 
 /** Whether this run targets the deployment these journeys run against. */
 export const onDeployedDev = LIVE_TARGET === API_URL_DEV;
@@ -35,14 +28,21 @@ export const DEPLOYED_DEV_ONLY = `runs only against ${API_URL_DEV}`;
 
 // af_core/src/error_code/fleet.rs: a name this workspace already holds.
 const CODE_NAME_TAKEN = "UZ-AGT-006";
-// The names tried before giving up, the fixture's own first and then `name-2`,
-// `name-3`, ... as the browser suite numbers them. The bound only ends a loop a
-// daemon refusing every name would never end.
 const NAME_ATTEMPTS = 50;
 const CREATE_TIMEOUT_MS = 120_000;
+const PROBE_CONCURRENCY = 6;
+const PROBE_TIMEOUT_MS = 30_000;
 
-const ConnectionSchema = Schema.Struct({ state: Schema.String });
+const AppCatalogueSchema = Schema.Array(Schema.Struct({
+  id: Schema.String,
+  configured: Schema.Boolean,
+  connected: Schema.Boolean,
+}));
 const CreatedSchema = Schema.Struct({ fleet_id: Schema.String, turn_id: Schema.String });
+const CredentialsFileSchema = Schema.Struct({ token: Schema.String });
+const WorkspacesFileSchema = Schema.Struct({
+  items: Schema.Array(Schema.Struct({ workspace_id: Schema.String })),
+});
 
 export interface NamedFleet extends CreatedFleet {
   /** The name the fleet was created under: the fixture's, or the fixture's with a counter. */
@@ -50,19 +50,39 @@ export interface NamedFleet extends CreatedFleet {
 }
 
 /**
- * The fixture person's workspace that connected `provider`, read with
- * `apps show`. None connected fails the file, naming each workspace's state.
+ * The fixture person's workspace that connected `provider`, probed via
+ * `/v1/tenants/me/apps?workspace_id=...` with joined workspaces checked first.
  */
 export function connectedWorkspace(provider: string): WorkspaceChoice {
   return async (env) => {
+    const apiUrl = env[API_URL_ENV];
+    const stateDir = env[STATE_DIR_ENV];
+    if (!apiUrl || !stateDir) throw new Error("connectedWorkspace requires API URL and state directory");
+    const token = Schema.decodeUnknownSync(CredentialsFileSchema)(
+      await Bun.file(path.join(stateDir, "credentials.json")).json(),
+    ).token;
+    const cached = readCachedWorkspaces(apiUrl, token);
+    const workspaceIds = cached
+      ? [
+          ...cached.items.filter((row) => row.joined === true).map((row) => row.workspace_id),
+          ...cached.items.filter((row) => row.joined !== true).map((row) => row.workspace_id),
+        ]
+      : Schema.decodeUnknownSync(WorkspacesFileSchema)(
+          await Bun.file(path.join(stateDir, "workspaces.json")).json(),
+        ).items.map((row) => row.workspace_id);
+
     const states: string[] = [];
-    for (const workspace of await listWorkspaces(env)) {
-      const shown = await runFleetctl(
-        ["apps", "show", provider, "--workspace", workspace.workspace_id, "--json"], { env });
-      assert.equal(shown.code, 0, `apps show ${provider} exited ${shown.code}: ${shown.stderr}`);
-      const state = Schema.decodeUnknownSync(ConnectionSchema)(JSON.parse(shown.stdout.trim())).state;
-      if (state === APP_STATE.connected) return workspace.workspace_id;
-      states.push(`${workspace.workspace_id}: ${state}`);
+    for (let offset = 0; offset < workspaceIds.length; offset += PROBE_CONCURRENCY) {
+      const slice = workspaceIds.slice(offset, offset + PROBE_CONCURRENCY);
+      const probed = await Promise.all(
+        slice.map(async (workspaceId) => {
+          const connected = await isProviderConnected(apiUrl, token, workspaceId, provider);
+          return { workspaceId, connected };
+        }),
+      );
+      const hit = probed.find((entry) => entry.connected);
+      if (hit) return hit.workspaceId;
+      for (const entry of probed) states.push(`${entry.workspaceId}: disconnected`);
     }
     throw new Error(`no workspace of the fixture person has connected ${provider} (${states.join("; ")}); ` +
       "a person connects it once from the dashboard's connected apps");
@@ -96,4 +116,28 @@ export async function primeFleetBeside(session: PrimeSession, fixture: PrimeFlee
     }
   }
   throw new Error(`every name from ${fixture.name} to ${fixture.name}-${NAME_ATTEMPTS} is taken in this workspace`);
+}
+
+async function isProviderConnected(
+  apiUrl: string,
+  token: string,
+  workspaceId: string,
+  provider: string,
+): Promise<boolean> {
+  const response = await fetch(
+    `${apiUrl}/v1/tenants/me/apps?workspace_id=${encodeURIComponent(workspaceId)}`,
+    {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    },
+  );
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`apps catalogue probe for ${provider} in ${workspaceId} answered ${response.status}`);
+  }
+  const catalogue = Schema.decodeUnknownSync(AppCatalogueSchema)(await response.json());
+  return catalogue.some((row) => row.id === provider && row.configured && row.connected);
 }

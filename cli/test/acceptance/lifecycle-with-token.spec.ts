@@ -4,16 +4,16 @@
  * Mints a Clerk session JWT via the admin path (mirrors the dashboard
  * suite's identity), hydrates workspaces.json directly from the API
  * (the CLI only hydrates inside the login flow — the after-login spec
- * covers that path), then walks the CLI surface against a research-chat,
- * the prime set's plainest fleet:
+ * covers that path), then walks the CLI surface against clara,
+ * the prime set's core fleet:
  *   - status → show → logs → usage → archive → archive again, refused
  *   - read-only sweep over READ_ONLY_COMMANDS, and over the per-fleet lists
  *   - invalid-arg-value matrix with valid-format nonexistent IDs
- *   - invalid-format identifier rejected client-side, no network
- *   - missing-required-arg sweep over REQUIRES_POSITIONAL_ARG
+ *   (Zero-network invalid-format ID and missing-required-arg sweeps live in
+ *   the deterministic `argument-negatives.spec.ts` suite run by `make test-unit-cli`.)
  *
  * That a first message creates the fleet and its first turn is
- * prime-research-chat-live.spec.ts's to prove; here the fleet is setup.
+ * prime-clara-live.spec.ts's to prove; here the fleet is setup.
  *
  * WS-E #C1 regression fires after every `runFleetctl` call: the minted
  * JWT must not appear in stdout/stderr.
@@ -25,36 +25,28 @@
 
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 import {
   COMMAND_GROUPS,
-  INVALID_API_KEY_ID_SAMPLES,
-  INVALID_ID_SAMPLES,
   PER_AGENTSFLEET_READ_ONLY_COMMANDS,
   READ_ONLY_COMMANDS,
   REQUIRES_IDENTIFIER,
-  REQUIRES_POSITIONAL_ARG,
 } from "./fixtures/command-matrix.ts";
-import { TERMINAL_STATUSES, UNROUTABLE_API_URL } from "./fixtures/constants.ts";
-import { composeEnv, runFleetctl } from "./fixtures/cli.js";
+import { TERMINAL_STATUSES } from "./fixtures/constants.ts";
+import { runFleetctl } from "./fixtures/cli.js";
 import {
   expectInvalidArgValue,
-  expectMissingArg,
-  assertNoConnectionError,
   assertNoSecretLeak,
 } from "./fixtures/negatives.ts";
 import { archiveFleet, expectStatus, ARCHIVED_REFUSAL } from "./fixtures/lifecycle.ts";
 import { primeFleet as primeFixture } from "./fixtures/prime-fleets.ts";
 import { ownWorkspace, primeFleet, primeSession } from "./fixtures/prime-session.ts";
-import { CLI_ROOT, isLive, type ValidateModule, randomClerkApiKeyId, randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
+import { isLive, randomClerkApiKeyId, randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
 
-const fixture = primeFixture("research-chat");
-// This file's own workspace: other files create a research-chat too, and a
+const fixture = primeFixture("clara");
+// This file's own workspace: other files create a clara too, and a
 // workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-token-lifecycle";
 const SETUP_TIMEOUT_MS = 180_000;
-
-let validateModule: ValidateModule;
 
 if (!isLive) {
   describe("lifecycle-with-token.spec.ts", () => {
@@ -66,10 +58,6 @@ if (!isLive) {
     // every live spec's does, and deletes the fleet this file primes.
     const session = primeSession(ownWorkspace(WORKSPACE));
     const runWithEnv = session.run;
-
-    beforeAll(async () => {
-      validateModule = await import(path.join(CLI_ROOT, "src/lib/id.ts")) as ValidateModule;
-    });
 
     // Full lifecycle walk against a freshly created fleet.
     describe("lifecycle walk", () => {
@@ -206,59 +194,6 @@ if (!isLive) {
         it(`${row.args.join(" ")} <random-${row.idKind ?? "uuidv7"}> → ${row.expectedErrorCode}`, async () => {
           const id = row.idKind === "api_key" ? randomClerkApiKeyId() : randomUuidv7();
           const result = await expectInvalidArgValue([...row.args, id], session.env(), row.expectedErrorCode);
-          assertNoSecretLeak(result, session.token());
-        });
-      }
-    });
-
-    // Invalid-format ID rejected client-side; no network call fires.
-    // This once said only workspace use/delete validated, and that the fleet
-    // and grant handlers sent invalid strings straight to the API. Measured
-    // against an unroutable API, every identifier-taking verb in the matrix
-    // answers INVALID_ARGUMENT without dialling: stop, kill, resume, logs,
-    // workspace use/delete, api-key delete, grant delete and fleet show. The
-    // comment outlived the gap it described, and the rows it justified
-    // excluding were the coverage this sweep was meant to have.
-    describe("invalid-format ID — client-side rejection, no network", () => {
-      // All INVALID_ID_SAMPLES fail the uuidv7 validator introduced in this
-      // PR (SAFE_ID_RE was removed). Run the full set so every sample is
-      // confirmed to be rejected client-side without touching the network.
-      const rejectingSamples = INVALID_ID_SAMPLES;
-      assert.ok(rejectingSamples.length >= 1, "INVALID_ID_SAMPLES must include at least one stem that fails SAFE_ID_RE");
-
-      for (const row of REQUIRES_IDENTIFIER) {
-        if (!row.validatesClient) continue;
-        const samples = row.idKind === "api_key" ? INVALID_API_KEY_ID_SAMPLES : rejectingSamples;
-        for (const sample of samples) {
-          it(`${row.args.join(" ")} "${sample}" rejected without ECONNREFUSED`, async () => {
-            // Auth resolves from the seeded credentials.json in stateDir; the
-            // unroutable API URL proves the id is rejected client-side first.
-            const unroutable = composeEnv({
-              AGENTSFLEET_API_URL: UNROUTABLE_API_URL,
-              AGENTSFLEET_STATE_DIR: session.stateDir(),
-              NO_COLOR: "1",
-            });
-            const result = await runFleetctl([...row.args, sample, "--json"], { env: unroutable });
-            assert.notEqual(result.code, 0, `expected non-zero exit; stdout=${result.stdout} stderr=${result.stderr}`);
-            assertNoConnectionError(result, [...row.args, sample]);
-            assertNoSecretLeak(result, session.token());
-            const liveStem = row.idKind === "api_key"
-              ? validateModule.validateRequiredApiKeyId(sample, row.argName).message
-              : validateModule.validateRequiredId(sample, row.argName).message;
-            assert.ok(result.stdout.includes(liveStem) || result.stderr.includes(liveStem),
-              `expected validator stem "${liveStem}"; got stdout=${result.stdout} stderr=${result.stderr}`);
-          });
-        }
-      }
-    });
-
-    // Missing-required-arg sweep — lives in the lifecycle suite because
-    // the CLI checks workspace-context before arg-validation, so this
-    // path only fires when fixture state exists.
-    describe("missing-required positional arg", () => {
-      for (const row of REQUIRES_POSITIONAL_ARG) {
-        it(`${row.args.join(" ")} (no <${row.missingArgName}>) exits non-zero`, async () => {
-          const result = await expectMissingArg(row.args, session.env());
           assertNoSecretLeak(result, session.token());
         });
       }

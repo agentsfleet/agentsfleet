@@ -1,7 +1,7 @@
 /**
  * usage-live — what a run cost, read the way a terminal user reads it.
  *
- * A research-chat fleet answers one message. The
+ * A clara fleet answers one message. The
  * tenant's balance falls, `usage show` prints the run's charge as a row, and
  * its cursor pages back without repeating one.
  *
@@ -21,9 +21,9 @@ import { chargedNanos, readUsagePage, readUsageTextTotal } from "./fixtures/usag
 import { EXIT_CODE } from "../../src/errors/index.ts";
 import { instantMs } from "../../src/lib/instant.ts";
 
-const fixture = primeFixture("research-chat");
+const fixture = primeFixture("clara");
 const followUp = entry(fixture.follow_ups, 0, "follow-up");
-// This file's own workspace: other files create a research-chat too, and a
+// This file's own workspace: other files create a clara too, and a
 // workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-usage";
 
@@ -34,7 +34,7 @@ const BALANCE_FIELD = "balance_nanos" as const;
 const SETUP_TIMEOUT_MS = 360_000;
 // The usage ledger settles after the terminal row; the balance follows it.
 const BALANCE_SETTLE_MS = 90_000;
-const BALANCE_POLL_MS = 3_000;
+const BALANCE_POLL_MS = 1_000;
 // A dollar figure as `formatDollars` (src/constants/billing.ts) renders one.
 const DOLLARS = /^-?\$[\d,]+\.\d{2,}$/u;
 // Decodes to no boundary the charges route can read, so no page issued it

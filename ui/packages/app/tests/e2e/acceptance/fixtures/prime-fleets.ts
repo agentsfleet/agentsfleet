@@ -11,10 +11,10 @@ import type { ClientHandle } from "./api-client";
 import { awaitFirstTurnSettled, createFixtureFleet } from "./fleet-create";
 
 export const PRIME_FLEET = {
-  researchChat: "research-chat",
-  vaultSandbox: "vault-sandbox",
-  releaseScout: "release-scout",
-  liveConnectors: "live-apps",
+  researchChat: "clara",
+  vaultSandbox: "devon",
+  releaseScout: "maya",
+  liveConnectors: "sam",
 } as const;
 export type PrimeFleetName = (typeof PRIME_FLEET)[keyof typeof PRIME_FLEET];
 

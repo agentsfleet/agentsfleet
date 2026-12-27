@@ -115,7 +115,7 @@ The fleet uses `trigger_add` to save a rule in `fleet.triggers`. Here are three 
 | `mention` | `slack` | `channel`, a Slack channel ID | One | Actor `slack:<team_id>:<user>` ([Slack mentions](slack_mentions.md)) |
 
 A webhook row's signature follows one of the [signing recipes](apps.md#webhook-signing-recipes). The fleet page shows its URL to register with the sender.
-The [`release-scout` fixture](../../tests/fixtures/fleets/release-scout.json) wakes on a schedule and a signed webhook.
+The [`maya` fixture](../../tests/fixtures/fleets/maya.json) wakes on a schedule and a signed webhook.
 
 The fleet uses `trigger_add`, `trigger_list` and `trigger_remove` at `/v1/runners/me/runs/{run_id}/triggers`.
 The daemon checks that the runner still holds the assignment before it allows a change.
@@ -154,18 +154,18 @@ In Slack, the first word after the bot names the fleet ([Slack mentions](slack_m
 A fleet can ask another fleet in the same workspace for help with `fleet_steer`.
 The sender gets a receipt immediately. The other fleet can send an answer back later.
 
-The [`release-scout` and `research-chat` test fleets](../../tests/fixtures/fleets/README.md) demonstrate the two messages with a simple question.
+The [`maya` and `clara` test fleets](../../tests/fixtures/fleets/README.md) demonstrate the two messages with a simple question.
 
 ```text
-person in the release-scout chat: "Ask research-chat for today's word and tell me what it said."
+person in the maya chat: "Ask clara for today's word and tell me what she said."
 
-release-scout   fleet_activity()                              finds research-chat's ID
-                fleet_steer(<research-chat ID>, "what is today's word?")
-                answers at once: "asked research-chat"        it does not wait
-research-chat   runs under its own restrictions; its message begins
-                [from fleet release-scout, fleet_id <ID>; ...]
-                fleet_steer(<release-scout ID>, "today's word is ...")
-release-scout   wakes for a second run: "research-chat said ..."
+maya            fleet_activity()                              finds clara's ID
+                fleet_steer(<clara ID>, "what is today's word?")
+                answers at once: "asked clara"                it does not wait
+clara           runs under its own restrictions; its message begins
+                [from fleet maya, fleet_id <ID>; ...]
+                fleet_steer(<maya ID>, "today's word is ...")
+maya            wakes for a second run: "clara said ..."
 ```
 
 The daemon records `fleet:<fleet_id>` as the sender. The message starts a separate turn.
@@ -183,7 +183,7 @@ To check another fleet’s status without sending a message, call `fleet_activit
 ## Related pages
 
 - [Data flow](data_flow.md): what each message, delivery and fire does inside the daemon.
-- [Run flow](run_flow.md): the `live-apps` fixture, from first message to a pull request's answer.
+- [Run flow](run_flow.md): the `sam` fixture, from first message to a pull request's answer.
 - [Apps](apps.md): how a workspace connects GitHub and Slack.
 - [Capabilities](capabilities.md): what a run is told and what it holds.
 - [Durable tasks](durable_tasks.md): work that continues across runs until it is done.
