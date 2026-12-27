@@ -1,14 +1,18 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import {
+  BUN_TEST_TIMEOUT_MS,
+  FILE_PROCESS_TIMEOUT_MS,
+  LIVE_ADMIN_SERIAL_GROUP,
+  LIVE_FILE_CONCURRENCY,
   LIVE_HANDSHAKE_FILE,
-  LIVE_SERIAL_FILE,
   acceptanceTestCommand,
   deterministicAcceptanceFiles,
+  executeAndStream,
   laneOutcome,
   liveExecutionPlan,
   parseLaneCounts,
@@ -30,9 +34,7 @@ const CLERK_WEBHOOK_SECRET = "fixture-clerk-webhook-secret";
 const REGULAR_EMAIL = "regular@example.test";
 const ADMIN_EMAIL = "admin@example.test";
 const CHILD_DEADLINE_MS = 35_000;
-const ACCEPTANCE_DIR = "test/acceptance";
-// A spec that needs the live service says so in its name.
-const LIVE_SPEC = /-live\.spec\.ts$/u;
+const LIVE_SPEC_GLOB = "test/acceptance/**/*-live.spec.ts";
 
 function completeLiveEnv(): NodeJS.ProcessEnv {
   return {
@@ -94,7 +96,7 @@ describe("CLI acceptance lane membership", () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "agentsfleet-lane-tree-"));
     try {
       await mkdir(path.join(root, "test", "acceptance", "fixtures"), { recursive: true });
-      for (const file of [NEW_SPEC, NEW_HARNESS_CHECK, HARNESS_HELPER, LIVE_HANDSHAKE_FILE, LIVE_SERIAL_FILE]) {
+      for (const file of [NEW_SPEC, NEW_HARNESS_CHECK, HARNESS_HELPER, LIVE_HANDSHAKE_FILE, ...LIVE_ADMIN_SERIAL_GROUP]) {
         await Bun.write(path.join(root, file), "");
       }
 
@@ -106,17 +108,16 @@ describe("CLI acceptance lane membership", () => {
 
   it("names only files that exist in the live lane's plan", () => {
     const plan = liveExecutionPlan();
-    const planned = [plan.handshake, ...plan.parallel, plan.serial];
+    const planned = [plan.handshake, ...plan.units.flat()];
     expect(planned.filter((file) => !existsSync(path.join(CLI_ROOT, file)))).toEqual([]);
   });
 
   it("runs every spec named as live in the live lane", () => {
     const plan = liveExecutionPlan();
-    const named = readdirSync(path.join(CLI_ROOT, ACCEPTANCE_DIR))
-      .filter((file) => LIVE_SPEC.test(file))
-      .map((file) => `${ACCEPTANCE_DIR}/${file}`);
+    const planned = new Set(plan.units.flat());
+    const named = [...new Bun.Glob(LIVE_SPEC_GLOB).scanSync({ cwd: CLI_ROOT })].sort();
     expect(named.length).toBeGreaterThan(0);
-    expect(named.filter((file) => !plan.parallel.includes(file))).toEqual([]);
+    expect(named.filter((file) => !planned.has(file))).toEqual([]);
   });
 
   it("fails the deterministic lane when any test skips", () => {
@@ -132,12 +133,15 @@ describe("CLI acceptance lane membership", () => {
     expect(laneOutcome("deterministic", 1, COUNTS_CLEAN)).toEqual({ exitCode: 1, terminalOutcome: "failed" });
   });
 
-  it("runs the release-critical browser handoff before every other live file", () => {
+  it("runs the browser handoff first, schedules slow primes first, and pairs admin-tenant mutators serially", () => {
     const plan = liveExecutionPlan();
+    expect(LIVE_FILE_CONCURRENCY).toBeGreaterThanOrEqual(4);
     expect(plan.handshake).toBe(LIVE_HANDSHAKE_FILE);
-    expect(plan.parallel).not.toContain(LIVE_HANDSHAKE_FILE);
-    expect(plan.parallel).not.toContain(LIVE_SERIAL_FILE);
-    expect(plan.serial).toBe(LIVE_SERIAL_FILE);
+    expect(plan.units.flat()).not.toContain(LIVE_HANDSHAKE_FILE);
+    expect(plan.units[0]).toEqual(["test/acceptance/journeys/envoy-live.spec.ts"]);
+    expect(plan.units).toContainEqual(LIVE_ADMIN_SERIAL_GROUP);
+    const adminOccurrences = plan.units.flat().filter((file) => LIVE_ADMIN_SERIAL_GROUP.includes(file));
+    expect(adminOccurrences).toEqual([...LIVE_ADMIN_SERIAL_GROUP]);
   });
 
   it("parses registered, passed, failed, and skipped counts from Bun output", () => {
@@ -176,6 +180,13 @@ describe("CLI acceptance lane membership", () => {
     delete env.AGENTSFLEET_ACCEPTANCE_LOGIN_HANDSHAKE;
     expect(() => resolveLiveAcceptancePreflight(env))
       .toThrow("AGENTSFLEET_ACCEPTANCE_LOGIN_HANDSHAKE must equal 1");
+  });
+
+  it("kills timed-out child processes with SIGKILL and returns exit code 124", async () => {
+    expect(FILE_PROCESS_TIMEOUT_MS).toBeGreaterThan(BUN_TEST_TIMEOUT_MS);
+    expect(FILE_PROCESS_TIMEOUT_MS).toBeLessThan(20 * 60_000);
+    const result = await executeAndStream(["bun", "-e", "await Bun.sleep(10_000);"], 150);
+    expect(result.exitCode).toBe(124);
   });
 
   it("extracts login URLs from human and colon-delimited output", () => {

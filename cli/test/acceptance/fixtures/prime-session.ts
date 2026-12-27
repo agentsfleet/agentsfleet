@@ -22,8 +22,8 @@ import { ACCEPTANCE_TARGET_ENV } from "./constants.ts";
 import { createFleetFromCli, type CreatedFleet } from "./fleet-create.ts";
 import { assertNoSecretLeak, refusalCode } from "./negatives.ts";
 import { said, type PrimeFleet } from "./prime-fleets.ts";
-import { hydrateWorkspacesForToken } from "./workspace-hydration.ts";
-import { addWorkspace, listWorkspaces, useWorkspace } from "./workspace-ops.ts";
+import { hydrateWorkspacesForToken, writeCurrentWorkspace } from "./workspace-hydration.ts";
+import { addWorkspace, useWorkspace } from "./workspace-ops.ts";
 
 type Env = Readonly<Record<string, string>>;
 
@@ -44,6 +44,12 @@ const CODE_FLEET_NOT_FOUND = "UZ-AGT-009";
 
 const FleetListSchema = Schema.Struct({
   items: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+});
+const WorkspacesFileSchema = Schema.Struct({
+  items: Schema.Array(Schema.Struct({
+    workspace_id: Schema.String,
+    name: Schema.NullOr(Schema.String),
+  })),
 });
 
 /** Picks the workspace a spec works in, and answers its id. */
@@ -69,8 +75,15 @@ export interface PrimeSession {
  */
 export function ownWorkspace(name: string): WorkspaceChoice {
   return async (env) => {
-    const held = (await listWorkspaces(env)).find((row) => row.name === name);
-    return held?.workspace_id ?? (await addWorkspace(env, name)).workspaceId;
+    const stateDir = env[STATE_DIR_ENV];
+    if (stateDir) {
+      const onDisk = Schema.decodeUnknownSync(WorkspacesFileSchema)(
+        await Bun.file(path.join(stateDir, "workspaces.json")).json(),
+      );
+      const held = onDisk.items.find((row) => row.name === name);
+      if (held) return held.workspace_id;
+    }
+    return (await addWorkspace(env, name)).workspaceId;
   };
 }
 
@@ -98,23 +111,11 @@ export function primeSession(choose: WorkspaceChoice): PrimeSession {
     sessionJwt = (await attachJwt(resolveClerkSecret(), { email: resolveFixtureEmail("regular") })).sessionJwt;
     stateDir = await fs.mkdtemp(path.join(os.tmpdir(), STATE_DIR_PREFIX));
     env = composeEnv({ [API_URL_ENV]: apiUrl, [STATE_DIR_ENV]: stateDir, [NO_COLOR_ENV]: NO_COLOR_ON });
-    await hydrateWorkspacesForToken({ apiUrl, token: sessionJwt, stateDir });
-    await useWorkspace(env, await choose(env));
+    await activateWorkspace(apiUrl, sessionJwt, stateDir, env, choose);
   });
 
   afterAll(async () => {
-    const failures: unknown[] = [];
-    for (const step of closers.reverse()) {
-      try {
-        await step();
-      } catch (error: unknown) {
-        failures.push(error);
-      }
-    }
-    if (stateDir) await fs.rm(stateDir, { recursive: true, force: true });
-    if (failures.length > 0) {
-      throw new AggregateError(failures, `the session left something it created behind: ${failures.map(String).join("; ")}`);
-    }
+    await runClosersAndRemove(closers, stateDir);
   }, CLOSE_TIMEOUT_MS);
 
   return {
@@ -176,4 +177,41 @@ export async function storeSecret(
   const args = ["secrets", "create", name, ...(kind ? ["--kind", kind] : []), "--data", JSON.stringify(data)];
   await session.json(args);
   session.onClose(async () => { await session.json(["secrets", "delete", name]); });
+}
+
+async function activateWorkspace(
+  apiUrl: string,
+  token: string,
+  stateDir: string,
+  env: Env,
+  choose: WorkspaceChoice,
+): Promise<void> {
+  const hydrated = await hydrateWorkspacesForToken({ apiUrl, token, stateDir });
+  const chosenId = await choose(env);
+  if (hydrated.workspaces.some((row) => row.workspace_id === chosenId)) {
+    await writeCurrentWorkspace(stateDir, chosenId);
+  } else {
+    await useWorkspace(env, chosenId);
+  }
+}
+
+async function runClosersAndRemove(
+  closers: Array<() => Promise<void>>,
+  stateDir: string,
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of closers.reverse()) {
+    try {
+      await step();
+    } catch (error: unknown) {
+      failures.push(error);
+    }
+  }
+  if (stateDir) await fs.rm(stateDir, { recursive: true, force: true });
+  if (failures.length > 0) {
+    throw new AggregateError(
+      failures,
+      `the session left something it created behind: ${failures.map(String).join("; ")}`,
+    );
+  }
 }

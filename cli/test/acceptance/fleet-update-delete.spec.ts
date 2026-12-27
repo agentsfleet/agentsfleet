@@ -1,8 +1,8 @@
 // A fleet's model and network changes, lifecycle and purge through the terminal.
 //
-// Its fleets are research-chat instances, primed one
+// Its fleets are scout instances, primed one
 // after the other under that name. That a first message creates one is
-// prime-research-chat-live.spec.ts's to prove; here the fleet is setup.
+// journeys/scout-live.spec.ts's to prove; here the fleet is setup.
 
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
@@ -17,8 +17,8 @@ import {
 import { primeFleet as primeFixture } from "./fixtures/prime-fleets.ts";
 import { isLive, ownWorkspace, primeFleet, primeSession } from "./fixtures/prime-session.ts";
 
-const fixture = primeFixture("research-chat");
-// This file's own workspace: other files create a research-chat too, and a
+const fixture = primeFixture("scout");
+// This file's own workspace: other files create a scout too, and a
 // workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-fleet-settings";
 const SETUP_TIMEOUT_MS = 120_000;

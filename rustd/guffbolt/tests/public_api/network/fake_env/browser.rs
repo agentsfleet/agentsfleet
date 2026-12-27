@@ -129,6 +129,9 @@ async fn a_screenshot_takes_the_image_gate() {
 
     let shown = dispatch(&tools(&browser, true), "screenshot", json!({})).await;
     assert_eq!(shown.error_code, None);
+    assert!(shown.text.starts_with("Attached a screenshot ("));
+    assert!(shown.text.contains("held in memory"));
+    assert!(shown.text.contains("not written to disk"));
     assert_eq!(shown.media.len(), 1);
     let picture = shown.media.first().expect("a fitted image");
     assert_eq!(picture.media_type, guffbolt::MediaType::Png);

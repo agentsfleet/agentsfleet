@@ -29,7 +29,7 @@ You can ask for an update in chat while the repair runs in its own queue, or lan
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
 | Runs per fleet at once | One chat run beside one active run per durable task; each owns a `loops.threads` row | [`data_flow.md`](./data_flow.md) |
 | Time per run | Time for work, then time kept for the goal check and the hand-off ([row DT05](./config_reference.md#durable-tasks-and-the-goal-check)) | `durable_task/run.rs`, `af_wire::durable_task` |
-| Example fleet | [`release-scout`](../../tests/fixtures/fleets/release-scout.json) | prime fixture set |
+| Example fleet | [`dispatcher`](../../tests/fixtures/fleets/dispatcher.json) | prime fixture set |
 
 ```text
 Fleet: Linkwarden repair

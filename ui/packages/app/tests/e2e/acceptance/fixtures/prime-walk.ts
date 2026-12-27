@@ -8,12 +8,15 @@
  * the reply, and those are what the readers here return.
  */
 import type { Page } from "@playwright/test";
-import { z } from "zod";
 import type { TurnDetail, ThreadPage } from "@/lib/api/turns";
+import { expect } from "@playwright/test";
+import { z } from "zod";
+import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { clientFor } from "./api-client";
 import { awaitTerminalTurn, messageFleet } from "./chat-walk";
 import { FIXTURE_KEY } from "./constants";
 import { JOURNEY_LEG, turnHasSettled } from "./execution";
+import { workspaceHref } from "./nav";
 import { observed, pollFor } from "./observation";
 
 /** The signed-in person every prime journey types as. */
@@ -21,6 +24,7 @@ export const PRIME_PERSON = FIXTURE_KEY.regular;
 
 // A recorded activity row (a schedule registered, a model changed) is the fleet's own note, not a turn.
 const TURN_KIND_ACTIVITY = "activity";
+const SWITCH_TIMEOUT_MS = 15_000;
 const MessageBody = z.object({message: z.string()});
 
 /** Every turn on the fleet's thread, newest first, without the fleet's recorded activity. */
@@ -63,4 +67,27 @@ export function callTo(turn: TurnDetail, tool: string): Record<string, unknown> 
 /** The words a turn was asked, as its stored request carries them. */
 export function messageOf(turn: TurnDetail): string {
   return MessageBody.parse(JSON.parse(turn.request_json)).message;
+}
+
+/** Names of tools on `turn` that finished with status `succeeded`. */
+export function succeededTools(turn: TurnDetail): string[] {
+  return (turn.tool_calls?.calls ?? [])
+    .filter((call) => call.status === TOOL_CALL_STATUS.SUCCEEDED)
+    .map((call) => call.name);
+}
+
+/** Opens the Environment disclosure on a fleet's page and enables public internet egress if off. */
+export async function enablePublicInternet(page: Page, workspaceId: string, fleetId: string): Promise<void> {
+  const targetPath = workspaceHref(workspaceId, `fleets/${fleetId}`);
+  const environment = page.locator("details", { has: page.locator("summary", { hasText: "Environment" }) });
+  if (!page.url().includes(targetPath) || !(await environment.isVisible().catch(() => false))) {
+    await page.goto(targetPath);
+  }
+  await expect(environment).toBeVisible({ timeout: SWITCH_TIMEOUT_MS });
+  if ((await environment.getAttribute("open")) === null) {
+    await environment.locator(":scope > summary").click();
+  }
+  const allowAll = page.getByRole("switch", { name: "Allow all public internet access" });
+  if (!(await allowAll.isChecked())) await allowAll.click();
+  await expect(allowAll).toBeChecked({ timeout: SWITCH_TIMEOUT_MS });
 }

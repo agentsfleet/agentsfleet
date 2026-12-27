@@ -8,8 +8,8 @@
  * update with nothing in it never leaves the machine, and a deleted schedule
  * answers as unknown.
  *
- * This test creates every schedule on research-chat. The browser test in
- * ui/packages/app/tests/e2e/acceptance/prime-release-scout.spec.ts also
+ * This test creates every schedule on scout. The browser test in
+ * ui/packages/app/tests/e2e/acceptance/journeys/dispatcher.spec.ts also
  * checks the timer a fleet sets for itself.
  *
  * # Where the scheduler comes from
@@ -36,8 +36,8 @@ import { REJECTION_CODE } from "../../src/constants/rejection.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
 import { instantMs } from "../../src/lib/instant.ts";
 
-const fixture = primeFixture("research-chat");
-// This file's own workspace: other files create a research-chat too, and a
+const fixture = primeFixture("scout");
+// This file's own workspace: other files create a scout too, and a
 // workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-schedules";
 
