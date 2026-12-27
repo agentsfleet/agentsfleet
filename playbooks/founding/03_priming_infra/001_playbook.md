@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-20
+verified: 2026-12-27
 executable: false
 ---
 
@@ -112,6 +112,8 @@ The migration runner applies `rustd/crates/daemon/afd_db/schema/*.sql` in order 
 In Cloudflare Zero Trust, the Human creates tunnels `agentsfleetd-dev` and `agentsfleetd-prod`.
 Copy each one-time tunnel token straight into `ZMB_CD_DEV/cloudflare-tunnel-dev/credential` or `ZMB_CD_PROD/cloudflare-tunnel-prod/credential`.
 Route `api-dev.agentsfleet.net` to the `agentsfleetd-dev` tunnel and `api.agentsfleet.net` to `agentsfleetd-prod`.
+
+Leave the hostname for AI apps to the [MCP server playbook](../../operations/mcp_server/001_playbook.md).
 
 The tunnel origins are pinned in [`ARCHITECTURE.md`](../../ARCHITECTURE.md).
 

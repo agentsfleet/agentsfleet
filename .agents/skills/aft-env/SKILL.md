@@ -339,7 +339,7 @@ Workspace secrets stay scoped to each workspace (`/w/<WORKSPACE_ID>/secrets`).
    ```text
    ✓ Updated variable DEV_RUNNER_READY for agentsfleet/agentsfleet
    ```
-3. Dispatch `deploy-dev.yml` once so the runner deploys with the new token and runs the full acceptance suite against the already-connected workspace:
+3. Dispatch `deploy-dev.yml` once so the runner deploys with the new token and runs the full acceptance suite against the already-connected organization:
    ```bash
    gh workflow run deploy-dev.yml --ref main --repo agentsfleet/agentsfleet
    ```
@@ -360,3 +360,33 @@ Workspace secrets stay scoped to each workspace (`/w/<WORKSPACE_ID>/secrets`).
    ```
    Confirm `deploy-dev.yml` finishes green through `verify`, `metal`, `dashboard`, `qa`, `acceptance-e2e`, `acceptance-cli`, and `qualify-release`.
    If `regular-fixture@e2e.agentsfleet.net` missed a connection, follow [Restore the fixture connections](../../../playbooks/hosted/README.md#restore-the-fixture-connections) and run `gh run rerun <RUN_ID> --failed`.
+
+### 7. Check that AI apps can connect
+
+The Model Context Protocol (MCP) server lets an AI app such as Claude reach `agentsfleet`.
+The [MCP server playbook](../../../playbooks/operations/mcp_server/001_playbook.md) owns its Clerk settings and its hostname, and a wipe keeps both.
+The playbook's check 5 needs Clerk CLI 4.5.0 or later, signed in and linked to our application.
+
+1. Read the address that the daemon publishes. It must equal the playbook table's address for `<ENV>`:
+   ```bash
+   export CLERK_INSTANCE="$ENV"
+   export MCP_URL="$(curl -fsS "$API_URL/.well-known/oauth-protected-resource" | jq -r '.resource')"
+   echo "$MCP_URL"
+   ```
+   ```text
+   https://<MCP_HOSTNAME>/mcp
+   ```
+2. Confirm that the server asks for sign-in:
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$MCP_URL"
+   ```
+   ```text
+   401
+   ```
+   Any other result stops this step. Report `<MCP_HOSTNAME>` as closed, and ask the owner to follow the playbook.
+   `Could not resolve host` means the hostname has no DNS record.
+3. Run the playbook's [checks 3 to 5](../../../playbooks/operations/mcp_server/001_playbook.md#verify-it-works).
+   Report each failing check by name, and never change a Clerk or Cloudflare setting yourself.
+
+   Checks 4 and 5 fail until the owner lets apps ask for access. Report that as not open yet, not as a fault.
+   This step has not passed until both do, and `aft-readiness` waits for it before Track J.

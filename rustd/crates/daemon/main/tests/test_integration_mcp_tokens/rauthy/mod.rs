@@ -2,12 +2,14 @@
 //! and headless self-hosted mode (`IDENTITY_PROVIDER=rauthy`).
 
 mod api_keys;
+mod browser;
 mod client;
 mod daemon;
 mod lane;
 mod lifecycle;
 mod outage;
 mod self_hosted;
+mod unseen_apps;
 
 use axum::http::StatusCode;
 use serde_json::Value;
