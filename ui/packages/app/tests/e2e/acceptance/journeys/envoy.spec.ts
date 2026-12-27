@@ -1,41 +1,41 @@
 /**
- * prime-sam.spec.ts — Sam's deployed live symmetric inbound/outbound connector
+ * journeys/envoy.spec.ts — Envoy's deployed live symmetric inbound/outbound connector
  * journey across GitHub, Slack (with interim `message` updates and Pushover
  * `notify` alerts), Linear, Jira, and Zoho Desk.
  *
- * Covers all nine proofs of `tests/fixtures/fleets/sam.json`. GitHub, Slack
+ * Covers all nine proofs of `tests/fixtures/fleets/envoy.json`. GitHub, Slack
  * public mentions (`message`), and forged-signature probes carry
  * `@post-deploy`; Slack private/DM, Linear, Jira, Zoho Desk, and Pushover
  * `notify` carry `@live-apps-extended`.
  */
 import type { TurnDetail } from "@/lib/api/turns";
-import type { PrimedFleet } from "./fixtures/prime-fleets";
+import type { PrimedFleet } from "../fixtures/prime-fleets";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import { TRIGGER_KIND } from "@/lib/api/fleet-detail";
 import {
   APP_SERVICE_JIRA, APP_SERVICE_LINEAR, APP_SERVICE_SLACK, APP_SERVICE_ZOHO, listGatesForFleet,
-} from "./fixtures/access";
-import { connectedWorkspaceId } from "./fixtures/connected-workspace";
-import { POST_DEPLOY_TAG } from "./fixtures/constants";
-import { assertPassed, classifyTerminalTurn, JOURNEY_LEG } from "./fixtures/execution";
+} from "../fixtures/access";
+import { connectedWorkspaceId } from "../fixtures/connected-workspace";
+import { POST_DEPLOY_TAG } from "../fixtures/constants";
+import { assertPassed, classifyTerminalTurn, JOURNEY_LEG } from "../fixtures/execution";
 import {
   extractJiraCommentText, FORGED_WEBHOOK_CASES, parseJsonSafe, sortedEvents, turnMarker, wakeForSource,
-} from "./fixtures/live-apps";
+} from "../fixtures/live-apps";
 import {
   callGithub, callJira, callLinear, callSlack, callZoho, DEFAULT_ZOHO_API_BASE, optionalVariable, requiredVariable, requiredVariables,
-} from "./fixtures/live-services";
-import { observed, pollFor, uniqueTag } from "./fixtures/observation";
-import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs } from "./fixtures/prime-fleets";
-import { PRIME_PERSON, settledTurn, succeededTools, threadOf, toolsCalled } from "./fixtures/prime-walk";
+} from "../fixtures/live-services";
+import { observed, pollFor, uniqueTag } from "../fixtures/observation";
+import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs } from "../fixtures/prime-fleets";
+import { PRIME_PERSON, settledTurn, succeededTools, threadOf, toolsCalled } from "../fixtures/prime-walk";
 import {
   assertSlackThreadRoundtrip, CommitSchema, GithubCommentsSchema, JiraCommentsSchema, JiraCreateSchema, JiraDigestSchema,
   LINEAR_ARCHIVE_MUTATION, LINEAR_COMMENTS_QUERY, LINEAR_CREATE_MUTATION, LinearCommentsSchema, LinearDigestSchema,
   LinearIssueCreateSchema, matchesGithubBranch, matchesGithubPr, PullSchema, readTriggers, RefSchema, RefusedSchema,
   REPLY_TIMEOUT_MS, RepositorySchema, SECOND_WAKE_GRACE_MS, STEP_TIMEOUT_MS, verifyPushoverNotify,
   WAKE_TIMEOUT_MS, ZohoCommentsSchema, ZohoCreateSchema, ZohoDigestSchema,
-} from "./fixtures/sam-connectors";
-import { purgeFixtureFleet } from "./fixtures/teardown";
+} from "../fixtures/envoy-connectors";
+import { purgeFixtureFleet } from "../fixtures/teardown";
 
 const fixture = primeFleet(PRIME_FLEET.liveConnectors);
 const proof = proofs(fixture, 9);

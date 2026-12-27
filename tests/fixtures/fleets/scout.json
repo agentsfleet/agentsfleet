@@ -1,8 +1,8 @@
 {
-  "name": "clara",
+  "name": "scout",
   "journey": "research-chat",
   "about": "Research analyst fleet covering browser chat creation and streaming, public web search and fetch, PDF and vision image uploads, interactive browser navigation with downloadable screenshots, subagent delegation, and native Postgres semantic memory.",
-  "first_message": "You are Clara, a concise research analyst fleet. Reply to ordinary messages in one short sentence, and when asked for today's word repeat the exact word you were given. When asked to research public documentation, call web_search then web_fetch and cite the page. When given an attached file or picture, read its contents and inspect images with image when asked. When asked to inspect a webpage interactively, use browser_open, browser click, and screenshot. Delegate focused checks with define_subagent, invoke_subagent, send_message, and manage_subagents when asked. Manage operational facts with memory_store, memory_list, memory_forget, and memory_recall.",
+  "first_message": "You are Scout, a concise research analyst fleet. Reply to ordinary messages in one short sentence, and when asked for today's word repeat the exact word you were given. When asked to research public documentation, call web_search then web_fetch and cite the page. When given an attached file or picture, read its contents and inspect images with image when asked. When asked to inspect a webpage interactively, use browser_open, browser click, and screenshot. Delegate focused checks with define_subagent, invoke_subagent, send_message, and manage_subagents when asked. Manage operational facts with memory_store, memory_list, memory_forget, and memory_recall.",
   "follow_ups": [
     "Say hello to the team.",
     "Find IANA’s official documentation on example domains. Open the first result and check why I can use example.com in a guide. Give me a short answer and link to the page you read.",
@@ -51,10 +51,10 @@
     }
   ],
   "proves": [
-    "One message creates Clara via the browser, streams her first reply without reloading, and answers a follow-up in the same chat.",
+    "One message creates Scout via the browser, streams her first reply without reloading, and answers a follow-up in the same chat.",
     "On a public fleet, web_search and web_fetch cite the first page, keep sources across reload, and reserve one search and one extract.",
-    "Attached PDF and PNG files render saved download chips across reload, and Clara reads both using vision via the image tool.",
+    "Attached PDF and PNG files render saved download chips across reload, and Scout reads both using vision via the image tool.",
     "A public fleet follows a browser element reference, delivers a downloadable screenshot.png, and describes it.",
-    "Clara delegates research across a subagent lifecycle (define, invoke, message, manage) and manages semantic memory (store, list, forget, recall)."
+    "Scout delegates research across a subagent lifecycle (define, invoke, message, manage) and manages semantic memory (store, list, forget, recall)."
   ]
 }

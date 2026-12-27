@@ -4,7 +4,7 @@
  * Mints a Clerk session JWT via the admin path (mirrors the dashboard
  * suite's identity), hydrates workspaces.json directly from the API
  * (the CLI only hydrates inside the login flow — the after-login spec
- * covers that path), then walks the CLI surface against clara,
+ * covers that path), then walks the CLI surface against scout,
  * the prime set's core fleet:
  *   - status → show → logs → usage → archive → archive again, refused
  *   - read-only sweep over READ_ONLY_COMMANDS, and over the per-fleet lists
@@ -13,7 +13,7 @@
  *   the deterministic `argument-negatives.spec.ts` suite run by `make test-unit-cli`.)
  *
  * That a first message creates the fleet and its first turn is
- * prime-clara-live.spec.ts's to prove; here the fleet is setup.
+ * journeys/scout-live.spec.ts's to prove; here the fleet is setup.
  *
  * WS-E #C1 regression fires after every `runFleetctl` call: the minted
  * JWT must not appear in stdout/stderr.
@@ -42,8 +42,8 @@ import { primeFleet as primeFixture } from "./fixtures/prime-fleets.ts";
 import { ownWorkspace, primeFleet, primeSession } from "./fixtures/prime-session.ts";
 import { isLive, randomClerkApiKeyId, randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
 
-const fixture = primeFixture("clara");
-// This file's own workspace: other files create a clara too, and a
+const fixture = primeFixture("scout");
+// This file's own workspace: other files create a scout too, and a
 // workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-token-lifecycle";
 const SETUP_TIMEOUT_MS = 180_000;

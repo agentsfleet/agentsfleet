@@ -60,10 +60,10 @@ const SCOPE_POST_DEPLOY = "post-deploy";
 const SOAK_SCOPES = ["soak-mini", "ten-fleets"];
 const SCOPE = process.env.AGENTSFLEET_ACCEPTANCE_SCOPE ?? "full";
 const POST_DEPLOY = SCOPE === SCOPE_POST_DEPLOY;
-const PRIME_SPECS = "**/prime-*.spec.ts";
+const JOURNEY_SPECS = "**/journeys/*.spec.ts";
 // Woken by GitHub and Slack themselves, which deliver to a deployed stack and
 // never to one a machine started for itself: post-deploy only.
-const DEPLOYED_ONLY_SPECS = ["**/prime-sam.spec.ts"];
+const DEPLOYED_ONLY_SPECS = ["**/journeys/envoy.spec.ts"];
 
 // ── Suite groups ─────────────────────────────────────────────────────────────
 // preflight  — environment prerequisites + auth wire (_smoke). Everything else
@@ -137,7 +137,7 @@ export default defineConfig({
     },
     {
       name: PROJECT_JOURNEYS,
-      ...(POST_DEPLOY ? {testMatch: PRIME_SPECS} : {}),
+      ...(POST_DEPLOY ? {testMatch: JOURNEY_SPECS} : {}),
       testIgnore: [
         PREFLIGHT_SPEC,
         WORKSPACE_ADMIN_SPEC,

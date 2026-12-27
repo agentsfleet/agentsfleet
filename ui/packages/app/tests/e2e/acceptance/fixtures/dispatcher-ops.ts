@@ -1,6 +1,6 @@
 /**
- * maya-ops.ts — webhook signing, durable-task schemas, and goal-check readers
- * shared across Maya's release-operations acceptance journey.
+ * dispatcher-ops.ts — webhook signing, durable-task schemas, and goal-check readers
+ * shared across Dispatcher's release-operations acceptance journey.
  */
 import type { TurnDetail } from "@/lib/api/turns";
 import * as crypto from "node:crypto";

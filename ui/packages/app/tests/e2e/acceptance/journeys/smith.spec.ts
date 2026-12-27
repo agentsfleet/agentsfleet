@@ -1,10 +1,10 @@
 /**
- * prime-devon.spec.ts — Devon's systems engineer journey covering inherited
+ * journeys/smith.spec.ts — Smith's systems engineer journey covering inherited
  * vault secrets, public `http_request`, per-fleet restriction & `access_restore`
  * cards, `ask_user` question gates, disposable sandbox planning/patching/git/
  * background process receipts, and remote MCP discovery via `tool_search`.
  *
- * Covers all four proofs of `tests/fixtures/fleets/devon.json` and exercises 12
+ * Covers all four proofs of `tests/fixtures/fleets/smith.json` and exercises 12
  * live runner tools: `request_access`, `http_request`, `ask_user`,
  * `update_plan`, `file_write`, `file_edit`, `apply_patch`, `file_read`, `git`,
  * `run_command`, `manage_process`, and `tool_search`.
@@ -12,13 +12,13 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import type { ApprovalGate } from "@/lib/api/approvals";
 import type { TurnDetail } from "@/lib/api/turns";
-import type { FleetAccessEntry } from "./fixtures/access";
-import type { PrimedFleet } from "./fixtures/prime-fleets";
+import type { FleetAccessEntry } from "../fixtures/access";
+import type { PrimedFleet } from "../fixtures/prime-fleets";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import { REPLY_ID_SUFFIX } from "@/components/domain/conversation/thread/useFleetThreadEntries";
-import { restoreProofFile, restoreProofLine } from "../../../../../../tests/fixtures/linkwarden-restore-probe";
-import { captureFleetReceipt } from "../fixtures/fleet-receipt-screenshot";
+import { restoreProofFile, restoreProofLine } from "../../../../../../../tests/fixtures/linkwarden-restore-probe";
+import { captureFleetReceipt } from "../../fixtures/fleet-receipt-screenshot";
 import {
   ACCESS_STATUS,
   answerQuestionGate,
@@ -28,12 +28,12 @@ import {
   pendingQuestionGateFor,
   restrictAccessForFleet,
   serviceOn,
-} from "./fixtures/access";
-import { clientFor } from "./fixtures/api-client";
-import { signedInContext } from "./fixtures/auth";
-import { awaitTerminalTurn } from "./fixtures/chat-walk";
-import { findWorkspaceWithEnabledMcp } from "./fixtures/connected-workspace";
-import { POST_DEPLOY_TAG } from "./fixtures/constants";
+} from "../fixtures/access";
+import { clientFor } from "../fixtures/api-client";
+import { signedInContext } from "../fixtures/auth";
+import { awaitTerminalTurn } from "../fixtures/chat-walk";
+import { findWorkspaceWithEnabledMcp } from "../fixtures/connected-workspace";
+import { POST_DEPLOY_TAG } from "../fixtures/constants";
 import {
   assertPassed,
   classifyTerminalTurn,
@@ -41,15 +41,15 @@ import {
   threadTurnIds,
   TURN_KIND_CONTINUATION,
   TURN_STATUS,
-} from "./fixtures/execution";
-import { CARD_DECISION, decideFleetRequest, openFleetRequest } from "./fixtures/fleet-approval";
-import { optionalVariable } from "./fixtures/live-services";
-import { gotoWorkspace, workspaceHref } from "./fixtures/nav";
-import { observed, uniqueTag } from "./fixtures/observation";
-import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs } from "./fixtures/prime-fleets";
-import { callTo, enablePublicInternet, PRIME_PERSON, say, succeededTools } from "./fixtures/prime-walk";
-import { getDefaultWorkspaceId } from "./fixtures/seed";
-import { purgeFixtureFleet } from "./fixtures/teardown";
+} from "../fixtures/execution";
+import { CARD_DECISION, decideFleetRequest, openFleetRequest } from "../fixtures/fleet-approval";
+import { optionalVariable } from "../fixtures/live-services";
+import { gotoWorkspace, workspaceHref } from "../fixtures/nav";
+import { observed, uniqueTag } from "../fixtures/observation";
+import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs } from "../fixtures/prime-fleets";
+import { callTo, enablePublicInternet, PRIME_PERSON, say, succeededTools } from "../fixtures/prime-walk";
+import { getDefaultWorkspaceId } from "../fixtures/seed";
+import { purgeFixtureFleet } from "../fixtures/teardown";
 
 const fixture = primeFleet(PRIME_FLEET.vaultSandbox);
 const proof = proofs(fixture, 4);
@@ -284,8 +284,8 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     if (existing === null) {
       const created = CreatedMcpSchema.parse(
         await clientFor(PRIME_PERSON).post<unknown>(`/v1/tenants/me/mcp-servers?workspace_id=${workspaceId}`, {
-          slug: `devon-mcp-${uniqueTag()}`,
-          display_name: "Devon Acceptance MCP",
+          slug: `smith-mcp-${uniqueTag()}`,
+          display_name: "Smith Acceptance MCP",
           endpoint_url: optionalVariable("ACCEPTANCE_MCP_SERVER_URL", "https://example.com/mcp"),
           auth_kind: "none",
           enabled: true,

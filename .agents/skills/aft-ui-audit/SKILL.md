@@ -114,7 +114,7 @@ Record the creating tool call, turn and immutable object identifiers, expected d
 Repeat in another authorized session after shutdown, restore and overwrite.
 Verify cross-fleet denial, revocation, expiry, deletion and interrupted retry without duplicating completed files.
 
-Use the existing `prime-clara.spec.ts` acceptance test for a sent PDF and generated IANA screenshot after reload.
+Use the existing `journeys/scout.spec.ts` acceptance test for a sent PDF and generated IANA screenshot after reload.
 For the PNG, verify the browser navigation and capture calls, the saved turn binding, PNG signature, byte count and SHA-256.
 
 For a recorded turn, supply an optional `files` array in its private map entry. Each file needs `turnId`, `artifactId`, `sizeBytes` and `sha256` from the authorized recording.

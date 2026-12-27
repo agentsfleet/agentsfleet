@@ -5,10 +5,10 @@ Each file says what its fleet covers and what running it proves.
 
 | Fleet | Covers | What it is |
 |---|---|---|
-| `clara` | chat, web, files, vision, browser, subagents, memory | Answers first messages across browser and CLI; runs public `web_search`/`web_fetch`; reads attached pictures, PDFs, text, and Office files including `image` vision inspection; navigates with browser tools and delivers downloadable `screenshot.png`; delegates through `define_subagent`/`invoke_subagent`/`send_message`/`manage_subagents`; and manages semantic memory (`memory_store`/`memory_list`/`memory_forget`/`memory_recall`) in Postgres 19 `pgvector` + `GIN`. |
-| `devon` | secrets, HTTP egress, HITL gates, remote MCP, sandbox receipts | Uses workspace vault secrets via `request_access` and per-fleet restriction/restore cards, runs public `http_request`, pauses on `ask_user` question gates, discovers remote HTTPS `MCP` tools via `tool_search`, and records disposable sandbox `update_plan`/`file_write`/`file_edit`/`apply_patch`/`file_read`/`git`/`run_command`/`manage_process` receipts. |
-| `maya` | timers/cron, webhooks, fleet-to-fleet, durable tasks (GitHub + Slack) | Manages timers and exact-timing schedules via `schedule`, adds/lists/removes signed webhooks via `trigger_add`/`trigger_list`/`trigger_remove`, coordinates with `clara` via `fleet_steer`/`fleet_activity`, and drives durable tasks through `task_start`/`task_input`/`task_control`. |
-| `sam` | deployed GitHub, Slack (`message`/`notify`), Linear, Jira, Zoho Desk | Runs against a deployed environment to verify live two-way GitHub pull-request/comment turns, Slack channel/DM mentions with interim `message` updates and Pushover `notify` alerts, and symmetric Linear/Jira/Zoho Desk triage replies with signature verification and self-loop guards. |
+| `scout` | chat, web, files, vision, browser, subagents, memory | Answers first messages across browser and CLI; runs public `web_search`/`web_fetch`; reads attached pictures, PDFs, text, and Office files including `image` vision inspection; navigates with browser tools and delivers downloadable `screenshot.png`; delegates through `define_subagent`/`invoke_subagent`/`send_message`/`manage_subagents`; and manages semantic memory (`memory_store`/`memory_list`/`memory_forget`/`memory_recall`) in Postgres 19 `pgvector` + `GIN`. |
+| `smith` | secrets, HTTP egress, HITL gates, remote MCP, sandbox receipts | Uses workspace vault secrets via `request_access` and per-fleet restriction/restore cards, runs public `http_request`, pauses on `ask_user` question gates, discovers remote HTTPS `MCP` tools via `tool_search`, and records disposable sandbox `update_plan`/`file_write`/`file_edit`/`apply_patch`/`file_read`/`git`/`run_command`/`manage_process` receipts. |
+| `dispatcher` | timers/cron, webhooks, fleet-to-fleet, durable tasks (GitHub + Slack) | Manages timers and exact-timing schedules via `schedule`, adds/lists/removes signed webhooks via `trigger_add`/`trigger_list`/`trigger_remove`, coordinates with `scout` via `fleet_steer`/`fleet_activity`, and drives durable tasks through `task_start`/`task_input`/`task_control`. |
+| `envoy` | deployed GitHub, Slack (`message`/`notify`), Linear, Jira, Zoho Desk | Runs against a deployed environment to verify live two-way GitHub pull-request/comment turns, Slack channel/DM mentions with interim `message` updates and Pushover `notify` alerts, and symmetric Linear/Jira/Zoho Desk triage replies with signature verification and self-loop guards. |
 
 ## Fields
 
@@ -22,9 +22,9 @@ Each file says what its fleet covers and what running it proves.
 | `remembers` | Standing rules it is told to pin. |
 | `asks_for` | The vault secrets or workspace integrations it requests. |
 | `wakes_on` | The schedules, webhooks, mentions, and app events it subscribes to. |
-| `steers` | Other prime fleets it directs (`maya` steers `clara`). |
-| `repository` | For GitHub journeys (`maya`, `sam`), the test repository the GitHub App is installed on. |
-| `file_cases` | For `clara`, the golden file cases (`{file, question, answer}` under `files/` or `{generated: true, question, answer}` for the runtime 9 MiB photo). |
+| `steers` | Other prime fleets it directs (`dispatcher` steers `scout`). |
+| `repository` | For GitHub journeys (`dispatcher`, `envoy`), the test repository the GitHub App is installed on. |
+| `file_cases` | For `scout`, the golden file cases (`{file, question, answer}` under `files/` or `{generated: true, question, answer}` for the runtime 9 MiB photo). |
 | `proves` | What running it shows, end to end. |
 
 A test that needs a unique value per run adds it to the message it sends.

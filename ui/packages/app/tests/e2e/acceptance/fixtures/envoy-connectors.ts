@@ -1,6 +1,6 @@
 /**
- * sam-connectors.ts — shared connector roundtrips, schemas, and Pushover
- * capability verification for Sam's deployed live-apps journey.
+ * envoy-connectors.ts — shared connector roundtrips, schemas, and Pushover
+ * capability verification for Envoy's deployed live-apps journey.
  */
 import type { TurnDetail } from "@/lib/api/turns";
 import type { PrimeFleet, PrimedFleet } from "./prime-fleets";
@@ -116,7 +116,7 @@ export async function verifyPushoverNotify(fixture: PrimeFleet): Promise<void> {
     PRIME_PERSON,
     pushoverWorkspace,
     fixture,
-    `Call notify once with title "Sam acceptance", message "Acceptance notify ${tag}", and priority "low", then confirm in one line.`,
+    `Call notify once with title "Envoy acceptance", message "Acceptance notify ${tag}", and priority "low", then confirm in one line.`,
   ));
   try {
     const turn = entry(fixture, (await threadOf(pushoverWorkspace, fleet.id)).filter((row) => row.turn_id === fleet.turnId), 0, "notify turn");

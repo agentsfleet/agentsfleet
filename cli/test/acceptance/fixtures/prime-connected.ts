@@ -1,5 +1,5 @@
 // The journeys that need an app the fixture person connected: GitHub and Slack
-// for sam (live-apps) and maya (connected durable tasks).
+// for envoy (live-apps) and dispatcher (connected durable tasks).
 //
 // A connection is one workspace's: a provider account routes to the workspace
 // that connected it, and no fixture can make that connection, because it ends

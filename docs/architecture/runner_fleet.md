@@ -33,7 +33,7 @@ The daemon, `agentsfleetd`, assigns each turn to a host process called `agentsfl
    Postgres . NATS . vault  (never reachable from a host)
 ```
 
-A fleet has its own conversation, memory and access. See `clara` in [the fixture fleets](../../tests/fixtures/fleets/README.md).
+A fleet has its own conversation, memory and access. See `scout` in [the fixture fleets](../../tests/fixtures/fleets/README.md).
 
 A [lane](thread_model.md#loopsthreads-and-runnerparks) holds work that must run in order. Each lane allows one active attempt at a time. A fleet can answer a chat message while a durable task runs in a separate lane.
 

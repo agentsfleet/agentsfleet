@@ -1,22 +1,22 @@
-// The sam live-apps journey, from a terminal against deployed dev:
+// The envoy live-apps journey, from a terminal against deployed dev:
 // connected GitHub PR wake + connected Slack mention wake and thread reply.
-// Reads `tests/fixtures/fleets/sam.json`.
+// Reads `tests/fixtures/fleets/envoy.json`.
 
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
 import { Schema } from "effect";
 
-import { ACCEPTANCE_TARGET_ENV } from "./fixtures/constants.ts";
-import { GITHUB_REQUEST_TIMEOUT_MS, callGithub } from "./fixtures/github-rest.ts";
-import { accessCards, awaitSettledOrResumed } from "./fixtures/access-ops.ts";
-import { DEPLOYED_DEV_ONLY, connectedWorkspace, onDeployedDev, primeFleetBeside, requireVariables } from "./fixtures/prime-connected.ts";
-import { entry, field, primeFleet as primeFixture, wake } from "./fixtures/prime-fleets.ts";
-import { isLive, primeSession } from "./fixtures/prime-session.ts";
-import { awaitTurn, processed, runWord, turnDetail, turnsOf, type FindTurn, type Turn } from "./fixtures/prime-turns.ts";
-import { awaitReply, postMessage } from "./fixtures/slack-web.ts";
-import { GATE_STATUS } from "../../src/constants/approvals.ts";
+import { ACCEPTANCE_TARGET_ENV } from "../fixtures/constants.ts";
+import { GITHUB_REQUEST_TIMEOUT_MS, callGithub } from "../fixtures/github-rest.ts";
+import { accessCards, awaitSettledOrResumed } from "../fixtures/access-ops.ts";
+import { DEPLOYED_DEV_ONLY, connectedWorkspace, onDeployedDev, primeFleetBeside, requireVariables } from "../fixtures/prime-connected.ts";
+import { entry, field, primeFleet as primeFixture, wake } from "../fixtures/prime-fleets.ts";
+import { isLive, primeSession } from "../fixtures/prime-session.ts";
+import { awaitTurn, processed, runWord, turnDetail, turnsOf, type FindTurn, type Turn } from "../fixtures/prime-turns.ts";
+import { awaitReply, postMessage } from "../fixtures/slack-web.ts";
+import { GATE_STATUS } from "../../../src/constants/approvals.ts";
 
-const fixture = primeFixture("sam");
+const fixture = primeFixture("envoy");
 const repository = field(fixture.repository, "repository");
 const githubWake = entry(
   fixture.wakes_on.filter((row) => row.kind === "app_event" && row.source === "github"),
@@ -53,15 +53,15 @@ const TriggerPageSchema = Schema.Struct({
 });
 
 if (!isLive) {
-  describe("prime-sam-live.spec.ts", () => {
+  describe("journeys/envoy-live.spec.ts", () => {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else if (!onDeployedDev) {
-  describe("prime-sam-live.spec.ts", () => {
+  describe("journeys/envoy-live.spec.ts", () => {
     it.skip(DEPLOYED_DEV_ONLY, () => {});
   });
 } else {
-  describe("sam: GitHub pull request wake and Slack mention thread reply", () => {
+  describe("envoy: GitHub pull request wake and Slack mention thread reply", () => {
     const githubSession = primeSession(connectedWorkspace("github"));
     const slackSession = primeSession(connectedWorkspace("slack"));
     const repoPath = `/repos/${repository}`;
@@ -172,7 +172,7 @@ if (!isLive) {
         .filter((r): r is PromiseRejectedResult => r.status === "rejected")
         .map((r) => r.reason);
       if (setupFailures.length === 1) throw setupFailures[0];
-      if (setupFailures.length > 1) throw new AggregateError(setupFailures, "prime-sam-live setup failed");
+      if (setupFailures.length > 1) throw new AggregateError(setupFailures, "envoy-live setup failed");
       if (repoResult.status !== "fulfilled" || slResult.status !== "fulfilled") {
         throw new Error("unreachable: settled setup results missing");
       }

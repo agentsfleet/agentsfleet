@@ -1,25 +1,25 @@
 /**
- * prime-maya.spec.ts — Maya's release operations coordinator journey covering
+ * journeys/dispatcher.spec.ts — Dispatcher's release operations coordinator journey covering
  * `schedule` timers & exact-timing background crons, signed webhooks with
- * `trigger_add`/`trigger_list`/`trigger_remove`, cross-fleet steering of Clara
+ * `trigger_add`/`trigger_list`/`trigger_remove`, cross-fleet steering of Scout
  * via `fleet_steer`/`fleet_activity`, and durable task lifecycle controls
  * (`task_start`, `task_input`, `task_control`) with plain-chat isolation.
  *
- * Covers all five proofs of `tests/fixtures/fleets/maya.json` and exercises 9
+ * Covers all five proofs of `tests/fixtures/fleets/dispatcher.json` and exercises 9
  * live runner tools.
  */
 import type { BrowserContext, Page } from "@playwright/test";
 import type { Schedule } from "@/lib/api/schedule-types";
-import type { PrimedFleet } from "./fixtures/prime-fleets";
+import type { PrimedFleet } from "../fixtures/prime-fleets";
 import * as crypto from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { TRIGGER_KIND } from "@/lib/api/fleet-detail";
 import { SchedulePageSchema } from "@/lib/api/schedule-types";
 import { DURABLE_TASK_STATUS } from "@/lib/api/tasks";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
-import { clientFor } from "./fixtures/api-client";
-import { fixtureSubject, signedInContext } from "./fixtures/auth";
-import { POST_DEPLOY_TAG } from "./fixtures/constants";
+import { clientFor } from "../fixtures/api-client";
+import { fixtureSubject, signedInContext } from "../fixtures/auth";
+import { POST_DEPLOY_TAG } from "../fixtures/constants";
 import {
   assertPassed,
   classifyTerminalTurn,
@@ -27,7 +27,7 @@ import {
   JOURNEY_LEG,
   turnHasSettled,
   VERDICT_KIND,
-} from "./fixtures/execution";
+} from "../fixtures/execution";
 import {
   AcceptedSchema,
   CallRecordSchema,
@@ -44,14 +44,14 @@ import {
   TasksSchema,
   TriggersSchema,
   VERIFIER,
-} from "./fixtures/maya-ops";
-import { workspaceHref } from "./fixtures/nav";
-import { observed, POLL_INTERVAL_MS, pollFor, uniqueTag } from "./fixtures/observation";
-import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs, wake } from "./fixtures/prime-fleets";
-import { callTo, messageOf, PRIME_PERSON, say, settledTurn, succeededTools, threadOf, toolsCalled } from "./fixtures/prime-walk";
-import { probeMessage, probeReply, tokenMessage } from "./fixtures/probe";
-import { getDefaultWorkspaceId } from "./fixtures/seed";
-import { purgeFixtureFleet } from "./fixtures/teardown";
+} from "../fixtures/dispatcher-ops";
+import { workspaceHref } from "../fixtures/nav";
+import { observed, POLL_INTERVAL_MS, pollFor, uniqueTag } from "../fixtures/observation";
+import { createPrimeFleet, entry, PRIME_FLEET, primeFleet, proofs, wake } from "../fixtures/prime-fleets";
+import { callTo, messageOf, PRIME_PERSON, say, settledTurn, succeededTools, threadOf, toolsCalled } from "../fixtures/prime-walk";
+import { probeMessage, probeReply, tokenMessage } from "../fixtures/probe";
+import { getDefaultWorkspaceId } from "../fixtures/seed";
+import { purgeFixtureFleet } from "../fixtures/teardown";
 
 const fixture = primeFleet(PRIME_FLEET.releaseScout);
 const peer = primeFleet(PRIME_FLEET.researchChat);
@@ -128,7 +128,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     ]);
     const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected").map((r) => r.reason);
     if (failures.length === 1) throw failures[0];
-    if (failures.length > 1) throw new AggregateError(failures, "prime-maya setup failed");
+    if (failures.length > 1) throw new AggregateError(failures, "dispatcher setup failed");
     const opened = await signedInContext(browser, PRIME_PERSON);
     context = opened.context;
     sharedPage = opened.page;
@@ -249,7 +249,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     const reported = await pollFor(async () => (await threadOf(workspaceId, primed().id))
       .find((turn) => (turn.turn_id === asked.turn_id || turn.actor === `fleet:${directed?.id}`) && (turn.response_text ?? "").includes(peerWord)) ?? null, RUN_TIMEOUT_MS);
     expect(reported).not.toBeNull();
-    // Wait for any fleet-steer reply Clara sent back to settle before proof(3) so
+    // Wait for any fleet-steer reply Scout sent back to settle before proof(3) so
     // `taskRequest` cannot fold into an in-flight `fleet:` turn and drop `tool_calls`.
     const settled = await pollFor(
       async () => ((await threadOf(workspaceId, primed().id)).every((t) => turnHasSettled(t.status)) ? true : null),

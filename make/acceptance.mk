@@ -35,10 +35,10 @@ acceptance-e2e:  ## Dashboard acceptance (ACCEPTANCE_SCOPE=full|post-deploy|soak
 	cd ui/packages/app && AGENTSFLEET_ACCEPTANCE_SCOPE="$(ACCEPTANCE_SCOPE)" bun run test:e2e:acceptance "$$@"
 	@echo "✓ [app] dashboard acceptance e2e passed"
 
-acceptance-execution:  ## The clara journey alone (chat, web, image, browser, subagents, memory vs live API). A slice of acceptance-e2e, never its replacement.
-	@echo "→ [app] Running the clara journey..."
+acceptance-execution:  ## The scout journey alone (chat, web, image, browser, subagents, memory vs live API). A slice of acceptance-e2e, never its replacement.
+	@echo "→ [app] Running the scout journey..."
 	@cd ui/packages/app && bun run test:e2e:acceptance:execution
-	@echo "✓ [app] clara journey passed"
+	@echo "✓ [app] scout journey passed"
 
 acceptance-cli:  ## CLI live acceptance — agentsfleet login + token lifecycle + journeys vs live API (deterministic specs run in test-unit-cli)
 	@echo "→ [agentsfleet] Running CLI live acceptance e2e (login + token lifecycle)..."

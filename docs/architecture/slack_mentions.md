@@ -7,7 +7,7 @@ executable: false
 
 # Slack mentions
 
-To see how a Slack message reaches a fleet, follow the [`sam` example](../../tests/fixtures/fleets/sam.json).
+To see how a Slack message reaches a fleet, follow the [`envoy` example](../../tests/fixtures/fleets/envoy.json).
 For setup, see [Connect Slack](https://docs.agentsfleet.net/fleets/slack).
 
 ## What it is

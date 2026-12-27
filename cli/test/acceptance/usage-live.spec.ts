@@ -1,7 +1,7 @@
 /**
  * usage-live — what a run cost, read the way a terminal user reads it.
  *
- * A clara fleet answers one message. The
+ * A scout fleet answers one message. The
  * tenant's balance falls, `usage show` prints the run's charge as a row, and
  * its cursor pages back without repeating one.
  *
@@ -21,9 +21,9 @@ import { chargedNanos, readUsagePage, readUsageTextTotal } from "./fixtures/usag
 import { EXIT_CODE } from "../../src/errors/index.ts";
 import { instantMs } from "../../src/lib/instant.ts";
 
-const fixture = primeFixture("clara");
+const fixture = primeFixture("scout");
 const followUp = entry(fixture.follow_ups, 0, "follow-up");
-// This file's own workspace: other files create a clara too, and a
+// This file's own workspace: other files create a scout too, and a
 // workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-usage";
 

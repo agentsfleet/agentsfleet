@@ -144,9 +144,9 @@ Place the matching CLI release on the operator's PATH or run `bun cli/dist/bin/a
 
 ## 5. Prove the first fleet
 
-The first fleet is `clara`, one of the [fixture fleets](../tests/fixtures/fleets/README.md).
-Its [fixture file](../tests/fixtures/fleets/clara.json) holds the messages you send and what they prove.
-The acceptance suites run the full prime set; this step runs `clara` only.
+The first fleet is `scout`, one of the [fixture fleets](../tests/fixtures/fleets/README.md).
+Its [fixture file](../tests/fixtures/fleets/scout.json) holds the messages you send and what they prove.
+The acceptance suites run the full prime set; this step runs `scout` only.
 
 1. As the primed operator, open **New fleet** in the dashboard. Type the fixture's `first_message` and select **Send**.
 

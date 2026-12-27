@@ -1,9 +1,9 @@
 /**
- * prime-clara.spec.ts — Clara's research analyst journey across chat streaming,
+ * journeys/scout.spec.ts — Scout's research analyst journey across chat streaming,
  * public web search/fetch, PDF & vision image uploads, interactive browser +
  * downloadable screenshot.png, subagent delegation, and semantic memory.
  *
- * Covers all five proofs of `tests/fixtures/fleets/clara.json` and exercises 14
+ * Covers all five proofs of `tests/fixtures/fleets/scout.json` and exercises 14
  * live runner tools: `web_search`, `web_fetch`, `image`, `browser_open`,
  * `browser`, `screenshot`, `define_subagent`, `invoke_subagent`,
  * `send_message`, `manage_subagents`, `memory_store`, `memory_list`,
@@ -19,17 +19,17 @@ import { z } from "zod";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
 import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
 import { artifactPath, ArtifactSchema } from "@/lib/api/turn-download";
-import { fixtureSubject, signedInContext } from "./fixtures/auth";
-import { clientFor } from "./fixtures/api-client";
-import { Accepted, awaitTerminalTurn } from "./fixtures/chat-walk";
-import { POST_DEPLOY_TAG } from "./fixtures/constants";
-import { assertPassed, classifyTerminalTurn, readTerminalTurn, TURN_KIND_CHAT } from "./fixtures/execution";
-import { createFixtureFleet } from "./fixtures/fleet-create";
-import { expectSidebarFleetState } from "./fixtures/lifecycle";
-import { workspaceHref } from "./fixtures/nav";
-import { createFleetViaUI } from "./fixtures/new-fleet";
-import { uniqueTag } from "./fixtures/observation";
-import { entry, PRIME_FLEET, primeFleet, proofs } from "./fixtures/prime-fleets";
+import { fixtureSubject, signedInContext } from "../fixtures/auth";
+import { clientFor } from "../fixtures/api-client";
+import { Accepted, awaitTerminalTurn } from "../fixtures/chat-walk";
+import { POST_DEPLOY_TAG } from "../fixtures/constants";
+import { assertPassed, classifyTerminalTurn, readTerminalTurn, TURN_KIND_CHAT } from "../fixtures/execution";
+import { createFixtureFleet } from "../fixtures/fleet-create";
+import { expectSidebarFleetState } from "../fixtures/lifecycle";
+import { workspaceHref } from "../fixtures/nav";
+import { createFleetViaUI } from "../fixtures/new-fleet";
+import { uniqueTag } from "../fixtures/observation";
+import { entry, PRIME_FLEET, primeFleet, proofs } from "../fixtures/prime-fleets";
 import {
   enablePublicInternet,
   messageOf,
@@ -37,8 +37,8 @@ import {
   say,
   succeededTools,
   threadOf,
-} from "./fixtures/prime-walk";
-import { probeReply, tokenMessage } from "./fixtures/probe";
+} from "../fixtures/prime-walk";
+import { probeReply, tokenMessage } from "../fixtures/probe";
 import {
   ANSWER_TIMEOUT_MS,
   expectAnswerAndSources,
@@ -48,10 +48,10 @@ import {
   renderLargePhoto,
   verifyResearchWebCalls,
   webReservations,
-} from "./fixtures/research-chat";
-import { getDefaultWorkspaceId } from "./fixtures/seed";
-import { documentIsMarked, markDocument } from "./fixtures/soft-navigation";
-import { purgeFixtureFleet } from "./fixtures/teardown";
+} from "../fixtures/research-chat";
+import { getDefaultWorkspaceId } from "../fixtures/seed";
+import { documentIsMarked, markDocument } from "../fixtures/soft-navigation";
+import { purgeFixtureFleet } from "../fixtures/teardown";
 
 const fixture = primeFleet(PRIME_FLEET.researchChat);
 const proof = proofs(fixture, 5);
@@ -68,15 +68,15 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
   let context: BrowserContext | null = null;
   let sharedPage: Page | null = null;
   let createdFleetId: string | null = null;
-  let clara: { id: string; turnId: string } | null = null;
+  let scout: { id: string; turnId: string } | null = null;
 
   const activePage = (): Page => {
     if (sharedPage === null) throw new Error("shared browser session was not initialized");
     return sharedPage;
   };
   const activeFleet = (): { id: string; turnId: string } => {
-    if (clara === null) throw new Error("clara fleet was not created");
-    return clara;
+    if (scout === null) throw new Error("scout fleet was not created");
+    return scout;
   };
 
   test.beforeAll(async ({ browser }) => {
@@ -92,12 +92,12 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     ]);
     const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected").map((r) => r.reason);
     if (failures.length === 1) throw failures[0];
-    if (failures.length > 1) throw new AggregateError(failures, "prime-clara setup failed");
+    if (failures.length > 1) throw new AggregateError(failures, "scout setup failed");
   });
 
   test.afterAll(async () => {
     try {
-      const fleetId = clara?.id ?? createdFleetId;
+      const fleetId = scout?.id ?? createdFleetId;
       if (fleetId !== null) await purgeFixtureFleet(PRIME_PERSON, workspaceId, fleetId);
     } finally {
       if (context !== null) await context.close();
@@ -122,7 +122,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     expect(detail.status).toBe(STATUS_ACTIVE);
     const thread = await threadOf(workspaceId, fleetId);
     const first = entry(fixture, thread, 0, "first turn");
-    clara = { id: fleetId, turnId: first.turn_id };
+    scout = { id: fleetId, turnId: first.turn_id };
     expect(first.actor).toBe(`steer:${fixtureSubject(PRIME_PERSON)}`);
     expect(first.event_type).toBe(TURN_KIND_CHAT);
     expect(messageOf(first)).toBe(message);

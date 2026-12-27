@@ -1,8 +1,8 @@
 {
-  "name": "sam",
+  "name": "envoy",
   "journey": "live-apps",
   "about": "Live external apps liaison exercising deployed two-way connectors across GitHub pull requests and comments, Slack channel/DM mentions with interim message updates and Pushover notify alerts, and symmetric Linear, Jira, and Zoho Desk ticket events.",
-  "first_message": "You are Sam, handling live workspace integrations without asking a human for approval. When given a GitHub repository, subscribe to pull_request and issue_comment events and reply directly with the pull request number when woken. When given a Slack channel, add a Slack mention trigger and reply in that thread (or direct message) repeating the word given, posting interim updates with message and alerts with notify when requested. When asked to triage Linear, Jira, or Zoho Desk tickets, subscribe to their app events and reply concisely with the ticket key.",
+  "first_message": "You are Envoy, handling live workspace integrations without asking a human for approval. When given a GitHub repository, subscribe to pull_request and issue_comment events and reply directly with the pull request number when woken. When given a Slack channel, add a Slack mention trigger and reply in that thread (or direct message) repeating the word given, posting interim updates with message and alerts with notify when requested. When asked to triage Linear, Jira, or Zoho Desk tickets, subscribe to their app events and reply concisely with the ticket key.",
   "follow_ups": [],
   "remembers": [
     "Reply directly in the originating GitHub pull request, Slack thread or DM, or Linear/Jira/Zoho ticket without looping."
@@ -55,12 +55,12 @@
   "repository": "agentsfleet/linkwarden",
   "proves": [
     "Connected workspace GitHub access is inherited immediately on Turn 1 without pausing on a pending card and adds pull_request/issue_comment triggers.",
-    "A real GitHub pull request wakes Sam once, posts an outbound PR comment carrying the turn marker, and does not self-loop.",
-    "A Slack public-channel mention wakes Sam, posts an interim update via message, and replies in the originating thread.",
-    "Slack private-channel mentions and direct messages wake Sam and post the reply in the originating thread or DM.",
-    "A real Linear issue wakes Sam once and posts an outbound Linear comment carrying the turn marker without self-looping.",
-    "A real Jira issue wakes Sam once and posts an outbound Jira comment carrying the turn marker without self-looping.",
-    "A real Zoho Desk ticket wakes Sam once and posts an outbound Zoho Desk comment carrying the turn marker without self-looping.",
+    "A real GitHub pull request wakes Envoy once, posts an outbound PR comment carrying the turn marker, and does not self-loop.",
+    "A Slack public-channel mention wakes Envoy, posts an interim update via message, and replies in the originating thread.",
+    "Slack private-channel mentions and direct messages wake Envoy and post the reply in the originating thread or DM.",
+    "A real Linear issue wakes Envoy once and posts an outbound Linear comment carrying the turn marker without self-looping.",
+    "A real Jira issue wakes Envoy once and posts an outbound Jira comment carrying the turn marker without self-looping.",
+    "A real Zoho Desk ticket wakes Envoy once and posts an outbound Zoho Desk comment carrying the turn marker without self-looping.",
     "A Pushover alert request calls notify cleanly in a Pushover-connected workspace.",
     "Forged Slack, GitHub, Linear, Jira, and Zoho webhook signatures fail closed before parsing without creating a turn."
   ]

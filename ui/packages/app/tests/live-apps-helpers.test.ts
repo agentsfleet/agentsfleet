@@ -20,7 +20,7 @@ describe("live-apps acceptance helpers", () => {
     vi.restoreAllMocks();
   });
 
-  it("declares all five connector wakes and nine proofs in sam.json", () => {
+  it("declares all five connector wakes and nine proofs in envoy.json", () => {
     const fixture = primeFleet(PRIME_FLEET.liveConnectors);
     expect(proofs(fixture, 9)(7)).toContain("Pushover");
     expect(proofs(fixture, 9)(8)).toContain("Forged Slack, GitHub, Linear, Jira, and Zoho");

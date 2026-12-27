@@ -4,9 +4,9 @@ import path from "node:path";
 
 import { PRIME_FLEETS_DIR, decodePrimeFleet, entry, field, primeFleet, said, wake } from "./prime-fleets.ts";
 
-const ACCEPTANCE_DIR = path.resolve(import.meta.dir, "..");
+const JOURNEYS_DIR = path.resolve(import.meta.dir, "..", "journeys");
 const FIXTURE_SUFFIX = ".json";
-const JOURNEY_SPEC = /^prime-(.+)-live\.spec\.ts$/u;
+const JOURNEY_SPEC = /^(.+)-live\.spec\.ts$/u;
 
 // A fleet with every field, for the refusals below to break one field of.
 const WHOLE = {
@@ -41,7 +41,7 @@ describe("the prime set's loader", () => {
   });
 
   it("finds a fixture file for every prime journey spec", () => {
-    const journeys = fs.readdirSync(ACCEPTANCE_DIR)
+    const journeys = fs.readdirSync(JOURNEYS_DIR)
       .map((file) => JOURNEY_SPEC.exec(file)?.[1])
       .filter((name): name is string => name !== undefined);
     expect(journeys.length).toBeGreaterThan(0);
@@ -53,7 +53,7 @@ describe("the prime set's loader", () => {
   });
 
   it("decodes file_cases with both committed files and generated entries", () => {
-    const research = primeFleet("clara");
+    const research = primeFleet("scout");
     expect(research.file_cases?.length).toBe(6);
     expect(research.file_cases?.some((entry) => "generated" in entry && entry.generated)).toBe(true);
     expect(() => decodePrimeFleet({ ...WHOLE, file_cases: [{ question: "missing file", answer: "1" }] })).toThrow();

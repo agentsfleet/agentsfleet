@@ -1,6 +1,6 @@
 /**
  * live-apps.ts — pure protocol helpers and forged-webhook probes shared
- * by the sam live-apps acceptance journey and its unit tests.
+ * by the envoy live-apps acceptance journey and its unit tests.
  */
 import type { PrimeFleet } from "./prime-fleets";
 import * as crypto from "node:crypto";

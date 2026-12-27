@@ -1,21 +1,21 @@
-// The core clara journey, from a terminal: one message creates
-// clara, its first turn is answered, and follow-up messages answer in
-// the same chat. Reads `tests/fixtures/fleets/clara.json`.
+// The core scout journey, from a terminal: one message creates
+// scout, its first turn is answered, and follow-up messages answer in
+// the same chat. Reads `tests/fixtures/fleets/scout.json`.
 
 import { describe, it } from "bun:test";
 import assert from "node:assert/strict";
 import { Schema } from "effect";
 
-import { ACCEPTANCE_TARGET_ENV, AGENTSFLEET_STATUS } from "./fixtures/constants.ts";
-import { getStatus } from "./fixtures/lifecycle.ts";
-import { refusalCode } from "./fixtures/negatives.ts";
-import { entry, primeFleet as primeFixture, said } from "./fixtures/prime-fleets.ts";
-import { fleetsNamed, isLive, ownWorkspace, primeFleet, primeSession, removeFleetsNamed } from "./fixtures/prime-session.ts";
-import { awaitTurn, processed, runWord, steer, steerForReply, turnsOf } from "./fixtures/prime-turns.ts";
-import { REJECTION_CODE } from "../../src/constants/rejection.ts";
-import { EXIT_CODE } from "../../src/errors/index.ts";
+import { ACCEPTANCE_TARGET_ENV, AGENTSFLEET_STATUS } from "../fixtures/constants.ts";
+import { getStatus } from "../fixtures/lifecycle.ts";
+import { refusalCode } from "../fixtures/negatives.ts";
+import { entry, primeFleet as primeFixture, said } from "../fixtures/prime-fleets.ts";
+import { fleetsNamed, isLive, ownWorkspace, primeFleet, primeSession, removeFleetsNamed } from "../fixtures/prime-session.ts";
+import { awaitTurn, processed, runWord, steer, steerForReply, turnsOf } from "../fixtures/prime-turns.ts";
+import { REJECTION_CODE } from "../../../src/constants/rejection.ts";
+import { EXIT_CODE } from "../../../src/errors/index.ts";
 
-const fixture = primeFixture("clara");
+const fixture = primeFixture("scout");
 const followUp = entry(fixture.follow_ups, 0, "follow-up");
 const WORKSPACE = `fixture-cli-${fixture.journey}`;
 const JOURNEY_TIMEOUT_MS = 300_000;
@@ -33,11 +33,11 @@ const FleetListSchema = Schema.Struct({
 const askFor = (word: string): string => said(followUp, `End your reply with the word ${word}.`);
 
 if (!isLive) {
-  describe("prime-clara-live.spec.ts", () => {
+  describe("journeys/scout-live.spec.ts", () => {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else {
-  describe("clara: one message creates a fleet that answers in its own chat", () => {
+  describe("scout: one message creates a fleet that answers in its own chat", () => {
     const session = primeSession(ownWorkspace(WORKSPACE));
     let fleetId = "";
 

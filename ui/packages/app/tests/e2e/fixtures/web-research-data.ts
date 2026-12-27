@@ -1,13 +1,13 @@
 import type {TurnDetail} from "@/lib/api/turns";
-import clara from "../../../../../../tests/fixtures/fleets/clara.json";
+import scout from "../../../../../../tests/fixtures/fleets/scout.json";
 import {FLEET_ID, WORKSPACE} from "@/tests/helpers/fleet-fixtures";
 
-const question = clara.follow_ups[1];
-if (!question) throw new Error("clara has no research question");
+const question = scout.follow_ups[1];
+if (!question) throw new Error("scout has no research question");
 
 /** The saved turn the customer can reopen in the chat. Only its API data is simulated. */
 export const RESEARCH = {
-  name: clara.name, question,
+  name: scout.name, question,
   query: "IANA example domains documentation",
   sources: [
     {title: "Example Domains", url: "https://www.iana.org/help/example-domains"},

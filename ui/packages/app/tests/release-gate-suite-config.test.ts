@@ -11,8 +11,8 @@ import acceptanceConfig from "../playwright.acceptance.config";
 const PREFLIGHT_PROJECT = "preflight";
 const JOURNEYS_PROJECT = "journeys";
 const SCOPE_KNOB = "AGENTSFLEET_ACCEPTANCE_SCOPE";
-const PRIME_SPECS = "**/prime-*.spec.ts";
-const DEPLOYED_ONLY_SPECS = ["**/prime-sam.spec.ts"];
+const JOURNEY_SPECS = "**/journeys/*.spec.ts";
+const DEPLOYED_ONLY_SPECS = ["**/journeys/envoy.spec.ts"];
 
 interface ProjectShape {
   name?: string;
@@ -70,7 +70,7 @@ describe("acceptance scopes", () => {
 
   it("should run only the prime journeys in the post-deploy scope, the deployed connectors journey included", async () => {
     const journeys = await journeysUnder("post-deploy");
-    expect(journeys.testMatch).toBe(PRIME_SPECS);
+    expect(journeys.testMatch).toBe(JOURNEY_SPECS);
     for (const spec of DEPLOYED_ONLY_SPECS) expect(journeys.testIgnore).not.toContain(spec);
   });
 

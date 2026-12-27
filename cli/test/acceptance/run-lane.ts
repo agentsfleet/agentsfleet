@@ -62,10 +62,10 @@ export interface LaneCounts {
 // t = 0 instead of trailing at the end of the worker queue.
 const LIVE_ACCEPTANCE_FILES: ReadonlyArray<string> = [
   "test/acceptance/lifecycle-after-login.spec.ts",
-  "test/acceptance/prime-sam-live.spec.ts",
-  "test/acceptance/prime-maya-live.spec.ts",
-  "test/acceptance/prime-devon-live.spec.ts",
-  "test/acceptance/prime-clara-live.spec.ts",
+  "test/acceptance/journeys/envoy-live.spec.ts",
+  "test/acceptance/journeys/dispatcher-live.spec.ts",
+  "test/acceptance/journeys/smith-live.spec.ts",
+  "test/acceptance/journeys/scout-live.spec.ts",
   "test/acceptance/memory-search-live.spec.ts",
   "test/acceptance/usage-live.spec.ts",
   "test/acceptance/lifecycle-with-token.spec.ts",

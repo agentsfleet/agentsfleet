@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -34,9 +34,7 @@ const CLERK_WEBHOOK_SECRET = "fixture-clerk-webhook-secret";
 const REGULAR_EMAIL = "regular@example.test";
 const ADMIN_EMAIL = "admin@example.test";
 const CHILD_DEADLINE_MS = 35_000;
-const ACCEPTANCE_DIR = "test/acceptance";
-// A spec that needs the live service says so in its name.
-const LIVE_SPEC = /-live\.spec\.ts$/u;
+const LIVE_SPEC_GLOB = "test/acceptance/**/*-live.spec.ts";
 
 function completeLiveEnv(): NodeJS.ProcessEnv {
   return {
@@ -117,9 +115,7 @@ describe("CLI acceptance lane membership", () => {
   it("runs every spec named as live in the live lane", () => {
     const plan = liveExecutionPlan();
     const planned = new Set(plan.units.flat());
-    const named = readdirSync(path.join(CLI_ROOT, ACCEPTANCE_DIR))
-      .filter((file) => LIVE_SPEC.test(file))
-      .map((file) => `${ACCEPTANCE_DIR}/${file}`);
+    const named = [...new Bun.Glob(LIVE_SPEC_GLOB).scanSync({ cwd: CLI_ROOT })].sort();
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((file) => !planned.has(file))).toEqual([]);
   });
@@ -142,7 +138,7 @@ describe("CLI acceptance lane membership", () => {
     expect(LIVE_FILE_CONCURRENCY).toBeGreaterThanOrEqual(4);
     expect(plan.handshake).toBe(LIVE_HANDSHAKE_FILE);
     expect(plan.units.flat()).not.toContain(LIVE_HANDSHAKE_FILE);
-    expect(plan.units[0]).toEqual(["test/acceptance/prime-sam-live.spec.ts"]);
+    expect(plan.units[0]).toEqual(["test/acceptance/journeys/envoy-live.spec.ts"]);
     expect(plan.units).toContainEqual(LIVE_ADMIN_SERIAL_GROUP);
     const adminOccurrences = plan.units.flat().filter((file) => LIVE_ADMIN_SERIAL_GROUP.includes(file));
     expect(adminOccurrences).toEqual([...LIVE_ADMIN_SERIAL_GROUP]);

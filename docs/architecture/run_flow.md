@@ -10,7 +10,7 @@ executable: false
 You open a pull request (PR). A fleet replies with its number.
 How did it know the number, and why didn’t its own comment start another run?
 
-Follow [`sam`](../../tests/fixtures/fleets/sam.json) from the first message to the next push.
+Follow [`envoy`](../../tests/fixtures/fleets/envoy.json) from the first message to the next push.
 
 ## What it is
 
@@ -71,7 +71,7 @@ A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed eve
 1. The daemon checks the body against `app-github.webhook_secret` before reading any field.
 2. It maps `installation.id` to the workspace through `app.connections`.
 3. It builds a [`PullRequestDigest`](../../rustd/crates/daemon/afd_api_wire/src/ingress/mod.rs). This summary includes the repository, PR number, action and commit.
-4. It finds the active fleets whose `app_event` row names the repository and admits the event. `sam` matches.
+4. It finds the active fleets whose `app_event` row names the repository and admits the event. `envoy` matches.
 5. It writes one queued turn per matching fleet, keyed `{fleet}:github:{event_id}`, then answers 202 `{matched, enqueued}`.
 
 The daemon records `github-app` as the sender. For `pull_request` and `issue_comment`, it sets `reply_provider` to `github`.
@@ -87,7 +87,7 @@ The subscription covers every `pull_request` action. The daemon filters events o
 ```text
 GitHub                  agentsfleetd                          agentsfleet-runner
   | PR opened              |                                       |
-  |-- signed POST -------->| check signature, route to sam         |
+  |-- signed POST -------->| check signature, route to envoy       |
   |<-- 202 ----------------| queued turn + wake                    |
   |                        | assign: fence + 1, turn received,     |
   |                        | balance, grants -> policy:            |
