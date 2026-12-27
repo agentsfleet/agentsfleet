@@ -37,6 +37,8 @@ const CLERK_HYDRATION_TIMEOUT_MS = 15_000;
 // read-only before the expensive groups start. A failure here is an
 // environment problem with a recovery step in the message, not product drift.
 test.describe("release preflight", () => {
+  test.describe.configure({ mode: "parallel" });
+
   test("deployed service is live and its dependencies are ready", async () => {
     await probeDeployedService();
   });

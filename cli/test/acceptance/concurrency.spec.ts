@@ -143,17 +143,16 @@ if (!isLive) {
       let isolatedEnvs: Array<Record<string, string>> = [];
 
       beforeAll(async () => {
-        // One tmpdir + one hydrated workspaces.json per lane. Hydration is
-        // done serially (it only writes a local file) so the concurrent
-        // phase is purely the CLI spawns we want to stress.
-        const envs: Array<Record<string, string>> = [];
-        for (let i = 0; i < CONCURRENCY_WIDTH; i += 1) {
-          const dir = await makeStateDir();
-          stateDirs.push(dir);
-          await hydrateWorkspacesForToken({ apiUrl, token: sessionJwt, stateDir: dir });
-          envs.push(envFor(dir));
-        }
-        isolatedEnvs = envs;
+        // One tmpdir + one hydrated workspaces.json per lane; hydration reads
+        // the preflight workspace cache so all lanes prepare in parallel.
+        const dirs = await Promise.all(
+          Array.from({ length: CONCURRENCY_WIDTH }, () => makeStateDir()),
+        );
+        stateDirs.push(...dirs);
+        await Promise.all(
+          dirs.map((dir) => hydrateWorkspacesForToken({ apiUrl, token: sessionJwt, stateDir: dir })),
+        );
+        isolatedEnvs = dirs.map((dir) => envFor(dir));
       }, 60_000);
 
       it(`${CONCURRENCY_WIDTH} concurrent \`list --json\` all exit 0 with parseable JSON`, async () => {

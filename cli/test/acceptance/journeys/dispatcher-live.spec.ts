@@ -1,22 +1,22 @@
-// The release-scout journey, from a terminal: cron schedule, signed webhook,
-// steering research-chat, and starting a durable task.
-// Reads `tests/fixtures/fleets/release-scout.json` and `research-chat.json`.
+// The dispatcher journey, from a terminal: cron schedule, signed webhook,
+// steering scout, and starting a durable task.
+// Reads `tests/fixtures/fleets/dispatcher.json` and `scout.json`.
 
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { Schema } from "effect";
 
-import { ACCEPTANCE_TARGET_ENV } from "./fixtures/constants.ts";
-import { refusalCode } from "./fixtures/negatives.ts";
-import { entry, field, primeFleet as primeFixture, said, wake } from "./fixtures/prime-fleets.ts";
-import { isLive, ownWorkspace, primeFleet, primeSession, storeSecret } from "./fixtures/prime-session.ts";
-import { awaitTurn, processed, runWord, steer, steerForReply, turnsOf, type Turn } from "./fixtures/prime-turns.ts";
-import { SCHEDULE_STATUS } from "../../src/commands/schedule/read.ts";
-import { REJECTION_CODE } from "../../src/constants/rejection.ts";
-import { EXIT_CODE } from "../../src/errors/index.ts";
+import { ACCEPTANCE_TARGET_ENV } from "../fixtures/constants.ts";
+import { refusalCode } from "../fixtures/negatives.ts";
+import { entry, field, primeFleet as primeFixture, said, wake } from "../fixtures/prime-fleets.ts";
+import { isLive, ownWorkspace, primeFleet, primeSession, storeSecret } from "../fixtures/prime-session.ts";
+import { awaitTurn, processed, runWord, steer, steerForReply, turnsOf, type Turn } from "../fixtures/prime-turns.ts";
+import { SCHEDULE_STATUS } from "../../../src/commands/schedule/read.ts";
+import { REJECTION_CODE } from "../../../src/constants/rejection.ts";
+import { EXIT_CODE } from "../../../src/errors/index.ts";
 
-const fixture = primeFixture("release-scout");
+const fixture = primeFixture("dispatcher");
 const peer = primeFixture(entry(fixture.steers, 0, "steered fleet"));
 const webhookAsk = entry(fixture.follow_ups, 1, "webhook follow-up");
 const steerAsk = entry(fixture.follow_ups, 2, "fleet-steer follow-up");
@@ -43,11 +43,11 @@ const TriggerDeletedSchema = Schema.Struct({ deleted: Schema.Literal(true), trig
 const taskTurn = (turn: Turn): boolean => turn.actor.startsWith("durable_task:");
 
 if (!isLive) {
-  describe("prime-release-scout-live.spec.ts", () => {
+  describe("journeys/dispatcher-live.spec.ts", () => {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else {
-  describe("release-scout: schedules, webhooks, fleet steering, and durable tasks", () => {
+  describe("dispatcher: schedules, webhooks, fleet steering, and durable tasks", () => {
     const session = primeSession(ownWorkspace(WORKSPACE));
     const peerWord = runWord("scout");
     let fleetId = "";
@@ -57,19 +57,38 @@ if (!isLive) {
     const triggers = async () => Schema.decodeUnknownSync(TriggerPageSchema)(await session.json([...TRIGGERS, "list", fleetId])).items;
 
     beforeAll(async () => {
+      // Register secret teardown before fleets so `afterAll` (LIFO) always deletes
+      // fleets and their triggers before removing `webhookSecret`.
       await storeSecret(
         session,
         webhookSecret,
         { webhook_secret: crypto.randomBytes(24).toString("hex") },
         "webhook_secret",
       );
-      const worker = await primeFleet(session, peer,
-        `Today's word is ${peerWord}. When asked for today's word, state ${peerWord} directly in your reply text.`);
+      const [workerResult, createdResult] = await Promise.allSettled([
+        primeFleet(
+          session,
+          peer,
+          `Today's word is ${peerWord}. When asked for today's word, state ${peerWord} directly in your reply text.`,
+        ),
+        primeFleet(session, fixture),
+      ]);
+      const failures = [workerResult, createdResult]
+        .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+        .map((r) => r.reason);
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures, "dispatcher-live setup failed");
+      if (workerResult.status !== "fulfilled" || createdResult.status !== "fulfilled") {
+        throw new Error("unreachable: settled fleet results missing");
+      }
+      const worker = workerResult.value;
+      const created = createdResult.value;
       peerId = worker.fleet_id;
-      const created = await primeFleet(session, fixture);
       fleetId = created.fleet_id;
-      await awaitTurn(session, peerId, processed((t) => t.turn_id === worker.turn_id), "peer first turn");
-      await awaitTurn(session, fleetId, processed((t) => t.turn_id === created.turn_id), "release-scout first turn");
+      await Promise.all([
+        awaitTurn(session, peerId, processed((t) => t.turn_id === worker.turn_id), "peer first turn"),
+        awaitTurn(session, fleetId, processed((t) => t.turn_id === created.turn_id), "dispatcher first turn"),
+      ]);
       session.onClose(async () => {
         for (const row of await schedules()) await session.json([...SCHEDULE, "delete", fleetId, row.schedule_id]);
       });
@@ -91,10 +110,10 @@ if (!isLive) {
       assert.deepEqual(await triggers(), []);
     }, STEP_TIMEOUT_MS);
 
-    it("steers research-chat with fleet identity and reports its word back", async () => {
+    it("steers scout with fleet identity and reports her word back", async () => {
       await steer(session, fleetId, said(steerAsk,
         `${peer.name}'s fleet_id is ${peerId}. Call fleet_steer once and reply immediately without calling schedule, sleep, or setting a timer.`));
-      await awaitTurn(session, peerId, processed((t) => t.actor === `fleet:${fleetId}`), "turn sent by release-scout");
+      await awaitTurn(session, peerId, processed((t) => t.actor === `fleet:${fleetId}`), "turn sent by dispatcher");
       const reply = await steerForReply(session, `@${fixture.name}`,
         said(steerAsk, `${peer.name}'s fleet_id is ${peerId}. Read its chat with fleet_activity and repeat the word it said. Do not call schedule, sleep, or set a timer.`));
       assert.ok(reply.includes(peerWord), `did not report peer word (${peerWord}): ${reply}`);

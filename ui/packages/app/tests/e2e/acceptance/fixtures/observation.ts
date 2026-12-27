@@ -18,10 +18,9 @@
  */
 import { classifyApiFailure, failWith, type JourneyLeg } from "./execution";
 
-/** How often a bounded poll re-reads. One read per two seconds is the cadence
- * every journey here already used; a tighter one just spends the environment's
- * request budget on the same answer. */
-export const POLL_INTERVAL_MS = 2_000;
+/** How often a bounded poll re-reads. One read per second trims turn-settle
+ * overshoot across parallel workers while staying well within API budgets. */
+export const POLL_INTERVAL_MS = 1_000;
 
 /** Enough of a UUID to tell two runs apart in a trace, short enough to ride a
  * fleet name the server may suffix. */

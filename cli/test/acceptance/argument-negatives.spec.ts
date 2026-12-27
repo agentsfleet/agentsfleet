@@ -24,11 +24,15 @@ import {
   EXAMPLE_FLEET_ID,
   GROUP_NODES,
   HANDLER_VALIDATED_REQUIRED_FLAG,
+  INVALID_API_KEY_ID_SAMPLES,
+  INVALID_ID_SAMPLES,
   MALFORMED_ID_INVOCATIONS,
   MISSING_OPTION_VALUE,
   MISSING_REQUIRED_OPTION,
+  REQUIRES_IDENTIFIER,
   REQUIRES_POSITIONAL_ARG,
 } from "./fixtures/command-matrix.ts";
+import { validateRequiredApiKeyId, validateRequiredId } from "../../src/lib/id.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
 
 const ERROR_GLYPH = "✕";
@@ -143,6 +147,28 @@ describe("malformed identifier", () => {
     it(`"${label}" is rejected client-side in the house shape`, async () => {
       assertHouseShape(await reject(args), label);
     });
+  }
+});
+
+describe("invalid-format identifier — client-side rejection with validator stems", () => {
+  for (const row of REQUIRES_IDENTIFIER) {
+    if (!row.validatesClient) continue;
+    const samples = row.idKind === "api_key" ? INVALID_API_KEY_ID_SAMPLES : INVALID_ID_SAMPLES;
+    for (const sample of samples) {
+      const label = `${row.args.join(" ")} ${sample}`;
+      it(`"${label}" rejects client-side without touching the network`, async () => {
+        const result = await runFleetctl([...row.args, sample, "--json"], { env: env() });
+        assert.notEqual(result.code, 0, `${label}: expected non-zero exit`);
+        assert.ok(!CONNECTION_MARKERS.test(result.stderr), `${label}: reached network: ${result.stderr}`);
+        const checked = row.idKind === "api_key"
+          ? validateRequiredApiKeyId(sample, row.argName)
+          : validateRequiredId(sample, row.argName);
+        assert.equal(checked.ok, false, `${label}: validator unexpectedly accepted "${sample}"`);
+        const liveStem = checked.message;
+        assert.ok(result.stdout.includes(liveStem) || result.stderr.includes(liveStem),
+          `${label}: expected validator stem "${liveStem}"; got stdout=${result.stdout} stderr=${result.stderr}`);
+      });
+    }
   }
 });
 

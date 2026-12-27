@@ -12,43 +12,39 @@
  * optimistic row renders whether or not the request survives. A walk that clicks Send and navigates away in the same beat
  * can abort the delivery it is about to wait for.
  */
-import { expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import type { TurnDetail } from "@/lib/api/turns";
+import type { TurnSelection } from "./execution";
+import { expect } from "@playwright/test";
 import { z } from "zod";
 import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
-import type { TurnDetail } from "@/lib/api/turns";
 import { FIXTURE_KEY } from "./constants";
 import {
   anyRunnerLive,
+  classifyIdle,
   classifyReportMissing,
   classifyStillRunning,
-  classifyIdle,
   failWith,
   findRunFor,
   JOURNEY_LEG,
-  runIsSettled,
   readTerminalTurn,
+  runIsSettled,
   TURN_KIND_CHAT,
-  type RunLocation,
-  type TurnSelection,
 } from "./execution";
 import { workspaceHref } from "./nav";
 import { observed, pollFor } from "./observation";
 
 const RENDER_TIMEOUT_MS = 15_000;
-// Delivery → run is the queue plus the runner heartbeat cadence.
-const RUN_TIMEOUT_MS = 120_000;
-// Run → terminal row includes one provider round trip. Sized for a slow
-// model minute, not a stalled one.
-const EXECUTION_TIMEOUT_MS = 150_000;
+// Delivery → terminal row covers queue admission, runner claim, and provider
+// round trips. Sized for multi-tool goal turns, not a stalled run.
+const EXECUTION_TIMEOUT_MS = 210_000;
 // How long the walk waits for the daemon to acknowledge a send before it trusts
 // the page enough to navigate away from it.
 const SEND_ACK_TIMEOUT_MS = 30_000;
+const COMPOSER_LABEL = "Chat composer";
+
 /** The daemon's 202 acknowledgement of a steer message. */
 export const Accepted = z.object({status: z.literal("accepted"), turn_id: z.string().min(1), folded_into_turn_id: z.string().nullish()});
-
-const CHAT_LABEL = "Fleet chat";
-const COMPOSER_LABEL = "Chat composer";
-const ASSISTANT_TURN = '[data-role="assistant"]';
 
 /** Send from the composer and follow the turn the daemon acknowledged, even when another fleet replies concurrently. */
 export async function messageFleet(
@@ -57,8 +53,12 @@ export async function messageFleet(
   fleetId: string,
   body: string,
 ): Promise<z.infer<typeof Accepted>> {
-  await page.goto(workspaceHref(workspaceId, `fleets/${fleetId}`));
+  const targetPath = workspaceHref(workspaceId, `fleets/${fleetId}`);
   const composer = page.getByLabel(COMPOSER_LABEL);
+  const onTarget = currentPathname(page.url()) === targetPath;
+  if (!onTarget || !(await composer.isVisible().catch(() => false))) {
+    await page.goto(targetPath);
+  }
   await expect(composer).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   await composer.getByPlaceholder(/message your fleet/i).fill(body);
   const [response] = await Promise.all([
@@ -77,9 +77,9 @@ export async function messageFleet(
  * `continuation` turn a person's answer on a card wrote, whose run resumes the
  * turn that asked.
  *
- * Never returns for a delivery that did not finish: each way of not finishing
- * has its own verdict, because "no run at all", "a run that settled with no
- * report" and "a run still running" have three different owners.
+ * Polls the tenant turn directly so happy-path turns pay zero operator-plane
+ * overhead, and queries `findRunFor` only on timeout to preserve the exact
+ * three-way verdict (`report_missing` vs `still_running` vs `idle`).
  */
 export async function awaitTerminalTurn(
   workspaceId: string,
@@ -87,11 +87,6 @@ export async function awaitTerminalTurn(
   selection?: TurnSelection,
   kind: string = TURN_KIND_CHAT,
 ): Promise<TurnDetail> {
-  const run = await pollFor<RunLocation>(
-    () => observed(JOURNEY_LEG.run, () => findRunFor(fleetId, selection)),
-    RUN_TIMEOUT_MS,
-  );
-  if (run === null) failWith(classifyIdle(await anyRunnerLive()));
   const terminal = await pollFor<TurnDetail>(
     () =>
       observed(JOURNEY_LEG.execute, () =>
@@ -106,4 +101,12 @@ export async function awaitTerminalTurn(
   }
   if (settled !== null) failWith(classifyStillRunning(settled.outcome));
   failWith(classifyIdle(await anyRunnerLive()));
+}
+
+function currentPathname(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).pathname;
+  } catch {
+    return "";
+  }
 }

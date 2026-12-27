@@ -152,7 +152,7 @@ Exercise cancellation, archive, access loss, retry, expiry and deletion.
 Record **PASS** for observed matches, **FAIL** for mismatches, **BLOCKED** for unavailable prerequisites and **UNVERIFIED** for missing evidence.
 
 A reply can finish while its screenshot still uploads.
-The [browser acceptance test](../../ui/packages/app/tests/e2e/acceptance/prime-research-chat.spec.ts) waits for **Save as…** on that reply.
+The [browser acceptance test](../../ui/packages/app/tests/e2e/acceptance/journeys/scout.spec.ts) waits for **Save as…** on that reply.
 It follows the link even when the runner saves the screenshot in a folder for that run.
 
 Open `screenshot-integrity` in the Playwright report to compare the saved file's byte count and SHA-256 checksum with the browser download.

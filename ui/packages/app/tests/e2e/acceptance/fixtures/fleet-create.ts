@@ -8,17 +8,16 @@
  * (`probe.ts`).
  */
 import type { NativeFleetDetail } from "@/lib/api/fleet-detail";
-import type { ThreadPage } from "@/lib/api/turns";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
 import { ModelsSchema } from "@/lib/api/workspace-models";
 import { clientFor, FixtureHttpError, type ClientHandle } from "./api-client";
 import { turnHasSettled } from "./execution";
+import { POLL_INTERVAL_MS } from "./observation";
 
 // The first message's run: the runner queue plus one provider round trip.
 const FIRST_TURN_TIMEOUT_MS = 180_000;
-const POLL_INTERVAL_MS = 2_000;
 const MODEL_PAGE_LIMIT = 100;
 const MODEL_PAGE_MAX = 100;
 const PLATFORM_DEFAULT_REF = "platform-default";
@@ -29,6 +28,7 @@ const NAME_TAKEN = "UZ-AGT-006";
  * that a daemon refusing every name would never end. */
 const NAME_ATTEMPTS = 50;
 const CreatedSchema = z.object({fleet: FleetDetailSchema, accepted: z.object({turn_id: z.string()}), replayed: z.boolean()});
+const TurnStatusSchema = z.object({ status: z.string() });
 
 export type CreatedFixtureFleet = {readonly fleet: NativeFleetDetail; readonly turnId: string};
 export type CreateFleetOpts = {readonly message: string; readonly name?: string; readonly modelRef?: string};
@@ -60,11 +60,11 @@ export async function createFixtureFleet(handle: ClientHandle, workspace: string
 export async function awaitFirstTurnSettled(handle: ClientHandle, workspace: string, fleetId: string, turnId: string): Promise<void> {
   const client = clientFor(handle);
   const deadline = Date.now() + FIRST_TURN_TIMEOUT_MS;
+  const turnPath = `/v1/workspaces/${workspace}/fleets/${encodeURIComponent(fleetId)}/turns/${encodeURIComponent(turnId)}`;
   for (;;) {
-    const page = await client.get<ThreadPage>(`/v1/workspaces/${workspace}/fleets/${encodeURIComponent(fleetId)}/messages`);
-    const status = page.items.find((item) => item.turn_id === turnId)?.status;
-    if (status !== undefined && turnHasSettled(status)) return;
-    if (Date.now() > deadline) throw new Error(`fleet ${fleetId}'s first turn never settled; last status ${status ?? "absent"}`);
+    const turn = TurnStatusSchema.parse(await client.get<unknown>(turnPath));
+    if (turnHasSettled(turn.status)) return;
+    if (Date.now() > deadline) throw new Error(`fleet ${fleetId}'s first turn never settled; last status ${turn.status}`);
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
 }

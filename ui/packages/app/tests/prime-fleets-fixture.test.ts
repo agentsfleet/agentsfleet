@@ -46,8 +46,8 @@ describe("the prime set", () => {
   });
 
   it("has one journey spec per fleet, named for it", () => {
-    const specs = readdirSync(ACCEPTANCE_DIR).filter((file) => file.startsWith("prime-")).toSorted();
-    const expected = Object.values(PRIME_FLEET).map((name) => `prime-${name}.spec.ts`).toSorted();
+    const specs = readdirSync(path.join(ACCEPTANCE_DIR, "journeys")).filter((file) => file.endsWith(".spec.ts")).toSorted();
+    const expected = Object.values(PRIME_FLEET).map((name) => `${name}.spec.ts`).toSorted();
     expect(specs).toEqual(expected);
   });
 
@@ -66,14 +66,16 @@ describe("the prime set", () => {
 
   it("refuses a journey that asserts a different number of lines than the file proves", () => {
     const research = primeFleet(PRIME_FLEET.researchChat);
-    expect(proofs(research, 7)(0)).toBe("One message creates an active fleet and its first turn.");
-    expect(() => proofs(research, 3)).toThrow("research-chat proves 7 lines and its journey asserts 3");
+    expect(proofs(research, 5)(0)).toBe(
+      "One message creates Scout via the browser, streams her first reply without reloading, and answers a follow-up in the same chat.",
+    );
+    expect(() => proofs(research, 3)).toThrow("scout proves 5 lines and its journey asserts 3");
   });
 
   it("names the list and the place a journey asked for and the file lacks", () => {
     const research = primeFleet(PRIME_FLEET.researchChat);
-    expect(() => entry(research, research.follow_ups, 99, "follow-up")).toThrow("research-chat has no follow-up at 99");
-    expect(() => proofs(research, 7)(7)).toThrow("research-chat has no proof at 7");
-    expect(() => wake(research, "webhook")).toThrow("research-chat wakes on no webhook");
+    expect(() => entry(research, research.follow_ups, 99, "follow-up")).toThrow("scout has no follow-up at 99");
+    expect(() => proofs(research, 5)(5)).toThrow("scout has no proof at 5");
+    expect(() => wake(research, "webhook")).toThrow("scout wakes on no webhook");
   });
 });

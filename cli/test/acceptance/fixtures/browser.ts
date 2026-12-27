@@ -18,7 +18,7 @@
  * bot-protection on the sign-in form.
  */
 
-import type { BrowserContext, Page, Video } from "playwright";
+import type { Browser, BrowserContext, Page, Video } from "playwright";
 
 import { approveOnPage } from "./approval.ts";
 import { accountsPortalOrigin, createSignInTicket } from "./clerk-admin.ts";
@@ -33,6 +33,14 @@ import { vercelBypassState } from "./vercel-bypass.ts";
 import { acceptanceProxy } from "./proxy.ts";
 import { dirname } from "node:path";
 
+export interface SharedHandoffBrowser {
+  readonly browser: Browser;
+  readonly storageState: Awaited<ReturnType<typeof vercelBypassState>>;
+  readonly frontendApi: string;
+  readonly origin: string;
+  readonly close: () => Promise<void>;
+}
+
 export interface CliAuthHandoffOptions {
   readonly loginUrl: string;
   readonly dashboardOrigin?: string;
@@ -40,6 +48,7 @@ export interface CliAuthHandoffOptions {
   readonly timeoutMs?: number;
   readonly userCode?: string;
   readonly videoPath?: string;
+  readonly shared?: SharedHandoffBrowser;
 }
 
 /** What the portal sign-in needs beyond the handoff options. */
@@ -86,32 +95,45 @@ const BLANK_PAGE = "about:blank";
 const SIGN_IN_TICKET_PARAM = "__clerk_ticket";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+export async function prepareSharedHandoffBrowser(dashboardOrigin: string): Promise<SharedHandoffBrowser> {
+  const { chromium } = await import("playwright");
+  const { clerkSetup } = await import("@clerk/testing/playwright");
+  await clerkSetup();
+  const frontendApi = process.env[CLERK_FAPI_ENV];
+  if (!frontendApi) throw new Error(`prepareSharedHandoffBrowser: clerkSetup left ${CLERK_FAPI_ENV} unset`);
+  const origin = new URL(dashboardOrigin).origin;
+  const storageState = await vercelBypassState(origin, process.env.VERCEL_BYPASS_SECRET);
+  const proxy = acceptanceProxy();
+  const browser = await chromium.launch({ headless: true, ...(proxy === undefined ? {} : { proxy }) });
+  return {
+    browser,
+    storageState,
+    frontendApi,
+    origin,
+    close: async () => { await browser.close().catch(() => {}); },
+  };
+}
+
 export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promise<null> {
   if (!opts?.loginUrl) throw new Error("completeCliAuthHandoff: loginUrl required");
   if (!opts?.clerkUserId) throw new Error("completeCliAuthHandoff: clerkUserId required");
   const clerkSecret = process.env[CLERK_SECRET_KEY_ENV];
   if (!clerkSecret) throw new Error(`completeCliAuthHandoff: ${CLERK_SECRET_KEY_ENV} required`);
-  const { chromium } = await import("playwright");
-  const { clerkSetup } = await import("@clerk/testing/playwright");
-  await clerkSetup();
-  const frontendApi = process.env[CLERK_FAPI_ENV];
-  if (!frontendApi) throw new Error(`completeCliAuthHandoff: clerkSetup left ${CLERK_FAPI_ENV} unset`);
-  const origin = opts.dashboardOrigin ? new URL(opts.dashboardOrigin).origin : new URL(opts.loginUrl).origin;
-  const storageState = await vercelBypassState(origin, process.env.VERCEL_BYPASS_SECRET);
-  const proxy = acceptanceProxy();
-  const browser = await chromium.launch({ headless: true, ...(proxy === undefined ? {} : {proxy}) });
+  let owned: SharedHandoffBrowser | null = null;
+  const env = opts.shared ?? (owned = await prepareSharedHandoffBrowser(opts.dashboardOrigin ?? opts.loginUrl));
   let context: BrowserContext | undefined;
   let video: Video | null = null;
   try {
-    context = await browser.newContext({ storageState,
-      ...(opts.videoPath === undefined ? {} : {recordVideo: {dir: dirname(opts.videoPath), size: {width: 1280, height: 720}}}),
+    context = await env.browser.newContext({
+      storageState: env.storageState,
+      ...(opts.videoPath === undefined ? {} : { recordVideo: { dir: dirname(opts.videoPath), size: { width: 1280, height: 720 } } }),
     });
     const page = await context.newPage();
     video = page.video();
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     page.setDefaultTimeout(timeoutMs);
-    const sessionId = await signInFixture(page, origin, clerkSecret, opts.clerkUserId, timeoutMs);
-    const portal = { clerkSecret, clerkUserId: opts.clerkUserId, dashboardOrigin: origin, frontendApi, timeoutMs };
+    const sessionId = await signInFixture(page, env.origin, clerkSecret, opts.clerkUserId, timeoutMs);
+    const portal = { clerkSecret, clerkUserId: opts.clerkUserId, dashboardOrigin: env.origin, frontendApi: env.frontendApi, timeoutMs };
     return await withSessionRevocation(clerkSecret, sessionId, () => approveLogin(page, opts, portal, sessionId));
   } finally {
     try {
@@ -120,7 +142,9 @@ export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promi
         await video.saveAs(opts.videoPath);
         await video.delete();
       }
-    } finally { await browser.close().catch(() => {}); }
+    } finally {
+      if (owned !== null) await owned.close();
+    }
   }
 }
 

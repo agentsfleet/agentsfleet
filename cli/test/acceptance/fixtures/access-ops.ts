@@ -27,7 +27,7 @@ export const ACCESS_RESOURCE_TYPE = {
 } as const;
 
 const CONTINUATION_ACTOR_PREFIX = "continuation:";
-const CARD_POLL_MS = 2_000;
+const CARD_POLL_MS = 750;
 const APPROVALS = ["fleet", "approvals"] as const;
 const FLEET_FLAG = "--fleet";
 

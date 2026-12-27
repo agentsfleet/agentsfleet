@@ -7,7 +7,7 @@ executable: false
 
 # Slack mentions
 
-To see how a Slack message reaches a fleet, follow the [`live-apps` example](../../tests/fixtures/fleets/live-apps.json).
+To see how a Slack message reaches a fleet, follow the [`envoy` example](../../tests/fixtures/fleets/envoy.json).
 For setup, see [Connect Slack](https://docs.agentsfleet.net/fleets/slack).
 
 ## What it is

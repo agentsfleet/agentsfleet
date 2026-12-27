@@ -1,14 +1,14 @@
-// The vault-sandbox journey, from a terminal: workspace-default secret access
+// The smith journey, from a terminal: workspace-default secret access
 // with zero approval cards, per-fleet access restriction, `access_restore`
 // human approval/denial, and disposable sandbox tool receipts.
-// Reads `tests/fixtures/fleets/vault-sandbox.json`.
+// Reads `tests/fixtures/fleets/smith.json`.
 
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 
-import { restoreProofFile, restoreProofLine } from "../../../tests/fixtures/linkwarden-restore-probe.ts";
-import { ACCEPTANCE_TARGET_ENV, AGENTSFLEET_STATUS } from "./fixtures/constants.ts";
+import { restoreProofFile, restoreProofLine } from "../../../../tests/fixtures/linkwarden-restore-probe.ts";
+import { ACCEPTANCE_TARGET_ENV, AGENTSFLEET_STATUS } from "../fixtures/constants.ts";
 import {
   ACCESS_RESOURCE_TYPE,
   ACCESS_STATUS,
@@ -21,17 +21,17 @@ import {
   restrictResource,
   resumedTurn,
   showCard,
-} from "./fixtures/access-ops.ts";
-import { getStatus } from "./fixtures/lifecycle.ts";
-import { refusalCode } from "./fixtures/negatives.ts";
-import { entry, primeFleet as primeFixture, said } from "./fixtures/prime-fleets.ts";
-import { isLive, ownWorkspace, primeFleet, primeSession, storeSecret } from "./fixtures/prime-session.ts";
-import { TURN_WAITING, awaitTurn, processed, steerTurn } from "./fixtures/prime-turns.ts";
-import { randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
-import { GATE_STATUS } from "../../src/constants/approvals.ts";
-import { EXIT_CODE } from "../../src/errors/index.ts";
+} from "../fixtures/access-ops.ts";
+import { getStatus } from "../fixtures/lifecycle.ts";
+import { refusalCode } from "../fixtures/negatives.ts";
+import { entry, primeFleet as primeFixture, said } from "../fixtures/prime-fleets.ts";
+import { isLive, ownWorkspace, primeFleet, primeSession, storeSecret } from "../fixtures/prime-session.ts";
+import { TURN_WAITING, awaitTurn, processed, steerTurn } from "../fixtures/prime-turns.ts";
+import { randomUuidv7 } from "../helpers-lifecycle-with-token.ts";
+import { GATE_STATUS } from "../../../src/constants/approvals.ts";
+import { EXIT_CODE } from "../../../src/errors/index.ts";
 
-const fixture = primeFixture("vault-sandbox");
+const fixture = primeFixture("smith");
 const secretFollowUp = entry(fixture.follow_ups, 0, "secret follow-up");
 const restoreFollowUp = entry(fixture.follow_ups, 1, "restore follow-up");
 const secret = entry(fixture.asks_for, 0, "secret access");
@@ -41,11 +41,11 @@ const CODE_GATE_NOT_FOUND = "UZ-APPROVAL-002";
 const APPROVALS = ["fleet", "approvals"] as const;
 
 if (!isLive) {
-  describe("prime-vault-sandbox-live.spec.ts", () => {
+  describe("journeys/smith-live.spec.ts", () => {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else {
-  describe("vault-sandbox: workspace-default secret access, restriction, restore, and sandbox receipts", () => {
+  describe("smith: workspace-default secret access, restriction, restore, and sandbox receipts", () => {
     const session = primeSession(ownWorkspace(WORKSPACE));
     let fleetId = "";
     let restrictionId = "";
