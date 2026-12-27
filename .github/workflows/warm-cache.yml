@@ -202,7 +202,10 @@ jobs:
       - name: Compile e2e and daemon instrumented dependencies without running tests
         working-directory: rustd
         run: |
-          cargo llvm-cov --no-run --locked --all-features -p af_e2e -p agentsfleetd
+          coverage_env="$(cargo llvm-cov show-env --sh)"; eval "$coverage_env"
+          export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+          cargo test --no-run --locked --all-features -p af_e2e -p agentsfleetd
+          cargo build --locked --all-features --bin agentsfleetd --bin agentsfleet-recovery-fixture
 
   warm-rustd-coverage-runner:
     runs-on: ubuntu-24.04
@@ -228,4 +231,7 @@ jobs:
       - name: Compile runner, guest and guffbolt instrumented dependencies without running tests
         working-directory: rustd
         run: |
-          cargo llvm-cov --no-run --locked --all-features -p agentsfleet_runner -p afg_entry -p guffbolt -p guffbolt-ai
+          coverage_env="$(cargo llvm-cov show-env --sh)"; eval "$coverage_env"
+          export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+          cargo test --no-run --locked --all-features -p agentsfleet_runner -p afg_agent -p afg_entry -p guffbolt -p guffbolt-ai
+          cargo build --locked --all-features -p agentsfleet_runner --bin agentsfleet-runner --example kernel_lane
