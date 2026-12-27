@@ -12,7 +12,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      website: ${{ steps.detect.outputs.website }}
+      installer: ${{ steps.detect.outputs.installer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: detect
+        uses: ./.github/actions/ci-changes
+        with:
+          workflow-file: .github/workflows/lint.yml
+
   lint-website:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,20 +48,23 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - name: Install app dependencies
-        run: bun install --frozen-lockfile
-        working-directory: ui/packages/app
-      - name: Install agentsfleet dependencies
-        run: bun install --frozen-lockfile
-        working-directory: cli
-      # The root install carries ast-grep, pinned in package.json, which
-      # lint-source runs.
-      - name: Install root dependencies
-        run: bun install --frozen-lockfile
-      - name: Run app + design-system + agentsfleet lint gate
-        run: make lint-app lint-design-system lint-cli
+      # Root install covers all workspace packages (ui/packages/{app,website,design-system})
+      # plus ast-grep; cli has its own disjoint package.json + node_modules, so both
+      # installs run concurrently without touching shared state.
+      - name: Install workspace and CLI dependencies in parallel
+        run: |
+          bun install --frozen-lockfile &
+          pid_root=$!
+          (cd cli && bun install --frozen-lockfile) &
+          pid_cli=$!
+          wait "$pid_root"
+          wait "$pid_cli"
+      - name: Run app + design-system + agentsfleet lint gate in parallel
+        run: make -j4 lint-app lint-design-system lint-cli
 
   lint-agentsfleet-sh:
+    needs: changes
+    if: needs.changes.outputs.installer == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,38 +111,70 @@ jobs:
       # runs under Bun, and the model check's tsrs below.
       - name: Install root dependencies
         run: bun install --frozen-lockfile
-      - name: Playbooks (shellcheck + refs + vault-gate parity)
-        run: make check-playbooks
-      - name: Deploy version/lock safety
-        run: make check-deploy-safety
-      # A documented pre-Pull-Request gate that no job ran, so a VERSION out of
-      # step with rustd/Cargo.toml or cli/package.json could merge green and only
-      # surface at release. Lands here rather than in a job of its own: this is
-      # the existing home for static repository-hygiene gates that need no
-      # toolchain, and it already runs on every Pull Request.
-      - name: Version manifests match VERSION
-        run: make check-version
-      # Two lint-all checks no other job runs, so their findings would merge
-      # green: shellcheck over scripts/ and the installer, and the curated model
-      # catalogue. Help text, public API wording and tests that read a
-      # repository file are ast-grep rules, run by lint-source in the jobs
-      # above. The root install carries the model check's tsrs.
-      - name: Shell and model catalogue checks
-        run: make lint-shell check-models
+      # The receiver-admission test image has zero COPY instructions and depends
+      # strictly on runner-collector-admission.Dockerfile (the test script is
+      # bind-mounted from the checkout at runtime). Caching the image avoids a
+      # ~40s apt-get rebuild on every PR.
+      - name: Restore cached receiver-admission Docker image
+        id: admission-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/admission-image.tar.gz
+          key: admission-image-v1-${{ hashFiles('deploy/baremetal/runner-collector-admission.Dockerfile') }}
+      - name: Load or build receiver-admission Docker image
+        run: |
+          if [ "${{ steps.admission-cache.outputs.cache-hit }}" = "true" ] && [ -f "$RUNNER_TEMP/admission-image.tar.gz" ]; then
+            gzip -dc "$RUNNER_TEMP/admission-image.tar.gz" | docker load
+          else
+            docker build --tag agentsfleet-runner-collector-admission-test \
+              --file deploy/baremetal/runner-collector-admission.Dockerfile deploy/baremetal
+            docker save agentsfleet-runner-collector-admission-test | gzip -1 > "$RUNNER_TEMP/admission-image.tar.gz"
+          fi
+      - name: Save receiver-admission Docker image cache on a miss
+        if: steps.admission-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/admission-image.tar.gz
+          key: ${{ steps.admission-cache.outputs.cache-primary-key }}
+      # Run all five independent static hygiene gates concurrently across the
+      # runner's 4 vCPUs (playbooks, deploy safety, VERSION sync, shellcheck,
+      # and model catalogue).
+      - name: Run static safety and hygiene gates in parallel
+        env:
+          ADMISSION_IMAGE_CACHED: '1'
+        run: make -j4 check-playbooks check-deploy-safety check-version lint-shell check-models
 
   lint:
     runs-on: ubuntu-latest
-    needs: [lint-website, lint-apps-designsystem-cli, lint-agentsfleet-sh, check-gh-actions-valid, safety-gates]
+    needs: [changes, lint-website, lint-apps-designsystem-cli, lint-agentsfleet-sh, check-gh-actions-valid, safety-gates]
     if: ${{ !cancelled() }}
     steps:
-      - name: Require success from every dependency
+      - name: Preserve legacy lint check name
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEBSITE_GATE: ${{ needs.changes.outputs.website }}
+          WEBSITE_RESULT: ${{ needs.lint-website.result }}
+          INSTALLER_GATE: ${{ needs.changes.outputs.installer }}
+          INSTALLER_RESULT: ${{ needs.lint-agentsfleet-sh.result }}
+          APPS_RESULT: ${{ needs.lint-apps-designsystem-cli.result }}
+          ACTIONS_RESULT: ${{ needs.check-gh-actions-valid.result }}
+          SAFETY_RESULT: ${{ needs.safety-gates.result }}
         run: |
-          test -n "$RESULTS"
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then
-              echo "Dependency results: $RESULTS" >&2
-              exit 1
-            fi
-          done
+          check_always() {
+            [ "$2" = "success" ] || { echo "✗ $1 finished '$2'"; exit 1; }
+          }
+          check_gated() {
+            case "$2" in
+              true) [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              false) [ "$3" = "skipped" ] || [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              *) echo "✗ $1 received invalid gate '$2' (result=$3)"; exit 1 ;;
+            esac
+          }
+          check_always changes "$CHANGES_RESULT"
+          check_always lint-apps-designsystem-cli "$APPS_RESULT"
+          check_always check-gh-actions-valid "$ACTIONS_RESULT"
+          check_always safety-gates "$SAFETY_RESULT"
+          check_gated lint-website "$WEBSITE_GATE" "$WEBSITE_RESULT"
+          check_gated lint-agentsfleet-sh "$INSTALLER_GATE" "$INSTALLER_RESULT"
+          echo "All active lint lanes passed"

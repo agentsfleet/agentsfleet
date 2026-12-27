@@ -12,51 +12,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.detect.outputs.app }}
+      website: ${{ steps.detect.outputs.website }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: detect
+        uses: ./.github/actions/ci-changes
+        with:
+          workflow-file: .github/workflows/dry-smoke.yml
+
   dry-website-smoke:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-bun-playwright
         with:
           working-directory: ui/packages/website
-          cache-prefix: playwright-website
-          lock-file: bun.lock
       - name: Run website smoke dry Playwright lane
         run: make dry-website-smoke
 
   dry-app-smoke:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-bun-playwright
         with:
           working-directory: ui/packages/app
-          cache-prefix: playwright-app
-          lock-file: bun.lock
       - name: Load Clerk dev keys from 1Password
-        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        uses: ./.github/actions/load-1p-secrets
         with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
-          CLERK_SECRET_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
+          op-service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          refs: |
+            NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
+            CLERK_SECRET_KEY=op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
       - name: Run app smoke dry lane
         run: make dry-app-smoke
 
   dry-smoke:
     runs-on: ubuntu-latest
-    needs: [dry-website-smoke, dry-app-smoke]
+    needs: [changes, dry-website-smoke, dry-app-smoke]
     if: ${{ !cancelled() }}
     steps:
-      - name: Require success from every dependency
+      - name: Fail unless every active dry-smoke lane succeeded
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEBSITE_GATE: ${{ needs.changes.outputs.website }}
+          WEBSITE_RESULT: ${{ needs.dry-website-smoke.result }}
+          APP_GATE: ${{ needs.changes.outputs.app }}
+          APP_RESULT: ${{ needs.dry-app-smoke.result }}
         run: |
-          test -n "$RESULTS"
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then
-              echo "Dependency results: $RESULTS" >&2
-              exit 1
-            fi
-          done
+          [ "$CHANGES_RESULT" = "success" ] || { echo "✗ changes finished '$CHANGES_RESULT'"; exit 1; }
+          check_gated() {
+            case "$2" in
+              true) [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              false) [ "$3" = "skipped" ] || [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              *) echo "✗ $1 received invalid gate '$2' (result=$3)"; exit 1 ;;
+            esac
+          }
+          check_gated dry-website-smoke "$WEBSITE_GATE" "$WEBSITE_RESULT"
+          check_gated dry-app-smoke "$APP_GATE" "$APP_RESULT"
+          echo "All active dry-smoke lanes passed"

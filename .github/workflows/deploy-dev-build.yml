@@ -83,13 +83,20 @@ jobs:
           mkdir -p archives
           # An artifact download drops the executable bit.
           chmod 755 bin/* toolbox/firecracker toolbox/jailer
-          for name in agentsfleetd-linux-amd64 agentsfleet-runner-linux-amd64; do
-            tar -czf "archives/$name.tar.gz" -C bin "$name"
-          done
-          cd toolbox
-          tar -czf ../archives/agentsfleet-runner-bundle-linux-amd64.tar.gz \
-            -C ../bin agentsfleet-runner-linux-amd64 \
-            -C ../toolbox release.pub toolbox-* firecracker jailer vmlinux guest.cpio guest.json guest.json.sig
+          tar -czf archives/agentsfleetd-linux-amd64.tar.gz -C bin agentsfleetd-linux-amd64 &
+          pid_daemon=$!
+          tar -czf archives/agentsfleet-runner-linux-amd64.tar.gz -C bin agentsfleet-runner-linux-amd64 &
+          pid_runner=$!
+          (
+            cd toolbox
+            tar -czf ../archives/agentsfleet-runner-bundle-linux-amd64.tar.gz \
+              -C ../bin agentsfleet-runner-linux-amd64 \
+              -C ../toolbox release.pub toolbox-* firecracker jailer vmlinux guest.cpio guest.json guest.json.sig
+          ) &
+          pid_bundle=$!
+          wait "$pid_daemon"
+          wait "$pid_runner"
+          wait "$pid_bundle"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Authenticate to the existing registry
         env:
@@ -120,18 +127,21 @@ jobs:
           path: dist/release/bin/agentsfleet-runner-linux-amd64
           if-no-files-found: error
           retention-days: 3
+          compression-level: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-toolbox
           path: dist/release/toolbox
           if-no-files-found: error
           retention-days: 3
+          compression-level: 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-promoted
           path: dist/release
           if-no-files-found: error
           retention-days: 3
+          compression-level: 0
 
   result:
     runs-on: ubuntu-latest
