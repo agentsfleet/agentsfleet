@@ -77,12 +77,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
 }
 
 function SummaryControls({navigation, question}: {navigation: ReturnType<typeof useSummaryNavigation>; question?: boolean}) {
-  const {panelId, viewport, hidden, setHidden, revealSummary} = navigation;
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const workspace = viewport.current?.closest("[data-fleet-workspace]");
-    setHeaderSlot(workspace?.querySelector<HTMLElement>("[data-summary-slot]") ?? null);
-  }, [viewport]);
+  const {panelId, headerSlot, hidden, setHidden, revealSummary} = navigation;
   const controls = <div className="chat-summary-controls with-summary">
     <Button type="button" variant="ghost" size="sm" className="hidden summary:inline-flex" aria-expanded={!hidden} aria-controls={panelId} onClick={() => setHidden(!hidden)}>
       <SidebarSimpleIcon aria-hidden="true" />Summary
@@ -114,6 +109,11 @@ function useSummaryNavigation(summary: ReactNode) {
   const viewport = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const chatPosition = useRef<number | undefined>(undefined);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const workspace = viewport.current?.closest("[data-fleet-workspace]");
+    setHeaderSlot(workspace?.querySelector<HTMLElement>("[data-summary-slot]") ?? null);
+  }, [viewport]);
   function returnToChat() {
     // The sticky composer covers the end of the log. Scroll the entire viewport on a manual return.
     const top = chatPosition.current === undefined ? viewport.current?.scrollHeight : (log.current?.offsetTop || 0) + chatPosition.current;
@@ -133,5 +133,5 @@ function useSummaryNavigation(summary: ReactNode) {
     target?.focus({preventScroll: true});
     target?.scrollIntoView({block: "start"});
   }
-  return {panelId, hidden, setHidden, columns, viewport, log, returnToChat, revealSummary};
+  return {panelId, headerSlot, hidden, setHidden, columns, viewport, log, returnToChat, revealSummary};
 }
