@@ -21,11 +21,11 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Categories:** CLI, DOCS, INFRA, OBS, SKILL, UI
 
-**Batch:** B3, after `M275_002`'s Pull Request (PR) merges. A single PR holds §1 to §4 and the check in §5. The sign-ins in §5 follow it
+**Batch:** B3, after `M275_002`'s Pull Request (PR) merges. A single PR holds §1 to §4, the check in §5 and the tests in §6. The sign-ins in §5 follow it
 
-**Depends on:** `M275_001`, which publishes the address, and `M275_002`, which wrote the playbook and the tunnel rule. The hostname must answer (§5 step 2) before this PR merges
+**Depends on:** `M275_001`, which publishes the address, `M275_002`, which wrote the playbook and the tunnel rule, and `M275_003`, which taught the daemon Rauthy's tokens. The hostname must answer (§5 step 2) before this PR merges
 
-**Provenance:** LLM-drafted (large language model claude-opus-5-6, Dec 27, 2026), split from `M275_002` after the owner rejected its dashboard section. It took over everything `M275_002` left open when that spec closed the same day
+**Provenance:** LLM-drafted (large language model claude-opus-5-6, Dec 27, 2026), split from `M275_002` after the owner rejected its dashboard section. It took over everything `M275_002` and `M275_003` left open when they closed the same day
 
 **Canonical architecture:** `docs/architecture/web_app.md` owns the dashboard; `docs/AUTH.md` owns consent; `docs/DESIGN_SYSTEM.md` owns how both look; `playbooks/ARCHITECTURE.md` owns public ingress
 
@@ -41,7 +41,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 2. **The words point the wrong way.** **MCP servers** in **Apps & tools**, and `agentsfleet mcp add`, both give a fleet someone else's tools. A person who wants their fleets inside Claude finds these first, and they do the opposite.
 3. **The approval page names the wrong app.** It was written for our CLI. It calls an unnamed app "agentsfleet CLI" and never says whether a name was checked, so a person can approve a stranger's app by mistake.
 
-**Solution summary:** Deliberately open. This spec fixes the problem, the facts and the limits. The implementer proposes the design for §1 and §3, and the owner approves it before any code. §2's wording is settled. §5 opens the server and proves it with real apps, and most of its steps are the owner's.
+**Solution summary:** Deliberately open. This spec fixes the problem, the facts and the limits. The implementer proposes the design for §1 and §3, and the owner approves it before any code. §2's wording is settled. §5 opens the server and proves it with real apps, and most of its steps are the owner's. §6 proves the same sign-in on Rauthy, by test.
 
 **Who this is for.** Design for the first person, and check the others:
 
@@ -96,6 +96,10 @@ The approved design may add rows. Update this table before the first edit.
 | `.agents/skills/aft-ui-audit/**` | EDIT | §4: the audit covers the new pages |
 | `.github/workflows/deploy-dev-verify.yml` | EDIT, approved | §5: the check after a deploy |
 | `playbooks/operations/mcp_server/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT, only where a step proves wrong | §5 |
+| `docker-compose.yml` | EDIT | §6: the lane's Rauthy admits any app and always asks |
+| `rustd/crates/daemon/main/tests/test_integration_mcp_tokens/rauthy/{mod,client,unseen_apps}.rs` | CREATE `unseen_apps.rs`, EDIT the others | §6: a person signs in from each kind of app |
+| `rustd/Cargo.toml`, `rustd/Cargo.lock`, `rustd/crates/daemon/main/Cargo.toml` | EDIT, with the owner's approval | §6: `spow`, for tests alone |
+| `docs/SELF_HOSTED.md` | EDIT | §6: the settings an operator needs |
 | The separate `agentsfleet/docs` repository | EDIT | §3: the CLI pages and the changelog; §5: the guide, landed before the first production deploy |
 
 ## Applicable Rules
@@ -104,15 +108,16 @@ The approved design may add rows. Update this table before the first edit.
 - **`domains/auth.md`** — AUTH-DOC, AUTH-NOLOG
 - **`domains/http-surface.md`** — CLI-HINT
 - **`domains/logging.md`** — LOG-CONSOLE, LOG-EVENT, LOG-FIELDS, LOG-FAIL, LOG-REDACT
+- **`languages/rust.md`** — RS-UNWRAP
 - **`docs.md`**, **`docs-pages.md`** — DOC-02, DOC-03, DOC-10, DOC-15, DOC-26, DOC-F2
 - **`changelog.md`** — CL-USER
-- **`tests.md`** — TCF, TEST-NEG, TEST-LANE, TEST-PUBLIC
+- **`tests.md`** — TCF, TEST-NEG, TEST-REAL, TEST-LANE, TEST-PUBLIC
 
 ## Applicable Gates
 
 | Gate | Fires? | Satisfaction strategy |
 |------|--------|-----------------------|
-| `triggers.decided`: sign-in, public CLI and deploy workflows | yes, §2, §3 and §5 | The owner's decisions go in through `orly note` before the first edit. The check in §5 is approved, and Discovery quotes it |
+| `triggers.decided`: sign-in, public CLI, deploy workflows and a new dependency | yes, §2, §3, §5 and §6 | The owner's decisions go in through `orly note` before the first edit. The check in §5 is approved, and Discovery quotes it |
 | Coverage locks | yes | 100% in the dashboard and the CLI |
 | Browser proofs | yes, §1 and §2 | `make dry-app` runs locally |
 
@@ -232,6 +237,50 @@ Evidence gathered after the merge goes into comments on this spec's PR, with no 
 - **Dimension 5.10** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
 - **Dimension 5.11** — Track J of `aft-readiness` holds → Test `track_j_passes_on_development` (manual): the comment carries the turn identifier of the reply, the read-only person's tool list without `post_fleet_message`, and the `UZ-AUTH-001` refusal
 
+### §6 — The same sign-in is proven on Rauthy
+
+People who host `agentsfleet` themselves use Rauthy instead of Clerk. `M275_003` taught the daemon to check Rauthy's `EdDSA` tokens. The lane already signs a person in, but no test connects an app Rauthy has never seen. This Section adds that proof and the settings an operator needs. It changes no product code.
+
+These variables join the `rauthy` service in `docker-compose.yml`. Each was measured on a throwaway 0.38.4 container on Dec 24, 2026. The lane now runs 0.38.5, so measure them again first.
+
+| Variable | Value | Why |
+|---|---|---|
+| `ENABLE_EPHEMERAL_CLIENTS`, `ENABLE_DYN_CLIENT_REG` | `true` | both ways in, each off by default |
+| `CONSENT_ENABLE` | `true` | off by default, and then an unseen app gets a code with nobody asked |
+| `EPHEMERAL_CLIENTS_ALLOWED_RESOURCES`, `DYN_CLIENT_ALLOWED_RESOURCES` | `https://mcp.fixture.test/mcp` | the address an app may name; empty refuses all |
+| `EPHEMERAL_CLIENTS_ALLOWED_SCOPES`, `EPHEMERAL_CLIENTS_DEFAULT_SCOPES`, `DYN_CLIENT_ALLOWED_SCOPES`, `DYN_CLIENT_DEFAULT_SCOPES` | `openid`, `fleet:read` and `fleet:write`, one on each line | what an app may ask for, and gets when it asks for nothing |
+| `DYN_CLIENT_RATE_LIMIT_REG` | `1s` | its default is one registration an hour from each address |
+| `EPHEMERAL_CLIENTS_IGNORE_UNKNOWN_AUTH_FLOWS` | `true` | accepts a document that names a flow Rauthy lacks, as Claude's does |
+| `POW_DIFFICULTY` | `10`, the least allowed | each login needs a proof of work |
+| `HTTP_DANGER_UNENCRYPTED`, `EPHEMERAL_CLIENTS_DANGER_ALLOW_PRIVATE_ADDRESSES` | `true` | **the lane only:** a test serves its document from this machine over plain HTTP |
+
+`DYN_CLIENT_DEFAULT_TOKEN_ALG` stays unset, so both kinds of app get `EdDSA` tokens, as an operator who changes nothing would see. The service gains `extra_hosts: ["host.docker.internal:host-gateway"]`, because on Linux the container cannot reach a loopback listener.
+
+`docs/SELF_HOSTED.md` already tells operators to turn on `CONSENT_ENABLE`. It gains the settings that admit an app they never registered, with their own `[mcp] resource_url` as the address. The rate-limit row gives Rauthy's default and what it stops. The last two rows are left out, and the page says never to set either on a Rauthy others can reach.
+
+Both kinds of app are described by one object. A published identity adds `"client_id": "<the document's own address>"`, and the test serves it at `http://host.docker.internal:<port>/<random>/app.json`. An app that registers itself posts it to the metadata's `registration_endpoint` instead:
+
+```json
+{"client_name": "Unseen app", "redirect_uris": ["http://127.0.0.1:9777/callback"],
+ "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none"}
+```
+
+`unseen_apps.rs` plays the browser. It sends these requests, in this order:
+
+1. `GET /auth/v1/oidc/authorize` with the client, `S256` challenge, scopes and `resource`. It keeps the cookies, and reads the token inside `<template id="tpl_csrf_token">`.
+2. `POST /auth/v1/pow`, solved with `spow`.
+3. `POST /auth/v1/oidc/authorize` as JSON, with the cookies and `x-csrf-token`. Its members are `email`, `password`, `pow`, `client_id`, `redirect_uri`, `scopes`, `state`, `code_challenge`, `code_challenge_method` and `resource`. With no consent in it, Rauthy answers `400`, and the error's `message` holds the consent content as JSON.
+4. The same request with a fresh proof of work, and `"consent": {"content_hash": "<from step 3>", "accepted_scopes": ["openid", "fleet:read", "fleet:write"]}`. Rauthy answers `202` with the code in `location`.
+5. `POST /auth/v1/oidc/token` with the code, the verifier and `resource`.
+
+**[?] `spow` 0.7 needs the owner's yes.** It solves the login puzzle and is the crate Rauthy itself uses. It would be a development dependency of `agentsfleetd` only.
+
+- **Dimension 6.1** — the lane's Rauthy advertises both ways → Test `rauthy_advertises_both_ways_in` (integration, real Rauthy): its metadata holds `client_id_metadata_document_supported: true` and a `registration_endpoint`
+- **Dimension 6.2** — an app that publishes who it is connects → Test `an_app_with_a_published_identity_signs_in` (integration, real Rauthy): `list_fleets` returns the person's fleet, and `/v1/users/me` answers `401` to the same token
+- **Dimension 6.3** — an app that registers itself connects → Test `an_app_registers_itself_and_signs_in` (integration, real Rauthy): registration answers `201` with no approval, and the same two calls answer the same way
+- **Dimension 6.4** — nobody is let in unasked → Test `an_unseen_app_gets_no_code_without_consent` (integration, real Rauthy): a login that leaves consent out answers `400` and no code, for both kinds of app
+- **Dimension 6.5** — a token cannot be aimed elsewhere → Test `an_app_cannot_ask_for_another_address` (integration, real Rauthy): asking for `https://elsewhere.fixture.test/mcp` returns a `302` to the app with `error=invalid_target`, for both kinds of app
+
 ## Interfaces
 
 No HTTP interface changes. The discovery document is `M275_001`'s, and the dashboard and CLI only read it. §3 adds a public command once the owner names it.
@@ -248,6 +297,8 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 | CIMD or DCR switched off | failure | a changed provider setting | the playbook's check 4 fails, which `aft-env` reports | `provider_settings_are_published` |
 | A skill skips a closed server | failure | an environment prepared without the hostname | `aft-env` stops and names the hostname | `aft_env_stops_when_the_server_is_closed` |
 | The opening goes wrong | failure | any fault after §5 step 2 | the hostname is removed and the API is untouched | `hostname_removal_leaves_the_api` |
+| Rauthy lets an app in unasked | security | `CONSENT_ENABLE` is off by default | the lane's test fails, and `docs/SELF_HOSTED.md` tells operators to turn it on | `an_unseen_app_gets_no_code_without_consent` |
+| Token for another server | security | an app names an address we did not list | Rauthy returns `invalid_target` | `an_app_cannot_ask_for_another_address` |
 | Clipboard refused | failure | browser permission | the value is on screen to copy by hand, and no event is sent | `the setup event carries only the app` |
 
 ## Invariants
@@ -276,6 +327,9 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 | R7 | The hostname serves only MCP (§5) | `curl -s -o /dev/null -w "%{http_code}" https://mcp-dev.agentsfleet.net/v1/workspaces/x/mcp-servers` | `404` | P0 | |
 | R8 | Apps can say who they are, both ways (§5) | `bash -c 'mkdir -p .tmp && curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.registration_endpoint != null)" .tmp/issuer.json'` | `true` | P0 | |
 | R9 | The owner connected Claude, Cursor and an app Clerk had never seen (§5) | `gh pr view --json comments --jq ".comments[].body"` | three screenshots, each with a fleet's reply | P0 | |
+| R10 | On Rauthy, both kinds of app sign in (§6) | `grep -c -e "PASS .*an_app_with_a_published_identity_signs_in" -e "PASS .*an_app_registers_itself_and_signs_in" .tmp/rustd-integration.log` | `2` | P0 | |
+| R11 | On Rauthy, a person is always asked (§6) | `grep -c "PASS .*an_unseen_app_gets_no_code_without_consent" .tmp/rustd-integration.log` | `1` | P0 | |
+| R12 | On Rauthy, a token cannot be aimed elsewhere (§6) | `grep -c "PASS .*an_app_cannot_ask_for_another_address" .tmp/rustd-integration.log` | `1` | P0 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
@@ -288,7 +342,7 @@ N/A: no files deleted.
 
 ## Out of Scope
 
-- **Rauthy.** `M275_003` proves the same sign-in there.
+- **Renewal on Rauthy.** On Dec 24, 2026 a self-registered app received a refresh token and one with a published identity did not.
 - **Production.** The founding playbook for the first production deploy opens it.
 - **`aft-readiness`'s other new cases.** They run in its next run, because they spend money and the owner names that budget.
 - **Listing in Claude's, Cursor's or ChatGPT's directories.** Each vendor reviews separately, after real use.
@@ -312,7 +366,7 @@ N/A: no files deleted.
 
 ## Decomposition & alternatives (patch vs refactor)
 
-- **Chosen shape:** one spec for what people see and for opening the server, because the same sign-ins prove both. It is one PR. The hostname can open first, because no new app can sign in until registration opens. Registration opens once this PR's approval page is deployed. R4, R5, R8 and R9 need real sign-ins, so this spec stays `IN_PROGRESS` after its PR. A small closing PR then grades them and removes any app nobody has signed in from. It needs the owner's word, because the milestone's PR budget is spent by then.
+- **Chosen shape:** one spec for what people see and for opening the server, because the same sign-ins prove both. §6 came with `M275_003` and can be built on its own, in any order. It is one PR. The hostname can open first, because no new app can sign in until registration opens. Registration opens once this PR's approval page is deployed. R4, R5, R8 and R9 need real sign-ins, so this spec stays `IN_PROGRESS` after its PR. A small closing PR then grades them and removes any app nobody has signed in from. It needs the owner's word, because the milestone's PR budget is spent by then.
 - **Alternatives considered:** keeping the rejected section and improving it. The owner chose a new design.
 - **Patch-vs-refactor verdict:** a **patch**, because nothing existing changes shape.
 
@@ -321,14 +375,17 @@ N/A: no files deleted.
 - **Consults** — Source revision `8801363786`.
 - **Evidence** — Dec 27, 2026: `mcp-dev.agentsfleet.net` had no address record, and the guide's URL answered `404`. `claude mcp add --help` gives `local` as its default scope. `agentsfleet mcp --help` was read from the CLI built at 0.460.0.
 - **Model reviews** — none yet. The reviews of the rejected section left four open points, all covered above: the merge order (R2), and in §1 a stalled read, a failed read that nothing logs, and the search box's label.
-- **Open blockers** — the owner's approval of §1's design, §3's command and §2's edits to the sign-in pages; the owner's steps in Clerk and Cloudflare. The owner was also asked on Dec 27, 2026 whether to drop DCR, which the MCP standard has deprecated. Until they answer, both ways stay.
+- **Open blockers** — the owner's approval of §1's design, §3's command and §2's edits to the sign-in pages; the owner's steps in Clerk and Cloudflare; the owner's yes to `spow` (§6). The owner was also asked on Dec 27, 2026 whether to drop DCR, which the MCP standard has deprecated. Until they answer, both ways stay, in §5 and §6 alike.
 - **Deferrals and transfers** — received from `M275_002`, which closed into Notion on Dec 27, 2026:
   - its §3, §4 and Dimension 6.5 are §1 to §4 here, and its R4 and R7 are R1 and R6;
   - its Dimensions 1.1, 1.2 and 1.3 are 5.1, 5.2 and 5.3; its 2.1, 2.2, 2.3 and 2.4 are 5.4, 5.5, 5.6 and 5.9;
   - its Dimensions 5.1 and 5.2 are 5.8 and 5.10; its 6.2 and 6.3 are 5.7 and 5.11;
-  - its R1, R2, R3 and R5 are R2, R7, R8 and R9.
+  - its R1, R2, R3 and R5 are R2, R7, R8 and R9;
+  - from `M275_003`, which closed the same day: its Dimensions 2.1, 3.1, 3.2, 3.3 and 3.4 are 6.1 to 6.5, and its R1, R2 and R3 are R10, R11 and R12.
 - > Owner (Indy, Dec 24, 2026: 09:34 AM IST (04:04 AM UTC)): "Follow seamless experience like Notion, Sentry and others." — context: From `M275_002`. The owner asked for any app to be admitted, both by published identity and by self-registration
 - > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "dont merge your PR, since what you built in the UI is crap. And i will have codex redo it in my morning ensure you babysit and proceed. I want to know the problem statement for the UI and CLI so chatgpt codex an take over after yours is merged. So move the ui out of your scope." — context: The dashboard section, the consent page, the CLI and the aft-ui-audit row moved from M275_002 to M275_004
 - > Owner (Indy, Dec 27, 2026: 12:42 AM IST (07:12 PM UTC)): "or sorry merge you PR sans the UI change which goes in after your PR by Codex" — context: Corrects the first sentence of the quote above: M275_002's PR merges without the UI, and Codex builds M275_004 after it
 - > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "Yes signed off, arent they all ready done, in fly.toml you added [mcp] or so?" [trigger: deploy/] — context: From `M275_002`. Asked to approve two deploy edits: the MCP hostname in both tunnels' config.yml, and a check after each deploy. The [mcp] resource_url was already set; the tunnel rule was not. The rule goes in now and the check follows once development answers
 - > Owner (Indy, Dec 27, 2026: 09:52 AM IST (04:22 AM UTC)): "Close M275_002 now" — context: Answers a question that named the change: move what M275_002 left open into M275_004 (the sign-ins with real apps, the Cloudflare and Clerk steps, the public guide and the check after a deploy) and close M275_002 in its pull request
+- > Owner (Indy, Dec 27, 2026: 09:58 AM IST (04:28 AM UTC)): "can you ensure M275_003 is done in this like you did M275_002" — context: Asked to close M275_003 in the same pull request as M275_002. Its daemon work (section 1) is done; its Rauthy test setup and five sign-in tests are section 6 of M275_004, still to do
+- > Owner (Indy, Dec 27, 2026: 09:58 AM IST (04:28 AM UTC)): "since its just testing to me" — context: Said right after, about the same request
