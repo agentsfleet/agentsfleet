@@ -140,3 +140,44 @@ async function checkDate(page: Page) {
   await page.keyboard.press("Tab");
   await expect(tooltip).toHaveCount(0);
 }
+
+// Value: protects=the standalone design reference uses the dashboard's date and single sharing control;
+// fails_when=the bundled preview keeps older controls or omits focus details; why_new=the app probe loads no preview;
+// seam=local sample data; no_claim=live permissions or timestamps.
+test("the preview uses one sharing switch and consistent local record dates", async ({page, isMobile}) => {
+  if (isMobile) await page.setViewportSize({width: 320, height: 840});
+  const url = new URL("../../../../../docs/human_app.html", import.meta.url);
+  await page.goto(`${url.href}#conversation`);
+  await page.locator("#fleet-more").click();
+  await page.getByRole("menuitem", {name: "Saved memories"}).click();
+  const dialog = page.getByRole("dialog", {name: "Saved memories"});
+  await expect(dialog.getByRole("switch")).toHaveCount(1);
+  const date = dialog.locator("time").first();
+  await expect(date).toHaveText("Nov 25, 2026");
+  await date.focus();
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toHaveText("Updated Nov 25, 2026, 09:15 AM");
+  expect(await tip.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+  })).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(tip).toHaveCount(0);
+  const sharing = dialog.getByRole("switch", {name: "Share memories"});
+  await sharing.click();
+  await expect(dialog.getByText("Shared by other fleets")).toHaveCount(0);
+  await sharing.press("Space");
+  await expect(dialog.getByText("Shared by other fleets")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  for (const [view, expected] of [["team", "Nov 8, 2026"], ["security", "Nov 4, 2026"], ["usage", "Nov 1, 2026"]] as const) {
+    await page.goto(`${url.href}#${view}`);
+    const record = page.locator("time.record-date").filter({hasText: expected}).first();
+    await expect(record).toBeVisible();
+    if (!isMobile) {
+      await record.hover();
+      await expect(tip).toContainText(expected);
+    }
+  }
+});

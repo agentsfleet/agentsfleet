@@ -708,6 +708,11 @@ body.outage-preview { --review-height: 0px; background: var(--canvas); }
   #fleet-more { min-width: 44px; min-height: 44px; }
   .fleet-menu button, .memory-forget { min-height: 44px; }
 }
+time.record-date { white-space: nowrap; }
+time.record-date:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--s1); }
+#record-date-tip { position: fixed; inset: auto; margin: 0; max-width: calc(100vw - var(--s4)); padding: var(--s1) var(--s3);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text);
+  font: inherit; font-size: var(--fs-meta); line-height: var(--lh-meta); pointer-events: none; }
 .retry-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s2) 0 var(--s5); color: var(--secondary); font-size: var(--fs-control); }
 .retry-note > i { width: 14px; height: 14px; color: var(--error); flex: none; }
 .retry-note .retry-action { display: inline-flex; align-items: center; gap: var(--s1); padding-inline: var(--s2); min-height: 32px; color: var(--accent); white-space: nowrap; }
