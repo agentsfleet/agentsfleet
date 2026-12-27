@@ -3,7 +3,8 @@
 use af_core::id::Uuid7;
 use afd_db::test_util::{FleetSeed, TenantSeed, WorkspaceSeed, mint_id};
 use afd_fleet::durable_task::{
-    CHECKPOINT_WORKSPACE_LOCK_STATEMENT, DURABLE_TASK_SCOPE_LOCK_STATEMENT,
+    CHECKPOINT_WORKSPACE_LOCK_STATEMENT, CHECKPOINT_WORKSPACE_STORAGE_LOCK_STATEMENT,
+    DURABLE_TASK_SCOPE_LOCK_STATEMENT,
 };
 use sqlx::Connection as _;
 
@@ -109,6 +110,7 @@ async fn api_parent_locks_preserve_immutability_and_exact_scope() {
     cannot_update(&mut checkpoint).await;
     assert_parent_locked(&mut contender, &scope.workspace).await;
     checkpoint.commit().await.expect("release checkpoint lock");
+    assert_folded_workspace_storage_lock(&mut connection, &mut contender, &scope.workspace).await;
     assert_eq!(
         sqlx::query("DELETE FROM identity.workspaces WHERE id=$1")
             .bind(&scope.workspace)
@@ -152,4 +154,53 @@ async fn assert_parent_locked(connection: &mut PgConnection, workspace: &Uuid7) 
         Some("55P03")
     );
     deletion.rollback().await.expect("release failed contender");
+}
+
+async fn assert_folded_workspace_storage_lock(
+    connection: &mut PgConnection,
+    contender: &mut PgConnection,
+    workspace: &Uuid7,
+) {
+    let mut folded = connection.begin().await.expect("folded lock transaction");
+    api(&mut folded).await;
+    let missing_id = mint_id();
+    let missing: Option<Uuid7> = sqlx::query_scalar(CHECKPOINT_WORKSPACE_STORAGE_LOCK_STATEMENT)
+        .bind(&missing_id)
+        .fetch_optional(&mut *folded)
+        .await
+        .expect("absent workspace returns None");
+    assert_eq!(missing, None);
+    let absent_free: bool = sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1::text, 1))",
+    )
+    .bind(&missing_id)
+    .fetch_one(&mut *contender)
+    .await
+    .expect("absent workspace took no advisory lock");
+    assert!(
+        absent_free,
+        "missing workspace must not acquire storage lock"
+    );
+
+    let locked: Option<Uuid7> = sqlx::query_scalar(CHECKPOINT_WORKSPACE_STORAGE_LOCK_STATEMENT)
+        .bind(workspace)
+        .fetch_optional(&mut *folded)
+        .await
+        .expect("existing workspace folded lock");
+    assert_eq!(locked.as_ref(), Some(workspace));
+    assert_parent_locked(contender, workspace).await;
+    let mut probe = contender.begin().await.expect("storage lock probe");
+    let shared_acquired: bool = sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1::text, 1))",
+    )
+    .bind(workspace)
+    .fetch_one(&mut *probe)
+    .await
+    .expect("probe shared storage lock");
+    assert!(
+        !shared_acquired,
+        "folded lock must hold exclusive workspace storage advisory lock"
+    );
+    probe.rollback().await.expect("end probe");
+    folded.commit().await.expect("release folded lock");
 }

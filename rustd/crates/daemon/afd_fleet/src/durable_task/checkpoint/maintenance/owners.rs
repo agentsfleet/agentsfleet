@@ -7,6 +7,7 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use jiff_sqlx::ToSqlx as _;
+use std::collections::BTreeMap;
 
 #[derive(sqlx::FromRow)]
 struct DurableTask {
@@ -142,25 +143,38 @@ pub(super) async fn bases(tasks: &DurableTasks) -> Result<u64> {
         .await
         .map_err(query("read retained bases without checkpoint owners"))?;
     transaction::recycle(connection);
-    let mut removed = 0;
-    // Each base mutation owns one workspace storage lock; no task lock follows it.
+    let mut workspaces: BTreeMap<Uuid7, Vec<Uuid7>> = BTreeMap::new();
     for base in bases {
-        let mut connection = transaction::acquire(tasks.runs.pool()).await?;
-        let mut tx = transaction::begin(&mut connection).await?;
-        if super::lock(&mut tx, &base.workspace_id).await? {
-            removed += sqlx::query(include_str!("../sql/base_delete.sql"))
-                .bind(&base.id)
-                .bind(&base.workspace_id)
-                .bind(tasks.times().orphan_seconds())
-                .execute(&mut *tx)
-                .await
-                .map_err(query("remove only a still-unreferenced retained base"))?
-                .rows_affected();
-        }
-        tx.commit()
-            .await
-            .map_err(query("commit unreferenced base retention"))?;
-        transaction::recycle(connection);
+        workspaces
+            .entry(base.workspace_id)
+            .or_default()
+            .push(base.id);
     }
+    let mut removed = 0;
+    // Each workspace batch holds one workspace+storage lock; no task lock follows it.
+    for (workspace, ids) in workspaces {
+        removed += erase_bases(tasks, &workspace, &ids).await?;
+    }
+    Ok(removed)
+}
+
+async fn erase_bases(tasks: &DurableTasks, workspace: &Uuid7, ids: &[Uuid7]) -> Result<u64> {
+    let mut removed = 0;
+    let mut connection = transaction::acquire(tasks.runs.pool()).await?;
+    let mut tx = transaction::begin(&mut connection).await?;
+    if super::lock(&mut tx, workspace).await? {
+        removed = sqlx::query(include_str!("../sql/base_delete.sql"))
+            .bind(ids)
+            .bind(workspace)
+            .bind(tasks.times().orphan_seconds())
+            .execute(&mut *tx)
+            .await
+            .map_err(query("remove only still-unreferenced retained bases"))?
+            .rows_affected();
+    }
+    tx.commit()
+        .await
+        .map_err(query("commit unreferenced base retention"))?;
+    transaction::recycle(connection);
     Ok(removed)
 }

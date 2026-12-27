@@ -252,3 +252,42 @@ async fn release(files: &Files, pin: &str) -> Checked {
         .await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn turn_checkpoint_plan_wakes_maintenance_while_commit_does_not() -> Checked {
+    let mut files = isolated().await?;
+    let namespace = format!("turn-commit-wake-{}", afd_db::test_util::mint_id());
+    let bus = afd_bus::test_util::lane_in(&namespace).await?;
+    let mut wake_sub = bus
+        .subscribe(&afd_bus::Subject::CheckpointMaintenanceWake)
+        .await?;
+    files.case.runs = afd_fleet::run::Runs::new(
+        files.case.fixtures.database.clone(),
+        bus.clone(),
+        af_crypto::entropy::Entropy::new(),
+    );
+    let pending = begin(&files, None, false, (1, CONTENT.len())).await?;
+    let plan_wake =
+        tokio::time::timeout(std::time::Duration::from_millis(500), wake_sub.recv()).await;
+    assert!(
+        matches!(plan_wake, Ok(Ok(afd_bus::Received::Message(_)))),
+        "plan allocation must emit a maintenance wake: {plan_wake:?}"
+    );
+    let object = chunk(&files, &pending.reference, CONTENT).await?;
+    let _saved = files::publish(
+        &files,
+        pending.plan,
+        pending.root,
+        pending.reference,
+        &object.object_id,
+    )
+    .await?;
+    let commit_wake =
+        tokio::time::timeout(std::time::Duration::from_millis(150), wake_sub.recv()).await;
+    assert!(
+        commit_wake.is_err(),
+        "turn checkpoint commit must not emit a redundant maintenance wake: {commit_wake:?}"
+    );
+    files.finish().await;
+    Ok(())
+}
