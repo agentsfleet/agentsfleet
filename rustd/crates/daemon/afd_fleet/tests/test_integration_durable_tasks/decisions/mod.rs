@@ -15,6 +15,8 @@ mod checkpoint_tigris;
 mod concurrency;
 mod diagnostics;
 mod effect_abandonment;
+mod effect_fold_cost;
+mod effect_fold_edges;
 mod effect_readback;
 mod fences;
 mod fixture;

@@ -370,10 +370,23 @@ async fn test_effects_reserve_and_issue_statement_cost() {
     )
     .await;
 
-    // Fresh publish_effect folds cursor.sql + insert.sql + trailing replay read (-2 SQL in reserve)
-    // and projects execution_deadline on guard::run (-1 SQL in issue).
+    // Fresh publish_effect folds cursor+insert (-2 SQL), target+available (-1 SQL),
+    // retains bound_pr to drop issue_context (-1 SQL), folds issue+debit (-1 SQL),
+    // folds confirm+confirmed_durable_task (-1 SQL), and drops post-confirm read (-1 SQL, -1 acquire).
     assert_eq!(
         fresh_ran.calls_containing("WITH next_ordinal AS"),
+        1,
+        "{:?}",
+        fresh_ran.statements()
+    );
+    assert_eq!(
+        fresh_ran.calls_containing("WITH issued AS"),
+        1,
+        "{:?}",
+        fresh_ran.statements()
+    );
+    assert_eq!(
+        fresh_ran.calls_containing("WITH confirmed AS"),
         1,
         "{:?}",
         fresh_ran.statements()
@@ -396,10 +409,11 @@ async fn test_effects_reserve_and_issue_statement_cost() {
         "{:?}",
         fresh_ran.statements()
     );
-    // 35 -> 25 SQL, 11 -> 7 acquires across full publish_effect
-    // (-6 SQL / -4 acquires in Github::session_with; -2 SQL each in reserve & issue hold_authority).
-    assert_eq!(fresh_acquires, 7, "{:?}", fresh_ran.statements());
-    assert_eq!(fresh_ran.total(), 25, "{:?}", fresh_ran.statements());
+    // Combined R4-1 + R4-4: 35 -> 20 SQL, 11 -> 6 acquires across full publish_effect
+    // (-6 SQL / -4 acquires in Github::session_with; -2 SQL each in reserve & issue hold_authority;
+    //  -1 reserve target+available, -2 issue context+debit, -2 confirm+read / -1 acquire).
+    assert_eq!(fresh_acquires, 6, "{:?}", fresh_ran.statements());
+    assert_eq!(fresh_ran.total(), 20, "{:?}", fresh_ran.statements());
 
     // Replay publish_effect runs reserve (guard::run + replay.sql) and read::one (guard::replay_run + one.sql).
     assert_eq!(replay_acquires, 2, "{:?}", replay_ran.statements());

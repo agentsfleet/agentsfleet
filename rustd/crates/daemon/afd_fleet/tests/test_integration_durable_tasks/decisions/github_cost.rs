@@ -226,8 +226,8 @@ async fn assert_hold_authority_happy_path(
         ran.statements()
     );
     assert_eq!(ran.calls_containing("vault.tenant_secrets"), 1);
-    assert_eq!(acquires, 7, "{:?}", ran.statements());
-    assert_eq!(ran.total(), 25, "{:?}", ran.statements());
+    assert_eq!(acquires, 6, "{:?}", ran.statements());
+    assert_eq!(ran.total(), 20, "{:?}", ran.statements());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

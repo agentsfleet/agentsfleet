@@ -119,6 +119,8 @@ pub struct DurableTaskSnapshot {
     /// Latest native publication attempt, including an unconfirmed outcome.
     pub publication: Option<af_wire::durable_task::DurableTaskEffect>,
     pub(super) publication_digest: Option<String>,
+    /// Stored pull-request target, retained from the single-pass `target` decode.
+    pub(super) bound_pr: Option<Box<super::github::BoundPr>>,
     /// Native state and cumulative usage, and the task's title.
     pub context: DurableTaskContext<'static>,
     /// Version of the entire native resource, including accounted progress.
