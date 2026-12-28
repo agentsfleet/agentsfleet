@@ -1,12 +1,14 @@
-//! Folded single-query reader for best-effort assignment context.
+//! Folded single-query reader for assignment context.
 //!
 //! Reads chat compaction, Page 1 of finished conversation history and its
 //! batched tool calls, the fleet's memory window (when sharing the run pool),
-//! pending settled `share`-mode subagent overlays, and (for resumed judged
-//! continuations only) the originating turn in one read-only `UNION ALL`
-//! statement over a single MVCC snapshot.
+//! pending settled `share`-mode subagent overlays, (for resumed judged
+//! continuations only) the originating turn, and (for judged non-task runs)
+//! unfinished durable tasks in one read-only `UNION ALL` statement over a
+//! single MVCC snapshot.
 
 use af_core::id::Uuid7;
+use af_wire::durable_task::{DurableTaskEffectState, DurableTaskInputCandidate};
 use af_wire::memory::Visibility;
 use af_wire::protocol::MESSAGE_BYTES_MAX;
 use af_wire::turn::TurnKind;
@@ -16,6 +18,7 @@ use jiff_sqlx::ToSqlx as _;
 use serde_json::Value;
 use sqlx::PgConnection;
 
+use crate::durable_task::inputs::{Candidate, decode_candidate};
 use crate::error::{Result, query};
 use crate::run::history::{CallRow, FINISHED, FinishedTurn};
 use crate::run::origin::OriginTurn;
@@ -30,6 +33,7 @@ const ROW_KIND_HISTORY_CALL: &str = "history_call";
 const ROW_KIND_MEMORY: &str = "memory";
 const ROW_KIND_SHARE_OVERLAY: &str = "share_overlay";
 const ROW_KIND_ORIGIN_TURN: &str = "origin_turn";
+const ROW_KIND_UNFINISHED_TASK: &str = "unfinished_task";
 
 /// Whether the folded query reads `loops.compactions` and, if so, which identity
 /// authorizes applying `covered_through` as the history watermark.
@@ -38,7 +42,7 @@ pub(super) enum CompactionQuery<'a> {
     Load(Option<&'a af_context::Identity>),
 }
 
-/// Inputs to [`read_on`] controlling which best-effort context branches run.
+/// Inputs to [`fetch_on`] controlling which context branches run.
 pub(super) struct FoldedContextParams<'a> {
     pub(super) workspace_id: &'a Uuid7,
     pub(super) fleet_id: &'a Uuid7,
@@ -49,9 +53,10 @@ pub(super) struct FoldedContextParams<'a> {
     pub(super) history_page_turns: Option<i64>,
     pub(super) memory_reads_workspace: Option<bool>,
     pub(super) include_origin: bool,
+    pub(super) include_unfinished_tasks: bool,
 }
 
-/// Decoded rows from one [`read_on`] execution, ready for validation and assembly.
+/// Decoded rows from one [`fetch_on`] execution, ready for validation and assembly.
 #[derive(Default)]
 pub(super) struct FoldedContext {
     pub(super) compaction_document: Option<Value>,
@@ -61,10 +66,11 @@ pub(super) struct FoldedContext {
     pub(super) memory_entries: Vec<WindowEntry>,
     pub(super) share_overlays: Vec<String>,
     pub(super) origin_turn: Option<OriginTurn>,
+    pub(super) unfinished_tasks: Vec<DurableTaskInputCandidate>,
 }
 
 #[derive(sqlx::FromRow)]
-struct AssignmentContextRow {
+pub(super) struct AssignmentContextRow {
     row_kind: String,
     compaction_document: Option<Value>,
     compaction_watermark: Option<i64>,
@@ -93,19 +99,25 @@ struct AssignmentContextRow {
     share_overlay_json: Option<String>,
     producer: Option<String>,
     slack_person_allowed: Option<bool>,
+    task_target: Option<String>,
+    task_wait_checks: Option<String>,
+    task_last_commit: Option<String>,
 }
 
-/// Reads best-effort assignment context in one round-trip on the caller's connection.
-pub(super) async fn read_on(
+/// Executes the folded assignment-context statement in one round-trip on the
+/// caller's connection. Separated from [`decode_rows`] so SQL errors isolate
+/// per-branch fallbacks while malformed fail-closed `unfinished_task` rows
+/// propagate immediately.
+pub(super) async fn fetch_on(
     connection: &mut PgConnection,
     params: &FoldedContextParams<'_>,
-) -> Result<FoldedContext> {
+) -> Result<Vec<AssignmentContextRow>> {
     let max_frame_bytes = i64::try_from(MESSAGE_BYTES_MAX).unwrap_or(i64::MAX);
     let (include_compaction, expected_identity) = match params.compaction {
         CompactionQuery::Skip => (false, None),
         CompactionQuery::Load(identity) => (true, identity),
     };
-    let rows: Vec<AssignmentContextRow> = sqlx::query_as(ASSIGNMENT_CONTEXT)
+    sqlx::query_as(ASSIGNMENT_CONTEXT)
         .bind(params.workspace_id)
         .bind(params.fleet_id)
         .bind(params.lane_id)
@@ -133,13 +145,17 @@ pub(super) async fn read_on(
         .bind(ROW_KIND_MEMORY)
         .bind(ROW_KIND_SHARE_OVERLAY)
         .bind(ROW_KIND_ORIGIN_TURN)
+        .bind(params.include_unfinished_tasks)
+        .bind(DurableTaskEffectState::Confirmed.as_str())
+        .bind(ROW_KIND_UNFINISHED_TASK)
         .fetch_all(connection)
         .await
-        .map_err(query(CONTEXT_ASSIGNMENT))?;
-    Ok(decode_rows(rows))
+        .map_err(query(CONTEXT_ASSIGNMENT))
 }
 
-fn decode_rows(rows: Vec<AssignmentContextRow>) -> FoldedContext {
+/// Decodes raw folded rows, failing closed if any `unfinished_task` row is
+/// malformed or missing required columns.
+pub(super) fn decode_rows(rows: Vec<AssignmentContextRow>) -> Result<FoldedContext> {
     let mut folded = FoldedContext::default();
     for row in rows {
         match row.row_kind.as_str() {
@@ -178,10 +194,42 @@ fn decode_rows(rows: Vec<AssignmentContextRow>) -> FoldedContext {
                     });
                 }
             }
+            ROW_KIND_UNFINISHED_TASK => {
+                decode_unfinished_task(row, &mut folded.unfinished_tasks)?;
+            }
             _ => {}
         }
     }
-    folded
+    Ok(folded)
+}
+
+fn decode_unfinished_task(
+    row: AssignmentContextRow,
+    out: &mut Vec<DurableTaskInputCandidate>,
+) -> Result<()> {
+    let (Some(id), Some(title), Some(state), Some(generation), Some(target)) = (
+        row.durable_task_id,
+        row.task_title,
+        row.status,
+        row.sequence,
+        row.task_target,
+    ) else {
+        return Err(query(CONTEXT_ASSIGNMENT)(sqlx::Error::Decode(
+            "unfinished_task row missing required column".into(),
+        )));
+    };
+    let candidate = Candidate {
+        id,
+        title,
+        state,
+        generation,
+        target,
+        wait_checks: row.task_wait_checks,
+        last_commit: row.task_last_commit,
+        last_answer: row.answer_text,
+    };
+    out.push(decode_candidate(candidate)?);
+    Ok(())
 }
 
 fn decode_history_turn(row: AssignmentContextRow, out: &mut Vec<FinishedTurn>) {

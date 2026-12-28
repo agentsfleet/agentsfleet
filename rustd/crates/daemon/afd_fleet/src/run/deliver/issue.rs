@@ -29,13 +29,15 @@ pub(super) struct PreparedPolicy<'a> {
     pub(super) capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
 }
 
-/// Best-effort assignment context loaded on the shared connection.
+/// Assignment context loaded on the shared connection (best-effort branches
+/// plus fail-closed `unfinished_tasks` on judged non-task runs).
 pub(super) struct BestEffortContext {
     pub(super) compaction: Option<af_wire::context::ContextLoadResponse>,
     pub(super) history: Vec<af_wire::run::Turn<'static>>,
     pub(super) memory: Option<af_wire::memory::MemoryLoadResponse<'static>>,
     pub(super) task_source: Option<TaskSource>,
     pub(super) share_overlays: Vec<af_wire::subagent_verb::ShareOverlay<'static>>,
+    pub(super) unfinished_tasks: Vec<DurableTaskInputCandidate>,
 }
 
 enum HistoryPlan {
@@ -57,6 +59,7 @@ struct ContextPlan {
     history: HistoryPlan,
     same_memory_pool: bool,
     task_source: TaskSourcePlan,
+    include_unfinished_tasks: bool,
 }
 
 impl RunService {
@@ -146,7 +149,6 @@ impl RunService {
         workspace_capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
     ) -> Result<Context<'static>> {
         let mut conn = super::ContextConn::new(self.runs.pool());
-        let unfinished_tasks = self.unfinished_tasks(&mut conn, checked, &issued).await?;
         let (checkpoint_turn_id, turn_resume) = self
             .load_turn_resume(&mut conn, runner, checked, &issued)
             .await?;
@@ -160,9 +162,10 @@ impl RunService {
             mut memory,
             task_source,
             share_overlays,
+            unfinished_tasks,
         } = self
             .load_best_effort_context(&mut conn, checked, &issued, has_turn_resume, policy)
-            .await;
+            .await?;
         let pending_uploads =
             super::uploads::load_for_assignment(&mut conn, checked, has_turn_resume, &mut history)
                 .await;
@@ -234,12 +237,15 @@ impl RunService {
         } else {
             TaskSourcePlan::Fresh
         };
+        let include_unfinished_tasks =
+            issued.decision.is_some() && issued.task.is_none() && acquired.opened.judged;
         ContextPlan {
             scope,
             expected_identity,
             history,
             same_memory_pool: self.memories.uses_pool(self.runs.pool()),
             task_source,
+            include_unfinished_tasks,
         }
     }
 
@@ -250,45 +256,31 @@ impl RunService {
         issued: &Issued,
         has_turn_resume: bool,
         policy: &ExecutionPolicy<'_>,
-    ) -> BestEffortContext {
+    ) -> Result<BestEffortContext> {
         let acquired = &checked.acquired;
         let plan = self.plan_best_effort_context(checked, issued, has_turn_resume, policy);
         let connection = match conn.get().await {
             Ok(connection) => connection,
             Err(failure) => {
-                return self
+                if plan.include_unfinished_tasks {
+                    return Err(failure);
+                }
+                return Ok(self
                     .degrade_best_effort_on_acquire_error(acquired, &failure, &plan)
-                    .await;
+                    .await);
             }
         };
 
-        let params = super::context::FoldedContextParams {
-            workspace_id: &acquired.workspace_id,
-            fleet_id: &acquired.fleet_id,
-            lane_id: &acquired.lane_id,
-            turn_id: &acquired.turn_id,
-            cursor_created_at: acquired.turn_created_at,
-            compaction: if plan.scope.is_some() {
-                super::context::CompactionQuery::Load(plan.expected_identity.as_ref())
-            } else {
-                super::context::CompactionQuery::Skip
-            },
-            history_page_turns: match plan.history {
-                HistoryPlan::SamePool(page_turns) => Some(page_turns),
-                HistoryPlan::None | HistoryPlan::OffPool | HistoryPlan::GateAsking => None,
-            },
-            memory_reads_workspace: plan.same_memory_pool.then_some(acquired.opened.memory.read),
-            include_origin: matches!(plan.task_source, TaskSourcePlan::Resumed),
-        };
-        let folded = match super::context::read_on(connection, &params).await {
-            Ok(folded) => folded,
+        let params = folded_context_params(acquired, &plan);
+        let rows = match super::context::fetch_on(connection, &params).await {
+            Ok(rows) => rows,
             Err(_failed) => {
                 return self
                     .load_best_effort_fallback(conn, checked, issued, has_turn_resume, policy)
                     .await;
             }
         };
-
+        let folded = super::context::decode_rows(rows)?;
         let (compaction, after_sequence) = plan.scope.map_or((None, None), |scope| {
             super::compaction::decode_chat_compaction(
                 scope,
@@ -342,13 +334,14 @@ impl RunService {
             HistoryPlan::None => Vec::new(),
         };
 
-        BestEffortContext {
+        Ok(BestEffortContext {
             compaction,
             history,
             memory,
             task_source,
             share_overlays,
-        }
+            unfinished_tasks: folded.unfinished_tasks,
+        })
     }
 
     async fn degrade_best_effort_on_acquire_error(
@@ -398,12 +391,14 @@ impl RunService {
             memory: None,
             task_source,
             share_overlays: Vec::new(),
+            unfinished_tasks: Vec::new(),
         }
     }
 
-    /// Runs each best-effort loader individually on `conn` when the folded query
-    /// failed on a live connection, so one broken table or function degrades only
-    /// itself and emits its exact warning event.
+    /// Runs each loader individually on `conn` when the folded query failed on a
+    /// live connection: fail-closed `unfinished_tasks` propagates any `fleet.tasks`
+    /// error immediately while each best-effort component isolates only its own
+    /// fault and emits its exact warning event.
     async fn load_best_effort_fallback(
         &self,
         conn: &mut super::ContextConn<'_>,
@@ -411,7 +406,8 @@ impl RunService {
         issued: &Issued,
         has_turn_resume: bool,
         policy: &ExecutionPolicy<'_>,
-    ) -> BestEffortContext {
+    ) -> Result<BestEffortContext> {
+        let unfinished_tasks = self.unfinished_tasks(conn, checked, issued).await?;
         let (compaction, after_sequence) = self
             .load_optional_chat_compaction(conn, checked, issued, has_turn_resume, policy)
             .await;
@@ -427,13 +423,14 @@ impl RunService {
         let share_overlays = self
             .load_share_overlays(conn, &checked.acquired.lane_id)
             .await;
-        BestEffortContext {
+        Ok(BestEffortContext {
             compaction,
             history,
             memory,
             task_source,
             share_overlays,
-        }
+            unfinished_tasks,
+        })
     }
 
     async fn load_finished_calls(
@@ -552,6 +549,31 @@ impl RunService {
         )
         .await?;
         Ok(origin.and_then(|o| o.task_source()))
+    }
+}
+
+fn folded_context_params<'a>(
+    acquired: &'a Acquired,
+    plan: &'a ContextPlan,
+) -> super::context::FoldedContextParams<'a> {
+    super::context::FoldedContextParams {
+        workspace_id: &acquired.workspace_id,
+        fleet_id: &acquired.fleet_id,
+        lane_id: &acquired.lane_id,
+        turn_id: &acquired.turn_id,
+        cursor_created_at: acquired.turn_created_at,
+        compaction: if plan.scope.is_some() {
+            super::context::CompactionQuery::Load(plan.expected_identity.as_ref())
+        } else {
+            super::context::CompactionQuery::Skip
+        },
+        history_page_turns: match plan.history {
+            HistoryPlan::SamePool(page_turns) => Some(page_turns),
+            HistoryPlan::None | HistoryPlan::OffPool | HistoryPlan::GateAsking => None,
+        },
+        memory_reads_workspace: plan.same_memory_pool.then_some(acquired.opened.memory.read),
+        include_origin: matches!(plan.task_source, TaskSourcePlan::Resumed),
+        include_unfinished_tasks: plan.include_unfinished_tasks,
     }
 }
 

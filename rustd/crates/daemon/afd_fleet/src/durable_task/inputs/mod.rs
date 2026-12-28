@@ -25,15 +25,15 @@ struct Human {
 }
 
 #[derive(sqlx::FromRow)]
-struct Candidate {
-    id: Uuid7,
-    title: String,
-    state: String,
-    generation: i64,
-    target: String,
-    wait_checks: Option<String>,
-    last_commit: Option<String>,
-    last_answer: Option<String>,
+pub(crate) struct Candidate {
+    pub(crate) id: Uuid7,
+    pub(crate) title: String,
+    pub(crate) state: String,
+    pub(crate) generation: i64,
+    pub(crate) target: String,
+    pub(crate) wait_checks: Option<String>,
+    pub(crate) last_commit: Option<String>,
+    pub(crate) last_answer: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -197,7 +197,7 @@ pub(crate) async fn unfinished(
     candidates.into_iter().map(decode_candidate).collect()
 }
 
-fn decode_candidate(candidate: Candidate) -> Result<DurableTaskInputCandidate> {
+pub(crate) fn decode_candidate(candidate: Candidate) -> Result<DurableTaskInputCandidate> {
     let pull_request = match serde_json::from_str::<DurableTaskTarget>(&candidate.target) {
         Ok(DurableTaskTarget::ExistingPr {
             repository,

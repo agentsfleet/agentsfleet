@@ -276,11 +276,13 @@ async fn best_effort_context_degrades_cleanly_in_one_acquire_on_unreachable_pool
     let mut conn = ContextConn::new(plane.runs.pool());
     let fresh = plane
         .load_best_effort_context(&mut conn, &checked, &dead_issued(true), false, &policy)
-        .await;
+        .await
+        .expect("unjudged run degrades cleanly when pool is unreachable");
     assert!(fresh.compaction.is_none());
     assert_eq!(fresh.history.len(), 0);
     assert!(fresh.memory.is_none());
     assert_eq!(fresh.share_overlays.len(), 0);
+    assert_eq!(fresh.unfinished_tasks.len(), 0);
     let src = fresh
         .task_source
         .expect("fresh judged turn derives task_source without DB");
@@ -299,7 +301,8 @@ async fn best_effort_context_degrades_cleanly_in_one_acquire_on_unreachable_pool
             false,
             &policy,
         )
-        .await;
+        .await
+        .expect("non-judged resumed turn degrades cleanly");
     assert!(resumed.task_source.is_none());
 
     // 3. Unjudged gate continuation on dead pool degrades cleanly.
@@ -314,7 +317,8 @@ async fn best_effort_context_degrades_cleanly_in_one_acquire_on_unreachable_pool
             false,
             &policy,
         )
-        .await;
+        .await
+        .expect("gate continuation degrades cleanly");
     assert_eq!(gate.history.len(), 0);
     assert!(gate.task_source.is_none());
 
@@ -352,11 +356,44 @@ async fn best_effort_context_degrades_cleanly_in_one_acquire_on_unreachable_pool
     let mut conn = ContextConn::new(plane.runs.pool());
     let stubbed = plane
         .load_best_effort_context(&mut conn, &checked, &dead_issued(false), false, &policy)
-        .await;
+        .await
+        .expect("stubbed thread degrades cleanly");
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     assert_eq!(
         stubbed.history.first().map(|t| t.message.as_ref()),
         Some("stubbed")
+    );
+}
+
+#[cfg(feature = "test-util")]
+#[tokio::test]
+#[expect(
+    clippy::expect_used,
+    reason = "unit test fails loudly on unmet preconditions"
+)]
+async fn judged_non_task_run_fails_closed_when_pool_is_unreachable() {
+    use super::super::ContextConn;
+    use crate::run::test_dead;
+
+    let plane = test_dead::plane();
+    let policy = dead_policy();
+    let mut judged_checked = fresh_dead_checked();
+    judged_checked.acquired.opened.judged = true;
+    let mut conn = ContextConn::new(plane.runs.pool());
+    let judged_err = plane
+        .load_best_effort_context(
+            &mut conn,
+            &judged_checked,
+            &dead_issued(true),
+            false,
+            &policy,
+        )
+        .await
+        .err()
+        .expect("judged non-task run fails closed on pool acquire error");
+    assert_eq!(
+        judged_err.code(),
+        af_core::error_code::INTERNAL_DB_UNAVAILABLE
     );
 }
 
