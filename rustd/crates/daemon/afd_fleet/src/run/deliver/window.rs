@@ -27,41 +27,66 @@ impl RunService {
         conn: &mut ContextConn<'_>,
         acquired: &Acquired,
     ) -> Option<MemoryLoadResponse<'static>> {
-        let fleet_id = &acquired.fleet_id;
-        let grants = acquired.opened.memory;
-        let window = if self.memories.uses_pool(self.runs.pool()) {
-            match conn.get().await {
+        if self.memories.uses_pool(self.runs.pool()) {
+            let window = match conn.get().await {
                 Ok(connection) => afd_memory::Memories::load_scoped_on(
                     connection,
-                    fleet_id,
+                    &acquired.fleet_id,
                     &acquired.workspace_id,
-                    grants,
+                    acquired.opened.memory,
                 )
                 .await
                 .map_err(crate::Error::from),
                 Err(failure) => Err(failure),
-            }
+            };
+            finish_window(&acquired.fleet_id, window)
         } else {
             conn.release();
-            self.memories
-                .load_scoped(fleet_id, &acquired.workspace_id, grants)
-                .await
-                .map_err(crate::Error::from)
-        };
-        match window {
-            Ok(window) => Some(window),
-            Err(failure) => {
-                let Logged { error_code, reason } = failure.logged();
-                let fleet_id = fleet_id.as_str();
-                let event = EVENT_WINDOW_READ_FAILED;
-                {
-                    let (message,) = (format_args!(
-                        "the run issues without its memory window; the runner reads memory itself"
-                    ),);
-                    tracing::warn!(message, error_code, fleet_id, reason, event);
-                };
-                None
-            }
+            self.load_window_off_pool(acquired).await
         }
     }
+
+    /// Reads the memory window through `self.memories`'s own pool after any
+    /// run-pool connection has been released (`RULE CNX`).
+    pub(super) async fn load_window_off_pool(
+        &self,
+        acquired: &Acquired,
+    ) -> Option<MemoryLoadResponse<'static>> {
+        let window = self
+            .memories
+            .load_scoped(
+                &acquired.fleet_id,
+                &acquired.workspace_id,
+                acquired.opened.memory,
+            )
+            .await
+            .map_err(crate::Error::from);
+        finish_window(&acquired.fleet_id, window)
+    }
+}
+
+fn finish_window(
+    fleet_id: &af_core::id::Uuid7,
+    window: crate::Result<MemoryLoadResponse<'static>>,
+) -> Option<MemoryLoadResponse<'static>> {
+    match window {
+        Ok(window) => Some(window),
+        Err(failure) => {
+            log_window_read_failed(fleet_id, &failure);
+            None
+        }
+    }
+}
+
+/// Logs a best-effort memory window read failure under [`EVENT_WINDOW_READ_FAILED`].
+pub(super) fn log_window_read_failed(fleet_id: &af_core::id::Uuid7, failure: &crate::Error) {
+    let Logged { error_code, reason } = failure.logged();
+    let fleet_id = fleet_id.as_str();
+    let event = EVENT_WINDOW_READ_FAILED;
+    {
+        let (message,) = (format_args!(
+            "the run issues without its memory window; the runner reads memory itself"
+        ),);
+        tracing::warn!(message, error_code, fleet_id, reason, event);
+    };
 }

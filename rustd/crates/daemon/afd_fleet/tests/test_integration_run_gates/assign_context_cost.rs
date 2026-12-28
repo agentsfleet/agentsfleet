@@ -111,12 +111,14 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
     let acquires = chat.fixtures.database.acquires() - acquires_before;
 
     assert_follow_up_payload(&answer, &follow_up_id);
-    // `load_assignment_context` runs 5 DB reads on 1 shared connection, `Runs::issue`
-    // reuses its transaction connection to arm `ExpiryReaper`, lock-free provider
-    // resolution reads metadata + sealed envelope in 1 MVCC query, and
-    // `read_access_and_mcp` folds all 5 non-secret delivery metadata reads onto 1
-    // single-checkout MVCC query (down from 5 queries across 3 pool checkouts),
-    // keeping `assign_selected` at 7 api checkouts and 14 SQL statements.
+    // `load_assignment_context` folds all 5 best-effort reads (compaction, Page 1
+    // history + batched tool calls, memory.window, share overlays, and resumed origin
+    // turn) into 1 single-checkout MVCC `UNION ALL` query (down from 5–6 sequential
+    // round-trips), `Runs::issue` reuses its transaction connection to arm
+    // `ExpiryReaper`, lock-free provider resolution reads metadata + sealed envelope
+    // in 1 MVCC query, and `read_access_and_mcp` folds all 5 non-secret delivery
+    // metadata reads onto 1 single-checkout MVCC query, bringing `assign_selected`
+    // down to 7 api checkouts and 10 SQL statements (was 14).
     assert_eq!(
         acquires,
         7,
@@ -124,7 +126,40 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
         ran.total(),
         ran.statements()
     );
-    assert_eq!(ran.total(), 14, "{:?}", ran.statements());
+    assert_eq!(ran.total(), 10, "{:?}", ran.statements());
+
+    let folded_context_calls: u64 = ran
+        .statements()
+        .iter()
+        .filter(|(sql, _)| {
+            sql.contains("loops.compactions")
+                && sql.contains("loops.done_turns")
+                && sql.contains("loops.items")
+                && sql.contains("memory.window")
+                && sql.contains("share_overlay")
+        })
+        .map(|(_, calls)| *calls)
+        .sum();
+    assert_eq!(
+        folded_context_calls,
+        1,
+        "assignment_context should execute once: {:?}",
+        ran.statements()
+    );
+    for forbidden_solo in [
+        "SELECT document FROM loops.compactions",
+        "FROM memory.window($1, $2, $3)",
+        "SELECT (request_json -> 'share_overlay')::text",
+        "WITH RECURSIVE lineage AS",
+    ] {
+        assert!(
+            !ran.statements()
+                .iter()
+                .any(|(sql, _)| sql.contains(forbidden_solo)),
+            "unfolded best-effort query `{forbidden_solo}` must not execute: {:?}",
+            ran.statements()
+        );
+    }
 
     owner.close().await;
     chat.fixtures.cleanup().await;

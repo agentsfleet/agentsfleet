@@ -31,9 +31,12 @@ struct WindowRow {
 }
 
 /// One loaded window entry with the writer fleet's display name for shared rows.
-pub(crate) struct WindowEntry {
-    pub(crate) record: Record,
-    pub(crate) writer_fleet_name: String,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowEntry {
+    /// The memory record returned by `memory.window(...)`.
+    pub record: Record,
+    /// Writer fleet display name for shared rows (empty for own rows).
+    pub writer_fleet_name: String,
 }
 
 /// Runs `statement` and reads every row it returns.

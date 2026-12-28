@@ -12,7 +12,8 @@
 -- $14 ms_per_sec · $15 run_nanos_per_sec · $16 runtime line kind · $17 max_runtime_ms ·
 -- $18 runtime line id · $19 active_connection_id · $20 parked fleet ids · $21 wake hint lane id ·
 -- $22 thread_type 'chat' · $23 thread_type 'task' · $24 lane status 'running' ·
--- $25 lane status 'cancelled'
+-- $25 lane status 'cancelled' · $26 slack_mention producer · $27 slack provider ·
+-- $28 slack actor pattern · $29 slack actor separator
 WITH has_ready AS MATERIALIZED (
   SELECT 1 FROM loops.threads WHERE ready_at IS NOT NULL LIMIT 1
 ), host AS MATERIALIZED (
@@ -148,6 +149,7 @@ WITH has_ready AS MATERIALIZED (
   WHERE a.id = l.id AND EXISTS (SELECT 1 FROM won_lane)
   RETURNING WITH (OLD AS prior)
             a.id, a.thread_id, a.fleet_id, a.workspace_id, a.actor, a.kind AS event_type,
+            a.producer, a.resumes_turn_id,
             a.request_json::text AS request_json, a.created_at, a.durable_task_id,
             a.durable_task_generation, a.sequence, a.reply_provider, a.reply_address, a.status,
             (EXISTS (SELECT 1 FROM runner.checkpoint_heads ch
@@ -260,6 +262,16 @@ SELECT cl.id AS thread_id, cl.thread_type, cl.parent_thread_id, cl.role_name, cl
        (a.durable_task_id IS NOT NULL OR a.durable_task_generation IS NOT NULL) AS tasked,
        a.may_resume_checkpoint,
        h.judged,
+       a.producer,
+       a.resumes_turn_id,
+       CASE
+         WHEN a.resumes_turn_id IS NULL AND a.producer = $26::text THEN
+           COALESCE(
+             app.slack_person_allowed(a.workspace_id, a.actor, $27::text, $28::text, $29::text),
+             false
+           )
+         ELSE false
+       END AS slack_person_allowed,
        a.durable_task_id IS NULL AND CASE
          WHEN a.reply_provider IS NOT NULL THEN EXISTS (
            SELECT 1 FROM loops.active_turns w

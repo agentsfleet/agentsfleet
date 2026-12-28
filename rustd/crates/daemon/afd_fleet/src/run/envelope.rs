@@ -118,6 +118,18 @@ pub enum HeadKind {
     DurableTask,
 }
 
+/// Origin metadata projected by the lane-claim / head-assignment statement so
+/// fresh turns derive `task_source` without a follow-up `select_origin_turn` read.
+#[derive(Debug, Default, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct HeadOrigin {
+    /// Producer recorded on the head turn, if any.
+    pub producer: Option<String>,
+    /// Parent turn this turn resumes, or `None` for a fresh root turn.
+    pub resumes_turn_id: Option<Uuid7>,
+    /// Whether `app.slack_person_allowed` passed for a fresh Slack mention head turn.
+    pub slack_person_allowed: bool,
+}
+
 /// The fleet the assignment statement read, and the event row it opened.
 ///
 /// One statement assigns the thread, reads the fleet and its setup, and stamps
@@ -149,6 +161,8 @@ pub struct Opened {
     /// Whether the run can be judged: the host is task-capable and has a
     /// decision profile selected, so the run may start and join durable tasks.
     pub judged: bool,
+    /// Producer, continuation parent, and Slack allowlist check read with the head turn.
+    pub origin: HeadOrigin,
     /// The fleet row and its session, as the assignment read them.
     pub(crate) setup: FleetWithSession,
 }
@@ -171,6 +185,7 @@ impl Opened {
             head: HeadKind::DurableTask,
             may_resume_checkpoint: false,
             judged: false,
+            origin: HeadOrigin::default(),
             setup: FleetWithSession::active(workspace_id),
         }
     }

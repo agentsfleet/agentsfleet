@@ -29,6 +29,36 @@ pub(super) struct PreparedPolicy<'a> {
     pub(super) capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
 }
 
+/// Best-effort assignment context loaded on the shared connection.
+pub(super) struct BestEffortContext {
+    pub(super) compaction: Option<af_wire::context::ContextLoadResponse>,
+    pub(super) history: Vec<af_wire::run::Turn<'static>>,
+    pub(super) memory: Option<af_wire::memory::MemoryLoadResponse<'static>>,
+    pub(super) task_source: Option<TaskSource>,
+    pub(super) share_overlays: Vec<af_wire::subagent_verb::ShareOverlay<'static>>,
+}
+
+enum HistoryPlan {
+    None,
+    SamePool(i64),
+    OffPool,
+    GateAsking,
+}
+
+enum TaskSourcePlan {
+    None,
+    Fresh,
+    Resumed,
+}
+
+struct ContextPlan {
+    scope: Option<String>,
+    expected_identity: Option<af_context::Identity>,
+    history: HistoryPlan,
+    same_memory_pool: bool,
+    task_source: TaskSourcePlan,
+}
+
 impl RunService {
     pub(super) async fn issue_ready<T, F>(
         &self,
@@ -123,32 +153,25 @@ impl RunService {
         let finished_calls = self
             .load_finished_calls(&mut conn, checked, &issued.run_id)
             .await?;
-        let (compaction, after_sequence) = self
-            .load_optional_chat_compaction(
-                &mut conn,
-                checked,
-                &issued,
-                turn_resume.is_some(),
-                policy,
-            )
+        let has_turn_resume = turn_resume.is_some();
+        let BestEffortContext {
+            compaction,
+            mut history,
+            mut memory,
+            task_source,
+            share_overlays,
+        } = self
+            .load_best_effort_context(&mut conn, checked, &issued, has_turn_resume, policy)
             .await;
-        let mut history = self
-            .assignment_history_on(&mut conn, checked, turn_resume.is_some(), after_sequence)
-            .await;
-        let pending_uploads = super::uploads::load_for_assignment(
-            &mut conn,
-            checked,
-            turn_resume.is_some(),
-            &mut history,
-        )
-        .await;
-        let memory = self.window_for(&mut conn, &checked.acquired).await;
-        let task_source = self.task_source(&mut conn, checked, &issued).await;
-        let share_overlays = self
-            .load_share_overlays(&mut conn, &checked.acquired.lane_id)
-            .await;
-        // Release the single database connection before any external R2 signing I/O.
+        let pending_uploads =
+            super::uploads::load_for_assignment(&mut conn, checked, has_turn_resume, &mut history)
+                .await;
+        // Release the single database connection before any cross-pool memory read
+        // or external R2 signing I/O (`RULE CNX`).
         drop(conn);
+        if !self.memories.uses_pool(self.runs.pool()) {
+            memory = self.load_window_off_pool(&checked.acquired).await;
+        }
         let uploads = super::uploads::sign_for_assignment(
             self.turn_checkpoints.upload_storage(),
             checked,
@@ -175,6 +198,242 @@ impl RunService {
             workspace_capabilities,
             uploads,
         })
+    }
+
+    fn plan_best_effort_context(
+        &self,
+        checked: &CheckedFleetWork,
+        issued: &Issued,
+        has_turn_resume: bool,
+        policy: &ExecutionPolicy<'_>,
+    ) -> ContextPlan {
+        let acquired = &checked.acquired;
+        let include_compaction = super::compaction::should_load_chat_compaction(
+            issued,
+            checked.event_type,
+            has_turn_resume,
+        );
+        let scope =
+            include_compaction.then(|| afd_turns::context::fleet_identity(&acquired.fleet_id));
+        let expected_identity = scope.as_deref().and_then(|s| {
+            super::compaction::chat_compaction_identity(s, &checked.installed.name, policy)
+        });
+        let history = if history::is_ordinary_history(acquired, checked.event_type) {
+            self.thread
+                .page_turns_for_pool(self.runs.pool())
+                .map_or(HistoryPlan::OffPool, HistoryPlan::SamePool)
+        } else if history::is_gate_asking_history(acquired, checked.event_type, has_turn_resume) {
+            HistoryPlan::GateAsking
+        } else {
+            HistoryPlan::None
+        };
+        let task_source = if issued.decision.is_none() || issued.task.is_some() {
+            TaskSourcePlan::None
+        } else if acquired.opened.origin.resumes_turn_id.is_some() {
+            TaskSourcePlan::Resumed
+        } else {
+            TaskSourcePlan::Fresh
+        };
+        ContextPlan {
+            scope,
+            expected_identity,
+            history,
+            same_memory_pool: self.memories.uses_pool(self.runs.pool()),
+            task_source,
+        }
+    }
+
+    pub(super) async fn load_best_effort_context(
+        &self,
+        conn: &mut super::ContextConn<'_>,
+        checked: &CheckedFleetWork,
+        issued: &Issued,
+        has_turn_resume: bool,
+        policy: &ExecutionPolicy<'_>,
+    ) -> BestEffortContext {
+        let acquired = &checked.acquired;
+        let plan = self.plan_best_effort_context(checked, issued, has_turn_resume, policy);
+        let connection = match conn.get().await {
+            Ok(connection) => connection,
+            Err(failure) => {
+                return self
+                    .degrade_best_effort_on_acquire_error(acquired, &failure, &plan)
+                    .await;
+            }
+        };
+
+        let params = super::context::FoldedContextParams {
+            workspace_id: &acquired.workspace_id,
+            fleet_id: &acquired.fleet_id,
+            lane_id: &acquired.lane_id,
+            turn_id: &acquired.turn_id,
+            cursor_created_at: acquired.turn_created_at,
+            compaction: if plan.scope.is_some() {
+                super::context::CompactionQuery::Load(plan.expected_identity.as_ref())
+            } else {
+                super::context::CompactionQuery::Skip
+            },
+            history_page_turns: match plan.history {
+                HistoryPlan::SamePool(page_turns) => Some(page_turns),
+                HistoryPlan::None | HistoryPlan::OffPool | HistoryPlan::GateAsking => None,
+            },
+            memory_reads_workspace: plan.same_memory_pool.then_some(acquired.opened.memory.read),
+            include_origin: matches!(plan.task_source, TaskSourcePlan::Resumed),
+        };
+        let folded = match super::context::read_on(connection, &params).await {
+            Ok(folded) => folded,
+            Err(_failed) => {
+                return self
+                    .load_best_effort_fallback(conn, checked, issued, has_turn_resume, policy)
+                    .await;
+            }
+        };
+
+        let (compaction, after_sequence) = plan.scope.map_or((None, None), |scope| {
+            super::compaction::decode_chat_compaction(
+                scope,
+                plan.expected_identity.as_ref(),
+                folded.compaction_document,
+            )
+        });
+        let memory = plan.same_memory_pool.then(|| {
+            afd_memory::Memories::assemble_window(
+                &acquired.fleet_id,
+                acquired.opened.memory,
+                folded.memory_entries,
+            )
+        });
+        let task_source = match plan.task_source {
+            TaskSourcePlan::None => None,
+            TaskSourcePlan::Fresh => fresh_task_source(acquired),
+            TaskSourcePlan::Resumed => folded.origin_turn.and_then(|o| o.task_source()),
+        };
+        let share_overlays = crate::subagent::decode_share_overlays(&folded.share_overlays);
+        let history = match plan.history {
+            HistoryPlan::SamePool(page_turns) => {
+                assemble_same_pool_history(
+                    connection,
+                    acquired,
+                    page_turns,
+                    after_sequence,
+                    folded.compaction_watermark,
+                    folded.history_turns,
+                    folded.history_calls,
+                )
+                .await
+            }
+            HistoryPlan::OffPool => {
+                conn.release();
+                let at = afd_turns::view::Cursor {
+                    created_at: acquired.turn_created_at,
+                    turn_id: acquired.turn_id.clone(),
+                };
+                history::turns_before(
+                    self.thread.as_ref(),
+                    &acquired.workspace_id,
+                    &acquired.fleet_id,
+                    &at,
+                    true,
+                    after_sequence,
+                )
+                .await
+            }
+            HistoryPlan::GateAsking => self.gate_asking_history_on(conn, acquired).await,
+            HistoryPlan::None => Vec::new(),
+        };
+
+        BestEffortContext {
+            compaction,
+            history,
+            memory,
+            task_source,
+            share_overlays,
+        }
+    }
+
+    async fn degrade_best_effort_on_acquire_error(
+        &self,
+        acquired: &Acquired,
+        failure: &crate::Error,
+        plan: &ContextPlan,
+    ) -> BestEffortContext {
+        // Pool acquisition failed once: degrade cleanly without retrying 5 acquires.
+        if matches!(
+            plan.history,
+            HistoryPlan::SamePool(_) | HistoryPlan::GateAsking
+        ) {
+            history::history_unavailable(failure, &acquired.fleet_id, &acquired.turn_id);
+        }
+        if plan.same_memory_pool {
+            super::window::log_window_read_failed(&acquired.fleet_id, failure);
+        }
+        let task_source = match plan.task_source {
+            TaskSourcePlan::None => None,
+            TaskSourcePlan::Fresh => fresh_task_source(acquired),
+            TaskSourcePlan::Resumed => {
+                log_task_source_unread(&acquired.fleet_id, failure);
+                None
+            }
+        };
+        let history = if matches!(plan.history, HistoryPlan::OffPool) {
+            let at = afd_turns::view::Cursor {
+                created_at: acquired.turn_created_at,
+                turn_id: acquired.turn_id.clone(),
+            };
+            history::turns_before(
+                self.thread.as_ref(),
+                &acquired.workspace_id,
+                &acquired.fleet_id,
+                &at,
+                true,
+                None,
+            )
+            .await
+        } else {
+            Vec::new()
+        };
+        BestEffortContext {
+            compaction: None,
+            history,
+            memory: None,
+            task_source,
+            share_overlays: Vec::new(),
+        }
+    }
+
+    /// Runs each best-effort loader individually on `conn` when the folded query
+    /// failed on a live connection, so one broken table or function degrades only
+    /// itself and emits its exact warning event.
+    async fn load_best_effort_fallback(
+        &self,
+        conn: &mut super::ContextConn<'_>,
+        checked: &CheckedFleetWork,
+        issued: &Issued,
+        has_turn_resume: bool,
+        policy: &ExecutionPolicy<'_>,
+    ) -> BestEffortContext {
+        let (compaction, after_sequence) = self
+            .load_optional_chat_compaction(conn, checked, issued, has_turn_resume, policy)
+            .await;
+        let history = self
+            .assignment_history_on(conn, checked, has_turn_resume, after_sequence)
+            .await;
+        let memory = if self.memories.uses_pool(self.runs.pool()) {
+            self.window_for(conn, &checked.acquired).await
+        } else {
+            None
+        };
+        let task_source = self.task_source(conn, checked, issued).await;
+        let share_overlays = self
+            .load_share_overlays(conn, &checked.acquired.lane_id)
+            .await;
+        BestEffortContext {
+            compaction,
+            history,
+            memory,
+            task_source,
+            share_overlays,
+        }
     }
 
     async fn load_finished_calls(
@@ -269,16 +528,13 @@ impl RunService {
             return None;
         }
         let acquired = &checked.acquired;
+        if acquired.opened.origin.resumes_turn_id.is_none() {
+            return fresh_task_source(acquired);
+        }
         self.origin_task_source(conn, acquired)
             .await
             .unwrap_or_else(|failure| {
-                let Logged { error_code, reason } = failure.logged();
-                let (event, fleet_id, message) = (
-                    EVENT_TASK_SOURCE_UNREAD,
-                    acquired.fleet_id.as_str(),
-                    format_args!("the run issues without a default task source; the read failed"),
-                );
-                tracing::warn!(message, event, error_code, fleet_id, reason);
+                log_task_source_unread(&acquired.fleet_id, &failure);
                 None
             })
     }
@@ -297,6 +553,62 @@ impl RunService {
         .await?;
         Ok(origin.and_then(|o| o.task_source()))
     }
+}
+
+async fn assemble_same_pool_history(
+    connection: &mut sqlx::PgConnection,
+    acquired: &Acquired,
+    page_turns: i64,
+    after_sequence: Option<i64>,
+    compaction_watermark: Option<i64>,
+    history_turns: Vec<history::FinishedTurn>,
+    history_calls: Vec<history::CallRow>,
+) -> Vec<af_wire::run::Turn<'static>> {
+    if compaction_watermark == after_sequence {
+        return history::complete_history_page_on(
+            connection,
+            acquired,
+            after_sequence,
+            page_turns,
+            history_turns,
+            history_calls,
+        )
+        .await;
+    }
+    let at = afd_turns::view::Cursor {
+        created_at: acquired.turn_created_at,
+        turn_id: acquired.turn_id.clone(),
+    };
+    history::turns_before_with_connection(
+        connection,
+        &acquired.workspace_id,
+        &acquired.fleet_id,
+        &at,
+        after_sequence,
+        page_turns,
+    )
+    .await
+}
+
+fn fresh_task_source(acquired: &Acquired) -> Option<TaskSource> {
+    let producer = acquired.opened.origin.producer.as_deref()?;
+    crate::durable_task::accept::source::human_task_source(
+        &acquired.turn_id,
+        &acquired.actor,
+        producer,
+        acquired.opened.origin.slack_person_allowed,
+        &acquired.request_json,
+    )
+}
+
+fn log_task_source_unread(fleet_id: &Uuid7, failure: &crate::Error) {
+    let Logged { error_code, reason } = failure.logged();
+    let (event, fleet_id, message) = (
+        EVENT_TASK_SOURCE_UNREAD,
+        fleet_id.as_str(),
+        format_args!("the run issues without a default task source; the read failed"),
+    );
+    tracing::warn!(message, event, error_code, fleet_id, reason);
 }
 
 fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {

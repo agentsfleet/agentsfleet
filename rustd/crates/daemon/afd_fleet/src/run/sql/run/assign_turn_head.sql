@@ -133,6 +133,7 @@ WITH fleet AS MATERIALIZED (
   WHERE a.id = l.id
   RETURNING WITH (OLD AS prior)
             a.id, a.thread_id, a.workspace_id, a.actor, a.kind AS event_type,
+            a.producer, a.resumes_turn_id,
             a.request_json::text AS request_json, a.created_at, a.durable_task_id,
             a.durable_task_generation, a.sequence, a.reply_provider, a.reply_address, a.status,
             (EXISTS (SELECT 1 FROM runner.checkpoint_heads ch
@@ -244,6 +245,16 @@ SELECT won_lane.id AS thread_id, won_lane.thread_type, won_lane.parent_thread_id
                AND COALESCE(r.capability_report @> jsonb_build_object($8::text, true), false)
                AND r.decision_platform_model_id IS NOT NULL
           FROM runner.runners r WHERE r.id = $2) AS judged,
+       a.producer,
+       a.resumes_turn_id,
+       CASE
+         WHEN a.resumes_turn_id IS NULL AND a.producer = $25::text THEN
+           COALESCE(
+             app.slack_person_allowed(a.workspace_id, a.actor, $26::text, $27::text, $28::text),
+             false
+           )
+         ELSE false
+       END AS slack_person_allowed,
        a.durable_task_id IS NULL AND CASE
          WHEN a.reply_provider IS NOT NULL THEN EXISTS (
            SELECT 1 FROM loops.active_turns w

@@ -15,7 +15,7 @@ use sqlx::PgConnection;
 use crate::access::Access;
 use crate::error::Result;
 use crate::memories::Memories;
-use crate::postgres::PgStore;
+use crate::postgres::{PgStore, WindowEntry};
 use crate::record::{Owner, Record};
 use crate::window::{self, Window};
 
@@ -69,6 +69,17 @@ impl Memories {
     ) -> Result<MemoryLoadResponse<'static>> {
         let owner = Owner { workspace, fleet };
         let entries = PgStore::window_named_on(connection, owner, grants.read).await?;
+        Ok(Self::assemble_window(fleet, grants, entries))
+    }
+
+    /// Assembles ordered `memory.window(...)` entries into a run's [`MemoryLoadResponse`],
+    /// enforcing [`LOAD_WINDOW_BYTES`], [`LOAD_SHARED_BYTES`], and emitting [`EVENT_LOADED`].
+    #[must_use]
+    pub fn assemble_window(
+        fleet: &Uuid7,
+        grants: MemoryAccess,
+        entries: Vec<WindowEntry>,
+    ) -> MemoryLoadResponse<'static> {
         let mut own = Vec::new();
         let mut shared = Vec::new();
         for entry in entries {
@@ -119,10 +130,14 @@ impl Memories {
                 event
             );
         };
-        Ok(MemoryLoadResponse {
+        MemoryLoadResponse {
             memory: kept,
             shared,
             publish: grants.publish,
-        })
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "assemble_window_tests.rs"]
+mod tests;

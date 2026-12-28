@@ -288,6 +288,7 @@ impl RunService {
 
 mod compaction;
 mod conn;
+mod context;
 mod issue;
 mod queue_wait;
 mod uploads;

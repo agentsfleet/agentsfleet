@@ -5,7 +5,7 @@ use afd_credential::provider::cache::PlatformKeyKey;
 use jiff::Timestamp;
 
 use crate::run::affinity::Fence;
-use crate::run::envelope::{Acquired, HeadKind, Kind, Opened};
+use crate::run::envelope::{Acquired, HeadKind, HeadOrigin, Kind, Opened};
 use crate::run::installed::FleetWithSession;
 use crate::run::turn::{Delivery, Received};
 
@@ -75,6 +75,8 @@ struct HeadRow {
     tasked: bool,
     may_resume_checkpoint: bool,
     judged: bool,
+    #[sqlx(flatten)]
+    origin: HeadOrigin,
 }
 
 impl HeadTurn {
@@ -100,6 +102,7 @@ impl HeadTurn {
                     tasked,
                     may_resume_checkpoint,
                     judged,
+                    origin,
                 },
             ..
         } = self.opened;
@@ -130,6 +133,7 @@ impl HeadTurn {
             },
             may_resume_checkpoint,
             judged,
+            origin,
             setup: self.setup,
         };
         Acquired {

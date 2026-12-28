@@ -137,16 +137,73 @@ pub(super) async fn read_on(
     .await
 }
 
+/// Completes a history read whose first page of finished turns and calls was
+/// already fetched by the folded assignment-context query, walking page 2+ on
+/// `connection` only when page 1 filled `page_turns` and stayed within
+/// [`MESSAGE_BYTES_MAX`].
+pub(super) async fn finish_first_page_on(
+    connection: &mut PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    after_sequence: Option<i64>,
+    page_turns: i64,
+    first_page: Vec<FinishedTurn>,
+    first_calls: Vec<CallRow>,
+) -> crate::Result<(Vec<Turn<'static>>, usize)> {
+    let mut newest_first = Vec::new();
+    let mut stored = 0_usize;
+    let ended = i64::try_from(first_page.len()).map_or(true, |read| read < page_turns);
+    let Some(oldest) = first_page.last() else {
+        return Ok((newest_first, stored));
+    };
+    let next_cursor = Cursor {
+        created_at: oldest.created_at,
+        turn_id: oldest.turn_id.clone(),
+    };
+    if append_page(first_page, first_calls, &mut newest_first, &mut stored) || ended {
+        newest_first.reverse();
+        return Ok((newest_first, stored));
+    }
+    read_more(
+        Source::Conn(connection, page_turns),
+        workspace,
+        fleet,
+        next_cursor,
+        after_sequence,
+        newest_first,
+        stored,
+    )
+    .await
+}
+
 async fn read_from(
-    mut source: Source<'_>,
+    source: Source<'_>,
     workspace: &Uuid7,
     fleet: &Uuid7,
     at: &Cursor,
     after_sequence: Option<i64>,
 ) -> crate::Result<(Vec<Turn<'static>>, usize)> {
-    let mut newest_first = Vec::new();
-    let mut stored = 0_usize;
-    let mut cursor = at.clone();
+    read_more(
+        source,
+        workspace,
+        fleet,
+        at.clone(),
+        after_sequence,
+        Vec::new(),
+        0,
+    )
+    .await
+}
+
+async fn read_more(
+    mut source: Source<'_>,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    mut cursor: Cursor,
+    after_sequence: Option<i64>,
+    mut newest_first: Vec<Turn<'static>>,
+    mut stored: usize,
+) -> crate::Result<(Vec<Turn<'static>>, usize)> {
     let page_turns = source.page_turns();
     loop {
         let page = source

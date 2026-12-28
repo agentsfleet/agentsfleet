@@ -18,6 +18,8 @@ mod page;
 mod read;
 mod write;
 
+pub use self::read::WindowEntry;
+
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_wire::memory::Visibility;

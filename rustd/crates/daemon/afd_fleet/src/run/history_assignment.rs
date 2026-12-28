@@ -3,7 +3,9 @@
 
 use std::borrow::Cow;
 
-use super::{CallRow, EVENT_HISTORY_UNAVAILABLE, Thread, read, read_on};
+use super::{
+    CallRow, EVENT_HISTORY_UNAVAILABLE, FinishedTurn, Thread, finish_first_page_on, read, read_on,
+};
 use af_core::id::Uuid7;
 use af_observability::producers::fleet::history as metrics;
 use af_wire::{
@@ -55,6 +57,18 @@ impl RunService {
             .await
     }
 
+    pub(in crate::run) async fn gate_asking_history_on(
+        &self,
+        conn: &mut ContextConn<'_>,
+        acquired: &Acquired,
+    ) -> Vec<Turn<'static>> {
+        // The uncommon approval resume has its own SQL state. Keep it out of
+        // the future stored by every ordinary assignment.
+        Box::pin(self.gate_asking_turn(conn, acquired))
+            .await
+            .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id))
+    }
+
     pub(in crate::run) async fn assignment_history_on(
         &self,
         conn: &mut ContextConn<'_>,
@@ -63,14 +77,7 @@ impl RunService {
         after_sequence: Option<i64>,
     ) -> Vec<Turn<'static>> {
         let acquired = &checked.acquired;
-        if acquired.opened.head == HeadKind::DurableTask {
-            return Vec::new();
-        }
-        let carries = carries_history(checked.event_type);
-        if checked.event_type != TurnKind::Continuation || checkpointed {
-            if !carries {
-                return Vec::new();
-            }
+        if is_ordinary_history(acquired, checked.event_type) {
             let at = Cursor {
                 created_at: acquired.turn_created_at,
                 turn_id: acquired.turn_id.clone(),
@@ -97,11 +104,10 @@ impl RunService {
             )
             .await;
         }
-        // The uncommon approval resume has its own SQL state. Keep it out of
-        // the future stored by every ordinary assignment.
-        Box::pin(self.gate_asking_turn(conn, acquired))
-            .await
-            .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id))
+        if is_gate_asking_history(acquired, checked.event_type, checkpointed) {
+            return self.gate_asking_history_on(conn, acquired).await;
+        }
+        Vec::new()
     }
 
     async fn gate_asking_turn(
@@ -230,6 +236,24 @@ pub fn carries_history(event_type: TurnKind) -> bool {
     event_type == TurnKind::Chat
 }
 
+/// Whether this assignment carries ordinary conversation history from `loops.done_turns`.
+#[must_use]
+pub(in crate::run) fn is_ordinary_history(acquired: &Acquired, event_type: TurnKind) -> bool {
+    acquired.opened.head != HeadKind::DurableTask && carries_history(event_type)
+}
+
+/// Whether this assignment carries the asking turn of an uncheckpointed gate continuation.
+#[must_use]
+pub(in crate::run) fn is_gate_asking_history(
+    acquired: &Acquired,
+    event_type: TurnKind,
+    checkpointed: bool,
+) -> bool {
+    acquired.opened.head != HeadKind::DurableTask
+        && event_type == TurnKind::Continuation
+        && !checkpointed
+}
+
 /// Read the ordinary history before `at` when `carries`; nothing otherwise.
 /// When `after_sequence` is set, skips turns already covered by a saved compaction.
 pub async fn turns_before(
@@ -245,13 +269,11 @@ pub async fn turns_before(
     }
     // Boxed: the page walk holds a row across each call read, and every
     // issue path awaits this.
-    match Box::pin(read(thread, workspace, fleet, at, after_sequence)).await {
-        Ok((turns, bytes)) => {
-            metrics::carried(bytes);
-            turns
-        }
-        Err(failure) => unavailable(&failure, fleet, &at.turn_id),
-    }
+    finish_history_read(
+        Box::pin(read(thread, workspace, fleet, at, after_sequence)).await,
+        fleet,
+        &at.turn_id,
+    )
 }
 
 async fn turns_before_on(
@@ -266,22 +288,72 @@ async fn turns_before_on(
         Ok(connection) => connection,
         Err(failure) => return unavailable(&failure, fleet, &at.turn_id),
     };
-    match Box::pin(read_on(
-        connection,
-        workspace,
+    turns_before_with_connection(connection, workspace, fleet, at, after_sequence, page_turns).await
+}
+
+pub(in crate::run) async fn turns_before_with_connection(
+    connection: &mut PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    at: &Cursor,
+    after_sequence: Option<i64>,
+    page_turns: i64,
+) -> Vec<Turn<'static>> {
+    finish_history_read(
+        Box::pin(read_on(
+            connection,
+            workspace,
+            fleet,
+            at,
+            after_sequence,
+            page_turns,
+        ))
+        .await,
         fleet,
-        at,
-        after_sequence,
-        page_turns,
-    ))
-    .await
-    {
+        &at.turn_id,
+    )
+}
+
+pub(in crate::run) async fn complete_history_page_on(
+    connection: &mut PgConnection,
+    acquired: &Acquired,
+    after_sequence: Option<i64>,
+    page_turns: i64,
+    first_page: Vec<FinishedTurn>,
+    first_calls: Vec<CallRow>,
+) -> Vec<Turn<'static>> {
+    finish_history_read(
+        Box::pin(finish_first_page_on(
+            connection,
+            &acquired.workspace_id,
+            &acquired.fleet_id,
+            after_sequence,
+            page_turns,
+            first_page,
+            first_calls,
+        ))
+        .await,
+        &acquired.fleet_id,
+        &acquired.turn_id,
+    )
+}
+
+fn finish_history_read(
+    result: Result<(Vec<Turn<'static>>, usize)>,
+    fleet: &Uuid7,
+    turn: &Uuid7,
+) -> Vec<Turn<'static>> {
+    match result {
         Ok((turns, bytes)) => {
             metrics::carried(bytes);
             turns
         }
-        Err(failure) => unavailable(&failure, fleet, &at.turn_id),
+        Err(failure) => unavailable(&failure, fleet, turn),
     }
+}
+
+pub(in crate::run) fn history_unavailable(failure: &crate::Error, fleet: &Uuid7, turn: &Uuid7) {
+    let _: Vec<()> = unavailable(failure, fleet, turn);
 }
 
 fn unavailable<T>(failure: &crate::Error, fleet: &Uuid7, turn: &Uuid7) -> Vec<T> {
