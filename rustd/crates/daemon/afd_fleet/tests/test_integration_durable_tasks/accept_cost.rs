@@ -290,10 +290,22 @@ async fn test_bindings_accept_fresh_new_work_replay_and_inputs_read_cost() {
     assert_eq!(chat_inputs.execution_deadline, Some(deadline));
     assert_eq!(chat_acquires, 1);
     assert_eq!(chat_tx, 1);
-    // 6 -> 5 SQL (guard::replay_run, current_message, pending_inputs, recover, candidates; -1 deadline read).
-    assert_eq!(chat_ran.total(), 5, "{:?}", chat_ran.statements());
+    // 5 -> 2 SQL (guard::replay_run + folded chat_inputs_read.sql; -3 post-lock RTs).
+    assert_eq!(chat_ran.total(), 2, "{:?}", chat_ran.statements());
+    assert_eq!(
+        chat_ran.calls_containing("WITH current_source AS MATERIALIZED"),
+        1,
+        "{:?}",
+        chat_ran.statements()
+    );
     assert_eq!(
         chat_ran.calls_containing("SELECT durable_task_execution_deadline_at"),
+        0,
+        "{:?}",
+        chat_ran.statements()
+    );
+    assert_eq!(
+        chat_ran.calls_containing("SELECT t.id, t.title, t.status AS state"),
         0,
         "{:?}",
         chat_ran.statements()

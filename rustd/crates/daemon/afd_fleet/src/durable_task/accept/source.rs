@@ -142,6 +142,27 @@ pub(in crate::durable_task) fn check(
 }
 
 impl Source {
+    /// Builds the subset of a source turn needed by [`check_start`] and
+    /// [`Self::message`] from a folded read row.
+    pub(in crate::durable_task) const fn for_start_check(
+        actor: String,
+        producer: String,
+        slack_person_allowed: bool,
+        request_json: String,
+    ) -> Self {
+        Self {
+            actor,
+            producer,
+            slack_person_allowed,
+            request_json,
+            reply_provider: None,
+            reply_address: None,
+            input_run_id: None,
+            input_fence: None,
+            interpreted: false,
+        }
+    }
+
     pub(in crate::durable_task) fn message(&self) -> Result<std::borrow::Cow<'_, str>> {
         message_for(&self.producer, &self.request_json)
     }
