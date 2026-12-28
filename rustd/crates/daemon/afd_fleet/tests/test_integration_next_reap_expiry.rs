@@ -137,16 +137,46 @@ async fn verify_closed_connection_boundary(
     runs: &Runs,
     scope: &SeededScope,
 ) {
-    let conn_run = mint_id();
-    insert_active_run(api_db, scope, &conn_run, Some(&scope.connection), 45).await;
+    // Open healthy runner connection with 0 active runs: `next_reap_expiry` stays None
+    // so `ExpiryReaper` remains completely idle when no runs are active.
     let healthy_conn = runners
         .next_connection_expiry()
         .await
         .expect("probe open connection");
     assert!(healthy_conn.earliest.is_some() && !healthy_conn.is_due());
+    let idle_runs = runs.next_reap_expiry().await.expect("probe idle runs");
+    assert_eq!(idle_runs.earliest, None);
+    assert!(!idle_runs.is_due());
+
+    // An active run on the open healthy connection surfaces the connection's heartbeat expiry.
+    let conn_run = mint_id();
+    insert_active_run(api_db, scope, &conn_run, Some(&scope.connection), 45).await;
     let healthy_run = runs.next_reap_expiry().await.expect("probe healthy run");
-    assert_eq!(healthy_run.earliest, None);
+    assert_eq!(healthy_run.earliest, healthy_conn.earliest);
     assert!(!healthy_run.is_due());
+
+    // When a durable-task slice deadline is earlier than the connection heartbeat expiry,
+    // `next_reap_expiry` surfaces `LEAST(heartbeat_expires_at, durable_task_execution_deadline_at)`.
+    let early_deadline = clock::after(clock::now(), std::time::Duration::from_secs(10));
+    sqlx::query("UPDATE loops.runs SET durable_task_execution_deadline_at = $2 WHERE id = $1")
+        .bind(&conn_run)
+        .bind(jiff_sqlx::ToSqlx::to_sqlx(early_deadline))
+        .execute(&mut *api_db.acquire().await.expect("api conn"))
+        .await
+        .expect("set earlier durable task deadline");
+    let task_run = runs
+        .next_reap_expiry()
+        .await
+        .expect("probe durable task deadline");
+    assert!(
+        task_run
+            .earliest
+            .expect("earlier task deadline")
+            .duration_since(early_deadline)
+            .abs()
+            < jiff::SignedDuration::from_millis(50)
+    );
+    assert!(!task_run.is_due());
 
     // Closing the connection makes `next_reap_expiry` emit `statement_timestamp()` so
     // `earliest == checked_at`, which must be due under the inclusive `<=` comparison.

@@ -21,6 +21,11 @@ use tokio_util::sync::CancellationToken;
 
 const SEEDED_AT: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
+/// Serializes tests in this file under single-process `libtest` coverage runs
+/// so publishers do not inject `TimersWake` frames into a sibling test's silence
+/// assertion on the shared NATS subject.
+static TIMERS_WAKE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct WakeFixture {
     handle: TestDatabase,
     database: Db,
@@ -119,6 +124,7 @@ impl afd_cron::TimerHandler for RecordingHandler {
 
 #[tokio::test]
 async fn test_integration_schedule_mutations_emit_tracing_events() {
+    let _guard = TIMERS_WAKE_LOCK.lock().await;
     let capture = af_core::test_util::trace::Capture::install();
     let fixture = WakeFixture::seed().await;
     let bus = afd_bus::test_util::lane().await.expect("lane bus");
@@ -166,6 +172,7 @@ async fn test_integration_schedule_mutations_emit_tracing_events() {
 /// wakes the zero-idle-poll dispatcher in < 200ms without a 30s cap and returns to idle.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_integration_cron_timers_every_writer_wakes_immediately() {
+    let _guard = TIMERS_WAKE_LOCK.lock().await;
     let fixture = WakeFixture::seed().await;
     let bus = afd_bus::test_util::lane().await.expect("lane bus");
     let wake = bus
@@ -200,6 +207,106 @@ async fn test_integration_cron_timers_every_writer_wakes_immediately() {
     .await;
     token.cancel();
     runner.await.expect("dispatcher stops cleanly");
+    fixture.cleanup().await;
+}
+
+/// `ensure_system_timer_on` and `arm_system_timer_on` return `true` (and `ensure_system_timer`
+/// publishes `af.timers.wake`) only when a row is inserted or moved earlier, and
+/// `arm_system_timer_on` logs datastore failures without returning an error.
+#[tokio::test]
+async fn test_integration_ensure_system_timer_on_wakes_only_on_insert_or_earlier() {
+    let _guard = TIMERS_WAKE_LOCK.lock().await;
+    let fixture = WakeFixture::seed().await;
+    let bus = afd_bus::test_util::lane().await.expect("lane bus");
+    let entropy = Entropy::new();
+    let store = TimerStore::new(fixture.database.clone(), bus.clone(), entropy.clone());
+    let mut wake_sub = bus
+        .subscribe(&afd_bus::Subject::TimersWake)
+        .await
+        .expect("subscribe timers wake");
+
+    let base = af_core::clock::after(af_core::clock::now(), Duration::from_secs(600));
+    let later = af_core::clock::after(base, Duration::from_secs(60));
+    let earlier = af_core::clock::before(base, Duration::from_secs(30));
+
+    // Initial insert via `ensure_system_timer_on` returns true.
+    let mut conn = fixture.database.acquire().await.expect("conn");
+    assert!(
+        TimerStore::ensure_system_timer_on(&mut conn, &entropy, TimerType::ExpiryReaper, base)
+            .await
+            .expect("insert system timer")
+    );
+    // Later and equal fire_at return false (still fencing `fired_count` without waking).
+    assert!(
+        !TimerStore::ensure_system_timer_on(&mut conn, &entropy, TimerType::ExpiryReaper, later)
+            .await
+            .expect("later fire_at")
+    );
+    assert!(
+        !TimerStore::ensure_system_timer_on(&mut conn, &entropy, TimerType::ExpiryReaper, base)
+            .await
+            .expect("equal fire_at")
+    );
+    // Moving earlier returns true.
+    assert!(
+        TimerStore::ensure_system_timer_on(&mut conn, &entropy, TimerType::ExpiryReaper, earlier)
+            .await
+            .expect("earlier fire_at")
+    );
+    // `arm_system_timer_on` returns false on later fire_at and true on even earlier fire_at.
+    assert!(
+        !TimerStore::arm_system_timer_on(&mut conn, &entropy, TimerType::ExpiryReaper, base).await
+    );
+    let earliest = af_core::clock::before(earlier, Duration::from_secs(10));
+    assert!(
+        TimerStore::arm_system_timer_on(&mut conn, &entropy, TimerType::ExpiryReaper, earliest)
+            .await
+    );
+
+    // A read-only transaction exercises the best-effort error log path on `arm_system_timer_on`.
+    let capture = af_core::test_util::trace::Capture::install();
+    sqlx::query("BEGIN READ ONLY")
+        .execute(&mut *conn)
+        .await
+        .expect("begin read only");
+    assert!(
+        !TimerStore::arm_system_timer_on(&mut conn, &entropy, TimerType::ExpiryReaper, earliest)
+            .await
+    );
+    sqlx::query("ROLLBACK")
+        .execute(&mut *conn)
+        .await
+        .expect("rollback read only");
+    assert!(
+        capture
+            .events()
+            .iter()
+            .any(|event| event.field("event") == Some("timer_system_arm_failed")),
+        "arm_system_timer_on must log timer_system_arm_failed on datastore failure"
+    );
+    drop(conn);
+
+    // `ensure_system_timer` suppresses NATS wake when fire_at is later, and publishes when earlier.
+    store
+        .ensure_system_timer(TimerType::ExpiryReaper, later)
+        .await
+        .expect("later ensure_system_timer");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), wake_sub.recv())
+            .await
+            .is_err(),
+        "later ensure_system_timer must not publish a redundant TimersWake"
+    );
+    let urgent = af_core::clock::before(earliest, Duration::from_secs(10));
+    store
+        .ensure_system_timer(TimerType::ExpiryReaper, urgent)
+        .await
+        .expect("earlier ensure_system_timer");
+    tokio::time::timeout(Duration::from_secs(2), wake_sub.recv())
+        .await
+        .expect("earlier ensure_system_timer must publish TimersWake")
+        .expect("wake message");
+
     fixture.cleanup().await;
 }
 

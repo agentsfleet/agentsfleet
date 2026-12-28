@@ -169,23 +169,6 @@ impl Runs {
         (digest, connection)
     }
 
-    /// Lock the runner row and prove its owner, leaving the census to the
-    /// fleet issue's guarded insert.
-    pub(crate) async fn lock_host(
-        &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        runner: &af_core::id::Uuid7,
-        work_tenant: &af_core::id::Uuid7,
-    ) -> crate::Result<Option<afd_runner::capacity::Held>> {
-        let work = Some(work_tenant);
-        Ok(match &self.authority {
-            Some(authority) => {
-                afd_runner::capacity::lock_host(tx, (runner, authority), work).await?
-            }
-            None => afd_runner::capacity::lock_host(tx, runner, work).await?,
-        })
-    }
-
     pub(super) const fn with_ticket(
         mut self,
         ticket: Option<afd_runner::capacity::choice::Ticket>,

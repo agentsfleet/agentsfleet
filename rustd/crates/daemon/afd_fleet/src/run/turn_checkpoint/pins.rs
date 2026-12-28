@@ -14,7 +14,7 @@ use crate::{Result, error::query, run::Runs};
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Pin {
-    id: Uuid7,
+    pub(super) id: Uuid7,
     owner_run_id: Uuid7,
     owner_fence: i64,
     kind: String,
@@ -182,7 +182,7 @@ pub(super) async fn exact(
 
 /// Releases `pin`, which every caller has locked and proved this run's own,
 /// so the statement always matches it.
-pub(super) async fn release(owner: &mut TurnRunGuard<'_>, pin: &Pin) -> Result<jiff::Timestamp> {
+async fn release(owner: &mut TurnRunGuard<'_>, pin: &Pin) -> Result<jiff::Timestamp> {
     let checked_at: jiff_sqlx::Timestamp = sqlx::query_scalar(include_str!("sql/pin_release.sql"))
         .bind(&pin.id)
         .bind(&owner.current.id)

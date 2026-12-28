@@ -47,6 +47,11 @@ impl PgStore {
     }
 
     /// Writes under a caller-owned transaction holding the fleet row lock.
+    ///
+    /// Returns without switching roles when `entries` is empty. When entries
+    /// are written, assumes `memory_runtime` for the upsert and restores
+    /// `api_runtime` before returning so the caller can recheck run state on
+    /// the same transaction.
     pub(crate) async fn upsert_on(
         &self,
         connection: &mut PgConnection,
@@ -54,45 +59,44 @@ impl PgStore {
         entries: &[&MemoryDelta<'_>],
         now: Timestamp,
     ) -> Result<Housekept> {
+        if entries.is_empty() {
+            return Ok(Housekept { swept: 0 });
+        }
         sqlx::query(sql::ASSUME_MEMORY_ROLE)
             .execute(&mut *connection)
             .await
             .map_err(|source| Failure::Runner(CONTEXT_UPSERT).role(source))?;
-        if !entries.is_empty() {
-            let mut last_index: HashMap<&str, usize> = HashMap::with_capacity(entries.len());
-            for (index, delta) in entries.iter().enumerate() {
-                last_index.insert(delta.key.as_ref(), index);
-            }
-            let unique = last_index.len();
-            let mut ids: Vec<Uuid7> = Vec::with_capacity(unique);
-            let mut keys: Vec<&str> = Vec::with_capacity(unique);
-            let mut contents: Vec<&str> = Vec::with_capacity(unique);
-            let mut categories: Vec<&str> = Vec::with_capacity(unique);
-            let mut visibles: Vec<bool> = Vec::with_capacity(unique);
-            for (index, delta) in entries.iter().enumerate() {
-                if last_index.get(delta.key.as_ref()).copied() == Some(index) {
-                    ids.push(self.entropy.uuid7(now)?);
-                    keys.push(delta.key.as_ref());
-                    contents.push(delta.content.as_ref());
-                    categories.push(delta.category.as_ref());
-                    visibles.push(delta.visibility.is_workspace());
-                }
-            }
-            sqlx::query(sql::UPSERT_ENTRY)
-                .bind(&ids)
-                .bind(&keys)
-                .bind(&contents)
-                .bind(&categories)
-                .bind(owner.fleet)
-                .bind(owner.workspace)
-                .bind(&visibles)
-                .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
-                .execute(&mut *connection)
-                .await
-                .map_err(|source| Failure::Runner(CONTEXT_UPSERT).raise(source))?;
+        let mut last_index: HashMap<&str, usize> = HashMap::with_capacity(entries.len());
+        for (index, delta) in entries.iter().enumerate() {
+            last_index.insert(delta.key.as_ref(), index);
         }
-        // `M269_001`: 72-hour daily expiry is removed; entries stay durable until
-        // updated, superseded, or explicitly forgotten.
+        let unique = last_index.len();
+        let mut ids: Vec<Uuid7> = Vec::with_capacity(unique);
+        let mut keys: Vec<&str> = Vec::with_capacity(unique);
+        let mut contents: Vec<&str> = Vec::with_capacity(unique);
+        let mut categories: Vec<&str> = Vec::with_capacity(unique);
+        let mut visibles: Vec<bool> = Vec::with_capacity(unique);
+        for (index, delta) in entries.iter().enumerate() {
+            if last_index.get(delta.key.as_ref()).copied() == Some(index) {
+                ids.push(self.entropy.uuid7(now)?);
+                keys.push(delta.key.as_ref());
+                contents.push(delta.content.as_ref());
+                categories.push(delta.category.as_ref());
+                visibles.push(delta.visibility.is_workspace());
+            }
+        }
+        sqlx::query(sql::UPSERT_ENTRY)
+            .bind(&ids)
+            .bind(&keys)
+            .bind(&contents)
+            .bind(&categories)
+            .bind(owner.fleet)
+            .bind(owner.workspace)
+            .bind(&visibles)
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
+            .execute(&mut *connection)
+            .await
+            .map_err(|source| Failure::Runner(CONTEXT_UPSERT).raise(source))?;
         sqlx::query(include_str!("../sql/restore_api_role.sql"))
             .execute(connection)
             .await

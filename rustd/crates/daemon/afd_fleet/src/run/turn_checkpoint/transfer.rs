@@ -10,7 +10,6 @@ use super::{
 use crate::{
     Result,
     durable_task::checkpoint::{self, StoredObject},
-    error::query,
     run::Runs,
 };
 use af_core::id::Uuid7;
@@ -18,16 +17,7 @@ use af_wire::{
     durable_task::{CheckpointTransferPurpose, CheckpointUpload},
     run::{CheckpointOperationId, TurnCheckpointRef, TurnCheckpointResponse},
 };
-use serde::Serialize;
-use sqlx::types::Json;
 use std::collections::BTreeMap;
-
-#[derive(Serialize)]
-struct Descriptor<'a> {
-    id: &'a Uuid7,
-    digest: &'a str,
-    length: i64,
-}
 
 /// The two transfer verbs: uploads freeze the ciphertext the runner will send,
 /// and an authorization restores what is already stored.
@@ -56,9 +46,18 @@ pub(super) async fn execute(
     };
     let mut connection = transaction::acquire(runs.pool()).await?;
     let mut custody = FileOwner::lock(runs, &mut connection, presented, reference, purpose).await?;
-    freeze_uploads(&mut custody, &transfer, &ids).await?;
-    let registered = objects::scoped(&mut custody, &ids).await?;
-    objects::protect(&mut custody, &ids).await?;
+    let (registered, checked_at) = match transfer {
+        Transfer::Uploads(input) => {
+            let mut registered = objects::scoped(&mut custody, &ids).await?;
+            let checked_at = freeze_and_protect(&mut custody, &ids, &mut registered, input).await?;
+            (registered, checked_at)
+        }
+        Transfer::Authorize(_, _) => {
+            let registered = objects::scoped(&mut custody, &ids).await?;
+            let checked_at = objects::protect(&mut custody, &ids).await?;
+            (registered, checked_at)
+        }
+    };
     let pin = custody.pin.wire();
     let batch = Batch {
         workspace: custody.owner.current.workspace_id.clone(),
@@ -70,25 +69,13 @@ pub(super) async fn execute(
         deadline: pin.expires_at.min(pin.operation_deadline),
         objects: registered,
     };
-    custody.commit().await?;
+    custody.commit_checked(checked_at).await?;
     transaction::recycle(connection);
     let items = signing::issue(store.files()?, batch, purpose).await?;
     Ok(match purpose {
         CheckpointTransferPurpose::Upload => TurnCheckpointResponse::Uploads(items),
         CheckpointTransferPurpose::Restore => TurnCheckpointResponse::Authorized(items),
     })
-}
-
-async fn freeze_uploads(
-    custody: &mut FileOwner<'_>,
-    transfer: &Transfer<'_>,
-    ids: &[Uuid7],
-) -> Result<()> {
-    if let Transfer::Uploads(input) = transfer {
-        let registered = objects::scoped(custody, ids).await?;
-        freeze(custody, &registered, input).await?;
-    }
-    Ok(())
 }
 
 fn upload_ids(input: &[CheckpointUpload]) -> Result<Vec<Uuid7>> {
@@ -98,17 +85,18 @@ fn upload_ids(input: &[CheckpointUpload]) -> Result<Vec<Uuid7>> {
         .collect()
 }
 
-async fn freeze(
+async fn freeze_and_protect(
     custody: &mut FileOwner<'_>,
-    objects: &[StoredObject],
+    ids: &[Uuid7],
+    objects: &mut [StoredObject],
     input: &[CheckpointUpload],
-) -> Result<()> {
+) -> Result<jiff::Timestamp> {
     let by_id: BTreeMap<_, _> = objects
         .iter()
         .map(|object| (object.id.as_str(), object))
         .collect();
     let mut values = Vec::with_capacity(input.len());
-    for descriptor in input {
+    for (id, descriptor) in ids.iter().zip(input) {
         let saved = by_id
             .get(descriptor.object_id.as_str())
             .ok_or(TurnCheckpointRefusal::Conflict)?;
@@ -130,17 +118,19 @@ async fn freeze(
         {
             return Err(TurnCheckpointRefusal::Conflict.into());
         }
-        values.push(Descriptor {
-            id: &saved.id,
+        values.push(checkpoint::CiphertextDescriptor {
+            id,
             digest: &descriptor.ciphertext_sha256,
             length,
         });
     }
-    sqlx::query(checkpoint::DESCRIPTORS)
-        .bind(Json(values))
-        .bind(&custody.owner.current.workspace_id)
-        .execute(&mut *custody.owner.tx)
-        .await
-        .map_err(query("freeze immutable turn ciphertext descriptors"))?;
-    Ok(())
+    checkpoint::freeze_and_protect(
+        &mut custody.owner.tx,
+        &custody.owner.current.workspace_id,
+        custody.owner.limits.orphan_seconds(),
+        custody.pin.expires_at,
+        &values,
+        objects,
+    )
+    .await
 }

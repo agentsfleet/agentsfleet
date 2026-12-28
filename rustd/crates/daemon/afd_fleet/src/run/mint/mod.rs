@@ -10,15 +10,19 @@
 //!    and `DurableTaskRead`; `Full` for normal runs and `DurableTaskPublish`),
 //!    holding no datastore connection across HTTP.
 
+use std::collections::BTreeSet;
+
 use af_core::id::Uuid7;
 use af_wire::credentials::MintCredentialRequest;
 use afd_api_wire::access::namespace;
+use afd_app::Provider;
 use afd_credential::credential::GithubAccess;
 use afd_credential::credential::outcome::Minted;
+use afd_credential::secrets::app::Exchange;
 use jiff::Timestamp;
 
+use self::claim::Claim;
 use crate::error::{Result, run_not_found};
-use crate::policy::access::is_restricted_on;
 use crate::run::pull::RunService;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,6 +30,13 @@ enum Purpose {
     Runner,
     DurableTaskRead,
     DurableTaskPublish { anew: bool },
+}
+
+#[derive(sqlx::FromRow)]
+struct ScopeGithubMintRow {
+    tenant_id: Uuid7,
+    restricted: bool,
+    held_accounts: Vec<String>,
 }
 
 impl RunService {
@@ -42,24 +53,28 @@ impl RunService {
     ) -> Result<Minted> {
         self.mint_for(runner_id, request, now, Purpose::Runner)
             .await
+            .map(|(minted, _claim)| minted)
     }
 
-    /// A credential that publishes. `anew` leaves the one held aside, for a
-    /// permission an owner may have given since it was made.
+    /// A credential that publishes, paired with its proven GitHub App
+    /// installation id. `anew` leaves the one held aside, for a permission an
+    /// owner may have given since it was made.
     pub(crate) async fn mint_durable_task_publisher(
         &self,
         runner_id: &Uuid7,
         request: &MintCredentialRequest<'_>,
         now: Timestamp,
         anew: bool,
-    ) -> Result<Minted> {
-        self.mint_for(
-            runner_id,
-            request,
-            now,
-            Purpose::DurableTaskPublish { anew },
-        )
-        .await
+    ) -> Result<(Minted, u64)> {
+        let minted = self
+            .mint_for(
+                runner_id,
+                request,
+                now,
+                Purpose::DurableTaskPublish { anew },
+            )
+            .await?;
+        require_github_installation(minted)
     }
 
     pub(crate) async fn mint_durable_task_reader(
@@ -67,41 +82,53 @@ impl RunService {
         runner_id: &Uuid7,
         request: &MintCredentialRequest<'_>,
         now: Timestamp,
-    ) -> Result<Minted> {
-        self.mint_for(runner_id, request, now, Purpose::DurableTaskRead)
-            .await
+    ) -> Result<(Minted, u64)> {
+        let minted = self
+            .mint_for(runner_id, request, now, Purpose::DurableTaskRead)
+            .await?;
+        require_github_installation(minted)
     }
 
     pub(crate) async fn mint_durable_task_reader_for_scope(
         &self,
         scope: &crate::durable_task::DurableTaskScope,
         now: Timestamp,
-    ) -> Result<Minted> {
-        let mut conn = self.runs.pool().acquire().await?;
-        let restricted =
-            is_restricted_on(&mut conn, &scope.fleet_id, namespace::VAULT, "github").await?;
-        if restricted {
-            return Err(crate::durable_task::DurableTaskRefusal::InvalidTarget.into());
-        }
-        let tenant_id: Uuid7 =
-            sqlx::query_scalar(include_str!("../sql/run/select_workspace_tenant.sql"))
+    ) -> Result<(Minted, u64)> {
+        let row: ScopeGithubMintRow = {
+            let mut conn = self.runs.pool().acquire().await?;
+            sqlx::query_as(include_str!("../sql/run/select_scope_github_mint.sql"))
                 .bind(&scope.workspace_id)
+                .bind(&scope.fleet_id)
+                .bind(namespace::VAULT)
+                .bind(Provider::GitHub.id())
                 .fetch_optional(&mut *conn)
                 .await
                 .map_err(crate::error::query(
-                    "resolve workspace tenant for task mint",
+                    "resolve workspace scope for task GitHub mint",
                 ))?
-                .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?;
-        drop(conn);
+                .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?
+        };
+        if row.restricted {
+            return Err(crate::durable_task::DurableTaskRefusal::InvalidTarget.into());
+        }
         let mint_scope = crate::run::scope::MintScope {
             workspace_id: scope.workspace_id.clone(),
-            tenant_id,
+            tenant_id: row.tenant_id,
             fleet_id: scope.fleet_id.clone(),
             read_only: true,
-            vault_restrictions: std::collections::BTreeSet::new(),
+            vault_restrictions: BTreeSet::new(),
+            held_accounts: Some((Provider::GitHub, row.held_accounts.into_iter().collect())),
         };
-        self.mint_scoped(&mint_scope, "github", GithubAccess::ReadOnly, now, false)
-            .await
+        let minted = self
+            .mint_scoped(
+                &mint_scope,
+                Provider::GitHub.id(),
+                GithubAccess::ReadOnly,
+                now,
+                false,
+            )
+            .await?;
+        require_github_installation(minted)
     }
 
     async fn mint_for(
@@ -110,13 +137,20 @@ impl RunService {
         request: &MintCredentialRequest<'_>,
         now: Timestamp,
         purpose: Purpose,
-    ) -> Result<Minted> {
+    ) -> Result<(Minted, Claim)> {
+        let prefetch_provider = self
+            .broker
+            .apps()
+            .resolve(&request.app)
+            .filter(|cred| matches!(cred.exchange(), Exchange::GithubApp))
+            .and_then(|cred| Provider::parse(cred.name()));
         let scope = self
             .runs
-            .mint_scope(
+            .mint_scope_for_app(
                 runner_id,
                 &crate::error::wire_run(&request.run_id)?,
                 request.fencing_token,
+                prefetch_provider,
             )
             .await?
             .ok_or_else(run_not_found)?;
@@ -141,6 +175,23 @@ impl RunService {
         let anew = purpose == Purpose::DurableTaskPublish { anew: true };
         self.mint_scoped(&scope, &request.app, github_access, now, anew)
             .await
+    }
+}
+
+/// Durable-task GitHub sessions require a proven GitHub App installation claim;
+/// a static token filed under `"github"` (`Claim::Unowned`) is refused rather
+/// than trusted as an installation authority.
+pub(super) fn require_github_installation(
+    (minted, admitted): (Minted, Claim),
+) -> Result<(Minted, u64)> {
+    match admitted {
+        Claim::Installation {
+            provider: Provider::GitHub,
+            id,
+        } => Ok((minted, id)),
+        Claim::Unowned | Claim::Installation { .. } => {
+            Err(crate::durable_task::DurableTaskRefusal::InvalidTarget.into())
+        }
     }
 }
 

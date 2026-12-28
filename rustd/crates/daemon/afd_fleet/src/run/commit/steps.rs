@@ -145,6 +145,8 @@ pub(super) fn finish_plain(
         notice: None,
         folds: super::Folds::default(),
         has_checkpoint_head: settled.has_checkpoint_head,
+        turn_request_json: settled.turn_request_json,
+        memory_publishes_workspace: settled.memory_publishes_workspace,
     }
 }
 
@@ -252,6 +254,8 @@ mod tests {
             closed: None,
             owed: None,
             reply_provider: None,
+            turn_request_json: None,
+            memory_publishes_workspace: false,
             resolved_tool_calls: None,
             tokens: RunTokens::default(),
             charged: afd_billing::Nanos::from_i64(0),

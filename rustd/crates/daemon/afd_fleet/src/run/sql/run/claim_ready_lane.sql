@@ -12,11 +12,12 @@
 -- $14 ms_per_sec · $15 run_nanos_per_sec · $16 runtime line kind · $17 max_runtime_ms ·
 -- $18 runtime line id · $19 active_connection_id · $20 parked fleet ids · $21 wake hint lane id ·
 -- $22 thread_type 'chat' · $23 thread_type 'task' · $24 lane status 'running' ·
--- $25 lane status 'cancelled'
+-- $25 lane status 'cancelled' · $26 slack_mention producer · $27 slack provider ·
+-- $28 slack actor pattern · $29 slack actor separator
 WITH has_ready AS MATERIALIZED (
   SELECT 1 FROM loops.threads WHERE ready_at IS NOT NULL LIMIT 1
 ), host AS MATERIALIZED (
-  SELECT id, platform_owned, tenant_id,
+  SELECT id, platform_owned, tenant_id, run_version,
          (durable_tasks_enabled AND COALESCE(capability_report @> jsonb_build_object($8::text, true), false)) AS durable_task_capable,
          (durable_tasks_enabled AND COALESCE(capability_report @> jsonb_build_object($8::text, true), false)
           AND decision_platform_model_id IS NOT NULL) AS judged,
@@ -148,6 +149,7 @@ WITH has_ready AS MATERIALIZED (
   WHERE a.id = l.id AND EXISTS (SELECT 1 FROM won_lane)
   RETURNING WITH (OLD AS prior)
             a.id, a.thread_id, a.fleet_id, a.workspace_id, a.actor, a.kind AS event_type,
+            a.producer, a.resumes_turn_id,
             a.request_json::text AS request_json, a.created_at, a.durable_task_id,
             a.durable_task_generation, a.sequence, a.reply_provider, a.reply_address, a.status,
             (EXISTS (SELECT 1 FROM runner.checkpoint_heads ch
@@ -240,43 +242,76 @@ WITH has_ready AS MATERIALIZED (
   WHERE EXISTS (SELECT 1 FROM stamped)
     AND p.active AND s.meta_has_key AND s.meta_provider = p.provider
   ORDER BY p.provider LIMIT 1
+), claim AS MATERIALIZED (
+  SELECT cl.id AS thread_id, cl.thread_type, cl.parent_thread_id, cl.role_name, cl.model_override,
+         cl.workspace_mode, cl.subagent_spec,
+         cl.fleet_id, a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type,
+         a.request_json, a.created_at AS turn_created_at, a.redelivered,
+         won_lane.fencing_token, won_lane.run_expires_at,
+         cl.parked, cl.keeper,
+         b.id AS predecessor_run_id, b.id IS NOT NULL AS reassigned,
+         (SELECT runner_id FROM bumped) AS expired_runner_id,
+         (SELECT count(*) FROM loops.runs x
+           WHERE x.turn_id = a.id AND x.fleet_id = cl.fleet_id) AS earlier_runs,
+         cl.tenant_id, cl.name, cl.status, cl.tenant_model_id, cl.http_egress, cl.package_domains,
+         cl.memory_reads_workspace, cl.memory_publishes_workspace,
+         a.inserted, a.created_at AS opened_at, a.status AS event_status,
+         k.event_count, k.budget_used_nanos,
+         (SELECT number FROM catalogue) AS catalogue_version,
+         pl.platform_secret_id, pl.platform_secret_digest,
+         (a.durable_task_id IS NOT NULL OR a.durable_task_generation IS NOT NULL) AS tasked,
+         a.may_resume_checkpoint,
+         h.judged,
+         h.run_version AS host_run_version,
+         a.producer,
+         a.resumes_turn_id,
+         CASE
+           WHEN a.resumes_turn_id IS NULL AND a.producer = $26::text THEN
+             COALESCE(
+               app.slack_person_allowed(a.workspace_id, a.actor, $27::text, $28::text, $29::text),
+               false
+             )
+           ELSE false
+         END AS slack_person_allowed,
+         a.durable_task_id IS NULL AND CASE
+           WHEN a.reply_provider IS NOT NULL THEN EXISTS (
+             SELECT 1 FROM loops.active_turns w
+             WHERE w.thread_id = a.thread_id AND w.durable_task_id IS NULL AND w.durable_task_generation IS NULL
+               AND w.reply_provider = a.reply_provider
+               AND w.reply_address = a.reply_address
+               AND w.sequence > a.sequence)
+           ELSE EXISTS (
+             SELECT 1 FROM loops.active_turns w
+             WHERE w.thread_id = a.thread_id AND w.durable_task_id IS NULL AND w.durable_task_generation IS NULL
+               AND w.reply_provider IS NULL AND w.reply_address IS NULL
+               AND w.sequence > a.sequence)
+         END AS inputs_waiting
+  FROM stamped a
+  CROSS JOIN claimed_lane cl
+  CROSS JOIN won_lane
+  CROSS JOIN host h
+  LEFT JOIN prior_run b ON true
+  CROSS JOIN counters k
+  LEFT JOIN platform pl ON true
 )
-SELECT cl.id AS thread_id, cl.thread_type, cl.parent_thread_id, cl.role_name, cl.model_override,
-       cl.workspace_mode, cl.subagent_spec,
-       cl.fleet_id, a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type,
-       a.request_json, a.created_at AS turn_created_at, a.redelivered,
-       won_lane.fencing_token, won_lane.run_expires_at,
-       cl.parked, cl.keeper,
-       b.id AS predecessor_run_id, b.id IS NOT NULL AS reassigned,
-       (SELECT runner_id FROM bumped) AS expired_runner_id,
-       (SELECT count(*) FROM loops.runs x
-         WHERE x.turn_id = a.id AND x.fleet_id = cl.fleet_id) AS earlier_runs,
-       cl.tenant_id, cl.name, cl.status, cl.tenant_model_id, cl.http_egress, cl.package_domains,
-       cl.memory_reads_workspace, cl.memory_publishes_workspace,
-       a.inserted, a.created_at AS opened_at, a.status AS event_status,
-       k.event_count, k.budget_used_nanos,
-       (SELECT number FROM catalogue) AS catalogue_version,
-       pl.platform_secret_id, pl.platform_secret_digest,
-       (a.durable_task_id IS NOT NULL OR a.durable_task_generation IS NOT NULL) AS tasked,
-       a.may_resume_checkpoint,
-       h.judged,
-       a.durable_task_id IS NULL AND CASE
-         WHEN a.reply_provider IS NOT NULL THEN EXISTS (
-           SELECT 1 FROM loops.active_turns w
-           WHERE w.thread_id = a.thread_id AND w.durable_task_id IS NULL AND w.durable_task_generation IS NULL
-             AND w.reply_provider = a.reply_provider
-             AND w.reply_address = a.reply_address
-             AND w.sequence > a.sequence)
-         ELSE EXISTS (
-           SELECT 1 FROM loops.active_turns w
-           WHERE w.thread_id = a.thread_id AND w.durable_task_id IS NULL AND w.durable_task_generation IS NULL
-             AND w.reply_provider IS NULL AND w.reply_address IS NULL
-             AND w.sequence > a.sequence)
-       END AS inputs_waiting
-FROM stamped a
-CROSS JOIN claimed_lane cl
-CROSS JOIN won_lane
-CROSS JOIN host h
-LEFT JOIN prior_run b ON true
-CROSS JOIN counters k
-LEFT JOIN platform pl ON true
+SELECT c.thread_id IS NOT NULL AS claimed,
+       c.thread_id, c.thread_type, c.parent_thread_id, c.role_name, c.model_override,
+       c.workspace_mode, c.subagent_spec,
+       c.fleet_id, c.turn_id, c.workspace_id, c.durable_task_id, c.actor, c.event_type,
+       c.request_json, c.turn_created_at, c.redelivered,
+       c.fencing_token, c.run_expires_at,
+       c.parked, c.keeper,
+       c.predecessor_run_id, c.reassigned,
+       c.expired_runner_id, c.earlier_runs,
+       c.tenant_id, c.name, c.status, c.tenant_model_id, c.http_egress, c.package_domains,
+       c.memory_reads_workspace, c.memory_publishes_workspace,
+       c.inserted, c.opened_at, c.event_status,
+       c.event_count, c.budget_used_nanos,
+       c.catalogue_version,
+       c.platform_secret_id, c.platform_secret_digest,
+       c.tasked, c.may_resume_checkpoint, c.judged, c.host_run_version,
+       c.producer, c.resumes_turn_id, c.slack_person_allowed, c.inputs_waiting
+FROM (SELECT 1) AS anchor
+LEFT JOIN claim c ON true
+WHERE c.thread_id IS NOT NULL
+   OR NOT EXISTS (SELECT 1 FROM loops.active_turns LIMIT 1)

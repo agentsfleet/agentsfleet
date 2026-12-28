@@ -194,7 +194,8 @@ WITH scope AS MATERIALIZED (
             (SELECT ri.status = $33 FROM removed_inbox ri WHERE ri.id = loops.done_turns.id) AS closed,
             fleet_id, id AS turn_id, workspace_id, actor, kind AS event_type,
             status, token_count, wall_ms, failure_reason, failure_detail,
-            resumes_turn_id, durable_task_id, created_at, settled_at AS updated_at
+            resumes_turn_id, durable_task_id, created_at, settled_at AS updated_at,
+            request_json
 ), task_preview AS (
   SELECT a.reply_provider, a.reply_address, (a.status = $33) AS closed,
          a.fleet_id, a.id AS turn_id, a.workspace_id, a.actor, a.kind AS event_type,
@@ -203,7 +204,8 @@ WITH scope AS MATERIALIZED (
          CASE WHEN a.status = $33 THEN $29::bigint ELSE NULL END AS wall_ms,
          CASE WHEN a.status = $33 THEN $30::text ELSE NULL END AS failure_reason,
          CASE WHEN a.status = $33 THEN $31::text ELSE NULL END AS failure_detail,
-         a.resumes_turn_id, a.durable_task_id, a.created_at, now() AS updated_at
+         a.resumes_turn_id, a.durable_task_id, a.created_at, now() AS updated_at,
+         a.request_json
   FROM loops.active_turns a
   JOIN moved m ON m.durable_task_id IS NOT NULL
     AND a.id = m.turn_id AND a.fleet_id = m.fleet_id AND a.run_fence = m.fencing_token
@@ -279,6 +281,17 @@ SELECT
       SELECT 1 FROM runner.checkpoint_heads h WHERE h.turn_id = p.turn_id
     ) AS has_checkpoint_head,
     (SELECT reply_provider FROM settled) AS reply_provider,
+    COALESCE(
+      (SELECT request_json::text FROM settled),
+      CASE WHEN EXISTS (SELECT 1 FROM moved) THEN (
+        SELECT dt_req.request_json::text
+          FROM loops.done_turns dt_req
+         WHERE dt_req.id = p.turn_id
+           AND dt_req.fleet_id = p.fleet_id
+           AND dt_req.workspace_id = p.workspace_id
+      ) END
+    ) AS turn_request_json,
+    COALESCE(fp.memory_publishes_workspace, false) AS memory_publishes_workspace,
     (SELECT id FROM owed) AS owed_id,
     (SELECT tool_calls::text FROM saved_trace) AS resolved_tool_calls,
     CASE WHEN tk.input_tokens <= $44::bigint THEN tk.input_tokens::bigint END
@@ -335,6 +348,7 @@ CROSS JOIN LATERAL (
     WHERE u.run_id = $1
 ) tk
 LEFT JOIN probe p ON true
+LEFT JOIN fleet.fleets fp ON fp.id = p.fleet_id
 LEFT JOIN closed c ON true
 LEFT JOIN fleet.fleets f ON f.id = c.fleet_id
 LEFT JOIN fleet.tasks dt ON dt.id = c.durable_task_id AND dt.fleet_id = c.fleet_id AND dt.workspace_id = c.workspace_id

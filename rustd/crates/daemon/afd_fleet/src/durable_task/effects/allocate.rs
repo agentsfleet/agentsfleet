@@ -15,10 +15,9 @@ use af_wire::durable_task::{DurableTaskEffectInput, PUBLICATION_TIME};
 use sqlx::{PgConnection, types::Json};
 
 #[derive(sqlx::FromRow)]
-struct PublicationContext {
-    target: Json<BoundPr>,
-    input_sequence: i64,
+struct PublicationReadiness {
     accepted_item: bool,
+    free: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -67,14 +66,9 @@ pub(super) async fn reserve(
         return Ok((effect, true));
     }
     let owned = execution::on_current(&mut tx, current, &input.durable_task).await?;
-    let target = publication_context(&mut tx, &owned, input).await?;
+    let bound_pr = publication_context(&mut tx, &owned, &task, &source_item, input).await?;
     let id = tasks.runs.entropy().uuid7(clock::now())?;
-    let ordinal: i64 = sqlx::query_scalar(include_str!("sql/cursor.sql"))
-        .bind(&task)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(query("allocate native effect ordinal"))?;
-    sqlx::query(include_str!("sql/insert.sql"))
+    let effect: Effect = sqlx::query_as(include_str!("sql/insert.sql"))
         .bind(&id)
         .bind(&task)
         .bind(&owned.current.fleet_id)
@@ -91,30 +85,29 @@ pub(super) async fn reserve(
             owned.snapshot.context.stop_generation,
             "stop_generation",
         )?)
-        .bind(ordinal)
         .bind(&operation)
-        .bind(target.input_sequence)
+        .bind(row::sql_counter(
+            owned.snapshot.context.input_sequence,
+            "input sequence",
+        )?)
         .bind(&input.expected_head)
         .bind(&input.tested_tree)
         .bind(digest)
         .bind(PUBLICATION_TIME.as_secs_f64())
         .bind(
-            i64::try_from(target.target.repository_id)
+            i64::try_from(bound_pr.repository_id)
                 .map_err(|_overflow| DurableTaskRefusal::InvalidTarget)?,
         )
         .bind(
-            i64::try_from(target.target.installation_id)
+            i64::try_from(bound_pr.installation_id)
                 .map_err(|_overflow| DurableTaskRefusal::InvalidTarget)?,
         )
         // Prepared, with its private target, in the same row as the request.
         .bind("prepared")
-        .bind(target.target)
-        .execute(&mut *tx)
+        .bind(Json(bound_pr))
+        .fetch_one(&mut *tx)
         .await
         .map_err(query("persist immutable publication intent"))?;
-    let effect = existing(&mut tx, &task, &operation)
-        .await?
-        .ok_or(DurableTaskRefusal::NotFound)?;
     tx.commit()
         .await
         .map_err(query("commit publication intent before remote writes"))?;
@@ -135,48 +128,42 @@ async fn existing(
         .map_err(query("read immutable effect operation"))
 }
 
-async fn publication_context(
+async fn publication_context<'a>(
     connection: &mut PgConnection,
-    owned: &execution::Owned,
+    owned: &'a execution::Owned,
+    task: &Uuid7,
+    source_item: &Uuid7,
     input: &DurableTaskEffectInput,
-) -> Result<PublicationContext> {
-    if matches!(
-        owned.snapshot.context.target,
-        af_wire::durable_task::DurableTaskTarget::ApiOnly
-    ) {
-        return Err(DurableTaskRefusal::InvalidTarget.into());
-    }
-    let task = guard::wire(&input.durable_task.durable_task_id)?;
-    let source_item = guard::wire(&input.source_item_id)?;
-    let target: PublicationContext = sqlx::query_as(include_str!("sql/target.sql"))
-        .bind(&task)
-        .bind(&source_item)
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(query("read native publication target"))?;
-    if !target.accepted_item
-        || row::counter(target.input_sequence, "input sequence")? != input.covered_input_sequence
+) -> Result<&'a BoundPr> {
+    let bound_pr = owned
+        .snapshot
+        .bound_pr
+        .as_deref()
+        .ok_or(DurableTaskRefusal::InvalidTarget)?;
+    if owned.snapshot.context.input_sequence != input.covered_input_sequence
         || owned.snapshot.context.covered_input_sequence != input.covered_input_sequence
-        || target.target.head != input.expected_head
+        || bound_pr.head != input.expected_head
     {
         return Err(DurableTaskRefusal::StaleState.into());
     }
-    crate::durable_task::Github::hold_authority(
-        connection,
-        &owned.scope,
-        target.target.installation_id,
-    )
-    .await?;
-    let free: bool = sqlx::query_scalar(include_str!("sql/available.sql"))
-        .bind(&task)
+    let readiness: PublicationReadiness = sqlx::query_as(include_str!("sql/target.sql"))
+        .bind(task)
+        .bind(source_item)
+        .bind(&owned.scope.fleet_id)
+        .bind(&owned.scope.workspace_id)
         .bind("prepared")
         .bind("issued")
         .bind("unknown")
         .fetch_one(&mut *connection)
         .await
-        .map_err(query("check unresolved publication barrier"))?;
-    if !free {
+        .map_err(query("check publication target readiness"))?;
+    if !readiness.accepted_item {
+        return Err(DurableTaskRefusal::StaleState.into());
+    }
+    crate::durable_task::Github::hold_authority(connection, &owned.scope, bound_pr.installation_id)
+        .await?;
+    if !readiness.free {
         return Err(DurableTaskRefusal::EffectUncertain.into());
     }
-    Ok(target)
+    Ok(bound_pr)
 }

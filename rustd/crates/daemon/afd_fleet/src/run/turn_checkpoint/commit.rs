@@ -15,12 +15,9 @@ use super::{
     row::Plan,
     transaction,
 };
-use crate::{
-    Result,
-    durable_task::checkpoint,
-    error::query,
-    run::{Runs, save_ceilings},
-};
+use crate::{Result, durable_task::checkpoint, error::query, run::Runs};
+use afd_api_wire::activity::{FleetActivity, SAVE_REFUSED_FOR_SIZE, SAVE_RESUMED, SaveScope};
+use afd_turns::view::activity::{EVENT_TYPE_ACTIVITY, record_on};
 
 // Correlation IDs, tagged answer and run metadata have a fixed bounded envelope.
 const READ_ENVELOPE_BYTES: usize = 2048;
@@ -35,28 +32,41 @@ pub(super) async fn publish(
     let mut connection = transaction::acquire(runs.pool()).await?;
     let mut owner = TurnRunGuard::lock(runs, &mut connection, run).await?;
     let head = allocation::head(&mut owner).await?;
-    let plan = Plan::load(&mut owner, &guard::id(&checkpoint.checkpoint_id)?).await?;
+    let mut plan = Plan::load(&mut owner, &guard::id(&checkpoint.checkpoint_id)?).await?;
     let pin = pins::exact(&mut owner, checkpoint).await?;
     validate(&owner, &plan, &pin, body.root, body.folds)?;
     if plan.ready {
         if plan.manifest_root.as_deref() != Some(body.manifest) || plan.folds()? != body.folds {
             return Err(TurnCheckpointRefusal::Conflict.into());
         }
-    } else {
-        pending(store, &mut owner, &plan, &pin, head, body).await?;
+        owner.check_live(pin.checked_at)?;
+        let response = TurnCheckpointResponse::Committed(Box::new(plan.descriptor(&owner)?));
+        owner.commit_checked().await?;
+        transaction::recycle(connection);
+        return Ok(response);
     }
-    let saved = Plan::load(&mut owner, &plan.id).await?;
-    let response = TurnCheckpointResponse::Committed(Box::new(saved.descriptor(&owner)?));
-    let resumption = save_ceilings::Saver {
-        workspace: &owner.current.workspace_id,
-        fleet: &owner.current.fleet_id,
-        scope: afd_api_wire::activity::SaveScope::Turn,
-        task: None,
-    };
-    let told = resumption.resumed(&mut owner.tx).await?;
-    owner.commit().await?;
-    transaction::recycle(connection);
-    told.announce_on(&runs.streams()).await;
+    let save_refusal_open = pending(store, &mut owner, &plan, &pin, head, body).await?;
+    plan.manifest_root = Some(body.manifest.to_owned());
+    let response = TurnCheckpointResponse::Committed(Box::new(plan.descriptor(&owner)?));
+    if save_refusal_open {
+        let told = record_on(
+            &mut owner.tx,
+            &owner.current.workspace_id,
+            &owner.current.fleet_id,
+            FleetActivity::SaveResumed {
+                scope: SaveScope::Turn,
+                durable_task_id: None,
+            },
+        )
+        .await
+        .map_err(query("record a save resumed after a refusal for size"))?;
+        owner.commit().await?;
+        transaction::recycle(connection);
+        told.announce_on(&runs.streams()).await;
+    } else {
+        owner.commit_checked().await?;
+        transaction::recycle(connection);
+    }
     Ok(response)
 }
 
@@ -130,40 +140,57 @@ async fn readable(
     Ok(())
 }
 
-async fn write(
+#[derive(sqlx::FromRow)]
+struct Published {
+    committed_count: i64,
+    swapped_count: i64,
+    released_count: i64,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
+    save_refusal_open: bool,
+}
+
+impl Published {
+    fn verify_applied(&self) -> Result<()> {
+        if self.committed_count == 1 && self.swapped_count == 1 && self.released_count == 1 {
+            Ok(())
+        } else {
+            Err(TurnCheckpointRefusal::Conflict.into())
+        }
+    }
+}
+
+async fn write_and_publish(
     owner: &mut TurnRunGuard<'_>,
-    id: &Uuid7,
+    plan: &Plan,
+    pin: &pins::Pin,
     sealed: &root::Sealed,
     manifest: &str,
     covered: (&[Uuid7], &[FoldRef]),
-) -> Result<()> {
+) -> Result<Published> {
     let sequences: Vec<_> = covered.1.iter().map(|fold| fold.sequence).collect();
-    // The plan row is held `FOR UPDATE` and proved pending, so this always
-    // writes it.
-    sqlx::query(include_str!("sql/commit.sql"))
-        .bind(id)
+    sqlx::query_as(include_str!("sql/publish.sql"))
+        .bind(&plan.id)
         .bind(manifest)
         .bind(covered.0)
         .bind(sequences)
         .bind(sealed.nonce.as_slice())
         .bind(&sealed.bytes)
-        .execute(&mut *owner.tx)
-        .await
-        .map_err(query("seal complete private turn root and folded prefix"))?;
-    Ok(())
-}
-
-async fn swap(owner: &mut TurnRunGuard<'_>, plan: &Plan) -> Result<()> {
-    // The turn row is held `FOR NO KEY UPDATE` and its head proved equal to the
-    // expected head, so the swap always moves it.
-    sqlx::query(include_str!("sql/head_swap.sql"))
         .bind(&owner.current.turn_id)
-        .bind(&plan.id)
         .bind(&plan.expected_head_id)
-        .execute(&mut *owner.tx)
+        .bind(&pin.id)
+        .bind(&owner.current.id)
+        .bind(owner.current.fence)
+        .bind(&owner.current.fleet_id)
+        .bind(EVENT_TYPE_ACTIVITY)
+        .bind(SAVE_REFUSED_FOR_SIZE)
+        .bind(SAVE_RESUMED)
+        .bind(SaveScope::Turn.as_str())
+        .fetch_one(&mut *owner.tx)
         .await
-        .map_err(query("compare and swap complete turn recovery head"))?;
-    Ok(())
+        .map_err(query(
+            "seal private turn root, swap head and release writer pin",
+        ))
 }
 
 /// What one commit publishes: the private root, its manifest digest and the
@@ -210,7 +237,7 @@ async fn pending(
     pin: &pins::Pin,
     head: Option<Uuid7>,
     body: &Publication<'_>,
-) -> Result<()> {
+) -> Result<bool> {
     if plan.abandoned || head != plan.expected_head_id {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
@@ -221,12 +248,11 @@ async fn pending(
     let ids = folds::validate(owner, body.folds, Some((&writer, fence))).await?;
     let sealed = root::seal(store, owner, plan, body.root).await?;
     readable(owner, plan, pin, body.root, (body.manifest, body.folds)).await?;
-    let now = owner.fresh().await?;
-    custody_at(owner, plan, pin, now)?;
-    write(owner, &plan.id, &sealed, body.manifest, (&ids, body.folds)).await?;
-    swap(owner, plan).await?;
-    let released_at = pins::release(owner, pin).await?;
-    custody_at(owner, plan, pin, released_at)
+    let published =
+        write_and_publish(owner, plan, pin, &sealed, body.manifest, (&ids, body.folds)).await?;
+    published.verify_applied()?;
+    custody_at(owner, plan, pin, published.checked_at)?;
+    Ok(published.save_refusal_open)
 }
 
 fn custody_at(
@@ -240,4 +266,31 @@ fn custody_at(
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Published;
+
+    fn row(committed_count: i64, swapped_count: i64, released_count: i64) -> Published {
+        Published {
+            committed_count,
+            swapped_count,
+            released_count,
+            checked_at: jiff::Timestamp::UNIX_EPOCH,
+            save_refusal_open: false,
+        }
+    }
+
+    #[test]
+    fn verify_applied_requires_all_three_writes() -> crate::Result<()> {
+        row(1, 1, 1).verify_applied()?;
+        for bad in [row(0, 1, 1), row(1, 0, 1), row(1, 1, 0)] {
+            assert!(
+                bad.verify_applied()
+                    .is_err_and(|err| err.code() == af_core::error_code::RUN_CHECKPOINT_CONFLICT)
+            );
+        }
+        Ok(())
+    }
 }

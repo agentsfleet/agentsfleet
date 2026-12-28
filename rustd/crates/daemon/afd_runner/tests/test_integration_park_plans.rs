@@ -2,7 +2,7 @@
 //! `afd_db/schema/1820` builds for it, under the generic plan a prepared statement
 //! settles on.
 //!
-//! sqlx prepares `CLEAR_DROPPED_PARKS` once per connection, and Postgres may
+//! sqlx prepares `RECONCILE_PARKS` once per connection, and Postgres may
 //! then plan it once for every runner. A partial index serves that plan only
 //! when the statement's own predicate implies the index's whatever the binds
 //! are, which `park_expires_at IS NOT NULL`, a literal in both, does. An index
@@ -31,7 +31,7 @@ use afd_db::config::DbRole;
 use afd_db::test_util::{FIXTURE_HTTP_EGRESS, TenantSeed, TestDatabase, mint_id};
 use afd_db::{Db, Migrator};
 use afd_runner::connections::test_util::{MS_PER_SEC, REAP_EXPIRED, REAP_SUPERSEDED};
-use afd_runner::sql::parked::CLEAR_DROPPED_PARKS;
+use afd_runner::sql::parked::RECONCILE_PARKS;
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 use serde_json::Value;
@@ -102,15 +102,16 @@ const FORCE_GENERIC: &str = "SET LOCAL plan_cache_mode = force_generic_plan";
 
 /// The reconcile's text prepared with the types sqlx binds it with: the
 /// runner and the listed fleets as uuids, the beat interval as an interval,
-/// and whether the beat is closing.
-const PREPARE_CLEAR: &str = "PREPARE clear_dropped_parks (uuid, uuid[], interval, boolean) AS ";
+/// whether the beat is closing, and the active fleet status text.
+const PREPARE_RECONCILE: &str =
+    "PREPARE reconcile_parks (uuid, uuid[], interval, boolean, text) AS ";
 
 /// Its plan. The values are placeholders a generic plan never reads.
-const EXPLAIN_CLEAR: &str = "EXPLAIN EXECUTE clear_dropped_parks \
-('01890a5d-ac96-774b-bcce-b302099a80a1', '{}', '10 seconds', false)";
+const EXPLAIN_RECONCILE: &str = "EXPLAIN EXECUTE reconcile_parks \
+('01890a5d-ac96-774b-bcce-b302099a80a1', '{}', '10 seconds', false, 'active')";
 
 /// Drops the prepared text, which outlives the transaction.
-const DEALLOCATE_CLEAR: &str = "DEALLOCATE clear_dropped_parks";
+const DEALLOCATE_RECONCILE: &str = "DEALLOCATE reconcile_parks";
 
 /// Runs one statement that returns nothing worth reading. Every text is this
 /// file's own constant, never input.
@@ -168,10 +169,10 @@ async fn generic_plan(db: &Db, tenant: &Uuid7, spread: (i32, i32, i32)) -> Strin
     run(&mut connection, FORCE_GENERIC).await;
     run(
         &mut connection,
-        &format!("{PREPARE_CLEAR}{CLEAR_DROPPED_PARKS}"),
+        &format!("{PREPARE_RECONCILE}{RECONCILE_PARKS}"),
     )
     .await;
-    let plan = sqlx::raw_sql(AssertSqlSafe(EXPLAIN_CLEAR))
+    let plan = sqlx::raw_sql(AssertSqlSafe(EXPLAIN_RECONCILE))
         .fetch_all(&mut *connection)
         .await
         .expect("the reconcile must be explainable")
@@ -179,7 +180,7 @@ async fn generic_plan(db: &Db, tenant: &Uuid7, spread: (i32, i32, i32)) -> Strin
         .map(|row| row.try_get::<String, _>(0).expect("a plan line is text"))
         .collect::<Vec<_>>()
         .join("\n");
-    run(&mut connection, DEALLOCATE_CLEAR).await;
+    run(&mut connection, DEALLOCATE_RECONCILE).await;
     run(&mut connection, "ROLLBACK").await;
     plan
 }

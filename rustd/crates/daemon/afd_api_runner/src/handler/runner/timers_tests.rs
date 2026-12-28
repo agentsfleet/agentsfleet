@@ -182,11 +182,14 @@ fn a_refused_create_answers_its_own_status() {
         run_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1021"),
         lane_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1022"),
         fleet_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1022"),
+        fleet_name: "fixture-fleet".to_owned(),
+        fleet_status: "active".to_owned(),
         workspace_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1023"),
         tenant_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1024"),
         model: "fixture".to_owned(),
         turn_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1025"),
         actor: "fixture:operator".to_owned(),
+        reply: None,
     };
     for (refused, status) in [
         (afd_cron::Refused::Unheld, StatusCode::CONFLICT),

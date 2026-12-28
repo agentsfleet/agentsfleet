@@ -13,7 +13,6 @@ use crate::{
 use af_wire::{
     durable_task::{
         DurableTaskDisposition, DurableTaskEffectState, DurableTaskReport, DurableTaskState,
-        DurableTaskTarget,
     },
     report::{FailureClass, ReportRequest},
 };
@@ -155,19 +154,14 @@ async fn load_running_pr(
         workspace_id: current.workspace_id.clone(),
     };
     let snapshot = read::on(&mut tx, &scope, &durable_task_id).await?;
-    if snapshot.context.state != DurableTaskState::Running
-        || matches!(snapshot.context.target, DurableTaskTarget::ApiOnly)
-    {
+    let Some(target) = snapshot
+        .bound_pr
+        .as_deref()
+        .filter(|_| snapshot.context.state == DurableTaskState::Running)
+        .cloned()
+    else {
         return Ok(None);
-    }
-    let target: sqlx::types::Json<BoundPr> =
-        sqlx::query_scalar(include_str!("../sql/native_target.sql"))
-            .bind(&durable_task_id)
-            .bind(&scope.fleet_id)
-            .bind(&scope.workspace_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(query("read running task target for moved-head check"))?;
+    };
     let already_moved: bool = sqlx::query_scalar(include_str!("../sql/head_moved_in_run.sql"))
         .bind(&durable_task_id)
         .bind(run.run_id)
@@ -183,7 +177,7 @@ async fn load_running_pr(
         scope,
         durable_task_id,
         snapshot,
-        target.0,
+        target,
         already_moved,
     )))
 }
@@ -263,21 +257,11 @@ async fn snapshot(
     let mut tx = transaction::begin(&mut connection).await?;
     let owned = execution::load(&mut tx, run, &input.durable_task).await?;
     let stop = decision::goal(&mut tx, run, input, &owned.snapshot.context).await?;
-    let target = if matches!(owned.snapshot.context.target, DurableTaskTarget::ApiOnly) {
-        None
-    } else {
-        let target: sqlx::types::Json<BoundPr> =
-            sqlx::query_scalar(include_str!("../sql/native_target.sql"))
-                .bind(guard::wire(&input.durable_task.durable_task_id)?)
-                .bind(&owned.scope.fleet_id)
-                .bind(&owned.scope.workspace_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(query("read native report target"))?;
-        crate::durable_task::Github::hold_authority(&mut tx, &owned.scope, target.installation_id)
+    let target = owned.snapshot.bound_pr.as_deref().cloned();
+    if let Some(bound) = target.as_ref() {
+        crate::durable_task::Github::hold_authority(&mut tx, &owned.scope, bound.installation_id)
             .await?;
-        Some(target.0)
-    };
+    }
     tx.commit()
         .await
         .map_err(query("finish native report preparation"))?;

@@ -2,7 +2,8 @@
 -- Locks `loops.threads`, opens its oldest `loops.active_turns` turn, and reaps any lapsed predecessor attempt.
 WITH fleet AS MATERIALIZED (
   SELECT f.id, f.workspace_id, f.tenant_id, f.name, f.status, f.tenant_model_id, f.http_egress,
-         f.package_domains, f.memory_reads_workspace, f.memory_publishes_workspace
+         f.package_domains, f.memory_reads_workspace, f.memory_publishes_workspace,
+         placed.run_version AS host_run_version
   FROM fleet.fleets f
   JOIN runner.runners placed ON placed.id = $2
   WHERE f.id = $1 AND f.status = $11
@@ -133,6 +134,7 @@ WITH fleet AS MATERIALIZED (
   WHERE a.id = l.id
   RETURNING WITH (OLD AS prior)
             a.id, a.thread_id, a.workspace_id, a.actor, a.kind AS event_type,
+            a.producer, a.resumes_turn_id,
             a.request_json::text AS request_json, a.created_at, a.durable_task_id,
             a.durable_task_generation, a.sequence, a.reply_provider, a.reply_address, a.status,
             (EXISTS (SELECT 1 FROM runner.checkpoint_heads ch
@@ -244,6 +246,17 @@ SELECT won_lane.id AS thread_id, won_lane.thread_type, won_lane.parent_thread_id
                AND COALESCE(r.capability_report @> jsonb_build_object($8::text, true), false)
                AND r.decision_platform_model_id IS NOT NULL
           FROM runner.runners r WHERE r.id = $2) AS judged,
+       f.host_run_version,
+       a.producer,
+       a.resumes_turn_id,
+       CASE
+         WHEN a.resumes_turn_id IS NULL AND a.producer = $25::text THEN
+           COALESCE(
+             app.slack_person_allowed(a.workspace_id, a.actor, $26::text, $27::text, $28::text),
+             false
+           )
+         ELSE false
+       END AS slack_person_allowed,
        a.durable_task_id IS NULL AND CASE
          WHEN a.reply_provider IS NOT NULL THEN EXISTS (
            SELECT 1 FROM loops.active_turns w

@@ -62,8 +62,9 @@ pub const SETTLE_FOLDS: &str = include_str!("settle_folds.sql");
 /// from the fleet the run authorised. Two statements could return a binding
 /// belonging to a fleet the run does not name.
 ///
-/// `$1` run, `$2` runner, `$3` active status; the deadline is read on
-/// `statement_timestamp()`.
+/// `$1` run, `$2` runner, `$3` active status, `$4` vault restriction namespace,
+/// `$5` optional provider for prefetching `app.connections` external accounts;
+/// the deadline is read on `statement_timestamp()`.
 pub const SELECT_RUN_SCOPE_FOR_MINT: &str = include_str!("select_run_scope_for_mint.sql");
 
 /// Whether a workspace connected the external account a mint is about to

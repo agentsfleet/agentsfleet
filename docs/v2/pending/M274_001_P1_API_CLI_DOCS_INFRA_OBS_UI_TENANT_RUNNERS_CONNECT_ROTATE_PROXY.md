@@ -95,7 +95,7 @@ rotate (operational runbook, no overlap column):
 1. `docs/architecture/runner_protocol.md` and `playbooks/operations/runner_stream_tls/001_playbook.md`: stream listener, TLS certificate delivery, and private Fly routing.
 2. `rustd/crates/runner/afr_supervisor/src/config/stream.rs` and `rustd/crates/protocol/af_stream/src/tls/boring.rs`: runner trust roots and optional CA file.
 3. `rustd/crates/daemon/afd_fleet/src/run/sql/run/select_ledger_candidates.sql`, `rustd/crates/daemon/afd_fleet/src/run/sql/run/claim_ready_lane.sql`, `rustd/crates/daemon/afd_fleet/src/run/sql/run/assign_turn_head.sql`, and `rustd/crates/daemon/afd_fleet/src/run/sql/run/assign_inputs.sql`: claim queries, ownership filters, and live input folding.
-4. `rustd/crates/daemon/afd_runner/src/heartbeat/mod.rs` and `rustd/crates/daemon/afd_runner/src/sql/parked/select_parks_to_release.sql`: park reconciliation and heartbeat release lists.
+4. `rustd/crates/daemon/afd_runner/src/heartbeat/mod.rs` and `rustd/crates/daemon/afd_runner/src/sql/parked/reconcile_parks.sql`: park reconciliation and heartbeat release lists.
 5. `rustd/crates/daemon/afd_http/src/route/runner_ops.rs` and `rustd/crates/daemon/afd_api_operator/src/handler/operator/tenant_runners.rs`: tenant runner routes and `runner:tenant` guard.
 6. `rustd/crates/daemon/afd_fleet/src/durable_task/decision/dispatch.rs` and `rustd/crates/runner/afr_supervisor/src/verbs/decision/mod.rs`: unproxied durable-task decision calls behind Open Blocker 1.
 7. `rustd/crates/daemon/afd_billing/src/price/rate.rs`: runtime billing under `Posture::SelfManaged` and `Posture::Platform`.

@@ -153,6 +153,8 @@ mod test_integration_runner_views;
 mod test_integration_runner_views_malformed;
 #[path = "test_integration_rw_checkpoint_locks.rs"]
 mod test_integration_rw_checkpoint_locks;
+#[path = "test_integration_standing_projection_cost.rs"]
+mod test_integration_standing_projection_cost;
 mod test_integration_statements;
 #[path = "test_integration_steer_admitted_stamp.rs"]
 mod test_integration_steer_admitted_stamp;
@@ -163,6 +165,8 @@ mod test_integration_terminal_redelivery;
 mod test_integration_unanswered_notice;
 #[path = "test_integration_usage_report.rs"]
 mod test_integration_usage_report;
+#[path = "test_integration_usage_report_cost.rs"]
+mod test_integration_usage_report_cost;
 #[path = "test_integration_wall_counters.rs"]
 mod test_integration_wall_counters;
 #[path = "verdict_matrix.rs"]

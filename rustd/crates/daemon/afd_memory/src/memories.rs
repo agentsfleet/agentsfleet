@@ -218,7 +218,9 @@ impl Memories {
 
     /// Writes on the caller's transaction, locking grants until its commit.
     ///
-    /// The transaction starts under the API role and resumes that role after writing.
+    /// The transaction starts under the API role; when any delta is admitted,
+    /// `write` switches to `memory_runtime` via `SET LOCAL ROLE` for the upsert
+    /// and restores `api_runtime` before returning.
     ///
     /// # Errors
     /// Refuses missing fleets and database failures. The caller must roll back on failure.
@@ -236,6 +238,9 @@ impl Memories {
 
     /// Writes on a transaction that already locked `fleet`'s grants via
     /// [`Self::lock_capture_on`], avoiding a second fleet row lock.
+    ///
+    /// When any delta is admitted, switches to `memory_runtime` for the write
+    /// and restores `api_runtime` before returning.
     ///
     /// # Errors
     /// Reports database failures. The caller must roll back on failure.

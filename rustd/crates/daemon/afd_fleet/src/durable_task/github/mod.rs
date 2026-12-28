@@ -15,9 +15,10 @@ use std::borrow::Cow;
 use af_core::clock;
 use af_wire::{credentials::MintCredentialRequest, durable_task::DurableTaskEffectInput};
 use afd_api_wire::access::namespace;
+use afd_app::Provider;
 
 use super::DurableTaskRun;
-use crate::{Result, policy::access::is_restricted_on, run::RunService};
+use crate::{Result, run::RunService};
 
 pub(in crate::durable_task) use http::{Reader, Session};
 pub(in crate::durable_task) use preflight::LiveHead;
@@ -46,20 +47,19 @@ impl Github {
         scope: &super::DurableTaskScope,
         installation: u64,
     ) -> Result<()> {
-        let tenant_id: af_core::id::Uuid7 = sqlx::query_scalar(include_str!(
-            "../../run/sql/run/select_workspace_tenant.sql"
-        ))
-        .bind(&scope.workspace_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(crate::error::query(
-            "resolve workspace tenant for task authority",
-        ))?
-        .ok_or(super::DurableTaskRefusal::InvalidTarget)?;
-        if is_restricted_on(connection, &scope.fleet_id, namespace::VAULT, "github").await?
-            || !crate::run::Runs::hold_install_on(connection, &tenant_id, &installation.to_string())
-                .await?
-        {
+        let held: Option<String> =
+            sqlx::query_scalar(include_str!("../../run/sql/run/hold_github_authority.sql"))
+                .bind(&scope.workspace_id)
+                .bind(Provider::GitHub.id())
+                .bind(installation.to_string())
+                .bind(&scope.fleet_id)
+                .bind(namespace::VAULT)
+                .fetch_optional(connection)
+                .await
+                .map_err(crate::error::query(
+                    "hold GitHub installation authority for durable task",
+                ))?;
+        if held.is_none() {
             return Err(super::DurableTaskRefusal::InvalidTarget.into());
         }
         Ok(())
@@ -102,23 +102,10 @@ impl Github {
         &self,
         scope: &super::DurableTaskScope,
     ) -> Result<Session<'_>> {
-        let credential = self
+        let (credential, installation) = self
             .plane
             .mint_durable_task_reader_for_scope(scope, clock::now())
             .await?;
-        let mut connection = self.plane.runs.pool().acquire().await?;
-        let tenant_id: af_core::id::Uuid7 = sqlx::query_scalar(include_str!(
-            "../../run/sql/run/select_workspace_tenant.sql"
-        ))
-        .bind(&scope.workspace_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(crate::error::query(
-            "resolve workspace tenant for task session",
-        ))?
-        .ok_or(super::DurableTaskRefusal::InvalidTarget)?;
-        drop(connection);
-        let installation = self.tenant_installation(&tenant_id).await?;
         Ok(Session::new(&self.client, credential, installation, true))
     }
 
@@ -126,10 +113,10 @@ impl Github {
         let request = MintCredentialRequest {
             run_id: Cow::Borrowed(run.run_id.as_str()),
             fencing_token: run.fencing_token,
-            app: Cow::Borrowed("github"),
+            app: Cow::Borrowed(Provider::GitHub.id()),
             scope: None,
         };
-        let credential = match access {
+        let (credential, installation) = match access {
             Access::Read => {
                 self.plane
                     .mint_durable_task_reader(run.runner_id, &request, clock::now())
@@ -141,41 +128,11 @@ impl Github {
                     .await?
             }
         };
-        let scope = self
-            .plane
-            .runs
-            .mint_scope(run.runner_id, run.run_id, run.fencing_token)
-            .await?
-            .ok_or(super::DurableTaskRefusal::StaleState)?;
-        let installation = self.tenant_installation(&scope.tenant_id).await?;
         Ok(Session::new(
             &self.client,
             credential,
             installation,
             matches!(access, Access::Read),
         ))
-    }
-
-    async fn tenant_installation(&self, tenant_id: &af_core::id::Uuid7) -> Result<u64> {
-        let handle = self
-            .plane
-            .vault
-            .tenant_load_with_kind(tenant_id, "github")
-            .await?
-            .filter(|opened| opened.kind == afd_vault::Kind::Connection)
-            .ok_or(super::DurableTaskRefusal::InvalidTarget)?;
-        let handle: serde_json::Value = serde_json::from_slice(handle.bytes.expose())
-            .map_err(af_core::json::Unreadable::from)?;
-        let installation = afd_credential::credential::github::installation(&handle)
-            .ok_or(super::DurableTaskRefusal::InvalidTarget)?;
-        if !self
-            .plane
-            .runs
-            .holds_install(tenant_id, "github", &installation.to_string())
-            .await?
-        {
-            return Err(super::DurableTaskRefusal::InvalidTarget.into());
-        }
-        Ok(installation)
     }
 }

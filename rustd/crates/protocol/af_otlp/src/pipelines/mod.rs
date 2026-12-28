@@ -59,6 +59,10 @@ pub const SPAN_BATCH: usize = 512;
 // limit: TE02
 pub const SPAN_SEND_EVERY: Duration = Duration::from_secs(5);
 
+/// How often the log batch processor sends what it holds (matches [`SPAN_SEND_EVERY`]).
+// limit: TE02
+pub const LOG_SEND_EVERY: Duration = Duration::from_secs(5);
+
 /// How often the metric reader collects and exports.
 ///
 /// Grafana Cloud bills each series by its samples per minute and includes one

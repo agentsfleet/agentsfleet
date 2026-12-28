@@ -4,7 +4,10 @@
 //! reports can start and steer tasks. Automated events can start work or reuse
 //! an active PR target. Target reads precede the transaction that binds the task.
 
-use super::{DurableTaskRun, DurableTasks, PreparedPlan, accept, guard, transaction};
+use super::{
+    DurableTaskBindings, DurableTaskRun, DurableTaskScope, DurableTasks, PreparedPlan, accept,
+    guard, transaction,
+};
 use crate::Result;
 use af_wire::durable_task::{
     DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskBindingsResponse,
@@ -12,6 +15,11 @@ use af_wire::durable_task::{
 };
 
 mod preparation;
+
+enum Preflight {
+    Replayed(Box<DurableTaskBindings>),
+    Ready(DurableTaskScope),
+}
 
 pub(super) async fn accept(
     tasks: &DurableTasks,
@@ -27,38 +35,52 @@ pub(super) async fn accept(
         digest,
         items: Vec::new(),
     };
-    if let Some(accepted) = accept::existing(tasks, run, &plan).await? {
-        return Ok(response(accepted));
-    }
-    preflight_source(tasks, run, &plan, &input.items).await?;
+    let scope = match preflight(tasks, run, &plan, &input.items).await? {
+        Preflight::Replayed(accepted) => return Ok(response(*accepted)),
+        Preflight::Ready(scope) => scope,
+    };
     for item in &input.items {
         plan.items
             .push(preparation::prepare(tasks, run, item).await?);
     }
-    Ok(response(accept::bind(tasks, run, &plan).await?))
+    Ok(response(
+        accept::bind_with_scope(tasks, run, &plan, scope).await?,
+    ))
 }
 
-/// Proves the source turn is held by the run and allowed to start or steer tasks,
-/// before any remote target read.
-async fn preflight_source(
+/// Checks for a saved replay receipt, and otherwise proves the source turn is
+/// held by the run and allowed to start or steer tasks, in one shared-lock
+/// transaction before any remote target read.
+async fn preflight(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     plan: &PreparedPlan,
     items: &[DurableTaskBindingItem],
-) -> Result<()> {
+) -> Result<Preflight> {
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
-    let current = guard::run(&mut tx, run).await?;
-    let source = accept::source::lock(&mut tx, run, &current, plan).await?;
+    let current = guard::replay_run(&mut tx, run).await?;
+    if let Some(accepted) = accept::replay::read(&mut tx, &current, plan).await? {
+        tx.commit()
+            .await
+            .map_err(crate::error::query("finish task binding replay"))?;
+        transaction::recycle(connection);
+        return Ok(Preflight::Replayed(Box::new(accepted)));
+    }
+    let source = accept::source::read(&mut tx, &current, &plan.source_turn_id).await?;
+    accept::source::check_assignment(&source, run, &current, &plan.source_turn_id)?;
     accept::source::check(&source, items.iter().map(DurableTaskBindingItem::action))?;
     tx.commit()
         .await
         .map_err(crate::error::query("finish task binding preflight"))?;
     transaction::recycle(connection);
-    Ok(())
+    Ok(Preflight::Ready(DurableTaskScope {
+        fleet_id: current.fleet_id,
+        workspace_id: current.workspace_id,
+    }))
 }
 
-fn response(accepted: super::DurableTaskBindings) -> DurableTaskBindingsResponse<'static> {
+fn response(accepted: DurableTaskBindings) -> DurableTaskBindingsResponse<'static> {
     DurableTaskBindingsResponse {
         replayed: accepted.replayed,
         execution_deadline: accepted.execution_deadline,

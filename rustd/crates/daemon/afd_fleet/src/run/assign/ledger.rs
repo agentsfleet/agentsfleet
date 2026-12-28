@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 use sqlx::Connection as _;
 
-use super::claim::commit_head_turn;
+use super::claim::{ClaimOutcome, commit_head_turn};
 use super::row::HeadTurn;
 use super::{PollCost, started};
 use crate::error::{Result, query};
@@ -54,15 +54,20 @@ impl Runs {
         };
         let parked: Vec<&Uuid7> = parked.iter().collect();
         let mut connection = self.pool().acquire().await?;
-        if recovery.is_none()
-            && let Some(acquired) = self
+        if recovery.is_none() {
+            match self
                 .claim_ready_lane(&mut connection, runner, &parked, hint.as_ref())
                 .await?
-        {
-            cost.candidates_scanned = 1;
-            producers::fleet::run_started(started(acquired.kind));
-            affinity::count_resumed(&acquired);
-            return Ok(Some(acquired));
+            {
+                ClaimOutcome::Claimed(acquired) => {
+                    cost.candidates_scanned = 1;
+                    producers::fleet::run_started(started(acquired.kind));
+                    affinity::count_resumed(&acquired);
+                    return Ok(Some(*acquired));
+                }
+                ClaimOutcome::EmptyQueue => return Ok(None),
+                ClaimOutcome::Fallback => {}
+            }
         }
         let after = recovery.as_ref().and_then(|scan| scan.after.as_ref());
         let candidates: Vec<Candidate> = sqlx::query_as(queue::SELECT_CANDIDATES)
@@ -143,6 +148,10 @@ impl Runs {
             .bind(af_core::lane::lane_type::CHAT)
             .bind(af_core::lane::lane_type::TASK)
             .bind(af_core::lane::status::RUNNING)
+            .bind(afd_turns::Producer::SlackMention.as_str())
+            .bind(afd_app::Provider::Slack.id())
+            .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
+            .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;

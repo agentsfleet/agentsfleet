@@ -12,6 +12,15 @@ fn restrictions_separate_vault_and_mcp_namespaces() {
     assert!(!restrictions.is_vault_restricted("notion-mcp"));
     assert!(restrictions.is_mcp_restricted("notion-mcp"));
     assert!(!restrictions.is_mcp_restricted("github"));
+
+    let mut inserted = Restrictions::default();
+    inserted.insert("vault", "github".to_owned());
+    inserted.insert("mcp", "notion-mcp".to_owned());
+    inserted.insert("unknown", "ignored".to_owned());
+    assert!(inserted.is_vault_restricted("github"));
+    assert!(inserted.is_mcp_restricted("notion-mcp"));
+    assert!(!inserted.is_vault_restricted("ignored"));
+    assert!(!inserted.is_mcp_restricted("ignored"));
 }
 
 #[test]

@@ -29,6 +29,7 @@
 mod authority;
 mod cases;
 mod claims;
+mod cost;
 mod renewal;
 mod rotation;
 mod write_gate;

@@ -24,7 +24,8 @@ use af_wire::durable_task::{
 };
 use afd_api_wire::activity::SaveScope;
 use afd_turns::view::activity::Announcement;
-use sqlx::{PgConnection, Postgres, Transaction, types::Json};
+use jiff_sqlx::ToSqlx as _;
+use sqlx::{PgConnection, Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::durable_task) async fn register(
@@ -91,8 +92,14 @@ async fn registered(
         .filter(|object| object.verified || object.own(plan))
         .map(|object| object.id.clone())
         .collect();
-    attach(connection, plan, &eligible).await?;
-    super::transfer::protect(connection, &eligible, pin, tasks.times().orphan_seconds()).await?;
+    attach_and_protect(
+        connection,
+        plan,
+        &eligible,
+        pin,
+        tasks.times().orphan_seconds(),
+    )
+    .await?;
     let mut by_content: BTreeMap<_, _> = objects
         .into_iter()
         .map(|object| (object.content_identity.clone(), object))
@@ -292,44 +299,47 @@ async fn reserve(
     if new.is_empty() {
         return Ok(Ok(Vec::new()));
     }
-    let inserted: Vec<Object> = sqlx::query_as(super::OBJECTS_INSERT)
-        .bind(Json(new))
-        .bind(&plan.workspace_id)
-        .bind(&plan.id)
-        .bind(&plan.owner_run_id)
-        .bind(plan.owner_fence)
-        .bind(storage.bucket_reference())
-        .bind(tasks.times().orphan_seconds())
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(query("allocate one nonce per missing object"))?;
-    sqlx::query(super::PLAN_BYTES)
-        .bind(&plan.id)
-        .bind(new_bytes)
-        .execute(&mut *connection)
-        .await
-        .map_err(query("account checkpoint's unique upload allowance"))?;
+    let inserted = super::allocate_objects(
+        connection,
+        &plan.workspace_id,
+        (&plan.id, &plan.owner_run_id, plan.owner_fence),
+        storage.bucket_reference(),
+        tasks.times().orphan_seconds(),
+        new,
+        new_bytes,
+    )
+    .await?;
     Ok(Ok(inserted))
 }
 
-pub(super) async fn attach(
+pub(super) async fn attach_and_protect(
     connection: &mut PgConnection,
     plan: &Plan,
     objects: &[Uuid7],
+    pin: &Pin,
+    orphan_seconds: i32,
 ) -> Result<()> {
-    sqlx::query(include_str!("sql/objects_attach.sql"))
-        .bind(objects)
-        .bind(&plan.workspace_id)
-        .bind((plan.mode()? == CheckpointMode::Incremental).then_some(&plan.id))
-        .bind(if plan.mode()? == CheckpointMode::RetainBase {
-            plan.base_id.as_ref()
-        } else {
-            None
-        })
-        .execute(connection)
-        .await
-        .map_err(query(
-            "protect registered objects with owner-scoped references",
-        ))?;
+    let mode = plan.mode()?;
+    let checked_at: jiff_sqlx::Timestamp =
+        sqlx::query_scalar(include_str!("sql/objects_attach_and_protect.sql"))
+            .bind(objects)
+            .bind(&plan.workspace_id)
+            .bind((mode == CheckpointMode::Incremental).then_some(&plan.id))
+            .bind(
+                (mode == CheckpointMode::RetainBase)
+                    .then_some(plan.base_id.as_ref())
+                    .flatten(),
+            )
+            .bind(orphan_seconds.saturating_add(60))
+            .bind(pin.expires_at.to_sqlx())
+            .fetch_one(connection)
+            .await
+            .map_err(query(
+                "protect registered objects with owner-scoped references and retain custody",
+            ))?;
+    let checked_at = checked_at.to_jiff();
+    if pin.expires_at <= checked_at || pin.operation_deadline <= checked_at {
+        return Err(DurableTaskRefusal::StaleState.into());
+    }
     Ok(())
 }

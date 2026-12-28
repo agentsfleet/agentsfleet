@@ -143,11 +143,21 @@ impl RunService {
         };
         let _last_event = Uuid7::parse(request.checkpoint.last_turn_id.as_ref())?;
         // Defense-in-depth: mask workspace secrets before committing terminal report output.
-        let scrub = self
-            .workspace_scrubber(&run.tenant_id, &run.workspace_id)
-            .await?;
-        let scrubbed_response = scrub.text(request.response_text.as_ref());
-        let scrubbed_failure = scrub.text(request.failure_detail.as_ref());
+        // Skip the scrubber lookup when the runner reported neither response text nor failure detail.
+        let scrub = if request.response_text.is_empty() && request.failure_detail.is_empty() {
+            None
+        } else {
+            Some(
+                self.workspace_scrubber(&run.tenant_id, &run.workspace_id)
+                    .await?,
+            )
+        };
+        let scrubbed_response = scrub
+            .as_ref()
+            .map_or_default(|scrubber| scrubber.text(request.response_text.as_ref()));
+        let scrubbed_failure = scrub
+            .as_ref()
+            .map_or_default(|scrubber| scrubber.text(request.failure_detail.as_ref()));
         let mut report = terminal(
             Subject {
                 id: run_id,
@@ -173,7 +183,7 @@ impl RunService {
             request,
             run_id,
             now,
-            scrub: &scrub,
+            scrub: scrub.as_ref(),
         };
         let reconciled = self
             .finalize_report(run, committed, durable_task_plan.as_ref(), context)

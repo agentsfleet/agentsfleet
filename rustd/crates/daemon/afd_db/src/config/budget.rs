@@ -25,8 +25,6 @@ pub struct PoolOverrides {
     pub idle_timeout_seconds: Option<u64>,
     /// Total lifetime before the pool replaces a session.
     pub max_lifetime_seconds: Option<u64>,
-    /// Idle interval before checkout tests a session; zero tests every checkout.
-    pub ping_after_idle_ms: Option<u64>,
 }
 
 /// The values a role takes when neither its file overrides nor the
@@ -47,8 +45,6 @@ pub struct PoolDefaults {
     pub idle_timeout: Duration,
     /// Total lifetime before the pool replaces a session.
     pub max_lifetime: Duration,
-    /// Idle interval before checkout tests a session.
-    pub ping_after_idle: Duration,
 }
 
 impl Default for PoolDefaults {
@@ -60,7 +56,6 @@ impl Default for PoolDefaults {
             connect_timeout: super::CONNECT_TIMEOUT_DEFAULT,
             idle_timeout: crate::pool::IDLE_TIMEOUT,
             max_lifetime: crate::pool::MAX_LIFETIME,
-            ping_after_idle: crate::pool::PING_AFTER_IDLE,
         }
     }
 }
@@ -91,9 +86,6 @@ pub struct PoolSettings {
     #[garde(range(min = 1))]
     /// Total lifetime before the pool replaces a session.
     pub max_lifetime_seconds: u64,
-    #[garde(range(max = self.idle_timeout_seconds.saturating_mul(1000).saturating_sub(1)))]
-    /// Idle interval before checkout tests a session; zero tests every checkout.
-    pub ping_after_idle_ms: u64,
 }
 
 impl PoolSettings {
@@ -164,9 +156,6 @@ impl PoolSettings {
             max_lifetime_seconds: file
                 .max_lifetime_seconds
                 .unwrap_or(defaults.max_lifetime.as_secs()),
-            ping_after_idle_ms: file
-                .ping_after_idle_ms
-                .unwrap_or_else(|| millis(defaults.ping_after_idle)),
         })
         .validate()
         .map_err(|source| ErrorKind::InvalidPoolBudget { source })?)

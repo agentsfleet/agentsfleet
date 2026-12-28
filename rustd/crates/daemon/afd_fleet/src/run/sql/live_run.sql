@@ -2,6 +2,10 @@ SELECT l.thread_id AS thread_id, l.fleet_id AS fleet_id, l.workspace_id AS works
        l.tenant_id AS tenant_id, l.model AS model, e.id AS turn_id,
        l.fencing_token AS fence, COALESCE(a.fencing_token, l.fencing_token) AS live_seq,
        e.actor,
+       f.name AS fleet_name,
+       f.status AS fleet_status,
+       e.reply_provider,
+       e.reply_address,
        CASE
          WHEN l.active_connection_id IS NULL THEN l.run_expires_at
          WHEN c.closed_at IS NULL THEN LEAST(
@@ -15,11 +19,14 @@ SELECT l.thread_id AS thread_id, l.fleet_id AS fleet_id, l.workspace_id AS works
          )
        END AS run_expires_at
 FROM loops.runs l
+JOIN fleet.fleets f ON f.id = l.fleet_id
 JOIN LATERAL (
-    SELECT id, actor FROM (
-        SELECT id, actor FROM loops.active_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
+    SELECT id, actor, reply_provider, reply_address FROM (
+        SELECT id, actor, reply_provider, reply_address
+          FROM loops.active_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
         UNION ALL
-        SELECT id, actor FROM loops.done_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
+        SELECT id, actor, reply_provider, reply_address
+          FROM loops.done_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
     ) found
     LIMIT 1
 ) e ON true

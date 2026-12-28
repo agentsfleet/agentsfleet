@@ -8,12 +8,13 @@
 //! type over the same pair would be a second thing for a composition root to
 //! build and a second seam for a suite to stub.
 //!
-//! # Two independent storage reads answer the catalogue
+//! # One pooled connection answers the catalogue
 //!
 //! `configured` is a fact about the DEPLOYMENT and `connected` a fact about the
-//! workspace, so the two come from two different vaults and neither depends on
-//! the other. The app-name listing and a bounded batch of workspace handles run
-//! concurrently. Only public labels leave the opened workspace handles.
+//! workspace, so the two come from different vaults and neither depends on the
+//! other. Both reads run sequentially on one acquired connection so a single
+//! request never holds two pool slots. Only public labels leave the opened
+//! workspace handles.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,6 +24,7 @@ use af_crypto::secret::SecretBytes;
 use crate::connect::Apps;
 use crate::error::Result;
 use crate::grant::{Connection, Forgotten};
+use crate::mcp::{McpServerRecord, McpServers};
 use crate::provider::Provider;
 use crate::registry::catalogue::App;
 
@@ -151,13 +153,49 @@ impl Apps {
         admin: Option<&Uuid7>,
         tenant: &Uuid7,
     ) -> Result<Vec<Catalogued>> {
-        let apps = self.mcp().apps().await?;
+        let mut connection = self.database.acquire().await?;
+        let apps = McpServers::apps_on(&mut connection).await?;
         let providers: Vec<Provider> = apps.iter().map(|app| app.provider()).collect();
-        let (configured, connected) = tokio::try_join!(
-            self.app.provisioned(admin, &providers),
-            self.grants.connections(tenant, &providers)
-        )?;
+        let configured = self
+            .app
+            .provisioned_on(&mut connection, admin, &providers)
+            .await?;
+        let connected = self
+            .grants
+            .connections_on(&mut connection, tenant, &providers)
+            .await?;
+        drop(connection);
         Ok(rows(&apps, &configured, &connected))
+    }
+
+    /// Published apps with this organization's landed connections alongside all
+    /// configured MCP servers, read on one connection without checking platform
+    /// app provisioning.
+    ///
+    /// Returns `(catalogue, mcp_servers)` where each [`Catalogued`] row leaves
+    /// `configured: false` because fleet access listing reports what the
+    /// organization holds rather than whether the deployment can start new
+    /// connects. Hosted MCP slugs are derived from the single `app.mcp_servers`
+    /// read rather than querying the table a second time.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer or an unreadable connection
+    /// envelope.
+    pub async fn access_inventory(
+        &self,
+        tenant: &Uuid7,
+    ) -> Result<(Vec<Catalogued>, Vec<McpServerRecord>)> {
+        let mut connection = self.database.acquire().await?;
+        let apps = McpServers::apps_on(&mut connection).await?;
+        let mcp_servers = McpServers::list_on(&mut connection, tenant).await?;
+        let providers: Vec<Provider> = apps.iter().map(|app| app.provider()).collect();
+        let hosted_mcp = hosted_mcp_slugs(&apps, &mcp_servers);
+        let connected = self
+            .grants
+            .connections_with_hosted_on(&mut connection, tenant, &providers, &hosted_mcp)
+            .await?;
+        drop(connection);
+        Ok((rows(&apps, &BTreeSet::new(), &connected), mcp_servers))
     }
 
     /// Forgets this organization's connection to `provider`.
@@ -168,6 +206,27 @@ impl Apps {
     pub async fn forget(&self, tenant: &Uuid7, provider: Provider) -> Result<Forgotten> {
         self.grants.forget(tenant, provider).await
     }
+}
+
+/// Hosted MCP app slugs held by `servers`, matching the join in
+/// `select_hosted_mcp_servers.sql` (`secret_name = slug` and
+/// `endpoint_url = app.hosted.resource`).
+fn hosted_mcp_slugs(apps: &[&'static App], servers: &[McpServerRecord]) -> BTreeSet<String> {
+    let resources: BTreeMap<&str, &str> = apps
+        .iter()
+        .filter_map(|app| {
+            app.hosted()
+                .map(|hosted| (app.id.as_str(), hosted.resource.as_str()))
+        })
+        .collect();
+    servers
+        .iter()
+        .filter(|server| {
+            server.secret_name.as_deref() == Some(server.slug.as_str())
+                && resources.get(server.slug.as_str()) == Some(&server.endpoint_url.as_str())
+        })
+        .map(|server| server.slug.clone())
+        .collect()
 }
 
 /// The catalogue, joined from deployment names and workspace connections.
@@ -196,108 +255,5 @@ fn rows(
 }
 
 #[cfg(test)]
-mod tests {
-    #![expect(
-        clippy::expect_used,
-        reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
-    )]
-
-    use std::collections::{BTreeMap, BTreeSet};
-
-    use serde_json::json;
-
-    use super::rows;
-    use crate::provider::Provider;
-    use crate::registry::test_apps::{native_app, native_entry, read, with};
-    use crate::{App, Connection};
-
-    /// The rows of the six apps with code of their own.
-    fn apps() -> Vec<&'static App> {
-        Provider::ALL.iter().copied().map(native_app).collect()
-    }
-
-    /// Every published app lists, however little is held.
-    ///
-    /// The load-bearing case: a dashboard renders its cards from this and from
-    /// no hard-coded list, so a catalogue that omitted the unconfigured
-    /// providers would leave an operator with no card to discover them from —
-    /// and no way to learn that connecting one needs a deployment change.
-    #[test]
-    fn a_deployment_holding_nothing_still_lists_every_app() {
-        let none = BTreeSet::new();
-
-        let catalogue = rows(&apps(), &none, &BTreeMap::new());
-
-        assert_eq!(catalogue.len(), apps().len());
-        assert!(
-            catalogue
-                .iter()
-                .all(|row| !row.configured && !row.connected),
-        );
-    }
-
-    /// The two columns are read from their own sets and do not bleed.
-    ///
-    /// `configured` is the deployment's fact and `connected` the workspace's,
-    /// so a workspace that connected Slack must not make Jira's app look
-    /// configured — and a configured app must not read as connected, which is
-    /// the pairing a person acts on when they press Connect.
-    #[test]
-    fn the_configured_and_connected_columns_come_from_their_own_sets() {
-        let configured = BTreeSet::from([Provider::Slack, Provider::Jira]);
-        let connected = BTreeMap::from([(
-            Provider::Slack,
-            Connection {
-                label: Some("Support".into()),
-            },
-        )]);
-
-        let catalogue = rows(&apps(), &configured, &connected);
-        let row = |provider| {
-            catalogue
-                .iter()
-                .find(|row| row.app.provider() == provider)
-                .expect("every app lists")
-        };
-
-        assert!(row(Provider::Slack).configured && row(Provider::Slack).connected);
-        assert!(row(Provider::Jira).configured && !row(Provider::Jira).connected);
-        assert!(!row(Provider::Linear).configured && !row(Provider::Linear).connected);
-    }
-
-    /// A connection whose app was later unconfigured still reads as connected.
-    ///
-    /// A real state rather than a contradiction: the grant is in the vault and
-    /// the fleet can still spend it, and an operator who removed the app bag
-    /// has broken RECONNECTING, not the existing connection. Collapsing the
-    /// two columns into one would hide exactly that.
-    #[test]
-    fn a_grant_outlives_the_app_bag_it_was_minted_through() {
-        let row = rows(
-            &apps(),
-            &BTreeSet::new(),
-            &BTreeMap::from([(Provider::Zoho, Connection { label: None })]),
-        )
-        .into_iter()
-        .find(|row| row.app.provider() == Provider::Zoho)
-        .expect("every app lists");
-
-        assert!(row.connected);
-        assert!(!row.configured);
-    }
-
-    /// Retiring an app offers it to nobody and hides it from nobody who holds it.
-    #[test]
-    fn a_retired_app_lists_only_where_it_is_held_and_cannot_be_connected() {
-        let entry = with(native_entry(Provider::Slack), &json!({"retired": true}));
-        let retired = read(entry).expect("a retired app is still one");
-        let configured = BTreeSet::from([Provider::Slack]);
-
-        assert_eq!(rows(&[retired], &configured, &BTreeMap::new()), []);
-
-        let held = BTreeMap::from([(Provider::Slack, Connection { label: None })]);
-        let listed = rows(&[retired], &configured, &held);
-        assert_eq!(listed.len(), 1);
-        assert!(listed.iter().all(|row| row.connected && !row.configured));
-    }
-}
+#[path = "connection_tests.rs"]
+mod tests;

@@ -176,3 +176,172 @@ async fn a_wall_re_reads_once_after_its_links_open() {
     assert_revoked_wall_closes(&mut wall.body).await;
     wall.close().await;
 }
+
+async fn seed_counted_stream_workspace(
+    db: &afd_db::Db,
+    owner: &afd_db::Db,
+) -> (
+    af_core::id::Uuid7,
+    af_core::id::Uuid7,
+    af_core::id::Uuid7,
+    String,
+    String,
+) {
+    use afd_db::test_util::{FleetSeed, SEEDED_AT, TenantSeed, UserSeed, WorkspaceSeed, mint_id};
+
+    let (tenant, workspace, fleet_a, fleet_b, user) =
+        (mint_id(), mint_id(), mint_id(), mint_id(), mint_id());
+    let subject = format!("user_stream_cost_{}", mint_id());
+    let token = format!("ak_{}{}", mint_id(), mint_id()).replace('-', "");
+
+    let mut conn = db.acquire().await.expect("api conn");
+    TenantSeed::new(&tenant)
+        .name("stream-cost")
+        .at(SEEDED_AT)
+        .insert(&mut *conn)
+        .await
+        .expect("tenant");
+    WorkspaceSeed::new(&workspace, &tenant)
+        .name("ws")
+        .at(SEEDED_AT)
+        .insert(&mut *conn)
+        .await
+        .expect("workspace");
+    UserSeed::new(&user, &tenant, &subject, "stream-cost@example.test")
+        .at(SEEDED_AT)
+        .insert(&mut *conn)
+        .await
+        .expect("user");
+    for (fleet, name) in [(&fleet_a, "alpha"), (&fleet_b, "beta")] {
+        FleetSeed::new(
+            fleet,
+            &workspace,
+            &tenant,
+            afd_state::sql::FLEET_STATUS_ACTIVE,
+        )
+        .name(name)
+        .at(SEEDED_AT)
+        .insert(&mut *conn)
+        .await
+        .expect("fleet");
+    }
+    drop(conn);
+
+    let mut owner_conn = owner.acquire().await.expect("owner conn");
+    sqlx::query(
+        "INSERT INTO fleet.activity_counters \
+           (fleet_id, event_count, budget_used_nanos, created_at, updated_at) \
+         VALUES ($1, 5, 12345, now(), now())",
+    )
+    .bind(&fleet_a)
+    .execute(&mut *owner_conn)
+    .await
+    .expect("seed counters");
+    (workspace, fleet_a, fleet_b, subject, token)
+}
+
+/// Opening a workspace stream folds the initial `hello` counters into
+/// `live_set_with_counters` so connect skips the extra `counters()` round trip,
+/// while a subsequent `catching_up` gap still calls `counters()` for fresh figures.
+#[tokio::test]
+async fn opening_workspace_stream_skips_redundant_hello_counters_query() {
+    use afd_auth::scope::{Scope, ScopeSet};
+    use afd_db::config::DbRole;
+    use afd_db::test_util::statements::{Window, counted_database};
+    use futures_util::StreamExt as _;
+    use http::{Method, StatusCode};
+
+    let (lane, owner) = counted_database().await;
+    let db = lane.open(DbRole::Api, &[]).await;
+    let (workspace, fleet_a, fleet_b, subject, token) =
+        seed_counted_stream_workspace(&db, &owner).await;
+
+    let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
+    let router =
+        crate::harness::Fleet::live(db.clone(), &subject, ScopeSet::from_scopes(&Scope::ALL))
+            .with_live_api_key(&token, &subject)
+            .with_owned_workspace(workspace.clone())
+            .with_live_bus(bus.clone())
+            .router();
+
+    let acq_before = db.acquires();
+    let window = Window::open(&owner).await;
+    let response = crate::harness::send(
+        &router,
+        Method::GET,
+        &format!("/v1/workspaces/{workspace}/turns/stream"),
+        Some(&token),
+        "",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body().into_data_stream();
+    let first_chunk = tokio::time::timeout(std::time::Duration::from_secs(2), body.next())
+        .await
+        .expect("opening hello arrives")
+        .expect("stream open")
+        .expect("infallible");
+    let opening = std::str::from_utf8(&first_chunk).expect("utf-8");
+    let ran = window.close().await;
+    let open_acquires = db.acquires() - acq_before;
+
+    let hello = data_of(opening);
+    assert_eq!(
+        hello.pointer(&format!("/counters/{fleet_a}/events_processed")),
+        Some(&serde_json::json!(5))
+    );
+    assert_eq!(
+        hello.pointer(&format!("/counters/{fleet_a}/budget_used_nanos")),
+        Some(&serde_json::json!("12345"))
+    );
+    assert_eq!(
+        hello.pointer(&format!("/counters/{fleet_b}/events_processed")),
+        Some(&serde_json::json!(0))
+    );
+    assert_eq!(
+        ran.calls_containing("fleet.activity_counters"),
+        1,
+        "connect must read activity_counters once inside live_set_with_counters (acquires={open_acquires}, stmts={:?})",
+        ran.statements()
+    );
+    assert_eq!(
+        ran.calls_containing("ANY("),
+        0,
+        "opening hello must not invoke SELECT_FLEET_COUNTERS_FOR_SET (stmts={:?})",
+        ran.statements()
+    );
+
+    // Triggering a gap after the opening hello MUST still query fresh counters().
+    let gap_window = Window::open(&owner).await;
+    let subject_items = afd_bus::Subject::ThreadItems(fleet_a.clone());
+    for _ in 0..GAP_FRAMES {
+        bus.publish(
+            &subject_items,
+            r#"{"kind":"chunk","turn_id":"e","text":"live"}"#,
+        )
+        .await
+        .expect("publish");
+    }
+    for _ in 0..GAP_READS {
+        let chunk = next_chunk(&mut body).await;
+        if chunk.contains("event: hello") {
+            let refreshed = data_of(&chunk);
+            assert_eq!(
+                refreshed.pointer(&format!("/counters/{fleet_a}/events_processed")),
+                Some(&serde_json::json!(5))
+            );
+            break;
+        }
+    }
+    let gap_ran = gap_window.close().await;
+    assert!(
+        gap_ran.calls_containing("fleet.activity_counters") >= 1,
+        "gap recovery hello must query fresh counters() (stmts={:?})",
+        gap_ran.statements()
+    );
+
+    drop(body);
+    owner.close().await;
+    db.close().await;
+    lane.cleanup().await;
+}

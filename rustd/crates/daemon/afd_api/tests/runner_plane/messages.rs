@@ -294,16 +294,59 @@ async fn seal_slack_grant(
     Ok(())
 }
 
-#[tokio::test]
+async fn assert_reply_message_cost(
+    router: &Router,
+    owner: &afd_db::Db,
+    database: &afd_db::Db,
+    fleet: &af_core::id::Uuid7,
+    fence: u64,
+    token: &str,
+    path: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use afd_db::test_util::mint_id;
+    use afd_db::test_util::statements::Window;
+
+    // Reply-thread POST: 1 auth + 6 handler SQL RTs excl. BEGIN/COMMIT (down from 1 + 10),
+    // and 1 auth + 4 handler acquires (down from 1 + 6).
+    sqlx::query(
+        "UPDATE loops.active_turns \
+            SET reply_provider = 'github', reply_address = 'acme/repo#1' \
+          WHERE fleet_id = $1",
+    )
+    .bind(fleet)
+    .execute(&mut *owner.acquire().await?)
+    .await?;
+    let reply_body = json!({
+        "fencing_token": fence, "item_id": mint_id().as_str(), "call_number": 2, "text": "Update"
+    })
+    .to_string();
+    let acq = database.acquires();
+    let window = Window::open(owner).await;
+    let reply = send(router, Method::POST, path, Some(token), &reply_body).await;
+    let ran = window.close().await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    let observed = (
+        ran.calls_containing("run_expires_at"),
+        ran.calls_containing("loops.items"),
+        ran.calls_containing("pg_advisory_xact_lock"),
+        ran.total(),
+        database.acquires() - acq,
+    );
+    assert_eq!(observed, (1, 3, 1, 7, 5), "{:?}", ran.statements());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_integration_message_route_resolves_delivers_and_replays_without_relookup()
 -> Result<(), Box<dyn std::error::Error>> {
     use af_core::clock;
     use afd_auth::scope::ScopeSet;
     use afd_db::config::DbRole;
-    use afd_db::test_util::{OwnedRows, TestDatabase, mint_id};
+    use afd_db::test_util::statements::{Window, counted_database};
+    use afd_db::test_util::{OwnedRows, mint_id};
 
     let (slack_base, lookups, posts) = spawn_fake_slack().await?;
-    let lane = TestDatabase::shared();
+    let (lane, owner) = counted_database().await;
     let database = lane.open(DbRole::Api, &[]).await;
     let now = clock::now();
     let mut cleanup = OwnedRows::new(&lane);
@@ -314,26 +357,67 @@ async fn test_integration_message_route_resolves_delivers_and_replays_without_re
     let service = base.native_run_service(database.clone());
     seal_slack_grant(&database, &service.vault, &seeded.tenant, now).await?;
     let router = base.with_live_run_service(service).router();
-
     let path = format!("/v1/runners/me/runs/{}/messages", seeded.run_id);
-    let body = json!({
-        "fencing_token": seeded.fence,
-        "item_id": mint_id().as_str(),
-        "call_number": 1,
-        "text": "Deploy live",
-        "channel": "#ops"
+    let proactive = json!({
+        "fencing_token": seeded.fence, "item_id": mint_id().as_str(),
+        "call_number": 1, "text": "Deploy live", "channel": "#ops"
     })
     .to_string();
 
-    for _attempt in 0..2 {
-        let reply = send(&router, Method::POST, &path, Some(&seeded.token), &body).await;
+    for attempt in 0..2 {
+        let acq = database.acquires();
+        let window = Window::open(&owner).await;
+        let reply = send(
+            &router,
+            Method::POST,
+            &path,
+            Some(&seeded.token),
+            &proactive,
+        )
+        .await;
+        let ran = window.close().await;
         assert_eq!(reply.status(), StatusCode::OK);
         assert_eq!(json_body(reply).await, json!({"delivered": true}));
         assert_eq!(
             (lookups.load(Ordering::SeqCst), posts.load(Ordering::SeqCst)),
             (1, 1)
         );
+        assert_eq!(
+            ran.calls_containing("run_expires_at"),
+            1,
+            "{:?}",
+            ran.statements()
+        );
+        if attempt == 0 {
+            assert_eq!(
+                ran.calls_containing("loops.items"),
+                3,
+                "{:?}",
+                ran.statements()
+            );
+        } else {
+            assert_eq!(
+                (ran.total(), database.acquires() - acq),
+                (3, 3),
+                "{:?}",
+                ran.statements()
+            );
+        }
     }
+
+    assert_reply_message_cost(
+        &router,
+        &owner,
+        &database,
+        &seeded.fleet,
+        seeded.fence,
+        &seeded.token,
+        &path,
+    )
+    .await?;
     cleanup.finish().await?;
+    database.close().await;
+    owner.close().await;
+    lane.cleanup().await;
     Ok(())
 }

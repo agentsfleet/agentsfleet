@@ -54,6 +54,25 @@ impl Fleets {
             .map_err(error::query(CONTEXT_LIVE_SET))
     }
 
+    /// Every fleet this workspace holds paired with its activity counters,
+    /// read in one statement for a workspace stream's opening `hello`.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer. A workspace holding no fleets
+    /// answers an empty map.
+    pub async fn live_set_with_counters(
+        &self,
+        workspace: &Uuid7,
+    ) -> Result<BTreeMap<String, FleetCounters>> {
+        let mut connection = self.database.acquire().await?;
+        sqlx::query_as::<_, CounterRow>(sql::SELECT_FLEET_LIVE_SET_WITH_COUNTERS)
+            .bind(workspace)
+            .fetch_all(connection.as_mut())
+            .await
+            .map(|rows| rows.into_iter().map(CounterRow::into_entry).collect())
+            .map_err(error::query(CONTEXT_LIVE_SET))
+    }
+
     /// Where every fleet of `workspace` in `fleets` stands, by identifier.
     ///
     /// Every identifier the workspace holds answers — zeros for a fleet that

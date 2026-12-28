@@ -24,6 +24,12 @@ pub(crate) const RETRY: &str = include_str!("retry.sql");
 /// `$1` id, `$2` claim instant, `$3` now, `$4` `last_error`, `$5` `next_attempt_at`.
 pub(crate) const POSTPONE: &str = include_str!("postpone.sql");
 
+/// Releases an unused claim on worker shutdown without modifying `last_error`
+/// or `attempt_count`.
+///
+/// `$1` id, `$2` claim instant, `$3` now.
+pub(crate) const RELEASE_CLAIM: &str = include_str!("release_claim.sql");
+
 /// `$1` id, `$2` claim instant, `$3` now, `$4` `last_error`.
 pub(crate) const ABANDON: &str = include_str!("abandon.sql");
 

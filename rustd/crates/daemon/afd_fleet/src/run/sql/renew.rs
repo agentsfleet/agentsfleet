@@ -6,11 +6,21 @@
 /// `$1` run, `$2` runner.
 pub const SELECT_RUN_FOR_RENEW: &str = include_str!("select_run_for_renew.sql");
 
-/// Same ownership and heartbeat read with `FOR SHARE OF l` for mid-run usage reports,
-/// serializing behind concurrent cancellation or expiry with zero updates to `thread.runs`.
+/// Ownership and heartbeat read (`FOR SHARE OF l`) for empty-line usage reports.
+///
+/// Projects `recorded_through` in the same round-trip while staying compatible
+/// with concurrent `FOR SHARE` locks.
+///
+/// `$1` run, `$2` runner, `$3` line kind (`model`).
+pub const SELECT_RUN_FOR_USAGE: &str = include_str!("select_run_for_usage.sql");
+
+/// Ownership, heartbeat, and settlement scope read (`FOR NO KEY UPDATE OF l`).
+///
+/// Collapses the run lookup and `original_request_owner` into one locked
+/// round-trip for mid-run usage writes.
 ///
 /// `$1` run, `$2` runner.
-pub const SELECT_RUN_FOR_USAGE: &str = include_str!("select_run_for_usage.sql");
+pub const SELECT_RUN_FOR_USAGE_WRITE: &str = include_str!("select_run_for_usage_write.sql");
 
 /// Highest provider-request sequence durably recorded for one run and line kind.
 ///

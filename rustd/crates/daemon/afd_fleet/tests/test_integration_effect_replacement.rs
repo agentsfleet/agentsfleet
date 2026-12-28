@@ -136,3 +136,122 @@ async fn a_replacement_run_repeating_a_schedule_edit_applies_it_again() {
     assert_eq!(edits.load(Ordering::SeqCst), 2, "a retry applies nothing");
     held.fixtures.cleanup().await;
 }
+
+/// Proves `OncePerTurn` `replayed_effect` and `claim_effect` fold their two
+/// lookups into `select_effect_replay.sql` (`2 -> 1` replay SQL each), while
+/// `OncePerCall` runs only `select_item_output.sql` and a replacement run's
+/// `replayed_effect` materializes the dead run's receipt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_once_per_turn_effect_replay_and_claim_fold_sql_round_trips() {
+    use afd_db::config::DbRole;
+    use afd_db::test_util::statements;
+
+    let fixtures = crate::support::Fixtures::create_isolated().await;
+    let owner = fixtures.open(DbRole::Migrator).await;
+    statements::install(&owner).await;
+    let held = crate::report_seed::held_in(fixtures).await;
+    let plane = held.fixtures.plane();
+    let first = standing(&held).await;
+
+    assert_once_per_turn_costs(&held, &owner, &plane, &first).await;
+    assert_once_per_call_and_replacement_replay(&held, &owner, &plane, &first).await;
+
+    owner.close().await;
+    held.fixtures.cleanup().await;
+}
+
+async fn assert_once_per_turn_costs(
+    held: &Held,
+    owner: &afd_db::Db,
+    plane: &RunService,
+    first: &Standing,
+) {
+    use afd_db::test_util::statements::Window;
+    use afd_fleet::run::effect::Claim;
+    use serde_json::json;
+
+    let one = item();
+    let effect = asking(held.fence.as_u64(), &one, 1, ASKED);
+
+    // Fresh OncePerTurn replayed_effect: 2 -> 1 SQL RT, 1 acquire.
+    let acq = held.fixtures.database.acquires();
+    let window = Window::open(owner).await;
+    let miss = plane
+        .replayed_effect(first, effect)
+        .await
+        .expect("fresh replay check");
+    let ran = window.close().await;
+    assert_eq!(miss, None);
+    assert_eq!(held.fixtures.database.acquires() - acq, 1);
+    assert_eq!((ran.total(), ran.calls_containing("loops.items")), (1, 1));
+
+    // Fresh OncePerTurn claim_effect: LOCK_ITEM + 1 replay query (3 -> 2 SQL RTs).
+    let acq = held.fixtures.database.acquires();
+    let window = Window::open(owner).await;
+    let claimed = plane
+        .claim_effect(first, effect)
+        .await
+        .expect("fresh claim");
+    let ran = window.close().await;
+    assert_eq!(held.fixtures.database.acquires() - acq, 1);
+    assert_eq!(ran.total(), 2, "{:?}", ran.statements());
+    assert_eq!(ran.calls_containing("pg_advisory_xact_lock"), 1);
+    assert_eq!(ran.calls_containing("loops.items"), 1);
+    let fresh_claim = match claimed {
+        Claim::Fresh(claim) => Some(claim),
+        Claim::Done(_) => None,
+    }
+    .expect("expected fresh claim");
+    fresh_claim
+        .record(&json!({"text": "working on it"}), POSTED)
+        .await
+        .expect("record landed item");
+
+    // Same-run retry replayed_effect: 1 SQL RT, 1 acquire.
+    let acq = held.fixtures.database.acquires();
+    let window = Window::open(owner).await;
+    let hit = plane
+        .replayed_effect(first, effect)
+        .await
+        .expect("same-run replay");
+    let ran = window.close().await;
+    assert_eq!(hit.as_deref(), Some(POSTED));
+    assert_eq!(held.fixtures.database.acquires() - acq, 1);
+    assert_eq!(ran.total(), 1, "{:?}", ran.statements());
+}
+
+async fn assert_once_per_call_and_replacement_replay(
+    held: &Held,
+    owner: &afd_db::Db,
+    plane: &RunService,
+    first: &Standing,
+) {
+    use afd_db::test_util::statements::Window;
+
+    // OncePerCall replayed_effect uses select_item_output.sql alone (no idempotency_key scan).
+    let call_item = item();
+    let mut once_per_call = asking(held.fence.as_u64(), &call_item, 2, PAUSE);
+    once_per_call.tool = "schedule_update";
+    once_per_call.landing = Landing::OncePerCall;
+    let window = Window::open(owner).await;
+    assert_eq!(
+        plane
+            .replayed_effect(first, once_per_call)
+            .await
+            .expect("once_per_call miss"),
+        None
+    );
+    let ran = window.close().await;
+    assert_eq!(ran.total(), 1, "{:?}", ran.statements());
+    assert_eq!(ran.calls_containing("idempotency_key"), 0);
+
+    // Dead-run replacement replayed_effect copies the landed answer via claim_effect.
+    let (next_standing, next_fence) = replacement(held, plane).await;
+    let again = item();
+    let repeated = asking(next_fence, &again, 1, ASKED);
+    let replayed = plane
+        .replayed_effect(&next_standing, repeated)
+        .await
+        .expect("replacement replay");
+    assert_eq!(replayed.as_deref(), Some(POSTED));
+}

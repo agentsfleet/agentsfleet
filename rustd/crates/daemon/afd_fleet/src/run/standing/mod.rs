@@ -30,6 +30,10 @@ pub struct Standing {
     pub lane_id: Uuid7,
     /// The fleet it runs.
     pub fleet_id: Uuid7,
+    /// The fleet's saved name when standing was proved.
+    pub fleet_name: String,
+    /// The fleet's status (`active`, `archived`, …) when standing was proved.
+    pub fleet_status: String,
     /// The workspace that fleet belongs to.
     pub workspace_id: Uuid7,
     /// The tenant owning the fleet and wallet.
@@ -41,6 +45,28 @@ pub struct Standing {
     /// Who woke the fleet for that event, as the ledger recorded it: a
     /// schedule's fire reads `cron:<schedule_id>`.
     pub actor: String,
+    /// The turn's recorded `(reply_provider, reply_address)`, when present.
+    pub reply: Option<(String, String)>,
+}
+
+impl Standing {
+    /// Whether the fleet was active when standing was proved.
+    #[must_use]
+    pub fn fleet_is_active(&self) -> bool {
+        self.fleet_status == sql::FLEET_STATUS_ACTIVE
+    }
+}
+
+/// One row from [`SELECT_STANDING`]: [`LiveRun`] plus the unlocked fleet name
+/// and status and the turn's recorded reply target.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+struct StandingRow {
+    #[sqlx(flatten)]
+    run: LiveRun,
+    fleet_name: String,
+    fleet_status: String,
+    reply_provider: Option<String>,
+    reply_address: Option<String>,
 }
 
 /// A run row as the `live_run.sql` statements read it, before the fence
@@ -112,9 +138,9 @@ impl RunService {
         let Some(read) = self.runs.standing_row(runner_id, &run_id).await? else {
             return Err(run_not_found());
         };
-        if !read.holds(presented) {
-            let fleet_id = read.fleet_id.as_str();
-            let live_seq = read.live_seq;
+        if !read.run.holds(presented) {
+            let fleet_id = read.run.fleet_id.as_str();
+            let live_seq = read.run.live_seq;
             {
                 let (fencing_token, event) = (&presented, &EVENT_FENCED);
                 tracing::debug!(fleet_id, fencing_token, live_seq, event);
@@ -123,20 +149,23 @@ impl RunService {
         }
         Ok(Standing {
             run_id,
-            lane_id: read.lane_id,
-            fleet_id: read.fleet_id.clone(),
-            workspace_id: read.workspace_id.clone(),
-            tenant_id: read.tenant_id,
-            model: read.model,
-            turn_id: read.turn_id,
-            actor: read.actor,
+            lane_id: read.run.lane_id,
+            fleet_id: read.run.fleet_id,
+            fleet_name: read.fleet_name,
+            fleet_status: read.fleet_status,
+            workspace_id: read.run.workspace_id,
+            tenant_id: read.run.tenant_id,
+            model: read.run.model,
+            turn_id: read.run.turn_id,
+            actor: read.run.actor,
+            reply: read.reply_provider.zip(read.reply_address),
         })
     }
 }
 
 impl Runs {
     /// The run `run_id`, if `runner_id` holds it live.
-    async fn standing_row(&self, runner_id: &Uuid7, run_id: &Uuid7) -> Result<Option<LiveRun>> {
+    async fn standing_row(&self, runner_id: &Uuid7, run_id: &Uuid7) -> Result<Option<StandingRow>> {
         let mut connection = self.pool().acquire().await?;
         sqlx::query_as(SELECT_STANDING)
             .bind(run_id)

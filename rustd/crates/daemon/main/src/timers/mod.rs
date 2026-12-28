@@ -22,7 +22,7 @@ use crate::supervisor::Supervisor;
 
 mod expiry;
 
-use self::expiry::{ExpiryProbe, earliest_connection_expiry};
+use self::expiry::{ExpiryProbe, earliest_run_expiry};
 
 /// Supervised task name for the PostgreSQL timer dispatcher.
 pub const TIMER_DISPATCHER: &str = "cron:timers";
@@ -112,7 +112,7 @@ impl TimerHandler for DaemonTimerHandler {
 }
 
 /// Starts [`TimerDispatcher`] under `supervisor`, subscribed to `af.timers.wake`,
-/// and arms the on-demand expiry reaper only when live heartbeats exist.
+/// and arms the on-demand expiry reaper only when active unsettled runs exist.
 ///
 /// # Errors
 /// Fails boot if the NATS wake subscription cannot open.
@@ -146,9 +146,12 @@ async fn arm_initial_system_timers(
     store: &TimerStore,
     plane: &ServingPlane,
 ) {
+    arm_initial_expiry_reaper(supervisor, store, &plane.runs().runs).await;
+}
+
+async fn arm_initial_expiry_reaper(supervisor: &mut Supervisor, store: &TimerStore, runs: &Runs) {
     let retry_at = af_core::clock::after(af_core::clock::now(), SYSTEM_RETRY_BACKOFF);
-    let expiry_target = match earliest_connection_expiry(plane.runners(), &plane.runs().runs).await
-    {
+    let expiry_target = match earliest_run_expiry(runs).await {
         ExpiryProbe::Next(next_expiry) => next_expiry,
         ExpiryProbe::Failed => Some(retry_at),
     };

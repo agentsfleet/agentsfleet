@@ -9,7 +9,7 @@ use af_core::json::non_empty_str;
 use afd_vault::Kind;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
 struct Metadata<'a> {
@@ -120,22 +120,51 @@ impl Grants {
         tenant: &Uuid7,
         providers: &[Provider],
     ) -> Result<BTreeMap<Provider, Connection>> {
+        let mut connection = self.database.acquire().await?;
+        self.connections_on(&mut connection, tenant, providers)
+            .await
+    }
+
+    /// As [`Self::connections`], on a caller-held connection.
+    ///
+    /// # Errors
+    /// Reports a failed workspace read or envelope open.
+    pub(crate) async fn connections_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        tenant: &Uuid7,
+        providers: &[Provider],
+    ) -> Result<BTreeMap<Provider, Connection>> {
+        let hosted_mcp = hosted_mcp_slugs_on(connection, tenant).await?;
+        self.connections_with_hosted_on(connection, tenant, providers, &hosted_mcp)
+            .await
+    }
+
+    /// As [`Self::connections_on`], reusing hosted MCP slugs already derived
+    /// from the tenant's `app.mcp_servers` listing so the table is read once.
+    ///
+    /// # Errors
+    /// Reports a failed workspace read or envelope open.
+    pub(crate) async fn connections_with_hosted_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        tenant: &Uuid7,
+        providers: &[Provider],
+        hosted_mcp: &BTreeSet<String>,
+    ) -> Result<BTreeMap<Provider, Connection>> {
         let names: Vec<String> = providers
             .iter()
             .map(|provider| provider.grant_key().to_owned())
             .collect();
-        let mut connection = self.database.acquire().await?;
-        let installs: BTreeMap<String, Value> = tenant_installs_on(&mut connection, tenant)
+        let installs: BTreeMap<String, Value> = tenant_installs_on(connection, tenant)
             .await?
             .into_iter()
             .map(|row| (row.provider, row.metadata))
             .collect();
-        let hosted_mcp = hosted_mcp_slugs_on(&mut connection, tenant).await?;
         let opened = self
             .vault
-            .tenant_load_many_on_with_kind(&mut connection, tenant, &names)
+            .tenant_load_many_on_with_kind(connection, tenant, &names)
             .await?;
-        drop(connection);
         Ok(providers
             .iter()
             .filter_map(|provider| {

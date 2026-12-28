@@ -85,6 +85,41 @@ impl PriceBooks {
         }
     }
 
+    /// Returns a cached pricing book without acquiring a database connection.
+    ///
+    /// Self-managed runs carry an empty book and never touch the catalogue, so
+    /// they always resolve in memory. Platform runs return `Some` when the
+    /// `(provider, model, catalogue_version)` key is already warm, and `None`
+    /// on a cold miss so the caller can release any held transaction or
+    /// connection before loading through [`Self::try_get_or_load`].
+    pub(crate) async fn get_cached(
+        &self,
+        posture: Posture,
+        provider: &str,
+        model: &str,
+        catalogue_version: Option<i64>,
+    ) -> Option<Arc<Pricing>> {
+        let key = price_key(posture, provider, model, catalogue_version);
+        if posture == Posture::SelfManaged {
+            let entry = Box::pin(
+                self.entries
+                    .entry(key)
+                    .or_insert_with(async { Arc::new(Pricing::self_managed(provider, model)) }),
+            )
+            .await;
+            let outcome = if entry.is_fresh() {
+                CacheOutcome::Miss
+            } else {
+                CacheOutcome::Hit
+            };
+            looked_up(RunCache::PriceBook, outcome);
+            return Some(entry.into_value());
+        }
+        let found = self.entries.get(&key).await?;
+        looked_up(RunCache::PriceBook, CacheOutcome::Hit);
+        Some(found)
+    }
+
     /// The pricing for `posture`, `provider` and `model` at
     /// `catalogue_version`, or the fault that kept a missed book from being
     /// read, which is never kept: a caller with its own fault posture, the
@@ -104,12 +139,7 @@ impl PriceBooks {
         model: &str,
         catalogue_version: Option<i64>,
     ) -> Result<Arc<Pricing>, Arc<crate::Error>> {
-        let key = PriceKey {
-            posture: posture.as_str(),
-            provider: provider.to_owned(),
-            model: model.to_owned(),
-            catalogue_version: catalogue_version.filter(|_| posture == Posture::Platform),
-        };
+        let key = price_key(posture, provider, model, catalogue_version);
         // Boxed: a cache future is large, and every run path awaits this.
         let looked_up_at = key.catalogue_version;
         let entry = Box::pin(self.entries.entry(key).or_try_insert_with(async {
@@ -125,5 +155,19 @@ impl PriceBooks {
         };
         looked_up(RunCache::PriceBook, outcome);
         Ok(entry.into_value())
+    }
+}
+
+fn price_key(
+    posture: Posture,
+    provider: &str,
+    model: &str,
+    catalogue_version: Option<i64>,
+) -> PriceKey {
+    PriceKey {
+        posture: posture.as_str(),
+        provider: provider.to_owned(),
+        model: model.to_owned(),
+        catalogue_version: catalogue_version.filter(|_| posture == Posture::Platform),
     }
 }

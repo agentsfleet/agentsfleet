@@ -2,15 +2,35 @@
 
 use af_core::id::Uuid7;
 use afd_billing::Posture;
-use sqlx::Connection as _;
+use afd_vault::{Kind, StoredEnvelope};
 
-use super::super::registered::{CONTEXT, read};
+use super::super::registered::{CONTEXT, RegisteredRow};
 use super::project;
+use super::sql;
 use crate::{
     error::{Result, provider_secret_missing, query},
     provider::cache::{Observed, PlatformKeyKey},
     provider::{PLATFORM_MODEL_REF, Providers, Resolved, managed, vetted},
 };
+
+/// One [`sql::RESOLVE_ENTRY`] or [`sql::RESOLVE_PLATFORM`] row: the non-secret
+/// registration metadata paired with the secret's kind and sealed envelope from
+/// the same MVCC snapshot.
+#[derive(sqlx::FromRow)]
+struct ResolvedRow {
+    #[sqlx(flatten)]
+    registered: RegisteredRow,
+    meta_kind: String,
+    #[sqlx(flatten)]
+    envelope: StoredEnvelope,
+}
+
+const fn is_provider_kind(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::ProviderKey | Kind::CustomEndpoint | Kind::PlatformKey
+    )
+}
 
 impl Providers {
     /// Resolves a saved reference without consulting the caller's account default.
@@ -72,41 +92,77 @@ impl Providers {
     #[cfg(any(test, feature = "test-util"))]
     pub async fn observe_platform(&self, owner: &Uuid7) -> Result<Option<Observed>> {
         let mut connection = self.pool().acquire().await?;
-        Ok(read(&mut connection, owner, PLATFORM_MODEL_REF)
-            .await?
-            .and_then(|registration| registration.observed))
+        Ok(
+            super::super::registered::read(&mut connection, owner, PLATFORM_MODEL_REF)
+                .await?
+                .and_then(|registration| registration.observed),
+        )
     }
 
     /// The resolution, and what its platform read observed.
+    ///
+    /// Executes one lock-free autocommit MVCC statement so catalogue revision,
+    /// pricing, metadata, and ciphertext come from one consistent snapshot with
+    /// zero transaction-control or `FOR SHARE` round trips.
     async fn resolve_read(
         &self,
         owner: &Uuid7,
         reference: &str,
     ) -> Result<(Resolved, Option<Observed>)> {
+        // An entry is named by its id, a UUIDv7: any other reference names none.
+        let entry = if reference == PLATFORM_MODEL_REF {
+            None
+        } else {
+            let Ok(entry) = Uuid7::parse(reference) else {
+                return Err(provider_secret_missing());
+            };
+            Some(entry)
+        };
         let mut connection = self.pool().acquire().await?;
-        let mut tx = connection.begin().await.map_err(query(CONTEXT))?;
-        let registration = read(&mut tx, owner, reference)
-            .await?
+        let row = entry
+            .as_ref()
+            .map_or_else(
+                || {
+                    sqlx::query_as::<_, ResolvedRow>(sql::RESOLVE_PLATFORM)
+                        .bind(owner)
+                        .bind(afd_billing::nanos::MS_PER_SEC)
+                },
+                |entry| {
+                    sqlx::query_as::<_, ResolvedRow>(sql::RESOLVE_ENTRY)
+                        .bind(owner)
+                        .bind(entry)
+                },
+            )
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(query(CONTEXT))?
             .ok_or_else(provider_secret_missing)?;
-        let observed = registration.observed.clone();
+        drop(connection);
+        self.decode_resolved(row, reference)
+    }
+
+    fn decode_resolved(
+        &self,
+        row: ResolvedRow,
+        reference: &str,
+    ) -> Result<(Resolved, Option<Observed>)> {
+        let ResolvedRow {
+            registered,
+            meta_kind,
+            envelope,
+        } = row;
+        let registration = registered
+            .into_registration(reference)
+            .ok_or_else(provider_secret_missing)?;
+        let observed = registration.observed;
         let (workspace, name) = (registration.workspace_id, registration.key_name);
         let model = project(registration.model).ok_or_else(provider_secret_missing)?;
         let opened = self
             .vault()
-            .find_on_with_kind(&mut tx, &workspace, &name)
-            .await?
-            .filter(|opened| {
-                matches!(
-                    opened.kind,
-                    afd_vault::Kind::ProviderKey
-                        | afd_vault::Kind::CustomEndpoint
-                        | afd_vault::Kind::PlatformKey
-                )
-            })
+            .open_stored_if_kind(envelope, &workspace, &name, &meta_kind, is_provider_kind)?
             .ok_or_else(provider_secret_missing)?;
         let credential = vetted::vet(opened.bytes.expose())?;
         let api_key = managed::bearer(credential.api_key)?;
-        tx.commit().await.map_err(query(CONTEXT))?;
         let endpoint = Some(super::super::Dialled {
             base_url: model.inference.base_url.as_str().into(),
             inference_host: registration.inference_host,

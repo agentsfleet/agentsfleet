@@ -16,6 +16,7 @@ pub use self::model::{
     validate_create_auth, validate_display_name, validate_inline_token,
 };
 pub use self::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, ProbeTarget};
+pub use self::row::EnabledMcpRow;
 pub use self::store::McpServers;
 
 /// The production claim statement, for a test that claims as another worker.

@@ -1,9 +1,10 @@
-//! A checkout tests a connection only after it sat idle.
+//! A checkout never sends a pre-acquire ping, even after a connection sat idle.
 //!
-//! sqlx's default pings every checkout, one round trip per statement a chat
-//! sends. The pools ping only a connection idle for `PING_AFTER_IDLE` (1 s) or
-//! longer, so a backend lost inside that second fails one statement, and one
-//! lost before it is replaced unseen.
+//! `test_before_acquire(false)` hands idle connections straight to callers
+//! without an extra Postgres `Sync` round-trip. A backend terminated while idle
+//! fails one statement with `is_connection_lost`, sqlx discards the dead
+//! connection, and the next checkout dials a fresh backend cleanly. Explicit
+//! readiness checks still call `Db::ping()`.
 //!
 //! Named `test_integration_*`; `make test-integration` runs them.
 #![cfg(feature = "test-util")]
@@ -16,19 +17,17 @@ use std::time::{Duration, Instant};
 
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{PING_AFTER_IDLE, TestDatabase};
+use afd_db::test_util::TestDatabase;
 
-/// How long the pool is left alone before the idle checkout: past the window
-/// by a margin a loaded lane's scheduling cannot eat.
-const IDLE_PAST_WINDOW: Duration = Duration::from_millis(1_500);
+/// Longer than the removed 1 s idle-ping threshold, with margin so scheduler
+/// jitter cannot shorten the idle interval below it.
+const IDLE_PAST_FORMER_WINDOW: Duration = Duration::from_millis(1_200);
 
-/// How long the release's own ping may take before the test gives up on it.
+/// How long returning a connection to the idle queue may take before failing.
 const RELEASE_PATIENCE: Duration = Duration::from_secs(5);
 
-const PINGS: &str = "agentsfleet_db_pool_checkout_pings_total";
-
-/// A pool of one connection, so every checkout is the same backend until one
-/// is lost.
+/// A pool of one connection, so every checkout reuses the same backend until
+/// one is lost.
 async fn pool_of_one(database: &TestDatabase) -> Db {
     database
         .open(
@@ -43,9 +42,9 @@ async fn pool_of_one(database: &TestDatabase) -> Db {
 
 /// The backend serving the pool's one connection, once it sits idle again.
 ///
-/// sqlx pings a connection as it goes back, in a task of its own. Killing the
-/// backend before that ping lands would have the release discard it, and the
-/// next checkout would dial fresh for a reason the test is not about.
+/// sqlx returns dropped connections to the idle list asynchronously. Killing
+/// the backend before it reaches the idle queue would let the return path
+/// discard it instead of proving checkout skips pre-acquire pings.
 async fn idle_backend(db: &Db) -> i32 {
     let pid: i32 = {
         let mut connection = db.acquire().await.expect("the pool hands out its one");
@@ -77,7 +76,7 @@ async fn terminate(database: &TestDatabase, pid: i32) {
     observer.close().await;
 }
 
-/// One statement on a fresh checkout, with the backend that ran it.
+/// One statement on a fresh checkout, returning the backend that ran it.
 async fn statement(db: &Db) -> Result<i32, sqlx::Error> {
     let mut connection = db.acquire().await.expect("the pool hands out a connection");
     sqlx::query_scalar("SELECT pg_backend_pid()")
@@ -85,69 +84,76 @@ async fn statement(db: &Db) -> Result<i32, sqlx::Error> {
         .await
 }
 
-// Value: protects=a checkout inside the window sends no ping; fails_when=the
-// pool still pings every checkout, which answers the first statement from a
-// fresh dial; why_new=the ping moved behind an idle gate; seam=none;
+// Value: protects=an idle connection past 1.2 s is handed out with no
+// pre-acquire ping, dead backends fail one statement and are replaced on the
+// next checkout, and back-to-back checkouts stay on the live backend;
+// fails_when=a before_acquire or test_before_acquire ping is re-introduced,
+// which would detect the terminated backend before returning it and succeed on
+// the first statement; why_new=idle checkout probes were removed; seam=none;
 // no_claim=which error text sqlx reports for a dead socket.
 #[tokio::test(flavor = "multi_thread")]
-async fn backend_lost_inside_the_window_fails_one_statement() {
+async fn idle_connection_skips_checkout_ping_and_recovers_after_backend_loss() {
     let database = TestDatabase::shared();
     let db = pool_of_one(&database).await;
     let lost = idle_backend(&db).await;
-    let released = Instant::now();
+    let before = db.acquires();
 
     terminate(&database, lost).await;
-    let first = statement(&db).await;
-    assert!(
-        released.elapsed() < PING_AFTER_IDLE,
-        "the lane took {:?} to kill and check out, past the window under test",
-        released.elapsed()
-    );
-    let second = statement(&db).await;
+    tokio::time::sleep(IDLE_PAST_FORMER_WINDOW).await;
 
+    let first = statement(&db).await;
     assert!(
         first
             .as_ref()
             .err()
             .is_some_and(afd_db::error::is_connection_lost),
-        "an untested checkout runs on the dead backend and finds the connection lost: {first:?}"
+        "an idle checkout must not pre-ping, so the terminated backend fails the first statement: {first:?}"
     );
-    let replaced = second.expect("the next checkout dials a new backend");
-    assert_ne!(replaced, lost, "the dead connection was discarded");
-    db.close().await;
-}
-
-// Value: protects=a connection idle past the window is tested and replaced, and
-// a busy pool pings nothing; fails_when=the gate never pings, or pings every
-// checkout; why_new=the counter is new and the gate decides it; seam=none;
-// no_claim=the ping's own latency.
-#[tokio::test(flavor = "multi_thread")]
-async fn idle_connection_is_pinged_and_replaced() {
-    let metrics = af_observability::test_util::Capture::install();
-    let api = [("role", "api")];
-    let database = TestDatabase::shared();
-    let db = pool_of_one(&database).await;
-    let lost = idle_backend(&db).await;
-    terminate(&database, lost).await;
-    tokio::time::sleep(IDLE_PAST_WINDOW).await;
-    let before = metrics.sum(PINGS, &api);
 
     let replaced = statement(&db)
         .await
-        .expect("the ping found the dead backend and the checkout dialled");
-    let after_idle = metrics.sum(PINGS, &api);
-    for _ in 0..100 {
-        statement(&db)
-            .await
-            .expect("a busy pool's connection answers");
-    }
-    let after_busy = metrics.sum(PINGS, &api);
+        .expect("sqlx discarded the dead connection and the next checkout dials fresh");
+    assert_ne!(replaced, lost, "the dead connection was discarded");
 
-    assert_ne!(replaced, lost, "the checkout handed out a new backend");
-    assert_eq!(after_idle - before, 1, "one idle checkout, one ping");
+    for _ in 0..100 {
+        let pid = statement(&db)
+            .await
+            .expect("back-to-back checkouts reuse the live connection cleanly");
+        assert_eq!(pid, replaced);
+    }
+
     assert_eq!(
-        after_busy, after_idle,
-        "back-to-back checkouts ping nothing"
+        db.acquires() - before,
+        102,
+        "1 untested dead checkout + 1 fresh dial + 100 busy checkouts"
     );
+    db.close().await;
+}
+
+// Value: protects=explicit Db::ping (used by /readyz) still verifies live
+// connectivity and a healthy idle connection is reused without reconnecting;
+// fails_when=removing idle checkout probes breaks Db::ping or drops idle
+// connections; why_new=guards Db::ping beside test_before_acquire(false);
+// seam=none; no_claim=ping latency.
+#[tokio::test(flavor = "multi_thread")]
+async fn explicit_db_ping_succeeds_and_healthy_idle_connection_is_reused() {
+    let database = TestDatabase::shared();
+    let db = pool_of_one(&database).await;
+    let pid = idle_backend(&db).await;
+    let before = db.acquires();
+
+    tokio::time::sleep(IDLE_PAST_FORMER_WINDOW).await;
+
+    db.ping()
+        .await
+        .expect("explicit Db::ping must remain live for readiness probes");
+    let reused = statement(&db)
+        .await
+        .expect("the healthy idle connection answers without reconnecting");
+    assert_eq!(
+        reused, pid,
+        "the pool kept the same backend across idleness"
+    );
+    assert_eq!(db.acquires() - before, 2, "one explicit ping + one query");
     db.close().await;
 }

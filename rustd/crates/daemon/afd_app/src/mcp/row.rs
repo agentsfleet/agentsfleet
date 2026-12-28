@@ -28,16 +28,23 @@ pub(super) struct ServerRow {
     updated_at: Timestamp,
 }
 
-#[derive(sqlx::FromRow)]
-pub(super) struct EnabledRow {
+/// Raw columns of one enabled `app.mcp_servers` row joined against `app.catalog`.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct EnabledMcpRow {
     /// The published app `secret_name` belongs to, if it is one.
-    app: Option<Value>,
-    slug: String,
-    display_name: String,
-    endpoint_url: String,
-    auth_kind: String,
-    secret_name: Option<String>,
-    auth_header: Option<String>,
+    pub app: Option<Value>,
+    /// Organization-unique lowercase slug (`app.mcp_servers.name`).
+    pub slug: String,
+    /// Human-readable display label.
+    pub display_name: String,
+    /// Remote `https://` endpoint URL.
+    pub endpoint_url: String,
+    /// Stored authentication mode (`none`, `bearer_secret`, `header_secret`).
+    pub auth_kind: String,
+    /// Internal `vault.tenant_secrets` key holding the auth credential.
+    pub secret_name: Option<String>,
+    /// Custom HTTP header name (only when `auth_kind` is `header_secret`).
+    pub auth_header: Option<String>,
 }
 
 impl ServerRow {
@@ -62,10 +69,11 @@ impl ServerRow {
     }
 }
 
-impl EnabledRow {
+impl EnabledMcpRow {
     /// The server, or nothing when it belongs to an app this daemon cannot use:
     /// where its credential may be sent is then unknown.
-    pub(super) fn into_enabled(self) -> Option<EnabledMcpServer> {
+    #[must_use]
+    pub fn into_enabled(self) -> Option<EnabledMcpServer> {
         let provider = match self.secret_name.as_deref().zip(self.app) {
             Some((id, manifest)) => Some(App::from_row(id, manifest)?.provider()),
             None => None,
@@ -81,3 +89,7 @@ impl EnabledRow {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "row_tests.rs"]
+mod tests;

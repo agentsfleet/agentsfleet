@@ -121,6 +121,12 @@ impl Fixture {
             .expect("delete fleet");
     }
 
+    pub(super) async fn owner_with_stats(&self) -> afd_db::Db {
+        let owner = self.database.open(DbRole::Migrator, &[]).await;
+        afd_db::test_util::statements::install(&owner).await;
+        owner
+    }
+
     pub(super) async fn finish(self) {
         if let Some(server) = self.server {
             server.finish().await;

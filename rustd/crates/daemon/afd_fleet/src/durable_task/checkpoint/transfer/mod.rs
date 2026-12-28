@@ -17,14 +17,12 @@ use crate::{
     },
     error::query,
 };
-use af_core::{clock, id::Uuid7};
+use af_core::id::Uuid7;
 use af_wire::durable_task::{
     CheckpointAuthorizationInput, CheckpointAuthorizations, CheckpointObjectsPage,
     CheckpointReadQuery, CheckpointTransferPurpose, CheckpointUploadsInput,
 };
-use jiff_sqlx::ToSqlx as _;
-use serde::Serialize;
-use sqlx::{PgConnection, types::Json};
+use sqlx::PgConnection;
 use std::collections::BTreeSet;
 
 /// Saved pieces named in one answer; its cursor leads to the rest.
@@ -34,13 +32,6 @@ struct Batch {
     plan: Plan,
     pin: Pin,
     objects: Vec<Object>,
-}
-
-#[derive(Serialize)]
-struct Descriptor<'a> {
-    id: &'a str,
-    digest: &'a str,
-    length: i64,
 }
 
 pub(in crate::durable_task) async fn uploads(
@@ -67,14 +58,14 @@ pub(in crate::durable_task) async fn uploads(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    let objects = scoped(&mut tx, &plan, &ids).await?;
+    let mut objects = scoped(&mut tx, &plan, &ids).await?;
     let mut descriptors = Vec::with_capacity(input.objects.len());
-    for input in &input.objects {
+    for (id, item) in ids.iter().zip(&input.objects) {
         let object = objects
             .iter()
-            .find(|object| object.id == input.object_id)
+            .find(|object| object.id == *id)
             .ok_or(DurableTaskRefusal::NotFound)?;
-        let length = sql_counter(input.ciphertext_length, "ciphertext length")?;
+        let length = sql_counter(item.ciphertext_length, "ciphertext length")?;
         if object.tombstoned
             || !object.own(&plan) && !object.verified
             // A compressed chunk stores in less than it was charged, never more.
@@ -82,29 +73,31 @@ pub(in crate::durable_task) async fn uploads(
             || object
                 .ciphertext_digest
                 .as_ref()
-                .is_some_and(|digest| digest != &input.ciphertext_sha256)
+                .is_some_and(|digest| digest != &item.ciphertext_sha256)
             || object
                 .ciphertext_length
                 .is_some_and(|saved| saved != length)
         {
             return Err(DurableTaskRefusal::ReplayConflict.into());
         }
-        descriptors.push(Descriptor {
-            id: &input.object_id,
-            digest: &input.ciphertext_sha256,
+        descriptors.push(super::CiphertextDescriptor {
+            id,
+            digest: &item.ciphertext_sha256,
             length,
         });
     }
-    sqlx::query(super::DESCRIPTORS)
-        .bind(Json(&descriptors))
-        .bind(&plan.workspace_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query(
-            "freeze complete ciphertext descriptors before URL exposure",
-        ))?;
-    let objects = scoped(&mut tx, &plan, &ids).await?;
-    protect(&mut tx, &ids, &pin, tasks.times().orphan_seconds()).await?;
+    let checked_at = super::freeze_and_protect(
+        &mut tx,
+        &plan.workspace_id,
+        tasks.times().orphan_seconds(),
+        pin.expires_at,
+        &descriptors,
+        &mut objects,
+    )
+    .await?;
+    if pin.expires_at <= checked_at || pin.operation_deadline <= checked_at {
+        return Err(DurableTaskRefusal::StaleState.into());
+    }
     tx.commit()
         .await
         .map_err(query("commit immutable create-only upload authority"))?;
@@ -265,16 +258,9 @@ pub(super) async fn protect(
     pin: &Pin,
     orphan_seconds: i32,
 ) -> Result<()> {
-    sqlx::query(include_str!("../sql/objects_protect.sql"))
-        .bind(ids)
-        .bind(orphan_seconds.saturating_add(60))
-        .bind(pin.expires_at.to_sqlx())
-        .execute(connection)
-        .await
-        .map_err(query(
-            "retain objects beyond all admitted URLs and in-flight requests",
-        ))?;
-    if pin.expires_at <= clock::now() || pin.operation_deadline <= clock::now() {
+    let checked_at =
+        super::protect_objects(connection, ids, orphan_seconds, pin.expires_at).await?;
+    if pin.expires_at <= checked_at || pin.operation_deadline <= checked_at {
         return Err(DurableTaskRefusal::StaleState.into());
     }
     Ok(())

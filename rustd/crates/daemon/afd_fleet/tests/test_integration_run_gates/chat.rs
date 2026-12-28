@@ -59,6 +59,36 @@ pub(super) struct Issued {
     pub(super) fleet_name: String,
 }
 
+impl Issued {
+    pub(super) fn from_answer(answer: &serde_json::Value) -> Self {
+        let body = answer.to_string();
+        let TaggedRun::Fleet(run) =
+            serde_json::from_str::<TaggedRun<'_>>(&body).expect("the issued fleet payload");
+        Self {
+            run_id: Uuid7::parse(&run.run_id).expect("the run names a UUIDv7"),
+            turn_id: Uuid7::parse(&run.event.turn_id).expect("the event is a UUIDv7"),
+            fencing_token: run.fencing_token,
+            history: run
+                .history
+                .into_iter()
+                .map(|turn| (turn.message.into_owned(), turn.answer.into_owned()))
+                .collect(),
+            memory: run.memory.map(|window| {
+                window
+                    .memory
+                    .into_iter()
+                    .map(|entry| (entry.key.into_owned(), entry.content.into_owned()))
+                    .collect()
+            }),
+            compaction: run.compaction,
+            context_model: run.policy.context.model.into_owned(),
+            inference: run.policy.inference,
+            model_context_tokens: run.policy.model_context_tokens,
+            fleet_name: run.name.into_owned(),
+        }
+    }
+}
+
 impl Chat {
     pub(super) async fn open() -> Self {
         Self::open_in(Fixtures::create().await).await
@@ -149,31 +179,7 @@ impl Chat {
             .await
             .expect("every gate verdict is a decision, not a fault");
         assert!(answer.is_some(), "the run was refused: {answer:?}");
-        let body = answer.expect("an issued run").to_string();
-        let TaggedRun::Fleet(run) =
-            serde_json::from_str::<TaggedRun<'_>>(&body).expect("the issued fleet payload");
-        Issued {
-            run_id: Uuid7::parse(&run.run_id).expect("the run names a UUIDv7"),
-            turn_id: Uuid7::parse(&run.event.turn_id).expect("the event is a UUIDv7"),
-            fencing_token: run.fencing_token,
-            history: run
-                .history
-                .into_iter()
-                .map(|turn| (turn.message.into_owned(), turn.answer.into_owned()))
-                .collect(),
-            memory: run.memory.map(|window| {
-                window
-                    .memory
-                    .into_iter()
-                    .map(|entry| (entry.key.into_owned(), entry.content.into_owned()))
-                    .collect()
-            }),
-            compaction: run.compaction,
-            context_model: run.policy.context.model.into_owned(),
-            inference: run.policy.inference,
-            model_context_tokens: run.policy.model_context_tokens,
-            fleet_name: run.name.into_owned(),
-        }
+        Issued::from_answer(&answer.expect("an issued run"))
     }
 
     /// `runner` reports `run` processed with `answer`, through the plane.

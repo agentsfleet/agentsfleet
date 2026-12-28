@@ -12,6 +12,13 @@ pub(super) const LOCK: &str = include_str!("lock.sql");
 /// `$1` fleet, `$2` workspace.
 pub(super) const LOCKED: &str = include_str!("locked.sql");
 
+/// Unlocked fleet detail folding the fleet row, activity counters, open
+/// approval count, triggers, access restrictions (with pending restore gates),
+/// and checkout repositories into one read-only `UNION ALL` snapshot.
+///
+/// `$1` fleet · `$2` workspace · `$3..$6` `row_kind` discriminators.
+pub(super) const SELECT_FLEET_DETAIL: &str = include_str!("select_fleet_detail.sql");
+
 /// Whether the workspace holds the fleet, locking nothing.
 ///
 /// `$1` fleet, `$2` workspace.
