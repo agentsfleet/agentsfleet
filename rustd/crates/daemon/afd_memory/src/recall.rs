@@ -11,6 +11,7 @@ use af_observability::metrics::label::memory::{
 };
 use af_observability::producers::memory as memory_metrics;
 use af_wire::memory::{MemoryDelta, MemoryRecallResponse, SharedMemory, Visibility};
+use afd_api_wire::fleet::MemoryAccess;
 
 use crate::access::Access;
 use crate::backend::{MemoryBackend, MemoryHit, MemoryScope, log_degraded};
@@ -33,6 +34,27 @@ impl Memories {
         limit: usize,
     ) -> Result<MemoryRecallResponse<'static>> {
         let Access { workspace, grants } = self.access(fleet).await?;
+        self.recall_scoped(fleet, &workspace, grants, query, limit)
+            .await
+    }
+
+    /// As [`Self::recall`], under the workspace and grants a statement in the
+    /// caller's pass already read.
+    ///
+    /// Never takes a caller-held database connection because semantic recall
+    /// may perform external embedding HTTP calls and resolve shared writer
+    /// names on its own pool checkouts.
+    ///
+    /// # Errors
+    /// Reports a store that would not answer.
+    pub async fn recall_scoped(
+        &self,
+        fleet: &Uuid7,
+        workspace: &Uuid7,
+        grants: MemoryAccess,
+        query: &str,
+        limit: usize,
+    ) -> Result<MemoryRecallResponse<'static>> {
         let mut memory: Vec<MemoryDelta<'static>> = Vec::new();
         let mut shared: Vec<SharedMemory<'static>> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
@@ -40,7 +62,7 @@ impl Memories {
         if let Some(backend) = self.backend() {
             self.recall_backend(
                 backend.as_ref(),
-                &workspace,
+                workspace,
                 fleet,
                 grants.read,
                 query,
@@ -54,10 +76,7 @@ impl Memories {
         let need_own = memory.len() < limit;
         let need_shared = grants.read && shared.len() < limit;
         if need_own || need_shared {
-            let owner = Owner {
-                workspace: &workspace,
-                fleet,
-            };
+            let owner = Owner { workspace, fleet };
             let records = self
                 .store()
                 .search(owner, need_shared, query, limit)
@@ -74,7 +93,7 @@ impl Memories {
                     .filter(|record| !seen.contains(&record.content))
                     .collect();
                 append_pg_shared(
-                    self.named(&workspace, unseen_shared).await?,
+                    self.named(workspace, unseen_shared).await?,
                     limit,
                     &mut seen,
                     &mut shared,

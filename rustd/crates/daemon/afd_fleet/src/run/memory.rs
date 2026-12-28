@@ -22,10 +22,10 @@
 //!
 //! # Capture authority spans its write
 //!
-//! Reads use a live fence observation. Capture holds the fleet grant row and
-//! the run on the write transaction, then rechecks the run after writing.
-//! A reassignment waits for that transaction, and a delayed superseded capture
-//! cannot replace the new holder's entry.
+//! Reads use a live fence observation. Capture holds the fleet grant row
+//! (`FOR NO KEY UPDATE`), thread (`FOR SHARE`), and run (`FOR SHARE`) on the
+//! write transaction through commit. A reassignment waits for that transaction,
+//! and a delayed superseded capture cannot replace the new holder's entry.
 
 use af_core::id::Uuid7;
 use af_observability::verb_span::{CaptureStage, LoadStage, VerbClock};
@@ -34,7 +34,7 @@ use af_wire::memory::{
 };
 use afd_memory::{Access, Captured};
 use jiff::Timestamp;
-use sqlx::{Acquire as _, PgConnection, Postgres, Transaction};
+use sqlx::{Acquire as _, PgConnection};
 
 use crate::error::{Result, run_not_found, stale_fence};
 use crate::run::fence::Fence;
@@ -47,6 +47,17 @@ pub(crate) struct Holder<'a> {
     pub(crate) fleet_id: &'a Uuid7,
     pub(crate) run_id: &'a Uuid7,
     pub(crate) fencing_token: u64,
+}
+
+/// Capture target passed into [`RunService::capture_tx`]: standalone capture
+/// resolves and locks the fleet row by run; report-side capture locks its
+/// already-known fleet row.
+#[derive(Clone, Copy)]
+struct CaptureAsk<'a> {
+    runner_id: &'a Uuid7,
+    run_id: &'a Uuid7,
+    fencing_token: u64,
+    known_fleet: Option<&'a Uuid7>,
 }
 
 /// A run's memory was persisted.
@@ -68,17 +79,44 @@ impl RunService {
         run_id: &Uuid7,
     ) -> Result<MemoryLoadResponse<'static>> {
         let mut clock = VerbClock::<LoadStage>::start();
-        let fenced = self.runs.live_fence_for_run(runner_id, run_id).await;
+        let mut pooled = if self.memories.uses_pool(self.runs.pool()) {
+            Some(self.runs.pool().acquire().await?)
+        } else {
+            None
+        };
+        let fenced = match pooled.as_deref_mut() {
+            Some(conn) => {
+                self.runs
+                    .live_fence_for_run_on(conn, runner_id, run_id)
+                    .await
+            }
+            None => self.runs.live_fence_for_run(runner_id, run_id).await,
+        };
         clock.mark(LoadStage::Fence);
-        let Some((fleet_id, fence)) = fenced? else {
+        let Some(scope) = fenced? else {
             return Err(run_not_found());
         };
-        if !fence.current() {
-            return Err(superseded(&fleet_id, None, fence));
+        if !scope.fence.current() {
+            return Err(superseded(&scope.fleet_id, None, scope.fence));
         }
         // Named only once the fence proves the run is this runner's.
-        clock.agent(fleet_id.as_str());
-        let window = self.memories.load(&fleet_id).await;
+        clock.agent(scope.fleet_id.as_str());
+        let window = match pooled.as_deref_mut() {
+            Some(conn) => {
+                afd_memory::Memories::load_scoped_on(
+                    conn,
+                    &scope.fleet_id,
+                    &scope.workspace_id,
+                    scope.grants,
+                )
+                .await
+            }
+            None => {
+                self.memories
+                    .load_scoped(&scope.fleet_id, &scope.workspace_id, scope.grants)
+                    .await
+            }
+        };
         clock.mark(LoadStage::MemoryRead);
         Ok(window?)
     }
@@ -98,17 +136,13 @@ impl RunService {
         now: Timestamp,
     ) -> Result<Captured> {
         let mut clock = VerbClock::<CaptureStage>::start();
-        let fleet_id = self.fenced(runner_id, run_id, request.fencing_token).await;
-        clock.mark(CaptureStage::Fence);
-        let fleet_id = fleet_id?;
-        let holder = Holder {
+        let ask = CaptureAsk {
             runner_id,
-            fleet_id: &fleet_id,
             run_id,
             fencing_token: request.fencing_token,
+            known_fleet: None,
         };
-        self.capture_tx(holder, &request.memory, now, &mut clock, false)
-            .await
+        self.capture_tx(ask, &request.memory, now, &mut clock).await
     }
 
     /// [`RunService::capture`]'s fence and write, for a caller holding the parts
@@ -126,7 +160,13 @@ impl RunService {
         now: Timestamp,
         clock: &mut VerbClock<CaptureStage>,
     ) -> Result<Captured> {
-        self.capture_tx(holder, memory, now, clock, true).await
+        let ask = CaptureAsk {
+            runner_id: holder.runner_id,
+            run_id: holder.run_id,
+            fencing_token: holder.fencing_token,
+            known_fleet: Some(holder.fleet_id),
+        };
+        self.capture_tx(ask, memory, now, clock).await
     }
 
     /// Test entry point exercising [`Self::capture_for`] directly with an
@@ -154,87 +194,77 @@ impl RunService {
             .await
     }
 
+    async fn lock_and_verify_fence(
+        &self,
+        connection: &mut PgConnection,
+        ask: CaptureAsk<'_>,
+    ) -> Result<(Uuid7, Access)> {
+        let (fleet_id, access) = match ask.known_fleet {
+            Some(fleet_id) => {
+                let access = afd_memory::Memories::lock_capture_on(connection, fleet_id)
+                    .await?
+                    .ok_or_else(run_not_found)?;
+                (fleet_id.clone(), access)
+            }
+            None => self
+                .runs
+                .lock_fleet_for_run(connection, ask.runner_id, ask.run_id)
+                .await?
+                .ok_or_else(run_not_found)?,
+        };
+        let Some((live_fleet, fence)) = self
+            .runs
+            .live_fence_for_run_shared(connection, ask.runner_id, ask.run_id)
+            .await?
+        else {
+            return Err(run_not_found());
+        };
+        if !fence.holds(ask.fencing_token) {
+            return Err(superseded(&live_fleet, Some(ask.fencing_token), fence));
+        }
+        if live_fleet != fleet_id {
+            return Err(run_not_found());
+        }
+        Ok((fleet_id, access))
+    }
+
     async fn capture_tx(
         &self,
-        holder: Holder<'_>,
+        ask: CaptureAsk<'_>,
         memory: &[MemoryDelta<'_>],
         now: Timestamp,
         clock: &mut VerbClock<CaptureStage>,
-        record_fence: bool,
     ) -> Result<Captured> {
         let mut connection = self.runs.pool().acquire().await?;
         let mut tx = connection
             .begin()
             .await
             .map_err(crate::error::query("begin memory capture"))?;
-        let access = afd_memory::Memories::lock_capture_on(&mut tx, holder.fleet_id)
-            .await?
-            .ok_or_else(run_not_found)?;
-        let fenced = self.verify_locked_fence(&mut tx, holder).await;
-        if record_fence {
-            clock.mark(CaptureStage::Fence);
+        let locked = self.lock_and_verify_fence(&mut tx, ask).await;
+        clock.mark(CaptureStage::Fence);
+        let (fleet_id, access) = locked?;
+        clock.agent(fleet_id.as_str());
+        // `fleet.fleets` (`FOR NO KEY UPDATE`), `loops.threads` (`FOR SHARE`),
+        // and `loops.runs` (`FOR SHARE`) stay held through commit.
+        let written: Result<Captured> = async {
+            let captured = self
+                .memories
+                .capture_with_access_on(&mut tx, &fleet_id, &access, memory, now)
+                .await?;
+            tx.commit()
+                .await
+                .map_err(crate::error::query("commit fenced memory"))?;
+            captured.record();
+            Ok(captured)
         }
-        fenced?;
-        clock.agent(holder.fleet_id.as_str());
-        let written = self
-            .write_and_commit(tx, holder, &access, memory, now)
-            .await;
+        .await;
         clock.mark(CaptureStage::MemoryWrite);
         if written.is_err() {
             af_observability::producers::memory::push_failed();
         }
         let counted = written?;
-        log_captured(holder.fleet_id, counted);
+        log_captured(&fleet_id, counted);
         Ok(counted)
-    }
-
-    async fn verify_locked_fence(
-        &self,
-        connection: &mut PgConnection,
-        holder: Holder<'_>,
-    ) -> Result<()> {
-        let Some((fleet_id, fence)) = self
-            .runs
-            .live_fence_for_run_shared(connection, holder.runner_id, holder.run_id)
-            .await?
-        else {
-            return Err(run_not_found());
-        };
-        if !fence.holds(holder.fencing_token) {
-            return Err(superseded(&fleet_id, Some(holder.fencing_token), fence));
-        }
-        if &fleet_id != holder.fleet_id {
-            return Err(run_not_found());
-        }
-        Ok(())
-    }
-
-    async fn write_and_commit(
-        &self,
-        mut tx: Transaction<'_, Postgres>,
-        holder: Holder<'_>,
-        access: &Access,
-        memory: &[MemoryDelta<'_>],
-        now: Timestamp,
-    ) -> Result<Captured> {
-        let captured = self
-            .memories
-            .capture_with_access_on(&mut tx, holder.fleet_id, access, memory, now)
-            .await?;
-        let rechecked = self
-            .runs
-            .live_fence_for_run_shared(&mut tx, holder.runner_id, holder.run_id)
-            .await?;
-        if !rechecked.is_some_and(|(fleet_id, fence)| {
-            &fleet_id == holder.fleet_id && fence.holds(holder.fencing_token)
-        }) {
-            return Err(stale_fence());
-        }
-        tx.commit()
-            .await
-            .map_err(crate::error::query("commit fenced memory"))?;
-        captured.record();
-        Ok(captured)
     }
 
     /// The fleet's entries holding the request's query, and — for a fleet
@@ -248,25 +278,28 @@ impl RunService {
         run_id: &Uuid7,
         request: &MemoryRecallRequest<'_>,
     ) -> Result<MemoryRecallResponse<'static>> {
-        let fleet_id = self
-            .fenced(runner_id, run_id, request.fencing_token)
-            .await?;
-        Ok(self
-            .memories
-            .recall(&fleet_id, &request.query, request.limit)
-            .await?)
-    }
-
-    /// Proves `run_id` is this runner's live run, that its row has not moved
-    /// past it, and that `token` is its own, returning the run's fleet.
-    async fn fenced(&self, runner_id: &Uuid7, run_id: &Uuid7, token: u64) -> Result<Uuid7> {
-        let Some((fleet_id, fence)) = self.runs.live_fence_for_run(runner_id, run_id).await? else {
+        // Fence connection drops before recall_scoped so no pool slot is held
+        // across external embedding HTTP calls or writer-name queries.
+        let Some(scope) = self.runs.live_fence_for_run(runner_id, run_id).await? else {
             return Err(run_not_found());
         };
-        if !fence.holds(token) {
-            return Err(superseded(&fleet_id, Some(token), fence));
+        if !scope.fence.holds(request.fencing_token) {
+            return Err(superseded(
+                &scope.fleet_id,
+                Some(request.fencing_token),
+                scope.fence,
+            ));
         }
-        Ok(fleet_id)
+        Ok(self
+            .memories
+            .recall_scoped(
+                &scope.fleet_id,
+                &scope.workspace_id,
+                scope.grants,
+                &request.query,
+                request.limit,
+            )
+            .await?)
     }
 }
 
@@ -279,43 +312,33 @@ fn log_captured(fleet_id: &Uuid7, counted: Captured) {
         unpublished,
         swept,
     } = counted;
-    {
-        let (fleet_id, event, message) = (
-            &fleet,
-            &EVENT_CAPTURED,
-            format_args!("a run's memory was persisted"),
-        );
-        tracing::debug!(
-            message,
-            fleet_id,
-            stored,
-            skipped,
-            unpublished,
-            swept,
-            event
-        );
-    };
+    let (fleet_id, event, message) = (
+        &fleet,
+        &EVENT_CAPTURED,
+        format_args!("a run's memory was persisted"),
+    );
+    tracing::debug!(
+        message,
+        fleet_id,
+        stored,
+        skipped,
+        unpublished,
+        swept,
+        event
+    );
 }
 
 /// The refusal a fenced memory verb answers, logged once for every caller.
-///
-/// `token` is what the request presented; a load presents none. `own`
-/// beside it tells a superseded run (`own` below `live_seq`) from a token
-/// that is not the run's.
 fn superseded(fleet_id: &Uuid7, token: Option<u64>, fence: Fence) -> crate::Error {
-    let fleet = fleet_id.as_str();
-    let own = fence.own();
-    let live_seq = fence.live_seq();
-    {
-        let (fleet_id, fencing_token, event, message) = (
-            &fleet,
-            &token,
-            &EVENT_FENCED,
-            format_args!(
-                "a superseded run, or a token not its own, reached memory; nothing was read or stored"
-            ),
-        );
-        tracing::debug!(message, fleet_id, fencing_token, own, live_seq, event);
-    };
+    let (fleet, own, live_seq) = (fleet_id.as_str(), fence.own(), fence.live_seq());
+    let (fleet_id, fencing_token, event, message) = (
+        &fleet,
+        &token,
+        &EVENT_FENCED,
+        format_args!(
+            "a superseded run, or a token not its own, reached memory; nothing was read or stored"
+        ),
+    );
+    tracing::debug!(message, fleet_id, fencing_token, own, live_seq, event);
     stale_fence()
 }

@@ -12,7 +12,8 @@
 //! by Postgres at COMMIT or ROLLBACK — including the rollback a dropped
 //! transaction performs — so a pooled connection recovers its role on either path.
 //! Reads and forgets use [`PgStore::as_memory_role`]. Capture borrows the caller's
-//! transaction and restores the API role before the final authority check.
+//! transaction, switches to `memory_runtime` via `SET LOCAL ROLE` when writing
+//! entries, and leaves the role in `memory_runtime` until `COMMIT` or `ROLLBACK`.
 
 mod page;
 mod read;

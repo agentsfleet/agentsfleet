@@ -71,6 +71,15 @@ pub struct Access {
     pub(crate) grants: MemoryAccess,
 }
 
+impl Access {
+    /// Constructs a fleet's access from a statement that already locked the
+    /// fleet row on the caller's transaction.
+    #[must_use]
+    pub const fn new(workspace: Uuid7, grants: MemoryAccess) -> Self {
+        Self { workspace, grants }
+    }
+}
+
 /// The grant reads and writes, over the api-role pool.
 #[derive(Debug, Clone)]
 pub(crate) struct Directory {
