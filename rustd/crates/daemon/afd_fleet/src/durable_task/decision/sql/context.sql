@@ -10,6 +10,7 @@ WITH held AS MATERIALIZED (
            l.turn_id, l.durable_task_id, l.durable_task_generation, l.durable_task_stop_generation,
            l.fencing_token AS fence, s.fencing_token AS live_fence,
            s.active_run_id AS live_attempt_id,
+           l.durable_task_execution_deadline_at AS execution_deadline,
            (l.status = $3) AS run_active,
            (s.last_runner_id = l.runner_id) AS runner_matches,
            f.status AS fleet_status, f.name AS fleet_name,
@@ -45,6 +46,7 @@ SELECT held.run_id, held.fleet_id, held.workspace_id, held.tenant_id,
        loops.root_asking_turn(held.fleet_id, held.turn_id, $9) AS source_turn_id,
        held.durable_task_id, held.durable_task_generation, held.durable_task_stop_generation,
        held.fence, held.live_fence, held.live_attempt_id,
+       held.execution_deadline,
        held.run_active, held.runner_matches,
        (held.run_expires_at > instant.checked_at
         AND held.thread_expires_at > instant.checked_at
