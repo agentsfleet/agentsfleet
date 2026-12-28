@@ -140,6 +140,21 @@ impl PlatformApp {
         Ok(unusable(read, &key).map(|found| found.0))
     }
 
+    /// As [`Self::subscription_credentials`], on a caller-held connection.
+    pub(crate) async fn subscription_credentials_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        admin: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<SubscriptionCredentials>> {
+        let key = provider.app_key();
+        let read = self
+            .vault
+            .bag_on::<SubscriptionApp>(connection, admin, &key)
+            .await?;
+        Ok(unusable(read, &key).map(|found| found.0))
+    }
+
     /// Which of `providers` this deployment has configured an app for.
     ///
     /// For OAuth and `AppInstall` providers, presence of `app-<provider>` answers
@@ -161,16 +176,7 @@ impl PlatformApp {
         let Some(admin) = admin else {
             return Ok(BTreeSet::new());
         };
-        let stored: BTreeSet<String> = self
-            .vault
-            .directory()
-            .list(admin)
-            .await?
-            .into_iter()
-            .filter(|secret| secret.kind() == Some(afd_vault::Kind::PlatformKey))
-            .map(|secret| secret.name)
-            .collect();
-
+        let stored = platform_key_names(self.vault.directory().list(admin).await?);
         let mut ready = BTreeSet::new();
         for provider in providers.iter().copied() {
             if !stored.contains(&provider.app_key()) {
@@ -188,6 +194,43 @@ impl PlatformApp {
         }
         Ok(ready)
     }
+
+    /// As [`Self::provisioned`], on a caller-held connection.
+    pub(crate) async fn provisioned_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        admin: Option<&Uuid7>,
+        providers: &[Provider],
+    ) -> Result<BTreeSet<Provider>> {
+        let Some(admin) = admin else {
+            return Ok(BTreeSet::new());
+        };
+        let stored = platform_key_names(self.vault.directory().list_on(connection, admin).await?);
+        let mut ready = BTreeSet::new();
+        for provider in providers.iter().copied() {
+            if !stored.contains(&provider.app_key()) {
+                continue;
+            }
+            if provider.archetype() == Archetype::Subscription
+                && self
+                    .subscription_credentials_on(connection, admin, provider)
+                    .await?
+                    .is_none()
+            {
+                continue;
+            }
+            ready.insert(provider);
+        }
+        Ok(ready)
+    }
+}
+
+fn platform_key_names(secrets: Vec<afd_vault::SecretSummary>) -> BTreeSet<String> {
+    secrets
+        .into_iter()
+        .filter(|secret| secret.kind() == Some(afd_vault::Kind::PlatformKey))
+        .map(|secret| secret.name)
+        .collect()
 }
 
 /// An app bag that exists and cannot be used leaves a line saying why; the

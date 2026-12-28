@@ -65,15 +65,9 @@ pub(crate) async fn list<D: TenantPlane>(
         .list(&owned.workspace)
         .await
         .map_err(Refusal::at(EVENT_LIST))?;
-    let catalogue = services
+    let (catalogue, mcp_servers) = services
         .apps()
-        .catalogue(services.platform_admin_workspace(), &owned.tenant)
-        .await
-        .map_err(Refusal::at(EVENT_LIST))?;
-    let mcp_servers = services
-        .apps()
-        .mcp()
-        .list(&owned.tenant)
+        .access_inventory(&owned.tenant)
         .await
         .map_err(Refusal::at(EVENT_LIST))?;
 
