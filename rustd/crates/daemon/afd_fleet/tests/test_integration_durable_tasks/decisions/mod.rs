@@ -32,7 +32,7 @@ mod probes;
 mod profile_switch;
 mod publication_moved;
 mod publication_refusal;
-mod publication_transport;
+pub(in crate::test_integration_durable_tasks) mod publication_transport;
 mod publication_uncertain;
 mod recovery;
 mod run_recovery;

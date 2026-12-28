@@ -51,18 +51,15 @@ impl<'a> PublicationPermit<'a> {
 /// When a write that starts now must be over: after [`PUBLICATION_TIME`], or at
 /// the task's own end. The runner's heartbeat is renewed beside the write, so
 /// its last instant proves the run alive and never ends the write.
-async fn write_until(
-    connection: &mut sqlx::PgConnection,
-    run: DurableTaskRun<'_>,
-    current: &crate::durable_task::guard::RunRow,
-) -> Result<jiff::Timestamp> {
+fn write_until(current: &crate::durable_task::guard::RunRow) -> Result<jiff::Timestamp> {
     let now = af_core::clock::now();
     if current.run_expires_at.min(current.thread_expires_at) <= now {
         return Err(DurableTaskRefusal::StaleState.into());
     }
     let whole = af_core::clock::after(now, PUBLICATION_TIME);
-    let end = crate::run::deadline::read(connection, run.run_id).await?;
-    Ok(end.map_or(whole, |end| end.min(whole)))
+    Ok(current
+        .execution_deadline()
+        .map_or(whole, |end| end.min(whole)))
 }
 
 pub(super) async fn issue<'a>(
@@ -74,7 +71,7 @@ pub(super) async fn issue<'a>(
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     let owned = execution::load(&mut tx, run, &input.durable_task).await?;
-    let deadline = write_until(&mut tx, run, &owned.current).await?;
+    let deadline = write_until(&owned.current)?;
     if i64::try_from(owned.snapshot.context.generation)
         .map_err(|_overflow| DurableTaskRefusal::StaleState)?
         != effect.durable_task_generation

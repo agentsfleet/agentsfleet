@@ -69,12 +69,7 @@ pub(super) async fn reserve(
     let owned = execution::on_current(&mut tx, current, &input.durable_task).await?;
     let target = publication_context(&mut tx, &owned, input).await?;
     let id = tasks.runs.entropy().uuid7(clock::now())?;
-    let ordinal: i64 = sqlx::query_scalar(include_str!("sql/cursor.sql"))
-        .bind(&task)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(query("allocate native effect ordinal"))?;
-    sqlx::query(include_str!("sql/insert.sql"))
+    let effect: Effect = sqlx::query_as(include_str!("sql/insert.sql"))
         .bind(&id)
         .bind(&task)
         .bind(&owned.current.fleet_id)
@@ -91,7 +86,6 @@ pub(super) async fn reserve(
             owned.snapshot.context.stop_generation,
             "stop_generation",
         )?)
-        .bind(ordinal)
         .bind(&operation)
         .bind(target.input_sequence)
         .bind(&input.expected_head)
@@ -109,12 +103,9 @@ pub(super) async fn reserve(
         // Prepared, with its private target, in the same row as the request.
         .bind("prepared")
         .bind(target.target)
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
         .await
         .map_err(query("persist immutable publication intent"))?;
-    let effect = existing(&mut tx, &task, &operation)
-        .await?
-        .ok_or(DurableTaskRefusal::NotFound)?;
     tx.commit()
         .await
         .map_err(query("commit publication intent before remote writes"))?;

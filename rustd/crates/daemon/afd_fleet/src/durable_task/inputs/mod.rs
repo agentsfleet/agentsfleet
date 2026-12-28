@@ -89,7 +89,7 @@ pub(super) async fn read(
                 next_cursor,
             )
         };
-    let execution_deadline = crate::run::deadline::read(&mut tx, run.run_id).await?;
+    let execution_deadline = current.execution_deadline();
     tx.commit().await.map_err(query("finish task input read"))?;
     transaction::recycle(connection);
     Ok(DurableTaskInputsResponse {
