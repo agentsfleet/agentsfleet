@@ -12,7 +12,8 @@ WITH owned AS MATERIALIZED (
                COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
            )
          END AS effective_expires_at,
-         l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id
+         l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
+         l.durable_task_id IS NOT NULL AS has_durable_task
   FROM loops.runs l
   LEFT JOIN runner.connections c ON c.id = l.active_connection_id
   WHERE l.id = $1 AND l.runner_id = $2
@@ -24,7 +25,7 @@ WITH owned AS MATERIALIZED (
 )
 SELECT 0::bigint AS runtime_seq, LEAST(i.checked_at, o.effective_expires_at) AS checked_at,
        o.created_at AS started_at, 0::bigint AS d_ms, o.tenant_id,
-       o.workspace_id, o.fleet_id, f.name AS fleet_name, o.turn_id
+       o.workspace_id, o.fleet_id, f.name AS fleet_name, o.turn_id, o.has_durable_task
 FROM owned o
 CROSS JOIN instant i
 LEFT JOIN fleet.fleets f ON f.id = o.fleet_id AND f.workspace_id = o.workspace_id

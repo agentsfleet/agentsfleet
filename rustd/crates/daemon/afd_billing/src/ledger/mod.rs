@@ -18,9 +18,10 @@ use crate::{Result, Wallet};
 
 mod lines;
 
-pub use self::lines::log_lines;
+pub use self::lines::{LoggedLines, log_lines, log_lines_with_max_seq};
 
 const INSERT_LINES: &str = include_str!("sql/insert_lines.sql");
+const INSERT_LINES_WITH_MAX_SEQ: &str = include_str!("sql/insert_lines_with_max_seq.sql");
 
 /// What the balance read was doing, for [`query`].
 const CONTEXT_BALANCE: &str = "read a balance";
@@ -69,6 +70,15 @@ where
 impl Biller for LedgerBiller {
     async fn check(&self, ask: &Ask) -> Result<Funds> {
         let funds = self.pooled_balance(&ask.payer.tenant).await?;
+        Ok(Funds::of(funds.balance, ask.next))
+    }
+
+    fn uses_pool(&self, pool: &Db) -> bool {
+        self.database.same_pool(pool)
+    }
+
+    async fn check_on(&self, connection: &mut sqlx::PgConnection, ask: &Ask) -> Result<Funds> {
+        let funds = balance(connection, &ask.payer.tenant).await?;
         Ok(Funds::of(funds.balance, ask.next))
     }
 

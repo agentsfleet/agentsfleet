@@ -163,6 +163,8 @@ mod test_integration_terminal_redelivery;
 mod test_integration_unanswered_notice;
 #[path = "test_integration_usage_report.rs"]
 mod test_integration_usage_report;
+#[path = "test_integration_usage_report_cost.rs"]
+mod test_integration_usage_report_cost;
 #[path = "test_integration_wall_counters.rs"]
 mod test_integration_wall_counters;
 #[path = "verdict_matrix.rs"]
