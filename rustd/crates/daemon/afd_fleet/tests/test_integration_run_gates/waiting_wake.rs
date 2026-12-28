@@ -118,10 +118,15 @@ async fn a_checkpoint_free_question_answer_carries_what_the_fleet_asked() {
     ))
     .await
     .expect("the completed answer is reported");
+    assert_returned_answer(&fixtures, &source).await;
+    fixtures.cleanup().await;
+}
+
+async fn assert_returned_answer(fixtures: &Fixtures, source: &Uuid7) {
     let replies: Vec<String> = sqlx::query_scalar(
         "SELECT request_json ->> 'message' FROM loops.active_turns WHERE fleet_id=$1",
     )
-    .bind(&source)
+    .bind(source)
     .fetch_all(&mut *fixtures.database.acquire().await.expect("connection"))
     .await
     .expect("returned answers");
@@ -131,7 +136,6 @@ async fn a_checkpoint_free_question_answer_carries_what_the_fleet_asked() {
             .first()
             .is_some_and(|text| text.ends_with("\nBlue notebooks ordered"))
     );
-    fixtures.cleanup().await;
 }
 
 // Value: protects=a Waiting report rings the fleet's wake after the run frees
