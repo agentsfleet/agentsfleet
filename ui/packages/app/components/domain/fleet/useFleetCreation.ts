@@ -93,10 +93,9 @@ export function useFleetCreation(
       setError("Reconnect GitHub to start a fleet with these repositories.");
       return;
     }
-    const replay = entry.state === PENDING_SEND_STATE.UNKNOWN;
-    if (effortError && !replay) {setError(effortError); return;}
-    const sendAs = replay ? entry : operationFor(null, entry.text, model, effort, repositories, entry.files);
+    const sendAs = operationFor(entry, entry.text, model, effort, repositories, entry.files);
     if (sendAs === null) {setError(MINT_UNAVAILABLE); return;}
+    if (effortError && sendAs !== entry) {setError(effortError); return;}
     void create(sendAs, entry.text);
   }, [create, effort, effortError, githubDisconnected, latest, model, repositories, setError]);
 

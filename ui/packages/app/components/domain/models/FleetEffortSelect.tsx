@@ -12,7 +12,7 @@ const OPTION_STYLE = "min-h-9 wrap-anywhere text-label leading-label pointer-coa
 export function FleetEffortSelect({choice}: {choice: FleetModelChoice}) {
   const setting = choice.effort;
   if (!setting || choice.loading || (choice.models.length === 0 && choice.error)) return null;
-  const ref = choice.selected === choice.defaultOption?.ref ? choice.defaultOption?.modelRef : choice.selected;
+  const ref = choice.selected === choice.defaultOption?.ref ? choice.defaultOption.modelRef : choice.selected;
   const profile = choice.models.find(model => model.ref === ref)?.reasoning;
   const override = setting.override;
   if (override === undefined && !profile) return null;
@@ -42,12 +42,12 @@ export function FleetEffortSelect({choice}: {choice: FleetModelChoice}) {
         {override !== undefined && inheritedValid ? <SelectItem value={INHERIT} className={OPTION_STYLE}>{reset}</SelectItem> : null}
       </SelectContent>
     </Select> : null}
-    {stale ? <div role="status" className="w-full text-label text-muted-foreground">
-      {effortLabel[override]} is no longer available for this model.
+    {stale ? <div className="w-full text-label text-muted-foreground">
+      <output>{effortLabel[override]} is no longer available for this model.</output>
       {!profile && inheritedValid ? <Button size="sm" variant="ghost" disabled={choice.changing || choice.disabled} onClick={() => setting.select(undefined)}>{reset}</Button> : null}
     </div> : null}
     {!inheritedValid && override === undefined
-      ? <div role="status" className="w-full text-label text-muted-foreground">The model default is unavailable. Choose an effort.</div>
+      ? <output className="w-full text-label text-muted-foreground">The model default is unavailable. Choose an effort.</output>
       : null}
   </>;
 }

@@ -71,8 +71,10 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
   const defaultModel = models.find((model) => model.is_default && model.eligibility.runtime);
   const selectedModel = draft.model === null ? defaultModel : models.find(model => model.ref === draft.model);
   const draftEffort = draft.effort;
-  const staleEffort = draftEffort && !loading && error === null &&
-    (draftEffort.modelRef !== selectedModel?.ref || !selectedModel?.reasoning?.levels.includes(draftEffort.level));
+  const effortError = draftEffort && !loading && error === null &&
+    (!selectedModel || draftEffort.modelRef !== selectedModel.ref || !selectedModel.reasoning?.levels.includes(draftEffort.level))
+    ? `${effortLabel[draftEffort.level]} is no longer available for this model.`
+    : undefined;
   const handleCreated = useCallback((createdWorkspace: string) => {
     newFleetDrafts.clear(draftKey(account, viewer, createdWorkspace));
   }, [account, viewer]);
@@ -82,7 +84,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
   }, [workspace]);
   const creation = useFleetCreation(workspace, draft.effort?.modelRef ?? draft.model, {
     effort: draft.effort?.level,
-    effortError: staleEffort && draftEffort ? `${effortLabel[draftEffort.level]} is no longer available for this model.` : undefined,
+    effortError,
     repositories: draft.repositories,
     githubDisconnected: githubConnected === false,
     onCreated: handleCreated,
