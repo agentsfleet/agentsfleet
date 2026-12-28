@@ -43,7 +43,7 @@ it("can pin the inherited level and then clear the override", async () => {
   expect((await screen.findByRole("option", {name: "Use model default · Max"})).getAttribute("data-state")).toBe("checked");
   fireEvent.click(screen.getByRole("option", {name: "Max"}));
   expect(select).toHaveBeenLastCalledWith("max");
-  rendered.rerender(view({...inherited, effort: {...effort, override: "max", modelRef: EFFORT_MODEL.ref}}));
+  rendered.rerender(view({...inherited, effort: {...effort, override: "max"}}));
   await choose("Use model default · Max");
   expect(select).toHaveBeenLastCalledWith(undefined);
 });
@@ -63,7 +63,7 @@ it("offers reset for a saved level on a model with no profile", () => {
   const rendered = render(view({...unavailable, error: "Catalogue failed"}));
   expect(screen.queryByRole("status")).toBeNull();
   rendered.rerender(view({...unavailable, changing: true}));
-  expect(screen.getByRole("status").textContent).toBe("Max is no longer available for this model.");
+  expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByRole("button", {name: RESET})).toHaveProperty("disabled", true);
   rendered.rerender(view(unavailable));
   expect(screen.queryByRole("combobox", {name: PICKER_NAME})).toBeNull();
@@ -71,30 +71,25 @@ it("offers reset for a saved level on a model with no profile", () => {
   expect(select).toHaveBeenCalledWith(undefined);
 });
 
-it("uses the current route's options when a saved level belongs to another model", async () => {
+it("shows the applied default for a stale preference and only lists available levels", async () => {
   const {choice, select, effort} = fixture();
-  const differentModel = {...effort, override: "high", modelRef: "previous-model"} as const;
-  render(view({...choice, effort: differentModel}));
-  expect(picker().textContent).toBe("Unavailable");
-  expect(screen.getByRole("status").textContent).toBe("High is no longer available for this model.");
-  await choose("Low");
+  const stale: FleetModelChoice = {...choice, effort: {...effort, override: "medium"}};
+  const rendered = render(view(stale));
+  expect(picker().textContent).toBe("Max · Default");
+  expect(screen.queryByRole("status")).toBeNull();
+  fireEvent.click(picker());
+  expect((await screen.findByRole("option", {name: "Max"})).getAttribute("data-state")).toBe("checked");
+  expect(screen.queryByRole("option", {name: "Medium"})).toBeNull();
+  fireEvent.click(screen.getByRole("option", {name: "Low"}));
   expect(select).toHaveBeenCalledWith("low");
-});
-
-it("marks an unsupported default and offers the supported levels", async () => {
-  const {choice, select, effort} = fixture();
-  const limited: FleetModelChoice = {...choice, models: [{...EFFORT_MODEL, reasoning: {...EFFORT_MODEL.reasoning, levels: ["low"]}}]};
-  const rendered = render(view(limited));
-  expect(picker().textContent).toBe("Unavailable");
-  expect(screen.getByRole("status").textContent).toBe("The model default is unavailable. Choose an effort.");
-  await choose("Low");
-  expect(select).toHaveBeenCalledWith("low");
-  rendered.rerender(view({...limited, changing: true, effort: {...effort, override: "low"}}));
+  rendered.rerender(view({...choice, changing: true, effort: {...effort, override: "low"}}));
   expect(picker().textContent).toBe("Low");
   expect(picker()).toHaveProperty("disabled", true);
-  expect(screen.queryByRole("status")).toBeNull();
-  rendered.rerender(view({...limited, effort: {...effort, override: "max"}}));
-  expect(screen.getByRole("status").textContent).toBe("Max is no longer available for this model.");
-  await choose("Clear saved effort");
-  expect(select).toHaveBeenLastCalledWith(undefined);
+});
+
+it("can clear an unsupported preference without picking another explicit level first", async () => {
+  const {choice, select, effort} = fixture();
+  render(view({...choice, effort: {...effort, override: "medium"}}));
+  await choose("Use model default · Max");
+  expect(select).toHaveBeenCalledWith(undefined);
 });

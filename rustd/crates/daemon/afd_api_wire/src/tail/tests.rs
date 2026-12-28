@@ -34,6 +34,7 @@ fn row() -> TurnSummary<'static> {
         wall_ms: Some(12_000),
         failure_label: None,
         failure_detail: None,
+        effort_fallback: None,
         resumes_turn_id: None,
         created_at: jiff::Timestamp::constant(1_725_000_000, 0),
         updated_at: jiff::Timestamp::constant(1_725_000_012, 0),

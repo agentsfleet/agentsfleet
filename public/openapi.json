@@ -28074,6 +28074,30 @@
           "max"
         ]
       },
+      "EffortFallback": {
+        "type": "object",
+        "description": "Records a run that used its model default instead of the requested effort.",
+        "required": [
+          "requested"
+        ],
+        "properties": {
+          "default_level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "The effective default when the deployment documents it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requested": {
+            "$ref": "#/components/schemas/Effort",
+            "description": "The effort unavailable on the route that handled this turn."
+          }
+        }
+      },
       "Eligibility": {
         "type": "object",
         "description": "What a model's saved settings support.",
@@ -28131,6 +28155,17 @@
           "context": {
             "$ref": "#/components/schemas/ContextBudget",
             "description": "Context-budget knobs for the run."
+          },
+          "effort_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffortFallback",
+                "description": "Present when this turn uses the model default for an unavailable effort."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "inference": {
             "oneOf": [
@@ -34978,6 +35013,17 @@
             ],
             "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
           },
+          "effort_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffortFallback",
+                "description": "Present when this turn uses the model default for an unavailable effort."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "event_type": {
             "type": "string",
             "description": "How the turn entered the system, as stored."
@@ -35270,6 +35316,17 @@
               "null"
             ],
             "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
+          },
+          "effort_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffortFallback",
+                "description": "Present when this turn uses the model default for an unavailable effort."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "event_type": {
             "type": "string",

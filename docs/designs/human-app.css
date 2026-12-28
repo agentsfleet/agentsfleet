@@ -2759,3 +2759,11 @@ button, .primary, .secondary, .danger-button, .model-form .modal-actions button,
 .app-tiles .resource-row:is(:hover,:focus-within) { background:var(--panel) }
 .connections-page .mcp-server:is(:hover,:focus-within) { background:var(--raised) }
 .app-tiles .resource-copy :is(strong,summary), .connections-page .mcp-server strong { font-weight:700 }
+:root:not([data-theme="light"]) .conversation {
+  color: #d7e1ed;
+  --secondary: #aab8cb;
+  --muted: #9daec3;
+  --line: #2a4057;
+  --soft-line: #22344a;
+}
+:root:not([data-theme="light"]) .conversation :is(h1, h2, h3, h4, h5, th, p strong, li strong) { color: var(--text); }

@@ -19,7 +19,6 @@ export type FleetModelChoice = {
   select: (ref: string) => void;
   effort?: {
     override: Effort | undefined;
-    modelRef?: string;
     saving?: boolean;
     select: (level: Effort | undefined) => void;
   };

@@ -73,7 +73,6 @@ async fn unread_restrictions_are_raised_and_nothing_is_issued() {
     use crate::run::test_dead;
 
     let checked = super::CheckedFleetWork {
-        reasoning_effort: None,
         attempt_id: test_dead::id(9),
         acquired: test_dead::acquired(),
         installed: crate::run::installed::Installed {

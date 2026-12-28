@@ -44,6 +44,7 @@ fn installed() -> Installed {
 /// A policy granting nothing, which the render copies through untouched.
 fn policy() -> ExecutionPolicy<'static> {
     ExecutionPolicy {
+        effort_fallback: None,
         reasoning_effort: None,
         inference: None,
         model_context_tokens: 0,

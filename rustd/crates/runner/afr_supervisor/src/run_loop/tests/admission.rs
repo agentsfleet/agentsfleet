@@ -218,8 +218,7 @@ async fn a_private_persisted_endpoint_refuses_the_run_before_any_model_or_sandbo
 const PRIVATE_URL: &str = "https://127.0.0.1/v1";
 
 #[tokio::test(start_paused = true)]
-async fn an_unsupported_effort_reports_the_recovery_before_sandbox_startup() {
-    let capture = Capture::install();
+async fn an_unsupported_effort_runs_once_and_reports_the_default() {
     let mut rig = rig();
     let mut run = offering(&[FILE_READ.name()]);
     let inference = run.policy.inference.as_mut().unwrap();
@@ -231,24 +230,13 @@ async fn an_unsupported_effort_reports_the_recovery_before_sandbox_startup() {
 
     let calls = rig.calls();
     let report = reported(&calls);
-    assert_eq!(report[FAILURE_REASON], STARTUP_POSTURE);
+    assert_eq!(report[OUTCOME], PROCESSED);
     assert_eq!(
-        report[FAILURE_DETAIL],
-        "The selected model does not support this reasoning effort. Choose a supported effort or use the model default, then retry."
+        report["effort_fallback"],
+        serde_json::json!({"requested": "high"})
     );
-    assert_eq!(
-        rig.prepared.load(Ordering::SeqCst),
-        0,
-        "no sandbox was built"
-    );
-    assert_eq!(position(&calls, Verb::Load), None);
-    assert_no_model_call(&rig);
-    assert_eq!(
-        capture
-            .only("reasoning_effort_refused")
-            .field(FIELD_ERROR_CODE),
-        Some(error_code::AGENTSFLEET_INVALID_CONFIG.as_str())
-    );
+    assert_eq!(rig.prepared.load(Ordering::SeqCst), 1);
+    assert_eq!(rig.runs.load(Ordering::SeqCst), 1);
 }
 
 /// The status the nameless refusal below carries.

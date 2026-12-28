@@ -171,6 +171,9 @@ pub struct ReportRequest<'a> {
     /// Human-readable cause, stored only on failure.
     #[serde(borrow)]
     pub failure_detail: Cow<'a, str>,
+    /// Present when this turn uses the model default for an unavailable effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_fallback: Option<crate::reasoning::EffortFallback>,
     /// The run's output, or its question when the outcome is `waiting`.
     #[serde(borrow)]
     pub response_text: Cow<'a, str>,

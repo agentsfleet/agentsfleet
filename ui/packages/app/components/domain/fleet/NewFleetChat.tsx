@@ -17,7 +17,7 @@ import {
 } from "@phosphor-icons/react/ssr";
 import { Alert, Button, PageTitle, WatchSky } from "@agentsfleet/design-system";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
-import { modelDefaultUnavailable, runtimeModelLabel } from "@/lib/api/workspace-models";
+import { runtimeModelLabel } from "@/lib/api/workspace-models";
 import { RouteLoading } from "@/components/layout/RouteLoading";
 import { ChatThread } from "../shared/chat/ChatThread";
 import { useSlowRequest } from "../shared/chat/use-slow-request";
@@ -71,11 +71,10 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
   const [announcement, setAnnouncement] = useState("");
   const defaultModel = models.find((model) => model.is_default);
   const selectedModel = draft.model === null ? defaultModel : models.find(model => model.ref === draft.model);
-  const draftEffort = draft.effort;
+  // An effort belongs to the model it was chosen for. When the workspace
+  // default changes, a restored draft follows it without pinning the old model.
+  const draftEffort = draft.effort?.modelRef === (draft.model ?? defaultModel?.ref) ? draft.effort : undefined;
   const modelUnavailable = selectedModel?.eligibility.runtime === false;
-  const effortUnavailable = !loading && error === null && (draftEffort
-    ? draftEffort.modelRef !== selectedModel?.ref || !selectedModel.reasoning?.levels.includes(draftEffort.level)
-    : modelDefaultUnavailable(selectedModel?.reasoning));
   const handleCreated = useCallback((createdWorkspace: string) => {
     newFleetDrafts.clear(draftKey(account, viewer, createdWorkspace));
   }, [account, viewer]);
@@ -83,9 +82,9 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     setRepoDialogOpen(false);
     setBranchDialogOpen(false);
   }, [workspace]);
-  const creation = useFleetCreation(workspace, draft.effort?.modelRef ?? draft.model, {
-    effort: draft.effort?.level,
-    modelUnavailable: modelUnavailable || effortUnavailable,
+  const creation = useFleetCreation(workspace, draftEffort?.modelRef ?? draft.model, {
+    effort: draftEffort?.level,
+    modelUnavailable,
     repositories: draft.repositories,
     githubDisconnected: githubConnected === false,
     onCreated: handleCreated,
@@ -111,12 +110,11 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
       open,
       select: (ref) => newFleetDrafts.setModel(key, ref === WORKSPACE_DEFAULT.ref ? null : ref),
       effort: {
-        override: draft.effort?.level,
-        ...(draft.effort ? {modelRef: draft.effort.modelRef} : {}),
+        override: draftEffort?.level,
         select: level => newFleetDrafts.setEffort(key, level && selectedModel ? {level, modelRef: selectedModel.ref} : undefined),
       },
     }),
-    [models, draft.model, draft.effort, defaultModel, selectedModel, loading, error, modelUnavailable, open, key],
+    [models, draft.model, draftEffort, defaultModel, selectedModel, loading, error, modelUnavailable, open, key],
   );
   const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const adapter = useMemo(

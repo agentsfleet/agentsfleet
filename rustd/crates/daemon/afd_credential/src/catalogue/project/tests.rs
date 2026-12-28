@@ -78,15 +78,12 @@ fn an_invalid_runtime_route_is_refused_for_runtime_and_listed_as_ineligible() {
 }
 
 #[test]
-fn a_saved_effort_without_a_profile_makes_the_model_unavailable() {
-    let stale = || {
-        let mut model = row();
-        model.reasoning_effort = Some(sqlx::types::Json(af_wire::reasoning::Effort::Max));
-        model
-    };
-    assert!(eligible(stale(), Some(ModelPurpose::Runtime)).is_none());
-    let model = eligible(stale(), None).expect("the unavailable default remains visible");
+fn a_stale_effort_keeps_the_model_available_without_a_picker() {
+    let mut saved = row();
+    saved.reasoning_effort = Some(sqlx::types::Json(af_wire::reasoning::Effort::Max));
+    let model =
+        eligible(saved, Some(ModelPurpose::Runtime)).expect("runtime uses the provider default");
     assert!(model.is_default);
-    assert!(!model.eligibility.runtime);
+    assert!(model.eligibility.runtime);
     assert!(model.reasoning.is_none());
 }

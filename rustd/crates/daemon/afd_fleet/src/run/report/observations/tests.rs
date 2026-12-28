@@ -66,6 +66,7 @@ fn created() -> SystemTime {
 /// A processed report; the totals under test come from the lines, not here.
 fn request() -> ReportRequest<'static> {
     ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: None,

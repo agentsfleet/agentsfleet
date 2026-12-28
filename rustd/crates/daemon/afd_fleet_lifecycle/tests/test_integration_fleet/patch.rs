@@ -57,7 +57,7 @@ async fn effort_saves_with_the_model_and_resets_without_overriding_the_default()
         .await
         .expect("the model and effort save together");
     assert_eq!(chosen.reasoning_effort, Some(Effort::Max));
-    let refused = f
+    let saved = f
         .creations
         .patch(
             f.access(),
@@ -69,14 +69,14 @@ async fn effort_saves_with_the_model_and_resets_without_overriding_the_default()
             }),
         )
         .await
-        .expect_err("unsupported effort leaves the fleet alone");
-    assert_eq!(refused.code(), error_code::INVALID_REQUEST);
+        .expect("save preference independently of current support");
+    assert_eq!(saved.reasoning_effort, Some(Effort::Medium));
     let reset = f
         .creations
         .patch(
             f.access(),
             &id,
-            Some(&chosen.etag),
+            Some(&saved.etag),
             &valid(PatchFleetRequest {
                 reasoning_effort: Some(Choice::Inherit(Reset::Default)),
                 ..patch()
@@ -92,7 +92,7 @@ async fn effort_saves_with_the_model_and_resets_without_overriding_the_default()
 }
 
 #[tokio::test]
-async fn stale_platform_effort_blocks_creation_but_allows_clearing_an_override() {
+async fn stale_platform_effort_allows_creation_and_clearing_an_override() {
     let f = Fixture::isolated().await;
     let catalogue = mint();
     super::seed::effort_model(&f, &catalogue, &mint()).await;
@@ -128,17 +128,12 @@ async fn stale_platform_effort_blocks_creation_but_allows_clearing_an_override()
         model_ref: Some(PLATFORM_MODEL_REF.into()),
         ..f.request(&mint())
     });
-    let failure = f
+    let inherited = f
         .creations
         .create(f.access(), &inherit, now())
         .await
-        .expect_err("an inherited stale effort cannot start a fleet");
-    assert_eq!(failure.code(), error_code::INVALID_REQUEST);
-    assert!(
-        failure
-            .detail()
-            .contains("shared default reasoning effort is unavailable")
-    );
+        .expect("a stale shared setting does not disable the model");
+    assert_eq!(inherited.fleet.reasoning_effort, None);
 
     let reset = valid(PatchFleetRequest {
         reasoning_effort: Some(Choice::Inherit(Reset::Default)),

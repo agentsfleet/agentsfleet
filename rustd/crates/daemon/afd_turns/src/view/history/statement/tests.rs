@@ -13,7 +13,7 @@ use super::*;
 const ROW_COLUMNS: &str = "\
 SELECT t.fleet_id, t.id AS turn_id, t.workspace_id,
        t.actor, t.kind AS event_type, t.status, t.token_count, t.wall_ms,
-       t.failure_reason, t.failure_detail, t.resumes_turn_id,
+       t.failure_reason, t.failure_detail, t.effort_fallback, t.resumes_turn_id,
        t.created_at, t.updated_at,
        (SELECT SUM(charge.charged_nanos)::bigint
           FROM billing.usage_events charge
@@ -35,7 +35,7 @@ const THREAD_BODY_END: &str = "\nFROM (";
 const THREAD_PAGE_ROW_COLUMNS: &str = "\
 SELECT t.fleet_id, t.id AS turn_id, t.workspace_id,
        t.actor, t.kind AS event_type, t.status, t.token_count, t.wall_ms,
-       t.failure_reason, t.failure_detail, t.resumes_turn_id,
+       t.failure_reason, t.failure_detail, t.effort_fallback, t.resumes_turn_id,
        t.created_at, t.updated_at,
        (SELECT ca.costs[array_position(ca.turn_ids, t.id)] FROM cost_arrays ca) AS cost_nanos,
        t.durable_task_id,

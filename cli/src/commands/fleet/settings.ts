@@ -13,7 +13,7 @@ import { HttpClient } from "../../services/http-client.ts";
 import { Output } from "../../services/output.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { decodeFleet, HTTP_EGRESS, writesJson, type Fleet } from "./read.ts";
-import type { EffortChoice } from "./effort.ts";
+import { requestedEffort, type EffortChoice } from "./effort.ts";
 import { resolveSteerTarget } from "./steer-target.ts";
 
 /** The mode word `fleet network use` takes, and the `http_egress` each one sends. */
@@ -42,7 +42,7 @@ export const fleetModelUseEffect = (
     : patchFleet(fleetArgument, { model_ref: modelRef, ...(effort === undefined ? {} : {reasoning_effort: effort}) },
       (fleet) => effort === undefined
         ? `Fleet ${fleet.name} now runs on ${fleet.model_ref}; its next run uses it.`
-        : `Fleet ${fleet.name} will use ${fleet.model_ref} with effort ${fleet.reasoning_effort ?? "model default"} on its next run.`);
+        : `Fleet ${fleet.name} now runs on ${fleet.model_ref}. ${requestedEffort(fleet.reasoning_effort)}`);
 
 export const fleetNetworkUseEffect = (
   fleetArgument: string,

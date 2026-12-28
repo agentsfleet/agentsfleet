@@ -90,6 +90,7 @@ pub(super) async fn apply_notice(
         .bind(resolved_tool_calls.or(outcome.tool_calls))
         .bind(af_core::turn::status::RECEIVED)
         .bind(notice.is_some())
+        .bind(report.effort_fallback.map(sqlx::types::Json))
         .fetch_one(connection)
         .await
         .map_err(query(CONTEXT_COMMIT))?;

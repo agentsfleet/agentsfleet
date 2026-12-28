@@ -2,7 +2,6 @@
 //! owner's selection, resolved and stored at create.
 
 use af_core::id::Uuid7;
-use afd_api_wire::fleet::CreateFleetRequest;
 use afd_credential::provider::{PLATFORM_MODEL_REF, runtime_model};
 use sqlx::PgConnection;
 
@@ -30,21 +29,6 @@ pub(super) fn parse_ref(reference: &str) -> Result<Option<Uuid7>> {
     }
 }
 
-/// Resolves the model and effort carried by either fleet creation path.
-pub(super) async fn for_create(
-    connection: &mut PgConnection,
-    tenant: &Uuid7,
-    request: &CreateFleetRequest,
-) -> Result<Option<Uuid7>> {
-    resolve(
-        connection,
-        tenant,
-        request.model_ref.as_deref(),
-        request.reasoning_effort,
-    )
-    .await
-}
-
 /// The model `requested` names, else the owner's selected model, else the
 /// platform default (`None`), refused unless it resolves for `tenant`.
 ///
@@ -55,7 +39,6 @@ pub(super) async fn resolve(
     connection: &mut PgConnection,
     tenant: &Uuid7,
     requested: Option<&str>,
-    effort: Option<af_wire::reasoning::Effort>,
 ) -> Result<Option<Uuid7>> {
     let model_id = match requested {
         Some(reference) => parse_ref(reference)?,
@@ -66,22 +49,11 @@ pub(super) async fn resolve(
             .map_err(query(CONTEXT))?,
     };
     let reference = model_id.as_ref().map_or(PLATFORM_MODEL_REF, Uuid7::as_str);
-    let model = runtime_model(connection, tenant, reference)
+    if runtime_model(connection, tenant, reference)
         .await?
-        .ok_or(ErrorKind::Model)?;
-    if let Some(level) = effort.or(model.configured_effort) {
-        let options =
-            af_wire::reasoning::options(&model.provider, &model.model, &model.inference, None);
-        if !options.is_some_and(|options| options.levels.contains(&level)) {
-            let detail = if effort.is_none() {
-                "Choose an available effort or another model because the shared default reasoning effort is unavailable."
-            } else if options.is_none() {
-                "This model has no adjustable reasoning effort."
-            } else {
-                "Choose a reasoning effort listed for the selected model."
-            };
-            return Err(crate::error::invalid(detail));
-        }
+        .is_none()
+    {
+        return Err(ErrorKind::Model.into());
     }
     Ok(model_id)
 }

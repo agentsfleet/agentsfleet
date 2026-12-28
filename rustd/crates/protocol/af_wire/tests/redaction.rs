@@ -24,6 +24,7 @@ const SECRET: &str = "sk-live-CANARY-must-never-appear-in-a-log";
 
 fn policy() -> ExecutionPolicy<'static> {
     ExecutionPolicy {
+        effort_fallback: None,
         reasoning_effort: None,
         inference: None,
         model_context_tokens: 0,

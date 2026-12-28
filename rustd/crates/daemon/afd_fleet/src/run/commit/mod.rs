@@ -47,6 +47,8 @@ pub struct TerminalReport<'a> {
     pub requests: &'a [af_wire::usage::RequestUsage],
     /// What the final slice is priced against.
     pub pricing: &'a Pricing,
+    /// The setting replaced by the model default during admission.
+    pub effort_fallback: Option<af_wire::reasoning::EffortFallback>,
     /// The run's ending, as the event row will carry it.
     pub outcome: Terminal<'a>,
     /// When the sandbox the run left parked for the fleet's next event lapses;
@@ -216,6 +218,7 @@ impl Runs {
             .then(|| unanswered::failed_run(&run.fleet_id, failure_reason.as_deref()));
         let (host_digest, host_connection) = self.host_proof(report.runner_id);
         ReportStatement {
+            effort_fallback: report.effort_fallback,
             run_id: report.run_id,
             runner_id: report.runner_id,
             fleet_id: &run.fleet_id,

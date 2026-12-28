@@ -56,6 +56,7 @@ async fn snapshot(case: &Case) -> Checked<LaneSnapshot> {
 
 fn report_for(case: &Case) -> ReportRequest<'_> {
     ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         run_id: Cow::Borrowed(case.issued.run_id.as_str()),
         turn_id: Cow::Borrowed(case.acquired.turn_id.as_str()),

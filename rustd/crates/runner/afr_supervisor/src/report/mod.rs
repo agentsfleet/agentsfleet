@@ -144,6 +144,7 @@ pub(crate) fn report<'a>(
     };
     let tokens = result.map_or_else(|| meter.read().total(), |result| result.token_count);
     ReportRequest {
+        effort_fallback: run.policy.effort_fallback,
         artifacts: Vec::new(),
         durable_task: match ending {
             Ending::Ran { output, .. } if outcome == Outcome::Processed => output.task.clone(),

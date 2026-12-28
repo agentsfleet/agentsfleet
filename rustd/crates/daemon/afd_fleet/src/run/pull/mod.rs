@@ -96,7 +96,6 @@ pub(super) struct CheckedFleetWork {
     pub(super) event_type: TurnKind,
     /// The provider this run was billed against.
     pub(super) resolved: Resolved,
-    pub(super) reasoning_effort: Option<af_wire::reasoning::Effort>,
     /// What the money pass resolved.
     pub(super) billed: Started,
 }
@@ -188,12 +187,6 @@ impl RunService {
             .providers
             .resolve_observed(&tenant, model_ref, acquired.opened.platform_key.as_ref())
             .await?;
-        let Step::Go(reasoning_effort) = self
-            .resolve_effort(&acquired, &installed, model_ref, &resolved, runner_id)
-            .await?
-        else {
-            return Ok(Step::Stop);
-        };
         let gated = self.gated(&acquired, attempt_id, tenant, &resolved, now);
         let billed = match gated.await?.started() {
             Ok(billed) => billed,
@@ -205,7 +198,6 @@ impl RunService {
             installed,
             event_type,
             resolved,
-            reasoning_effort,
             billed,
         }))
     }

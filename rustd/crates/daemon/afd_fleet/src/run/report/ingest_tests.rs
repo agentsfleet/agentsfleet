@@ -82,6 +82,7 @@ fn sample_reported() -> Reported {
 
 fn sample_request<'a>(run_id: &'a Uuid7, turn_id: &'a Uuid7) -> ReportRequest<'a> {
     ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: None,

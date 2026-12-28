@@ -191,6 +191,9 @@ pub struct ExecutionPolicy<'a> {
     /// Effort selected at assignment for the run's conversation requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<crate::reasoning::Effort>,
+    /// Present when this turn uses the model default for an unavailable effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_fallback: Option<crate::reasoning::EffortFallback>,
     /// Saved physical model context, independent of the fleet's operating cap.
     /// Zero is unresolved and cannot authorize a provider connection.
     #[serde(default)]

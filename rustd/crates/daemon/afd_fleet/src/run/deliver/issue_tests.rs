@@ -30,7 +30,6 @@ fn a_run_without_a_decision_profile_is_offered_no_task_tools() {
 fn dead_checked() -> crate::run::pull::CheckedFleetWork {
     use crate::run::{installed, pull::CheckedFleetWork, start_check, test_dead};
     CheckedFleetWork {
-        reasoning_effort: None,
         attempt_id: test_dead::id(9),
         acquired: test_dead::acquired(),
         installed: installed::Installed {
@@ -63,6 +62,7 @@ fn dead_checked() -> crate::run::pull::CheckedFleetWork {
 fn dead_policy() -> af_wire::policy::ExecutionPolicy<'static> {
     use std::borrow::Cow;
     af_wire::policy::ExecutionPolicy {
+        effort_fallback: None,
         reasoning_effort: None,
         inference: None,
         model_context_tokens: 0,

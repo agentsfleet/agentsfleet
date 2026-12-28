@@ -78,9 +78,9 @@ Down::Run
        host heartbeats run alongside until the report is acknowledged
 ```
 
-For `startup_posture`, check the requested tools, provider, reasoning effort, fleet memory and message size before looking for model output. The runner also checks whether it can resolve the allowed destinations and prepare the requested repositories. A failed check ends the run before the turn starts.
+For `startup_posture`, check the requested tools, provider, fleet memory and message size before looking for model output. The runner also checks whether it can resolve the allowed destinations and prepare the requested repositories. A failed check ends the run before the turn starts.
 
-The runner checks effort with the saved model route's request encoder before preparing the sandbox. If the runner refuses the effort, choose a supported level or use the model default, then retry.
+The runner checks effort with the saved model route's request encoder before preparing the sandbox. If the encoder cannot apply the requested effort, the runner omits the field and rechecks admission locally. The turn reports the fallback separately from the answer. This check sends no inference request and never retries a provider call.
 
 The runner builds the sandbox while the model starts answering. A tool that needs the sandbox waits for the build.
 The `run_completed` record shows that wait as `sandbox_wait_ms`.

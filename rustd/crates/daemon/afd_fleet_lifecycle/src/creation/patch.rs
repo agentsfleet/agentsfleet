@@ -70,7 +70,7 @@ impl Creations {
         };
         let pins_effort = patch.reasoning_effort.is_some() && reasoning_effort.is_some();
         let tenant_model_id = if model_changed || pins_effort {
-            model::resolve(&mut tx, &person.owner, Some(reference), reasoning_effort).await?
+            model::resolve(&mut tx, &person.owner, Some(reference)).await?
         } else {
             row.tenant_model_id.clone()
         };

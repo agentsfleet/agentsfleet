@@ -14,6 +14,7 @@ import { HttpClient } from "../../services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
+import { effortNotice } from "./effort.ts";
 import { replyText } from "./reply-text.ts";
 import { activityText } from "./task-activity.ts";
 import { ToolActivityPrinter } from "./tool-activity.ts";
@@ -32,6 +33,7 @@ const TurnDetailSchema = Schema.Struct({
   resumes_turn_id: Schema.optional(Schema.NullOr(Schema.String)),
   continued_by_turn_id: Schema.optional(Schema.NullOr(Schema.String)),
   response_text: Schema.optional(Schema.NullOr(Schema.String)),
+  effort_fallback: Schema.optional(Schema.Unknown),
   failure_label: Schema.optional(Schema.NullOr(Schema.String)),
   failure_detail: Schema.optional(Schema.NullOr(Schema.String)),
   tool_calls: Schema.optional(Schema.Unknown),
@@ -152,6 +154,8 @@ const renderTurnBody = (res: TurnDetailResponse): Effect.Effect<void, never, Out
         yield* output.info(`  ${line}`);
       }
     }
+    const notice = effortNotice(res.effort_fallback);
+    if (notice) yield* output.info(notice);
     if (isString(res.response_text) && res.response_text.length > 0) {
       yield* output.printSection("Reply");
       yield* output.info(replyText(res.response_text, output.screen));

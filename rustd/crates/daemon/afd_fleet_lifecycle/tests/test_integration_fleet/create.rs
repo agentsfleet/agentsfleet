@@ -63,23 +63,19 @@ async fn a_first_message_creates_an_active_fleet_with_its_turn() {
 }
 
 #[tokio::test]
-async fn an_effort_override_on_a_model_without_a_profile_creates_nothing() {
+async fn an_override_without_a_profile_preserves_the_preference_for_assignment() {
     let f = Fixture::isolated().await;
     let request = valid(CreateFleetRequest {
         reasoning_effort: Some(Effort::High),
         ..f.request(&mint())
     });
-    let refusal = f
+    let receipt = f
         .creations
         .create(f.access(), &request, super::fixture::now())
         .await
-        .expect_err("the registered model offers no adjustable effort");
-    assert_eq!(refusal.code(), error_code::INVALID_REQUEST);
-    assert_eq!(
-        refusal.detail(),
-        "This model has no adjustable reasoning effort."
-    );
-    assert_eq!(f.counts().await, (0, 0, 0));
+        .expect("the model can run with its default");
+    assert_eq!(receipt.fleet.reasoning_effort, Some(Effort::High));
+    assert_eq!(f.counts().await, (1, 1, 1));
     f.cleanup().await;
 }
 

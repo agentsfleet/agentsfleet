@@ -6,8 +6,8 @@ use af_wire::report::FailureClass;
 use afr_agent::Unhosted;
 
 use super::{
-    DETAIL_CONFIGURATION, DETAIL_UNHOSTED, DETAIL_UNHOSTED_PROVIDER, DETAIL_UNSUPPORTED_EFFORT,
-    EVENT_EFFORT_REFUSED, EVENT_UNHOSTED, EVENT_UNHOSTED_PROVIDER, Run,
+    DETAIL_CONFIGURATION, DETAIL_UNHOSTED, DETAIL_UNHOSTED_PROVIDER, EVENT_UNHOSTED,
+    EVENT_UNHOSTED_PROVIDER, Run,
 };
 use crate::report::Ending;
 
@@ -21,9 +21,6 @@ impl Run<'_> {
                 Some(name),
             ),
             Some(Unhosted::Tool(name)) => (EVENT_UNHOSTED, DETAIL_UNHOSTED, Some(name)),
-            Some(Unhosted::ReasoningEffort) => {
-                (EVENT_EFFORT_REFUSED, DETAIL_UNSUPPORTED_EFFORT, None)
-            }
             None => (EVENT_UNHOSTED, DETAIL_CONFIGURATION, None),
         };
         let code = refusal.code().as_str();

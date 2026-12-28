@@ -116,6 +116,18 @@ test("an omitted oversized reply is restored from the existing tool read exactly
   expect(output.split(SAVED)).toHaveLength(2);
 });
 
+test("only the active completion can announce an effort change, even when the reply needs recovery", async () => {
+  const foreign = frame("turn_complete", { ...done, turn_id: OTHER_TURN_ID, effort_fallback: { requested: "max" } });
+  const effort_fallback = { requested: "medium", default_level: "high" };
+  const wire = foreign + chunk(0, "partial") + frame("turn_complete", { ...done, final_reply: null, effort_fallback }) + stale;
+  const { result, reads, output } = await run(() => new Response(wire), { ...done, response_text: SAVED, effort_fallback });
+  expect(Exit.isSuccess(result)).toBe(true);
+  expect(reads).toHaveLength(1);
+  expect(output).not.toContain("Max is unavailable");
+  expect(output.split("Medium is unavailable. Used model default (High).")).toHaveLength(2);
+  expect(output.split(SAVED)).toHaveLength(2);
+});
+
 test.each([null, {turn_id: OTHER_TURN_ID, status: "processed", response_text: BAD},
   {...done, response_text: [BAD]}, {...done, status: BAD}])(
   "repeated invalid detail responses stop with a structured error for %j", async invalid => {

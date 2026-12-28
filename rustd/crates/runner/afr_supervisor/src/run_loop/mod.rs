@@ -76,7 +76,6 @@ const DETAIL_UNHOSTED: &str = "the fleet names a tool this runner cannot host";
 const DETAIL_UNHOSTED_PROVIDER: &str = "the selected model has no saved inference settings";
 const DETAIL_CONFIGURATION: &str =
     "the fleet execution configuration cannot be admitted by this runner";
-const DETAIL_UNSUPPORTED_EFFORT: &str = "The selected model does not support this reasoning effort. Choose a supported effort or use the model default, then retry.";
 const DETAIL_RENEWAL: &str = "the daemon ended the run while it ran";
 const DETAIL_STOPPED: &str = "this runner was told to stop while the run went on";
 const EVENT_ACQUIRED: &str = "run_acquired";
@@ -86,7 +85,6 @@ const EVENT_STOPPED: &str = "run_stopped";
 /// A fixed spelling, because dashboards and alerts match on it.
 const EVENT_UNHOSTED: &str = "tool_refused_not_hosted";
 const EVENT_UNHOSTED_PROVIDER: &str = "provider_refused_not_hosted";
-const EVENT_EFFORT_REFUSED: &str = "reasoning_effort_refused";
 const EVENT_LOAD_FAILED: &str = "memory_load_failed";
 const EVENT_DRAIN_ABANDONED: &str = "activity_drain_abandoned";
 
@@ -158,9 +156,28 @@ impl Lessee {
         egress: &Egress,
         interrupt: CancellationToken,
     ) -> Result<()> {
+        // A runner can have a narrower encoder than the assigning daemon.
+        // Retry only local admission, before any sandbox or model call.
+        let mut payload = std::borrow::Cow::Borrowed(run);
+        let mut admission = self.agent.admit(&run.policy);
+        if let Some(level) = run.policy.reasoning_effort
+            && admission
+                .as_ref()
+                .is_err_and(afr_agent::Error::is_unsupported_effort)
+        {
+            let policy = &mut payload.to_mut().policy;
+            policy.reasoning_effort = None;
+            policy.effort_fallback = Some(af_wire::reasoning::EffortFallback {
+                requested: policy
+                    .effort_fallback
+                    .map_or(level, |fallback| fallback.requested),
+                default_level: None,
+            });
+            admission = self.agent.admit(policy);
+        }
         let run = Run {
             lessee: self,
-            payload: run,
+            payload: payload.as_ref(),
             egress,
             ids: Ids {
                 run: Uuid7::parse(&run.run_id)?,
@@ -182,13 +199,17 @@ impl Lessee {
         let run_id = run.ids.run.as_str();
         let event = EVENT_ACQUIRED;
         tracing::info!(run_id, event);
-        Box::pin(run.run(turns)).await.map(drop)
+        Box::pin(run.run(turns, admission)).await.map(drop)
     }
 }
 
 impl Run<'_> {
     /// The run, its renewal and its live tail, then the settle.
-    async fn run(&self, turns: &FleetTurns) -> Result<Ending> {
+    async fn run(
+        &self,
+        turns: &FleetTurns,
+        admission: afr_agent::Result<afr_agent::Needs>,
+    ) -> Result<Ending> {
         let lessee = self.lessee;
         let (sink, mut pump) =
             activity::channel(&lessee.plane, &self.ids.run, &lessee.plane.tuning);
@@ -202,7 +223,7 @@ impl Run<'_> {
         );
         let pumping = pump.run();
         let renewal = renewal.keep();
-        let work = self.work(turns, sink);
+        let work = self.work(turns, sink, admission);
         tokio::pin!(pumping, renewal, work);
         let mut live = Live {
             renewing: true,

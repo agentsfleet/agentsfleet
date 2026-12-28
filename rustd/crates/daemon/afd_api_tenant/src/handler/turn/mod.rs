@@ -307,6 +307,7 @@ pub(crate) fn expanded_with_uploads<'a>(
         tokens: row.tokens,
         wall_ms: row.wall_ms,
         failure_label: row.failure_label.as_deref().map(Cow::Borrowed),
+        effort_fallback: row.effort_fallback,
         failure_detail: row.failure_detail.as_deref().map(Cow::Borrowed),
         resumes_turn_id: row
             .resumes_turn_id

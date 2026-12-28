@@ -14,7 +14,6 @@ fn checked(head: HeadKind, request_json: &str) -> CheckedFleetWork {
     request_json.clone_into(&mut acquired.request_json);
     acquired.opened.head = head;
     CheckedFleetWork {
-        reasoning_effort: None,
         attempt_id: test_dead::id(9),
         acquired,
         installed: installed::Installed {

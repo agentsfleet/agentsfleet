@@ -152,6 +152,7 @@ async fn a_waiting_report_rings_the_fleets_wake() {
 /// says nothing until the answer turn resumes it.
 fn waiting<'a>(run: &'a Uuid7, turn: &'a Uuid7, fence: u64) -> ReportRequest<'a> {
     ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: None,

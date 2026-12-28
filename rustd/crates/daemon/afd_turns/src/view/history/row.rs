@@ -48,6 +48,8 @@ pub struct TurnRow {
     pub failure_label: Option<String>,
     /// The operator-readable cause line, absent when none was carried.
     pub failure_detail: Option<String>,
+    /// The preference replaced by the model default on this turn.
+    pub effort_fallback: Option<af_wire::reasoning::EffortFallback>,
     /// The event this one continues, set on a continuation.
     pub resumes_turn_id: Option<Uuid7>,
     /// When the row was created.
@@ -79,6 +81,7 @@ pub(crate) struct Stored {
     wall_ms: Option<i64>,
     failure_reason: Option<String>,
     failure_detail: Option<String>,
+    effort_fallback: Option<sqlx::types::Json<af_wire::reasoning::EffortFallback>>,
     resumes_turn_id: Option<Uuid7>,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     created_at: Timestamp,
@@ -102,6 +105,7 @@ impl From<Stored> for TurnRow {
             wall_ms: stored.wall_ms,
             failure_label: stored.failure_reason,
             failure_detail: stored.failure_detail,
+            effort_fallback: stored.effort_fallback.map(|value| value.0),
             resumes_turn_id: stored.resumes_turn_id,
             created_at: stored.created_at,
             updated_at: stored.updated_at,
@@ -143,6 +147,7 @@ impl TurnRow {
             tokens: self.tokens,
             wall_ms: self.wall_ms,
             failure_label: self.failure_label.as_deref().map(Cow::Borrowed),
+            effort_fallback: self.effort_fallback,
             failure_detail: self.failure_detail.as_deref().map(Cow::Borrowed),
             resumes_turn_id: self
                 .resumes_turn_id

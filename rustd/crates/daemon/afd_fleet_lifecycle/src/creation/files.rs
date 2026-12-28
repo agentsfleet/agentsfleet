@@ -190,7 +190,7 @@ impl Creations {
             tx.commit().await.map_err(query(CONTEXT))?;
             return Ok(ShellAttempt::Done(existing, true));
         }
-        let model = model::for_create(&mut tx, &person.owner, request).await?;
+        let model = model::resolve(&mut tx, &person.owner, request.model_ref.as_deref()).await?;
         let reserved = replay::reserve(
             &mut tx,
             replay::Reservation {

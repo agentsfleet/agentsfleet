@@ -29,16 +29,15 @@ pub(super) fn eligible(row: Row, purpose: Option<ModelPurpose>) -> Option<Worksp
         output_nanos_per_million: row.output,
     }
     .eligibility();
-    let route_available = row.has_key && eligible.runtime;
+    let runtime = row.has_key && eligible.runtime;
     let configured = row.reasoning_effort.map(|level| level.0);
     let reasoning = row
         .inference
         .as_ref()
-        .filter(|_| route_available)
+        .filter(|_| runtime)
         .and_then(|settings| {
             af_wire::reasoning::options(&row.provider, &row.model, &settings.0, configured)
         });
-    let runtime = route_available && (configured.is_none() || reasoning.is_some());
     let allowed = match purpose {
         Some(ModelPurpose::Runtime) => runtime,
         None => true,

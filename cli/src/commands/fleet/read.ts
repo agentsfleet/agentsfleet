@@ -52,6 +52,7 @@ const SubagentPageSchema = Schema.Struct({
 const optionalText = Schema.optional(Schema.NullOr(Schema.String));
 const TurnRowSchema = Schema.Struct({
   created_at: optionalText, response_text: optionalText, status: optionalText, actor: optionalText,
+  effort_fallback: Schema.optional(Schema.Unknown),
 });
 const TurnPageSchema = Schema.Struct({ items: Schema.optional(Schema.Array(TurnRowSchema)), next_cursor: optionalText });
 export type TurnRow = typeof TurnRowSchema.Type;

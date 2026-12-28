@@ -528,6 +528,15 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 }
 .repo-choices .repository-provider { margin-inline-start:auto; color:var(--muted); font-size:var(--fs-meta); }
 .repository-return { margin-block:0 var(--s3); }
+:root:not([data-theme="light"]) .conversation {
+  color: #d7e1ed;
+  --secondary: #aab8cb;
+  --muted: #9daec3;
+  --line: #2a4057;
+  --soft-line: #22344a;
+}
+:root:not([data-theme="light"]) .conversation :is(h1, h2, h3, h4, h5, th, p strong, li strong) { color: var(--text); }
+.assistant-turn > .effort-notice { display:block; margin-block:0 var(--s2); color:var(--muted); font-size:var(--fs-meta); }
 .composer-footer .effort-control { flex:none; }
 .composer-footer .effort-control:not([hidden]) { display:flex; }
 .composer-footer .effort-trigger {
@@ -1308,6 +1317,7 @@ Object.assign(window.FLEET_ICONS, {
 
 const prototypeQuery = new URLSearchParams(location.search);
 const repositoryScenario = prototypeQuery.get('repositories');
+const effortScenario = prototypeQuery.get('effort');
 const appState = {
   view: 'conversation', approved: false, approvalReceipt: null, publication: null, retrying: false, retried: false,
   schedules: {scheduled:{state:'active',wake:'12:30'}, 'linkwarden-restore':{state:'active',wake:'12:30'}},
@@ -1325,7 +1335,7 @@ const appState = {
   restricted: {}, fleetRepositories: {},
   workspace: 'release',
   keys: ['Deploy automation'], sessions: ['Chrome on macOS', 'Safari on iPhone'],
-  files: {}, models: prototypeQuery.get('effort') === 'deepseek' ? {empty:'DeepSeek V4.1 Flash', 'linkwarden-restore':'DeepSeek V4.1 Flash'} : {},
+  files: {}, models: ['deepseek','fallback'].includes(effortScenario) ? {empty:'DeepSeek V4.1 Flash', 'linkwarden-restore':'DeepSeek V4.1 Flash'} : {},
   efforts: {}, lifecycle: {}, accessDenied: false,
 };
 const previewWorkspaces = {
@@ -2689,7 +2699,9 @@ function localMessage(view, message) {
   const meta = message.forDemo ? 'You · Sent to fleet ' + demoTaskRef() : 'You · Preview';
   const prompt=userTurn(esc(message.text),meta,message.files);
   if(!message.reply)return prompt;
-  return `${prompt}<article class="assistant-turn" data-preview-reply="${message.reply.id}">${assistantMeta(view,'Preview')}<div class="preview-reply-body">${previewReplyBody(message.reply)}</div></article>`;
+  const {reply} = message;
+  const notice = reply.unavailableEffort ? `<output class="effort-notice">${esc(reply.unavailableEffort)} is unavailable. Used model default${reply.effort ? ` (${esc(reply.effort)})` : ''}.</output>` : '';
+  return `${prompt}<article class="assistant-turn" data-preview-reply="${reply.id}">${assistantMeta(view,'Preview')}${notice}<div class="preview-reply-body">${previewReplyBody(reply)}</div></article>`;
 }
 function localMessages(view) {return (appState.messages[view]||[]).map(message=>localMessage(view,message)).join('');}
 function previewReplyBody(reply) {
@@ -3256,7 +3268,7 @@ const previewEffort = {
   'model-6': {levels:['low','high','max'], defaultLevel:'high'},
   'model-7': {levels:['low','high','max'], defaultLevel:'high'},
 };
-const effortLabels = {low:'Low', high:'High', max:'Max'};
+const effortLabels = {low:'Low', medium:'Medium', high:'High', max:'Max'};
 function modelEffort(view) {
   const followsRuntime = ['curious-otter','nosy-magpie'].includes(view);
   const label = appState.models[view] || (view === 'empty' ? previewWorkspaceDefaultModel() : followsRuntime ? '' : previewPlatformModel);
@@ -3317,6 +3329,12 @@ function setEffortChoice(choice) {
 function previewRunEffort(view) {
   const effort = modelEffort(view);
   return effort && effortLabels[effort.choice];
+}
+function newPreviewReply(view, id) {
+  const effort = modelEffort(view);
+  const saved = appState.efforts[view];
+  return {id, text:'', status:'running', effort:effort && effortLabels[effort.choice],
+    unavailableEffort:saved && !effort?.explicit ? effortLabels[saved.choice] : undefined};
 }
 function composerModel(view) {
   const followsRuntime = view === 'curious-otter' || view === 'nosy-magpie';
@@ -6036,7 +6054,7 @@ function appendPreviewTurn(view, entry) {
 function retryModelReply(view) {
   if (turnRuns(view)) return;
   const messages=appState.messages[view] ||= [];
-  const entry={text:restoreFailedPrompt,files:[],reply:{retry:true,id:messages.length,text:'',status:'running'}};
+  const entry={text:restoreFailedPrompt,files:[],reply:{...newPreviewReply(view,messages.length),retry:true}};
   messages.push(entry);
   appendPreviewTurn(view,entry);
   $('#message').focus({preventScroll:true});
@@ -6141,7 +6159,7 @@ function sendMessage() {
     delete appState.models.empty;
     delete appState.efforts.empty;
     appState.messages[destination] = [entry];
-    entry.reply = {id:0,text:'',status:'running',effort:previewRunEffort(destination)};
+    entry.reply = newPreviewReply(destination,0);
     showView(destination);
     $('#message').focus({preventScroll:true});
     anchorPreviewPrompt();
@@ -6162,7 +6180,7 @@ function sendMessage() {
     port.scrollTop = port.scrollHeight;
     return;
   }
-  entry.reply = {id:messages.length,text:'',status:'running',effort:previewRunEffort(destination)};
+  entry.reply = newPreviewReply(destination,messages.length);
   messages.push(entry);
   $('.attached-files').replaceChildren();
   closeAddresses();
@@ -7210,7 +7228,8 @@ function openLinkedView() {
     $('#invitations-title').focus();
     return;
   }
-  const target = landingTargets.get(view);
+  const fallbackPreview = effortScenario === 'fallback' && view === 'linkwarden-restore';
+  const target = fallbackPreview ? undefined : landingTargets.get(view);
   if (target && !appState.lifecycle[view]) {
     if ($('#modal').open) closePreviewDialog();
     if (appState.view !== view || !document.getElementById(target)) {
@@ -7243,6 +7262,14 @@ function openLinkedView() {
     return;
   }
   showView(appLoadingViews.has(view) || Object.hasOwn(pageTitles, view) || Object.hasOwn(fleetNames, view) ? view : 'empty');
+}
+if (effortScenario === 'fallback') {
+  const view = 'linkwarden-restore';
+  const unavailable = {model:'model-6',choice:'medium'};
+  appState.efforts.empty = unavailable;
+  appState.efforts[view] = unavailable;
+  const reply = {...newPreviewReply(view,0), status:'settled', text:'The workspace is restored. The title regression check is queued.'};
+  appState.messages[view] = [{text:'Summarize the restore status.',files:[],reply}];
 }
 window.addEventListener('hashchange', openLinkedView);
 openLinkedView();

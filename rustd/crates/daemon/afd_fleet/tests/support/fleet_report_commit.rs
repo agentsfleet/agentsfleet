@@ -53,6 +53,7 @@ pub(crate) fn report<'a>(
 ) -> TerminalReport<'a> {
     let (run_key, pricing) = priced;
     TerminalReport {
+        effort_fallback: None,
         folded_through_sequence: None,
         durable_task_settlement: None,
         run_id,

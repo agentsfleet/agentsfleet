@@ -51,6 +51,7 @@ impl RunService {
         T: Send,
         F: for<'a> FnMut(RunPayload<'a>, AssignedRun) -> T + Send,
     {
+        let (effort, fallback) = checked.effort();
         let network = Network {
             http_egress: checked.installed.http_egress,
             package_domains: checked.installed.package_domains,
@@ -79,7 +80,8 @@ impl RunService {
         else {
             return Ok(Step::Stop);
         };
-        policy.reasoning_effort = checked.reasoning_effort;
+        policy.reasoning_effort = effort;
+        policy.effort_fallback = fallback;
         if let Some(spec) = checked.acquired.subagent_spec.as_ref() {
             crate::subagent::policy::narrow_policy(&mut policy, spec);
         }

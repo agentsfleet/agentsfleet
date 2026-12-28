@@ -57,6 +57,17 @@ impl Effort {
     }
 }
 
+/// Records a run that used its model default instead of the requested effort.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffortFallback {
+    /// The effort unavailable on the route that handled this turn.
+    pub requested: Effort,
+    /// The effective default when the deployment documents it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_level: Option<Effort>,
+}
+
 /// An explicit reset in a settings update.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -133,6 +144,8 @@ pub fn options(
     reviewed.then_some(Options {
         levels: DEEPSEEK_LEVELS,
         provider_default: Effort::High,
-        effective_default: configured.unwrap_or(Effort::High),
+        effective_default: configured
+            .filter(|level| DEEPSEEK_LEVELS.contains(level))
+            .unwrap_or(Effort::High),
     })
 }

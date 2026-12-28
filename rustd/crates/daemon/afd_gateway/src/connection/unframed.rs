@@ -99,6 +99,7 @@ impl Unsent {
     /// code's own sentence.
     fn report<'a>(&'a self, detail: &'a str) -> ReportRequest<'a> {
         ReportRequest {
+            effort_fallback: None,
             artifacts: Vec::new(),
             run_id: Cow::Borrowed(&self.run_id),
             turn_id: Cow::Borrowed(&self.turn_id),

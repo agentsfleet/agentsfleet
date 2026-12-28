@@ -173,11 +173,13 @@ describe("logsEffectFromFlags — nothing is left out without a word", () => {
 
   test("a reply cut to one line ends in an ellipsis, and a short one is whole", async () => {
     const { cap } = await runLogs({ fleetId: VALID_FLEET_ID }, {
-      response: { items: [{ ...turn, response_text: "a".repeat(81) }, { ...turn, response_text: "Done\nand dusted" }] },
+      response: { items: [{ ...turn, response_text: "a".repeat(81) },
+        { ...turn, response_text: "Done\nand dusted", effort_fallback: { requested: "xhigh" } }] },
     });
     const text = cap.infos.join("\n");
     expect(text).toMatch(/ a+…$/m);
     expect(text).toContain("  Done and dusted");
+    expect(text).toContain("Extra high is unavailable. Used model default.");
   });
 
   test("the next-page command runs as it is printed", async () => {

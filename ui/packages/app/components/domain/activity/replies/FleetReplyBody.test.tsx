@@ -26,7 +26,7 @@ const COMPLETE = "complete";
 
 type PartInfo = Parameters<typeof renderReplyPart>[0];
 const REPLY_TEXT = "Opened the PR.";
-type ReplyFields = Pick<FleetTurn, "tokens" | "wallMs" | "costNanos" | "replyRecovering" | "durableTaskActivity" | "durableTaskId" | "durableTaskTitle" | "awaitingActivity" | "observedStart" | "tools">;
+type ReplyFields = Pick<FleetTurn, "effortNotice" | "tokens" | "wallMs" | "costNanos" | "replyRecovering" | "durableTaskActivity" | "durableTaskId" | "durableTaskTitle" | "awaitingActivity" | "observedStart" | "tools">;
 
 // One fleet reply through the real renderer, with no transcript around it.
 function Transcriptless({ status, text = REPLY_TEXT, restarted = false, announce = false, attempt = "2", fields }: { status: FleetTurn["status"]; text?: string; restarted?: boolean; announce?: boolean; attempt?: string; fields?: Partial<ReplyFields> }) {
@@ -59,6 +59,19 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+it("places the model default notice above the settled answer without remounting its text", async () => {
+  const view = render(<Transcriptless status="received" />);
+  const paragraph = await screen.findByText(REPLY_TEXT);
+  const effortNotice = "Medium is unavailable. Used model default (High).";
+  expect(screen.queryByText(effortNotice)).toBeNull();
+  view.rerender(<Transcriptless status="processed" fields={{effortNotice}} />);
+  const notice = await screen.findByText(effortNotice, {selector: "output"});
+  expect(screen.getByText(REPLY_TEXT)).toBe(paragraph);
+  expect(notice.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("button", {name: "Copy reply"})).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("settles partial Markdown without losing leading code indentation or remounting a finished paragraph", async () => {
   const prefix = "    echo first\n\nReady\n\n";
   const view = render(<Transcriptless status="received" text={prefix + "**steady"} />);

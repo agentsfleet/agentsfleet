@@ -169,13 +169,15 @@ A draft or CLI create without a selected effort inherits the model default. Both
 
 Use `agentsfleet fleet create "<MESSAGE>" --model <MODEL_REF> --effort max` to set the effort on creation. Use `agentsfleet fleet model use <FLEET_ID> <MODEL_REF> --effort default` to clear a saved override. Copy the model reference from the workspace model list.
 
-Create and model changes validate the effective effort for the selected model. Changing models clears a saved effort unless the same update selects a supported level. Clearing a fleet override on the current model works even if the shared default is unavailable. The fleet row holds only its override.
+The fleet stores the requested level. Switching models clears that preference unless the same update sets another level. The next assignment checks the saved preference against the selected deployment. This applies to interactive, scheduled and webhook turns.
 
-The daemon uses the fleet override first, then the shared platform effort. When both are absent, the provider chooses its default.
+The daemon uses a supported fleet preference first, then a supported shared platform setting. When neither applies, the request omits effort and the provider chooses its default. A subagent assigned a different model uses that model's settings.
 
-The assigned run carries the resolved selection in `ExecutionPolicy`. Conversation requests, including tool follow-ups, use that value. Context summaries and task evidence omit effort.
+The assigned run carries the selected level in `ExecutionPolicy.reasoning_effort`. Conversation requests and tool follow-ups use that level. Context summaries and task evidence omit it. The runner checks the encoder before starting a sandbox. If only the effort is unsupported, the runner clears it and checks admission again locally.
 
-Invalid saved settings block the next assignment, including runs started by schedules or webhooks. If a shared setting is unavailable, New fleet offers an available effort or asks the user to choose another model. A new run that replaces a lost assignment resolves the model and effort again.
+If a requested level is unavailable, the conversation and CLI show a short note with the answer, such as “Medium is unavailable. Used model default (High).” When the provider default is unknown, the note omits the level. The saved preference remains available for future runs. A turn with no unavailable preference shows no note.
+
+The runner returns `effort_fallback` with the requested level and an optional `default_level`. The turn completion, history and detail endpoints carry it separately from the answer text. Remote provider failures and invalid CLI spellings still surface as errors.
 
 The profile must match the provider, model identifier and endpoint. A workspace key on the same reviewed deployment uses the same choices. Custom endpoints without a profile offer no selector. An operator must clear the active platform effort before saving an inference route that cannot use it.
 

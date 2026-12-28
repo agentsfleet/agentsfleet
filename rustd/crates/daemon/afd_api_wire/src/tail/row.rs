@@ -31,6 +31,9 @@ pub struct TailRow<'a> {
     pub failure_label: Option<Cow<'a, str>>,
     /// The operator-readable cause line, absent when none was carried.
     pub failure_detail: Option<Cow<'a, str>>,
+    /// Which unavailable preference was replaced for this turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort_fallback: Option<af_wire::reasoning::EffortFallback>,
     /// The turn this one continues, set on a continuation.
     pub resumes_turn_id: Option<Cow<'a, str>>,
     /// When the row was created.
@@ -61,6 +64,7 @@ impl<'a> From<TurnSummary<'a>> for TailRow<'a> {
             wall_ms,
             failure_label,
             failure_detail,
+            effort_fallback,
             resumes_turn_id,
             created_at,
             updated_at,
@@ -78,6 +82,7 @@ impl<'a> From<TurnSummary<'a>> for TailRow<'a> {
             wall_ms,
             failure_label,
             failure_detail,
+            effort_fallback,
             resumes_turn_id,
             created_at,
             updated_at,

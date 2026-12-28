@@ -29,7 +29,6 @@ vi.mock("@/lib/streaming/operation-id", async original => {
 const MODEL_LIST = `/live/v1/workspaces/${WORKSPACE}/models`;
 const DEFAULT_MODEL = {...MODEL, ref: "platform-default", label: "Default runtime model", is_default: true};
 const SHARED_EFFORT = {...EFFORT_MODEL, ref: DEFAULT_MODEL.ref, is_default: true};
-const EFFORT_STALE = "Max is no longer available for this model.";
 const MESSAGE = "Watch checkout errors and tell me when the null-cart bug comes back 🦉";
 const CREATED = () => response({fleet: FLEET_DETAIL, accepted: {turn_id: TURN_ID, disposition: "queued"}, replayed: false}, 201);
 const REFUSED = () => response({user_message: "No model is available to this workspace. Choose one in Models.", error_code: "UZ-FLEET-005"}, 409);
@@ -109,78 +108,67 @@ describe("New fleet", () => {
     expect(screen.queryByRole("list", {name: "Unsent messages"})).toBeNull();
   });
 
-  it("reloads the choices after an effort refusal and keeps the draft available for reset", async () => {
+  it("sends a saved effort for the same model even when the level is no longer listed", async () => {
     models = [MODEL, SHARED_EFFORT];
-    answers.push(() => {
-      models = [MODEL, DEFAULT_MODEL];
-      return response({detail: "The selected model changed.", error_code: "UZ-REQ-001"}, 400);
-    });
+    newFleetDrafts.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "medium"});
     mount();
-    fireEvent.click(await screen.findByRole("combobox", {name: "Reasoning effort"}));
-    fireEvent.click(await screen.findByRole("option", {name: "Max"}));
+    expect((await screen.findByRole("combobox", {name: "Reasoning effort"})).textContent).toBe("Max · Default");
     await send(MESSAGE);
-    expect(await screen.findByText(EFFORT_STALE)).toBeTruthy();
-    expect(modelReads).toEqual([MODEL_LIST, MODEL_LIST]);
-    expect(posts[0]).toMatchObject({model_ref: DEFAULT_MODEL.ref, reasoning_effort: "max", message: MESSAGE});
-    expect(composer().value).toBe(MESSAGE);
-    const resend = screen.getByRole("button", {name: "Resend"});
-    await act(async () => {fireEvent.click(resend);});
-    expect(posts).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", {name: "Use model default"}));
-    await act(async () => {fireEvent.click(resend);});
-    expect(posts[1]).toEqual({message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)});
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7),
+      model_ref: DEFAULT_MODEL.ref, reasoning_effort: "medium"}]);
+    expect(modelReads).toEqual([MODEL_LIST]);
+    expect(navigation.replace).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    {
-      change: "the shared level disappears", picker: "Reasoning effort", option: "Low",
-      updated: {...SHARED_EFFORT, reasoning: {...SHARED_EFFORT.reasoning, levels: ["low" as const]}},
-      notice: "The model default is unavailable. Choose an effort.",
-      expected: {model_ref: DEFAULT_MODEL.ref, reasoning_effort: "low"},
-    },
-    {
-      change: "the entire effort profile disappears", picker: "Fleet model", option: MODEL.label,
-      updated: {...DEFAULT_MODEL, eligibility: {runtime: false}},
-      notice: "The selected model is unavailable. Choose another model.",
-      expected: {model_ref: MODEL.ref},
-    },
-  ])("refreshes the catalogue and holds a refused draft when $change", async ({updated, notice, picker, option, expected}) => {
+  it("lets the daemon resolve a saved effort when a model loses its profile", async () => {
+    newFleetDrafts.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "max"});
+    mount();
+    await screen.findByRole("button", {name: "Use model default"});
+    await send(MESSAGE);
+    expect(posts[0]).toMatchObject({model_ref: DEFAULT_MODEL.ref, reasoning_effort: "max", message: MESSAGE});
+    expect(modelReads).toEqual([MODEL_LIST]);
+    expect(navigation.replace).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes the catalogue and holds a refused draft when the model itself is unavailable", async () => {
     models = [MODEL, SHARED_EFFORT];
     answers.push(() => {
-      models = [MODEL, updated];
-      return response({detail: "The shared default reasoning effort is unavailable.", error_code: "UZ-REQ-001"}, 400);
+      models = [MODEL, {...DEFAULT_MODEL, eligibility: {runtime: false}}];
+      return response({detail: "The selected model changed.", error_code: "UZ-REQ-001"}, 400);
     });
     mount();
     expect((await screen.findByRole("combobox", {name: "Reasoning effort"})).textContent).toBe("Max · Default");
     await send(MESSAGE);
-    expect(await screen.findByText(notice)).toBeTruthy();
+    expect(await screen.findByText("The selected model is unavailable. Choose another model.")).toBeTruthy();
     expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
     expect(composer().value).toBe(MESSAGE);
     const resend = screen.getByRole("button", {name: "Resend"});
     await act(async () => {fireEvent.click(resend);});
     expect(posts).toHaveLength(1);
     expect(within(screen.getByRole("list", {name: "Unsent messages"})).getByText(MESSAGE)).toBeTruthy();
-    fireEvent.click(screen.getByRole("combobox", {name: picker}));
-    fireEvent.click(await screen.findByRole("option", {name: option}));
+    fireEvent.click(screen.getByRole("combobox", {name: "Fleet model"}));
+    fireEvent.click(await screen.findByRole("option", {name: MODEL.label}));
     expect(modelReads).toEqual([MODEL_LIST, MODEL_LIST]);
     await act(async () => {fireEvent.click(resend);});
-    expect(posts[1]).toEqual({message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), ...expected});
+    expect(posts[1]).toEqual({message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), model_ref: MODEL.ref});
   });
 
   it.each([
     {scenario: "missing default", items: []},
     {scenario: "changed default", items: [{...SHARED_EFFORT, ref: "new-default"}]},
-  ])("keeps a restored draft with stale effort when the catalogue has a $scenario", async ({items}) => {
+  ])("does not pin a previous model or its effort when a restored draft has a $scenario", async ({items}) => {
     models = items;
     const storage = new NewFleetDraftStore();
     storage.setText(owned(WORKSPACE), MESSAGE);
     storage.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "max"});
     expect(new NewFleetDraftStore().read(owned(WORKSPACE)).effort).toEqual({modelRef: DEFAULT_MODEL.ref, level: "max"});
     mount();
-    expect(await screen.findByText(EFFORT_STALE)).toBeTruthy();
+    if (items.length) {
+      expect((await screen.findByRole("combobox", {name: "Reasoning effort"})).textContent).toBe("Max · Default");
+    }
     await send(MESSAGE);
-    expect(posts).toHaveLength(0);
-    expect(composer().value).toBe(MESSAGE);
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
+    expect(navigation.replace).toHaveBeenCalledOnce();
   });
 
   it("replays an unconfirmed create with its original model after a picker change", async () => {
@@ -350,7 +338,7 @@ describe("the creation owner", () => {
     expect(result.current.pending).toEqual([unsent]);
   });
 
-  it("can replay an unconfirmed create even after the catalogue marks its effort as stale", async () => {
+  it("can replay an unconfirmed create even after the catalogue marks its model unavailable", async () => {
     answers.push(() => {throw new TypeError("connection reset");});
     const {result, rerender} = renderHook(
       (options: FleetCreationOptions) => useFleetCreation(WORKSPACE, MODEL.ref, options),

@@ -185,7 +185,8 @@ impl Creations {
                 .await
                 .map(|created| Attempt::Done(Box::new(created)));
         }
-        let model = model::for_create(&mut tx, &person.owner, create.request).await?;
+        let model =
+            model::resolve(&mut tx, &person.owner, create.request.model_ref.as_deref()).await?;
         let reserved = replay::reserve(
             &mut tx,
             replay::Reservation {
