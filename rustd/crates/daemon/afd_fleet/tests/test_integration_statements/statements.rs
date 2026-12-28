@@ -157,10 +157,7 @@ fn runs_as_memory(name: &str) -> bool {
         || path.starts_with("postgres/sql/")
         || matches!(
             path,
-            "sql/delete_entry_by_key.sql"
-                | "sql/search_own.sql"
-                | "sql/search_shared.sql"
-                | "sql/upsert_entry.sql"
+            "sql/delete_entry_by_key.sql" | "sql/search.sql" | "sql/upsert_entry.sql"
         )
 }
 

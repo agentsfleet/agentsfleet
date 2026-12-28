@@ -15,6 +15,7 @@ use af_observability::producers::memory as memory_metrics;
 use afd_bus::Subscription;
 use afd_db::Db;
 use jiff::Timestamp;
+use sqlx::SqlSafeStr as _;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -50,18 +51,46 @@ struct ClaimedJob {
 }
 
 /// Result of the combined idle probe over `memory.ingest_jobs`.
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
 struct IdleProbe {
     delay_secs: Option<f64>,
     unsaved_count: i64,
 }
 
+/// Next due job claimed from the queue, or the folded idle probe when none is due.
+#[derive(Debug)]
+enum ClaimedOrIdle {
+    Job(ClaimedJob),
+    Idle(IdleProbe),
+}
+
+/// How one pass over the queue ended.
+#[derive(Debug, Clone, Copy)]
+enum PassEnd {
+    /// Cancellation stopped the pass.
+    Stopped,
+    /// How long to leave the provider alone, when it ended the pass.
+    Held(Duration),
+    /// One full batch ran; more work may already be due.
+    BatchFull,
+    /// No due job remained; carries the folded idle probe.
+    Idle(IdleProbe),
+}
+
 /// What one pass over the queue did.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 struct Pass {
     processed: usize,
+    end: PassEnd,
+}
+
+/// What finishing one claimed job produced for the drain loop.
+#[derive(Debug)]
+struct JobOutcome {
     /// How long to leave the provider alone, when it ended the pass.
     held: Option<Duration>,
+    /// Next claimed job or folded idle probe fetched inside the completion tx.
+    next: Option<ClaimedOrIdle>,
 }
 
 /// Supervised worker draining settled turns from `memory.ingest_jobs` into `backend`.
@@ -114,27 +143,30 @@ impl IngestWorker {
         let mut wake_lost = false;
         while !token.is_cancelled() {
             let now = af_core::clock::now();
-            let pass = self.drain(now, &token).await;
-            if token.is_cancelled() {
-                break;
-            }
-            let next_due = match pass {
+            let next_due = match self.drain(now, &token).await {
                 Ok(Pass {
-                    held: Some(wait), ..
+                    end: PassEnd::Stopped,
+                    ..
+                }) => break,
+                Ok(Pass {
+                    end: PassEnd::Held(wait),
+                    ..
                 }) => {
                     self.observe_unsaved().await;
                     Some(tokio::time::Instant::now() + wait)
                 }
-                Ok(pass) if pass.processed >= BATCH_LIMIT => {
+                Ok(Pass {
+                    end: PassEnd::BatchFull,
+                    ..
+                }) => {
                     self.observe_unsaved().await;
                     continue;
                 }
-                Ok(_) => match self.probe_idle(af_core::clock::now()).await {
-                    Ok(delay) => {
-                        delay.map(|d| tokio::time::Instant::now() + d.max(CONTENDED_RETRY_FLOOR))
-                    }
-                    Err(err) => Some(retry_after_db_error("memory_ingest_next_due_failed", &err)),
-                },
+                Ok(Pass {
+                    end: PassEnd::Idle(probe),
+                    ..
+                }) => record_idle_probe(probe)
+                    .map(|d| tokio::time::Instant::now() + d.max(CONTENDED_RETRY_FLOOR)),
                 Err(err) => {
                     self.observe_unsaved().await;
                     Some(retry_after_db_error("memory_ingest_worker_failed", &err))
@@ -161,43 +193,49 @@ impl IngestWorker {
         context: &'static str,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>> {
         let connection = self.database.acquire().await?;
-        let mut tx = sqlx::Transaction::begin(connection, None)
-            .await
-            .map_err(error::query(context))?;
-        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
-            .execute(&mut *tx)
-            .await
-            .map_err(error::query(context))?;
-        Ok(tx)
+        sqlx::Transaction::begin(
+            connection,
+            Some(crate::sql::BEGIN_MEMORY_ROLE.into_sql_str()),
+        )
+        .await
+        .map_err(error::query(context))
     }
 
-    /// Reads the earliest pending backoff or claim-hold expiry deadline and
-    /// publishes the count of waiting failed turns in one SQL round-trip.
-    async fn probe_idle(&self, now: Timestamp) -> Result<Option<Duration>> {
-        match self.read_idle_probe(now).await {
-            Ok(probe) => {
-                let waiting = u64::try_from(probe.unsaved_count).unwrap_or_default();
-                memory_metrics::unsaved_turns(Some(waiting));
-                Ok(delay_from_secs(probe.delay_secs))
-            }
-            Err(err) => {
-                memory_metrics::unsaved_turns(None);
-                Err(err)
-            }
+    /// Claims one due job on `connection`, or reads the earliest pending
+    /// deadline and unsaved failure count in the same transaction when none is
+    /// due.
+    async fn claim_or_probe_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        now: Timestamp,
+        context: &'static str,
+    ) -> Result<ClaimedOrIdle> {
+        let claim_cutoff = af_core::clock::before(now, self.claim_hold());
+        let job = sqlx::query_as::<_, ClaimedJob>(sql::CLAIM)
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(claim_cutoff))
+            .bind(1_i64)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(error::query(context))?;
+        if let Some(job) = job {
+            return Ok(ClaimedOrIdle::Job(job));
         }
-    }
-
-    async fn read_idle_probe(&self, now: Timestamp) -> Result<IdleProbe> {
-        const CONTEXT: &str = "read next due memory ingest job";
-        let mut tx = self.begin_job_tx(CONTEXT).await?;
         let probe = sqlx::query_as::<_, IdleProbe>(sql::NEXT_DUE)
             .bind(self.claim_hold().as_secs_f64())
             .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
-            .fetch_one(&mut *tx)
+            .fetch_one(connection)
             .await
-            .map_err(error::query(CONTEXT))?;
+            .map_err(error::query(context))?;
+        Ok(ClaimedOrIdle::Idle(probe))
+    }
+
+    async fn claim_or_probe(&self, now: Timestamp) -> Result<ClaimedOrIdle> {
+        const CONTEXT: &str = "claim memory ingest jobs";
+        let mut tx = self.begin_job_tx(CONTEXT).await?;
+        let outcome = self.claim_or_probe_on(&mut tx, now, CONTEXT).await?;
         tx.commit().await.map_err(error::query(CONTEXT))?;
-        Ok(probe)
+        Ok(outcome)
     }
 
     /// Claims up to one batch of due jobs one at a time so each job runs under
@@ -208,57 +246,88 @@ impl IngestWorker {
     /// Reports a datastore failure while claiming or recording job status.
     pub async fn process_once(&self, now: Timestamp) -> Result<usize> {
         let pass = self.drain(now, &CancellationToken::new()).await;
-        self.observe_unsaved().await;
+        match &pass {
+            Ok(Pass {
+                end: PassEnd::Idle(probe),
+                ..
+            }) => {
+                let _ = record_idle_probe(*probe);
+            }
+            _ => self.observe_unsaved().await,
+        }
         Ok(pass?.processed)
     }
 
     async fn drain(&self, now: Timestamp, stop: &CancellationToken) -> Result<Pass> {
         let started = std::time::Instant::now();
-        let mut pass = Pass::default();
-        for _ in 0..BATCH_LIMIT {
+        let mut processed = 0_usize;
+        let mut next_job: Option<ClaimedJob> = None;
+        while processed < BATCH_LIMIT {
             if stop.is_cancelled() {
-                break;
+                return Ok(Pass {
+                    processed,
+                    end: PassEnd::Stopped,
+                });
             }
-            let step_now = af_core::clock::after(now, started.elapsed());
-            let Some(job) = self.claim_one(step_now).await? else {
-                break;
+            let job = if let Some(job) = next_job.take() {
+                job
+            } else {
+                let step_now = af_core::clock::after(now, started.elapsed());
+                match self.claim_or_probe(step_now).await? {
+                    ClaimedOrIdle::Job(job) => job,
+                    ClaimedOrIdle::Idle(probe) => {
+                        return Ok(Pass {
+                            processed,
+                            end: PassEnd::Idle(probe),
+                        });
+                    }
+                }
             };
-            pass.held = self.finish_job(job, now, started).await?;
-            pass.processed = pass.processed.saturating_add(1);
-            if pass.held.is_some() || stop.is_cancelled() {
-                break;
+            let has_batch_room = processed + 1 < BATCH_LIMIT;
+            let outcome = self
+                .finish_job(job, now, started, has_batch_room, stop)
+                .await?;
+            processed = processed.saturating_add(1);
+            if let Some(wait) = outcome.held {
+                return Ok(Pass {
+                    processed,
+                    end: PassEnd::Held(wait),
+                });
+            }
+            match outcome.next {
+                Some(ClaimedOrIdle::Job(job)) => next_job = Some(job),
+                Some(ClaimedOrIdle::Idle(probe)) => {
+                    return Ok(Pass {
+                        processed,
+                        end: PassEnd::Idle(probe),
+                    });
+                }
+                None => {}
             }
         }
-        Ok(pass)
-    }
-
-    async fn claim_one(&self, now: Timestamp) -> Result<Option<ClaimedJob>> {
-        let claim_cutoff = af_core::clock::before(now, self.claim_hold());
-        let mut tx = self.begin_job_tx("claim memory ingest jobs").await?;
-        let job = sqlx::query_as::<_, ClaimedJob>(sql::CLAIM)
-            .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
-            .bind(jiff_sqlx::ToSqlx::to_sqlx(claim_cutoff))
-            .bind(1_i64)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(error::query("claim memory ingest jobs"))?;
-        tx.commit()
-            .await
-            .map_err(error::query("claim memory ingest jobs"))?;
-        Ok(job)
+        Ok(Pass {
+            processed,
+            end: PassEnd::BatchFull,
+        })
     }
 
     /// Runs `job` and records what became of it, answering how long to leave the
-    /// provider alone when it turned the key away.
+    /// provider alone when it turned the key away and any next job or idle
+    /// probe fetched inside the completion transaction.
     async fn finish_job(
         &self,
         job: ClaimedJob,
         base_now: Timestamp,
         started: std::time::Instant,
-    ) -> Result<Option<Duration>> {
+        has_batch_room: bool,
+        stop: &CancellationToken,
+    ) -> Result<JobOutcome> {
         let read_at = af_core::clock::after(base_now, started.elapsed());
         let Some(turn) = self.turn_of(&job, read_at).await? else {
-            return Ok(None);
+            return Ok(JobOutcome {
+                held: None,
+                next: None,
+            });
         };
         let scope = MemoryScope {
             workspace_id: job.workspace_id.clone(),
@@ -273,36 +342,49 @@ impl IngestWorker {
         let finished_at = af_core::clock::after(base_now, started.elapsed());
         // Nothing was sent, so there is no attempt to time or to report.
         if let Err(held @ BackendError::CoolingDown { .. }) = &outcome {
-            return self.settle_failed(&job, held, finished_at).await;
+            let held = self.settle_failed(&job, held, finished_at).await?;
+            return Ok(JobOutcome { held, next: None });
         }
         let elapsed = ingest_started.elapsed();
-        // A superseded claim can neither save the turn nor clear a failure alert.
-        if outcome.is_ok() && !self.mark_completed(&job, finished_at).await? {
-            return Ok(None);
-        }
-        let metric_outcome = outcome
-            .as_ref()
-            .map_or_else(BackendError::metric_outcome, |()| MemoryOpOutcome::Ok);
-        memory_metrics::ingest_observed(
-            MemoryBackendKind::of(self.backend.name()),
-            metric_outcome,
-            elapsed,
-        );
         match outcome {
             Ok(()) => {
-                marks::tried(true, finished_at);
-                Ok(None)
+                let fetch_next = has_batch_room && !stop.is_cancelled();
+                let (saved, next) = self
+                    .complete_and_next(&job, finished_at, fetch_next)
+                    .await?;
+                // A superseded claim can neither save the turn nor clear a failure alert.
+                if saved {
+                    memory_metrics::ingest_observed(
+                        MemoryBackendKind::of(self.backend.name()),
+                        MemoryOpOutcome::Ok,
+                        elapsed,
+                    );
+                    marks::tried(true, finished_at);
+                }
+                Ok(JobOutcome { held: None, next })
             }
             Err(err) => {
+                memory_metrics::ingest_observed(
+                    MemoryBackendKind::of(self.backend.name()),
+                    err.metric_outcome(),
+                    elapsed,
+                );
                 // A reply that ends this one turn says nothing of the next save.
                 if !err.is_final() {
                     marks::tried(false, finished_at);
                 }
                 log_degraded(MemoryOperation::Ingest, &err);
-                self.settle_failed(&job, &err, finished_at).await
+                let held = self.settle_failed(&job, &err, finished_at).await?;
+                Ok(JobOutcome { held, next: None })
             }
         }
     }
+}
+
+fn record_idle_probe(probe: IdleProbe) -> Option<Duration> {
+    let waiting = u64::try_from(probe.unsaved_count).unwrap_or_default();
+    memory_metrics::unsaved_turns(Some(waiting));
+    delay_from_secs(probe.delay_secs)
 }
 
 fn delay_from_secs(delay_secs: Option<f64>) -> Option<Duration> {

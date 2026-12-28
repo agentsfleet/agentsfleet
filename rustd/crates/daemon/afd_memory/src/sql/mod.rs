@@ -14,6 +14,18 @@
 /// Take the role that may write memory, for this transaction only.
 pub(crate) const ASSUME_MEMORY_ROLE: &str = include_str!("assume_memory_role.sql");
 
+/// Begin a transaction and assume `memory_runtime` in one wire round-trip.
+///
+/// Declared as a Rust constant rather than a `.sql` file because `PREPARE`
+/// rejects multi-statement SQL; Postgres restores the role on `COMMIT` or
+/// `ROLLBACK`.
+pub(crate) const BEGIN_MEMORY_ROLE: &str = "BEGIN; SET LOCAL ROLE memory_runtime";
+
+/// Begin a transaction, assume `memory_runtime`, and enable relaxed HNSW
+/// iterative scanning in one wire round-trip.
+pub(crate) const BEGIN_MEMORY_ROLE_HNSW: &str =
+    "BEGIN; SET LOCAL ROLE memory_runtime; SET LOCAL hnsw.iterative_scan = relaxed_order";
+
 /// Locks a fleet row against concurrent deletion before switching into
 /// `memory_runtime` to write `memory.entries` or `memory.ingest_jobs`.
 ///
@@ -37,18 +49,15 @@ pub(crate) const UPSERT_ENTRY: &str = include_str!("upsert_entry.sql");
 /// `$1` fleet, `$2` workspace, `$3` reads shared workspace entries.
 pub(crate) const SELECT_WINDOW: &str = include_str!("select_window.sql");
 
-/// A fleet's own entries matching a pattern, key matches first.
+/// A fleet's own matching entries followed, when `$5` is true, by other
+/// fleets' shared matching entries, key matches first, at most `$4` of each.
 ///
 /// `ESCAPE '\'` is load-bearing: the caller escapes `%`, `_` and `\`, so a
 /// literal wildcard matches that character rather than every row.
 ///
-/// `$1` fleet, `$2` the escaped pattern, `$3` limit.
-pub(crate) const SEARCH_OWN: &str = include_str!("search_own.sql");
-
-/// Other fleets' shared entries matching a pattern, key matches first.
-///
-/// `$1` workspace, `$2` the reading fleet, `$3` the escaped pattern, `$4` limit.
-pub(crate) const SEARCH_SHARED: &str = include_str!("search_shared.sql");
+/// `$1` fleet, `$2` workspace, `$3` the escaped pattern, `$4` per-bucket limit,
+/// `$5` include shared workspace entries.
+pub(crate) const SEARCH: &str = include_str!("search.sql");
 
 /// Forget one key — the fleet's own row and never another's.
 ///

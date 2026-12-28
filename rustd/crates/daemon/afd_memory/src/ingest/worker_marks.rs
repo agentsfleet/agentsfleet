@@ -8,7 +8,7 @@ use jiff::Timestamp;
 
 use af_observability::metrics::label::memory::MemoryOperation;
 
-use super::{ClaimedJob, IngestWorker};
+use super::{ClaimedJob, ClaimedOrIdle, IngestWorker};
 use crate::access::Directory;
 use crate::backend::{BackendError, ScrubbedTurn, log_degraded};
 use crate::error::{self, Result};
@@ -140,7 +140,15 @@ impl IngestWorker {
         Ok(u64::try_from(waiting).unwrap_or_default())
     }
 
-    pub(super) async fn mark_completed(&self, job: &ClaimedJob, now: Timestamp) -> Result<bool> {
+    /// Completes `job` and, when `fetch_next` is true, sequentially claims the
+    /// next due job (or probes when idle) inside the same transaction so a
+    /// `tell_forgotten` put-back from `complete.sql` is visible to `claim.sql`.
+    pub(super) async fn complete_and_next(
+        &self,
+        job: &ClaimedJob,
+        now: Timestamp,
+        fetch_next: bool,
+    ) -> Result<(bool, Option<ClaimedOrIdle>)> {
         const CONTEXT: &str = "complete memory ingest job";
         let mut tx = self.begin_job_tx(CONTEXT).await?;
         let saved: Option<bool> = sqlx::query_scalar(sql::COMPLETE)
@@ -150,8 +158,13 @@ impl IngestWorker {
             .fetch_optional(&mut *tx)
             .await
             .map_err(error::query(CONTEXT))?;
+        let next = if fetch_next {
+            Some(self.claim_or_probe_on(&mut tx, now, CONTEXT).await?)
+        } else {
+            None
+        };
         tx.commit().await.map_err(error::query(CONTEXT))?;
-        Ok(saved.unwrap_or(false))
+        Ok((saved.unwrap_or(false), next))
     }
 
     async fn mark_retry(

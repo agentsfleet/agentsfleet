@@ -131,21 +131,13 @@ impl PgStore {
         let pattern = page::pattern(query);
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.as_memory_role(failure, async |connection| {
-            let own = sqlx::query(sql::SEARCH_OWN)
+            let statement = sqlx::query(sql::SEARCH)
                 .bind(owner.fleet)
+                .bind(owner.workspace)
                 .bind(pattern.as_str())
                 .bind(limit)
-                .bind(owner.workspace);
-            let mut rows = fetch(connection, own, failure).await?;
-            if reads {
-                let shared = sqlx::query(sql::SEARCH_SHARED)
-                    .bind(owner.workspace)
-                    .bind(owner.fleet)
-                    .bind(pattern.as_str())
-                    .bind(limit);
-                rows.extend(fetch(connection, shared, failure).await?);
-            }
-            Ok(rows)
+                .bind(reads);
+            fetch(connection, statement, failure).await
         })
         .await
     }

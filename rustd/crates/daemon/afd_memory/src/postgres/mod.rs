@@ -25,7 +25,7 @@ use af_crypto::entropy::Entropy;
 use af_wire::memory::Visibility;
 use afd_db::Db;
 use sqlx::postgres::PgRow;
-use sqlx::{Acquire as _, FromRow as _, PgConnection};
+use sqlx::{Connection as _, FromRow as _, PgConnection};
 
 use crate::error::detail::ROLE_SWITCH;
 use crate::error::{Error, Result, query, unavailable};
@@ -68,6 +68,27 @@ impl Failure {
             Self::Operator(_detail) => unavailable(ROLE_SWITCH)(source),
         }
     }
+
+    /// Maps a batched `BEGIN; SET LOCAL ROLE` failure: role-privilege or
+    /// invalid-role errors (`42501` / `22023`) report the role switch, while
+    /// connection or backend failures report the operation itself.
+    fn begin_role(self, source: sqlx::Error) -> Error {
+        if is_role_switch_error(&source) {
+            self.role(source)
+        } else {
+            self.raise(source)
+        }
+    }
+}
+
+/// Whether `source` is Postgres refusing `SET LOCAL ROLE` (`42501` insufficient
+/// privilege or `22023` invalid role parameter) rather than a transport or
+/// backend failure.
+fn is_role_switch_error(source: &sqlx::Error) -> bool {
+    source
+        .as_database_error()
+        .and_then(sqlx::error::DatabaseError::code)
+        .is_some_and(|code| matches!(code.as_ref(), "42501" | "22023"))
 }
 
 impl PgStore {
@@ -86,13 +107,9 @@ impl PgStore {
     ) -> Result<T> {
         let mut connection = self.database.acquire().await?;
         let mut transaction = connection
-            .begin()
+            .begin_with(sql::BEGIN_MEMORY_ROLE)
             .await
-            .map_err(|source| failure.raise(source))?;
-        sqlx::query(sql::ASSUME_MEMORY_ROLE)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|source| failure.role(source))?;
+            .map_err(|source| failure.begin_role(source))?;
         let value = work(&mut transaction).await?;
         transaction
             .commit()
@@ -133,3 +150,7 @@ fn record(row: &PgRow, failure: Failure) -> Result<Record> {
         updated_at: row.updated_at,
     })
 }
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;
