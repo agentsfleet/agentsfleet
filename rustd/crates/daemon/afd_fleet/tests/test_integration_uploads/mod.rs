@@ -4,6 +4,7 @@
     reason = "integration suite fails loudly on unmet preconditions"
 )]
 
+mod cost;
 mod fixture;
 mod paused_bucket;
 
