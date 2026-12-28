@@ -9,7 +9,9 @@ use std::sync::atomic::Ordering;
 
 use af_core::error_code;
 use af_core::test_util::trace::Capture;
+use af_wire::inference::InferenceApi;
 use af_wire::policy::ExecutionPolicy;
+use af_wire::reasoning::Effort;
 use af_wire::run::RunPayload;
 use afr_agent::{AgentEngine, AgentRun, Needs, RunOutput};
 use afr_guest_client::Unavailable;
@@ -214,6 +216,40 @@ async fn a_private_persisted_endpoint_refuses_the_run_before_any_model_or_sandbo
 /// The URL of a self-hosted endpoint at a loopback literal, which this runner
 /// never dials whatever the policy allows.
 const PRIVATE_URL: &str = "https://127.0.0.1/v1";
+
+#[tokio::test(start_paused = true)]
+async fn an_unsupported_effort_reports_the_recovery_before_sandbox_startup() {
+    let capture = Capture::install();
+    let mut rig = rig();
+    let mut run = offering(&[FILE_READ.name()]);
+    let inference = run.policy.inference.as_mut().unwrap();
+    inference.api = InferenceApi::Responses;
+    inference.dialect = None;
+    run.policy.reasoning_effort = Some(Effort::High);
+
+    rig.run(&run).await.unwrap();
+
+    let calls = rig.calls();
+    let report = reported(&calls);
+    assert_eq!(report[FAILURE_REASON], STARTUP_POSTURE);
+    assert_eq!(
+        report[FAILURE_DETAIL],
+        "The selected model does not support this reasoning effort. Choose a supported effort or use the model default, then retry."
+    );
+    assert_eq!(
+        rig.prepared.load(Ordering::SeqCst),
+        0,
+        "no sandbox was built"
+    );
+    assert_eq!(position(&calls, Verb::Load), None);
+    assert_no_model_call(&rig);
+    assert_eq!(
+        capture
+            .only("reasoning_effort_refused")
+            .field(FIELD_ERROR_CODE),
+        Some(error_code::AGENTSFLEET_INVALID_CONFIG.as_str())
+    );
+}
 
 /// The status the nameless refusal below carries.
 const NAMELESS_STATUS: u16 = 503;

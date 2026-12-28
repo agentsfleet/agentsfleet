@@ -76,6 +76,7 @@ const DETAIL_UNHOSTED: &str = "the fleet names a tool this runner cannot host";
 const DETAIL_UNHOSTED_PROVIDER: &str = "the selected model has no saved inference settings";
 const DETAIL_CONFIGURATION: &str =
     "the fleet execution configuration cannot be admitted by this runner";
+const DETAIL_UNSUPPORTED_EFFORT: &str = "The selected model does not support this reasoning effort. Choose a supported effort or use the model default, then retry.";
 const DETAIL_RENEWAL: &str = "the daemon ended the run while it ran";
 const DETAIL_STOPPED: &str = "this runner was told to stop while the run went on";
 const EVENT_ACQUIRED: &str = "run_acquired";
@@ -85,6 +86,7 @@ const EVENT_STOPPED: &str = "run_stopped";
 /// A fixed spelling, because dashboards and alerts match on it.
 const EVENT_UNHOSTED: &str = "tool_refused_not_hosted";
 const EVENT_UNHOSTED_PROVIDER: &str = "provider_refused_not_hosted";
+const EVENT_EFFORT_REFUSED: &str = "reasoning_effort_refused";
 const EVENT_LOAD_FAILED: &str = "memory_load_failed";
 const EVENT_DRAIN_ABANDONED: &str = "activity_drain_abandoned";
 

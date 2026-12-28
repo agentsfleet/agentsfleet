@@ -158,7 +158,7 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
             | ErrorKind::Wire { .. }
             | ErrorKind::Unhosted { .. }
             | ErrorKind::BlockedEndpoint
-            | ErrorKind::UnsupportedEffort
+            | ErrorKind::UnsupportedEffort { .. }
             | ErrorKind::Conversation { .. }
             | ErrorKind::Context { .. }
             | ErrorKind::Client { .. } => DecisionOutcome::Unknown,

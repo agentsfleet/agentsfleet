@@ -66,7 +66,7 @@ Each tool call ends exactly once. When the run ends for any reason, the supervis
 
 ```text
 Down::Run
-  ├─ admit      check that the runner supports the policy's tools and provider
+  ├─ admit      check the tools, provider route, and requested reasoning effort
   ├─ turn       wait for any earlier run on the same lane to finish
   ├─ memory     the fleet's memory window, carried on the run
   ├─ admitted   size, egress and checkout plan, before any model call
@@ -78,7 +78,9 @@ Down::Run
        host heartbeats run alongside until the report is acknowledged
 ```
 
-For `startup_posture`, check the requested tools, provider, fleet memory and message size before looking for model output. The runner also checks whether it can resolve the allowed destinations and prepare the requested repositories. A failed check ends the run before the turn starts.
+For `startup_posture`, check the requested tools, provider, reasoning effort, fleet memory and message size before looking for model output. The runner also checks whether it can resolve the allowed destinations and prepare the requested repositories. A failed check ends the run before the turn starts.
+
+The runner checks effort with the saved model route's request encoder before preparing the sandbox. If the runner refuses the effort, choose a supported level or use the model default, then retry.
 
 The runner builds the sandbox while the model starts answering. A tool that needs the sandbox waits for the build.
 The `run_completed` record shows that wait as `sandbox_wait_ms`.

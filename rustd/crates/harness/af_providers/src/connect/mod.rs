@@ -6,11 +6,11 @@ use std::sync::Arc;
 use af_wire::policy::ExecutionPolicy;
 use af_wire::run::RunPayload;
 use guffbolt_ai::Inputs;
-use guffbolt_ai::wire::{Api, Connected, Route};
+use guffbolt_ai::wire::{Connected, Route};
 
 use crate::error::{ErrorKind, Result, raise};
 use crate::provider::Provider;
-use crate::settings::{Configured, RetryPolicy, Timeouts};
+use crate::settings::{Configured, RetryPolicy, Timeouts, reasoning_effort};
 use crate::transport::{REPLY_MAX_BYTES, guarded};
 use crate::turn::Turns;
 use crate::turn::observer::RunObserver;
@@ -27,10 +27,10 @@ use crate::turn::observer::RunObserver;
 /// `admit` runs before anything is prepared for the run, so a refusal costs
 /// no sandbox and no bundle. `connect` runs once per run.
 pub trait Connect: Send + Sync + fmt::Debug {
-    /// Refuses missing or invalid saved inference settings.
+    /// Refuses missing or invalid saved inference settings and unsupported effort.
     ///
     /// # Errors
-    /// The selected model's saved inference settings are missing or invalid.
+    /// The selected model or effort cannot be used with the saved route.
     fn admit(&self, policy: &ExecutionPolicy<'_>) -> Result<()>;
 
     /// The provider `run` drives.
@@ -111,21 +111,24 @@ fn run_route(policy: &ExecutionPolicy<'_>) -> Result<(Route, Inputs)> {
     let configured =
         Configured::new(settings, policy.model_context_tokens).map_err(raise::configuration)?;
     let inputs = configured.inputs();
-    let mut route = configured.into_route();
-    if let Some(level) = policy.reasoning_effort
-        && route.api() == Api::Chat
-        && settings.dialect.is_none()
-    {
-        let options =
-            af_wire::reasoning::options(&policy.provider, &policy.context.model, settings, None);
-        if !options.is_some_and(|options| options.levels.contains(&level)) {
-            return Err(ErrorKind::UnsupportedEffort.into());
-        }
-        route = route
-            .with_gateway_effort()
-            .map_err(|source| raise::configuration(raise::wire(source)))?;
-    }
-    Ok((route, inputs))
+    let route = configured.into_route();
+    let Some(level) = policy.reasoning_effort else {
+        return Ok((route, inputs));
+    };
+    let model = &policy.context.model;
+    let gateway = af_wire::reasoning::options(&policy.provider, model, settings, None)
+        .is_some_and(|options| options.levels.contains(&level));
+    let route = if gateway {
+        route.with_gateway_effort()
+    } else {
+        Ok(route)
+    };
+    route
+        .and_then(|route| {
+            route.validate_effort(model, reasoning_effort(level))?;
+            Ok((route, inputs))
+        })
+        .map_err(|source| ErrorKind::UnsupportedEffort { source }.into())
 }
 
 impl Connect for Connector {

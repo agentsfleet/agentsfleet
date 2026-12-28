@@ -203,6 +203,9 @@ impl Error {
             | ErrorKind::DurableTaskCrypto { .. }
             | ErrorKind::DurableTaskContext { .. } => None,
             ErrorKind::Tools { source } => source.unhosted_tool().map(Unhosted::Tool),
+            ErrorKind::Provider { source } if source.is_unsupported_effort() => {
+                Some(Unhosted::ReasoningEffort)
+            }
             ErrorKind::Provider { source } => source.unhosted_provider().map(Unhosted::Provider),
             ErrorKind::Checkpoint { .. } | ErrorKind::Scrub { .. } => None,
             #[cfg(feature = "test-util")]
@@ -218,6 +221,8 @@ pub enum Unhosted<'a> {
     Tool(&'a str),
     /// A model provider with no wire.
     Provider(&'a str),
+    /// A reasoning effort the saved model route cannot encode.
+    ReasoningEffort,
 }
 
 #[cfg(test)]

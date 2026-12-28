@@ -16,12 +16,27 @@ pub use self::timeouts::{CONNECT_TIMEOUT, TimeoutSettings, Timeouts};
 pub use crate::retry::settings::{RetryPolicy, RetrySettings};
 
 use af_wire::inference::{InferenceApi, InputKind, ModelInference};
+use af_wire::reasoning::Effort;
 use garde::Validate as _;
 use guffbolt_ai::wire::{Api, Route};
-use guffbolt_ai::{Inputs, Kind};
+use guffbolt_ai::{Inputs, Kind, ReasoningEffort};
 use tracing_subscriber::filter::{LevelFilter, Targets};
 
 use crate::error::{ErrorKind, Result};
+
+/// Translates the policy's effort into the same value for admission and turns.
+#[must_use]
+pub const fn reasoning_effort(level: Effort) -> ReasoningEffort {
+    match level {
+        Effort::Off => ReasoningEffort::Off,
+        Effort::Minimal => ReasoningEffort::Minimal,
+        Effort::Low => ReasoningEffort::Low,
+        Effort::Medium => ReasoningEffort::Medium,
+        Effort::High => ReasoningEffort::High,
+        Effort::XHigh => ReasoningEffort::XHigh,
+        Effort::Max => ReasoningEffort::Max,
+    }
+}
 
 /// A validated model route: saved settings proved against their bounds and
 /// endpoint rules, then the route they name.

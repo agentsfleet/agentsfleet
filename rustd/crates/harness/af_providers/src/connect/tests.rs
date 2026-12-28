@@ -82,6 +82,8 @@ fn should_connect_every_explicit_api_and_never_print_the_key() {
         InferenceApi::Chat,
         InferenceApi::Responses,
         InferenceApi::Messages,
+        InferenceApi::Gemini,
+        InferenceApi::Ollama,
     ] {
         let run = configured(api);
         connector.admit(&run.policy).unwrap();
@@ -117,11 +119,84 @@ fn only_reviewed_chat_endpoints_accept_explicit_gateway_effort() {
         connector.admit(&chat.policy).unwrap_err().detail(),
         unsupported.detail()
     );
+}
 
-    let mut native = configured(InferenceApi::Responses);
-    native.policy.reasoning_effort = Some(Effort::High);
-    connector.admit(&native.policy).unwrap();
-    connector.connect(&native).unwrap();
+#[test]
+fn responses_admission_requires_a_dialect_that_can_encode_the_effort() {
+    let connector = Connector::new().unwrap();
+    let mut run = configured(InferenceApi::Responses);
+    run.policy.context.model = "gpt-5".into();
+    run.policy.reasoning_effort = Some(Effort::High);
+    assert!(
+        connector
+            .admit(&run.policy)
+            .unwrap_err()
+            .is_unsupported_effort()
+    );
+    assert!(connector.connect(&run).unwrap_err().is_unsupported_effort());
+
+    run.policy.inference.as_mut().unwrap().dialect = Some("openai".into());
+    run.policy.reasoning_effort = Some(Effort::Max);
+    assert!(
+        connector
+            .admit(&run.policy)
+            .unwrap_err()
+            .is_unsupported_effort()
+    );
+    run.policy.reasoning_effort = Some(Effort::High);
+    connector.admit(&run.policy).unwrap();
+    connector.connect(&run).unwrap();
+}
+
+#[test]
+fn admission_checks_model_specific_effort_on_named_chat_and_native_routes() {
+    let connector = Connector::new().unwrap();
+    for (api, dialect, model, accepted, refused) in [
+        (
+            InferenceApi::Chat,
+            Some("openai"),
+            "gpt-5",
+            Effort::High,
+            Effort::Max,
+        ),
+        (
+            InferenceApi::Chat,
+            Some("openai"),
+            "gpt-4o",
+            Effort::Off,
+            Effort::High,
+        ),
+        (
+            InferenceApi::Messages,
+            None,
+            "claude-sonnet-4-6",
+            Effort::High,
+            Effort::Minimal,
+        ),
+        (
+            InferenceApi::Gemini,
+            None,
+            "gemini-3-pro-preview",
+            Effort::High,
+            Effort::Max,
+        ),
+        (
+            InferenceApi::Ollama,
+            None,
+            "gpt-oss:20b",
+            Effort::High,
+            Effort::Minimal,
+        ),
+    ] {
+        let mut run = configured(api);
+        run.policy.context.model = model.into();
+        run.policy.inference.as_mut().unwrap().dialect = dialect.map(str::to_owned);
+        run.policy.reasoning_effort = Some(refused);
+        let error = connector.admit(&run.policy).unwrap_err();
+        assert!(error.is_unsupported_effort(), "{api:?} {model}: {error}");
+        run.policy.reasoning_effort = Some(accepted);
+        connector.admit(&run.policy).unwrap();
+    }
 }
 
 #[test]

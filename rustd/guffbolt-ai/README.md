@@ -200,6 +200,11 @@ Use `Route::with_gateway_effort()` for a reviewed Chat Completions gateway
 that accepts top-level `reasoning_effort`. The request returns an error when
 the route rejects the chosen level. Choose a supported setting before retrying.
 
+Use `Route::validate_effort()` to check an explicit level before preparing
+work for the model. It runs the route's request encoder locally. For a model
+that already runs without reasoning, the encoder may honor Off by omitting
+the effort field.
+
 ## Send text and a file
 
 A user message is a list of `Part` values.
