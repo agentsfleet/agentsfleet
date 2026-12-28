@@ -31,6 +31,25 @@ pub(super) struct Page {
 }
 
 #[derive(sqlx::FromRow)]
+struct ReadPage {
+    #[sqlx(flatten)]
+    page: Page,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
+}
+
+#[derive(sqlx::FromRow)]
+struct WrittenPage {
+    #[sqlx(rename = "page_number")]
+    ordinal: i32,
+    digest: Option<String>,
+    body: Option<Vec<u8>>,
+    wrote: bool,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
+}
+
+#[derive(sqlx::FromRow)]
 struct LockedPage {
     id: Uuid7,
     #[sqlx(rename = "page_number")]
@@ -91,27 +110,35 @@ pub(super) async fn write(
         Stored::Uploaded,
     )
     .await?;
-    let saved = selected(&mut custody.owner, &custody.plan, &id).await?;
-    if u32::try_from(saved.ordinal).ok() != Some(contents.page_number) {
-        return Err(TurnCheckpointRefusal::Incompatible.into());
+    if !custody.plan.page_ids.contains(&id) {
+        return Err(TurnCheckpointRefusal::Conflict.into());
     }
-    match saved.body {
-        Some(saved) if saved != body || saved_digest(&saved) != digest => {
+    let expected_ordinal = i32::try_from(contents.page_number)
+        .map_err(|_overflow| TurnCheckpointRefusal::Incompatible)?;
+    let row: WrittenPage = sqlx::query_as(include_str!("sql/page_write.sql"))
+        .bind(id)
+        .bind(&custody.plan.id)
+        .bind(digest)
+        .bind(&body)
+        .bind(expected_ordinal)
+        .fetch_optional(&mut *custody.owner.tx)
+        .await
+        .map_err(query("freeze an immutable turn manifest page"))?
+        .ok_or(TurnCheckpointRefusal::Incompatible)?;
+    if !row.wrote {
+        if u32::try_from(row.ordinal).ok() != Some(contents.page_number) {
+            return Err(TurnCheckpointRefusal::Incompatible.into());
+        }
+        if row.digest.as_deref() != Some(digest)
+            || row
+                .body
+                .as_deref()
+                .is_none_or(|saved| saved != body.as_slice() || saved_digest(saved) != digest)
+        {
             return Err(TurnCheckpointRefusal::Conflict.into());
         }
-        Some(_) => {}
-        None => {
-            sqlx::query(include_str!("sql/page_write.sql"))
-                .bind(id)
-                .bind(&custody.plan.id)
-                .bind(digest)
-                .bind(body)
-                .execute(&mut *custody.owner.tx)
-                .await
-                .map_err(query("freeze an immutable turn manifest page"))?;
-        }
     }
-    custody.commit().await?;
+    custody.commit_checked(row.checked_at).await?;
     transaction::recycle(connection);
     Ok(TurnCheckpointResponse::PageWritten(contents.clone()))
 }
@@ -140,7 +167,7 @@ pub(super) async fn read(
     )
     .await?;
     let id = guard::id(page_id)?;
-    let page = if custody.plan.page_ids.contains(&id) {
+    let (page, checked_at) = if custody.plan.page_ids.contains(&id) {
         selected(&mut custody.owner, &custody.plan, &id).await?
     } else {
         // A restore reads the pages of every generation its delta is
@@ -148,7 +175,7 @@ pub(super) async fn read(
         chained(&mut custody.owner, &custody.plan, &id).await?
     };
     let contents = decode(&page)?;
-    custody.commit().await?;
+    custody.commit_checked(checked_at).await?;
     transaction::recycle(connection);
     Ok(TurnCheckpointResponse::PageRead(contents))
 }
@@ -176,33 +203,38 @@ pub(super) async fn selected_all(
     Ok(rows.into_iter().map(LockedPage::into_pair).collect())
 }
 
-pub(super) async fn selected(
+async fn selected(
     owner: &mut TurnRunGuard<'_>,
     plan: &Plan,
     id: &Uuid7,
-) -> Result<Page> {
-    if !plan.page_ids.contains(id) {
-        return Err(TurnCheckpointRefusal::Conflict.into());
-    }
-    sqlx::query_as(include_str!("sql/page_read.sql"))
+) -> Result<(Page, jiff::Timestamp)> {
+    let row: ReadPage = sqlx::query_as(include_str!("sql/page_read.sql"))
         .bind(id)
         .bind(&plan.id)
         .fetch_optional(&mut *owner.tx)
         .await
         .map_err(query("hold a scoped turn manifest page"))?
-        .ok_or_else(|| TurnCheckpointRefusal::Incompatible.into())
+        .ok_or(TurnCheckpointRefusal::Incompatible)?;
+    Ok((row.page, row.checked_at))
 }
 
 /// Page `id` of a generation `plan`'s pages are a delta through.
-async fn chained(owner: &mut TurnRunGuard<'_>, plan: &Plan, id: &Uuid7) -> Result<Page> {
-    let page = checkpoint::chain::page(&mut owner.tx, &plan.id, id)
+async fn chained(
+    owner: &mut TurnRunGuard<'_>,
+    plan: &Plan,
+    id: &Uuid7,
+) -> Result<(Page, jiff::Timestamp)> {
+    let row = checkpoint::chain::page(&mut owner.tx, &plan.id, id)
         .await?
         .ok_or(TurnCheckpointRefusal::Conflict)?;
-    Ok(Page {
-        ordinal: page.page_number,
-        digest: page.digest,
-        body: page.body,
-    })
+    Ok((
+        Page {
+            ordinal: row.page.page_number,
+            digest: row.page.digest,
+            body: row.page.body,
+        },
+        row.checked_at,
+    ))
 }
 
 fn saved_digest(body: &[u8]) -> String {

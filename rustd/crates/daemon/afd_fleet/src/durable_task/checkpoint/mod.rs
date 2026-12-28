@@ -36,7 +36,9 @@ pub(super) use transfer::{authorize, list, uploads};
 /// The statements a run's turn checkpoints share with task checkpoints,
 /// included once so the two custody paths cannot drift apart.
 pub(crate) const OBJECTS_INSERT: &str = include_str!("sql/objects_insert.sql");
+pub(crate) const OBJECTS_INSERT_AND_BYTES: &str = include_str!("sql/objects_insert_and_bytes.sql");
 pub(crate) const DESCRIPTORS: &str = include_str!("sql/descriptors.sql");
+pub(crate) const DESCRIPTORS_PROTECT: &str = include_str!("sql/descriptors_protect.sql");
 pub(crate) const PLAN_BYTES: &str = include_str!("sql/plan_bytes.sql");
 
 use crate::{Result, error::query};

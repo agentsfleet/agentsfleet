@@ -18,6 +18,7 @@ use af_wire::{
     durable_task::{CheckpointTransferPurpose, CheckpointUpload},
     run::{CheckpointOperationId, TurnCheckpointRef, TurnCheckpointResponse},
 };
+use jiff_sqlx::ToSqlx as _;
 use serde::Serialize;
 use sqlx::types::Json;
 use std::collections::BTreeMap;
@@ -56,9 +57,18 @@ pub(super) async fn execute(
     };
     let mut connection = transaction::acquire(runs.pool()).await?;
     let mut custody = FileOwner::lock(runs, &mut connection, presented, reference, purpose).await?;
-    freeze_uploads(&mut custody, &transfer, &ids).await?;
-    let registered = objects::scoped(&mut custody, &ids).await?;
-    objects::protect(&mut custody, &ids).await?;
+    let (registered, checked_at) = match transfer {
+        Transfer::Uploads(input) => {
+            let mut registered = objects::scoped(&mut custody, &ids).await?;
+            let checked_at = freeze_and_protect(&mut custody, &mut registered, input).await?;
+            (registered, checked_at)
+        }
+        Transfer::Authorize(_, _) => {
+            let registered = objects::scoped(&mut custody, &ids).await?;
+            let checked_at = objects::protect(&mut custody, &ids).await?;
+            (registered, checked_at)
+        }
+    };
     let pin = custody.pin.wire();
     let batch = Batch {
         workspace: custody.owner.current.workspace_id.clone(),
@@ -70,25 +80,13 @@ pub(super) async fn execute(
         deadline: pin.expires_at.min(pin.operation_deadline),
         objects: registered,
     };
-    custody.commit().await?;
+    custody.commit_checked(checked_at).await?;
     transaction::recycle(connection);
     let items = signing::issue(store.files()?, batch, purpose).await?;
     Ok(match purpose {
         CheckpointTransferPurpose::Upload => TurnCheckpointResponse::Uploads(items),
         CheckpointTransferPurpose::Restore => TurnCheckpointResponse::Authorized(items),
     })
-}
-
-async fn freeze_uploads(
-    custody: &mut FileOwner<'_>,
-    transfer: &Transfer<'_>,
-    ids: &[Uuid7],
-) -> Result<()> {
-    if let Transfer::Uploads(input) = transfer {
-        let registered = objects::scoped(custody, ids).await?;
-        freeze(custody, &registered, input).await?;
-    }
-    Ok(())
 }
 
 fn upload_ids(input: &[CheckpointUpload]) -> Result<Vec<Uuid7>> {
@@ -98,16 +96,17 @@ fn upload_ids(input: &[CheckpointUpload]) -> Result<Vec<Uuid7>> {
         .collect()
 }
 
-async fn freeze(
+async fn freeze_and_protect(
     custody: &mut FileOwner<'_>,
-    objects: &[StoredObject],
+    objects: &mut [StoredObject],
     input: &[CheckpointUpload],
-) -> Result<()> {
+) -> Result<jiff::Timestamp> {
     let by_id: BTreeMap<_, _> = objects
         .iter()
         .map(|object| (object.id.as_str(), object))
         .collect();
     let mut values = Vec::with_capacity(input.len());
+    let mut descriptors = BTreeMap::new();
     for descriptor in input {
         let saved = by_id
             .get(descriptor.object_id.as_str())
@@ -135,12 +134,26 @@ async fn freeze(
             digest: &descriptor.ciphertext_sha256,
             length,
         });
+        descriptors.insert(
+            descriptor.object_id.as_str(),
+            (descriptor.ciphertext_sha256.as_str(), length),
+        );
     }
-    sqlx::query(checkpoint::DESCRIPTORS)
+    let checked_at: jiff_sqlx::Timestamp = sqlx::query_scalar(checkpoint::DESCRIPTORS_PROTECT)
         .bind(Json(values))
         .bind(&custody.owner.current.workspace_id)
-        .execute(&mut *custody.owner.tx)
+        .bind(custody.owner.limits.orphan_seconds().saturating_add(60))
+        .bind(custody.pin.expires_at.to_sqlx())
+        .fetch_one(&mut *custody.owner.tx)
         .await
-        .map_err(query("freeze immutable turn ciphertext descriptors"))?;
-    Ok(())
+        .map_err(query(
+            "freeze immutable turn ciphertext descriptors and extend custody",
+        ))?;
+    for object in objects.iter_mut() {
+        if let Some(&(digest, length)) = descriptors.get(object.id.as_str()) {
+            object.ciphertext_digest = Some(digest.to_owned());
+            object.ciphertext_length = Some(length);
+        }
+    }
+    Ok(checked_at.to_jiff())
 }

@@ -81,6 +81,11 @@ impl<'a> FileOwner<'a> {
         self.check_live(now)?;
         self.owner.commit_checked().await
     }
+
+    pub(super) async fn commit_checked(self, checked_at: jiff::Timestamp) -> Result<()> {
+        self.check_live(checked_at)?;
+        self.owner.commit_checked().await
+    }
 }
 
 pub(super) fn public_failure(fault: crate::Error) -> crate::Error {
