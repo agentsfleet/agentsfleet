@@ -164,6 +164,8 @@ async fn read_multipart_message<D: TenantPlane>(
     Ok((message, Some(operation.to_string()), upload_ids, reply_to))
 }
 
+const DETAIL_SELF_REPLY: &str = "Choose another fleet for replies.";
+
 async fn reply_destination<D: TenantPlane>(
     services: &D,
     workspace: &Uuid7,
@@ -175,7 +177,7 @@ async fn reply_destination<D: TenantPlane>(
     };
     let source = parse_fleet_id(raw)?;
     if &source == fleet {
-        return Err(Refusal::malformed("Choose another fleet for replies."));
+        return Err(Refusal::malformed(DETAIL_SELF_REPLY));
     }
     require_active(services, workspace, &source).await?;
     Ok(Some(source))

@@ -17,7 +17,7 @@ WITH address AS MATERIALIZED (
     JOIN pair p ON p.id = t.fleet_id AND t.id = p.id
     ORDER BY t.id FOR NO KEY UPDATE OF t
 )
-SELECT sender.name, origin.id, a.root_id FROM pair sender
+SELECT origin.id AS fleet, sender.name AS sender_name, a.root_id FROM pair sender
 CROSS JOIN address a
 JOIN pair origin ON origin.id = a.origin AND origin.status = $4
 WHERE sender.id = $2 AND (SELECT count(*) FROM lanes) = 2

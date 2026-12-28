@@ -10,6 +10,7 @@ use sqlx::PgConnection;
 
 use super::{CONTEXT_COMMIT, Result, Runs, TerminalReport, query};
 
+#[derive(sqlx::FromRow)]
 pub(super) struct Destination {
     fleet: Uuid7,
     sender_name: String,
@@ -31,21 +32,14 @@ impl TerminalReport<'_> {
         if !self.returns_answer() {
             return Ok(None);
         }
-        let sender = sqlx::query_as::<_, (String, Uuid7, Uuid7)>(include_str!(
-            "../sql/lock_addressed_reply.sql"
-        ))
-        .bind(&self.run.workspace_id)
-        .bind(&self.run.fleet_id)
-        .bind(&self.run.turn_id)
-        .bind(FleetStatus::Active.as_str())
-        .fetch_optional(connection)
-        .await
-        .map_err(query(CONTEXT_COMMIT))?;
-        Ok(sender.map(|(sender_name, fleet, root_id)| Destination {
-            fleet,
-            sender_name,
-            root_id,
-        }))
+        sqlx::query_as::<_, Destination>(include_str!("../sql/lock_addressed_reply.sql"))
+            .bind(&self.run.workspace_id)
+            .bind(&self.run.fleet_id)
+            .bind(&self.run.turn_id)
+            .bind(FleetStatus::Active.as_str())
+            .fetch_optional(connection)
+            .await
+            .map_err(query(CONTEXT_COMMIT))
     }
 }
 
