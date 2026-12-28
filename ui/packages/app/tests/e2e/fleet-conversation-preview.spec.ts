@@ -38,6 +38,52 @@ test("the DeepSeek picker starts at High and clears a saved level on model chang
   await expect(effort).toHaveCount(0);
 });
 
+for (const [scenario, setup, action] of [
+  ["disconnected", "Connect a repository provider", "Connect GitLab"],
+  ["no-access", "Manage repository access", "Grant repository access"],
+] as const) {
+  test(`repository setup returns to the draft after ${action}`, async ({page, context, isMobile}) => {
+    const url = new URL(prototype("empty"));
+    url.searchParams.set("repositories", scenario);
+    await page.goto(url.href);
+    const draft = page.getByRole("textbox", {name: "Describe your new fleet"});
+    await draft.fill("Review the release");
+    await page.getByRole("button", {name: setup}).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("searchbox", {name: "Search apps and MCP servers"})).toHaveValue("repositories");
+    await page.getByRole("button", {name: action}).click();
+    await page.getByRole("button", {name: "Return to New fleet"}).click();
+    const picker = page.getByRole("button", {name: "Choose repositories"});
+    await expect(picker).toBeFocused();
+    await picker.click();
+    const dialog = page.getByRole("dialog", {name: "Choose repositories"});
+    await dialog.getByRole("checkbox").first().check();
+    await expect(dialog).toBeVisible();
+    if (isMobile) await page.touchscreen.tap(3, 3);
+    else await page.mouse.click(3, 3);
+    await expect(dialog).toBeHidden();
+    await expect(picker).toBeFocused();
+    await picker.click();
+    await expect(dialog.getByRole("checkbox").first()).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(draft).toHaveValue("Review the release");
+    expect(context.pages()).toHaveLength(1);
+  });
+}
+
+test("Guffy settles only on the first visit and stays still on reload", async ({page}) => {
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await page.goto(prototype("empty"));
+  const flight = page.locator(".empty-workspace .flight");
+  await expect(flight).toHaveCSS("animation-name", "fleet-guffy-settle");
+  await page.reload();
+  await expect(flight).toHaveCSS("animation-name", "none");
+  await page.emulateMedia({forcedColors: "active"});
+  await expect(flight).toHaveCSS("animation-name", "none");
+  await expect(flight.locator("img")).toHaveCSS("animation-name", "none");
+});
+
 test("a tool failure remains in the details while the fleet is thinking", async ({page}) => {
   const example = new URL(prototype("chat-running"));
   example.searchParams.set("tool-retry", "1");

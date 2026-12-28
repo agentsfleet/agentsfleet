@@ -93,19 +93,22 @@ async fn reasoning_does_not_delay_the_first_answer() {
 
     let ((), ()) = tokio::join!(pump.run(), async {
         sink.emit(started(CALL));
-        sink.emit(ActivityFrame::FleetResponseChunk(FleetResponseChunk {
-            text: "checking".into(),
-            text_kind: StreamTextKind::Reasoning,
-            first_chunk_after_ms: None,
-            stream_start: true,
-            stream_contiguous: true,
-            stream_seq: 0,
-        }));
+        let frame = |stream_seq, text_kind, text: &'static str| {
+            ActivityFrame::FleetResponseChunk(FleetResponseChunk {
+                text: text.into(),
+                text_kind,
+                first_chunk_after_ms: None,
+                stream_start: stream_seq == 0,
+                stream_contiguous: true,
+                stream_seq,
+            })
+        };
+        sink.emit(frame(0, StreamTextKind::Reasoning, "checking"));
         tokio::time::sleep(Duration::from_millis(1)).await;
         assert_eq!(drain(&mut calls).len(), 2);
         sink.emit(completed(CALL, 3));
-        sink.emit(chunk(ANSWER.to_owned()));
-        sink.emit(chunk("later".to_owned()));
+        sink.emit(frame(1, StreamTextKind::Answer, ANSWER));
+        sink.emit(frame(2, StreamTextKind::Answer, "later"));
         tokio::time::sleep(Duration::from_millis(1)).await;
         assert_eq!(
             posted_frames(&drain(&mut calls)),

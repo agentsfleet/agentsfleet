@@ -4,12 +4,14 @@ import * as markdown from "@/components/domain/shared/chat/FleetMarkdown";
 import {FleetThread} from "@/components/domain/conversation/thread/FleetThread";
 import {createElement} from "react";
 import { ACCEPTED, OPERATION_ID, UNAVAILABLE, composerInput, heldRefusal, operationIdOf, send } from "./steer-helpers";
+import {createEntry} from "@/lib/streaming/fleet-stream-entry";
+import {applyReplyDelta} from "@/lib/streaming/fleet-stream-reply-frames";
+import {setTurns} from "@/lib/streaming/fleet-stream-snapshot";
 import {getPendingSends} from "@/lib/streaming/pending-sends";
 import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { OUTCOME } from "@/lib/turns/turn-summary";
 import { MS_PER_SECOND } from "@/lib/utils";
-
 const RETRY = "Try again";
 const REQUEST = "Check the nightly build";
 const ACTOR = `steer:${SUBJECT}`;
@@ -244,17 +246,19 @@ it("streams a retry without rendering earlier answers again and retires the fail
     reply: "Partial result", outcome: OUTCOME.FAILED});
   const history = Array.from({length: 20}, (_, i) => ev({id: `saved-${i}`, role: "assistant", actor: "fleet", reply: `Saved **result** ${i}`}));
   const retry = ev({id: "retry", actor: ACTOR, role: "user", text: REQUEST, status: "received"});
-  const workTurns = [...history, failed, retry];
+  const entry = createEntry(WS, []);
+  setTurns(entry, () => [...history, failed, retry]);
   const key = JSON.stringify(["fleet-retries", WS, ZID, SUBJECT]);
   const paint = vi.spyOn(markdown, "FleetReplyMarkdown");
   try {
     sessionStorage.setItem(key, JSON.stringify([[failed.id, retry.id]]));
-    mockStream(workTurns);
+    mockStream(entry.snapshot.turns, entry.snapshot);
     const view = renderThread();
     expect(screen.getAllByText("result")).toHaveLength(history.length);
     paint.mockClear();
     for (let i = 1; i <= 20; i++) {
-      mockStream([...history, failed, {...retry, reply: "word ".repeat(i)}], {workTurns});
+      setTurns(entry, prev => applyReplyDelta(prev, retry.id, {answer: "word ", reasoning: "", thinking: false}), {}, retry.id);
+      mockStream(entry.snapshot.turns, entry.snapshot);
       view.rerender(threadElement());
     }
     expect(paint.mock.calls.length).toBeGreaterThan(0);

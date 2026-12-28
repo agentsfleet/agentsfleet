@@ -44,7 +44,7 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/fleet-summary-parity\.spec\.ts$/,
   /\/fleet-task-progress\.spec\.ts$/,
   /\/fleet-tool-parity\.spec\.ts$/,
-  /\/human-app-mcp\.spec\.ts$/,
+  /\/human-app-(mcp|navigation)\.spec\.ts$/,
   /\/linkwarden-summary-narrow\.spec\.ts$/,
   /\/mcp-servers-apps\.spec\.ts$/,
   /\/mobile-dashboard\.spec\.ts$/,

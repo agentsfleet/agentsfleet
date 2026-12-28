@@ -45,6 +45,8 @@ describe("ReplyStreamDecoder", () => {
   it("counts time already spent waiting for more text toward the render interval", () => {
     vi.useFakeTimers();
     const {decoder, deltas} = collect();
+    vi.advanceTimersByTime(100);
+    decoder.answerRendered(0);
     decoder.write("a", "answer");
     vi.advanceTimersByTime(40);
     decoder.write("b", "answer");

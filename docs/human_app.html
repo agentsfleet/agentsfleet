@@ -552,10 +552,10 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 .model-effort-design pre { padding:var(--s3); background:var(--raised); border-radius:var(--radius-sm); white-space:pre-wrap; overflow-wrap:anywhere; }
 .model-effort-design li + li { margin-block-start:var(--s2); }
 .empty-workspace .flight { translate:7.5% 0; }
+.empty-workspace .flight:not([data-replaying]),
+.empty-workspace .flight:not([data-replaying]) img,
+.empty-workspace .flight:not([data-replaying])::before { animation:none; }
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  .empty-workspace .flight:not([data-replaying]),
-  .empty-workspace .flight:not([data-replaying]) img,
-  .empty-workspace .flight:not([data-replaying])::before { animation:none; }
   .empty-workspace .flight[data-arrival]:not([data-replaying]) { animation:fleet-guffy-settle 400ms ease-out both; }
   @keyframes fleet-guffy-settle { from { opacity:0; transform:translateY(-8px); } }
 }
@@ -827,8 +827,8 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 </div>
 <div id="action-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="action-notice" class="action-notice" hidden><i id="action-notice-icon" data-icon="archive"></i><span id="action-notice-text"></span><button class="text-button" id="view-archived">View history</button><button class="icon-button" id="dismiss-notice" aria-label="Dismiss notification"><i data-icon="x"></i></button></div>
-<dialog id="modal" aria-labelledby="modal-title"><div class="modal-heading"><h2 id="modal-title"></h2><button class="icon-button" id="close-modal" aria-label="Close dialog"><i data-icon="x"></i></button></div><div id="modal-content"></div></dialog>
-<dialog id="forget-memory-dialog" aria-labelledby="forget-memory-title" aria-describedby="forget-memory-description forget-memory-text">
+<dialog closedby="any" id="modal" aria-labelledby="modal-title"><div class="modal-heading"><h2 id="modal-title"></h2><button class="icon-button" id="close-modal" aria-label="Close dialog"><i data-icon="x"></i></button></div><div id="modal-content"></div></dialog>
+<dialog closedby="any" id="forget-memory-dialog" aria-labelledby="forget-memory-title" aria-describedby="forget-memory-description forget-memory-text">
   <div class="modal-heading"><h2 id="forget-memory-title">Forget this memory?</h2></div>
   <p class="subtle" id="forget-memory-description">The fleet will stop using this memory in future work.</p>
   <p id="forget-memory-text"></p>
@@ -5367,16 +5367,15 @@ document.addEventListener('click', event=>{
 function connectionsView() {
   const restored = appState.retried;
   const origin = appState.repositorySetup;
-  const apps = previewConnections.filter(app => app.id !== 'gitlab' || origin || appState.connections.gitlab);
-  const count = apps.filter(item=>appState.connections[item.id]).length + Number(restored);
+  const count = previewConnections.filter(item=>appState.connections[item.id]).length + Number(restored);
   return `<div class="page connections-page">${pageHeading('Apps &amp; tools','Organization connections shared by every workspace. To restrict access for a fleet, open Can access in its Summary.')}
     ${origin ? `<button type="button" class="text-button repository-return" data-view="${esc(origin)}" data-return-to-repositories>
       <span aria-hidden="true">←</span> Return to ${origin === 'empty' ? 'New fleet' : 'fleet'}
     </button>` : ''}
     <div class="connection-tools"><input type="search" id="connection-filter" aria-label="Search apps and MCP servers" placeholder="Search apps &amp; tools">
       <button class="text-button" id="jump-mcp">MCP servers ↓</button></div>
-    <div class="connection-label"><h3>App connections</h3><output id="app-count">${count} of ${apps.length+1} connected</output></div>
-    <section aria-label="Apps" class="app-tiles">${apps.map(connectionRow).join('')}
+    <div class="connection-label"><h3>App connections</h3><output id="app-count">${count} of ${previewConnections.length+1} connected</output></div>
+    <section aria-label="Apps" class="app-tiles">${previewConnections.map(connectionRow).join('')}
       <div class="resource-row" id="app-deploy" role="group" aria-label="Deploy account">
         <span class="resource-icon">${icon('deploy')}</span>
         <div class="resource-copy"><details><summary>Deploy account</summary></details>

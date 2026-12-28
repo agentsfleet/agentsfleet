@@ -134,23 +134,23 @@ test("a streamed answer after reasoning keeps retry history settled", async ({pa
   const latencies = await answer.evaluate(async (node, turnId) => {
     const samples: number[] = [];
     for (let sequence = 1; sequence <= 8; sequence++) {
-      const visible = new Promise<number>((resolve, reject) => {
-        const observer = new MutationObserver(() => {
-          if (!node.textContent?.includes(`Result ${sequence}.`)) return;
-          observer.disconnect();
-          const received = performance.getEntriesByName("received-" + sequence)[0];
-          if (received) resolve(performance.now() - received.startTime);
-          else reject(new Error(`Missing arrival time for chunk ${sequence}`));
-        });
-        observer.observe(node, {subtree: true, childList: true, characterData: true});
+      const visible = Promise.withResolvers<number>();
+      const observer = new MutationObserver(() => {
+        if (!node.textContent?.includes(`Result ${sequence}.`)) return;
+        const received = performance.getEntriesByName("received-" + sequence)[0];
+        if (received) visible.resolve(performance.now() - received.startTime);
+        else visible.reject(new Error(`Missing arrival time for chunk ${sequence}`));
       });
-      const response = await fetch("/fixture/conversation/frames", {method: "POST", body: JSON.stringify({
-        kind: "chunk", turn_id: turnId, fencing_token: "1", text_kind: "answer",
-        text: `Result ${sequence}. `, stream_seq: sequence, stream_contiguous: true,
-      })});
-      if (!response.ok) throw new Error("Could not send streamed answer");
-      const [latency] = await Promise.all([visible, new Promise(resolve => setTimeout(resolve, 250))]);
-      samples.push(latency);
+      observer.observe(node, {subtree: true, childList: true, characterData: true});
+      try {
+        const response = await fetch("/fixture/conversation/frames", {method: "POST", body: JSON.stringify({
+          kind: "chunk", turn_id: turnId, fencing_token: "1", text_kind: "answer",
+          text: `Result ${sequence}. `, stream_seq: sequence, stream_contiguous: true,
+        })});
+        if (!response.ok) throw new Error("Could not send streamed answer");
+        const [latency] = await Promise.all([visible.promise, new Promise(resolve => setTimeout(resolve, 250))]);
+        samples.push(latency);
+      } finally { observer.disconnect(); }
     }
     return samples;
   }, id(rows.length));
@@ -165,7 +165,8 @@ function markStreamArrivals({key, links}: {key: string; links: string}) {
   window.EventSource = class extends NativeSource {
     constructor(url: string | URL, options?: EventSourceInit) {
       super(url, options);
-      this.addEventListener("chunk", event => performance.mark("received-" + JSON.parse(event.data).stream_seq));
+      let sequence = 0;
+      this.addEventListener("chunk", () => performance.mark("received-" + sequence++));
     }
   };
 }

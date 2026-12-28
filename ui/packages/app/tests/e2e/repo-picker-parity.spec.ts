@@ -283,7 +283,7 @@ function pickerControls(page: Page, isMobile: boolean) {
   };
   const item = dialog.getByRole("checkbox", {name: "agentsfleet/platform-images"});
   const geometry = async () => Promise.all([dialog, search, done, draft].map(node => node.boundingBox()));
-  return {trigger, item, dialog, draft, done, search, capture, geometry};
+  return {trigger, item, dialog, draft, done, search, capture, geometry, isMobile};
 }
 
 async function watchComposer(page: Page) {
@@ -320,7 +320,10 @@ async function checkReopening(page: Page, picker: Picker, resolve: () => void, l
   await trigger.press("Enter");
   await expect(item).toBeChecked();
   const overlay = page.locator('div[data-state="open"]:has(+ [role="dialog"])');
-  await overlay.click({position: {x: 4, y: 4}});
+  const position = {x: 4, y: 4};
+  if (picker.isMobile) await overlay.tap({position});
+  else await overlay.click({position});
+  await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", {name: "Configure branches"})).toBeFocused();
