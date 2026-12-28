@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
+use afd_api_wire::tail::FleetCounters;
 use afd_auth::principal::Principal;
 use afd_bus::Subject;
 use afd_http::auth::Owned;
@@ -81,6 +82,9 @@ struct Wall<D> {
     fleets_owed: bool,
     /// Whether the opening `hello` has been sent.
     announced: bool,
+    /// Counters folded into the opening `live_set_with_counters` read, consumed
+    /// once on the initial `hello` and never reused on later re-announces.
+    opening_counters: Option<BTreeMap<String, FleetCounters>>,
 }
 
 /// Every frame one workspace stream sends, starting with its `hello`.
@@ -88,13 +92,14 @@ pub(super) async fn frames<D: TenantPlane>(
     services: Arc<D>,
     owned: Owned,
     principal: Principal,
-    opening: &BTreeSet<String>,
+    opening: BTreeMap<String, FleetCounters>,
 ) -> BoxStream<'static, Frame> {
     let Owned {
         workspace, tenant, ..
     } = owned;
     let mut fan_in = services.live().fan_in();
-    fan_in.sync_to(opening).await;
+    let fleet_ids: BTreeSet<String> = opening.keys().cloned().collect();
+    fan_in.sync_to(&fleet_ids).await;
     let members = services.live().link(Subject::Members(tenant)).await;
     let fleets = services
         .live()
@@ -110,6 +115,7 @@ pub(super) async fn frames<D: TenantPlane>(
         members_owed: true,
         fleets_owed: true,
         announced: false,
+        opening_counters: Some(opening),
     };
     until_revoked(wall, step)
 }
@@ -120,14 +126,15 @@ async fn step<D: TenantPlane>(mut wall: Wall<D>) -> Option<Turn<Wall<D>>> {
     // to open before the first frame arrives for one of them.
     if !wall.announced {
         wall.announced = true;
-        return Some(announce(wall).await);
+        let opening = wall.opening_counters.take();
+        return Some(announce(wall, opening).await);
     }
     loop {
         match settle(&mut wall).await {
             Tick::Revoked => return Some(Turn::Revoked),
             // An outage is not a revocation: the wall ends with no frame.
             Tick::Unverified => return None,
-            Tick::Changed => return Some(announce(wall).await),
+            Tick::Changed => return Some(announce(wall, None).await),
             Tick::Steady => {}
         }
         // No timer re-reads Postgres: the wall wakes on a frame, on a notice that the
@@ -170,11 +177,20 @@ enum Woke {
     Fleets(Wake),
 }
 
-/// The `hello` for the set the wall carries now, which reads the counters.
-async fn announce<D: TenantPlane>(wall: Wall<D>) -> Turn<Wall<D>> {
+/// The `hello` for the set the wall carries now, reusing the opening snapshot
+/// on the initial announcement and reading fresh counters on every subsequent
+/// re-announce.
+async fn announce<D: TenantPlane>(
+    wall: Wall<D>,
+    opening: Option<BTreeMap<String, FleetCounters>>,
+) -> Turn<Wall<D>> {
     let carried = wall.fan_in.fleets();
-    let membership = wall.watch.question();
-    let frame = hello(membership.services(), membership.workspace(), carried).await;
+    let frame = if let Some(counters) = opening {
+        Frame::hello(&carried, &counters)
+    } else {
+        let membership = wall.watch.question();
+        hello(membership.services(), membership.workspace(), carried).await
+    };
     Turn::Frame(frame, wall)
 }
 

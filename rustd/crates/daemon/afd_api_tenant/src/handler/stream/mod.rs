@@ -222,13 +222,13 @@ pub(crate) async fn workspace<D: TenantPlane>(
     // The first enumeration runs HERE rather than on the stream's first poll,
     // so a workspace whose datastore is down is refused with a status code
     // instead of being handed an open connection that will never say anything.
-    let fleets = services
+    let opening = services
         .fleets()
-        .live_set(&owned.workspace)
+        .live_set_with_counters(&owned.workspace)
         .await
         .map_err(Refusal::at(EVENT_WORKSPACE_STREAM))?;
 
-    let frames = wall::frames(services, owned, principal, &fleets).await;
+    let frames = wall::frames(services, owned, principal, opening).await;
     Ok(serve(frames, slot))
 }
 

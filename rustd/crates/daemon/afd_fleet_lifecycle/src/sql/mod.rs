@@ -102,3 +102,10 @@ pub(crate) const SELECT_FLEET_IDS: &str = include_str!("select_fleet_ids.sql");
 /// its spend.
 pub(crate) const SELECT_FLEET_COUNTERS_FOR_SET: &str =
     include_str!("select_fleet_counters_for_set.sql");
+
+/// Every fleet identifier in one workspace paired with its activity counters,
+/// for a workspace stream's opening `hello` in a single round trip.
+///
+/// `$1` workspace.
+pub(crate) const SELECT_FLEET_LIVE_SET_WITH_COUNTERS: &str =
+    include_str!("select_fleet_live_set_with_counters.sql");
