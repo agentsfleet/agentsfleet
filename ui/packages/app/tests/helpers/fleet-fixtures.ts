@@ -27,6 +27,11 @@ export const MODEL: WorkspaceModel = {ref: MODEL_REF, label: "Runtime model", pr
   context_window_tokens: 128000, max_output_tokens: 8192, eligibility: {runtime: true},
   pricing: {input_nanos_per_million: String(2.5 * NANOS_PER_USD), output_nanos_per_million: String(10 * NANOS_PER_USD), runtime_nanos_per_second: "1"}};
 
+export const EFFORT_MODEL = {
+  ...MODEL, provider: "blazeinfer", model: "deepseek-ai/deepseek-v4.1-flash-1214",
+  reasoning: {levels: ["low", "high", "max"], provider_default: "high", effective_default: "max"},
+} satisfies WorkspaceModel;
+
 export function response(value: unknown, status = 200, headers?: HeadersInit): Response {
   return new Response(status === 204 ? null : JSON.stringify(value), {status, headers: {"Content-Type": "application/json", ...headers}});
 }

@@ -18,9 +18,11 @@ test("reasoning effort inherits the platform choice until a new fleet sets its o
   await page.goto(`${chatProbe}?newFleet=1`);
   const form = page.getByRole("form", {name: "New fleet composer"});
   const effort = form.getByRole("combobox", {name: "Reasoning effort"});
-  await expect(effort).toHaveText("Max");
+  await expect(effort).toHaveText("Max · Default");
   await effort.click();
-  await page.getByRole("option", {name: "Max · Default", exact: true}).click();
+  await expect(page.getByRole("option", {name: "Use model default · Max", exact: true})).toHaveAttribute("data-state", "checked");
+  await page.getByRole("option", {name: "Max", exact: true}).click();
+  await expect(effort).toHaveText("Max");
   await effort.click();
   await page.getByRole("option", {name: "Use model default · Max", exact: true}).click();
   await effort.click();
@@ -28,7 +30,7 @@ test("reasoning effort inherits the platform choice until a new fleet sets its o
   await expect(effort).toHaveText("Low");
   await effort.click();
   await page.getByRole("option", {name: "Use model default · Max", exact: true}).click();
-  await expect(effort).toHaveText("Max");
+  await expect(effort).toHaveText("Max · Default");
   await effort.click();
   await page.getByRole("option", {name: "High", exact: true}).click();
   expect(modelReads).toBe(1);

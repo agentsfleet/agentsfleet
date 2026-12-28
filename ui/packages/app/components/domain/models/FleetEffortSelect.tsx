@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Select, SelectContent, SelectItem, SelectValue } from "@agentsfleet/design-system";
-import { effortLabel, EffortSchema } from "@/lib/api/workspace-models";
+import { effortLabel } from "@/lib/api/workspace-models";
 import { ChatComposerModel } from "../shared/chat/ChatComposerFrame";
 import type { FleetModelChoice } from "./FleetModelContext";
 
@@ -23,23 +23,23 @@ export function FleetEffortSelect({choice}: {choice: FleetModelChoice}) {
   const current = stale ? undefined : override ?? (inheritedValid ? inherited : undefined);
   const label = current === undefined ? "Unavailable" : effortLabel[current];
   const reset = inherited === undefined ? "Use model default" : `Use model default · ${effortLabel[inherited]}`;
+  const selection = current === undefined ? "" : override ?? INHERIT;
+  const display = selection === INHERIT ? `${label} · Default` : label;
   return <>
-    {profile ? <Select value={stale ? "" : override ?? INHERIT} disabled={choice.changing || choice.disabled}
+    {profile ? <Select value={selection} disabled={choice.changing || choice.disabled}
       onValueChange={value => {
         if (value === INHERIT) setting.select(undefined);
         else {
-          const parsed = EffortSchema.safeParse(value);
-          if (parsed.success && profile.levels.includes(parsed.data)) setting.select(parsed.data);
+          const level = profile.levels.find(level => level === value);
+          if (level !== undefined) setting.select(level);
         }
       }}>
-      <ChatComposerModel select aria-label="Reasoning effort" aria-description={label} title={`Effort · ${label}. Applies to new runs.`}>
-        <SelectValue placeholder={label}>{label}</SelectValue>
+      <ChatComposerModel select aria-label="Reasoning effort" aria-description={display} title={`Effort · ${display}. Applies to new runs.`}>
+        <SelectValue placeholder={display}>{display}</SelectValue>
       </ChatComposerModel>
       <SelectContent align="start" className="max-w-[var(--radix-select-content-available-width)] motion-reduce:animate-none">
-        {profile.levels.map(level => <SelectItem key={level} value={level} className={OPTION_STYLE}>
-          {effortLabel[level]}{level === inherited ? " · Default" : ""}
-        </SelectItem>)}
-        {override !== undefined && inheritedValid ? <SelectItem value={INHERIT} className={OPTION_STYLE}>{reset}</SelectItem> : null}
+        {inheritedValid ? <SelectItem value={INHERIT} className={OPTION_STYLE}>{reset}</SelectItem> : null}
+        {profile.levels.map(level => <SelectItem key={level} value={level} className={OPTION_STYLE}>{effortLabel[level]}</SelectItem>)}
       </SelectContent>
     </Select> : null}
     {stale ? <div className="w-full text-label text-muted-foreground">

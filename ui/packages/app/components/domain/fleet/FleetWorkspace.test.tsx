@@ -5,7 +5,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { FLEET_DETAIL, FLEET_ID, MODEL, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
+import { EFFORT_MODEL, FLEET_DETAIL, FLEET_ID, MODEL, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
 import { rowToTurn } from "@/lib/streaming/fleet-stream-row";
 import { row } from "@/tests/helpers/fleet-stream-fixtures";
@@ -311,6 +311,33 @@ describe("the fleet's own fields", () => {
     expect(await screen.findByText("That model is not available to this workspace.")).toBeTruthy();
     expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toContain(MODEL.label);
     expect(screen.queryByRole("alert", {name: /network/i})).toBeNull();
+  });
+
+  it("saves effort on confirmation and refreshes the choices after a refused reset", async () => {
+    lists();
+    const saved = Promise.withResolvers<Response>();
+    serve("PATCH", BASE, () => saved.promise);
+    render(<TooltipProvider><FleetWorkspace account="account" workspace={WORKSPACE} fleet={detail}
+      models={[EFFORT_MODEL]} viewer="person">
+      <FleetModelSelect label="Saved model" />
+    </FleetWorkspace></TooltipProvider>);
+    const effort = screen.getByRole("combobox", {name: "Reasoning effort"});
+    fireEvent.click(effort);
+    fireEvent.click(await screen.findByRole("option", {name: "Low"}));
+    expect(await screen.findByText("Saving effort…")).toBeTruthy();
+    await act(async () => saved.resolve(response({...FLEET_DETAIL, reasoning_effort: "low", etag: '"v2"'})));
+    expect(effort.textContent).toBe("Low");
+    expect(router.refresh).not.toHaveBeenCalled();
+
+    serve("PATCH", BASE, () => response({detail: "The shared model changed.", error_code: "UZ-REQ-001"}, 400));
+    fireEvent.click(effort);
+    fireEvent.click(await screen.findByRole("option", {name: "Use model default · Max"}));
+    expect(await screen.findByText("The shared model changed.")).toBeTruthy();
+    expect(effort.textContent).toBe("Low");
+    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(calls.filter(call => call.method === "PATCH").map(call => call.body)).toEqual([
+      {reasoning_effort: "low"}, {reasoning_effort: "default"},
+    ]);
   });
 
   it("names the stream's owner by the server's viewer until the client knows the person", async () => {
