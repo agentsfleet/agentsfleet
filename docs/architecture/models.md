@@ -169,17 +169,23 @@ A draft or CLI create without a selected effort inherits the model default. Both
 
 Use `agentsfleet fleet create "<MESSAGE>" --model <MODEL_REF> --effort max` to set the effort on creation. Use `agentsfleet fleet model use <FLEET_ID> <MODEL_REF> --effort default` to clear a saved override. Copy the model reference from the workspace model list.
 
-The fleet stores the requested level. Switching models clears that preference unless the same update sets another level. The next assignment checks the saved preference against the selected deployment. This applies to interactive, scheduled and webhook turns.
+The fleet stores the requested level. Switching models clears that preference unless the same update sets another level. Before each interactive, scheduled or webhook turn, the daemon checks the preference against the selected deployment.
 
 The daemon uses a supported fleet preference first, then a supported shared platform setting. When neither applies, the request omits effort and the provider chooses its default. A subagent assigned a different model uses that model's settings.
 
-The assigned run carries the selected level in `ExecutionPolicy.reasoning_effort`. Conversation requests and tool follow-ups use that level. Context summaries and task evidence omit it. The runner checks the encoder before starting a sandbox. If only the effort is unsupported, the runner clears it and checks admission again locally.
+The assigned run carries the selected level in `ExecutionPolicy.reasoning_effort`. Conversation requests and tool follow-ups use that level. Context summaries and task evidence omit it.
 
-If a requested level is unavailable, the conversation and CLI show a short note with the answer, such as “Medium is unavailable. Used model default (High).” When the provider default is unknown, the note omits the level. The saved preference remains available for future runs. A turn with no unavailable preference shows no note.
+The runner checks the encoder before starting a sandbox. If only the effort is unsupported, the runner clears it and checks admission again locally.
+
+If a requested level is unavailable, the conversation and CLI show a short note with the answer, such as “Medium is unavailable. Used model default (High).” The note omits the level when the provider default is unknown.
+
+The fleet keeps your preference for future runs. The note appears only when a turn uses a fallback.
 
 The runner returns `effort_fallback` with the requested level and an optional `default_level`. The turn completion, history and detail endpoints carry it separately from the answer text. Remote provider failures and invalid CLI spellings still surface as errors.
 
-The profile must match the provider, model identifier and endpoint. A workspace key on the same reviewed deployment uses the same choices. Custom endpoints without a profile offer no selector. An operator must clear the active platform effort before saving an inference route that cannot use it.
+The profile must match the provider, model identifier and endpoint. A workspace key on the same reviewed deployment uses the same choices. Custom endpoints without a profile offer no selector.
+
+An operator must clear the active platform effort before saving an inference route that cannot use it.
 
 [Provider request encoding](../../rustd/guffbolt-ai/README.md#reasoning-effort) describes the wire fields.
 
