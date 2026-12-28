@@ -33,11 +33,10 @@ use afd_outbound::Interim;
 use afd_vault::Kind;
 
 use crate::error::{Result, message_no_channel, run_not_found};
-use crate::run::installed::Installed;
+use crate::run::delivery::parse_reply_destination;
 use crate::run::pull::RunService;
 use crate::run::refusal::FleetRefusal;
 use crate::run::standing::Standing;
-use crate::run::store::Runs;
 
 /// Who a fleet's steer is from, and the body it stores.
 ///
@@ -79,12 +78,18 @@ impl RunService {
                     .await?,
             )
         } else {
-            let reply = {
-                let mut connection = self.runs.pool().acquire().await?;
-                Runs::reply_destination(&mut connection, &standing.fleet_id, &standing.turn_id)
-                    .await?
-            }
-            .ok_or_else(message_no_channel)?;
+            let reply = standing
+                .reply
+                .as_ref()
+                .and_then(|(app, address)| {
+                    parse_reply_destination(
+                        &standing.fleet_id,
+                        &standing.turn_id,
+                        app,
+                        address.clone(),
+                    )
+                })
+                .ok_or_else(message_no_channel)?;
             let mut connection = self.runs.pool().acquire().await?;
             let restricted = crate::policy::access::is_restricted_on(
                 &mut connection,
@@ -141,9 +146,13 @@ impl RunService {
         }
         let connected = self
             .vault
-            .tenant_load_on_with_kind(&mut connection, tenant_id, Provider::Slack.grant_key())
-            .await?
-            .is_some_and(|entry| entry.kind == Kind::Connection);
+            .tenant_exists_with_kind_on(
+                &mut connection,
+                tenant_id,
+                Provider::Slack.grant_key(),
+                Kind::Connection,
+            )
+            .await?;
         if !connected {
             return Err(FleetRefusal::ProviderNotConnected.into());
         }
@@ -158,27 +167,27 @@ impl RunService {
     /// secret the model echoes reaches neither a thread nor the scheduler.
     ///
     /// # Errors
-    /// Refuses a fleet that is no longer installed. Reports a datastore or
+    /// Refuses a fleet that is no longer active. Reports a datastore or
     /// vault that would not answer, and a mask that could not be built.
     pub async fn masked(&self, standing: &Standing, text: &str) -> Result<String> {
-        self.installed_for(standing).await?;
+        require_active_fleet(standing)?;
         self.mask_with(standing, text).await
     }
 
-    /// The sender of a fleet's steer, from one read of the installed fleet:
-    /// its saved name, `text` masked as [`RunService::masked`] masks it, and
-    /// the body the steer stores.
+    /// The sender of a fleet's steer, from the proved standing's fleet name,
+    /// `text` masked as [`RunService::masked`] masks it, and the body the
+    /// steer stores.
     ///
     /// # Errors
-    /// As [`RunService::masked`]: a fleet no longer installed is refused as
+    /// As [`RunService::masked`]: a fleet no longer active is refused as
     /// a run that is not live.
     pub async fn sender(&self, standing: &Standing, text: &str) -> Result<SteerSender> {
-        let installed = self.installed_for(standing).await?;
+        require_active_fleet(standing)?;
         let text = self.mask_with(standing, text).await?;
         let body = FleetSteerBody::new(
             &text,
             standing.fleet_id.as_str(),
-            &installed.name,
+            &standing.fleet_name,
             standing.turn_id.as_str(),
         );
         let request_json = serde_json::to_string(&body).map_err(af_core::json::Unreadable::from)?;
@@ -190,15 +199,6 @@ impl RunService {
         })
     }
 
-    /// The run's fleet as installed, or the refusal a fleet that no longer
-    /// runs earns.
-    async fn installed_for(&self, standing: &Standing) -> Result<Installed> {
-        self.runs
-            .installed(&standing.fleet_id)
-            .await?
-            .ok_or_else(run_not_found)
-    }
-
     /// `text` with all workspace `custom_secret` sign-ins and enabled organization
     /// MCP credentials masked.
     async fn mask_with(&self, standing: &Standing, text: &str) -> Result<String> {
@@ -208,10 +208,10 @@ impl RunService {
         Ok(scrub.text(text).into_owned())
     }
 
-    /// Builds one scrubber covering the fleet's installed check plus every
+    /// Builds one scrubber covering the fleet's active check plus every
     /// workspace `custom_secret` and enabled organization MCP credential.
     pub(super) async fn scrubber_for(&self, standing: &Standing) -> Result<Scrub> {
-        self.installed_for(standing).await?;
+        require_active_fleet(standing)?;
         self.workspace_scrubber(&standing.tenant_id, &standing.workspace_id)
             .await
     }
@@ -284,5 +284,14 @@ impl RunService {
             workspace_names,
             enabled_mcp,
         })
+    }
+}
+
+/// Refuses a standing whose fleet was no longer active when standing was proved.
+fn require_active_fleet(standing: &Standing) -> Result<()> {
+    if standing.fleet_is_active() {
+        Ok(())
+    } else {
+        Err(run_not_found())
     }
 }
