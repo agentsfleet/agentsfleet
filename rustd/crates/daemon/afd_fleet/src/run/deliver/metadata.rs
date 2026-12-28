@@ -171,43 +171,10 @@ fn decode_rows(rows: Vec<DeliveryMetadataRow>) -> DeliveryMetadata {
                     metadata.restrictions.insert(&namespace, name);
                 }
             }
-            ROW_KIND_REPOSITORY => {
-                if let (Some(provider), Some(repository)) = (row.provider, row.repository) {
-                    metadata.checkout_repos.push(CheckoutRepo {
-                        provider,
-                        repository,
-                        base_branch: row.base_branch,
-                    });
-                }
-            }
-            ROW_KIND_MCP_SERVER => {
-                if let (Some(slug), Some(display_name), Some(endpoint_url), Some(auth_kind)) =
-                    (row.slug, row.display_name, row.endpoint_url, row.auth_kind)
-                {
-                    let server = EnabledMcpRow {
-                        app: row.app,
-                        slug,
-                        display_name,
-                        endpoint_url,
-                        auth_kind,
-                        secret_name: row.secret_name,
-                        auth_header: row.auth_header,
-                    };
-                    if let Some(enabled) = server.into_enabled() {
-                        metadata.enabled_mcp.push(enabled);
-                    }
-                }
-            }
+            ROW_KIND_REPOSITORY => decode_repository_row(row, &mut metadata.checkout_repos),
+            ROW_KIND_MCP_SERVER => decode_mcp_row(row, &mut metadata.enabled_mcp),
             ROW_KIND_WORKSPACE_SECRET => {
-                if let Some(key_name) = row.key_name {
-                    metadata
-                        .vault_entries
-                        .push(WorkspaceSecret::from_projection(
-                            key_name,
-                            row.meta_kind.as_deref(),
-                            row.meta_host,
-                        ));
-                }
+                decode_workspace_secret_row(row, &mut metadata.vault_entries);
             }
             ROW_KIND_TENANT_CONNECTION => {
                 if let Some(key_name) = row.key_name {
@@ -218,6 +185,44 @@ fn decode_rows(rows: Vec<DeliveryMetadataRow>) -> DeliveryMetadata {
         }
     }
     metadata
+}
+
+fn decode_repository_row(row: DeliveryMetadataRow, out: &mut CheckoutRepositories) {
+    if let (Some(provider), Some(repository)) = (row.provider, row.repository) {
+        out.push(CheckoutRepo {
+            provider,
+            repository,
+            base_branch: row.base_branch,
+        });
+    }
+}
+
+fn decode_mcp_row(row: DeliveryMetadataRow, out: &mut Vec<EnabledMcpServer>) {
+    if let (Some(slug), Some(display_name), Some(endpoint_url), Some(auth_kind)) =
+        (row.slug, row.display_name, row.endpoint_url, row.auth_kind)
+        && let Some(enabled) = (EnabledMcpRow {
+            app: row.app,
+            slug,
+            display_name,
+            endpoint_url,
+            auth_kind,
+            secret_name: row.secret_name,
+            auth_header: row.auth_header,
+        })
+        .into_enabled()
+    {
+        out.push(enabled);
+    }
+}
+
+fn decode_workspace_secret_row(row: DeliveryMetadataRow, out: &mut Vec<WorkspaceSecret>) {
+    if let Some(key_name) = row.key_name {
+        out.push(WorkspaceSecret::from_projection(
+            key_name,
+            row.meta_kind.as_deref(),
+            row.meta_host,
+        ));
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,9 @@
 //! Preallocated immutable pages bind safe file entries to verified scoped objects.
 
+mod read;
+
+pub(super) use read::{decode, read, selected_all};
+
 use super::{
     TurnCheckpointRefusal, TurnRun,
     files::FileOwner,
@@ -11,7 +15,6 @@ use super::{
 use crate::{
     Result,
     durable_task::checkpoint::{self, StoredObject},
-    error::query,
     run::Runs,
 };
 use af_core::id::Uuid7;
@@ -19,7 +22,6 @@ use af_wire::{
     durable_task::{CheckpointEntry, CheckpointPage, CheckpointTransferPurpose},
     run::{CheckpointOperationId, TurnCheckpointRef, TurnCheckpointResponse},
 };
-use garde::Validate as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(sqlx::FromRow)]
@@ -28,38 +30,6 @@ pub(super) struct Page {
     pub ordinal: i32,
     pub digest: Option<String>,
     pub body: Option<Vec<u8>>,
-}
-
-#[derive(sqlx::FromRow)]
-struct ReadPage {
-    #[sqlx(flatten)]
-    page: Page,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    checked_at: jiff::Timestamp,
-}
-
-#[derive(sqlx::FromRow)]
-struct LockedPage {
-    id: Uuid7,
-    #[sqlx(rename = "page_number")]
-    ordinal: i32,
-    digest: Option<String>,
-    body: Option<Vec<u8>>,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    checked_at: jiff::Timestamp,
-}
-
-impl LockedPage {
-    fn into_pair(self) -> (Uuid7, Page) {
-        (
-            self.id,
-            Page {
-                ordinal: self.ordinal,
-                digest: self.digest,
-                body: self.body,
-            },
-        )
-    }
 }
 
 /// One page a writer freezes: its preallocated identity, the digest it claims
@@ -92,6 +62,19 @@ pub(super) async fn write(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
+    let checked_at = freeze_page(&mut custody, &id, digest, contents, &body).await?;
+    custody.commit_checked(checked_at).await?;
+    transaction::recycle(connection);
+    Ok(TurnCheckpointResponse::PageWritten(contents.clone()))
+}
+
+async fn freeze_page(
+    custody: &mut FileOwner<'_>,
+    id: &Uuid7,
+    digest: &str,
+    contents: &CheckpointPage,
+    body: &[u8],
+) -> Result<jiff::Timestamp> {
     validate(
         &mut custody.owner,
         &custody.plan,
@@ -99,38 +82,47 @@ pub(super) async fn write(
         Stored::Uploaded,
     )
     .await?;
-    if !custody.plan.page_ids.contains(&id) {
+    if !custody.plan.page_ids.contains(id) {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
     let expected_ordinal = i32::try_from(contents.page_number)
         .map_err(|_overflow| TurnCheckpointRefusal::Incompatible)?;
     let row = checkpoint::write_page(
         &mut custody.owner.tx,
-        &id,
+        id,
         &custody.plan.id,
         None,
         digest,
-        &body,
+        body,
         expected_ordinal,
     )
     .await?
     .ok_or(TurnCheckpointRefusal::Incompatible)?;
+    let checked_at = row.checked_at;
     if !row.wrote {
-        if u32::try_from(row.ordinal).ok() != Some(contents.page_number) {
-            return Err(TurnCheckpointRefusal::Incompatible.into());
-        }
-        if row.digest.as_deref() != Some(digest)
-            || row
-                .body
-                .as_deref()
-                .is_none_or(|saved| saved != body.as_slice() || saved_digest(saved) != digest)
-        {
-            return Err(TurnCheckpointRefusal::Conflict.into());
-        }
+        let saved = Page {
+            ordinal: row.ordinal,
+            digest: row.digest,
+            body: row.body,
+        };
+        verify_replay(&saved, contents.page_number, digest, body)?;
     }
-    custody.commit_checked(row.checked_at).await?;
-    transaction::recycle(connection);
-    Ok(TurnCheckpointResponse::PageWritten(contents.clone()))
+    Ok(checked_at)
+}
+
+fn verify_replay(saved: &Page, page_number: u32, digest: &str, body: &[u8]) -> Result<()> {
+    if u32::try_from(saved.ordinal).ok() != Some(page_number) {
+        return Err(TurnCheckpointRefusal::Incompatible.into());
+    }
+    if saved.digest.as_deref() != Some(digest)
+        || saved
+            .body
+            .as_deref()
+            .is_none_or(|stored| stored != body || saved_digest(stored) != digest)
+    {
+        return Err(TurnCheckpointRefusal::Conflict.into());
+    }
+    Ok(())
 }
 
 pub(super) fn encoded_page(contents: &CheckpointPage, digest: &str) -> Result<Vec<u8>> {
@@ -141,116 +133,8 @@ pub(super) fn encoded_page(contents: &CheckpointPage, digest: &str) -> Result<Ve
     Ok(body)
 }
 
-pub(super) async fn read(
-    runs: &Runs,
-    presented: TurnRun<'_>,
-    checkpoint: &TurnCheckpointRef,
-    page_id: &CheckpointOperationId,
-) -> Result<TurnCheckpointResponse> {
-    let mut connection = transaction::acquire(runs.pool()).await?;
-    let mut custody = FileOwner::lock(
-        runs,
-        &mut connection,
-        presented,
-        checkpoint,
-        CheckpointTransferPurpose::Restore,
-    )
-    .await?;
-    let id = guard::id(page_id)?;
-    let (page, checked_at) = if custody.plan.page_ids.contains(&id) {
-        selected(&mut custody.owner, &custody.plan, &id).await?
-    } else {
-        // A restore reads the pages of every generation its delta is
-        // applied over under the one pin it holds.
-        chained(&mut custody.owner, &custody.plan, &id).await?
-    };
-    let contents = decode(&page)?;
-    custody.commit_checked(checked_at).await?;
-    transaction::recycle(connection);
-    Ok(TurnCheckpointResponse::PageRead(contents))
-}
-
-pub(super) async fn selected_all(
-    owner: &mut TurnRunGuard<'_>,
-    plan: &Plan,
-) -> Result<Vec<(Uuid7, Page)>> {
-    let rows: Vec<LockedPage> = if plan.page_ids.is_empty() {
-        Vec::new()
-    } else {
-        sqlx::query_as(include_str!("sql/pages_read.sql"))
-            .bind(&plan.page_ids)
-            .bind(&plan.id)
-            .fetch_all(&mut *owner.tx)
-            .await
-            .map_err(query("hold scoped turn manifest pages"))?
-    };
-    if rows.len() != plan.page_ids.len() {
-        return Err(TurnCheckpointRefusal::Incompatible.into());
-    }
-    if let Some(first) = rows.first() {
-        owner.check_live(first.checked_at)?;
-    }
-    Ok(rows.into_iter().map(LockedPage::into_pair).collect())
-}
-
-async fn selected(
-    owner: &mut TurnRunGuard<'_>,
-    plan: &Plan,
-    id: &Uuid7,
-) -> Result<(Page, jiff::Timestamp)> {
-    let row: ReadPage = sqlx::query_as(include_str!("sql/page_read.sql"))
-        .bind(id)
-        .bind(&plan.id)
-        .fetch_optional(&mut *owner.tx)
-        .await
-        .map_err(query("hold a scoped turn manifest page"))?
-        .ok_or(TurnCheckpointRefusal::Incompatible)?;
-    Ok((row.page, row.checked_at))
-}
-
-/// Page `id` of a generation `plan`'s pages are a delta through.
-async fn chained(
-    owner: &mut TurnRunGuard<'_>,
-    plan: &Plan,
-    id: &Uuid7,
-) -> Result<(Page, jiff::Timestamp)> {
-    let row = checkpoint::chain::page(&mut owner.tx, &plan.id, id)
-        .await?
-        .ok_or(TurnCheckpointRefusal::Conflict)?;
-    Ok((
-        Page {
-            ordinal: row.page.page_number,
-            digest: row.page.digest,
-            body: row.page.body,
-        },
-        row.checked_at,
-    ))
-}
-
 fn saved_digest(body: &[u8]) -> String {
     af_core::etag::sha256_hex(body)
-}
-
-pub(super) fn decode(page: &Page) -> Result<CheckpointPage> {
-    let body = page
-        .body
-        .as_deref()
-        .ok_or(TurnCheckpointRefusal::Incompatible)?;
-    if page.digest.as_deref() != Some(saved_digest(body).as_str()) {
-        return Err(TurnCheckpointRefusal::Incompatible.into());
-    }
-    let contents: CheckpointPage =
-        serde_json::from_slice(body).map_err(super::root::invalid("turn manifest page"))?;
-    if u32::try_from(page.ordinal).ok() != Some(contents.page_number) {
-        return Err(TurnCheckpointRefusal::Incompatible.into());
-    }
-    contents
-        .validate()
-        .map_err(super::root::invalid("turn manifest entries"))?;
-    if !af_validate::serialized_within(&contents, af_wire::run::TURN_CHECKPOINT_PAGE_BYTES) {
-        return Err(TurnCheckpointRefusal::Limit.into());
-    }
-    Ok(contents)
 }
 
 /// What a page's objects must already be when it is checked.

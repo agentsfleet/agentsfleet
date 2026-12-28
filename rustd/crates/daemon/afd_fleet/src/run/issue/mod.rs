@@ -27,16 +27,12 @@ use crate::run::runner_runs;
 use crate::run::sql;
 use crate::run::store::Runs;
 
+mod lock;
 mod refused;
 pub use self::refused::{Census, Refused};
 
 /// Statement name, for the context a query failure carries.
-const CONTEXT_ISSUE: &str = "run issue";
-
-/// Statement 1 of run issuance: acquires `identity.workspaces` (`FOR KEY SHARE`),
-/// active `fleet.fleets` (`FOR KEY SHARE`), and `runner.runners` (`FOR UPDATE`) in
-/// canonical lock order in one round-trip.
-const LOCK_ISSUE_SCOPE_AND_HOST: &str = include_str!("sql/lock_issue_scope_and_host.sql");
+pub(super) const CONTEXT_ISSUE: &str = "run issue";
 
 /// What the gates resolved, and what the row records about the money.
 ///
@@ -110,53 +106,18 @@ impl Runs {
         let _ = now;
         let mut connection = self.pool().acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_ISSUE))?;
-        let host = match self
-            .lock_issue_scope_and_host(&mut transaction, acquired, runner_id, billed.tenant_id)
+        let issued = match self
+            .issue_in_tx(&mut transaction, runner_id, acquired, &billed, run_id)
             .await?
         {
-            Ok(host) => host,
+            Ok(issued) => issued,
             Err(refused) => {
                 let _rolled_back = transaction.rollback().await;
                 return Ok(Err(refused));
             }
-        };
-        let decision = match self
-            .validate_and_freeze(&mut transaction, host, runner_id, &billed)
-            .await?
-        {
-            Ok(decision) => decision,
-            Err(refused) => {
-                let _rolled_back = transaction.rollback().await;
-                return Ok(Err(refused));
-            }
-        };
-        let row = run_row(
-            (runner_id, acquired, &billed),
-            &run_id,
-            decision.as_deref(),
-            host.run_version(),
-            self.active_connection(),
-        );
-        let Some(created_at) = row.insert(&mut transaction).await? else {
-            let refused = self
-                .refused_insert(&mut transaction, runner_id, acquired, billed.tenant_id)
-                .await?;
-            let _rolled_back = transaction.rollback().await;
-            return Ok(Err(refused));
-        };
-        let Some((task, expires_at)) = crate::durable_task::run::attach(
-            &mut transaction,
-            acquired,
-            (runner_id, &run_id),
-            self.limits().tasks.run_seconds(),
-        )
-        .await?
-        else {
-            let _rolled_back = transaction.rollback().await;
-            return Ok(Err(Refused::Task));
         };
         transaction.commit().await.map_err(query(CONTEXT_ISSUE))?;
-        let reap_at = expires_at.min(acquired.held_until);
+        let reap_at = issued.expires_at.min(acquired.held_until);
         let wake_timers = afd_cron::TimerStore::arm_system_timer_on(
             &mut connection,
             self.entropy(),
@@ -167,12 +128,60 @@ impl Runs {
         drop(connection);
         self.record_issued_run(
             runner_id,
-            &run_id,
+            &issued.run_id,
             acquired,
-            decision.as_deref(),
+            issued.decision.as_deref(),
             wake_timers,
         )
         .await;
+        Ok(Ok(issued))
+    }
+
+    async fn issue_in_tx(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        runner_id: &Uuid7,
+        acquired: &Acquired,
+        billed: &Billed<'_>,
+        run_id: Uuid7,
+    ) -> Result<core::result::Result<Issued, Refused>> {
+        let host = match self
+            .lock_issue_scope_and_host(transaction, acquired, runner_id, billed.tenant_id)
+            .await?
+        {
+            Ok(host) => host,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let decision = match self
+            .validate_and_freeze(transaction, host, runner_id, billed)
+            .await?
+        {
+            Ok(decision) => decision,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let row = run_row(
+            (runner_id, acquired, billed),
+            &run_id,
+            decision.as_deref(),
+            host.run_version(),
+            self.active_connection(),
+        );
+        let Some(created_at) = row.insert(transaction).await? else {
+            let refused = self
+                .refused_insert(transaction, runner_id, acquired, billed.tenant_id)
+                .await?;
+            return Ok(Err(refused));
+        };
+        let Some((task, expires_at)) = crate::durable_task::run::attach(
+            transaction,
+            acquired,
+            (runner_id, &run_id),
+            self.limits().tasks.run_seconds(),
+        )
+        .await?
+        else {
+            return Ok(Err(Refused::Task));
+        };
         Ok(Ok(Issued {
             run_id,
             created_at,
@@ -180,56 +189,6 @@ impl Runs {
             task,
             expires_at,
         }))
-    }
-
-    /// Statement 1 of run issuance: locks `identity.workspaces` and active
-    /// `fleet.fleets` (`FOR KEY SHARE`), then `runner.runners` (`FOR UPDATE`)
-    /// in one statement, preserving `Refused::Scope` -> `Refused::HostUnproven`
-    /// precedence without locking `runner.runners` when the fleet is gone.
-    async fn lock_issue_scope_and_host(
-        &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        acquired: &Acquired,
-        runner_id: &Uuid7,
-        work_tenant: &Uuid7,
-    ) -> Result<core::result::Result<afd_runner::capacity::Held, Refused>> {
-        let (digest, connection) = self.host_proof(runner_id);
-        let row =
-            sqlx::query_as::<_, afd_runner::capacity::OptionalHost>(LOCK_ISSUE_SCOPE_AND_HOST)
-                .bind(&acquired.workspace_id)
-                .bind(&acquired.fleet_id)
-                .bind(sql::FLEET_STATUS_ACTIVE)
-                .bind(runner_id)
-                .bind(digest)
-                .bind(connection)
-                .bind(work_tenant)
-                .bind(self.connected())
-                .fetch_optional(&mut **transaction)
-                .await
-                .map_err(query(CONTEXT_ISSUE))?;
-        let Some(row) = row else {
-            return Ok(Err(Refused::Scope));
-        };
-        Ok(row.into_held().ok_or(Refused::HostUnproven))
-    }
-
-    async fn validate_and_freeze(
-        &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        host: afd_runner::capacity::Held,
-        runner_id: &Uuid7,
-        billed: &Billed<'_>,
-    ) -> Result<core::result::Result<Option<Box<DecisionAssignment>>, Refused>> {
-        if let Err(refused) = self.permits_issue(host, runner_id, billed) {
-            return Ok(Err(refused));
-        }
-        super::decision::freeze(
-            transaction,
-            runner_id,
-            host.decision_selected(),
-            self.unreadable_profiles(),
-        )
-        .await
     }
 
     async fn record_issued_run(
@@ -245,30 +204,6 @@ impl Runs {
         }
         runner_runs::acquired(runner_id);
         record_issued(run_id, runner_id, acquired, decision);
-    }
-
-    /// Whether the locked host may take this run before the insert counts
-    /// its workers and rechecks the assignment's deadline itself.
-    fn permits_issue(
-        &self,
-        host: afd_runner::capacity::Held,
-        runner_id: &Uuid7,
-        billed: &Billed<'_>,
-    ) -> core::result::Result<(), Refused> {
-        if !host.can_assign() {
-            return Err(Refused::HostClosed);
-        }
-        if !self
-            .ticket()
-            .is_none_or(|ticket| ticket.permits_revision(host.run_version()))
-        {
-            return Err(Refused::ChoiceStale);
-        }
-        if let Some(refusal) = placement_refusal(host, billed) {
-            afd_runner::capacity::refused_placement(runner_id, refusal);
-            return Err(Refused::Placement);
-        }
-        Ok(())
     }
 }
 
@@ -355,18 +290,3 @@ fn record_issued(
 /// LOG-EVENT (`.orly/standards/domains/logging.md`) value. Dashboards match on this spelling,
 /// so changing it is an operator-visible change.
 const EVENT_RUN_ISSUED: &str = "run_issued";
-
-/// The placement a tenant's runner may not take: another tenant's work, or work
-/// whose model key is the platform's. The assignment filters both; this is the check
-/// under the host lock that a hole in that filter cannot pass.
-fn placement_refusal(
-    host: afd_runner::capacity::Held,
-    billed: &Billed<'_>,
-) -> Option<afd_runner::capacity::PlacementRefusal> {
-    use afd_runner::capacity::PlacementRefusal;
-    if !host.serves() {
-        return Some(PlacementRefusal::ForeignTenant);
-    }
-    (host.tenant_owned() && billed.posture == afd_billing::rates::Posture::Platform.as_str())
-        .then_some(PlacementRefusal::PlatformModel)
-}
