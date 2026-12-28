@@ -21,6 +21,11 @@ use tokio_util::sync::CancellationToken;
 
 const SEEDED_AT: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
+/// Serializes tests in this file under single-process `libtest` coverage runs
+/// so publishers do not inject `TimersWake` frames into a sibling test's silence
+/// assertion on the shared NATS subject.
+static TIMERS_WAKE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct WakeFixture {
     handle: TestDatabase,
     database: Db,
@@ -119,6 +124,7 @@ impl afd_cron::TimerHandler for RecordingHandler {
 
 #[tokio::test]
 async fn test_integration_schedule_mutations_emit_tracing_events() {
+    let _guard = TIMERS_WAKE_LOCK.lock().await;
     let capture = af_core::test_util::trace::Capture::install();
     let fixture = WakeFixture::seed().await;
     let bus = afd_bus::test_util::lane().await.expect("lane bus");
@@ -166,6 +172,7 @@ async fn test_integration_schedule_mutations_emit_tracing_events() {
 /// wakes the zero-idle-poll dispatcher in < 200ms without a 30s cap and returns to idle.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_integration_cron_timers_every_writer_wakes_immediately() {
+    let _guard = TIMERS_WAKE_LOCK.lock().await;
     let fixture = WakeFixture::seed().await;
     let bus = afd_bus::test_util::lane().await.expect("lane bus");
     let wake = bus
@@ -208,6 +215,7 @@ async fn test_integration_cron_timers_every_writer_wakes_immediately() {
 /// `arm_system_timer_on` logs datastore failures without returning an error.
 #[tokio::test]
 async fn test_integration_ensure_system_timer_on_wakes_only_on_insert_or_earlier() {
+    let _guard = TIMERS_WAKE_LOCK.lock().await;
     let fixture = WakeFixture::seed().await;
     let bus = afd_bus::test_util::lane().await.expect("lane bus");
     let entropy = Entropy::new();

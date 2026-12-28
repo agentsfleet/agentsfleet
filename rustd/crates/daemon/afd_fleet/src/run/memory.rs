@@ -24,8 +24,8 @@
 //!
 //! Reads use a live fence observation. Capture holds the fleet grant row
 //! (`FOR NO KEY UPDATE`), thread (`FOR SHARE`), and run (`FOR SHARE`) on the
-//! write transaction through commit. A reassignment waits for that transaction,
-//! and a delayed superseded capture cannot replace the new holder's entry.
+//! write transaction, then rechecks the run after writing so expiry or
+//! connection closure during a `memory.entries` lock wait rolls back cleanly.
 
 use af_core::id::Uuid7;
 use af_observability::verb_span::{CaptureStage, LoadStage, VerbClock};
@@ -244,13 +244,24 @@ impl RunService {
         clock.mark(CaptureStage::Fence);
         let (fleet_id, access) = locked?;
         clock.agent(fleet_id.as_str());
-        // `fleet.fleets` (`FOR NO KEY UPDATE`), `loops.threads` (`FOR SHARE`),
-        // and `loops.runs` (`FOR SHARE`) stay held through commit.
+        // Locks stay held through commit; recheck expiry/connection closure
+        // after any write that may have waited on a `memory.entries` row lock.
         let written: Result<Captured> = async {
             let captured = self
                 .memories
                 .capture_with_access_on(&mut tx, &fleet_id, &access, memory, now)
                 .await?;
+            if captured.stored > 0 {
+                let rechecked = self
+                    .runs
+                    .live_fence_for_run_shared(&mut tx, ask.runner_id, ask.run_id)
+                    .await?;
+                if !rechecked
+                    .is_some_and(|(live, fence)| live == fleet_id && fence.holds(ask.fencing_token))
+                {
+                    return Err(stale_fence());
+                }
+            }
             tx.commit()
                 .await
                 .map_err(crate::error::query("commit fenced memory"))?;
@@ -305,40 +316,34 @@ impl RunService {
 
 /// The CONTENT is never logged — only the tallies and the scope.
 fn log_captured(fleet_id: &Uuid7, counted: Captured) {
-    let fleet = fleet_id.as_str();
+    let fleet_id = fleet_id.as_str();
     let Captured {
         stored,
         skipped,
         unpublished,
         swept,
     } = counted;
-    let (fleet_id, event, message) = (
-        &fleet,
-        &EVENT_CAPTURED,
-        format_args!("a run's memory was persisted"),
-    );
     tracing::debug!(
-        message,
         fleet_id,
         stored,
         skipped,
         unpublished,
         swept,
-        event
+        event = EVENT_CAPTURED,
+        "a run's memory was persisted"
     );
 }
 
 /// The refusal a fenced memory verb answers, logged once for every caller.
-fn superseded(fleet_id: &Uuid7, token: Option<u64>, fence: Fence) -> crate::Error {
-    let (fleet, own, live_seq) = (fleet_id.as_str(), fence.own(), fence.live_seq());
-    let (fleet_id, fencing_token, event, message) = (
-        &fleet,
-        &token,
-        &EVENT_FENCED,
-        format_args!(
-            "a superseded run, or a token not its own, reached memory; nothing was read or stored"
-        ),
+fn superseded(fleet_id: &Uuid7, fencing_token: Option<u64>, fence: Fence) -> crate::Error {
+    let (fleet_id, own, live_seq) = (fleet_id.as_str(), fence.own(), fence.live_seq());
+    tracing::debug!(
+        fleet_id,
+        fencing_token,
+        own,
+        live_seq,
+        event = EVENT_FENCED,
+        "a superseded run, or a token not its own, reached memory; nothing was read or stored"
     );
-    tracing::debug!(message, fleet_id, fencing_token, own, live_seq, event);
     stale_fence()
 }

@@ -97,22 +97,24 @@ async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
     let fail_before = push_failures(&metrics);
     let ran = run_report_window(&owner, &plane, &run).await;
     assert_eq!(push_failures(&metrics) - fail_before, 0);
-    // Steady-state report-capture budget: 8 SQL statements and 5 pool acquires
-    // (`loops.runs` touched 3 times while `loops.threads` + `loops.runs` stay held `FOR SHARE`).
+    // Steady-state report-capture budget: 10 SQL statements and 5 pool acquires
+    // (restores api_runtime and rechecks live fence after memory.entries write).
     assert_eq!(
         run.fixtures.database.acquires() - acq_before,
         5,
         "{:?}",
         ran.statements()
     );
-    assert_eq!(ran.total(), 8, "{:?}", ran.statements());
+    assert_eq!(ran.total(), 10, "{:?}", ran.statements());
     assert_eq!(
         ran.calls_containing("loops.runs"),
-        3,
+        4,
         "{:?}",
         ran.statements()
     );
-    assert_eq!(ran.calls_containing("api_runtime"), 0);
+    // `pg_stat_statements` normalizes `SET LOCAL ROLE memory_runtime` and
+    // `SET LOCAL ROLE api_runtime` into one entry (`calls == 2`).
+    assert_eq!(ran.calls_containing("SET LOCAL ROLE"), 2);
     assert_eq!(ran.calls_containing("statement_timestamp"), 0);
 
     let body = report(&run, run.fence.as_u64(), learned());
@@ -326,7 +328,8 @@ async fn test_runner_memory_verbs_project_scope_and_trim_capture_round_trips() {
     let run = held_in(fixtures).await;
     let plane = run.fixtures.plane();
 
-    // Standalone RunService::capture: 7 -> 4 SQL excl. BEGIN/COMMIT, 2 -> 1 acquire.
+    // Standalone RunService::capture: 7 -> 6 SQL excl. BEGIN/COMMIT, 2 -> 1 acquire
+    // (drops redundant pre-tx fence while retaining post-write expiry recheck).
     let acq = run.fixtures.database.acquires();
     let window = Window::open(&owner).await;
     let captured = plane
@@ -340,14 +343,15 @@ async fn test_runner_memory_verbs_project_scope_and_trim_capture_round_trips() {
         .expect("standalone capture");
     let ran = window.close().await;
     assert_eq!(captured.stored, 1);
+    // `pg_stat_statements` normalizes both `SET LOCAL ROLE` statements into one entry.
     let stats = (
         run.fixtures.database.acquires() - acq,
         ran.total(),
-        ran.calls_containing("api_runtime"),
+        ran.calls_containing("SET LOCAL ROLE"),
         ran.calls_containing("FOR SHARE OF a"),
         ran.calls_containing("FOR SHARE OF l"),
     );
-    assert_eq!(stats, (1, 4, 0, 1, 1), "{:?}", ran.statements());
+    assert_eq!(stats, (1, 6, 2, 2, 2), "{:?}", ran.statements());
 
     // Empty standalone capture returns before ASSUME_MEMORY_ROLE (2 SQL, 1 acquire).
     let empty = MemoryPushRequest {

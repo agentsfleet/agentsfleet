@@ -149,6 +149,10 @@ impl IngestWorker {
         let mut next_job: Option<ClaimedJob> = None;
         while processed < BATCH_LIMIT {
             if stop.is_cancelled() {
+                if let Some(job) = next_job.take() {
+                    let release_at = af_core::clock::after(now, started.elapsed());
+                    self.release_unused_claim(&job, release_at).await;
+                }
                 return Ok(Pass {
                     processed,
                     end: PassEnd::Stopped,

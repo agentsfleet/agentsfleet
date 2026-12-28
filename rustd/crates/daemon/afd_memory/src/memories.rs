@@ -239,8 +239,8 @@ impl Memories {
     /// Writes on a transaction that already locked `fleet`'s grants via
     /// [`Self::lock_capture_on`], avoiding a second fleet row lock.
     ///
-    /// When any delta is admitted, the transaction remains in `memory_runtime`
-    /// until `COMMIT` or `ROLLBACK`.
+    /// When any delta is admitted, switches to `memory_runtime` for the write
+    /// and restores `api_runtime` before returning.
     ///
     /// # Errors
     /// Reports database failures. The caller must roll back on failure.

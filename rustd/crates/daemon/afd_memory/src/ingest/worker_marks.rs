@@ -167,6 +167,29 @@ impl IngestWorker {
         Ok((saved.unwrap_or(false), next))
     }
 
+    /// Releases an unused claim fetched during `complete_and_next` when
+    /// shutdown cancellation arrived before the next loop iteration started,
+    /// so another replica can claim it immediately instead of waiting out the
+    /// claim hold.
+    pub(super) async fn release_unused_claim(&self, job: &ClaimedJob, now: Timestamp) {
+        if let Err(err) = self
+            .update_job(
+                sql::RELEASE_CLAIM,
+                &job.id,
+                job.claimed_at,
+                Some(now),
+                None,
+                None,
+            )
+            .await
+        {
+            let af_core::error_code::Logged { error_code, reason } =
+                af_core::error_code::Coded::logged(&err);
+            let event = "memory_ingest_release_claim_failed";
+            tracing::warn!(error_code, reason, event);
+        }
+    }
+
     async fn mark_retry(
         &self,
         job_id: &Uuid7,
@@ -271,5 +294,30 @@ mod tests {
         assert_eq!(backoff(20), MAX_BACKOFF);
         assert!(backoff(20) <= Duration::from_mins(5));
         assert_eq!(backoff(-1), FIRST_BACKOFF, "no attempt was ever counted");
+    }
+
+    #[tokio::test]
+    async fn release_unused_claim_logs_warning_and_returns_on_db_error() {
+        let now = Timestamp::constant(1_766_000_000, 0);
+        let Ok(id) = Uuid7::parse("01900000-0000-7000-8000-000000000001") else {
+            return;
+        };
+        let job = ClaimedJob {
+            id: id.clone(),
+            fleet_id: id.clone(),
+            workspace_id: id,
+            payload_json: "{}".to_owned(),
+            attempt_count: 0,
+            claimed_at: jiff_sqlx::ToSqlx::to_sqlx(now),
+            created_at: jiff_sqlx::ToSqlx::to_sqlx(now),
+        };
+        let db = afd_db::test_util::unreachable_db();
+        let store = crate::PgStore::new(db.clone(), af_crypto::entropy::Entropy::new());
+        let worker = IngestWorker::new(
+            db,
+            std::sync::Arc::new(crate::backend::pg_text::PgTextBackend::new(store)),
+            std::sync::Arc::new(tokio::sync::Notify::new()),
+        );
+        worker.release_unused_claim(&job, now).await;
     }
 }

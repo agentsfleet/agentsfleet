@@ -25,6 +25,8 @@ use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint
 use afd_memory::{Memories, Owner, PgStore};
 use jiff::Timestamp;
 
+#[path = "round_trip_cost/cancel.rs"]
+mod cancel;
 #[path = "round_trip_cost/hybrid.rs"]
 mod hybrid;
 #[path = "round_trip_cost/ingest.rs"]

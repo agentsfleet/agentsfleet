@@ -49,8 +49,9 @@ impl PgStore {
     /// Writes under a caller-owned transaction holding the fleet row lock.
     ///
     /// Returns without switching roles when `entries` is empty. When entries
-    /// are written, assumes `memory_runtime` with `SET LOCAL ROLE` and leaves
-    /// the transaction in that role until `COMMIT` or `ROLLBACK`.
+    /// are written, assumes `memory_runtime` for the upsert and restores
+    /// `api_runtime` before returning so the caller can recheck run state on
+    /// the same transaction.
     pub(crate) async fn upsert_on(
         &self,
         connection: &mut PgConnection,
@@ -93,9 +94,13 @@ impl PgStore {
             .bind(owner.workspace)
             .bind(&visibles)
             .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
-            .execute(connection)
+            .execute(&mut *connection)
             .await
             .map_err(|source| Failure::Runner(CONTEXT_UPSERT).raise(source))?;
+        sqlx::query(include_str!("../sql/restore_api_role.sql"))
+            .execute(connection)
+            .await
+            .map_err(|source| Failure::Runner(CONTEXT_UPSERT).role(source))?;
         Ok(Housekept { swept: 0 })
     }
 
