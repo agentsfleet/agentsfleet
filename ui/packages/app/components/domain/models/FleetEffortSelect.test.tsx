@@ -48,6 +48,15 @@ it("can pin the inherited level and then clear the override", async () => {
   expect(select).toHaveBeenLastCalledWith(undefined);
 });
 
+it("ignores an unavailable value reported by the form control", () => {
+  const {choice, select} = fixture();
+  const {container} = render(<form>{view(choice)}</form>);
+  const input = container.querySelector("select");
+  if (!input) throw new Error("Expected a native select for the form");
+  fireEvent.change(input, {target: {value: "off"}});
+  expect(select).not.toHaveBeenCalled();
+});
+
 it("offers reset for a saved level on a model with no profile", () => {
   const {choice, select, effort} = fixture();
   const unavailable: FleetModelChoice = {...choice, models: [], effort: {...effort, override: "max"}};
@@ -86,4 +95,6 @@ it("marks an unsupported default and offers the supported levels", async () => {
   expect(screen.queryByRole("status")).toBeNull();
   rendered.rerender(view({...limited, effort: {...effort, override: "max"}}));
   expect(screen.getByRole("status").textContent).toBe("Max is no longer available for this model.");
+  await choose("Clear saved effort");
+  expect(select).toHaveBeenLastCalledWith(undefined);
 });

@@ -68,7 +68,8 @@ impl Creations {
             None if model_changed => None,
             None => row.effort()?,
         };
-        let tenant_model_id = if model_changed || patch.reasoning_effort.is_some() {
+        let pins_effort = patch.reasoning_effort.is_some() && reasoning_effort.is_some();
+        let tenant_model_id = if model_changed || pins_effort {
             model::resolve(&mut tx, &person.owner, Some(reference), reasoning_effort).await?
         } else {
             row.tenant_model_id.clone()

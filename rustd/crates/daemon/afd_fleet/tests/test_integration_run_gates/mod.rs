@@ -49,6 +49,7 @@ mod compaction;
 mod decision;
 mod decision_expiry;
 mod decision_unread;
+mod effort;
 mod faults;
 mod history;
 mod lapses;

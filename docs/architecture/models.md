@@ -169,15 +169,15 @@ A draft or CLI create without a selected effort inherits the model default. Both
 
 Use `agentsfleet fleet create "<MESSAGE>" --model <MODEL_REF> --effort max` to set the effort on creation. Use `agentsfleet fleet model use <FLEET_ID> <MODEL_REF> --effort default` to clear a saved override. Copy the model reference from the workspace model list.
 
-Create and patch validate the model and effort together. Changing models clears a saved effort unless the same update selects a supported level. The fleet row holds only its override.
+Create and model changes validate the effective effort for the selected model. Changing models clears a saved effort unless the same update selects a supported level. Clearing a fleet override on the current model works even if the shared default is unavailable. The fleet row holds only its override.
 
 The daemon uses the fleet override first, then the shared platform effort. When both are absent, the provider chooses its default.
 
 The assigned run carries the resolved selection in `ExecutionPolicy`. Conversation requests, including tool follow-ups, use that value. Context summaries and task evidence omit effort.
 
-Invalid saved settings block the next assignment, including runs started by schedules or webhooks. A new run that replaces a lost assignment resolves the model and effort again.
+Invalid saved settings block the next assignment, including runs started by schedules or webhooks. If a shared setting is unavailable, New fleet offers an available effort or asks the user to choose another model. A new run that replaces a lost assignment resolves the model and effort again.
 
-The profile must match the provider, model identifier and endpoint. A workspace key on the same reviewed deployment uses the same choices. Custom endpoints without a profile offer no selector.
+The profile must match the provider, model identifier and endpoint. A workspace key on the same reviewed deployment uses the same choices. Custom endpoints without a profile offer no selector. An operator must clear the active platform effort before saving an inference route that cannot use it.
 
 [Provider request encoding](../../rustd/guffbolt-ai/README.md#reasoning-effort) describes the wire fields.
 

@@ -55,6 +55,7 @@ impl Error {
             | ErrorKind::Wire { .. }
             | ErrorKind::Unhosted { .. }
             | ErrorKind::BlockedEndpoint
+            | ErrorKind::UnsupportedEffort
             | ErrorKind::Conversation { .. }
             | ErrorKind::Configuration { .. }
             | ErrorKind::Route { .. }
@@ -91,6 +92,7 @@ impl Error {
             | ErrorKind::Wire { .. }
             | ErrorKind::Unhosted { .. }
             | ErrorKind::BlockedEndpoint
+            | ErrorKind::UnsupportedEffort
             | ErrorKind::Conversation { .. }
             | ErrorKind::Configuration { .. }
             | ErrorKind::Route { .. }
@@ -112,6 +114,7 @@ impl Error {
             | ErrorKind::DecisionBuild { .. }
             | ErrorKind::DecisionPreflight { .. }
             | ErrorKind::BlockedEndpoint
+            | ErrorKind::UnsupportedEffort
             | ErrorKind::Configuration { .. }
             | ErrorKind::Route { .. }
             | ErrorKind::Bounds { .. }
@@ -214,6 +217,7 @@ impl Error {
             | ErrorKind::DecisionPreflight { .. }
             | ErrorKind::Unhosted { .. }
             | ErrorKind::BlockedEndpoint
+            | ErrorKind::UnsupportedEffort
             | ErrorKind::Configuration { .. }
             | ErrorKind::Route { .. } => error_code::AGENTSFLEET_INVALID_CONFIG,
             ErrorKind::Bounds { .. }
@@ -255,6 +259,7 @@ impl Error {
             | ErrorKind::Unreadable { .. }
             | ErrorKind::Unhosted { .. }
             | ErrorKind::BlockedEndpoint
+            | ErrorKind::UnsupportedEffort
             | ErrorKind::Configuration { .. }
             | ErrorKind::Route { .. }
             | ErrorKind::Conversation { .. }
@@ -279,6 +284,7 @@ impl Error {
             | ErrorKind::DecisionOversize
             | ErrorKind::DecisionStatus { .. }
             | ErrorKind::BlockedEndpoint
+            | ErrorKind::UnsupportedEffort
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
             | ErrorKind::Context { .. }

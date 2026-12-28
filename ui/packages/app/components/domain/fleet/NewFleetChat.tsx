@@ -17,7 +17,7 @@ import {
 } from "@phosphor-icons/react/ssr";
 import { Alert, Button, PageTitle, WatchSky } from "@agentsfleet/design-system";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
-import { effortLabel, runtimeModelLabel } from "@/lib/api/workspace-models";
+import { modelDefaultUnavailable, runtimeModelLabel } from "@/lib/api/workspace-models";
 import { RouteLoading } from "@/components/layout/RouteLoading";
 import { ChatThread } from "../shared/chat/ChatThread";
 import { useSlowRequest } from "../shared/chat/use-slow-request";
@@ -38,6 +38,7 @@ import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 const STARTERS: readonly { title: string; prompt: string }[] = starters;
 const NO_MESSAGES: readonly ThreadMessage[] = [];
 const WORKSPACE_DEFAULT = { ref: "@workspace-default", label: "Default model" };
+const MODEL_UNAVAILABLE = "The selected model is unavailable. Choose another model.";
 const ignore = (): void => undefined;
 
 const serverDraftSnapshot = () => EMPTY_DRAFT;
@@ -68,13 +69,13 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     [workspace],
   );
   const [announcement, setAnnouncement] = useState("");
-  const defaultModel = models.find((model) => model.is_default && model.eligibility.runtime);
+  const defaultModel = models.find((model) => model.is_default);
   const selectedModel = draft.model === null ? defaultModel : models.find(model => model.ref === draft.model);
   const draftEffort = draft.effort;
-  const effortError = draftEffort && !loading && error === null &&
-    (!selectedModel || draftEffort.modelRef !== selectedModel.ref || !selectedModel.reasoning?.levels.includes(draftEffort.level))
-    ? `${effortLabel[draftEffort.level]} is no longer available for this model.`
-    : undefined;
+  const modelUnavailable = selectedModel?.eligibility.runtime === false;
+  const effortUnavailable = !loading && error === null && (draftEffort
+    ? draftEffort.modelRef !== selectedModel?.ref || !selectedModel.reasoning?.levels.includes(draftEffort.level)
+    : modelDefaultUnavailable(selectedModel?.reasoning));
   const handleCreated = useCallback((createdWorkspace: string) => {
     newFleetDrafts.clear(draftKey(account, viewer, createdWorkspace));
   }, [account, viewer]);
@@ -84,11 +85,11 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
   }, [workspace]);
   const creation = useFleetCreation(workspace, draft.effort?.modelRef ?? draft.model, {
     effort: draft.effort?.level,
-    effortError,
+    modelUnavailable: modelUnavailable || effortUnavailable,
     repositories: draft.repositories,
     githubDisconnected: githubConnected === false,
     onCreated: handleCreated,
-    onEffortRefused: refresh,
+    onValidationRefused: refresh,
   });
   const { destination } = creation;
   const slowCreate = useSlowRequest(creation.creating && destination === null);
@@ -106,7 +107,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
       },
       changing: false,
       loading,
-      error,
+      error: error ?? (modelUnavailable ? MODEL_UNAVAILABLE : null),
       open,
       select: (ref) => newFleetDrafts.setModel(key, ref === WORKSPACE_DEFAULT.ref ? null : ref),
       effort: {
@@ -115,7 +116,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
         select: level => newFleetDrafts.setEffort(key, level && selectedModel ? {level, modelRef: selectedModel.ref} : undefined),
       },
     }),
-    [models, draft.model, draft.effort, defaultModel, selectedModel, loading, error, open, key],
+    [models, draft.model, draft.effort, defaultModel, selectedModel, loading, error, modelUnavailable, open, key],
   );
   const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const adapter = useMemo(

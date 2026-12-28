@@ -1,13 +1,16 @@
 //! Validate replacements against the current persisted protocol settings.
 
 use af_core::catalogue::{Metadata, Price};
-use af_wire::{decision::DecisionConfiguration, inference::ModelInference};
+use af_wire::{decision::DecisionConfiguration, inference::ModelInference, reasoning};
 use sqlx::types::Json;
 
 use crate::{ModelUpdate, Result};
 
 #[derive(sqlx::FromRow)]
 pub(crate) struct CurrentSettings {
+    pub(crate) provider: String,
+    pub(crate) model_name: String,
+    pub(crate) reasoning_effort: Option<Json<reasoning::Effort>>,
     pub(crate) inference: Option<Json<ModelInference>>,
     pub(crate) decision: Option<Json<DecisionConfiguration>>,
 }
@@ -28,6 +31,12 @@ impl CurrentSettings {
             decision,
             &details.prices,
         )?;
+        if let (Some(inference), Some(Json(effort))) = (&details.inference, self.reasoning_effort)
+            && !reasoning::options(&self.provider, &self.model_name, inference, None)
+                .is_some_and(|options| options.levels.contains(&effort))
+        {
+            return Err(crate::error::platform_effort());
+        }
         if let (Some(current), Some(changed)) = (self.decision.as_ref(), details.decision.as_ref())
             && current.profile.revision == changed.configuration.profile.revision
             && current.profile != changed.configuration.profile

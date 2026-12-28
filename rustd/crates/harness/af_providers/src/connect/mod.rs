@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use af_wire::policy::ExecutionPolicy;
 use af_wire::run::RunPayload;
-use guffbolt_ai::wire::Connected;
+use guffbolt_ai::Inputs;
+use guffbolt_ai::wire::{Api, Connected, Route};
 
-use crate::error::{Result, raise};
+use crate::error::{ErrorKind, Result, raise};
 use crate::provider::Provider;
 use crate::settings::{Configured, RetryPolicy, Timeouts};
 use crate::transport::{REPLY_MAX_BYTES, guarded};
@@ -102,34 +103,39 @@ impl Connector {
     }
 }
 
-fn configured(policy: &ExecutionPolicy<'_>) -> Result<Configured> {
+fn run_route(policy: &ExecutionPolicy<'_>) -> Result<(Route, Inputs)> {
     let settings = policy
         .inference
         .as_ref()
         .ok_or_else(|| raise::unhosted(&crate::transport::logged(&policy.provider)))?;
-    Configured::new(settings, policy.model_context_tokens).map_err(raise::configuration)
+    let configured =
+        Configured::new(settings, policy.model_context_tokens).map_err(raise::configuration)?;
+    let inputs = configured.inputs();
+    let mut route = configured.into_route();
+    if let Some(level) = policy.reasoning_effort
+        && route.api() == Api::Chat
+        && settings.dialect.is_none()
+    {
+        let options =
+            af_wire::reasoning::options(&policy.provider, &policy.context.model, settings, None);
+        if !options.is_some_and(|options| options.levels.contains(&level)) {
+            return Err(ErrorKind::UnsupportedEffort.into());
+        }
+        route = route
+            .with_gateway_effort()
+            .map_err(|source| raise::configuration(raise::wire(source)))?;
+    }
+    Ok((route, inputs))
 }
 
 impl Connect for Connector {
     fn admit(&self, policy: &ExecutionPolicy<'_>) -> Result<()> {
-        configured(policy).map(drop)
+        run_route(policy).map(drop)
     }
 
     fn connect(&self, run: &RunPayload<'_>) -> Result<Box<Provider>> {
         let policy = &run.policy;
-        let configured = configured(policy)?;
-        let inputs = configured.inputs();
-        let route = configured.into_route();
-        let routed_effort = policy.inference.as_ref().and_then(|inference| {
-            af_wire::reasoning::options(&policy.provider, &policy.context.model, inference, None)
-        });
-        let route = if routed_effort.is_some() {
-            route
-                .with_gateway_effort()
-                .map_err(|source| raise::configuration(raise::wire(source)))?
-        } else {
-            route
-        };
+        let (route, inputs) = run_route(policy)?;
         let run_id = run.run_id.as_ref();
         let observer = RunObserver::new(run_id, &policy.provider);
         let connected = Connected::new(

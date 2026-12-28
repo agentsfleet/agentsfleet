@@ -7,6 +7,7 @@ use af_wire::run::RunPayload;
 
 use super::{Connect as _, Connector};
 use af_wire::inference::{InferenceApi, ModelInference};
+use af_wire::reasoning::Effort;
 
 /// A key no rendering may show.
 const KEY: &str = "sk-never-printed";
@@ -88,6 +89,39 @@ fn should_connect_every_explicit_api_and_never_print_the_key() {
         assert!(rendered.contains(&format!("{api:?}")), "{rendered}");
         assert!(!rendered.contains(KEY), "{rendered}");
     }
+}
+
+#[test]
+fn only_reviewed_chat_endpoints_accept_explicit_gateway_effort() {
+    let connector = Connector::new().unwrap();
+    let mut chat = configured(InferenceApi::Chat);
+    chat.policy.reasoning_effort = Some(Effort::High);
+    let unsupported = connector.admit(&chat.policy).unwrap_err();
+    assert_eq!(
+        unsupported.code(),
+        af_core::error_code::AGENTSFLEET_INVALID_CONFIG
+    );
+    assert_eq!(
+        connector.connect(&chat).unwrap_err().detail(),
+        unsupported.detail()
+    );
+
+    chat.policy.provider = "blazeinfer".into();
+    chat.policy.context.model = "deepseek-ai/deepseek-v4.1-flash-1214".into();
+    chat.policy.inference.as_mut().unwrap().base_url = "https://blaze.e2enetworks.net/v1".into();
+    connector.admit(&chat.policy).unwrap();
+    connector.connect(&chat).unwrap();
+
+    chat.policy.reasoning_effort = Some(Effort::Off);
+    assert_eq!(
+        connector.admit(&chat.policy).unwrap_err().detail(),
+        unsupported.detail()
+    );
+
+    let mut native = configured(InferenceApi::Responses);
+    native.policy.reasoning_effort = Some(Effort::High);
+    connector.admit(&native.policy).unwrap();
+    connector.connect(&native).unwrap();
 }
 
 #[test]

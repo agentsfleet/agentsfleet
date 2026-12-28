@@ -71,14 +71,16 @@ pub(super) async fn resolve(
         .ok_or(ErrorKind::Model)?;
     if let Some(level) = effort.or(model.configured_effort) {
         let options =
-            af_wire::reasoning::options(&model.provider, &model.model, &model.inference, None)
-                .ok_or_else(|| {
-                    crate::error::invalid("This model has no adjustable reasoning effort.")
-                })?;
-        if !options.levels.contains(&level) {
-            return Err(crate::error::invalid(
-                "Choose Low, High, or Max for this model.",
-            ));
+            af_wire::reasoning::options(&model.provider, &model.model, &model.inference, None);
+        if !options.is_some_and(|options| options.levels.contains(&level)) {
+            let detail = if effort.is_none() {
+                "Choose an available effort or another model because the shared default reasoning effort is unavailable."
+            } else if options.is_none() {
+                "This model has no adjustable reasoning effort."
+            } else {
+                "Choose a reasoning effort listed for the selected model."
+            };
+            return Err(crate::error::invalid(detail));
         }
     }
     Ok(model_id)

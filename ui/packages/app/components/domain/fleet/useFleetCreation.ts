@@ -46,11 +46,11 @@ const MINT_UNAVAILABLE = "This browser cannot name the message, so it was not se
 
 export type FleetCreationOptions = {
   effort?: Effort | undefined;
-  effortError?: string | undefined;
+  modelUnavailable?: boolean;
   repositories?: readonly DraftRepository[];
   githubDisconnected?: boolean;
   onCreated?: (workspace: string) => void;
-  onEffortRefused?: () => void;
+  onValidationRefused?: () => void;
 };
 
 /**
@@ -65,7 +65,7 @@ export function useFleetCreation(
   options: FleetCreationOptions = {},
 ): FleetCreation {
   const repositories = options.repositories ?? NO_REPOS;
-  const {effort, effortError} = options;
+  const {effort, modelUnavailable} = options;
   const githubDisconnected = options.githubDisconnected ?? false;
   const {creating, destination, unsent, error, latest, create, cancel, remember, setError} = useCreateRequest(
     workspace,
@@ -82,9 +82,9 @@ export function useFleetCreation(
     }
     const operation = operationFor(latest.current, text, model, effort, repositories, files);
     if (operation === null) {setError(MINT_UNAVAILABLE); throw new MessageNotSentError();}
-    if (effortError && operation !== latest.current) {setError(effortError); throw new MessageNotSentError();}
+    if (modelUnavailable && operation !== latest.current) throw new MessageNotSentError();
     if (!await create(operation, text)) throw new MessageNotSentError();
-  }, [create, effort, effortError, githubDisconnected, latest, model, repositories, setError]);
+  }, [create, effort, modelUnavailable, githubDisconnected, latest, model, repositories, setError]);
 
   const resend = useCallback((operationId: string): void => {
     const entry = latest.current;
@@ -95,9 +95,9 @@ export function useFleetCreation(
     }
     const sendAs = operationFor(entry, entry.text, model, effort, repositories, entry.files);
     if (sendAs === null) {setError(MINT_UNAVAILABLE); return;}
-    if (effortError && sendAs !== entry) {setError(effortError); return;}
+    if (modelUnavailable && sendAs !== entry) return;
     void create(sendAs, entry.text);
-  }, [create, effort, effortError, githubDisconnected, latest, model, repositories, setError]);
+  }, [create, effort, modelUnavailable, githubDisconnected, latest, model, repositories, setError]);
 
   const dismiss = useCallback((operationId: string): void => {
     if (latest.current?.operationId !== operationId) return;
@@ -114,7 +114,7 @@ export function useFleetCreation(
 /** One `POST W/fleets` at a time. It ends when the daemon answers, the
  * connection drops, the page or workspace changes, or the person cancels it;
  * a create that made no fleet stays as the unsent message. */
-function useCreateRequest(workspace: string, {onCreated, onEffortRefused}: FleetCreationOptions) {
+function useCreateRequest(workspace: string, {onCreated, onValidationRefused}: FleetCreationOptions) {
   const router = useRouter();
   const [stage, setStage] = useState<"idle" | "creating" | {destination: string}>("idle");
   const [unsent, setUnsent] = useState<PendingCreation | null>(null);
@@ -173,13 +173,13 @@ function useCreateRequest(workspace: string, {onCreated, onEffortRefused}: Fleet
     } catch (cause) {
       if (requestController.signal.aborted) return false;
       remember({...operation, text, ...(files.length ? {hasFiles: true} : {}), submittedAtMs: Date.now(), state: outcomeOf(cause)});
-      if (effort !== undefined && cause instanceof RequestFailed && cause.status === 400) onEffortRefused?.();
+      if (cause instanceof RequestFailed && cause.status === 400) onValidationRefused?.();
       setError(signal.aborted ? null : requestErrorMessage(cause));
       busy.current = false;
       setStage("idle");
       return false;
     }
-  }, [workspace, router, remember, onEffortRefused]);
+  }, [workspace, router, remember, onValidationRefused]);
   const destination = typeof stage === "object" ? stage.destination : null;
   return {creating: stage !== "idle", destination, unsent, error, latest, create, cancel, remember, setError};
 }

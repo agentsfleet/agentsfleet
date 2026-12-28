@@ -24,6 +24,12 @@ export const ModelsSchema = z.object({items: z.array(z.object({
 
 export type WorkspaceModel = z.infer<typeof ModelsSchema>["items"][number];
 
+export const MODEL_DEFAULT_UNAVAILABLE = "The model default is unavailable. Choose an effort.";
+
+export function modelDefaultUnavailable(profile: WorkspaceModel["reasoning"]): boolean {
+  return profile !== undefined && !profile.levels.includes(profile.effective_default);
+}
+
 /** The catalogue's label for a fleet's model, or its ref when the catalogue no longer lists it. */
 export function runtimeModelLabel(models: readonly WorkspaceModel[] | null, ref: string): string {
   return models?.find(model => model.ref === ref)?.label ?? ref;

@@ -132,6 +132,42 @@ describe("New fleet", () => {
   });
 
   it.each([
+    {
+      change: "the shared level disappears", picker: "Reasoning effort", option: "Low",
+      updated: {...SHARED_EFFORT, reasoning: {...SHARED_EFFORT.reasoning, levels: ["low" as const]}},
+      notice: "The model default is unavailable. Choose an effort.",
+      expected: {model_ref: DEFAULT_MODEL.ref, reasoning_effort: "low"},
+    },
+    {
+      change: "the entire effort profile disappears", picker: "Fleet model", option: MODEL.label,
+      updated: {...DEFAULT_MODEL, eligibility: {runtime: false}},
+      notice: "The selected model is unavailable. Choose another model.",
+      expected: {model_ref: MODEL.ref},
+    },
+  ])("refreshes the catalogue and holds a refused draft when $change", async ({updated, notice, picker, option, expected}) => {
+    models = [MODEL, SHARED_EFFORT];
+    answers.push(() => {
+      models = [MODEL, updated];
+      return response({detail: "The shared default reasoning effort is unavailable.", error_code: "UZ-REQ-001"}, 400);
+    });
+    mount();
+    expect((await screen.findByRole("combobox", {name: "Reasoning effort"})).textContent).toBe("Max · Default");
+    await send(MESSAGE);
+    expect(await screen.findByText(notice)).toBeTruthy();
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
+    expect(composer().value).toBe(MESSAGE);
+    const resend = screen.getByRole("button", {name: "Resend"});
+    await act(async () => {fireEvent.click(resend);});
+    expect(posts).toHaveLength(1);
+    expect(within(screen.getByRole("list", {name: "Unsent messages"})).getByText(MESSAGE)).toBeTruthy();
+    fireEvent.click(screen.getByRole("combobox", {name: picker}));
+    fireEvent.click(await screen.findByRole("option", {name: option}));
+    expect(modelReads).toEqual([MODEL_LIST, MODEL_LIST]);
+    await act(async () => {fireEvent.click(resend);});
+    expect(posts[1]).toEqual({message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), ...expected});
+  });
+
+  it.each([
     {scenario: "missing default", items: []},
     {scenario: "changed default", items: [{...SHARED_EFFORT, ref: "new-default"}]},
   ])("keeps a restored draft with stale effort when the catalogue has a $scenario", async ({items}) => {
@@ -322,7 +358,7 @@ describe("the creation owner", () => {
     );
     await act(async () => {await result.current.onNew(appended(MESSAGE)).catch(() => undefined);});
     expect(result.current.pending[0]?.state).toBe("unknown");
-    rerender({effort: "max", effortError: EFFORT_STALE});
+    rerender({effort: "max", modelUnavailable: true});
     await act(async () => {await result.current.onNew(appended(MESSAGE));});
     expect(posts).toHaveLength(2);
     expect(posts[0]?.reasoning_effort).toBe("max");
@@ -363,10 +399,10 @@ describe("the creation owner", () => {
     const answer = {fleetId: FLEET_ID, turnId: TURN_ID, replayed: true};
     const create = vi.spyOn(fleetClient, "createFleet").mockReturnValueOnce(held.promise).mockResolvedValueOnce(answer);
     try {
-      const {result, rerender} = renderHook<FleetCreation, {model: string; effortError?: string}>(
-        ({model, effortError}) =>
-          useFleetCreation(WORKSPACE, model, {effort: "max", effortError}),
-        {initialProps: {model: MODEL.ref}},
+      const {result, rerender} = renderHook<FleetCreation, {model: string; modelUnavailable: boolean}>(
+        ({model, modelUnavailable}) =>
+          useFleetCreation(WORKSPACE, model, {effort: "max", modelUnavailable}),
+        {initialProps: {model: MODEL.ref, modelUnavailable: false}},
       );
       const file = new File(["receipt"], "invoice.pdf");
       const request: AppendMessage = {...appended(MESSAGE), attachments: [{
@@ -384,7 +420,7 @@ describe("the creation owner", () => {
       expect(result.current.pending[0]).toMatchObject({state: "unknown", text: MESSAGE, hasFiles: true});
       expect(create.mock.calls[0]?.[2].aborted).toBe(true);
       expect(navigation.replace).not.toHaveBeenCalled();
-      rerender({model: DEFAULT_MODEL.ref, effortError: EFFORT_STALE});
+      rerender({model: DEFAULT_MODEL.ref, modelUnavailable: true});
       await act(async () => {result.current.resend(result.current.pending[0]?.operationId ?? "");});
       expect(create).toHaveBeenCalledTimes(2);
       expect(create.mock.calls[0]?.[1].reasoning_effort).toBe("max");
