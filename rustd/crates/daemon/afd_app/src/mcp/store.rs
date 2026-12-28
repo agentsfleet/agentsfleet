@@ -14,7 +14,7 @@ use super::model::{
     AuthKind, EnabledMcpServer, McpServerRecord, NewMcpServer, validate_create_auth,
 };
 use super::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe};
-use super::row::{EnabledRow, ServerRow};
+use super::row::{EnabledMcpRow, ServerRow};
 use crate::Provider;
 use crate::error::{Result, query, raise};
 
@@ -157,7 +157,7 @@ impl McpServers {
         conn: &mut sqlx::PgConnection,
         tenant: &Uuid7,
     ) -> std::result::Result<Vec<EnabledMcpServer>, sqlx::Error> {
-        let rows: Vec<EnabledRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
+        let rows: Vec<EnabledMcpRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
             .bind(tenant)
             .bind(afd_vault::Kind::McpToken.as_str())
             .bind(afd_vault::Kind::Connection.as_str())
@@ -165,7 +165,7 @@ impl McpServers {
             .await?;
         Ok(rows
             .into_iter()
-            .filter_map(EnabledRow::into_enabled)
+            .filter_map(EnabledMcpRow::into_enabled)
             .collect())
     }
 

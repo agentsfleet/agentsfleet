@@ -1,5 +1,6 @@
 //! The delivery half: what an assignment that passes its start check becomes.
 
+mod metadata;
 mod select;
 
 use std::time::Instant;
@@ -10,18 +11,17 @@ use af_core::turn::label;
 use af_fleet_runtime::config::{Access, RepositoryBinding};
 use af_wire::run::RunPayload;
 use afd_app::Provider;
-use afd_vault::SecretSummary;
 use jiff::Timestamp;
 
 use crate::durable_task::HeadRefresh;
 use crate::error::Result;
-use crate::policy::access::{CheckoutRepositories, Restrictions};
 use crate::policy::{Network, build};
 use crate::run::AssignedRun;
 use crate::run::answer::EVENT_ASSIGNED;
 use crate::run::envelope::Acquired;
 use crate::run::pull::{Assigned, CheckedFleetWork, RunService, Step};
 
+use self::metadata::DeliveryMetadata;
 pub(in crate::run) use self::select::hosted_mcp_allowed;
 use self::select::{
     build_mcp_policies, build_workspace_capabilities, collect_tenant_secret_names,
@@ -159,8 +159,13 @@ impl RunService {
         acquired: &Acquired,
         network: Network,
     ) -> Result<PreparedDelivery> {
-        let (restrictions, checkout_repos, enabled_mcp, vault_entries, org_connections) =
-            self.read_access_and_mcp(acquired).await?;
+        let DeliveryMetadata {
+            restrictions,
+            checkout_repos,
+            enabled_mcp,
+            vault_entries,
+            org_connections,
+        } = self.read_access_and_mcp(acquired).await?;
         let hosted_mcp = hosted_mcp_allowed(&enabled_mcp);
         let workspace_names = collect_workspace_secret_names(&restrictions, &vault_entries);
         let tenant_names = collect_tenant_secret_names(
@@ -242,49 +247,36 @@ impl RunService {
         }
     }
 
-    async fn read_access_and_mcp(
-        &self,
-        acquired: &Acquired,
-    ) -> Result<(
-        Restrictions,
-        CheckoutRepositories,
-        Vec<afd_app::mcp::EnabledMcpServer>,
-        Vec<SecretSummary>,
-        Vec<String>,
-    )> {
-        let mut connection = self.runs.pool().acquire().await?;
-        let restrictions = Restrictions::read_on(&mut connection, &acquired.fleet_id).await?;
-        let checkout_repos =
-            CheckoutRepositories::read_on(&mut connection, &acquired.fleet_id).await?;
-        let mut enabled_mcp =
-            afd_app::mcp::McpServers::list_enabled_on(&mut connection, &acquired.opened.tenant_id)
-                .await
-                .map_err(crate::error::query("list enabled organization mcp servers"))?;
-        drop(connection);
+    async fn read_access_and_mcp(&self, acquired: &Acquired) -> Result<DeliveryMetadata> {
+        let same_vault_pool = self.vault.uses_pool(self.runs.pool());
+        let mut metadata = {
+            let mut connection = self.runs.pool().acquire().await?;
+            metadata::read_on(
+                &mut connection,
+                &acquired.fleet_id,
+                &acquired.opened.tenant_id,
+                &acquired.workspace_id,
+                same_vault_pool,
+            )
+            .await?
+        };
         select::filter_enabled_mcp(
-            &mut enabled_mcp,
-            &restrictions,
+            &mut metadata.enabled_mcp,
+            &metadata.restrictions,
             self.runs.workspace_mcp.is_some(),
         );
         if let Some(directory) = &self.runs.workspace_mcp {
-            enabled_mcp = directory
-                .prepare_enabled(&acquired.opened.tenant_id, enabled_mcp)
+            metadata.enabled_mcp = directory
+                .prepare_enabled(&acquired.opened.tenant_id, metadata.enabled_mcp)
                 .await;
         }
-        let vault_entries = afd_vault::Directory::new(self.runs.pool().clone())
-            .list(&acquired.workspace_id)
-            .await?;
-        let org_connections = self
-            .vault
-            .tenant_list_names_by_kind(&acquired.opened.tenant_id, afd_vault::Kind::Connection)
-            .await?;
-        Ok((
-            restrictions,
-            checkout_repos,
-            enabled_mcp,
-            vault_entries,
-            org_connections,
-        ))
+        if !same_vault_pool {
+            metadata.org_connections = self
+                .vault
+                .tenant_list_names_by_kind(&acquired.opened.tenant_id, afd_vault::Kind::Connection)
+                .await?;
+        }
+        Ok(metadata)
     }
 
     fn repair_branch(turn_id: &str, binding: Option<&RepositoryBinding>) -> Option<String> {
