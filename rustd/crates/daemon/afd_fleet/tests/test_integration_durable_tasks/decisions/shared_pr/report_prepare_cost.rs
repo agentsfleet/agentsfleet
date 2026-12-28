@@ -95,7 +95,7 @@ async fn assert_pr_prepare_costs(
         snap_ran.calls_containing("SELECT target FROM fleet.tasks"),
         0
     );
-    // 7 -> 4 SQL (guard::run, LOCK_DURABLE_TASK, read.sql, folded hold_github_authority; -1 native_target, -2 hold_authority).
+    // Semantic prepare budget: 4 SQL statements (guard::run, LOCK_DURABLE_TASK, read.sql, hold_github_authority).
     assert_eq!(snap_ran.total(), 4, "{:?}", snap_ran.statements());
 
     // Non-posture prepare_moved_head exercises load_running_pr without GitHub session minting.
@@ -113,7 +113,7 @@ async fn assert_pr_prepare_costs(
         load_ran.calls_containing("SELECT target FROM fleet.tasks"),
         0
     );
-    // 4 -> 3 SQL (guard::run, read.sql, head_moved_in_run.sql; -1 native_target.sql).
+    // Non-posture prepare budget: 3 SQL statements (guard::run, read.sql, head_moved_in_run.sql).
     assert_eq!(load_ran.total(), 3, "{:?}", load_ran.statements());
 
     // StartupPosture moved-head path prepares restart using snapshot.bound_pr directly.

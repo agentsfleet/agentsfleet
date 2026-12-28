@@ -53,9 +53,9 @@ Postgres returns `53300` when it runs out of connections.
 SQLx retries until the deadline for obtaining a connection.
 If the wait expires, the daemon reports a pool stall and returns `UZ-INTERNAL-001`.
 
-Pooled connections are handed out without a pre-acquire ping (`test_before_acquire(false)` in `afd_db/src/pool/open.rs`).
-If a backend was terminated while idle, the first statement fails with a connection-lost error, SQLx discards that connection, and the next checkout opens a fresh one.
-Explicit readiness probes still call `Db::ping()`.
+The pool hands out idle connections without a pre-acquire ping (`test_before_acquire(false)` in `afd_db/src/pool/open.rs`).
+If Postgres closes an idle backend, the first statement fails with a connection-lost error and SQLx discards that connection.
+The next checkout opens a fresh one, while explicit readiness probes still call `Db::ping()`.
 
 ### Connection and stream budgets
 

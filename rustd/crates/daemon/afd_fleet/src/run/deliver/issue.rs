@@ -275,6 +275,10 @@ impl RunService {
         let rows = match super::context::fetch_on(connection, &params).await {
             Ok(rows) => rows,
             Err(_failed) => {
+                // Release before fallback: with `test_before_acquire(false)`, a
+                // backend closed while idle fails this first statement; dropping
+                // the `PoolConnection` lets sqlx discard it and dial fresh.
+                conn.release();
                 return self
                     .load_best_effort_fallback(conn, checked, issued, has_turn_resume, policy)
                     .await;

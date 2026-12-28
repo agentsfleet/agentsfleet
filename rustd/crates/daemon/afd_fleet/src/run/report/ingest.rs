@@ -6,6 +6,7 @@
 //! lazily and failing closed if unavailable) before entering
 //! `memory.ingest_jobs`.
 
+use af_core::error_code::{Coded as _, Logged};
 use af_secrets::Scrub;
 use af_wire::turn::message_of;
 use afd_memory::ScrubbedTurn;
@@ -42,10 +43,10 @@ impl RunService {
             {
                 Ok(scrub) => self.enqueue_with_scrubber(run, &inputs, &scrub).await,
                 Err(err) => {
-                    let (fleet_id, turn_id, reason) =
-                        (run.fleet_id.as_str(), run.turn_id.as_str(), err.to_string());
+                    let Logged { error_code, reason } = err.logged();
+                    let turn_id = run.turn_id.as_str();
                     tracing::warn!(
-                        fleet_id,
+                        error_code,
                         turn_id,
                         reason,
                         event = "memory_ingest_scrub_failed"

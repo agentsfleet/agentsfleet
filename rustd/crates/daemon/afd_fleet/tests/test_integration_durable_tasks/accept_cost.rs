@@ -409,9 +409,8 @@ async fn test_effects_reserve_and_issue_statement_cost() {
         "{:?}",
         fresh_ran.statements()
     );
-    // Combined R4-1 + R4-4: 35 -> 20 SQL, 11 -> 6 acquires across full publish_effect
-    // (-6 SQL / -4 acquires in Github::session_with; -2 SQL each in reserve & issue hold_authority;
-    //  -1 reserve target+available, -2 issue context+debit, -2 confirm+read / -1 acquire).
+    // Full publish_effect budget: 20 SQL statements and 6 pool acquires across
+    // reserve, GitHub session minting, issue, confirm, and final readback.
     assert_eq!(fresh_acquires, 6, "{:?}", fresh_ran.statements());
     assert_eq!(fresh_ran.total(), 20, "{:?}", fresh_ran.statements());
 

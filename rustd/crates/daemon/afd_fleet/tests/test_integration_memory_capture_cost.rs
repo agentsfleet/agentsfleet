@@ -97,10 +97,8 @@ async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
     let fail_before = push_failures(&metrics);
     let ran = run_report_window(&owner, &plane, &run).await;
     assert_eq!(push_failures(&metrics) - fail_before, 0);
-    // Eliminates the unlocked `self.fenced` checkout/query in `capture_for`,
-    // folds `workspace_scrubber` metadata into one query, drops `restore_api_role.sql`,
-    // and drops the post-write fence recheck now that `loops.threads` + `loops.runs`
-    // stay held `FOR SHARE` through commit (10 -> 8 SQL, `loops.runs` 4 -> 3).
+    // Steady-state report-capture budget: 8 SQL statements and 5 pool acquires
+    // (`loops.runs` touched 3 times while `loops.threads` + `loops.runs` stay held `FOR SHARE`).
     assert_eq!(
         run.fixtures.database.acquires() - acq_before,
         5,

@@ -185,7 +185,8 @@ async fn announce<D: TenantPlane>(
     opening: Option<BTreeMap<String, FleetCounters>>,
 ) -> Turn<Wall<D>> {
     let carried = wall.fan_in.fleets();
-    let frame = if let Some(counters) = opening {
+    let frame = if let Some(mut counters) = opening {
+        counters.retain(|id, _| carried.contains(id));
         Frame::hello(&carried, &counters)
     } else {
         let membership = wall.watch.question();

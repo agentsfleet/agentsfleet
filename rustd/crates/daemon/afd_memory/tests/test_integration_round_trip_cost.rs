@@ -1,5 +1,5 @@
 //! Live Postgres `pg_stat_statements`, `pg_prepared_statements`, and per-pool
-//! `Db::acquires()` proofs for Commit 12 / Win R2-8:
+//! `Db::acquires()` proofs for memory role-switch, ingest, and search round-trip budgets:
 //! 1. Batched `BEGIN; SET LOCAL ROLE memory_runtime` (and `hnsw.iterative_scan`)
 //!    with zero separate prepared `SET LOCAL` statements;
 //! 2. Folded `IngestWorker` empty-wake (`claim` + `next_due`) and post-ingest

@@ -155,7 +155,7 @@ async fn assert_byok_usage_cost(owner: &Db, held: &Held, plane: &RunService) {
 // (2 RTs, 0 tx) on empty Platform reports with 0 fleet.tasks lock/record calls;
 // fails_when=select/original_request_owner re-split, fleet.tasks locks run on
 // non-task runs, SELECT MAX(seq) splits out, or funds_cover_at checks out a
-// second connection; why_new=guards Win R2-5 Option B hot-path reductions;
+// second connection; why_new=guards single-connection mid-run usage accounting;
 // seam=pg_stat_statements + per-pool Db::acquires().
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_usage_report_plain_chat_platform_and_byok_cost() {

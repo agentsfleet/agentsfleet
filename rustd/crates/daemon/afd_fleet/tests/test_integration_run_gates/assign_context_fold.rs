@@ -1117,7 +1117,7 @@ async fn enable_judged_chat_runner(chat: &Chat) -> DecisionModelFixture {
     model
 }
 
-/// Fault-injection proof for R4-2 fail-closed semantics on judged chat runs:
+/// Fault-injection proof for fail-closed unfinished-task loading on judged chat runs:
 /// 1. Revoking `memory.window` falls back cleanly, degrades ONLY `memory` to `None`,
 ///    and STILL loads `unfinished_tasks`.
 /// 2. Revoking `fleet.tasks` propagates `Err(INTERNAL_DB_QUERY)` (fail-closed)
