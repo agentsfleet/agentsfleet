@@ -44,8 +44,11 @@ it("drops buffered text after a gap and lets only the durable reader repair it",
 it("keeps reasoning typed and cancels pending renders on disposal", async () => {
   const changed = vi.fn(); const stream = new ReplyStream(changed);
   stream.write({...first, kind: "reasoning", text: "Thinking"});
-  stream.write({...first, sequence: 1, start: false}); stream.dispose();
-  await vi.advanceTimersByTimeAsync(100);
-  expect(changed).toHaveBeenCalledOnce();
   expect(changed).toHaveBeenLastCalledWith({answer: "", reasoning: "Thinking", thinking: true});
+  stream.write({...first, sequence: 1, start: false});
+  expect(changed).toHaveBeenLastCalledWith({answer: "Hello", reasoning: "", thinking: false});
+  stream.write({...first, sequence: 2, start: false, text: " pending"});
+  stream.dispose();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(changed).toHaveBeenCalledTimes(2);
 });

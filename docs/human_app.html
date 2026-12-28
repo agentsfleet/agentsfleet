@@ -523,6 +523,49 @@ customElements.define('fleet-orbit', class extends HTMLElement {
 .composer-repositories button small { color:var(--muted); font-size:var(--fs-meta); }
 .composer-repositories i, .branch-option i { width:15px; height:15px; flex:none; }
 .composer-repositories .short-label { display:none; }
+.composer-repositories .repository-setup {
+  max-width:100%; color:var(--aurora); white-space:normal; text-align:start;
+}
+.repo-choices .repository-provider { margin-inline-start:auto; color:var(--muted); font-size:var(--fs-meta); }
+.repository-return { margin-block:0 var(--s3); }
+.composer-footer .effort-control { flex:none; }
+.composer-footer .effort-control:not([hidden]) { display:flex; }
+.composer-footer .effort-trigger {
+  display:inline-flex; align-items:center; gap:var(--s1); min-height:36px; padding-inline:var(--s2);
+  border-radius:var(--radius-sm); white-space:nowrap; color:var(--secondary); font-size:var(--fs-control);
+}
+.effort-trigger:is(:hover,:focus-visible) { background:var(--raised); color:var(--text); }
+.effort-trigger i { flex:none; width:14px; height:14px; }
+.effort-trigger .compact-effort { display:none; }
+.effort-context { margin-block:0 var(--s1); }
+#modal:has(.effort-options) { width:min(360px,calc(100% - var(--s6))); }
+#modal:has(.effort-options) .modal-heading { margin-bottom:var(--s3); }
+.effort-options { display:grid; gap:var(--s1); margin-block:var(--s3); }
+.effort-options button {
+  display:flex; gap:var(--s3); justify-content:space-between; align-items:center; min-height:44px;
+  padding:var(--s1) var(--s3); border:1px solid transparent; border-radius:var(--radius-sm); text-align:start;
+}
+.effort-options button:is(:hover,:focus-visible) { background:var(--raised); }
+.effort-options button[aria-pressed="true"] { border-color:var(--line); background:var(--raised); }
+.effort-options i { flex:none; color:var(--aurora); }
+.effort-options small { display:block; color:var(--muted); font-size:var(--fs-meta); }
+.model-effort-design pre { padding:var(--s3); background:var(--raised); border-radius:var(--radius-sm); white-space:pre-wrap; overflow-wrap:anywhere; }
+.model-effort-design li + li { margin-block-start:var(--s2); }
+.empty-workspace .flight { translate:7.5% 0; }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .empty-workspace .flight:not([data-replaying]),
+  .empty-workspace .flight:not([data-replaying]) img,
+  .empty-workspace .flight:not([data-replaying])::before { animation:none; }
+  .empty-workspace .flight[data-arrival]:not([data-replaying]) { animation:fleet-guffy-settle 400ms ease-out both; }
+  @keyframes fleet-guffy-settle { from { opacity:0; transform:translateY(-8px); } }
+}
+@media (max-width:680px), (pointer:coarse) {
+  .composer-footer .effort-trigger { min-width:44px; min-height:44px; }
+}
+@media (max-width:420px) {
+  .effort-trigger .full-effort, .effort-trigger i { display:none; }
+  .effort-trigger .compact-effort { display:inline; }
+}
 .branch-option {
   display:grid; grid-template-columns:minmax(0,1fr) minmax(0,40%); align-items:center;
   gap:var(--s2); min-height:44px; font-size:var(--fs-control);
@@ -802,9 +845,9 @@ const modelPreview = {
   providers: {
     openai: { label: 'OpenAI', models: ['GPT-4.1', 'GPT-4.1 mini'] },
     anthropic: { label: 'Anthropic', models: ['Claude Sonnet', 'Claude Haiku'] },
-    blazeinfer: { label: 'BlazeInfer', models: ['Qwen4 35B A3B'] },
+    blazeinfer: { label: 'BlazeInfer', models: ['Qwen4 35B A3B', 'DeepSeek V4.1 Flash 1214'] },
     openrouter: { label: 'OpenRouter', models: ['DeepSeek V3', 'Qwen4 Max', 'Gemini 4 Argon', 'Muse Ember'] },
-    fireworks: { label: 'Fireworks', models: ['MiniMax M3.1 Flash', 'Kimi K3', 'Kimi K3.1 Pro', 'GLM 5.3 Flash', 'DeepSeek'] },
+    fireworks: { label: 'Fireworks', models: ['MiniMax M3.1 Flash', 'Kimi K3', 'Kimi K3.1 Pro', 'GLM 5.3 Flash', 'DeepSeek V4.1 Flash'] },
     meta: { label: 'Meta', models: ['Muse Ember 1.1'] },
     groq: { label: 'Groq', models: ['GPT OSS 120B'] },
     mistral: { label: 'Mistral', models: ['Mistral Large 4', 'Mistral Small 2603'] },
@@ -824,9 +867,11 @@ const modelPreview = {
     { id: 'model-3', provider: 'blazeinfer', model: 'Qwen4 35B A3B', keyId: 'key-blazeinfer', keyName: 'BlazeInfer workspace' },
     { id: 'model-4', provider: 'openrouter', model: 'DeepSeek V3', keyId: 'key-openrouter', keyName: 'OpenRouter workspace' },
     { id: 'model-5', provider: 'fireworks', model: 'MiniMax M3.1 Flash', keyId: 'key-fireworks', keyName: 'Fireworks workspace' },
+    { id: 'model-6', provider: 'fireworks', model: 'DeepSeek V4.1 Flash', keyId: 'key-fireworks', keyName: 'Fireworks workspace' },
+    { id: 'model-7', provider: 'blazeinfer', model: 'DeepSeek V4.1 Flash 1214', keyId: 'key-blazeinfer', keyName: 'BlazeInfer workspace' },
   ],
   active: 'platform',
-  sequence: 6,
+  sequence: 8,
   notice: '',
 };
 
@@ -1263,6 +1308,8 @@ Object.assign(window.FLEET_ICONS, {
   'deploy': lineIcon('<path d="M6 18a4.5 4.5 0 1 1-.5-9A6.5 6.5 0 0 1 18 8.5a4.7 4.7 0 0 1 0 9.5M12 21v-9m-3 3 3-3 3 3"/>'),
 });
 
+const prototypeQuery = new URLSearchParams(location.search);
+const repositoryScenario = prototypeQuery.get('repositories');
 const appState = {
   view: 'conversation', approved: false, approvalReceipt: null, publication: null, retrying: false, retried: false,
   schedules: {scheduled:{state:'active',wake:'12:30'}, 'linkwarden-restore':{state:'active',wake:'12:30'}},
@@ -1274,11 +1321,14 @@ const appState = {
   network: {'curious-otter': {public:true, packages:false}, 'nosy-magpie': {public:true, packages:false}},
   statements: {},
   memoryAccess: {conversation: true},
-  connections: {github:true,slack:true,linear:false,jira:false,zoho:false},
+  connections: {github:repositoryScenario !== 'disconnected',gitlab:false,slack:true,linear:false,jira:false,zoho:false},
+  githubRepositoryAccess: repositoryScenario !== 'no-access',
+  repositorySetup: false,
   restricted: {}, fleetRepositories: {},
   workspace: 'release',
   keys: ['Deploy automation'], sessions: ['Chrome on macOS', 'Safari on iPhone'],
-  files: {}, models: {}, lifecycle: {}, accessDenied: false,
+  files: {}, models: prototypeQuery.get('effort') === 'deepseek' ? {empty:'DeepSeek V4.1 Flash'} : {},
+  efforts: {}, lifecycle: {}, accessDenied: false,
 };
 const previewWorkspaces = {
   release: {
@@ -1297,6 +1347,7 @@ const previewWorkspaces = {
   staging: {name:'Staging', repositories:[], secrets:[]},
 };
 const orgRepositories = ['acme/app', 'agentsfleet/agentsfleet', 'agentsfleet/docs', 'agentsfleet/linkwarden', 'agentsfleet/orly', 'agentsfleet/platform-images'];
+const repoProviderNames = {github:'GitHub',gitlab:'GitLab'};
 function currentWorkspace() { return previewWorkspaces[appState.workspace]; }
 function scheduleFor(view=appState.view) { return appState.schedules[view] ||= {state:'none',wake:'12:30'}; }
 function wakeupTime(schedule) { return new Date(`1970-01-01T${schedule.wake}:00Z`).toLocaleTimeString('en-US',{timeZone:'UTC',hour:'numeric',minute:'2-digit'}); }
@@ -1653,9 +1704,10 @@ function pixelGuffy(motion) {
   </span>`;
 }
 
-function welcomeScene({replay = true} = {}) {
+function welcomeScene({replay = true, settle = false} = {}) {
   const scene = $('#watch-landscape').cloneNode(true);
   if (!replay) scene.content.querySelector('[data-action="replay-flight"]').remove();
+  if (settle) scene.content.querySelector('.flight').dataset.arrival = '';
   return scene.innerHTML;
 }
 
@@ -1969,13 +2021,14 @@ function modalActions(html) { return `<div class="modal-actions"><button class="
 function rememberComposer() { const input=$('#message'); if(input) appState.inputs[appState.view]=input.value; }
 function activateWorkspace(id) {
   if (id === appState.workspace) return;
-  const {inputs, files, models} = appState;
-  currentWorkspace().draft = {text:inputs.empty, files:files.empty, model:models.empty};
+  const {inputs, files, models, efforts} = appState;
+  currentWorkspace().draft = {text:inputs.empty, files:files.empty, model:models.empty, effort:efforts.empty};
   appState.workspace = id;
   const draft = currentWorkspace().draft;
   inputs.empty = draft?.text || '';
   files.empty = draft?.files || [];
   models.empty = draft?.model || '';
+  efforts.empty = draft?.effort;
   delete currentWorkspace().draft;
 }
 function showView(view, focus=false, route=view===appState.view ? (appState.route || view) : view, workspaceId=appState.workspace) {
@@ -1997,6 +2050,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   if (workspaceFleets.some(fleet => fleet.view === home)) archiveMode = appState.lifecycle[home] === 'archived';
   activateWorkspace(Object.hasOwn(fleetNames, view) ? workspaceForFleet(view) : workspaceId);
   appState.view = view; appState.route = route; closeMenus();
+  if (view !== 'connections') appState.repositorySetup = false;
   syncAccountWorkspace();
   document.title = view === 'workspace-setup' ? 'Workspace animation · agentsfleet' : prototypeTitle;
   const loadingLabel = appLoadingViews.get(view);
@@ -2912,11 +2966,50 @@ function openWorkspacePicker() {
 }
 function fleetRepositories(view = appState.view) {
   const workspace = currentWorkspace();
-  const selected = view === 'empty' ? workspace.draftRepositories : appState.fleetRepositories[view];
+  if (view === 'empty') return workspace.draftRepositories ?? (repositoryScenario ? [] : workspace.repositories);
+  const selected = appState.fleetRepositories[view];
   return selected ?? (view === 'activity' || view === 'posthog-sources' ? [] : workspace.repositories);
+}
+function repositoryProvider(repo) { return repo.provider || 'github'; }
+function repositoryKey(repo) { return repositoryProvider(repo) + ':' + repo.name; }
+function repositoryDirectory() {
+  return [
+    ...(appState.connections.github && appState.githubRepositoryAccess
+      ? orgRepositories.map(name => ({provider:'github', name, base:''})) : []),
+    ...(appState.connections.gitlab
+      ? [{provider:'gitlab',name:'engineering/platform/deploy',base:'main'}] : []),
+  ];
+}
+function repositoryOptions(directory = repositoryDirectory()) {
+  const options = new Map(directory.map(repo => [repositoryKey(repo), repo]));
+  for (const repo of currentWorkspace().repositories) {
+    if (options.has(repositoryKey(repo))) options.set(repositoryKey(repo), repo);
+  }
+  for (const repo of fleetRepositories()) options.set(repositoryKey(repo), repo);
+  return options;
+}
+function repositorySetupAction() {
+  const connected = appState.connections.github || appState.connections.gitlab;
+  const label = connected ? 'Manage repository access' : 'Connect a repository provider';
+  return `<button type="button" class="text-button repository-setup" data-action="open-repository-apps">
+    ${icon('folder-simple')}<span>${label}</span><span aria-hidden="true">→</span>
+  </button>`;
+}
+function openRepositoryApps() {
+  appState.repositorySetup = appState.view;
+  lastFocus = null;
+  if (location.hash !== '#connections') history.pushState(null, '', '#connections');
+  showView('connections', false);
+  const filter = $('#connection-filter');
+  filter.value = 'repositories';
+  filterDirectory();
+  filter.focus({preventScroll:true});
 }
 function draftRepositories() {
   const repos = fleetRepositories();
+  if (!repos.length && !repositoryDirectory().length) {
+    return `<div class="composer-repositories">${repositorySetupAction()}</div>`;
+  }
   const label = repos[0]?.name || 'Choose repositories';
   const names = repos.map(repo => repo.name).join(', ');
   const extra = repos.length > 1 ? `<small>+${repos.length - 1}</small>` : '';
@@ -2937,10 +3030,13 @@ function repositoryName(name) {
 function repositoryRow(repo, policy) {
   const name = esc(repo.name);
   const base = esc(repo.base || 'Repo default');
+  const provider = repositoryProvider(repo);
+  const host = provider === 'gitlab' ? 'gitlab.com' : 'github.com';
+  const providerName = repoProviderNames[provider];
   const permission = policy && repo.name === 'agentsfleet/platform-images' ? '<p>Write access</p>' : '';
   return `<li class="repo-row"><details><summary class="summary-row">${icon('folder-simple')}${overflowLabel(repo.name)}${icon('caret-right')}</summary>
     <div class="summary-detail"><p>Base branch · ${base}</p>${permission}
-    <a href="https://github.com/${name}" target="_blank" rel="noopener noreferrer" aria-label="Open ${name} on GitHub">Open on GitHub</a></div>
+    <a href="https://${host}/${name}" aria-label="Open ${name} on ${providerName}">Open on ${providerName}</a></div>
   </details></li>`;
 }
 function summaryFold(label, glyph, body, kind, count = '') {
@@ -2954,10 +3050,10 @@ function repositoriesSection(view) {
     : view === 'activity' ? summaryFact('paperclip','2 attached files','<ul class="summary-attachments" role="list"><li>launch-brief.md</li><li>mobile-reference.png</li></ul>') : '';
   const repos = fleetRepositories(view);
   const action = repos.length ? 'Manage repositories and branches' : 'Add repositories';
-  const manage = `<button type="button" class="summary-row summary-add-action" aria-label="${action}" data-action="choose-repos" aria-haspopup="dialog">
+  const manage = !repos.length && !repositoryDirectory().length ? repositorySetupAction() : `<button type="button" class="summary-row summary-add-action" aria-label="${action}" data-action="choose-repos" aria-haspopup="dialog">
     ${icon('git-branch')}<span>${repos.length ? '<span class="manage-prefix">Manage </span>repos<span class="manage-long">itories</span> and branches' : action}</span>${icon('caret-right')}</button>`;
   const issue = appState.restricted[view]?.has('github') ? 'GitHub is restricted for this fleet.'
-    : !appState.connections.github && repos.length ? 'Connect GitHub in Apps & tools to use these repositories.' : '';
+    : repos.some(repo => !appState.connections[repositoryProvider(repo)]) ? 'Reconnect the repository provider in Apps & tools.' : '';
   const policy = view === 'conversation' || view === 'scheduled';
   const extra = policy && !repos.some(repo => repo.name === 'agentsfleet/platform-images') ? repositorySources() : '';
   const links = view === 'linkwarden-restore' ? exampleDomainPages.slice(0,1)
@@ -2971,21 +3067,24 @@ function repositoriesSection(view) {
 const repoDone = '<div class="modal-actions"><button class="primary" type="submit">Done</button></div>';
 function openRepositoryDirectory() {
   const repos = fleetRepositories();
-  const selected = repos.map(repo => repo.name);
-  const connected = appState.connections.github;
-  const options = connected ? [...new Set([...selected, ...orgRepositories])] : selected;
-  const connect = connected ? '' : `<p>Connect GitHub to choose repositories.</p>
-    <button type="button" class="text-button" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>`;
+  const directory = repositoryDirectory();
+  if (!repos.length && !directory.length) { openRepositoryApps(); return; }
+  const selected = repos.map(repositoryKey);
+  const options = repositoryOptions(directory);
+  const showProvider = [...options.values()].some(repo => repositoryProvider(repo) === 'gitlab');
   dialog('Choose repositories', `<form id="repo-form" class="switcher">
-    ${connect}
-    ${connected ? searchField('repo-search', 'Search GitHub repositories') : ''}
-    <ul class="repo-choices">${options.map(name => `<li><label><input type="checkbox" name="repositories" value="${esc(name)}"${selected.includes(name) ? ' checked' : ''}>${esc(name)}</label></li>`).join('')}
+    ${directory.length ? '' : repositorySetupAction()}
+    ${searchField('repo-search', 'Search repositories')}
+    <ul class="repo-choices">${[...options].map(([key, repo]) => `<li><label>
+      <input type="checkbox" name="repositories" value="${esc(key)}"${selected.includes(key) ? ' checked' : ''}>
+      <span>${esc(repo.name)}</span>${showProvider ? `<small class="repository-provider">${repoProviderNames[repositoryProvider(repo)]}</small>` : ''}
+      </label></li>`).join('')}
       <li id="repo-no-matches" class="subtle" role="status" hidden>No matching repositories.</li>
     </ul>
     <div class="modal-actions">
       <span id="repo-count" aria-live="polite">${selected.length} selected</span>
       ${appState.view !== 'empty' ? `<button type="button" data-action="edit-selected-branches"${selected.length ? '' : ' hidden'}>Configure branches</button>` : ''}
-      <button class="primary" type="submit"${options.length && (appState.view === 'empty' || selected.length) ? '' : ' disabled'}>Done</button>
+      <button class="primary" type="submit"${appState.view === 'empty' || selected.length ? '' : ' disabled'}>Done</button>
     </div>
   </form>`);
   const field = $('#repo-search');
@@ -3041,15 +3140,16 @@ function saveFleetRepositories(repos, action) {
   $(selector).outerHTML = draft ? draftRepositories() : repositoriesSection(view);
   const updated = $(selector);
   icons(updated);
-  lastFocus = $(`[data-action="${action}"]`, updated);
+  lastFocus = $(`[data-action="${action}"]`, updated) || $('[data-action="open-repository-apps"]', updated);
   $('#modal').close();
-  lastFocus.focus();
+  lastFocus?.focus({preventScroll:true});
   $('#action-announcement').textContent = action === 'choose-repos' ? 'Repository selection updated.' : 'Base branches updated.';
 }
 function saveRepositorySelection(form) {
   const previous = fleetRepositories();
-  const names = new FormData(form).getAll('repositories');
-  const removed = previous.filter(repo => !names.includes(repo.name));
+  const selected = $$('input[name=repositories]:checked', form);
+  const keys = new Set(selected.map(input => input.value));
+  const removed = previous.filter(repo => !keys.has(repositoryKey(repo)));
   if (appState.view !== 'empty' && removed.length && !form.dataset.confirmed) {
     const message = removed.map(repo => esc(repo.name)).join(', ');
     $('.modal-actions', form).insertAdjacentHTML('beforebegin',
@@ -3058,16 +3158,17 @@ function saveRepositorySelection(form) {
     $('button[type=submit]', form).textContent = 'Confirm removal';
     return;
   }
-  const repos = names.map(name => previous.find(repo => repo.name === name)
-    ?? currentWorkspace().repositories.find(repo => repo.name === name) ?? {name, base:''});
-  const selected = $$('input[name=repositories]:checked', form);
-  saveFleetRepositories(repos.map((repo, i) => ({...repo, base:selected[i].dataset.base ?? repo.base})), 'choose-repos');
+  const options = repositoryOptions();
+  saveFleetRepositories(selected.map(input => {
+    const repo = options.get(input.value);
+    return {...repo, base:input.dataset.base ?? repo.base};
+  }), 'choose-repos');
 }
 
 function filterRepositories(input) {
   const query = input.value.trim().toLowerCase();
   const choices = $$('.repo-choices li:has(input)', input.form);
-  for (const choice of choices) choice.hidden = !$('input', choice).value.toLowerCase().includes(query);
+  for (const choice of choices) choice.hidden = !choice.textContent.toLowerCase().includes(query);
   $('#repo-no-matches').hidden = choices.some(choice => !choice.hidden);
 }
 function fleetLists(view) {
@@ -3153,6 +3254,72 @@ const previewPlatformModel = 'MiniMax M3.1 Flash';
 function previewWorkspaceDefaultModel() {
   return modelPreview.entries.find(entry => entry.id === modelPreview.active)?.model || previewPlatformModel;
 }
+const previewEffort = {
+  'model-6': {levels:['low','high','max'], defaultLevel:'high'},
+  'model-7': {levels:['low','high','max'], defaultLevel:'high'},
+};
+const effortLabels = {low:'Low', high:'High', max:'Max'};
+function modelEffort(view) {
+  const followsRuntime = ['curious-otter','nosy-magpie'].includes(view);
+  const label = appState.models[view] || (view === 'empty' ? previewWorkspaceDefaultModel() : followsRuntime ? '' : previewPlatformModel);
+  const model = modelPreview.entries.find(entry => entry.model === label);
+  const profile = previewEffort[model?.id];
+  if (!profile) return null;
+  const saved = appState.efforts[view];
+  const explicit = saved?.model === model.id && profile.levels.includes(saved.choice);
+  return {model, profile, choice:explicit ? saved.choice : profile.defaultLevel, explicit};
+}
+function effortButton(effort) {
+  if (!effort) return '';
+  const label = effortLabels[effort.choice];
+  return `<button type="button" class="effort-trigger" data-action="choose-effort" aria-haspopup="dialog"
+      aria-label="Reasoning effort" aria-description="${esc(label)}" title="Reasoning effort · ${esc(label)}">
+    <span class="full-effort">Effort · ${esc(label)}</span>
+    <span class="compact-effort">${esc(label)}</span>${icon('caret-down')}
+  </button>`;
+}
+function refreshEffortControl(view) {
+  const control = $('.effort-control');
+  if (!control) return;
+  const effort = modelEffort(view);
+  control.hidden = !effort;
+  control.innerHTML = effortButton(effort);
+  icons(control);
+}
+function openEffortPicker() {
+  const view = appState.view;
+  const effort = modelEffort(view);
+  if (!effort) return;
+  const {model, profile, choice} = effort;
+  const activeEffort = pendingPreviewReply(view)?.effort;
+  const scope = view === 'empty' ? 'Applies from the first run.' : 'Applies to new runs.';
+  dialog('Reasoning effort', `<p class="effort-context" id="effort-model">${esc(model.model)} · ${esc(modelPreview.providers[model.provider].label)}</p>
+    <p class="effort-context subtle" id="effort-scope">${scope}${activeEffort ? ' The current run started with ' + esc(activeEffort) + '.' : ''}</p>
+    <div class="effort-options" role="group" aria-label="Effort choices">
+      ${profile.levels.map(id => `<button type="button" data-action="set-effort" data-effort="${id}" aria-pressed="${id === choice}">
+        <span><strong>${esc(effortLabels[id])}</strong>${id === profile.defaultLevel ? '<small>Default</small>' : ''}</span>
+        ${id === choice ? icon('check-circle') : ''}
+      </button>`).join('')}
+      ${effort.explicit ? '<button type="button" data-action="set-effort" data-effort="default">Use model default</button>' : ''}
+    </div>`);
+  $('#modal').setAttribute('aria-describedby','effort-model effort-scope');
+  $('#modal [aria-pressed="true"]').focus({preventScroll:true});
+}
+function setEffortChoice(choice) {
+  const view = appState.view;
+  const effort = modelEffort(view);
+  if (!effort || (choice !== 'default' && !effort.profile.levels.includes(choice))) return;
+  if (choice === 'default') delete appState.efforts[view];
+  else appState.efforts[view] = {model:effort.model.id, choice};
+  refreshEffortControl(view);
+  lastFocus = $('.effort-trigger');
+  $('#modal').close();
+  $('#action-announcement').textContent = `Reasoning effort set to ${previewRunEffort(view)} for new runs.`;
+}
+function previewRunEffort(view) {
+  const effort = modelEffort(view);
+  return effort && effortLabels[effort.choice];
+}
 function composerModel(view) {
   const followsRuntime = view === 'curious-otter' || view === 'nosy-magpie';
   const inheritsDefault = view === 'empty';
@@ -3161,13 +3328,14 @@ function composerModel(view) {
   const currentLabel = esc(selected || placeholder);
   const models = new Set([previewPlatformModel,...modelPreview.entries.map(entry=>entry.model)]);
   const defaultModel = previewWorkspaceDefaultModel();
+  const effort = modelEffort(view);
   if (inheritsDefault) models.delete(defaultModel);
   return `<span class="model-control">${icon('cpu')}<select class="fleet-model-choice" aria-label="Fleet model" aria-description="${currentLabel}" title="${currentLabel}">
     <button><selectedcontent></selectedcontent></button>
     ${inheritsDefault?`<option value="" data-label="${placeholder}" ${selected===''?'selected':''}>Default<span class="default-model-name"> model · ${esc(defaultModel)}</span></option>`:''}
     ${followsRuntime?`<option value="" disabled hidden ${selected===''?'selected':''}>${placeholder}</option>`:''}
     ${[...models].map(model=>`<option value="${esc(model)}" ${model===selected?'selected':''}>${esc(model)}</option>`).join('')}
-  </select>${icon('caret-down')}</span>`;
+  </select>${icon('caret-down')}</span><span class="effort-control"${effort ? '' : ' hidden'}>${effortButton(effort)}</span>`;
 }
 function connectionFlap(view) {
   if ((view !== 'conversation' && view !== 'linkwarden-restore') || appState.liveUpdates === 'live') return '';
@@ -3712,9 +3880,21 @@ const fleetStarters = [
   {"icon": "git-pull-request", "title": "Watch a pull request", "prompt": "Review GitHub pull requests automatically when they open or update.\n\nInspect your workspace integrations first. Propose a concrete GitHub pull_request trigger and output destination on turn 1, asking only which repository to watch if not named.\n\nReview each pull request head directly from its diff, source, tests, and check results. Report concrete correctness, security, and regression risks with file/line or check evidence. A clean review is a valid result; do not invent findings.\n\nComment only. Do not push code, approve, merge, close, or deploy."},
   {"icon": "users", "title": "Coordinate fleet work", "prompt": "Act as Chief of Staff for my workspace. Inspect the active fleets, connected apps, and MCP servers available right now, propose how you will route incoming requests and post summaries on turn 1, and delegate work cleanly to specialist fleets."},
 ];
+let fleetArrivalSeen = false;
+function firstFleetArrival() {
+  if (fleetArrivalSeen) return false;
+  fleetArrivalSeen = true;
+  const isReload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  try {
+    const key = 'night-watch:new-fleet-seen';
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, '1');
+  } catch { /* The visit is still tracked for this page. */ }
+  return !isReload;
+}
 function emptyView() {
   return `<div class="empty-workspace">
-    ${welcomeScene()}
+    ${welcomeScene({settle:firstFleetArrival()})}
     <div class="empty-content">
       <div class="empty-heading"><h2>New fleet</h2><p>Hi, Indy. What should your agents work on?</p></div>
       ${composer(true)}
@@ -4660,6 +4840,8 @@ const previewConnections = [
     about:'Answer support tickets',keywords:['support','tickets','helpdesk'],hint:'Subscribed fleets can reply on support tickets.'},
   {id:'github',name:'GitHub',icon:'source',account:'agentsfleet',
     about:'Open and review pull requests',keywords:['code','git','repositories','issues'],hint:'Review code and track pull requests.'},
+  {id:'gitlab',name:'GitLab',icon:'git-branch',account:'Engineering',
+    about:'Browse projects and review merge requests',keywords:['code','git','repositories'],hint:'Choose which GitLab projects your fleets can access.'},
   {id:'pushover',name:'Pushover',icon:'bell',account:'Pushover',
     about:'Send alerts to your phone',keywords:['notifications','alerts','mobile'],hint:pushoverHint},
   {id:'slack',name:'Slack',icon:'channels',account:'agentsfleet',
@@ -5139,6 +5321,8 @@ function connectionRow(app) {
     <span class="resource-icon">${icon(app.icon)}</span>
     <div class="resource-copy"><div>${hint ? `<details><summary>${app.name}</summary></details>` : `<strong>${app.name}</strong>`}<p class="app-about">${app.about}</p></div>
       <p class="service-state ${connected ? 'ready' : ''}">${connected ? 'Connected' + (app.account !== app.name ? ' · ' + app.account : '') : 'Not connected'}</p>
+      ${app.id === 'github' && connected && !appState.githubRepositoryAccess
+        ? '<button type="button" class="text-button" data-action="grant-sample-repositories">Grant repository access</button>' : ''}
     </div>
     <button class="secondary" data-toggle-connection="${app.id}" aria-label="${action} ${app.name}">${action}</button>
     ${hint ? `<p class="app-hint">${hint}</p>` : ''}</div>`;
@@ -5182,12 +5366,17 @@ document.addEventListener('click', event=>{
 });
 function connectionsView() {
   const restored = appState.retried;
-  const count = previewConnections.filter(item=>appState.connections[item.id]).length + Number(restored);
+  const origin = appState.repositorySetup;
+  const apps = previewConnections.filter(app => app.id !== 'gitlab' || origin || appState.connections.gitlab);
+  const count = apps.filter(item=>appState.connections[item.id]).length + Number(restored);
   return `<div class="page connections-page">${pageHeading('Apps &amp; tools','Organization connections shared by every workspace. To restrict access for a fleet, open Can access in its Summary.')}
+    ${origin ? `<button type="button" class="text-button repository-return" data-view="${esc(origin)}" data-return-to-repositories>
+      <span aria-hidden="true">←</span> Return to ${origin === 'empty' ? 'New fleet' : 'fleet'}
+    </button>` : ''}
     <div class="connection-tools"><input type="search" id="connection-filter" aria-label="Search apps and MCP servers" placeholder="Search apps &amp; tools">
       <button class="text-button" id="jump-mcp">MCP servers ↓</button></div>
-    <div class="connection-label"><h3>App connections</h3><output id="app-count">${count} of ${previewConnections.length+1} connected</output></div>
-    <section aria-label="Apps" class="app-tiles">${previewConnections.map(connectionRow).join('')}
+    <div class="connection-label"><h3>App connections</h3><output id="app-count">${count} of ${apps.length+1} connected</output></div>
+    <section aria-label="Apps" class="app-tiles">${apps.map(connectionRow).join('')}
       <div class="resource-row" id="app-deploy" role="group" aria-label="Deploy account">
         <span class="resource-icon">${icon('deploy')}</span>
         <div class="resource-copy"><details><summary>Deploy account</summary></details>
@@ -5812,6 +6001,78 @@ function reviewView() {
     <a href="#connections">${icon('app-grid')}Apps &amp; tools</a>
     <a href="#usage">${icon('chart-bar')}Usage</a>
   </nav>
+  <section class="prior-review model-effort-design" aria-labelledby="model-effort-review-title">
+    <h3 id="model-effort-review-title">New fleet and model effort</h3>
+    <p>These samples use the existing New fleet, Conversation, and Apps &amp; tools views.</p>
+    <nav class="review-tour" aria-label="New fleet design examples">
+      <a href="?effort=deepseek#empty">${icon('cpu')}Try the effort picker</a>
+      <a href="?repositories=disconnected#empty">${icon('folder-simple')}Try repository setup</a>
+      <a href="?repositories=no-access#empty">${icon('key')}Try missing repository access</a>
+    </nav>
+    <ul class="review-list">
+      <li>${icon('check-circle')}<div><strong>Guffy’s New fleet arrival · Approved</strong>
+        <p>Guffy’s body aligns with the New fleet heading. The first visit has a 400 ms vertical settle, and refresh shows the resting pose. The full flight is available on replay. Reduced motion shows the resting pose.</p></div></li>
+      <li>${icon('check-circle')}<div><strong>Direct repository action · Approved</strong>
+        <p><b>Connect a repository provider →</b> opens the current workspace’s Apps &amp; tools in this tab. The view shows available Git integrations. Return to New fleet to resume the same draft.</p></div></li>
+      <li>${icon('check-circle')}<div><strong>Repository access states · Approved</strong>
+        <p>Show <b>Manage repository access</b> when an integration has no available repositories. Open the chooser when repositories are available. Keep earlier selections visible if access lapses so users can reconnect or remove them.</p>
+        <p>Show loading while access is checked and <b>Retry</b> if the check fails. Empty search results stay in the chooser.</p></div></li>
+      <li>${icon('check-circle')}<div><strong>Effort picker, run behavior, and docs · Approved</strong>
+        <p>Show effort beside the selected model. Save the choice for the fleet’s new runs. The examples use Fireworks and BlazeInfer DeepSeek V4.1 Flash with a documented High provider default.</p></div></li>
+    </ul>
+
+    <details class="mcp-design-review" open>
+      <summary>Picker behavior</summary>
+      <p>Show the selected level beside the model, including on phones. Show the provider and model inside the picker. List each verified level once.</p>
+      <p>For both DeepSeek routes, show <b>Low</b>, <b>High</b>, and <b>Max</b>. Start new dashboard drafts at <b>High</b>. Label High as the default. After a selection, <b>Use model default</b> clears the override. Existing fleets show their actual saved or inherited level.</p>
+      <p>Keep the model selector available for every model. Show the effort control when the selected route has verified choices. Reset effort on a model change and announce the reset if the user had selected a level.</p>
+      <p>New fleet holds the choice with the draft and saves it on creation. Conversation saves it for future runs and shows <b>Applies to new runs</b>. A message that joins an active run uses the settings captured for that run.</p>
+      <p>Use normal focus order and a labelled picker. Escape returns focus to its trigger. Keep the active choice readable on narrow screens and the message draft intact when the picker closes.</p>
+      <p>Place a save error beside the effort control so it stays visible when the picker closes. Keep the draft and last saved setting. Offer <b>Retry</b> for a failed save.</p>
+      <p>If the route stops accepting a saved level, refresh the choices and show the error beside the control. For example, <b>Max is no longer available for this model.</b> Offer <b>Choose effort</b> and <b>Use model default</b> as explicit recovery actions.</p>
+      <p><a href="https://opencode.ai/docs/models/#variants">OpenCode model variants</a></p>
+    </details>
+
+    <details class="mcp-design-review" open>
+      <summary>From workspace catalog to provider request</summary>
+      <ol>
+        <li><strong>Workspace catalog.</strong> Publish the allowed choices and optional known default with each eligible model. Key the capability by provider, deployed model, and API. Use the same reviewed profile to validate writes and configure the runner.</li>
+        <li><strong>Fleet writes.</strong> Add optional <code>reasoning_effort</code> to Create and Patch Fleet. Save the model and effort in one operation. Explicit <code>default</code> clears the override. On update, omitting effort keeps the saved choice when the model stays the same.</li>
+        <li><strong>Validation.</strong> Confirm explicit effort against the resolved route and its advertised choices. On creation, send the resolved model reference when the user explicitly chooses a level. If the route or supported levels change, ask for a fresh choice before starting a run.</li>
+        <li><strong>Run assignment.</strong> Capture the resolved route and effort in <code>ExecutionPolicy</code> at assignment. Reuse that snapshot for retries and recovery. New scheduled, webhook, and chat runs use the fleet’s saved choice.</li>
+        <li><strong>Guffbolt adapter.</strong> Bind the validated setting to the run’s <code>guffbolt-ai::wire::Connected</code>. The request builder applies it to each model call, including calls after tool results. Existing output limits cover reasoning and the answer together.</li>
+      </ol>
+      <p>For the Fireworks DeepSeek V4.1 Flash route, the proposed catalog entry reports a known default and three explicit levels.</p>
+      <pre><code>{ "reasoning": { "levels": ["low", "high", "max"], "provider_default": "high" } }</code></pre>
+      <p>On Fireworks and BlazeInfer Chat Completions, <b>Max</b> adds <code>"reasoning_effort": "max"</code>. Resolve a cleared override against the configured model first. When the provider supplies the default, omit the field.</p>
+      <p>Future profiles use the fields their API supports. OpenAI Responses and OpenRouter use <code>reasoning.effort</code>. Claude Messages uses <code>output_config.effort</code> for eligible models. Gemini uses a thinking level or budget. Ollama uses <code>think</code>.</p>
+      <p>Offer more controls when their adapters can validate and send them. Enable the explicit variants when eligible runners support the effort field.</p>
+      <p><a href="https://docs.fireworks.ai/api-reference/post-chatcompletions">Fireworks Chat Completions</a> · <a href="https://blazeinfer.ai/docs/guides/reasoning">BlazeInfer reasoning</a> · <a href="../rustd/guffbolt-ai/src/wire/connected/mod.rs">Guffbolt connection</a></p>
+    </details>
+
+    <details class="mcp-design-review" open>
+      <summary>CLI parity</summary>
+      <p>Add <code>--effort &lt;level&gt;</code> to fleet creation and the existing fleet model command.</p>
+      <pre><code>agentsfleet fleet create "Check the latest release" --model &lt;model-ref&gt; --effort max
+agentsfleet fleet model use &lt;fleet-id|@name&gt; &lt;model-ref&gt; --effort low</code></pre>
+      <p>On creation, omitting <code>--effort</code> uses Default. For a saved fleet, <code>--effort default</code> clears the override. Updating effort applies to new runs, and <code>fleet show</code> reports the saved choice.</p>
+      <p><strong>Environment setup.</strong> Add <code>--effort max</code> to <code>platform models default use</code> for the BlazeInfer DeepSeek model in <code>aft-env</code>. Verify Max with <code>platform models default list</code>. Leave the decision model unchanged. These flags are planned.</p>
+      <p>On a platform configured for Max, save High explicitly for a fresh dashboard draft. Include the inherited value in the reset action so users know what will change. The CLI inherits Max when no effort is specified.</p>
+      <p>Use the same server validation as the dashboard. If the selected level is unavailable, the CLI exits with an error and lists the choices for the resolved model. A valid choice saves with the fleet settings or initial message.</p>
+    </details>
+
+    <details class="mcp-design-review" open>
+      <summary>Documentation and verification for release</summary>
+      <ul>
+        <li><strong>Guffbolt.</strong> Add a Reasoning effort section under Connect a provider. Document how to configure supported levels, clear an override, and handle an unsupported choice. Include a request example and link to it from the Guffbolt guide and connection API docs.</li>
+        <li><strong>Dashboard, CLI, and API.</strong> Add the picker to the model guide and <code>--effort</code> to CLI help and reference. Document creation, updates, defaults, recovery, and the run boundary in the architecture and API field descriptions.</li>
+        <li><strong>Verification.</strong> Test the picker, keyboard and phone layouts, model switches, draft recovery, and active runs. Check the outbound request for each shipped route with Default and an explicit level. Cover rejected values, catalog changes, and older fleets.</li>
+      </ul>
+      <p>Proposed user copy</p>
+      <blockquote>Choose Reasoning effort beside the fleet model. New DeepSeek drafts start at High. Your choice applies when the fleet starts a new run.</blockquote>
+      <p><a href="../rustd/guffbolt-ai/README.md#connect-a-provider">Guffbolt provider README</a> · <a href="../rustd/guffbolt/GUIDE.md#1-connect-a-model">Guffbolt guide</a> · <a href="./architecture/models.md">Model architecture</a> · <a href="https://docs.agentsfleet.net/fleets/model-providers">Dashboard model guide</a></p>
+    </details>
+  </section>
   <section class="prior-review" aria-labelledby="delivery-review-title">
     <h3 id="delivery-review-title">File delivery · Approved by Indy</h3>
     <p>Select a filename to save it. You can also attach a file, send it and save it from your message.</p>
@@ -5965,9 +6226,11 @@ function sendMessage() {
     $('#composer-status').textContent='Write a message or attach a file.';
     return;
   }
-  if (view === 'empty' && !appState.connections.github && fleetRepositories().length) {
+  if (view === 'empty' && fleetRepositories().some(repo => !appState.connections[repositoryProvider(repo)]
+    || (repositoryProvider(repo) === 'github' && !appState.githubRepositoryAccess))) {
     const status = $('#composer-status');
-    status.innerHTML = 'Reconnect GitHub to start a fleet with these repositories. <button type="button" class="text-button" data-view="connections" data-service="app-github">Open Apps &amp; tools</button>';
+    status.innerHTML = 'Restore access or remove the unavailable repositories. ' + repositorySetupAction();
+    icons(status);
     status.hidden = false;
     $('#action-announcement').textContent = status.textContent;
     $('button', status).focus();
@@ -6046,9 +6309,11 @@ function sendMessage() {
     delete currentWorkspace().draftRepositories;
     workspaceFleets.push({view:destination, name, address:destination, workspace:appState.workspace});
     appState.models[destination] = appState.models.empty || previewWorkspaceDefaultModel();
+    appState.efforts[destination] = appState.efforts.empty;
     delete appState.models.empty;
+    delete appState.efforts.empty;
     appState.messages[destination] = [entry];
-    entry.reply = {id:0,text:'',status:'running'};
+    entry.reply = {id:0,text:'',status:'running',effort:previewRunEffort(destination)};
     showView(destination);
     $('#message').focus({preventScroll:true});
     anchorPreviewPrompt();
@@ -6069,7 +6334,7 @@ function sendMessage() {
     port.scrollTop = port.scrollHeight;
     return;
   }
-  entry.reply = {id:messages.length,text:'',status:'running'};
+  entry.reply = {id:messages.length,text:'',status:'running',effort:previewRunEffort(destination)};
   messages.push(entry);
   $('.attached-files').replaceChildren();
   closeAddresses();
@@ -6185,7 +6450,7 @@ document.addEventListener('click', e=>{
   }
   if(b.dataset.address){selectAddress(b.dataset.address);return;}
   if(b.dataset.view){
-    if (b.closest('#switch-results') || (b.closest('#modal') && b.dataset.service === 'app-github')) {
+    if (b.closest('#switch-results')) {
       lastFocus = null;
       $('#modal').close();
     }
@@ -6194,6 +6459,9 @@ document.addEventListener('click', e=>{
     if (location.hash !== '#' + view) history.pushState(null, '', '#' + view);
     if (landingTargets.has(view)) openLinkedView();
     else showView(view,true,view);
+    if (b.hasAttribute('data-return-to-repositories')) {
+      $('[data-action="choose-repos"], [data-action="open-repository-apps"]', $('#main'))?.focus({preventScroll:true});
+    }
     if (b.hasAttribute('data-open-preview-turn')) anchorPreviewPrompt();
     if (b.matches('.fleet-row')) {
       const marker = $(`.fleet-row[data-view="${CSS.escape(b.dataset.view)}"] .fleet-light`);
@@ -6419,12 +6687,19 @@ document.addEventListener('click', e=>{
     case 'rename-fleet':editChatName();break;
     case 'saved-memories':openSavedMemories();break;
     case 'replay-workspace-setup':
-    case 'replay-flight':
-      for (const animation of (b.closest('.watch-sky') || $('.workspace-opening-art')).getAnimations({subtree: true})) {
+    case 'replay-flight': {
+      const scene = b.closest('.watch-sky') || $('.workspace-opening-art');
+      const flight = b.closest('.empty-workspace') && $('.flight', scene);
+      if (flight) {
+        delete flight.dataset.arrival;
+        flight.dataset.replaying = '';
+      }
+      for (const animation of scene.getAnimations({subtree: true})) {
         animation.currentTime = 0;
         animation.play();
       }
       break;
+    }
     case 'theme-toggle':case 'appearance':document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';closeMenus();if(action==='appearance')$('#account-toggle').focus();break;
     case 'close':case 'close-modal':$('#modal').close();break;
     case 'send-message':sendMessage();break;
@@ -6463,7 +6738,11 @@ document.addEventListener('click', e=>{
       if (!inputs.length) { $('input[name=repositories]', form)?.focus(); break; }
       const repoFields = Array.from(form.children);
       const pane = document.createElement('div');
-      pane.innerHTML = inputs.map(input => branchOption({name:input.value, base:input.dataset.base ?? fleetRepositories().find(r => r.name === input.value)?.base ?? ''})).join('') +
+      const options = repositoryOptions();
+      pane.innerHTML = inputs.map(input => {
+        const repo = options.get(input.value);
+        return branchOption({...repo, base:input.dataset.base ?? repo.base});
+      }).join('') +
         '<div class="modal-actions"><button type="button" class="primary">Done</button></div>';
       repoFields.forEach(el => el.hidden = true);
       form.append(pane);
@@ -6482,6 +6761,18 @@ document.addEventListener('click', e=>{
       break;
     }
     case 'choose-repos': openRepositoryDirectory(); break;
+    case 'choose-effort': openEffortPicker(); break;
+    case 'set-effort': setEffortChoice(b.dataset.effort); break;
+    case 'open-repository-apps': openRepositoryApps(); break;
+    case 'grant-sample-repositories': {
+      appState.githubRepositoryAccess = true;
+      $('#app-github').outerHTML = connectionRow(previewConnections.find(app => app.id === 'github'));
+      icons($('#app-github'));
+      filterDirectory();
+      $('#app-github').focus({preventScroll:true});
+      $('#action-announcement').textContent = 'Repository access granted in this sample.';
+      break;
+    }
     case 'configure-branches': openBranchOptions(); break;
     case 'confirm-resource':
       if(appState.pendingResource==='schedule')scheduleFor().state='cancelled';
@@ -6617,9 +6908,9 @@ document.addEventListener('submit',e=>{
   if (e.target.id === 'repo-form') return saveRepositorySelection(e.target);
   if (e.target.id === 'branch-options') {
     const rows = $$('.branch-option', e.target);
-    const repos = fleetRepositories().map(({name}, index) => {
+    const repos = fleetRepositories().map((repo, index) => {
       const input = $('input', rows[index]);
-      return {name, base:input.disabled ? $('select', rows[index]).value : input.value};
+      return {...repo, base:input.disabled ? $('select', rows[index]).value : input.value};
     });
     return saveFleetRepositories(repos, 'configure-branches');
   }
@@ -6664,7 +6955,14 @@ document.addEventListener('change',e=>{
   }
   if(e.target.matches('.fleet-model-choice')) {
     const picker = e.target;
+    const hadOverride = modelEffort(appState.view)?.explicit;
     appState.models[appState.view] = picker.value;
+    delete appState.efforts[appState.view];
+    refreshEffortControl(appState.view);
+    if (hadOverride) {
+      const next = previewRunEffort(appState.view);
+      $('#action-announcement').textContent = next ? `Reasoning effort reset to ${next}.` : 'Reasoning effort cleared for this model.';
+    }
     const selected = picker.selectedOptions[0];
     picker.title = selected.dataset.label || selected.text;
     picker.setAttribute('aria-description', picker.title);
@@ -7009,9 +7307,13 @@ $('#action-notice').addEventListener('focusin',pauseActionNotice);
 $('#action-notice').addEventListener('focusout',()=>setTimeout(scheduleNoticeDismiss,0));
 document.addEventListener('animationend', event => {
   if (event.animationName === 'fleet-selection-ring') delete event.target.dataset.picked;
+  if (event.animationName === 'fly-in' && event.target.matches('.empty-workspace .flight')) delete event.target.dataset.replaying;
 });
 const pickMotion = matchMedia('(prefers-reduced-motion:no-preference) and (forced-colors:none)');
-pickMotion.addEventListener('change', () => $$('.fleet-light[data-picked]').forEach(node => delete node.dataset.picked));
+pickMotion.addEventListener('change', () => {
+  $$('.fleet-light[data-picked]').forEach(node => delete node.dataset.picked);
+  $$('.empty-workspace .flight[data-replaying]').forEach(node => delete node.dataset.replaying);
+});
 const phoneLayout=matchMedia('(max-width:680px)');
 const wideSidebar=matchMedia('(min-width:64rem)');
 let sidebarPreference = null;

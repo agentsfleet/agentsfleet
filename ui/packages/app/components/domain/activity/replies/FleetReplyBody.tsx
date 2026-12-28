@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext } from "react";
+import { use, useContext } from "react";
 import { QuestionEchoMessage } from "../../approvals/FleetQuestionPresentation";
 import type { MessageState } from "@assistant-ui/react";
 import { FLEET_OUTCOME_CLASS } from "../messages/FleetFailedOutcome";
@@ -94,7 +94,8 @@ export function FleetReply({message, senderLabel, status}: {message: MessageStat
 function useReplyPresentation(message: MessageState, status: string) {
   const showQuestionInGate = useContext(QuestionEchoMessage) === message.id;
   const turnId = message.id.endsWith(REPLY_ID_SUFFIX) ? message.id.slice(0, -REPLY_ID_SUFFIX.length) : message.id;
-  const previous = useContext(RetryHistory).get(turnId);
+  // Only failed rows can be retired by a retry. Keep saved answers off this subscription.
+  const previous = status === STATUS_AGENT_ERROR ? use(RetryHistory).get(turnId) : undefined;
   const errored = status === STATUS_AGENT_ERROR && !previous;
   const running = message.status?.type === STATUS_RUNNING;
   const recovering = readReplyRecovering(message);

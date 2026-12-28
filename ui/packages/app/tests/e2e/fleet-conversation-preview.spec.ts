@@ -15,6 +15,29 @@ test("a new fleet uses its override and the next draft starts at workspace defau
   await expect(picker).toHaveValue("");
 });
 
+test("the DeepSeek picker starts at High and clears a saved level on model change", async ({page}) => {
+  await page.goto(prototype("empty"));
+  const models = page.getByLabel("Fleet model", {exact: true});
+  const effort = page.getByRole("button", {name: "Reasoning effort", exact: true});
+  await models.selectOption("DeepSeek V4.1 Flash");
+  await expect(effort).toHaveAccessibleDescription("High");
+  await effort.click();
+  const choices = page.getByRole("group", {name: "Effort choices"});
+  await expect(choices.getByRole("button")).toHaveCount(3);
+  await expect(choices.getByRole("button", {pressed: true})).toContainText("High");
+  await choices.getByRole("button", {name: "Max"}).click();
+  await expect(effort).toHaveAccessibleDescription("Max");
+  await models.selectOption("DeepSeek V4.1 Flash 1214");
+  await expect(effort).toHaveAccessibleDescription("High");
+  await effort.click();
+  await choices.getByRole("button", {name: "Low"}).click();
+  await effort.click();
+  await choices.getByRole("button", {name: "Use model default"}).click();
+  await expect(effort).toHaveAccessibleDescription("High");
+  await models.selectOption("GPT-4.1");
+  await expect(effort).toHaveCount(0);
+});
+
 test("a tool failure remains in the details while the fleet is thinking", async ({page}) => {
   const example = new URL(prototype("chat-running"));
   example.searchParams.set("tool-retry", "1");

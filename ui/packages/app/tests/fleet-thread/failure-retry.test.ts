@@ -1,5 +1,6 @@
 import { threadElement, clientUser, ev, mockStream, renderThread, postSteerMock, SUBJECT, WS, ZID, FLEET_NAME } from "./harness";
 import { retryOutcomes, useRetryHistory } from "@/components/domain/conversation/thread/useRetryHistory";
+import * as markdown from "@/components/domain/shared/chat/FleetMarkdown";
 import {FleetThread} from "@/components/domain/conversation/thread/FleetThread";
 import {createElement} from "react";
 import { ACCEPTED, OPERATION_ID, UNAVAILABLE, composerInput, heldRefusal, operationIdOf, send } from "./steer-helpers";
@@ -236,6 +237,41 @@ it("keeps archived failure history readable without offering replay or a compose
   expect(screen.queryByRole("button", {name: RETRY})).toBeNull();
   expect(screen.queryByRole("textbox", {name: "Message your fleet…"})).toBeNull();
   expect(postSteerMock).not.toHaveBeenCalled();
+});
+
+it("streams a retry without rendering earlier answers again and retires the failure only after recovery", () => {
+  const failed = ev({id: "original", actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error",
+    reply: "Partial result", outcome: OUTCOME.FAILED});
+  const history = Array.from({length: 20}, (_, i) => ev({id: `saved-${i}`, role: "assistant", actor: "fleet", reply: `Saved **result** ${i}`}));
+  const retry = ev({id: "retry", actor: ACTOR, role: "user", text: REQUEST, status: "received"});
+  const workTurns = [...history, failed, retry];
+  const key = JSON.stringify(["fleet-retries", WS, ZID, SUBJECT]);
+  const paint = vi.spyOn(markdown, "FleetReplyMarkdown");
+  try {
+    sessionStorage.setItem(key, JSON.stringify([[failed.id, retry.id]]));
+    mockStream(workTurns);
+    const view = renderThread();
+    expect(screen.getAllByText("result")).toHaveLength(history.length);
+    paint.mockClear();
+    for (let i = 1; i <= 20; i++) {
+      mockStream([...history, failed, {...retry, reply: "word ".repeat(i)}], {workTurns});
+      view.rerender(threadElement());
+    }
+    expect(paint.mock.calls.length).toBeGreaterThan(0);
+    expect(paint.mock.calls.every(([props]) => props.turnId === retry.id)).toBe(true);
+    const completed = {...retry, status: "processed" as const, reply: "Final result"};
+    mockStream([...history, failed, {...completed, replyRecovering: true}]);
+    view.rerender(threadElement());
+    expect(screen.getByRole("alert")).toBeTruthy();
+    mockStream([...history, failed, completed]);
+    view.rerender(threadElement());
+    expect(screen.getByText("Previous attempt stopped — retried and succeeded below")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(paint.mock.calls.some(([props]) => props.turnId.startsWith("saved-"))).toBe(false);
+  } finally {
+    paint.mockRestore();
+    sessionStorage.removeItem(key);
+  }
 });
 
 it("retires only an explicitly retried failure on processed, including after a reload in this tab", async () => {

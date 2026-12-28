@@ -94,11 +94,10 @@ export function FleetThread(props: FleetThreadProps) {
 
 function OwnedFleetThread(props: FleetThreadProps) {
   const {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed, hasEarlier, retries} = useThreadRuntime(props);
-  const turnStop = useTurnStop(props.workspaceId, props.fleetId, stream.turns, stream.reconcileRows);
+  const {workTurns, connectionStatus} = stream;
+  const turnStop = useTurnStop(props.workspaceId, props.fleetId, workTurns, stream.reconcileRows);
   const openFleet = useOpenFleet(props.workspaceId, props.fleetId);
-  const {connectionStatus} = stream;
   const durableTaskSubject = stream.connectionStatus === CONNECTION_STATUS.REVOKED ? null : subject;
-  const {workTurns} = stream;
   const work = useMemo(() => <DurableTaskPanel lists={props.lists} approvalsInChat workspaceId={props.workspaceId} fleetId={props.fleetId}
     subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} readOnly={props.archived} />, [props.lists, props.sources, props.workspaceId, props.fleetId, durableTaskSubject, stream.durableTasksSeq, workTurns, props.archived]);
   return (
@@ -143,7 +142,7 @@ function useThreadRuntime(props: FleetThreadProps) {
   const names = useMemo(() => senderNamesFrom(subject, senderNames), [subject, senderNames]);
   const ledger = useFleetPendingSends({ subject, workspaceId, fleetId });
   // Stable registry methods keep delivery independent of streamed frames.
-  const retries = useRetryHistory(workspaceId, fleetId, subject, stream.turns);
+  const retries = useRetryHistory(workspaceId, fleetId, subject, stream.workTurns);
   const delivery = useMessageDelivery({
     retryAccepted: retries.accepted,
     workspaceId,
@@ -172,7 +171,7 @@ function useThreadRuntime(props: FleetThreadProps) {
   const adapters = useMemo(() => ({attachments: new FileAttachmentAdapter()}), []);
   // Queueing permits another send while this viewer's newest reply runs.
   const queue = useFleetSteerQueue(onNew, runtimeRef);
-  const isRunning = useMemo(() => reportsOwnRun(stream.turns, subject), [stream.turns, subject]);
+  const isRunning = useMemo(() => reportsOwnRun(stream.workTurns, subject), [stream.workTurns, subject]);
   const adapter = useMemo(
     () => ({ isDisabled: archived, isRunning, messages, convertMessage, onNew, queue, adapters,
       hasEarlier: history.hasEarlier, onLoadEarlier: history.load }),
