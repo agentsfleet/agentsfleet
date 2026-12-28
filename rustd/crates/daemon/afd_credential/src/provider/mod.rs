@@ -2,14 +2,14 @@
 //!
 //! A saved reference names either the platform default or one of the tenant's
 //! own registry entries. Resolving it ([`Providers::resolve_reference`], and
-//! [`Providers::resolve_observed`] for the run path) takes three steps, and
-//! only the middle one touches the vault:
+//! [`Providers::resolve_observed`] for the run path) takes one lock-free MVCC
+//! query followed by local decryption and vetting:
 //!
 //! ```text
-//!   row      = read(reference)     ← the priced model, the credential's name,
-//!                                    the saved settings; no ciphertext
-//!   body     = open(row.credential)  ← the vault, one statement
-//!   resolved = vet(body) + key rule  ← pure: the provider, the key, the endpoint
+//!   row      = resolve(reference)   ← one autocommit query: priced model,
+//!                                     saved settings, kind, sealed envelope
+//!   body     = open_stored(row)     ← local AES-GCM open after kind check
+//!   resolved = vet(body) + key rule ← pure: the provider, the key, the endpoint
 //! ```
 //!
 //! The platform default is the one reference a replica may answer from memory:

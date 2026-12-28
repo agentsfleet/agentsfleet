@@ -214,16 +214,17 @@ impl Lane {
     }
 }
 
-/// Calls of the statement that opens a vault row.
+/// Calls of a statement that reads a vault row's sealed envelope without
+/// locking or writing it (either a direct vault read or a lock-free provider
+/// resolution).
 fn secret_reads(ran: &Ran) -> u64 {
-    // The vault's one read of a row's envelope: it names the sealed key and
-    // the ciphertext from `vault.secrets` by workspace and name, and no other
-    // statement does both without taking a lock or writing.
     ran.statements()
         .iter()
         .filter(|(query, _)| {
-            query.contains("secret_ciphertext, secret_tag, kek_version")
-                && query.contains("FROM vault.secrets")
+            query.contains("secret_ciphertext")
+                && query.contains("secret_tag")
+                && query.contains("kek_version")
+                && query.contains("vault.secrets")
                 && !query.contains("FOR UPDATE")
                 && !query.contains("INSERT")
                 && !query.contains("UPDATE vault.secrets")
@@ -237,3 +238,6 @@ mod cases;
 
 #[path = "test_integration_platform_key_cache/window.rs"]
 mod window;
+
+#[path = "test_integration_platform_key_cache/resolve_cost.rs"]
+mod resolve_cost;

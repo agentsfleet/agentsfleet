@@ -101,9 +101,10 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
     let acquires = chat.fixtures.database.acquires() - acquires_before;
 
     assert_follow_up_payload(&answer, &follow_up_id);
-    // `load_assignment_context` runs 5 DB reads on 1 shared connection and `Runs::issue`
-    // reuses its transaction connection to arm `ExpiryReaper`, dropping total `assign_selected`
-    // api checkouts to 9 while keeping SQL count at 21.
+    // `load_assignment_context` runs 5 DB reads on 1 shared connection, `Runs::issue`
+    // reuses its transaction connection to arm `ExpiryReaper`, and lock-free provider
+    // resolution reads metadata + sealed envelope in 1 MVCC query (down from 4 + 4 tx
+    // control RTs), keeping `assign_selected` at 9 api checkouts and 18 SQL statements.
     assert_eq!(
         acquires,
         9,
@@ -111,7 +112,7 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
         ran.total(),
         ran.statements()
     );
-    assert_eq!(ran.total(), 21, "{:?}", ran.statements());
+    assert_eq!(ran.total(), 18, "{:?}", ran.statements());
 
     owner.close().await;
     chat.fixtures.cleanup().await;
