@@ -232,6 +232,7 @@ fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {
             tenant_id: checked.billed.tenant_id.clone(),
             turn_id: acquired.turn_id.clone(),
             actor: acquired.actor.clone(),
+            addressed: acquired.addressed,
             posture: checked.billed.posture.as_str().to_owned(),
             provider: checked.billed.provider.to_string(),
             model: checked.billed.model.to_string(),

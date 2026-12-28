@@ -81,7 +81,7 @@ export function FleetSteerRowFixture({report}: {report: boolean}) {
     const handoff = rowToTurn({...SCHEDULE_TURN, fleet_id: recipientId,
       turn_id: "0199a801-1000-7000-8000-0000000000e1", actor: `fleet:${senderId}`, event_type: "chat",
       status: report ? "processed" : "queued", created_at: "2026-11-04T03:32:00Z", updated_at: "2026-11-04T03:33:00Z",
-      request_json: JSON.stringify({message: `[from fleet ${sender}, fleet_id ${senderId}; answer with fleet_steer to that id]\n${words}`,
+      request_json: JSON.stringify({message: `[from fleet ${sender}, fleet_id ${senderId}; use fleet_steer to that id for answers or follow-ups only, skip acknowledgments]\n${words}`,
         sender_fleet_id: senderId, sender_fleet_name: sender, sender_event_id: "0199a801-1000-7000-8000-0000000000e0"}),
       ...(report ? {wall_ms: 2000, tool_calls: {calls: [{call_id: "2:1", name: "fleet_activity",
         status: "succeeded", arguments: {fleet_id: senderId}, duration_ms: 53, output_head: "Check completed", output_line_count: 1}]}} : {}),

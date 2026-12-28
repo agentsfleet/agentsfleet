@@ -24,6 +24,8 @@ pub struct Installed {
     pub name: String,
     /// The workspace model its runs resolve.
     pub model_ref: String,
+    /// Effort selected on this fleet for the next run.
+    pub reasoning_effort: Option<af_wire::reasoning::Effort>,
     /// Where its HTTP tools may reach.
     pub http_egress: HttpEgress,
     /// Whether its HTTP tools may also reach the package registries.
@@ -79,6 +81,7 @@ pub(crate) struct FleetWithSession {
     pub(crate) status: String,
     pub(crate) name: String,
     pub(crate) tenant_model_id: Option<Uuid7>,
+    pub(crate) reasoning_effort: Option<String>,
     pub(crate) http_egress: String,
     pub(crate) package_domains: bool,
 }
@@ -95,10 +98,18 @@ impl FleetWithSession {
             || afd_credential::provider::PLATFORM_MODEL_REF.to_owned(),
             String::from,
         );
+        let reasoning_effort = self
+            .reasoning_effort
+            .as_deref()
+            .map(|value| {
+                af_wire::reasoning::Effort::parse(value).ok_or(ErrorKind::FleetRowUnreadable)
+            })
+            .transpose()?;
         Ok(Some(Installed {
             workspace_id: self.workspace_id,
             name: self.name,
             model_ref,
+            reasoning_effort,
             http_egress,
             package_domains: self.package_domains,
         }))
@@ -114,6 +125,7 @@ impl FleetWithSession {
             status: sql::FLEET_STATUS_ACTIVE.to_owned(),
             name: "Support triage".to_owned(),
             tenant_model_id: None,
+            reasoning_effort: None,
             http_egress: HttpEgress::Restricted.as_str().to_owned(),
             package_domains: false,
         }
@@ -168,6 +180,18 @@ mod tests {
 
         let unreadable = FleetWithSession {
             http_egress: "allow_all".to_owned(),
+            ..FleetWithSession::active(workspace())
+        };
+        assert_eq!(
+            unreadable.install().err().map(|refused| refused.code()),
+            Some(af_core::error_code::INTERNAL_DB_QUERY)
+        );
+    }
+
+    #[test]
+    fn an_unknown_saved_effort_refuses_to_install_the_fleet() {
+        let unreadable = FleetWithSession {
+            reasoning_effort: Some("unknown-level".to_owned()),
             ..FleetWithSession::active(workspace())
         };
         assert_eq!(

@@ -21,6 +21,7 @@ fn blank(kind: &str) -> DetailRow {
         fleet_name: None,
         fleet_status: None,
         tenant_model_id: None,
+        reasoning_effort: None,
         http_egress: None,
         package_domains: None,
         resource_version: None,
@@ -57,6 +58,7 @@ fn fleet_row() -> DetailRow {
         fleet_name: Some("alpha".to_owned()),
         fleet_status: Some("active".to_owned()),
         tenant_model_id: Some(id(2)),
+        reasoning_effort: Some("high".into()),
         http_egress: Some("restricted".to_owned()),
         package_domains: Some(true),
         resource_version: Some(3),
@@ -101,6 +103,7 @@ fn decode_assembles_fleet_triggers_restrictions_and_repositories() {
 
     let detail = decode(vec![fleet_row(), trigger, restriction, repository]).expect("decodes");
     assert_eq!(detail.fleet.id, id(1));
+    assert_eq!(detail.fleet.reasoning_effort.as_deref(), Some("high"));
     assert_eq!(detail.triggers.len(), 1);
     assert_eq!(
         detail.triggers.first().expect("trigger").trigger_type,

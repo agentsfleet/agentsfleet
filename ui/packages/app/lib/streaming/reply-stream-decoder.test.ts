@@ -28,6 +28,76 @@ describe("ReplyStreamDecoder", () => {
     expect(decoder.needsFinalReply).toBe(false);
   });
 
+  it("drains pending reasoning before the first answer without waiting for another batch", () => {
+    vi.useFakeTimers();
+    const {decoder, deltas} = collect();
+    decoder.write("one", "reasoning");
+    decoder.write("two", "reasoning");
+    decoder.write("answer", "answer");
+    expect(deltas).toEqual([
+      {answer: "", reasoning: "one", thinking: true},
+      {answer: "", reasoning: "two", thinking: true},
+      {answer: "answer", reasoning: "", thinking: false},
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("counts time already spent waiting for more text toward the render interval", () => {
+    vi.useFakeTimers();
+    const {decoder, deltas} = collect();
+    vi.advanceTimersByTime(100);
+    decoder.answerRendered(0);
+    decoder.write("a", "answer");
+    vi.advanceTimersByTime(40);
+    decoder.write("b", "answer");
+    vi.advanceTimersByTime(9);
+    expect(deltas).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(deltas[1]?.answer).toBe("b");
+    vi.advanceTimersByTime(250);
+    decoder.write("c", "answer");
+    decoder.write("d", "answer");
+    vi.advanceTimersByTime(0);
+    expect(deltas[2]?.answer).toBe("cd");
+  });
+
+  it("adjusts a pending answer when the previous render finishes", () => {
+    vi.useFakeTimers();
+    const {decoder, deltas} = collect();
+    decoder.write("a", "answer");
+    decoder.write("b", "answer");
+    vi.advanceTimersByTime(30);
+    decoder.answerRendered(1);
+    vi.advanceTimersByTime(89);
+    expect(deltas).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(deltas[1]?.answer).toBe("b");
+    decoder.write("c", "answer");
+    vi.advanceTimersByTime(4);
+    decoder.answerRendered(2);
+    vi.advanceTimersByTime(11);
+    expect(deltas).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(deltas[2]?.answer).toBe("c");
+  });
+
+  it("does not carry fast pacing into an answer React has yet to commit", () => {
+    vi.useFakeTimers();
+    const {decoder, deltas} = collect();
+    decoder.write("a", "answer");
+    vi.advanceTimersByTime(1);
+    decoder.answerRendered(1);
+    decoder.write("b", "answer");
+    vi.advanceTimersByTime(3);
+    expect(deltas[1]?.answer).toBe("b");
+    decoder.write("c", "answer");
+    decoder.answerRendered(1);
+    vi.advanceTimersByTime(49);
+    expect(deltas).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(deltas[2]?.answer).toBe("c");
+  });
+
   it("stops accepting bytes after a transport gap or completion", async () => {
     vi.useFakeTimers();
     const { decoder, deltas } = collect();
@@ -95,17 +165,21 @@ describe("ReplyStreamDecoder", () => {
     vi.advanceTimersByTime(1);
     expect(deltas[1]?.answer).toBe("b");
 
-    // This faster commit restores ordinary batching even for a large answer.
+    // Five milliseconds of work allows a new answer every twenty milliseconds.
     vi.advanceTimersByTime(5);
     decoder.answerRendered(1);
     decoder.answerRendered(2);
     decoder.write("x".repeat(12000), "answer");
-    vi.advanceTimersByTime(50);
+    vi.advanceTimersByTime(14);
+    expect(deltas).toHaveLength(2);
+    vi.advanceTimersByTime(1);
     expect(deltas).toHaveLength(3);
     vi.advanceTimersByTime(8);
     decoder.answerRendered(12002);
     decoder.write("c", "answer");
-    vi.advanceTimersByTime(50);
+    vi.advanceTimersByTime(23);
+    expect(deltas).toHaveLength(3);
+    vi.advanceTimersByTime(1);
     expect(deltas[3]?.answer).toBe("c");
     await decoder.finish();
   });
@@ -123,7 +197,7 @@ describe("ReplyStreamDecoder", () => {
     expect(deltas[1]?.answer).toBe("b");
     vi.advanceTimersByTime(300);
     decoder.write("c", "answer");
-    vi.advanceTimersByTime(50);
+    vi.advanceTimersByTime(0);
     expect(deltas[2]?.answer).toBe("c");
     decoder.write("d", "answer");
     await decoder.finish();

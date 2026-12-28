@@ -12,7 +12,7 @@ describe("FleetThread — role rendering: row kinds and badges", () => {
       ev({
         role: "user",
         actor: `fleet:${senderId}`,
-        text: `[from fleet bob, fleet_id ${senderId}; answer with fleet_steer to that id]\nThe check passed.`,
+        text: `[from fleet bob, fleet_id ${senderId}; use fleet_steer to that id for answers or follow-ups only, skip acknowledgments]\nThe check passed.`,
       }),
     ]);
     renderThread();

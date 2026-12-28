@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-24
+verified: 2026-12-28
 executable: false
 ---
 
@@ -153,13 +153,41 @@ A foreign key ensures the profile belongs to the same model. Catalogue imports r
 
 ### Changing a fleet's model
 
-Use the model picker in the fleet's header or run `agentsfleet fleet model use <FLEET_ID> <MODEL_REF>`.
+Use the model picker beside the message field or run `agentsfleet fleet model use <FLEET_ID> <MODEL_REF>`.
 The next run uses the new model.
 A run already in progress keeps the model and billing rules it received at assignment.
 
 The dashboard and the command both send `PATCH /v1/workspaces/{workspace_id}/fleets/{fleet_id}` with `model_ref`.
 The daemon records one `model_changed` turn when the reference changes.
 If the model is ineligible, the daemon returns `409 UZ-FLEET-005` and leaves the fleet unchanged.
+
+### Choosing reasoning effort
+
+Use **Reasoning effort** beside the model in New fleet or a fleet conversation. The picker shows choices from the existing workspace model list. The Fireworks and BlazeInfer DeepSeek V4.1 Flash deployments expose Low, High and Max.
+
+A draft or CLI create without a selected effort inherits the model default. Both deployments document High as their default. The shared development platform model is set to Max by the development setup skill.
+
+Use `agentsfleet fleet create "<MESSAGE>" --model <MODEL_REF> --effort max` to set the effort on creation. Use `agentsfleet fleet model use <FLEET_ID> <MODEL_REF> --effort default` to clear a saved override. Copy the model reference from the workspace model list.
+
+The fleet stores the requested level. Switching models clears that preference unless the same update sets another level. Before each interactive, scheduled or webhook turn, the daemon checks the preference against the selected deployment.
+
+The daemon uses a supported fleet preference first, then a supported shared platform setting. When neither applies, the request omits effort and the provider chooses its default. A subagent assigned a different model uses that model's settings.
+
+The assigned run carries the selected level in `ExecutionPolicy.reasoning_effort`. Conversation requests and tool follow-ups use that level. Context summaries and task evidence omit it.
+
+The runner checks the encoder before starting a sandbox. If only the effort is unsupported, the runner clears it and checks admission again locally.
+
+If a requested level is unavailable, the conversation and CLI show a short note with the answer, such as “Medium is unavailable. Used model default (High).” The note omits the level when the provider default is unknown.
+
+The fleet keeps your preference for future runs. The note appears only when a turn uses a fallback.
+
+The runner returns `effort_fallback` with the requested level and an optional `default_level`. The turn completion, history and detail endpoints carry it separately from the answer text. Remote provider failures and invalid CLI spellings still surface as errors.
+
+The profile must match the provider, model identifier and endpoint. A workspace key on the same reviewed deployment uses the same choices. Custom endpoints without a profile offer no selector.
+
+An operator must clear the active platform effort before saving an inference route that cannot use it.
+
+[Provider request encoding](../../rustd/guffbolt-ai/README.md#reasoning-effort) describes the wire fields.
 
 ## Limits
 

@@ -112,6 +112,7 @@ async fn settle_chat_report_turn(case: &super::super::fixture::Case, report_turn
         .expect("issue")
         .expect("chat run issued");
     let chat_report = ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: None,

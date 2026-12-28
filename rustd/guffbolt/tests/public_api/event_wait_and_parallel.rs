@@ -67,6 +67,7 @@ impl Conversation for ParallelConv<'_> {
             tools,
             cache_key: "parallel",
             max_output_tokens: None,
+            reasoning_effort: None,
             single_attempt: false,
         }
     }

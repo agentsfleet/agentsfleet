@@ -1,10 +1,10 @@
-import type { AppendMessage } from "@assistant-ui/react";
-import type { WorkspaceModel } from "@/lib/api/workspace-models";
+import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
+import type { Effort, WorkspaceModel } from "@/lib/api/workspace-models";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { FLEET_DETAIL, FLEET_ID, MODEL, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { EFFORT_MODEL, FLEET_DETAIL, FLEET_ID, MODEL, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { SEND_LABEL, UUID_V7 } from "@/tests/fleet-thread/steer-copy";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
 import { DIRECT_FILES_UNAVAILABLE } from "@/lib/api/message-files";
@@ -12,7 +12,7 @@ import { registerBrowserTokenSource, reloadBrowserApiConfig } from "@/lib/auth/b
 import * as fleetClient from "@/lib/api/fleet-client";
 import { NewFleetChat } from "./NewFleetChat";
 import { draftKey, newFleetDrafts, NewFleetDraftStore } from "./new-fleet-drafts";
-import { useFleetCreation } from "./useFleetCreation";
+import { useFleetCreation, type FleetCreation, type FleetCreationOptions } from "./useFleetCreation";
 import { useNewFleetModels } from "./use-new-fleet-models";
 
 const viewer = vi.hoisted(() => ({isLoaded: true, isSignedIn: true, userId: "alice"}));
@@ -28,6 +28,7 @@ vi.mock("@/lib/streaming/operation-id", async original => {
 
 const MODEL_LIST = `/live/v1/workspaces/${WORKSPACE}/models`;
 const DEFAULT_MODEL = {...MODEL, ref: "platform-default", label: "Default runtime model", is_default: true};
+const SHARED_EFFORT = {...EFFORT_MODEL, ref: DEFAULT_MODEL.ref, is_default: true};
 const MESSAGE = "Watch checkout errors and tell me when the null-cart bug comes back 🦉";
 const CREATED = () => response({fleet: FLEET_DETAIL, accepted: {turn_id: TURN_ID, disposition: "queued"}, replayed: false}, 201);
 const REFUSED = () => response({user_message: "No model is available to this workspace. Choose one in Models.", error_code: "UZ-FLEET-005"}, 409);
@@ -36,7 +37,7 @@ let modelReads: string[];
 let modelAnswers: (() => Response | Promise<Response>)[];
 let githubAnswers: (() => Response | Promise<Response>)[];
 let answers: (() => Response | Promise<Response>)[];
-let posts: {message: string; operation_id: string; model_ref?: string; repositories?: unknown[]}[];
+let posts: {message: string; operation_id: string; model_ref?: string; reasoning_effort?: Effort; repositories?: unknown[]}[];
 let uploads: FormData[];
 
 beforeEach(() => {
@@ -105,6 +106,102 @@ describe("New fleet", () => {
     expect(posts.map(post => post.message)).toEqual([MESSAGE, MESSAGE]);
     expect(posts[1]?.operation_id).not.toBe(posts[0]?.operation_id);
     expect(screen.queryByRole("list", {name: "Unsent messages"})).toBeNull();
+  });
+
+  it("keeps a restored preference while the workspace default is loading", async () => {
+    const held = Promise.withResolvers<Response>();
+    modelAnswers.push(() => held.promise);
+    newFleetDrafts.setText(owned(WORKSPACE), MESSAGE);
+    newFleetDrafts.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "medium"});
+    mount();
+    expect(composer().disabled).toBe(true);
+    expect(posts).toHaveLength(0);
+    await act(async () => held.resolve(response({items: [SHARED_EFFORT], next_cursor: null})));
+    await send(MESSAGE);
+    expect(posts[0]).toMatchObject({model_ref: DEFAULT_MODEL.ref, reasoning_effort: "medium"});
+    expect(modelReads).toEqual([MODEL_LIST]);
+  });
+
+  it("pins the effective level over a stale preference and can return to workspace inheritance", async () => {
+    models = [MODEL, SHARED_EFFORT];
+    newFleetDrafts.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "medium"});
+    mount();
+    const picker = await screen.findByRole("combobox", {name: "Reasoning effort"});
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole("option", {name: "Max"}));
+    expect(picker.textContent).toBe("Max");
+    expect(newFleetDrafts.read(owned(WORKSPACE)).effort).toEqual({modelRef: DEFAULT_MODEL.ref, level: "max"});
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole("option", {name: "Use model default · Max"}));
+    expect(picker.textContent).toBe("Max · Default");
+    expect(newFleetDrafts.read(owned(WORKSPACE)).effort).toBeUndefined();
+    await send(MESSAGE);
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
+    expect(modelReads).toEqual([MODEL_LIST]);
+  });
+
+  it("sends a saved effort for the same model even when the level is no longer listed", async () => {
+    models = [MODEL, SHARED_EFFORT];
+    newFleetDrafts.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "medium"});
+    mount();
+    expect((await screen.findByRole("combobox", {name: "Reasoning effort"})).textContent).toBe("Max · Default");
+    await send(MESSAGE);
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7),
+      model_ref: DEFAULT_MODEL.ref, reasoning_effort: "medium"}]);
+    expect(modelReads).toEqual([MODEL_LIST]);
+    expect(navigation.replace).toHaveBeenCalledOnce();
+  });
+
+  it("lets the daemon resolve a saved effort when a model loses its profile", async () => {
+    newFleetDrafts.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "max"});
+    mount();
+    await screen.findByRole("button", {name: "Use model default"});
+    await send(MESSAGE);
+    expect(posts[0]).toMatchObject({model_ref: DEFAULT_MODEL.ref, reasoning_effort: "max", message: MESSAGE});
+    expect(modelReads).toEqual([MODEL_LIST]);
+    expect(navigation.replace).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes the catalogue and holds a refused draft when the model itself is unavailable", async () => {
+    models = [MODEL, SHARED_EFFORT];
+    answers.push(() => {
+      models = [MODEL, {...DEFAULT_MODEL, eligibility: {runtime: false}}];
+      return response({detail: "The selected model changed.", error_code: "UZ-REQ-001"}, 400);
+    });
+    mount();
+    expect((await screen.findByRole("combobox", {name: "Reasoning effort"})).textContent).toBe("Max · Default");
+    await send(MESSAGE);
+    expect(await screen.findByText("The selected model is unavailable. Choose another model.")).toBeTruthy();
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
+    expect(composer().value).toBe(MESSAGE);
+    const resend = screen.getByRole("button", {name: "Resend"});
+    await act(async () => {fireEvent.click(resend);});
+    expect(posts).toHaveLength(1);
+    expect(within(screen.getByRole("list", {name: "Unsent messages"})).getByText(MESSAGE)).toBeTruthy();
+    fireEvent.click(screen.getByRole("combobox", {name: "Fleet model"}));
+    fireEvent.click(await screen.findByRole("option", {name: MODEL.label}));
+    expect(modelReads).toEqual([MODEL_LIST, MODEL_LIST]);
+    await act(async () => {fireEvent.click(resend);});
+    expect(posts[1]).toEqual({message: MESSAGE, operation_id: expect.stringMatching(UUID_V7), model_ref: MODEL.ref});
+  });
+
+  it.each([
+    {scenario: "missing default", items: []},
+    {scenario: "changed default", items: [{...SHARED_EFFORT, ref: "new-default"}]},
+  ])("does not pin a previous model or its effort when a restored draft has a $scenario", async ({items}) => {
+    models = items;
+    const storage = new NewFleetDraftStore();
+    storage.setText(owned(WORKSPACE), MESSAGE);
+    storage.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "max"});
+    expect(new NewFleetDraftStore().read(owned(WORKSPACE)).effort).toEqual({modelRef: DEFAULT_MODEL.ref, level: "max"});
+    mount();
+    await waitFor(() => expect(composer().disabled).toBe(false));
+    if (items.length) {
+      expect((await screen.findByRole("combobox", {name: "Reasoning effort"})).textContent).toBe("Max · Default");
+    }
+    await send(MESSAGE);
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
+    expect(navigation.replace).toHaveBeenCalledOnce();
   });
 
   it("replays an unconfirmed create with its original model after a picker change", async () => {
@@ -274,6 +371,26 @@ describe("the creation owner", () => {
     expect(result.current.pending).toEqual([unsent]);
   });
 
+  it("allows only an unchanged replay after the catalogue marks the model unavailable", async () => {
+    answers.push(() => {throw new TypeError("connection reset");});
+    const {result, rerender} = renderHook(
+      (options: FleetCreationOptions) => useFleetCreation(WORKSPACE, MODEL.ref, options),
+      {initialProps: {effort: "max"}},
+    );
+    await act(async () => {await result.current.onNew(appended(MESSAGE)).catch(() => undefined);});
+    expect(result.current.pending[0]?.state).toBe("unknown");
+    rerender({effort: "max", modelUnavailable: true});
+    await act(async () => {
+      await expect(result.current.onNew(appended("Use the new plan."))).rejects.toBeInstanceOf(MessageNotSentError);
+    });
+    expect(posts).toHaveLength(1);
+    expect(result.current.pending[0]?.operationId).toBe(posts[0]?.operation_id);
+    await act(async () => {await result.current.onNew(appended(MESSAGE));});
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.reasoning_effort).toBe("max");
+    expect(posts[1]).toEqual(posts[0]);
+  });
+
   it("makes one create for two Resends of one refusal, and names a Resend it cannot mint", async () => {
     const held = Promise.withResolvers<Response>();
     answers.push(REFUSED, () => held.promise);
@@ -308,7 +425,11 @@ describe("the creation owner", () => {
     const answer = {fleetId: FLEET_ID, turnId: TURN_ID, replayed: true};
     const create = vi.spyOn(fleetClient, "createFleet").mockReturnValueOnce(held.promise).mockResolvedValueOnce(answer);
     try {
-      const {result, rerender} = renderHook(model => useFleetCreation(WORKSPACE, model), {initialProps: MODEL.ref});
+      const {result, rerender} = renderHook<FleetCreation, {model: string; modelUnavailable: boolean}>(
+        ({model, modelUnavailable}) =>
+          useFleetCreation(WORKSPACE, model, {effort: "max", modelUnavailable}),
+        {initialProps: {model: MODEL.ref, modelUnavailable: false}},
+      );
       const file = new File(["receipt"], "invoice.pdf");
       const request: AppendMessage = {...appended(MESSAGE), attachments: [{
         type: "file", file, name: file.name, id: "invoice", status: {type: "complete"}, content: [],
@@ -325,9 +446,10 @@ describe("the creation owner", () => {
       expect(result.current.pending[0]).toMatchObject({state: "unknown", text: MESSAGE, hasFiles: true});
       expect(create.mock.calls[0]?.[2].aborted).toBe(true);
       expect(navigation.replace).not.toHaveBeenCalled();
-      rerender(DEFAULT_MODEL.ref);
+      rerender({model: DEFAULT_MODEL.ref, modelUnavailable: true});
       await act(async () => {result.current.resend(result.current.pending[0]?.operationId ?? "");});
       expect(create).toHaveBeenCalledTimes(2);
+      expect(create.mock.calls[0]?.[1].reasoning_effort).toBe("max");
       expect(create.mock.calls[1]?.[1]).toEqual(create.mock.calls[0]?.[1]);
       expect(create.mock.calls[1]?.[1].files?.[0]).toBe(file);
       expect(create.mock.calls[1]?.[2].aborted).toBe(false);

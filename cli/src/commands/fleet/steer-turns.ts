@@ -1,8 +1,8 @@
-import { replyPrinter, replyText, textPrinter } from "./reply-text.ts";
+import { replyPrinter, textPrinter } from "./reply-text.ts";
 import { ActivityPrinter } from "./task-activity.ts";
 import { LifecycleActivityPrinter } from "./lifecycle-activity.ts";
 import { ToolActivityPrinter } from "./tool-activity.ts";
-import { createTurnFrameHandler, readContinuedByTurnId, type TurnPresentation } from "./turn-stream-handler.ts";
+import { createTurnFrameHandler, readContinuedByTurnId, type TurnPresentation, type TurnReplySink } from "./turn-stream-handler.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { Effect, Redacted, Schema } from "effect";
 import { CLI_ERROR_TAG, ServerError, type CliError } from "../../errors/index.ts";
@@ -77,7 +77,7 @@ export type TailReadiness =
 
 export interface TurnTailHandle {
   readonly presentation: TurnPresentation;
-  readonly restoreReply: (raw: unknown) => void;
+  readonly restoreReply: TurnReplySink["complete"];
   readonly awaitReady: () => Promise<TailReadiness>;
   readonly awaitOutcome: () => Promise<SteerOutcome>;
   readonly deliverTurnId: (id: string) => void;
@@ -236,13 +236,14 @@ export const pollTurnTerminal = (
           shown.tools.history(res["tool_calls"]);
           const next = res.status === TURN_STATUS.WAITING ? readContinuedByTurnId(res) : undefined;
           if (next && !seen.has(next)) {
+            if (res["effort_fallback"]) replyPrinter(output, printLine).complete(undefined, res["effort_fallback"]);
             seen.add(next);
             activeTurnId = next;
             observed = false;
             pollDelayMs = pollIntervalMs;
             continue;
           }
-          if (res.response_text) printLine("Final reply:\n" + replyText(res.response_text, output.screen));
+          replyPrinter(output, printLine).complete(res.response_text, res["effort_fallback"]);
           return { kind: STATUS_COMPLETE, status: res.status, turnId: activeTurnId, savedTurn: res } as const;
         }
       } else if (res !== PENDING_READ) {

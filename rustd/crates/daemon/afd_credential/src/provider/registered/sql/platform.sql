@@ -4,7 +4,7 @@ WITH locked AS MATERIALIZED (
            s.id AS secret_id,
            s.meta_base_url, sha256(s.secret_ciphertext) AS ciphertext_digest,
            r.number, s.workspace_id AS workspace_id, s.key_name,
-           m.inference
+           m.inference, p.reasoning_effort
       FROM model.platform_defaults p
       JOIN vault.secrets s ON s.workspace_id = p.source_workspace_id
       JOIN model.platform_models m ON m.id = p.platform_model_id AND m.provider = p.provider
@@ -28,7 +28,7 @@ SELECT l.provider, l.model, l.context_window_tokens,
        )::text, 'UTF8')), 'hex') AS resolution_version,
        l.workspace_id, l.key_name,
        l.meta_base_url AS base_url,
-       l.inference,
+       l.inference, to_jsonb(l.reasoning_effort) AS reasoning_effort,
        l.number AS catalogue_version, l.secret_id,
        encode(sha256(convert_to(jsonb_build_array(
            l.meta_base_url, encode(l.ciphertext_digest, 'hex')

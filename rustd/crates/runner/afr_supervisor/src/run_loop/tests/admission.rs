@@ -9,7 +9,9 @@ use std::sync::atomic::Ordering;
 
 use af_core::error_code;
 use af_core::test_util::trace::Capture;
+use af_wire::inference::InferenceApi;
 use af_wire::policy::ExecutionPolicy;
+use af_wire::reasoning::Effort;
 use af_wire::run::RunPayload;
 use afr_agent::{AgentEngine, AgentRun, Needs, RunOutput};
 use afr_guest_client::Unavailable;
@@ -190,6 +192,10 @@ async fn a_private_persisted_endpoint_refuses_the_run_before_any_model_or_sandbo
     let mut rig = rig();
     let mut refused_run = offering(&[UPDATE_PLAN.name()]);
     refused_run.policy.inference.as_mut().unwrap().base_url = PRIVATE_URL.into();
+    refused_run.policy.effort_fallback = Some(af_wire::reasoning::EffortFallback {
+        requested: Effort::Max,
+        default_level: None,
+    });
 
     rig.run(&refused_run).await.unwrap();
 
@@ -201,6 +207,7 @@ async fn a_private_persisted_endpoint_refuses_the_run_before_any_model_or_sandbo
         "invalid settings are a configuration refusal"
     );
     assert_no_model_call(&rig);
+    assert!(report.get("effort_fallback").is_none());
     assert_eq!(position(&calls, Verb::Load), None);
     let refused = capture.only(EVENT_UNHOSTED);
     assert_eq!(refused.level, tracing::Level::ERROR);
@@ -214,6 +221,28 @@ async fn a_private_persisted_endpoint_refuses_the_run_before_any_model_or_sandbo
 /// The URL of a self-hosted endpoint at a loopback literal, which this runner
 /// never dials whatever the policy allows.
 const PRIVATE_URL: &str = "https://127.0.0.1/v1";
+
+#[tokio::test(start_paused = true)]
+async fn an_unsupported_effort_runs_once_and_reports_the_default() {
+    let mut rig = rig();
+    let mut run = offering(&[FILE_READ.name()]);
+    let inference = run.policy.inference.as_mut().unwrap();
+    inference.api = InferenceApi::Responses;
+    inference.dialect = None;
+    run.policy.reasoning_effort = Some(Effort::High);
+
+    rig.run(&run).await.unwrap();
+
+    let calls = rig.calls();
+    let report = reported(&calls);
+    assert_eq!(report[OUTCOME], PROCESSED);
+    assert_eq!(
+        report["effort_fallback"],
+        serde_json::json!({"requested": "high"})
+    );
+    assert_eq!(rig.prepared.load(Ordering::SeqCst), 1);
+    assert_eq!(rig.runs.load(Ordering::SeqCst), 1);
+}
 
 /// The status the nameless refusal below carries.
 const NAMELESS_STATUS: u16 = 503;

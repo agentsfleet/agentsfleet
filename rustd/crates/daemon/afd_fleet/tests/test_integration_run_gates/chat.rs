@@ -45,6 +45,8 @@ pub(super) struct Chat {
 
 /// What a case reads off an issued run.
 pub(super) struct Issued {
+    pub(super) effort_fallback: Option<af_wire::reasoning::EffortFallback>,
+    pub(super) reasoning_effort: Option<af_wire::reasoning::Effort>,
     run_id: Uuid7,
     pub(super) turn_id: Uuid7,
     fencing_token: u64,
@@ -65,6 +67,8 @@ impl Issued {
         let TaggedRun::Fleet(run) =
             serde_json::from_str::<TaggedRun<'_>>(&body).expect("the issued fleet payload");
         Self {
+            effort_fallback: run.policy.effort_fallback,
+            reasoning_effort: run.policy.reasoning_effort,
             run_id: Uuid7::parse(&run.run_id).expect("the run names a UUIDv7"),
             turn_id: Uuid7::parse(&run.event.turn_id).expect("the event is a UUIDv7"),
             fencing_token: run.fencing_token,
@@ -198,6 +202,7 @@ impl Chat {
         now: Timestamp,
     ) {
         let request = ReportRequest {
+            effort_fallback: run.effort_fallback,
             artifacts: Vec::new(),
             folded_through_sequence: None,
             durable_task: None,

@@ -281,6 +281,11 @@ impl guffbolt::Conversation for Harness<'_, '_> {
             tools,
             cache_key: shared.fleet_id,
             max_output_tokens: window.max_output_tokens,
+            reasoning_effort: shared
+                .payload
+                .policy
+                .reasoning_effort
+                .map(af_providers::settings::reasoning_effort),
             single_attempt: false,
         }
     }

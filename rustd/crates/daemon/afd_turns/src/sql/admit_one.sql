@@ -18,19 +18,23 @@
 --    durable-task ownership on this fleet so continuations land on the asking task's lane.
 WITH earlier_turn AS MATERIALIZED (
     SELECT r.reply_provider, r.reply_address, r.durable_task_id, r.durable_task_generation,
-           r.root_turn_id
+           r.root_turn_id, r.reply_to_fleet_id
     FROM (
         SELECT a.reply_provider, a.reply_address,
                CASE WHEN a.fleet_id = $2 THEN a.durable_task_id END AS durable_task_id,
                CASE WHEN a.fleet_id = $2 THEN a.durable_task_generation END AS durable_task_generation,
-               CASE WHEN a.fleet_id = $2 THEN COALESCE(a.root_turn_id, a.id) END AS root_turn_id
+               CASE WHEN a.fleet_id = $2 THEN COALESCE(a.root_turn_id, a.id) END AS root_turn_id,
+               CASE WHEN $8 = $23 AND a.fleet_id = $2 AND a.producer IN ('steer', 'question_answer')
+                    THEN a.request_json ->> 'reply_to_fleet_id' END AS reply_to_fleet_id
         FROM loops.active_turns a
         WHERE $14::uuid IS NOT NULL AND a.id = $14 AND a.workspace_id = $3
         UNION ALL
         SELECT m.reply_provider, m.reply_address,
                CASE WHEN m.fleet_id = $2 THEN m.durable_task_id END AS durable_task_id,
                CASE WHEN m.fleet_id = $2 THEN m.durable_task_generation END AS durable_task_generation,
-               CASE WHEN m.fleet_id = $2 THEN COALESCE(m.root_turn_id, m.id) END AS root_turn_id
+               CASE WHEN m.fleet_id = $2 THEN COALESCE(m.root_turn_id, m.id) END AS root_turn_id,
+               CASE WHEN $8 = $23 AND m.fleet_id = $2 AND m.producer IN ('steer', 'question_answer')
+                    THEN m.request_json ->> 'reply_to_fleet_id' END AS reply_to_fleet_id
         FROM loops.done_turns m
         WHERE $14::uuid IS NOT NULL AND m.id = $14 AND m.workspace_id = $3
     ) r
@@ -124,7 +128,10 @@ new_message AS (
        reply_provider, reply_address, resumes_turn_id, root_turn_id,
        durable_task_id, durable_task_generation,
        created_at, updated_at)
-    SELECT $1, fleet_row.target_lane_id, fleet_row.id, $3, $4, $5, $6, $7, $8, $16, $9::jsonb,
+    SELECT $1, fleet_row.target_lane_id, fleet_row.id, $3, $4, $5, $6, $7, $8, $16,
+           CASE WHEN earlier.reply_to_fleet_id IS NOT NULL AND et.id IS NULL
+                THEN $9::jsonb || jsonb_build_object('reply_to_fleet_id', earlier.reply_to_fleet_id)
+                ELSE $9::jsonb END,
            CASE WHEN et.id IS NULL THEN COALESCE($12::text, earlier.reply_provider) END,
            CASE WHEN et.id IS NULL THEN COALESCE($13::text, earlier.reply_address) END,
            CASE WHEN $14::uuid IS NOT NULL AND $8 = $23 THEN $14::uuid END,

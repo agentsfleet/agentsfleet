@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext } from "react";
+import { use, useContext } from "react";
 import { QuestionEchoMessage } from "../../approvals/FleetQuestionPresentation";
 import type { MessageState } from "@assistant-ui/react";
 import { FLEET_OUTCOME_CLASS } from "../messages/FleetFailedOutcome";
@@ -45,6 +45,7 @@ export function FleetReply({message, senderLabel, status}: {message: MessageStat
   const {showQuestionInGate, turnId, previous, errored, running, recovering, observed, queued, context, liveUpdates, held, pauseParts, sprite} = useReplyPresentation(message, status);
   const answer = running ? "" : message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n\n").trim();
   const omittedCalls = readOmittedCallCount(message);
+  const effortNotice = message.metadata.custom.effortNotice;
   useFirstVisiblePaint(turnId, readSubmittedAtMs(message), message.content.length > 0);
   const sender = senderLabel || DEFAULT_SENDER;
   const binding = useTaskBinding(message);
@@ -67,6 +68,7 @@ export function FleetReply({message, senderLabel, status}: {message: MessageStat
     {binding && <TaskConversationCard taskId={binding.taskId} messageId={message.id} progress={taskProgress} />}
     {held && <p className="text-label text-text-dim">{liveUpdates === "paused" ? "Last confirmed activity" : "Live updates restored · Waiting for the next update"}</p>}
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
+    {typeof effortNotice === "string" && <output className="mb-sm block text-label text-text-subtle">{effortNotice}</output>}
     <ReplyFiles turnId={turnId} files={running || recovering ? null : message.metadata.custom.artifacts}>
     <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={pauseParts} hideTaskStopText={taskProgress?.stopped} turnStatus={start} turnId={turnId}
       overrides={turnToolStates(message.content, outcome, running)}
@@ -94,7 +96,8 @@ export function FleetReply({message, senderLabel, status}: {message: MessageStat
 function useReplyPresentation(message: MessageState, status: string) {
   const showQuestionInGate = useContext(QuestionEchoMessage) === message.id;
   const turnId = message.id.endsWith(REPLY_ID_SUFFIX) ? message.id.slice(0, -REPLY_ID_SUFFIX.length) : message.id;
-  const previous = useContext(RetryHistory).get(turnId);
+  // Only failed rows can be retired by a retry. Keep saved answers off this subscription.
+  const previous = status === STATUS_AGENT_ERROR ? use(RetryHistory).get(turnId) : undefined;
   const errored = status === STATUS_AGENT_ERROR && !previous;
   const running = message.status?.type === STATUS_RUNNING;
   const recovering = readReplyRecovering(message);

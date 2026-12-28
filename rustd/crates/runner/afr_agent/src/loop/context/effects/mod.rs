@@ -62,6 +62,7 @@ impl Summarizer for Model<'_, '_> {
                 tools: &[],
                 cache_key: self.shared.fleet_id,
                 max_output_tokens: Some(task.output_tokens),
+                reasoning_effort: None,
                 single_attempt: false,
             };
             // A summary is private: nothing of it streams live, and only its

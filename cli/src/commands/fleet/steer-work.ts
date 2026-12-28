@@ -9,7 +9,8 @@ import { renderRepository } from "./tasks.ts";
 
 /** Read the admitted turn’s saved evidence without sending more work. */
 export function readSteeredWork(workspace: string, fleet: string, turn: string,
-  token: Redacted.Redacted<string>, signal?: AbortSignal, savedTurn?: Record<string, unknown>, onSaved?: (trace: unknown, reply: unknown) => void) {
+  token: Redacted.Redacted<string>, signal?: AbortSignal, savedTurn?: Record<string, unknown>,
+  onSaved?: (trace: unknown, reply: unknown, fallback: unknown) => void) {
   return Effect.gen(function* () {
     const output = yield* Output;
     if (output.format !== OUTPUT_FORMAT.text || signal?.aborted) return;
@@ -17,7 +18,7 @@ export function readSteeredWork(workspace: string, fleet: string, turn: string,
     const read = Effect.gen(function* () {
       const saved = savedTurn ?? (yield* http.request<unknown>({path: wsFleetTurnPath(workspace, fleet, turn), token, signal}));
       if (signal?.aborted || !isRecord(saved) || saved["turn_id"] !== turn) return;
-      if (savedTurn === undefined) onSaved?.(saved["tool_calls"], saved["response_text"]);
+      if (savedTurn === undefined) onSaved?.(saved["tool_calls"], saved["response_text"], saved["effort_fallback"]);
       const history = saved["durable_task_activity"];
       if (!isRecord(history) || !Array.isArray(history["items"])) return;
       let task: string | undefined;

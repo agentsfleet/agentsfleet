@@ -71,6 +71,7 @@ impl Conversation for ProcessConv<'_> {
             tools,
             cache_key: "wait",
             max_output_tokens: None,
+            reasoning_effort: None,
             single_attempt: false,
         }
     }

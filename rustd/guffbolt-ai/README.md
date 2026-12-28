@@ -68,6 +68,7 @@ async fn main() -> guffbolt_ai::Result<()> {
         tools: &[],
         cache_key: "demo",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     if !live {
@@ -182,6 +183,28 @@ fn main() -> guffbolt_ai::Result<()> {
 }
 ```
 
+### Reasoning effort
+
+Assign `Some(ReasoningEffort::High)` to `Request::reasoning_effort` for a model
+that accepts High. Leave it as `None` when the provider should choose. Off is
+an explicit setting and can be unavailable on a model that always reasons.
+
+Use the same setting when measuring and streaming a request. Give internal
+summaries and evidence requests their own setting. Output limits include any
+reasoning tokens the provider counts in the completion.
+
+Named dialects and native APIs use Rig's typed reasoning options. The model and
+its endpoint determine which options are valid.
+
+Use `Route::with_gateway_effort()` for a reviewed Chat Completions gateway
+that accepts top-level `reasoning_effort`. The request returns an error when
+the route rejects the chosen level. Choose a supported setting before retrying.
+
+Use `Route::validate_effort()` to check an explicit level before preparing
+work for the model. It runs the route's request encoder locally. For a model
+that already runs without reasoning, the encoder may honor Off by omitting
+the effort field.
+
 ## Send text and a file
 
 A user message is a list of `Part` values.
@@ -213,6 +236,7 @@ fn main() -> guffbolt_ai::Result<()> {
         tools: &[],
         cache_key: "demo",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     assert!(model.measure(request)? > 0);
@@ -274,6 +298,7 @@ fn main() -> guffbolt_ai::Result<()> {
         tools: &tools,
         cache_key: "demo",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
 
@@ -354,6 +379,7 @@ async fn main() {
         tools: &[],
         cache_key: "demo",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
 

@@ -25,7 +25,7 @@ import { fleetModelUseEffect, fleetNetworkUseEffect, NETWORK_MODES } from "../..
 import { accessCommand, approvalsCommand, reposCommand } from "./access.command.ts";
 import { scheduleCommand } from "./schedule.command.ts";
 import { memoryCommand } from "./memory.command.ts";
-import { actorFlag, cursorFlag, fleetAttachFlag, fleetFlag, fleetIdArgument, fleetIdOptionalArgument, fleetIdOrNameArgument, fleetModelFlag, fleetNameFlag, listLimitFlag, messageArgument, modelRefArgument, opt, optNum, sinceFlag, startingAfterFlag, triggerIdArgument, turnIdArgument, VERB, workspaceFlag } from "./flags.ts";
+import { actorFlag, cursorFlag, effortFlag, fleetAttachFlag, fleetFlag, fleetIdArgument, fleetIdOptionalArgument, fleetIdOrNameArgument, fleetModelFlag, fleetNameFlag, listLimitFlag, messageArgument, modelRefArgument, opt, optNum, sinceFlag, startingAfterFlag, triggerIdArgument, turnIdArgument, VERB, workspaceFlag } from "./flags.ts";
 
 // The verb that picks a setting, as `models use` picks the tenant's provider.
 const USE = "use" as const;
@@ -34,11 +34,12 @@ const createCommand = Command.make(VERB.create, {
   message: messageArgument,
   name: fleetNameFlag,
   model: fleetModelFlag,
+  effort: effortFlag,
   attach: fleetAttachFlag,
 }).pipe(
   Command.withDescription("Start a fleet by sending its first message"),
-  guardedHandler(({ message, name, model, attach }) =>
-    fleetCreateEffect(opt(message), { name: opt(name), model: opt(model), attach }),
+  guardedHandler(({ message, name, model, effort, attach }) =>
+    fleetCreateEffect(opt(message), { name: opt(name), model: opt(model), effort: opt(effort), attach }),
   ),
 );
 
@@ -165,9 +166,9 @@ const triggersCommand = () => Command.make("triggers").pipe(
 const modelCommand = () => Command.make("model").pipe(
   Command.withDescription("Choose a fleet's model"),
   Command.withSubcommands([
-    Command.make(USE, { fleetId: fleetIdOrNameArgument, modelRef: modelRefArgument }).pipe(
+    Command.make(USE, { fleetId: fleetIdOrNameArgument, modelRef: modelRefArgument, effort: effortFlag }).pipe(
       Command.withDescription("Use a model for the fleet's future work"),
-      guardedHandler(({ fleetId, modelRef }) => fleetModelUseEffect(fleetId, modelRef)),
+      guardedHandler(({ fleetId, modelRef, effort }) => fleetModelUseEffect(fleetId, modelRef, opt(effort))),
     ),
   ]),
 );

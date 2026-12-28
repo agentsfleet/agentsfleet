@@ -189,6 +189,16 @@ impl WorkspaceTurns for History {
 /// ledger and the bus it notifies through — which is exactly the seam a suite
 /// proving the refusal matrix must not have to construct.
 pub trait FleetSteering: Send + Sync + std::fmt::Debug + 'static {
+    /// Whether this target holds an operation whose receipt may be retried.
+    ///
+    /// # Errors
+    /// Reports a failed ledger lookup.
+    fn has_receipt(
+        &self,
+        target: &Uuid7,
+        operation: &str,
+    ) -> impl Future<Output = EventResult<bool>> + Send;
+
     /// Puts one message on the fleet's stream, answering with its event id and
     /// whether an earlier send of the same operation id already admitted it.
     ///
@@ -225,6 +235,14 @@ pub trait FleetSteering: Send + Sync + std::fmt::Debug + 'static {
 
 /// The production ingress answers directly.
 impl FleetSteering for Steer {
+    fn has_receipt(
+        &self,
+        target: &Uuid7,
+        operation: &str,
+    ) -> impl Future<Output = EventResult<bool>> + Send {
+        Self::has_receipt(self, target, operation)
+    }
+
     fn append(
         &self,
         fleet: &Uuid7,

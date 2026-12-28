@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { HEADLINE, OUTCOME } from "@/lib/turns/turn-summary";
-import { applyLiveFrame } from "./fleet-stream-frames";
+import { applyLiveFrame, parseLiveFrame } from "./fleet-stream-frames";
 import type { FleetTurn } from "./fleet-stream-row";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
 
@@ -47,6 +47,28 @@ describe("applyLiveFrame", () => {
     const seed = [evt({ id: "e9" })];
     const out = applyLiveFrame(seed, { kind: FRAME_KIND.TURN_COMPLETE, turn_id: "e9", status: "gate_blocked" });
     expect(out[0]?.status).toBe("gate_blocked");
+  });
+
+  it("reports a model default on completion without modifying answer text or failure state", () => {
+    const active = evt({id: "e1", reply: "Same answer."});
+    const frame: LiveFrame = {kind: FRAME_KIND.TURN_COMPLETE, turn_id: "e1", status: "processed",
+      actor: active.actor, created_at: active.createdAt.toISOString(),
+      effort_fallback: {requested: "medium", default_level: "high"}};
+    const expected = "Medium is unavailable. Used model default (High).";
+    const [settled] = applyLiveFrame([active], frame);
+    expect(settled).toMatchObject({reply: active.reply, effortNotice: expected, status: "processed", failureLabel: null});
+    expect(applyLiveFrame([], frame)[0]?.effortNotice).toBe(expected);
+  });
+
+  it("omits an unknown provider default and ignores malformed effort facts without dropping the answer", () => {
+    const frame: LiveFrame = {kind: FRAME_KIND.TURN_COMPLETE, turn_id: "e1", effort_fallback: {requested: "max"}};
+    const seed = [evt({id: "e1", reply: "Same answer."})];
+    expect(applyLiveFrame(seed, frame)[0]?.effortNotice).toBe("Max is unavailable. Used model default.");
+    const malformed = parseLiveFrame(JSON.stringify({...frame, effort_fallback: {requested: "constructor"}}));
+    if (!malformed) throw new Error("Expected completion");
+    const [settled] = applyLiveFrame(seed, malformed);
+    expect(settled?.effortNotice).toBeUndefined();
+    expect(settled?.reply).toBe("Same answer.");
   });
 
   it("TURN_COMPLETE carries the failure cause into the outcome live", () => {

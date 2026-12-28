@@ -40,10 +40,10 @@ export const FleetReplyFailure = memo(function FleetReplyFailure({message, turnI
   const retry = useMemo(() => canRetry ? () => aui.thread().append({
     content: [{type: "text", text: requestText}],
     metadata: {custom: {
-      [RETRIED_REQUEST]: turnId,
+      [RETRIED_REQUEST]: {turnId, replyToFleetId: payload?.reply_to_fleet_id},
       ...(savedUploadIds.length > 0 ? {[RETRIED_UPLOADS]: {ids: savedUploadIds, uploads: savedUploads}} : {}),
     }},
-  }) : undefined, [aui, canRetry, requestText, savedUploadIds, savedUploads, turnId]);
+  }) : undefined, [aui, canRetry, payload, requestText, savedUploadIds, savedUploads, turnId]);
   const reason = readFailureLabel(message);
   const detail = readFailureDetail(message);
   const outcome = messageOutcome(message);

@@ -8,6 +8,7 @@ import { FLEET_ACTIVITY } from "@/lib/turns/fleet-activity";
 import {
   TURN_STATUS,
   THREAD_STATUS,
+  effortNotice,
   outcomeFor,
   replyBodyFor,
   roleFor,
@@ -157,6 +158,7 @@ export type FleetTurn = {
    * it back out of the rendered outcome sentence.
    */
   failureDetail: string | null;
+  effortNotice?: string;
   createdAt: Date;
   status: FleetTurnStatus;
   /** Kept through reconnection until a turn update arrives. */
@@ -233,6 +235,7 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
     outcome: row.status === TURN_STATUS.RECORDED && row.event_type === FLEET_ACTIVITY.type ? "" : outcomeFor(row),
     failureLabel: row.failure_label ?? null,
     failureDetail: row.failure_detail ?? null,
+    effortNotice: effortNotice(row.effort_fallback),
     createdAt: new Date(row.created_at),
     status: row.status as FleetTurnStatus,
     tokens: figure(row.tokens),

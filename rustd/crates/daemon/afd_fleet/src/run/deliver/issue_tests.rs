@@ -36,6 +36,7 @@ fn dead_checked() -> crate::run::pull::CheckedFleetWork {
             workspace_id: test_dead::id(2),
             name: "Support triage".to_owned(),
             model_ref: "anthropic/claude-opus-5".to_owned(),
+            reasoning_effort: None,
             http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
             package_domains: false,
         },
@@ -61,6 +62,8 @@ fn dead_checked() -> crate::run::pull::CheckedFleetWork {
 fn dead_policy() -> af_wire::policy::ExecutionPolicy<'static> {
     use std::borrow::Cow;
     af_wire::policy::ExecutionPolicy {
+        effort_fallback: None,
+        reasoning_effort: None,
         inference: None,
         model_context_tokens: 0,
         network_policy: af_wire::policy::NetworkPolicy::default(),

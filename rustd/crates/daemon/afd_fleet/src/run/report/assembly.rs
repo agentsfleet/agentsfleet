@@ -40,6 +40,7 @@ pub(super) fn terminal<'a>(
     now: Timestamp,
 ) -> TerminalReport<'a> {
     TerminalReport {
+        effort_fallback: request.effort_fallback,
         run_id: run.id,
         runner_id: run.runner,
         run: run.row,

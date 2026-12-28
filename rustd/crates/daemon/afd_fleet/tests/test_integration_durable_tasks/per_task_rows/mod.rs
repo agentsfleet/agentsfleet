@@ -105,6 +105,7 @@ pub(super) fn plain_report<'a>(
     parked_until: Option<Timestamp>,
 ) -> ReportRequest<'a> {
     ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         run_id: Cow::Borrowed(run_id),
         turn_id: Cow::Borrowed(turn_id),

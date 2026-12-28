@@ -22,6 +22,8 @@ const NOW: Timestamp = Timestamp::constant(1_725_000_000, 0);
 
 #[path = "admin_model/default_concurrency.rs"]
 mod default_concurrency;
+#[path = "admin_model/effort.rs"]
+mod effort;
 #[path = "admin_model/isolated.rs"]
 mod isolated;
 #[path = "admin_model/paging.rs"]
@@ -252,6 +254,7 @@ impl Lane {
 
     fn key_input(&self) -> PlatformKeyInput {
         PlatformKeyInput {
+            reasoning_effort: None,
             provider: self.provider.clone(),
             source_workspace_id: self.workspace.clone(),
             model: self.model_name.clone(),

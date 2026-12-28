@@ -48,7 +48,7 @@ WITH removed AS (
 )
 SELECT c.fleet_id, c.turn_id, c.workspace_id,
        c.actor, c.event_type, c.status, c.token_count, c.wall_ms,
-       c.failure_reason, c.failure_detail, c.resumes_turn_id,
+       c.failure_reason, c.failure_detail, NULL::jsonb AS effort_fallback, c.resumes_turn_id,
        c.durable_task_id, dt.title AS durable_task_title,
        c.created_at, c.updated_at,
        (SELECT SUM(charge.charged_nanos)::bigint

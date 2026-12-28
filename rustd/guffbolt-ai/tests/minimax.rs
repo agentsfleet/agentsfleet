@@ -123,6 +123,7 @@ async fn a_chat_on_minimax_answers_through_the_messages_wire() {
         tools: &[],
         cache_key: "",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
 

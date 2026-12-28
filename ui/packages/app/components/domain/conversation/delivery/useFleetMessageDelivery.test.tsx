@@ -182,7 +182,7 @@ describe("useMessageDelivery", () => {
     vi.mocked(ctx.writers.find).mockImplementation((operationId) => stored.get(operationId));
 
     await act(() => hook.result.current.onNew(message("", {
-      [RETRIED_REQUEST]: "failed-1",
+      [RETRIED_REQUEST]: {turnId: "failed-1"},
       [RETRIED_UPLOADS]: { ids: [savedUpload.id], uploads: [savedUpload] },
     })));
     expect(appendOptimistic).toHaveBeenCalledWith("", expect.any(String), undefined, [savedUpload]);
@@ -191,7 +191,7 @@ describe("useMessageDelivery", () => {
 
     await act(async () => {
       await expect(hook.result.current.onNew(message("", {
-        [RETRIED_REQUEST]: "failed-2",
+        [RETRIED_REQUEST]: {turnId: "failed-2"},
         [RETRIED_UPLOADS]: { ids: [savedUpload.id], uploads: [] },
       }))).rejects.toBeInstanceOf(MessageNotSentError);
     });

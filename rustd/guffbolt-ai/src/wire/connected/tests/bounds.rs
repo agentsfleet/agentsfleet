@@ -82,6 +82,7 @@ fn connected(api: Api, address: SocketAddr) -> Connected {
 
 fn asked(messages: &[Message]) -> Request<'_> {
     Request {
+        reasoning_effort: None,
         single_attempt: false,
         ..request(messages)
     }

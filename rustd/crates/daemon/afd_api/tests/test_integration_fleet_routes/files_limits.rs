@@ -216,6 +216,44 @@ async fn multipart_steer_covers_replay_conflict_and_malformed_request() {
     f.cleanup().await;
 }
 
+#[tokio::test]
+async fn addressed_multipart_replay_after_archive_never_stores_extra_files() {
+    let f = Fixture::create().await;
+    let (router, objects) = f.router_with_uploads().await;
+    let source = new_fleet_id(&f, &router, &f.token).await;
+    let target = new_fleet_id(&f, &router, &f.token).await;
+    let url = format!("{}/messages", f.fleet(&target));
+    let req =
+        json!({"message":"check", "operation_id":mint(), "reply_to_fleet_id":source}).to_string();
+    let request = ("request", None, Some("application/json"), req.as_bytes());
+    let file = ("file", Some("a.png"), Some("image/png"), TINY_PNG);
+    let send_parts = |body| Fixture::send_multipart(&router, &url, &f.token, BOUNDARY, body);
+    let first = send_parts(build_multipart(&[request, file])).await;
+    assert_eq!(first.status(), StatusCode::ACCEPTED);
+    let accepted = json_body(first).await;
+
+    sqlx::query("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
+        .bind(Uuid7::parse(&source).expect("source id"))
+        .execute(&mut *f.db.acquire().await.expect("connection"))
+        .await
+        .expect("archive source");
+
+    let retry = send_parts(build_multipart(&[request, file])).await;
+    assert_eq!(retry.status(), StatusCode::ACCEPTED);
+    let replay = json_body(retry).await;
+    assert_eq!(replay["turn_id"], accepted["turn_id"]);
+    assert_eq!(replay["replayed"], true);
+    let extra = send_parts(build_multipart(&[request, file, file])).await;
+    assert_eq!(extra.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_body(extra).await["error_code"],
+        error_code::AGENTSFLEET_OPERATION_CONFLICT.as_str()
+    );
+    assert_eq!(upload_row_count(&f).await, 1);
+    assert_eq!(objects.lock().expect("objects").len(), 1);
+    f.cleanup().await;
+}
+
 fn create_png_multipart(model: &Uuid7, op: &str) -> Vec<u8> {
     let req = json!({"message": "", "operation_id": op, "model_ref": model}).to_string();
     build_multipart(&[

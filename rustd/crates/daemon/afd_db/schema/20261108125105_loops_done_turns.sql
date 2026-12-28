@@ -21,6 +21,7 @@ CREATE TABLE loops.done_turns (
     wall_ms                         BIGINT,
     failure_reason                  TEXT,
     failure_detail                  TEXT,
+    effort_fallback                 JSONB,
     resumes_turn_id                 UUID,
     root_turn_id                    UUID,
     run_fence                       BIGINT,

@@ -4,12 +4,12 @@ WITH configured AS (
            e.model_name AS model,
            s.meta_base_url AS base_url,
            s.meta_has_key AS has_key,
-           e.selected
+           e.selected, NULL::text AS reasoning_effort
       FROM model.tenant_models e
       JOIN vault.secrets s ON s.id = e.secret_id
      WHERE e.tenant_id = $1
     UNION ALL
-    (SELECT $2::text, p.provider, m.model_name, s.meta_base_url, s.meta_has_key, NULL::boolean
+    (SELECT $2::text, p.provider, m.model_name, s.meta_base_url, s.meta_has_key, NULL::boolean, p.reasoning_effort
        FROM model.platform_defaults p
        JOIN model.platform_models m ON m.id = p.platform_model_id AND m.provider = p.provider
        JOIN vault.secrets s ON s.workspace_id = p.source_workspace_id
@@ -18,6 +18,7 @@ WITH configured AS (
       LIMIT 1)
 )
 SELECT c.reference, c.provider, c.model, c.base_url, c.has_key,
+       to_jsonb(c.reasoning_effort) AS reasoning_effort,
        COALESCE(c.selected, NOT EXISTS (
            SELECT 1 FROM model.tenant_models WHERE tenant_id = $1 AND selected
        )) AS is_default,

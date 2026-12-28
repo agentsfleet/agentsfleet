@@ -6,22 +6,21 @@
 use af_core::error_code;
 use af_core::id::Uuid7;
 use af_wire::policy::HttpEgress;
-use afd_api_wire::fleet::{PatchFleetRequest, PatchStatus};
+use af_wire::reasoning::{Choice, Effort, Reset};
+use afd_api_wire::fleet::{CreateFleetRequest, PatchFleetRequest, PatchStatus};
+use afd_credential::provider::PLATFORM_MODEL_REF;
+use afd_fleet_lifecycle::types::SavedFleet;
 
-use super::fixture::{Fixture, patch, valid};
+use super::fixture::{Fixture, now, patch, valid};
 use super::mint;
 
 /// The stored kind of the receipt a model change writes to the fleet.
 const MODEL_CHANGED: &str = "model_changed";
 
 /// A fleet the owner created on the fixture's model.
-async fn created(f: &Fixture) -> afd_fleet_lifecycle::types::SavedFleet {
+async fn created(f: &Fixture) -> SavedFleet {
     f.creations
-        .create(
-            f.access(),
-            &valid(f.request(&mint())),
-            super::fixture::now(),
-        )
+        .create(f.access(), &valid(f.request(&mint())), now())
         .await
         .expect("the owner creates a fleet")
         .fleet
@@ -35,6 +34,125 @@ async fn model_changes(f: &Fixture, fleet: &Uuid7) -> i64 {
         .fetch_one(&mut *f.connection().await)
         .await
         .expect("the fleet's receipts")
+}
+
+#[tokio::test]
+async fn effort_saves_with_the_model_and_resets_without_overriding_the_default() {
+    let f = Fixture::isolated().await;
+    let selected = mint();
+    super::seed::effort_model(&f, &mint(), &selected).await;
+    let SavedFleet { id, etag, .. } = created(&f).await;
+    let chosen = f
+        .creations
+        .patch(
+            f.access(),
+            &id,
+            Some(&etag),
+            &valid(PatchFleetRequest {
+                model_ref: Some(selected.to_string()),
+                reasoning_effort: Some(Choice::Level(Effort::Max)),
+                ..patch()
+            }),
+        )
+        .await
+        .expect("the model and effort save together");
+    assert_eq!(chosen.reasoning_effort, Some(Effort::Max));
+    let saved = f
+        .creations
+        .patch(
+            f.access(),
+            &id,
+            Some(&chosen.etag),
+            &valid(PatchFleetRequest {
+                reasoning_effort: Some(Choice::Level(Effort::Medium)),
+                ..patch()
+            }),
+        )
+        .await
+        .expect("save preference independently of current support");
+    assert_eq!(saved.reasoning_effort, Some(Effort::Medium));
+    let reset = f
+        .creations
+        .patch(
+            f.access(),
+            &id,
+            Some(&saved.etag),
+            &valid(PatchFleetRequest {
+                reasoning_effort: Some(Choice::Inherit(Reset::Default)),
+                ..patch()
+            }),
+        )
+        .await
+        .expect("reset clears the saved effort");
+    assert_eq!(
+        (reset.model_ref, reset.reasoning_effort),
+        (chosen.model_ref, None)
+    );
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn stale_platform_effort_allows_creation_and_clearing_an_override() {
+    let f = Fixture::isolated().await;
+    let catalogue = mint();
+    super::seed::effort_model(&f, &catalogue, &mint()).await;
+    sqlx::query(
+        "INSERT INTO model.platform_defaults \
+           (provider, source_workspace_id, active, platform_model_id, reasoning_effort, created_at, updated_at) \
+         SELECT provider, $2, true, id, 'max', now(), now() FROM model.platform_models WHERE id = $1",
+    )
+    .bind(&catalogue)
+    .bind(&f.workspace)
+    .execute(&mut *f.connection().await)
+    .await
+    .expect("activate the reviewed platform model with a shared effort");
+    let request = CreateFleetRequest {
+        model_ref: Some(PLATFORM_MODEL_REF.into()),
+        reasoning_effort: Some(Effort::Low),
+        ..f.request(&mint())
+    };
+    let fleet = f
+        .creations
+        .create(f.access(), &valid(request), now())
+        .await
+        .expect("the platform route accepts the saved override")
+        .fleet;
+    assert_eq!(fleet.reasoning_effort, Some(Effort::Low));
+
+    sqlx::query("UPDATE model.platform_models SET inference = jsonb_set(inference, '{base_url}', '\"https://models.example.test/v1\"') WHERE id = $1")
+        .bind(&catalogue)
+        .execute(&mut *f.connection().await)
+        .await
+        .expect("simulate a stale shared effort after a route change");
+    let inherit = valid(CreateFleetRequest {
+        model_ref: Some(PLATFORM_MODEL_REF.into()),
+        ..f.request(&mint())
+    });
+    let inherited = f
+        .creations
+        .create(f.access(), &inherit, now())
+        .await
+        .expect("a stale shared setting does not disable the model");
+    assert_eq!(inherited.fleet.reasoning_effort, None);
+
+    let reset = valid(PatchFleetRequest {
+        reasoning_effort: Some(Choice::Inherit(Reset::Default)),
+        ..patch()
+    });
+    let updated = f
+        .creations
+        .patch(f.access(), &fleet.id, Some(&fleet.etag), &reset)
+        .await
+        .expect("clearing a fleet override is independent of the available defaults");
+    assert_eq!(updated.model_ref, PLATFORM_MODEL_REF);
+    assert_eq!(updated.reasoning_effort, None);
+
+    sqlx::query("DELETE FROM model.platform_defaults WHERE platform_model_id = $1")
+        .bind(&catalogue)
+        .execute(&mut *f.connection().await)
+        .await
+        .expect("remove the isolated default");
+    f.cleanup().await;
 }
 
 // Value: protects=a model the workspace cannot run is refused as a create

@@ -1,3 +1,4 @@
+-- $15 records the requested and default effort when a fallback occurred.
 -- Finalizes a durable-task report turn from `loops.active_turns` into append-only `loops.done_turns`
 -- inside the report's transaction, applying any settlement notice without mutating
 -- `loops.done_turns`, recomputing `loops.threads.ready_at`, and updating pending delivery text.
@@ -17,7 +18,7 @@ WITH removed AS (
      answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail,
      resumes_turn_id, root_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
      settled_at, durable_task_id, durable_task_generation, durable_task_activity,
-     durable_task_activity_sequence, opening_counted, created_at)
+     durable_task_activity_sequence, opening_counted, created_at, effort_fallback)
   SELECT r.id, r.sequence, r.thread_id, r.fleet_id, r.workspace_id, r.kind, r.actor,
          CASE WHEN r.status = $13 THEN $7 ELSE r.status END,
          r.producer, r.producer_key, r.payload_digest, r.request_json, r.reply_provider, r.reply_address,
@@ -30,7 +31,7 @@ WITH removed AS (
          r.resumes_turn_id, r.root_turn_id, r.run_fence, r.input_run_id, r.input_fence,
          COALESCE(r.opened_at, now()), r.interpreted_at, clock_timestamp(),
          r.durable_task_id, r.durable_task_generation, r.durable_task_activity,
-         r.durable_task_activity_sequence, (r.opened_at IS NOT NULL), r.created_at
+         r.durable_task_activity_sequence, (r.opened_at IS NOT NULL), r.created_at, $15::jsonb
   FROM removed r
   RETURNING id, thread_id, fleet_id, workspace_id, reply_provider, reply_address, opened_at
 ), refreshed_lanes AS (

@@ -130,6 +130,7 @@ fn completion() -> TailFrame<'static> {
             wall_ms: None,
             failure_label: None,
             failure_detail: None,
+            effort_fallback: None,
             resumes_turn_id: None,
             created_at: jiff::Timestamp::UNIX_EPOCH,
             updated_at: jiff::Timestamp::UNIX_EPOCH,

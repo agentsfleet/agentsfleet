@@ -167,7 +167,7 @@ impl Providers {
             base_url: model.inference.base_url.as_str().into(),
             inference_host: registration.inference_host,
         });
-        let resolved = Resolved::new(
+        let mut resolved = Resolved::new(
             if reference == PLATFORM_MODEL_REF {
                 Posture::Platform
             } else {
@@ -180,6 +180,7 @@ impl Providers {
             api_key,
         )
         .with_inference(model.inference);
+        resolved.configured_effort = model.configured_effort;
         Ok((resolved, observed))
     }
 }

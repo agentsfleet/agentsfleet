@@ -20,9 +20,14 @@ impl Run<'_> {
     ///
     /// The interrupt ends the run early, and the caller's ending replaces
     /// whatever this returns.
-    pub(super) async fn work(&self, turns: &FleetTurns, sink: ActivitySink) -> Worked {
+    pub(super) async fn work(
+        &self,
+        turns: &FleetTurns,
+        sink: ActivitySink,
+        admission: afr_agent::Result<afr_agent::Needs>,
+    ) -> Worked {
         let lessee = self.lessee;
-        let needs = match lessee.agent.admit(&self.payload.policy) {
+        let needs = match admission {
             Ok(needs) => needs,
             Err(refusal) => return self.unhosted(&refusal).into(),
         };

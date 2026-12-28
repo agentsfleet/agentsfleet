@@ -1,6 +1,6 @@
 WITH page AS MATERIALIZED (
   (SELECT fleet_id, id, workspace_id, actor, kind, status,
-          token_count, wall_ms, failure_reason, failure_detail, resumes_turn_id,
+          token_count, wall_ms, failure_reason, failure_detail, effort_fallback, resumes_turn_id,
           created_at, settled_at AS updated_at, durable_task_id,
           request_json, answer_text, tool_calls, durable_task_activity
      FROM loops.done_turns
@@ -12,7 +12,7 @@ WITH page AS MATERIALIZED (
   UNION ALL
   (SELECT fleet_id, id, workspace_id, actor, kind, status,
           NULL::bigint AS token_count, NULL::bigint AS wall_ms,
-          NULL::text AS failure_reason, NULL::text AS failure_detail, resumes_turn_id,
+          NULL::text AS failure_reason, NULL::text AS failure_detail, NULL::jsonb AS effort_fallback, resumes_turn_id,
           created_at, updated_at, durable_task_id,
           request_json, NULL::text AS answer_text, NULL::jsonb AS tool_calls, durable_task_activity
      FROM loops.active_turns
@@ -45,7 +45,7 @@ task_arrays AS MATERIALIZED (
 )
 SELECT t.fleet_id, t.id AS turn_id, t.workspace_id,
        t.actor, t.kind AS event_type, t.status, t.token_count, t.wall_ms,
-       t.failure_reason, t.failure_detail, t.resumes_turn_id,
+       t.failure_reason, t.failure_detail, t.effort_fallback, t.resumes_turn_id,
        t.created_at, t.updated_at,
        (SELECT ca.costs[array_position(ca.turn_ids, t.id)] FROM cost_arrays ca) AS cost_nanos,
        t.durable_task_id,

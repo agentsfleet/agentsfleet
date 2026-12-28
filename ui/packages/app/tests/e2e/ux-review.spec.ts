@@ -92,8 +92,8 @@ test("Conversation opens the restore fleet in the workspace list", async ({page}
 });
 
 test("the Linkwarden scenarios share a fleet and survive history navigation", async ({page}) => {
-  await page.goto(review("review"));
-  await expect(page.getByRole("main").locator('a[href^="#linkwarden"], a[href^="#guffbolt"], a[href="#mcp-scout"]')).toHaveCount(0);
+  await page.goto(review("empty"));
+  await expect(page.getByRole("button", {name: "Sign-off", exact: true})).toHaveCount(0);
   await page.locator('.review-links [data-view="conversation"]').click();
   const nav = page.getByRole("navigation", {name: "Main navigation"});
   const links = nav.getByRole("region", {name: "Fleet conversations", includeHidden: true});

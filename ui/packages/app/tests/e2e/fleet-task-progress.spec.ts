@@ -116,7 +116,7 @@ async function verifyQuestionCard(page: Page) {
   const reference = await page.context().newPage();
   await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-question", import.meta.url).href);
   const sample = reference.getByRole("region", {name: "Question for you"});
-  for (const [theme, neutral] of [["dark", "rgb(209, 214, 223)"], ["light", "rgb(65, 77, 92)"]] as const) {
+  for (const [theme, neutral] of [["dark", "rgb(170, 184, 203)"], ["light", "rgb(65, 77, 92)"]] as const) {
     for (const surface of [page, reference]) {
       await surface.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     }

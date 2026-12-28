@@ -59,8 +59,8 @@ pub mod testing;
 pub mod wire;
 
 pub use self::types::{
-    Call, Chunk, End, Inputs, Kind, Media, MediaType, Message, Model, Part, Replay, Request,
-    TextKind, ToolSpec, Usage,
+    Call, Chunk, End, Inputs, Kind, Media, MediaType, Message, Model, Part, ReasoningEffort,
+    Replay, Request, TextKind, ToolSpec, Usage,
 };
 
 #[cfg(feature = "wire")]

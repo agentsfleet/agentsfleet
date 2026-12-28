@@ -139,6 +139,7 @@ export function ev(
 
 export type StreamMockOverrides = {
   turns?: FleetTurn[];
+  workTurns?: readonly FleetTurn[];
   isRunning?: boolean;
   connectionStatus?: (typeof CONNECTION_STATUS)[keyof typeof CONNECTION_STATUS];
   appendOptimistic?: ReturnType<typeof vi.fn>;
@@ -152,7 +153,7 @@ export function mockStream(
   opts?: Omit<StreamMockOverrides, "turns">,
 ) {
   useFleetTurnStreamMock.mockReturnValue({
-    turns, workTurns: turns,
+    turns, workTurns: opts?.workTurns ?? turns,
     connectionStatus: opts?.connectionStatus ?? CONNECTION_STATUS.LIVE,
     isRunning: opts?.isRunning ?? false,
     appendOptimistic:

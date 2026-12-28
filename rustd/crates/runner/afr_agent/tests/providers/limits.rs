@@ -49,6 +49,7 @@ const fn request(messages: &[Message]) -> Request<'_> {
         tools: &[],
         cache_key: "fleet-context-proof",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     }
 }

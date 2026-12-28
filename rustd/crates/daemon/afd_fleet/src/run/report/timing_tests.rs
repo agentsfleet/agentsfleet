@@ -42,6 +42,7 @@ fn payload() -> Result<Reported, &'static str> {
     let id = Uuid7::encode(created(), [7; ENTROPY_LEN])
         .map_err(|_unencodable| "a fixed timestamp and entropy encode to a Uuid7")?;
     Ok(Reported {
+        addressed: false,
         lane_id: id.clone(),
         lane_type: af_core::lane::lane_type::CHAT.to_owned(),
         parent_lane_id: None,

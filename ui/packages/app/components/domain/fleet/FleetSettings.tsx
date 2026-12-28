@@ -8,8 +8,8 @@ import { definiteRefusal, RequestFailed, requestErrorMessage } from "@/lib/api/l
 import { refreshRecentFleets } from "@/lib/api/use-recent-page";
 
 /** The fields of a fleet a person changes from its page, each with one `PATCH F`. */
-export type FleetSettingsValue = Pick<NativeFleetDetail, "name" | "etag" | "model_ref" | "http_egress" | "package_domains">;
-type SettingKind = "name" | "model" | "network";
+export type FleetSettingsValue = Pick<NativeFleetDetail, "name" | "etag" | "model_ref" | "reasoning_effort" | "http_egress" | "package_domains">;
+type SettingKind = "name" | "model" | "effort" | "network";
 type ChangeResult = {ok: true} | {ok: false; message: string} | undefined;
 export type FleetSettings = {
   value: FleetSettingsValue;
@@ -41,7 +41,7 @@ export function useFleetSettingsOwner(workspace: string, fleet: string, initial:
   }, []);
   const publish = useCallback((row: FleetSettingsValue) => {
     const nameChanged = row.name !== confirmed.current.name;
-    confirmed.current = {name: row.name, etag: row.etag, model_ref: row.model_ref, http_egress: row.http_egress, package_domains: row.package_domains};
+    confirmed.current = {name: row.name, etag: row.etag, model_ref: row.model_ref, reasoning_effort: row.reasoning_effort, http_egress: row.http_egress, package_domains: row.package_domains};
     setValue(confirmed.current);
     if (nameChanged) refreshRecentFleets(workspace);
   }, [workspace]);

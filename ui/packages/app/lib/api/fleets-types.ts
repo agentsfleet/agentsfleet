@@ -21,6 +21,7 @@ export const AGENTSFLEET_STATUS = {
 export type SteerRequest = {
   message: string;
   operation_id: string;
+  reply_to_fleet_id?: string;
   upload_ids?: readonly string[];
 };
 

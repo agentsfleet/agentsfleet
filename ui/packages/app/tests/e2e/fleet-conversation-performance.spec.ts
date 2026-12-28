@@ -1,5 +1,8 @@
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
+import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
+import { SCHEDULE_TURN } from "../helpers/schedule-activity";
+import { frames } from "./fixtures/turn-frames";
 
 // Use --workers=1 for comparable timings. Keep raw frame/arrival samples in
 // the Playwright report so a change in p95 can be investigated afterwards.
@@ -106,3 +109,64 @@ test("420 messages preserve large Markdown history while a new reply streams", a
   expect(metrics.scrollP95Ms).toBeLessThan(frameBudget);
   expect(metrics.streamP95Ms).toBeLessThan(frameBudget);
 });
+
+test("a streamed answer after reasoning keeps retry history settled", async ({page, chatProbe}, info) => {
+  const id = (n: number) => `0199a801-1000-7000-8000-${String(n).padStart(12, "0")}`;
+  const actor = "steer:fixture-owner";
+  const rows = Array.from({length: 20}, (_, index) => ({
+    ...SCHEDULE_TURN, workspace_id: WORKSPACE, fleet_id: FLEET_ID, actor, event_type: "chat", turn_id: id(index),
+    created_at: new Date(Date.UTC(2026, 10, 4, 3, 30, index)).toISOString(),
+    request_json: JSON.stringify({message: "Check the release"}), status: index === 0 ? "fleet_error" : "processed",
+    response_text: `### Check ${index}\n\n- [x] **Release** verified\n\n| Check | Result |\n| --- | --- |\n| Tests | passed |`,
+  }));
+  await page.route("**/fleets/*/messages?*", route => route.fulfill({json: {items: rows, next_cursor: null, total: null}}));
+  await page.addInitScript(markStreamArrivals, {
+    key: JSON.stringify(["fleet-retries", WORKSPACE, FLEET_ID, "fixture-owner"]), links: JSON.stringify([[id(0), id(1)]]),
+  });
+  await page.goto(chatProbe + "?restoreChat=1");
+  const notice = page.getByText("Previous attempt stopped — retried and succeeded below");
+  await expect(notice).toBeVisible();
+  const send = await frames(page, chatProbe, id(rows.length));
+  await send("turn_received", {actor, event_type: "chat", message: "Verify again", created_at: "2026-11-04T03:32:00Z"});
+  await send("chunk", {text_kind: "reasoning", text: "Checking", stream_start: true, stream_contiguous: true, stream_seq: 0});
+  const answer = page.locator('[role="log"] [data-role="assistant"]').last();
+  await expect(answer).toContainText("Checking");
+  const latencies = await answer.evaluate(async (node, turnId) => {
+    const samples: number[] = [];
+    for (let sequence = 1; sequence <= 8; sequence++) {
+      const visible = Promise.withResolvers<number>();
+      const observer = new MutationObserver(() => {
+        if (!node.textContent?.includes(`Result ${sequence}.`)) return;
+        const received = performance.getEntriesByName("received-" + sequence)[0];
+        if (received) visible.resolve(performance.now() - received.startTime);
+        else visible.reject(new Error(`Missing arrival time for chunk ${sequence}`));
+      });
+      observer.observe(node, {subtree: true, childList: true, characterData: true});
+      try {
+        const response = await fetch("/fixture/conversation/frames", {method: "POST", body: JSON.stringify({
+          kind: "chunk", turn_id: turnId, fencing_token: "1", text_kind: "answer",
+          text: `Result ${sequence}. `, stream_seq: sequence, stream_contiguous: true,
+        })});
+        if (!response.ok) throw new Error("Could not send streamed answer");
+        const [latency] = await Promise.all([visible.promise, new Promise(resolve => setTimeout(resolve, 250))]);
+        samples.push(latency);
+      } finally { observer.disconnect(); }
+    }
+    return samples;
+  }, id(rows.length));
+  await expect(answer).toContainText("Result 8.");
+  await info.attach("event-to-dom-ms", {body: JSON.stringify(latencies), contentType: "application/json"});
+  await expect(notice).toBeVisible();
+});
+
+function markStreamArrivals({key, links}: {key: string; links: string}) {
+  sessionStorage.setItem(key, links);
+  const NativeSource = window.EventSource;
+  window.EventSource = class extends NativeSource {
+    constructor(url: string | URL, options?: EventSourceInit) {
+      super(url, options);
+      let sequence = 0;
+      this.addEventListener("chunk", () => performance.mark("received-" + sequence++));
+    }
+  };
+}

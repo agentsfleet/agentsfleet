@@ -134,6 +134,7 @@ impl TurnDetailRow {
                 wall_ms: None,
                 failure_label: None,
                 failure_detail: None,
+                effort_fallback: None,
                 resumes_turn_id: None,
                 created_at,
                 updated_at: created_at,

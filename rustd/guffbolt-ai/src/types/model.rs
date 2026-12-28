@@ -13,6 +13,25 @@ use futures_util::stream::BoxStream;
 
 use super::{Call, Inputs, Message, Replay, ToolSpec};
 
+/// A provider-neutral selection for one model request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReasoningEffort {
+    /// Disable reasoning.
+    Off,
+    /// The least reasoning the model offers.
+    Minimal,
+    /// Low effort.
+    Low,
+    /// Medium effort.
+    Medium,
+    /// High effort.
+    High,
+    /// Extra high effort.
+    XHigh,
+    /// The most reasoning the model offers.
+    Max,
+}
+
 /// What one step asks the model.
 #[derive(Debug, Clone, Copy)]
 pub struct Request<'a> {
@@ -29,6 +48,8 @@ pub struct Request<'a> {
     pub cache_key: &'a str,
     /// The most the step may write, further clipped by the model's own limit.
     pub max_output_tokens: Option<u32>,
+    /// Effort for this call. Absence leaves the choice to the provider.
+    pub reasoning_effort: Option<ReasoningEffort>,
     /// Sent and opened once: a send that failed is not sent again, and a
     /// step that fails after it began is never opened again, so a request
     /// that may have reached the provider is not repeated.

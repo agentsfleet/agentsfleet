@@ -38,6 +38,7 @@ import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 const STARTERS: readonly { title: string; prompt: string }[] = starters;
 const NO_MESSAGES: readonly ThreadMessage[] = [];
 const WORKSPACE_DEFAULT = { ref: "@workspace-default", label: "Default model" };
+const MODEL_UNAVAILABLE = "The selected model is unavailable. Choose another model.";
 const ignore = (): void => undefined;
 
 const serverDraftSnapshot = () => EMPTY_DRAFT;
@@ -52,7 +53,7 @@ export function NewFleetChat({ account, workspace }: { account: string; workspac
 
 function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: string; workspace: string}) {
   const key = draftKey(account, viewer, workspace);
-  const { models, loading, error, open } = useNewFleetModels(workspace);
+  const { models, loading, error, open, refresh } = useNewFleetModels(workspace);
   const readDraft = useCallback(() => newFleetDrafts.read(key), [key]);
   const draft = useSyncExternalStore(
     useCallback((listener) => newFleetDrafts.subscribe(key, listener), [key]),
@@ -68,7 +69,13 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     [workspace],
   );
   const [announcement, setAnnouncement] = useState("");
-  const defaultModel = models.find((model) => model.is_default && model.eligibility.runtime);
+  const defaultModel = models.find((model) => model.is_default);
+  const selectedModel = draft.model === null ? defaultModel : models.find(model => model.ref === draft.model);
+  // An effort belongs to the model it was chosen for. When the workspace
+  // default changes, a restored draft follows it without pinning the old model.
+  const resolvingPreference = loading && draft.model === null && draft.effort !== undefined;
+  const draftEffort = draft.effort?.modelRef === (draft.model ?? defaultModel?.ref) ? draft.effort : undefined;
+  const modelUnavailable = selectedModel?.eligibility.runtime === false;
   const handleCreated = useCallback((createdWorkspace: string) => {
     newFleetDrafts.clear(draftKey(account, viewer, createdWorkspace));
   }, [account, viewer]);
@@ -76,10 +83,13 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     setRepoDialogOpen(false);
     setBranchDialogOpen(false);
   }, [workspace]);
-  const creation = useFleetCreation(workspace, draft.model, {
+  const creation = useFleetCreation(workspace, draftEffort?.modelRef ?? draft.model, {
+    effort: draftEffort?.level,
+    modelUnavailable: modelUnavailable || resolvingPreference,
     repositories: draft.repositories,
     githubDisconnected: githubConnected === false,
     onCreated: handleCreated,
+    onValidationRefused: refresh,
   });
   const { destination } = creation;
   const slowCreate = useSlowRequest(creation.creating && destination === null);
@@ -95,13 +105,17 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
         modelRef: defaultModel?.ref,
         label: defaultModel ? `${WORKSPACE_DEFAULT.label} · ${defaultModel.label}` : WORKSPACE_DEFAULT.label,
       },
-      changing: false,
+      changing: resolvingPreference,
       loading,
-      error,
+      error: error ?? (modelUnavailable ? MODEL_UNAVAILABLE : null),
       open,
       select: (ref) => newFleetDrafts.setModel(key, ref === WORKSPACE_DEFAULT.ref ? null : ref),
+      effort: {
+        override: draftEffort?.level,
+        select: level => newFleetDrafts.setEffort(key, level && selectedModel ? {level, modelRef: selectedModel.ref} : undefined),
+      },
     }),
-    [models, draft.model, defaultModel, loading, error, open, key],
+    [models, draft.model, draftEffort, defaultModel, selectedModel, resolvingPreference, loading, error, modelUnavailable, open, key],
   );
   const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const adapter = useMemo(

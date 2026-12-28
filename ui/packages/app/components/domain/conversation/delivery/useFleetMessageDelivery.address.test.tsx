@@ -7,6 +7,7 @@ import { TooltipProvider } from "@agentsfleet/design-system";
 import { PENDING_SEND_STATE, useFleetPendingSends } from "./useFleetPendingSends";
 import { useMessageDelivery } from "./useFleetMessageDelivery";
 import {releaseRoute, routeOf} from "./useFleetMessageRoute";
+import { RETRIED_REQUEST, RETRIED_UPLOADS } from "@/lib/chat-message-text";
 import { FileAttachmentAdapter } from "@/lib/api/message-files";
 import { SteerComposer } from "../composer/SteerComposer";
 import { __resetPendingSendsForTests } from "@/lib/streaming/pending-sends";
@@ -130,13 +131,37 @@ describe("an addressed chat message", () => {
     expect(stream.appendOptimistic).toHaveBeenCalledWith("@agentbob retry", expect.any(String), undefined);
     expect(lookups()).toEqual([BOB_LOOKUP]);
     expect(sent?.operationId).toMatch(UUID_V7);
-    expect(posts()).toEqual([{ url: messagesOf(BOB), body: { message: "retry", operation_id: sent?.operationId } }]);
+    expect(posts()).toEqual([{ url: messagesOf(BOB), body: { message: "retry", operation_id: sent?.operationId, reply_to_fleet_id: HERE } }]);
     // The sending chat keeps a receipt after dropping its optimistic message.
     expect(hook.result.current.ledger.writers.list()).toEqual([]);
     expect(stream.discardOptimistic).toHaveBeenCalledExactlyOnceWith(OPTIMISTIC_ROW);
     expect(stream.reconcileOptimistic).not.toHaveBeenCalled();
     expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT);
     hook.rerender({id: BOB, name: BOB_NAME});
+    expect(hook.result.current.delivery.forwarded).toBeUndefined();
+  });
+
+  it("never requests a reply for a lookup that resolves to the open fleet", async () => {
+    daemon(() => listOf(summary(HERE, BOB_NAME)));
+    const {hook} = chat();
+    await act(() => hook.result.current.delivery.onNew(message("@agentbob retry")));
+    expect(posts()).toEqual([{url: messagesOf(HERE), body: {message: "retry", operation_id: expect.stringMatching(UUID_V7)}}]);
+    expect(hook.result.current.delivery.forwarded).toBeUndefined();
+  });
+
+  it("keeps the original reply destination even if the open chat changes during lookup", async () => {
+    const pending = Promise.withResolvers<Response>();
+    daemon(() => pending.promise);
+    const {hook} = chat();
+    let sent: Promise<void> | undefined;
+    await act(async () => {sent = hook.result.current.delivery.onNew(message("@agentbob retry"));});
+    expect(lookups()).toEqual([BOB_LOOKUP]);
+    hook.rerender({id: BOB, name: BOB_NAME});
+    await act(async () => {
+      pending.resolve(listOf(summary(BOB, BOB_NAME)));
+      await sent;
+    });
+    expect(posts()).toEqual([{url: messagesOf(BOB), body: {message: "retry", operation_id: expect.stringMatching(UUID_V7), reply_to_fleet_id: HERE}}]);
     expect(hook.result.current.delivery.forwarded).toBeUndefined();
   });
 
@@ -221,6 +246,45 @@ describe("an addressed chat message", () => {
     expect(posts()).toEqual([]);
   });
 
+  it("retries a recipient's stored body and files locally, even after a lost receipt and reload", async () => {
+    const words = "@charlie check";
+    const upload = "0199a801-1000-7000-8000-0000000000f0";
+    const custom = {
+      [RETRIED_REQUEST]: {turnId: "failed-turn", replyToFleetId: HERE},
+      [RETRIED_UPLOADS]: {ids: [upload], uploads: []},
+    };
+    const {hook} = chat(BOB, BOB_NAME);
+    network.mockRejectedValueOnce(new Error("receipt lost"));
+    await act(async () => {
+      await expect(hook.result.current.delivery.onNew({...message(words), metadata: {custom}})).rejects.toBeInstanceOf(MessageNotSentError);
+    });
+    const [pending] = hook.result.current.ledger.writers.list();
+    if (!pending) throw new Error("missing retry");
+    const expected = {url: messagesOf(BOB), body: {
+      message: words, operation_id: pending.operationId, upload_ids: [upload], reply_to_fleet_id: HERE,
+    }};
+    expect(posts()).toEqual([expected]);
+    hook.unmount();
+    __resetPendingSendsForTests({keepStorage: true});
+    daemon(() => listOf(summary("third", "charlie")));
+    const reloaded = chat(BOB, BOB_NAME);
+    act(() => reloaded.hook.result.current.delivery.resend(pending.operationId));
+    await waitFor(() => expect(reloaded.hook.result.current.ledger.writers.list()).toEqual([]));
+    expect(lookups()).toEqual([]);
+    expect(posts()).toEqual([expected, expected]);
+    expect(reloaded.hook.result.current.delivery.forwarded).toBeUndefined();
+    expect(reloaded.stream.reconcileOptimistic).toHaveBeenCalledWith(OPTIMISTIC_ROW, TURN_ID, false, null);
+  });
+
+  it("refuses malformed retry metadata without interpreting the saved words as a new address", async () => {
+    const {hook} = chat();
+    const custom = {[RETRIED_REQUEST]: {turnId: TURN_ID, replyToFleetId: "../other"}};
+    await act(async () => {
+      await expect(hook.result.current.delivery.onNew({...message("@agentbob check"), metadata: {custom}})).rejects.toBeInstanceOf(MessageNotSentError);
+    });
+    expect(network).not.toHaveBeenCalled();
+  });
+
   it("delivery_resends_an_addressed_message_to_the_named_fleet", async () => {
     const saved: unknown[] = [];
     daemon(() => listOf(...saved));
@@ -233,7 +297,7 @@ describe("an addressed chat message", () => {
     act(() => hook.result.current.delivery.resend(entry.operationId));
     await waitFor(() => expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT));
     expect(lookups()).toEqual([BOB_LOOKUP, BOB_LOOKUP]);
-    expect(posts()).toEqual([{ url: messagesOf(BOB), body: { message: "retry", operation_id: entry.operationId } }]);
+    expect(posts()).toEqual([{ url: messagesOf(BOB), body: { message: "retry", operation_id: entry.operationId, reply_to_fleet_id: HERE } }]);
     expect(hook.result.current.ledger.writers.list()).toEqual([]);
     await act(() => Promise.all([hook.result.current.delivery.onNew(message("@agentbob again")),
       hook.result.current.delivery.onNew(message("Next task here"))]));
@@ -253,7 +317,10 @@ describe("an addressed chat message", () => {
       await first;
       expect(await second).toBeInstanceOf(MessageNotSentError);
     });
-    expect(posts().map(post => post.url)).toEqual([messagesOf(BOB), messagesOf(HERE)]);
+    expect(posts()).toEqual([
+      {url: messagesOf(BOB), body: {message: "Please send your status", operation_id: expect.stringMatching(UUID_V7), reply_to_fleet_id: HERE}},
+      {url: messagesOf(HERE), body: {message: "Next task here", operation_id: expect.stringMatching(UUID_V7)}},
+    ]);
     expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT);
   });
 
@@ -278,7 +345,8 @@ describe("an addressed chat message", () => {
     act(() => hook.result.current.delivery.resend(entry.operationId));
     await waitFor(() => expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT));
     expect(lookups()).toEqual([BOB_LOOKUP]);
-    expect(posts().map(({ url }) => url)).toEqual([messagesOf(BOB), messagesOf(BOB), messagesOf(BOB)]);
+    const expected = {url: messagesOf(BOB), body: {message: "retry", operation_id: entry.operationId, reply_to_fleet_id: HERE}};
+    expect(posts()).toEqual([expected, expected, expected]);
     expect(hook.result.current.ledger.writers.list()).toEqual([]);
   });
 
@@ -342,7 +410,7 @@ describe("an addressed chat message", () => {
     fireEvent.click(screen.getByRole("button", {name: RESEND_LABEL}));
     await waitFor(() => expect(getPendingSends(scope)).toEqual([]));
     expect(router.push).not.toHaveBeenCalled();
-    expect(posts().at(-1)).toEqual({url: messagesOf(BOB), body: {message: "Check status", operation_id: operation}});
+    expect(posts().at(-1)).toEqual({url: messagesOf(BOB), body: {message: "Check status", operation_id: operation, reply_to_fleet_id: HERE}});
     expect(lookups()).toHaveLength(reason === "missing" ? 2 : 1);
     expect(input.value).toBe("");
     expect(screen.queryByText(notice)).toBeNull();
@@ -365,6 +433,10 @@ describe("an addressed chat message", () => {
     expect(lookups()).toEqual([BOB_LOOKUP]);
     expect(direct).toHaveBeenCalledTimes(1);
     expect(direct.mock.calls[0]?.[0]).toBe(`/v1/workspaces/${WORKSPACE}/fleets/${BOB}/messages`);
+    const body = direct.mock.calls[0]?.[1].body;
+    const request = body instanceof FormData ? body.get("request") : null;
+    if (!(request instanceof Blob)) throw new Error("Expected multipart request metadata");
+    expect(JSON.parse(await request.text())).toEqual({message: "", operation_id: expect.stringMatching(UUID_V7), reply_to_fleet_id: HERE});
     expect(hook.result.current.delivery.forwarded).toEqual(RECEIPT);
   });
 });

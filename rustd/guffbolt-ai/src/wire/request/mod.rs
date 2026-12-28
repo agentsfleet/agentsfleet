@@ -19,6 +19,7 @@ use super::route::{Api as Wire, Route};
 use crate::error::Result;
 use crate::{Call, Error, Inputs, Kind, Media, Message, Part, Request};
 
+mod reasoning;
 mod replay;
 
 /// The Responses field naming a conversation's prompt cache.
@@ -45,7 +46,8 @@ pub(crate) fn request(
         }),
     }
     .map(request.messages)?;
-    assemble(route.api(), request, history)
+    let built = assemble(route.api(), request, history)?;
+    Ok(reasoning::apply(route, request.reasoning_effort, built))
 }
 
 /// `request` in the canonical chat shape for wire-free size estimation.

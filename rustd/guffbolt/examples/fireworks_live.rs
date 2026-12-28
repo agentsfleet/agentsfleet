@@ -186,6 +186,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         tools: &[],
         cache_key: "fireworks-live",
         max_output_tokens: Some(256),
+        reasoning_effort: None,
         single_attempt: false,
     };
     let (mut usage, mut reasoning) = (None, 0);

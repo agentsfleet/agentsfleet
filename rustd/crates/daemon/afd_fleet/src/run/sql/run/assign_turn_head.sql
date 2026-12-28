@@ -1,7 +1,7 @@
 -- Targeted lane assignment used by recovery passes and lapsed-lane fallback.
 -- Locks `loops.threads`, opens its oldest `loops.active_turns` turn, and reaps any lapsed predecessor attempt.
 WITH fleet AS MATERIALIZED (
-  SELECT f.id, f.workspace_id, f.tenant_id, f.name, f.status, f.tenant_model_id, f.http_egress,
+  SELECT f.id, f.workspace_id, f.tenant_id, f.name, f.status, f.tenant_model_id, f.reasoning_effort, f.http_egress,
          f.package_domains, f.memory_reads_workspace, f.memory_publishes_workspace,
          placed.run_version AS host_run_version
   FROM fleet.fleets f
@@ -135,7 +135,11 @@ WITH fleet AS MATERIALIZED (
   RETURNING WITH (OLD AS prior)
             a.id, a.thread_id, a.workspace_id, a.actor, a.kind AS event_type,
             a.producer, a.resumes_turn_id,
-            a.request_json::text AS request_json, a.created_at, a.durable_task_id,
+            a.producer IN ('steer', 'question_answer') AND a.request_json ? 'reply_to_fleet_id' AS addressed,
+            -- Reply routing belongs to the ledger, outside the runner's strict turn body.
+            CASE WHEN a.producer IN ('steer', 'question_answer') AND a.request_json ? 'reply_to_fleet_id'
+                 THEN a.request_json - 'reply_to_fleet_id'
+                 ELSE a.request_json END::text AS request_json, a.created_at, a.durable_task_id,
             a.durable_task_generation, a.sequence, a.reply_provider, a.reply_address, a.status,
             (EXISTS (SELECT 1 FROM runner.checkpoint_heads ch
                       WHERE ch.turn_id = a.id AND ch.head_checkpoint_id IS NOT NULL)
@@ -226,7 +230,7 @@ SELECT won_lane.id AS thread_id, won_lane.thread_type, won_lane.parent_thread_id
        won_lane.role_name, won_lane.model_override, won_lane.workspace_mode,
        won_lane.subagent_spec,
        f.id AS fleet_id, a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type,
-       a.request_json, a.created_at AS turn_created_at, a.redelivered,
+       a.addressed, a.request_json, a.created_at AS turn_created_at, a.redelivered,
        won_lane.fencing_token, won_lane.run_expires_at,
        COALESCE((SELECT parked FROM prior_park), false) AS parked,
        (SELECT keeper FROM prior_park) AS keeper,
@@ -234,7 +238,7 @@ SELECT won_lane.id AS thread_id, won_lane.thread_type, won_lane.parent_thread_id
        (SELECT runner_id FROM bumped) AS expired_runner_id,
        (SELECT count(*) FROM loops.runs x
          WHERE x.turn_id = a.id AND x.fleet_id = $1) AS earlier_runs,
-       f.tenant_id, f.name, f.status, f.tenant_model_id, f.http_egress, f.package_domains,
+       f.tenant_id, f.name, f.status, f.tenant_model_id, f.reasoning_effort, f.http_egress, f.package_domains,
        f.memory_reads_workspace, f.memory_publishes_workspace,
        a.inserted, a.created_at AS opened_at, a.status AS event_status,
        k.event_count, k.budget_used_nanos,

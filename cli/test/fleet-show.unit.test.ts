@@ -98,10 +98,11 @@ describe("one fleet has a one-fleet command", () => {
 
   test("fleet show reads pending_approvals from the detail payload without walking /approvals", async () => {
     const parked = await run(["fleet", "show", WANTED], undefined, {
-      [DETAIL_ROUTE]: () => jsonResponse(200, { ...FLEET_ROW, pending_approvals: 2 }),
+      [DETAIL_ROUTE]: () => jsonResponse(200, { ...FLEET_ROW, pending_approvals: 2, reasoning_effort: "medium" }),
     });
     expect(parked.code).toBe(0);
     expect(parked.text).toMatch(/Waiting\s+·\s+2/);
+    expect(parked.text).toContain("Requested effort · Medium");
     expect(parked.text).toContain("agentsfleet fleet approvals list");
     expect(parked.calls.map((c) => `${c.method} ${c.path}`)).toEqual([DETAIL_ROUTE]);
 
@@ -110,6 +111,7 @@ describe("one fleet has a one-fleet command", () => {
     });
     expect(clear.code).toBe(0);
     expect(clear.text).toMatch(/Waiting\s+·\s+0/);
+    expect(clear.text).toContain("Requested effort · Model default");
     expect(clear.text).not.toContain("Some fleets are waiting on approval");
     expect(clear.calls.map((c) => `${c.method} ${c.path}`)).toEqual([DETAIL_ROUTE]);
   });

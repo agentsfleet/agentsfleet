@@ -76,17 +76,21 @@ pub(super) async fn stranger(f: &Fixture, tenant: &Uuid7, person: &Uuid7) {
 }
 
 pub(super) async fn credential(f: &Fixture) {
+    seal_key(f, "openai", MODEL_SECRET).await;
+}
+
+async fn seal_key(f: &Fixture, provider: &str, name: &str) {
     let kek = Kek::from_hex("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
         .expect("fixture encryption key");
     let raw = serde_json::value::RawValue::from_string(
-        r#"{"provider":"openai","api_key":"fixture-fleet-key"}"#.to_owned(),
+        serde_json::json!({"provider": provider, "api_key": "fixture-fleet-key"}).to_string(),
     )
     .expect("credential fixture JSON");
     let body = SecretBody::parse(&raw, Kind::ProviderKey).expect("credential fixture shape");
     Vault::new(f.db.clone(), Arc::new(kek), Entropy::new())
         .create(
             &f.workspace,
-            &SecretName::parse(MODEL_SECRET).expect("secret name"),
+            &SecretName::parse(name).expect("secret name"),
             &body,
             now(),
         )
@@ -102,6 +106,28 @@ pub(super) async fn model(f: &Fixture, catalogue: &Uuid7, entry: &Uuid7) {
 /// As [`model`], routed through chat completions.
 pub(super) async fn chat_model(f: &Fixture, catalogue: &Uuid7, entry: &Uuid7) {
     model_over(f, catalogue, entry, CHAT_INFERENCE).await;
+}
+
+pub(super) async fn effort_model(f: &Fixture, catalogue: &Uuid7, entry: &Uuid7) {
+    const MODEL: &str = "deepseek-ai/deepseek-v4.1-flash-1214";
+    const KEY: &str = "effort-model";
+    seal_key(f, "blazeinfer", KEY).await;
+    ModelSeed::new(catalogue, "blazeinfer", MODEL, 128_000)
+        .rates(NANOS_PER_USD, NANOS_PER_USD / 10, 2 * NANOS_PER_USD)
+        .verified_at(now())
+        .inference(r#"{"api":"chat","base_url":"https://blaze.e2enetworks.net/v1","max_output_tokens":8192}"#)
+        .insert(&mut *f.connection().await)
+        .await
+        .expect("seed the reviewed effort model");
+    sqlx::query(TENANT_MODEL)
+        .bind(entry)
+        .bind(&f.tenant)
+        .bind(MODEL)
+        .bind(KEY)
+        .bind(&f.workspace)
+        .execute(&mut *f.connection().await)
+        .await
+        .expect("register the reviewed effort model");
 }
 
 async fn model_over(f: &Fixture, catalogue: &Uuid7, entry: &Uuid7, inference: &str) {

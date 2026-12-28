@@ -188,6 +188,7 @@ mod tests {
             tools: &[],
             cache_key: "",
             max_output_tokens: None,
+            reasoning_effort: None,
             single_attempt: false,
         };
         let baseline = estimate(request(&short))?;
@@ -234,6 +235,7 @@ mod tests {
             tools: &[],
             cache_key: "",
             max_output_tokens: None,
+            reasoning_effort: None,
             single_attempt: false,
         };
         assert_eq!(estimate(req(&tiny))?, estimate(req(&huge))?);

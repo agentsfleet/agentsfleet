@@ -27,6 +27,16 @@
   --border-subtle: #d4e4eb;
 }
 
+/* Keep long replies softer than headings without dimming code or status colors. */
+:root:not([data-theme="light"]) .fleet-thread-log {
+  --text-muted: #aab8cb;
+  --muted-foreground: var(--text-muted);
+  --text-dim: #9daec3;
+  --border: #2a4057;
+  --border-subtle: #22344a;
+  --conversation-ink: #d7e1ed;
+}
+
 .watch-sky {
   --surface: var(--bg); --sky: #132645; --twilight: #285680; --haze: #76cbc4; --far: #517f9b;
   --ridge: #315479; --snow: #b2e4e8; --mid: #233e60; --pine: #142e46;

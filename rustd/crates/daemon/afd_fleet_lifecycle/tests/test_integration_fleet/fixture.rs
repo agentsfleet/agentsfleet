@@ -87,6 +87,7 @@ impl Fixture {
     /// A create of [`FIRST_MESSAGE`] under `operation`, on the owner's model.
     pub(super) fn request(&self, operation: &Uuid7) -> CreateFleetRequest {
         CreateFleetRequest {
+            reasoning_effort: None,
             message: FIRST_MESSAGE.to_owned(),
             operation_id: operation.to_string(),
             model_ref: Some(self.model.to_string()),
@@ -192,6 +193,7 @@ pub(super) fn valid<T: garde::Validate<Context = ()>>(request: T) -> garde::Vali
 /// A patch that changes nothing but what the caller sets.
 pub(super) const fn patch() -> PatchFleetRequest {
     PatchFleetRequest {
+        reasoning_effort: None,
         status: None,
         name: None,
         model_ref: None,

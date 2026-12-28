@@ -40,6 +40,7 @@ async fn sends(status: u16, single_attempt: bool) -> (usize, usize) {
             .with_observer(Arc::<Recorder>::clone(&recorder));
     let messages = [Message::user("hello")];
     let asked = Request {
+        reasoning_effort: None,
         single_attempt,
         ..request(&messages)
     };

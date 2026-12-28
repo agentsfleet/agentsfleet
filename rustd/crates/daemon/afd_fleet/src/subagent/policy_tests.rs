@@ -30,6 +30,8 @@ fn id(suffix: u16) -> Uuid7 {
 /// A fleet policy with a writable repository, an MCP server and `tools`.
 fn fleet_policy(tools: &[&'static str]) -> ExecutionPolicy<'static> {
     ExecutionPolicy {
+        effort_fallback: None,
+        reasoning_effort: None,
         network_policy: NetworkPolicy::default(),
         tools: tools.iter().map(|&tool| Cow::Borrowed(tool)).collect(),
         secrets_map: None,
@@ -198,6 +200,7 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
     assert_eq!(row.role, "subagent");
 
     let acq = Acquired {
+        addressed: false,
         predecessor_run_id: None,
         lane_id: id(6),
         lane_type: af_core::lane::lane_type::SUBAGENT.to_owned(),

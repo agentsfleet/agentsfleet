@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { isString } from "../../lib/guards.ts";
 import { ui } from "../../output/index.ts";
 import { type Output, type OutputShape, OUTPUT_FORMAT } from "../../services/output.ts";
+import { effortNotice } from "./effort.ts";
 import { activityText } from "./task-activity.ts";
 
 /** Render whole answers only. Pipes and dumb terminals keep the Markdown source. */
@@ -33,6 +34,7 @@ export function replyPrinter(output: Output, printLine: (line: string) => void) 
   let open = false;
   let interleaved = false;
   let completed = false;
+  let notified = false;
   const flush = () => {
     if (open && !streamed.endsWith("\n") && write) Effect.runSync(write("\n"));
     open = false;
@@ -47,8 +49,14 @@ export function replyPrinter(output: Output, printLine: (line: string) => void) 
       streamed += text;
       open = true;
     },
-    complete(raw: unknown) {
+    complete(raw: unknown, fallback: unknown) {
       flush();
+      // Either the completion or its saved detail may carry the notice first.
+      const notice = notified ? undefined : effortNotice(fallback);
+      if (notice) {
+        printLine(notice);
+        notified = true;
+      }
       // The daemon can omit an oversized final reply. The existing detail
       // read can supply it, but must never repeat a complete inline answer.
       if (completed || !isString(raw) || !raw) return;
@@ -65,6 +73,7 @@ export function replyPrinter(output: Output, printLine: (line: string) => void) 
       streamed = "";
       interleaved = false;
       completed = false;
+      notified = false;
     },
     flush,
   };

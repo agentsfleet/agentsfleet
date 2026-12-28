@@ -22,6 +22,7 @@ import { pendingGateCounts } from "../approvals/pending.ts";
 import { AGENTSFLEET_STATUS } from "../../constants/fleet-status.ts";
 import { formatDollars } from "../../constants/billing.ts";
 import { decodeFleet, decodeFleetList, type FleetsRead } from "./read.ts";
+import { requestedEffort } from "./effort.ts";
 import type { CliError } from "../../errors/index.ts";
 
 const FLEET_SHOW_USAGE = "agentsfleet fleet show <fleet_id>" as const;
@@ -100,6 +101,7 @@ const statusEffectFromId = (
       ? new Map([[single.id, single.pending_approvals]])
       : yield* pendingGateCounts(wsId, token);
   yield* printFleetRows(read.fleets, waitingByFleet);
+  if (single) yield* output.info(requestedEffort(single.reasoning_effort));
 });
 
 /** `agentsfleet fleet status` — every fleet in the active workspace. */

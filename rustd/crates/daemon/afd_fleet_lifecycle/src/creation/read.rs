@@ -26,6 +26,7 @@ pub(super) struct Stored {
     pub(super) name: String,
     pub(super) status: String,
     pub(super) tenant_model_id: Option<Uuid7>,
+    pub(super) reasoning_effort: Option<String>,
     pub(super) http_egress: String,
     pub(super) package_domains: bool,
     pub(super) resource_version: i64,
@@ -41,6 +42,16 @@ pub(super) struct Stored {
 }
 
 impl Stored {
+    /// The row's explicit reasoning effort, if set.
+    pub(super) fn effort(&self) -> Result<Option<af_wire::reasoning::Effort>> {
+        self.reasoning_effort
+            .as_deref()
+            .map(|stored| {
+                af_wire::reasoning::Effort::parse(stored).ok_or_else(|| absent("reasoning_effort"))
+            })
+            .transpose()
+    }
+
     /// The row's HTTP egress scope; a spelling this build cannot read is a
     /// stored fault.
     pub(super) fn egress(&self) -> Result<HttpEgress> {
@@ -111,12 +122,14 @@ pub(super) fn project(
         HttpEgress::Restricted => af_wire::policy::HttpEgress::Restricted,
         HttpEgress::Public => af_wire::policy::HttpEgress::Public,
     };
+    let reasoning_effort = row.effort()?;
     Ok(SavedFleet {
         etag: etag(&row.id, row.resource_version),
         id: row.id,
         name: row.name,
         status: row.status,
         model_ref: model::display_ref(row.tenant_model_id.as_ref()),
+        reasoning_effort,
         http_egress,
         package_domains: row.package_domains,
         triggers,

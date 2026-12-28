@@ -197,6 +197,9 @@ pub struct TurnSummary<'a> {
     /// The operator-readable cause line, absent when none was carried.
     #[serde(borrow)]
     pub failure_detail: Option<Cow<'a, str>>,
+    /// Present when this turn uses the model default for an unavailable effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_fallback: Option<crate::reasoning::EffortFallback>,
     /// The turn this one continues, set on a continuation.
     #[serde(borrow)]
     pub resumes_turn_id: Option<Cow<'a, str>>,
@@ -287,6 +290,9 @@ pub struct TurnDetail<'a> {
     /// The operator-readable cause line, absent when none was carried.
     #[serde(borrow)]
     pub failure_detail: Option<Cow<'a, str>>,
+    /// Present when this turn uses the model default for an unavailable effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_fallback: Option<crate::reasoning::EffortFallback>,
     /// The turn this one continues, set on a continuation.
     #[serde(borrow)]
     pub resumes_turn_id: Option<Cow<'a, str>>,

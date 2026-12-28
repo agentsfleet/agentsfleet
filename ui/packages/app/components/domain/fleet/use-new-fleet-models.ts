@@ -43,5 +43,5 @@ export function useNewFleetModels(workspace: string) {
 
   const open = useCallback(() => {if (models === null) load();}, [load, models]);
 
-  return {models: models ?? EMPTY, loading, error, open};
+  return {models: models ?? EMPTY, loading, error, open, refresh: load};
 }

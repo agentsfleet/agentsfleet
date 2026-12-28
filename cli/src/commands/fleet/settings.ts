@@ -13,6 +13,7 @@ import { HttpClient } from "../../services/http-client.ts";
 import { Output } from "../../services/output.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { decodeFleet, HTTP_EGRESS, writesJson, type Fleet } from "./read.ts";
+import { requestedEffort, type EffortChoice } from "./effort.ts";
 import { resolveSteerTarget } from "./steer-target.ts";
 
 /** The mode word `fleet network use` takes, and the `http_egress` each one sends. */
@@ -29,16 +30,19 @@ export interface NetworkChoice {
 type FleetServices = CliConfig | Credentials | HttpClient | Output | Workspaces;
 type FleetChange = Readonly<Record<string, unknown>>;
 
-const MODEL_USAGE = "usage: agentsfleet fleet model use <fleet_id|@name> <model_ref>" as const;
+const MODEL_USAGE = "usage: agentsfleet fleet model use <fleet_id|@name> <model_ref> [--effort <level>]" as const;
 
 export const fleetModelUseEffect = (
   fleetArgument: string,
   modelRef: string,
+  effort?: EffortChoice,
 ): Effect.Effect<void, CliError, FleetServices> =>
   modelRef.trim().length === 0
     ? Effect.fail(new ValidationError({ detail: "a model reference is required", suggestion: MODEL_USAGE }))
-    : patchFleet(fleetArgument, { model_ref: modelRef },
-      (fleet) => `Fleet ${fleet.name} now runs on ${fleet.model_ref}; its next run uses it.`);
+    : patchFleet(fleetArgument, { model_ref: modelRef, ...(effort === undefined ? {} : {reasoning_effort: effort}) },
+      (fleet) => effort === undefined
+        ? `Fleet ${fleet.name} now runs on ${fleet.model_ref}; its next run uses it.`
+        : `Fleet ${fleet.name} now runs on ${fleet.model_ref}. ${requestedEffort(fleet.reasoning_effort)}`);
 
 export const fleetNetworkUseEffect = (
   fleetArgument: string,

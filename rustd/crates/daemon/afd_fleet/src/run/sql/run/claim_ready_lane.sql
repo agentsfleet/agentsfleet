@@ -48,7 +48,7 @@ WITH has_ready AS MATERIALIZED (
 ), claimed_lane AS MATERIALIZED (
   SELECT l.id, l.fleet_id, l.workspace_id, l.tenant_id, l.thread_type,
          l.parent_thread_id, l.role_name, l.model_override, l.workspace_mode, l.subagent_spec,
-         f.name, f.status, f.tenant_model_id, f.http_egress, f.package_domains,
+         f.name, f.status, f.tenant_model_id, f.reasoning_effort, f.http_egress, f.package_domains,
          f.memory_reads_workspace, f.memory_publishes_workspace,
          COALESCE(pk.expires_at > i.checked_at, false) AS parked,
          pk.runner_id AS keeper
@@ -150,7 +150,11 @@ WITH has_ready AS MATERIALIZED (
   RETURNING WITH (OLD AS prior)
             a.id, a.thread_id, a.fleet_id, a.workspace_id, a.actor, a.kind AS event_type,
             a.producer, a.resumes_turn_id,
-            a.request_json::text AS request_json, a.created_at, a.durable_task_id,
+            a.producer IN ('steer', 'question_answer') AND a.request_json ? 'reply_to_fleet_id' AS addressed,
+            -- Reply routing belongs to the ledger, outside the runner's strict turn body.
+            CASE WHEN a.producer IN ('steer', 'question_answer') AND a.request_json ? 'reply_to_fleet_id'
+                 THEN a.request_json - 'reply_to_fleet_id'
+                 ELSE a.request_json END::text AS request_json, a.created_at, a.durable_task_id,
             a.durable_task_generation, a.sequence, a.reply_provider, a.reply_address, a.status,
             (EXISTS (SELECT 1 FROM runner.checkpoint_heads ch
                       WHERE ch.turn_id = a.id AND ch.head_checkpoint_id IS NOT NULL)
@@ -246,14 +250,14 @@ WITH has_ready AS MATERIALIZED (
   SELECT cl.id AS thread_id, cl.thread_type, cl.parent_thread_id, cl.role_name, cl.model_override,
          cl.workspace_mode, cl.subagent_spec,
          cl.fleet_id, a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type,
-         a.request_json, a.created_at AS turn_created_at, a.redelivered,
+         a.addressed, a.request_json, a.created_at AS turn_created_at, a.redelivered,
          won_lane.fencing_token, won_lane.run_expires_at,
          cl.parked, cl.keeper,
          b.id AS predecessor_run_id, b.id IS NOT NULL AS reassigned,
          (SELECT runner_id FROM bumped) AS expired_runner_id,
          (SELECT count(*) FROM loops.runs x
            WHERE x.turn_id = a.id AND x.fleet_id = cl.fleet_id) AS earlier_runs,
-         cl.tenant_id, cl.name, cl.status, cl.tenant_model_id, cl.http_egress, cl.package_domains,
+         cl.tenant_id, cl.name, cl.status, cl.tenant_model_id, cl.reasoning_effort, cl.http_egress, cl.package_domains,
          cl.memory_reads_workspace, cl.memory_publishes_workspace,
          a.inserted, a.created_at AS opened_at, a.status AS event_status,
          k.event_count, k.budget_used_nanos,
@@ -298,12 +302,12 @@ SELECT c.thread_id IS NOT NULL AS claimed,
        c.thread_id, c.thread_type, c.parent_thread_id, c.role_name, c.model_override,
        c.workspace_mode, c.subagent_spec,
        c.fleet_id, c.turn_id, c.workspace_id, c.durable_task_id, c.actor, c.event_type,
-       c.request_json, c.turn_created_at, c.redelivered,
+       c.addressed, c.request_json, c.turn_created_at, c.redelivered,
        c.fencing_token, c.run_expires_at,
        c.parked, c.keeper,
        c.predecessor_run_id, c.reassigned,
        c.expired_runner_id, c.earlier_runs,
-       c.tenant_id, c.name, c.status, c.tenant_model_id, c.http_egress, c.package_domains,
+       c.tenant_id, c.name, c.status, c.tenant_model_id, c.reasoning_effort, c.http_egress, c.package_domains,
        c.memory_reads_workspace, c.memory_publishes_workspace,
        c.inserted, c.opened_at, c.event_status,
        c.event_count, c.budget_used_nanos,

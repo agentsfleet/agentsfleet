@@ -10725,7 +10725,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v13"
+            "example": "agentsfleet.runner.v14"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -24648,6 +24648,19 @@
         },
         "additionalProperties": false
       },
+      "Choice": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Effort",
+            "description": "Use this effort from the next run."
+          },
+          {
+            "$ref": "#/components/schemas/Reset",
+            "description": "Clear the override."
+          }
+        ],
+        "description": "An update either selects a level or clears the previous override."
+      },
       "ChoiceOption": {
         "type": "object",
         "description": "One mutually exclusive choice with its reviewed meaning.",
@@ -24910,6 +24923,10 @@
             "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). A retry with the same `operation_id` and request answers the\nfirst fleet; the same key with other text answers 409 `UZ-FLEET-004`.",
             "maxLength": 36,
             "minLength": 36
+          },
+          "reasoning_effort": {
+            "$ref": "#/components/schemas/Effort",
+            "description": "Optional model-specific effort override for new runs."
           },
           "repositories": {
             "type": "array",
@@ -25310,6 +25327,17 @@
                 "provider": {
                   "type": "string",
                   "description": "Approved provider identifier."
+                },
+                "reasoning": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Options",
+                      "description": "Effort choices for this deployment when it accepts explicit effort."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "ref": {
                   "type": "string",
@@ -28033,6 +28061,43 @@
           "description": "The provider's own challenge field, echoed under its own name."
         }
       },
+      "Effort": {
+        "type": "string",
+        "description": "A request's explicit reasoning setting. Absence leaves the choice to the provider.",
+        "enum": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      "EffortFallback": {
+        "type": "object",
+        "description": "Records a run that used its model default instead of the requested effort.",
+        "required": [
+          "requested"
+        ],
+        "properties": {
+          "default_level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "The effective default when the deployment documents it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requested": {
+            "$ref": "#/components/schemas/Effort",
+            "description": "The effort unavailable on the route that handled this turn."
+          }
+        }
+      },
       "Eligibility": {
         "type": "object",
         "description": "What a model's saved settings support.",
@@ -28091,6 +28156,17 @@
             "$ref": "#/components/schemas/ContextBudget",
             "description": "Context-budget knobs for the run."
           },
+          "effort_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffortFallback",
+                "description": "Present when this turn uses the model default for an unavailable effort."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "inference": {
             "oneOf": [
               {
@@ -28133,6 +28209,17 @@
           "provider": {
             "type": "string",
             "description": "Inference provider name."
+          },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Effort selected at assignment for the run's conversation requests."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "repository_binding": {
             "oneOf": [
@@ -28456,6 +28543,19 @@
             "format": "int64",
             "description": "Current unanswered approval gates."
           },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Saved reasoning effort override for new runs."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "repositories": {
             "type": "array",
             "items": {
@@ -28560,6 +28660,19 @@
             "type": "integer",
             "format": "int64",
             "description": "Current unanswered approval gates."
+          },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Saved reasoning effort override for new runs."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "repositories": {
             "type": "array",
@@ -30393,6 +30506,32 @@
           }
         }
       },
+      "Options": {
+        "type": "object",
+        "description": "The choices and defaults shown for a workspace model.",
+        "required": [
+          "levels",
+          "provider_default",
+          "effective_default"
+        ],
+        "properties": {
+          "effective_default": {
+            "$ref": "#/components/schemas/Effort",
+            "description": "Inherited level shown when a fleet has no override."
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Effort"
+            },
+            "description": "Supported explicit levels."
+          },
+          "provider_default": {
+            "$ref": "#/components/schemas/Effort",
+            "description": "Documented provider behavior when effort is omitted."
+          }
+        }
+      },
       "PageResponse_ApiKeySummary": {
         "type": "object",
         "description": "One result page with `items`, `total`, and `next_cursor`. A null `next_cursor` means the\nlast page.",
@@ -30795,6 +30934,10 @@
             "type": "boolean",
             "description": "Whether the fleet's HTTP tools may also reach the package registries."
           },
+          "reasoning_effort": {
+            "$ref": "#/components/schemas/Choice",
+            "description": "Optional effort change. Send `default` to clear the override."
+          },
           "status": {
             "$ref": "#/components/schemas/PatchStatus",
             "description": "`archived` archives the fleet. Terminal."
@@ -30974,6 +31117,19 @@
             "type": "string",
             "description": "Provider and vault-row name."
           },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Explicit inherited effort for the shared route."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "source_workspace_id": {
             "type": "string",
             "description": "Workspace holding the key."
@@ -31010,6 +31166,17 @@
             "type": "string",
             "description": "Provider and vault-row name."
           },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Effort inherited by fleets using this shared model."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_workspace_id": {
             "type": "string",
             "description": "Workspace holding that vault row."
@@ -31039,6 +31206,19 @@
           "provider": {
             "type": "string",
             "description": "Provider and vault-row name."
+          },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Explicit inherited effort for the shared route."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "request_id": {
             "type": "string",
@@ -31418,6 +31598,13 @@
             "description": "Repositories the run may reach."
           }
         }
+      },
+      "Reset": {
+        "type": "string",
+        "description": "An explicit reset in a settings update.",
+        "enum": [
+          "default"
+        ]
       },
       "ResolveApprovalRequest": {
         "type": "object",
@@ -33224,6 +33411,13 @@
             "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). Reuse it with the same message, files, and sender for one run\nand charge; reusing it with a different payload returns 409 `UZ-AGT-016`.",
             "maxLength": 36,
             "minLength": 36
+          },
+          "reply_to_fleet_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional source fleet to wake with the answer, as for a JSON message."
           }
         },
         "additionalProperties": false
@@ -33245,6 +33439,13 @@
               "null"
             ],
             "description": "Your retry identifier, 1 to 2,631 bytes with no NUL character (U+0000).\n\nReuse it with the same message and sender for one run and charge. Reuse with different\ntext or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys\nshare one sender. Omit it to create a new message on every request. Safe retries\nremain valid after stopping or pausing the fleet."
+          },
+          "reply_to_fleet_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an addressed message, wake this other active fleet in the same\nworkspace with the recipient's successful answer. Omit for a direct send."
           },
           "upload_ids": {
             "type": "array",
@@ -34826,6 +35027,17 @@
             ],
             "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
           },
+          "effort_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffortFallback",
+                "description": "Present when this turn uses the model default for an unavailable effort."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "event_type": {
             "type": "string",
             "description": "How the turn entered the system, as stored."
@@ -35118,6 +35330,17 @@
               "null"
             ],
             "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
+          },
+          "effort_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffortFallback",
+                "description": "Present when this turn uses the model default for an unavailable effort."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "event_type": {
             "type": "string",
@@ -35602,6 +35825,19 @@
           "provider": {
             "type": "string",
             "description": "Approved provider identifier."
+          },
+          "reasoning": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Options",
+                "description": "Effort choices for this deployment when it accepts explicit effort."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "ref": {
             "type": "string",

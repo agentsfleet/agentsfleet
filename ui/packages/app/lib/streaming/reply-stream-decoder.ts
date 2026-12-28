@@ -1,6 +1,7 @@
 import type { StreamTextKind } from "@/lib/api/turns";
 
-const RENDER_INTERVAL_MS = 50;
+// Reasoning and the first burst have no Markdown commit measurement yet.
+const UNMEASURED_INTERVAL_MS = 50;
 // Aim to spend a quarter of the interval rendering. At the browser's 50 ms
 // long-task threshold this reaches the previous 200 ms burst cadence.
 const RENDER_SHARE = 0.25;
@@ -21,7 +22,7 @@ export class ReplyStreamDecoder {
   #publishedFirst = false;
   #answerChars = 0;
   #publishedAt = 0;
-  #intervalMs = 0;
+  #intervalMs = UNMEASURED_INTERVAL_MS;
   #measured = false;
   #pendingKind: StreamTextKind | null = null;
   #pending: string[] = [];
@@ -36,10 +37,15 @@ export class ReplyStreamDecoder {
 
   answerRendered(length: number): void {
     // React can skip intermediate answers or mount the same answer twice.
-    if (length !== this.#answerChars || this.#measured) return;
+    if (length === 0 || length !== this.#answerChars || this.#measured) return;
     this.#measured = true;
     const elapsed = performance.now() - this.#publishedAt;
     this.#intervalMs = Math.min(MAX_RENDER_INTERVAL_MS, elapsed / RENDER_SHARE);
+    // The next batch may already be waiting when React commits this one.
+    if (this.#pendingKind === "answer" && this.#renderTimer !== null) {
+      clearTimeout(this.#renderTimer);
+      this.#scheduleAnswer();
+    }
   }
 
   markGap(): void {
@@ -49,12 +55,12 @@ export class ReplyStreamDecoder {
 
   write(chunk: string, kind: StreamTextKind): void {
     if (this.#closed || this.#needsFinalReply || chunk.length === 0) return;
-    if (!this.#publishedFirst) {
+    if (this.#pendingKind !== null && this.#pendingKind !== kind) this.#flushPending();
+    if (!this.#publishedFirst || (kind === "answer" && this.#answerChars === 0)) {
       this.#publishedFirst = true;
       this.#emit(chunk, kind);
       return;
     }
-    if (this.#pendingKind !== null && this.#pendingKind !== kind) this.#flushPending();
     this.#pendingKind = kind;
     this.#pending.push(chunk);
     this.#pendingChars += chunk.length;
@@ -62,19 +68,24 @@ export class ReplyStreamDecoder {
       this.#flushPending();
       return;
     }
-    if (this.#renderTimer === null) {
-      // Measure from the previous publish so sparse chunks keep the normal delay.
-      const delay = kind === "answer"
-        ? Math.max(RENDER_INTERVAL_MS, this.#publishedAt + this.#intervalMs - performance.now())
-        : RENDER_INTERVAL_MS;
-      this.#renderTimer = setTimeout(() => this.#flushPending(), delay);
-    }
+    if (this.#renderTimer !== null) return;
+    if (kind === "answer") this.#scheduleAnswer();
+    else this.#renderTimer = setTimeout(() => this.#flushPending(), UNMEASURED_INTERVAL_MS);
+  }
+
+  #scheduleAnswer(): void {
+    // A sparse network batch has already waited. Yield one task to collect its frames.
+    const due = this.#publishedAt + this.#intervalMs;
+    this.#renderTimer = setTimeout(() => this.#flushPending(), Math.max(0, due - performance.now()));
   }
 
   #emit(chunk: string, kind: StreamTextKind): void {
     if (kind === "answer") {
       this.#answerChars += chunk.length;
       this.#publishedAt = performance.now();
+      // A fast commit cannot predict a heavier block. Until this answer commits,
+      // allow at least the unmeasured interval so new text cannot starve React.
+      this.#intervalMs = Math.max(UNMEASURED_INTERVAL_MS, this.#intervalMs);
       this.#measured = false;
     }
     this.onDelta({
@@ -96,14 +107,10 @@ export class ReplyStreamDecoder {
   }
 
   #flushPending(): void {
-    if (this.#renderTimer !== null) clearTimeout(this.#renderTimer);
-    this.#renderTimer = null;
     const kind = this.#pendingKind;
     if (kind === null) return;
     const chunk = this.#pending.join("");
-    this.#pendingKind = null;
-    this.#pending = [];
-    this.#pendingChars = 0;
+    this.#discardPending();
     this.#emit(chunk, kind);
   }
 

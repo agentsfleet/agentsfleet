@@ -47,11 +47,22 @@ function RefreshViewer() {
 function FleetWorkspaceContent({workspace, fleet, models, archived, children, initialLists}: Omit<Props, "account" | "viewer"> & {initialLists?: FleetListSeed}) {
   const settings = useFleetSettingsOwner(workspace, fleet.id, fleet);
   const {value, pending, error, change} = settings;
+  const router = useRouter();
   const choice = useMemo<FleetModelChoice>(() => ({
-    models, selected: value.model_ref, label: runtimeModelLabel(models, value.model_ref), changing: pending === "model",
-    error: error?.kind === "model" ? error.message : null,
+    models, selected: value.model_ref, label: runtimeModelLabel(models, value.model_ref), changing: pending === "model" || pending === "effort",
+    disabled: archived === true,
+    error: error?.kind === "model" || error?.kind === "effort" ? error.message : null,
     select: ref => {void change("model", {model_ref: ref});},
-  }), [models, value.model_ref, pending, error, change]);
+    effort: {
+      override: value.reasoning_effort,
+      saving: pending === "effort",
+      select: level => {
+        void change("effort", {reasoning_effort: level ?? "default"}).then(result => {
+          if (result?.ok === false) router.refresh();
+        });
+      },
+    },
+  }), [models, value.model_ref, value.reasoning_effort, pending, error, change, archived, router]);
   return <FleetStreamProvider live={!archived}>
     <FleetSettingsProvider value={settings}><FleetModelContext value={choice}>
       <FleetListsProvider key={`${!!initialLists?.schedules}:${!!initialLists?.triggers}:${!!initialLists?.access}:${!!initialLists?.repositories}`}

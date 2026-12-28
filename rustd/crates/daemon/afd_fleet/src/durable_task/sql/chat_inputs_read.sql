@@ -23,6 +23,7 @@ WITH current_source AS MATERIALIZED (
         src.actor,
         src.producer,
         src.request_json::text AS request_json,
+        src.request_json ? 'reply_to_fleet_id' AS addressed,
         src.reply_provider,
         src.reply_address,
         app.slack_person_allowed(
@@ -98,6 +99,7 @@ conversation AS (
     WHERE a.fleet_id = $1::uuid
       AND a.workspace_id = $2::uuid
       AND o.reply_provider IS NULL
+      AND NOT o.addressed
       AND a.reply_provider IS NULL
       AND a.reply_address IS NULL
 ),
@@ -141,7 +143,7 @@ pending_candidates AS MATERIALIZED (
             a.producer = $5::text
             AND a.actor <> $6::text
             AND a.actor LIKE $7::text
-            AND NOT (a.request_json ? 'uploads')
+            AND NOT (a.request_json ?| ARRAY['uploads', 'reply_to_fleet_id'])
         )
         OR (
             a.producer = $14::text

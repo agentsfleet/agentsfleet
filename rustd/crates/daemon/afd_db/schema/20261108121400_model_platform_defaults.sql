@@ -6,6 +6,7 @@ CREATE TABLE model.platform_defaults (
     active               BOOLEAN NOT NULL,
     platform_model_id    UUID REFERENCES model.platform_models(id) ON DELETE RESTRICT,
     base_url             TEXT,
+    reasoning_effort     TEXT,
     created_at           TIMESTAMPTZ(3)  NOT NULL,
     updated_at           TIMESTAMPTZ(3)  NOT NULL
 );

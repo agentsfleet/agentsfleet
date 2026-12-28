@@ -146,9 +146,15 @@ Use `agentsfleet fleet steer` or type in the chat. The response tells you when t
 The dashboard names every send with an `operation_id`, so **Try again** never sends twice ([web app](web_app.md)).
 When the CLI's live stream disconnects, it polls the saved turn to completion and reuses that response to show any saved task details.
 
-A person reaches any fleet by name, written `@<NAME>`. The CLI and dashboard look the name up with `GET …/fleets?name=`, then send an ordinary message.
+A person reaches any fleet by name, written `@<NAME>`. The CLI and dashboard resolve the name with `GET …/fleets?name=`.
 
-When a message is sent to another fleet, the dashboard keeps the current chat open and shows a receipt with **Open chat** for the recipient.
+When you address another fleet from a dashboard chat, the receipt offers **Open chat** for the recipient.
+The recipient runs the request separately, including any attached files. Its first successful answer appears in both chats and wakes the source fleet, even if you close the dashboard.
+
+Either fleet can continue the exchange with `fleet_steer` while work remains. Only the original address returns an answer automatically.
+Each new turn can use tokens.
+
+Direct messages and self-addresses stay in their own chat.
 In Slack, the first word after the bot names the fleet ([Slack mentions](slack_mentions.md)).
 
 A fleet can ask another fleet in the same workspace for help with `fleet_steer`.

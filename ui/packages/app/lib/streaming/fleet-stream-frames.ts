@@ -7,6 +7,7 @@ import { readNanos } from "@/lib/api/nanos";
 import {
   ACTOR,
   TURN_STATUS,
+  effortNotice,
   outcomeForCompletion,
   outcomeForStatus,
   roleFor,
@@ -204,6 +205,7 @@ function applyTurnComplete(
     outcome: outcomeForCompletion(status, label, detail),
     failureLabel: label.length > 0 ? label : null,
     failureDetail: detail.length > 0 ? detail : null,
+    effortNotice: effortNotice(frame.effort_fallback),
     // The row's own instant and figures ride the frame, so the strip orders
     // and moves without a read.
     createdAt: createdAt === null ? existing.createdAt : new Date(createdAt),
@@ -245,6 +247,7 @@ function openFromCompletion(
     wall_ms: figure(frame.wall_ms),
     failure_label: text(frame.failure_label) || null,
     failure_detail: text(frame.failure_detail) || null,
+    effort_fallback: frame.effort_fallback,
     resumes_turn_id: typeof frame.resumes_turn_id === "string" ? frame.resumes_turn_id : null,
     created_at: frame.created_at,
     updated_at: isInstant(frame.updated_at) ? frame.updated_at : frame.created_at,

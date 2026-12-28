@@ -51,6 +51,7 @@ pub(crate) struct ReportStatement<'a> {
     pub(crate) wall_ms: i64,
     pub(crate) failure_reason: Option<String>,
     pub(crate) failure_detail: Option<&'a str>,
+    pub(crate) effort_fallback: Option<af_wire::reasoning::EffortFallback>,
     pub(crate) tool_calls: Option<&'a str>,
     pub(crate) parked_until: Option<Timestamp>,
     pub(crate) sandbox_idle_park: std::time::Duration,
@@ -121,6 +122,7 @@ impl<'a> ReportStatement<'a> {
             .bind(af_core::lane::lane_type::CHAT)
             .bind(af_core::turn::status::WAITING)
             .bind(af_wire::turn::TurnKind::Continuation.as_str())
+            .bind(self.effort_fallback.map(sqlx::types::Json))
             .fetch_one(connection)
             .await
             .map_err(query(CONTEXT))?;

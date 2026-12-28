@@ -215,9 +215,9 @@ const settleTurn = (
     );
     if (signal?.aborted || settled.outcome.kind !== STATUS_COMPLETE) return yield* failSteerInterrupted();
     yield* readSteeredWork(wsId, fleetId, settled.turnId, token, signal, settled.outcome.savedTurn,
-      (trace, reply) => {
+      (trace, reply, fallback) => {
         tail.presentation.tools.history(trace);
-        tail.restoreReply(reply);
+        tail.restoreReply(reply, fallback);
       });
     yield* renderOutcome(settled.outcome, fleetId, { ...turn, turn_id: settled.turnId }, tail.presentation.lifecycle.events());
   });

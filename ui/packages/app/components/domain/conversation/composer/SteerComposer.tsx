@@ -144,7 +144,7 @@ function useRestoreRefusedTextOnMount(
     if (restoredFor.current === onRestored) return;
     restoredFor.current = onRestored;
     const newest = unresolved.at(-1);
-    if (newest === undefined || newest.hasFiles || newest.uploadIds?.length) return;
+    if (newest === undefined || newest.retry || newest.hasFiles || newest.uploadIds?.length) return;
     const composer = aui.composer();
     if (!composer.getState().isEmpty || composer.getState().quote) return;
     const task = splitTaskReply(newest.text);
@@ -235,7 +235,7 @@ function PendingSendNotice({ entry, onResend, heldFilesFor, onDismiss, draftRef,
     const draft = composer.getState();
     const files = draft.attachments.flatMap(({file}) => file ? [file] : []);
     const matching = held?.length ? sameFiles(held, files) : !draft.attachments.length;
-    if (matching && fleetComposerText(draft) === entry.text) {
+    if (!entry.retry && matching && fleetComposerText(draft) === entry.text) {
       if (entry.hasFiles) void composer.clearAttachments();
       composer.setQuote(undefined);
       composer.setText("");
@@ -302,15 +302,15 @@ function sentenceFor(entry: PendingSend): string {
     case PENDING_SEND_STATE.CONFLICT:
       return SEND_CONFLICT;
     case PENDING_SEND_STATE.TARGET_MISSING:
-      return `${recipientLabel(entry.text)} was not found in this workspace. Check the name or choose a fleet with @, then send again.`;
+      return `${recipientLabel(entry)} was not found in this workspace. Check the name or choose a fleet with @, then send again.`;
     case PENDING_SEND_STATE.TARGET_INACTIVE:
-      return `${recipientLabel(entry.text)} is not active. Choose an active fleet with @, then send again.`;
+      return `${recipientLabel(entry)} is not active. Choose an active fleet with @, then send again.`;
     default:
       return SEND_FAILED;
   }
 }
 
-function recipientLabel(text: string): string {
-  const address = parseChatAddress(text);
+function recipientLabel(entry: PendingSend): string {
+  const address = !entry.retry && parseChatAddress(entry.text);
   return address ? `Fleet @${address.name}` : "This fleet";
 }

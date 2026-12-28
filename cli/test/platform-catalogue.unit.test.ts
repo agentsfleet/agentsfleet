@@ -101,9 +101,13 @@ test("reads provider defaults without credential material", async () => {
 });
 
 test("selects a provider default from a workspace and deletes it by encoded provider", async () => {
-  fixture.respond = call => call.method === "DELETE" ? new Response(null, {status: 204}) : Response.json({provider: "example", model: "reasoning-model", active: true});
-  const result = await fixture.run(["models", "default", "use", "--provider", "example", "--workspace", WORKSPACE_ID, "--model", "reasoning-model", "--json"]);
-  expect(result.code).toBe(0); expect(fixture.calls[0]?.body).toEqual({provider: "example", source_workspace_id: WORKSPACE_ID, model: "reasoning-model"});
+  fixture.respond = call => call.method === "DELETE" ? new Response(null, {status: 204})
+    : Response.json({provider: "example", model: "reasoning-model", active: true, reasoning_effort: "max"});
+  const result = await fixture.run(["models", "default", "use", "--provider", "example", "--workspace", WORKSPACE_ID,
+    "--model", "reasoning-model", "--effort", "max", "--json"]);
+  expect(result.code).toBe(0);
+  expect(fixture.calls[0]?.body).toEqual({provider: "example", source_workspace_id: WORKSPACE_ID, model: "reasoning-model", reasoning_effort: "max"});
+  expect(JSON.parse(result.stdout).reasoning_effort).toBe("max");
   const deleted = await fixture.run(["models", "default", "delete", "custom/provider", "--json"]);
   expect(deleted.code).toBe(0); expect(fixture.calls[1]?.url.pathname).toBe("/v1/admin/platform-keys/custom%2Fprovider");
 });

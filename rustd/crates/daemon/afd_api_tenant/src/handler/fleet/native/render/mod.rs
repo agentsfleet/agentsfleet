@@ -103,6 +103,7 @@ fn payload<'s, D: TenantPlane>(
         status: saved.status.clone(),
         etag: saved.etag.clone(),
         model_ref: saved.model_ref.clone(),
+        reasoning_effort: saved.reasoning_effort,
         http_egress: saved.http_egress,
         package_domains: saved.package_domains,
         schedules: crate::handler::schedule::page(schedules, services.now()),

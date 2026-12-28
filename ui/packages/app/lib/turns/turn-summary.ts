@@ -10,6 +10,8 @@
 // strip, and the turns table — so the vocabulary cannot drift between them.
 
 import type { TurnDetail, TurnRow, TurnStatusValue } from "@/lib/api/turns";
+import { EffortFallbackSchema } from "@/lib/api/turn-history-schema";
+import { effortLabel } from "@/lib/api/workspace-models";
 import { FLEET_ACTIVITY, fleetActivityText } from "./fleet-activity";
 // Re-exported below so every consumer keeps importing this one module.
 import {
@@ -260,6 +262,15 @@ export function outcomeFor(
   if (row.status === TURN_STATUS.GATE_BLOCKED) return OUTCOME.WAITING_APPROVAL;
   if (row.status === TURN_STATUS.FLEET_ERROR) return OUTCOME.FAILED;
   return OUTCOME.COMPLETED;
+}
+
+/** Only the daemon knows which default this particular run used. */
+export function effortNotice(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined;
+  const fallback = EffortFallbackSchema.safeParse(raw).data;
+  if (!fallback) return undefined;
+  const level = fallback.default_level;
+  return `${effortLabel[fallback.requested]} is unavailable. Used model default${level ? ` (${effortLabel[level]})` : ""}.`;
 }
 
 /** The same floor for a live frame, which carries a status but no durable row. */

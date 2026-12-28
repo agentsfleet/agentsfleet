@@ -210,6 +210,7 @@ async fn a_checkpointed_continuation_receives_all_fleet_uploads_in_order() {
 
 fn waiting_question<'a>(run: &'a Uuid7, turn: &'a Uuid7, fence: u64) -> ReportRequest<'a> {
     ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: None,

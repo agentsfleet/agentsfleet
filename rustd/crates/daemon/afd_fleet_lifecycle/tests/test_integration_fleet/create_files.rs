@@ -2,6 +2,7 @@
 //! cut-creation retry recovery over live Postgres.
 
 use af_core::{error_code, id::Uuid7};
+use af_wire::reasoning::Effort;
 use afd_api_wire::fleet::CreateFleetRequest;
 
 use super::fixture::{Fixture, now, valid};
@@ -27,6 +28,7 @@ async fn a_first_message_of_a_file_alone_starts_a_fleet() {
     let chat = f.chat_model().await;
     let operation = mint();
     let request = valid(CreateFleetRequest {
+        reasoning_effort: None,
         message: String::new(),
         operation_id: operation.to_string(),
         model_ref: Some(chat.to_string()),
@@ -79,6 +81,7 @@ fn file_create_request(
     message: &str,
 ) -> garde::Valid<CreateFleetRequest> {
     valid(CreateFleetRequest {
+        reasoning_effort: None,
         message: message.to_owned(),
         operation_id: operation.to_string(),
         model_ref: Some(model.to_string()),
@@ -89,9 +92,14 @@ fn file_create_request(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_creation_cut_after_its_files_is_finished_by_its_retry() {
-    let f = Fixture::create().await;
+    let f = Fixture::isolated().await;
+    let model = mint();
+    super::seed::effort_model(&f, &mint(), &model).await;
     let operation = mint();
-    let request = file_create_request(&operation, &f.model, "");
+    let request = valid(CreateFleetRequest {
+        reasoning_effort: Some(Effort::Max),
+        ..file_create_request(&operation, &model, "").into_inner()
+    });
 
     // Step 1 + Step 2 committed, then request interrupted before Step 3.
     let (fleet_id, replayed_first) = f
@@ -105,6 +113,13 @@ async fn a_creation_cut_after_its_files_is_finished_by_its_retry() {
     assert_eq!(f.counts().await, (1, 1, 0), "cut creation leaves 0 turns");
 
     // Retry with same operation_id reuses the fleet and finishes the first turn.
+    assert_eq!(
+        f.creations
+            .try_replay_shell(f.access(), &request)
+            .await
+            .expect("retry recognizes the matching effort"),
+        Some(fleet_id.clone())
+    );
     let (retry_fleet, replayed_shell) = f
         .creations
         .ensure_fleet(f.access(), &request, now())
@@ -118,6 +133,7 @@ async fn a_creation_cut_after_its_files_is_finished_by_its_retry() {
         .await
         .expect("retry finishes first turn");
     assert_eq!((&finished.fleet.id, finished.replayed), (&fleet_id, false));
+    assert_eq!(finished.fleet.reasoning_effort, Some(Effort::Max));
     assert_eq!(f.counts().await, (1, 1, 1));
 
     let replay = f
@@ -129,6 +145,18 @@ async fn a_creation_cut_after_its_files_is_finished_by_its_retry() {
         (replay.replayed, &replay.turn_id),
         (true, &finished.turn_id)
     );
+    assert_eq!(replay.fleet.reasoning_effort, Some(Effort::Max));
+
+    let changed_effort = valid(CreateFleetRequest {
+        reasoning_effort: Some(Effort::High),
+        ..request.into_inner()
+    });
+    let conflict = f
+        .creations
+        .try_replay_shell(f.access(), &changed_effort)
+        .await
+        .expect_err("retry with a different effort must refuse 409");
+    assert_eq!(conflict.code(), error_code::FLEET_REPLAY);
 
     let conflict = f
         .creations

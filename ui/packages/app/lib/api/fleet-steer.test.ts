@@ -8,6 +8,7 @@ import { ERROR_CODE } from "@/lib/errors";
 
 const WORKSPACE = "ws/1";
 const FLEET = "fleet 1";
+const ORIGIN_FLEET = "0199a801-1000-7000-8000-0000000000a0";
 const MESSAGE = "deploy the canary";
 const OPERATION_ID = "0190a3b4-0000-7000-8000-000000000001";
 // pin test: literal pins the route the browser POSTs to, ids encoded.
@@ -50,6 +51,33 @@ afterEach(() => {
 });
 
 describe("postSteer", () => {
+  it("keeps the reply destination and operation identical across direct retries", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
+    reloadBrowserApiConfig();
+    try {
+      registerBrowserTokenSource(async () => "browser-session");
+      fetchMock.mockResolvedValueOnce(answer(503, "busy", "text/plain", {"Retry-After": "0"}))
+        .mockResolvedValueOnce(answer(HTTP_ACCEPTED, ACCEPTED));
+      const target = {fleetId: FLEET, replyToFleetId: ORIGIN_FLEET, openFleetId: ORIGIN_FLEET};
+      expect(await postSteer(WORKSPACE, target, MESSAGE, OPERATION_ID, new AbortController().signal)).toEqual({ok: true, data: PARSED});
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      for (const [url, init] of fetchMock.mock.calls) {
+        expect(url).toBe(`${process.env.NEXT_PUBLIC_API_URL}${ROUTE.slice(5)}`);
+        expect(JSON.parse(init.body)).toEqual({message: MESSAGE, operation_id: OPERATION_ID, reply_to_fleet_id: ORIGIN_FLEET});
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      reloadBrowserApiConfig();
+    }
+  });
+
+  it("does not expose saved upload references to another fleet", async () => {
+    const target = {fleetId: FLEET, replyToFleetId: ORIGIN_FLEET, openFleetId: ORIGIN_FLEET};
+    const result = await postSteer(WORKSPACE, target, MESSAGE, OPERATION_ID, new AbortController().signal, undefined, ["saved-private-file"]);
+    expect(result).toMatchObject({ok: false, status: 400, error: "Attach the files again to send them to another fleet."});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("should send text and files as one multipart request", async () => {
     vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
     reloadBrowserApiConfig();

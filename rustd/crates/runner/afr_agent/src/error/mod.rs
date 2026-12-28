@@ -183,6 +183,12 @@ impl Error {
         }
     }
 
+    /// Whether admission can proceed by omitting the explicit reasoning level.
+    #[must_use]
+    pub fn is_unsupported_effort(&self) -> bool {
+        matches!(self.kind(), ErrorKind::Provider { source } if source.is_unsupported_effort())
+    }
+
     /// What a refused run named that this engine cannot host, for its log
     /// line; none for a failure that refused nothing.
     #[must_use]

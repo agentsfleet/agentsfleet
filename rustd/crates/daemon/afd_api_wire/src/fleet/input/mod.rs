@@ -33,6 +33,11 @@ pub struct CreateFleetRequest {
     #[cfg_attr(feature = "openapi", schema(nullable = false, min_length = 1))]
     #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub model_ref: Option<String>,
+    /// Optional model-specific effort override for new runs.
+    #[serde(default, deserialize_with = "crate::present")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    #[garde(skip)]
+    pub reasoning_effort: Option<af_wire::reasoning::Effort>,
     /// Validated instance slug; `fleet-` and the last 12 hex digits of the new
     /// fleet's id when omitted.
     #[serde(default, deserialize_with = "crate::present")]
@@ -85,6 +90,11 @@ pub struct PatchFleetRequest {
     #[cfg_attr(feature = "openapi", schema(nullable = false, min_length = 1))]
     #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub model_ref: Option<String>,
+    /// Optional effort change. Send `default` to clear the override.
+    #[serde(default, deserialize_with = "crate::present")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    #[garde(skip)]
+    pub reasoning_effort: Option<af_wire::reasoning::Choice>,
     /// `public` lets the fleet's HTTP tools reach any public host;
     /// `restricted` keeps them to the package registries `package_domains`
     /// allows.

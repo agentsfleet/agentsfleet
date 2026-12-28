@@ -1,3 +1,4 @@
+-- $54 records the requested and default effort when a fallback occurred.
 -- Terminal report: settles attempt, writes usage events, archives plain chat turns from
 -- `loops.active_turns` into `loops.done_turns`, releases lane, updates warm parks, and owes outbound delivery.
 -- Durable-task turns stay locked in `loops.active_turns` until `apply_report_notice.sql` commits.
@@ -175,7 +176,7 @@ WITH scope AS MATERIALIZED (
      answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail,
      resumes_turn_id, root_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
      settled_at, durable_task_id, durable_task_generation, durable_task_activity,
-     durable_task_activity_sequence, opening_counted, created_at)
+     durable_task_activity_sequence, opening_counted, created_at, effort_fallback)
   SELECT r.id, r.sequence, r.thread_id, r.fleet_id, r.workspace_id, r.kind, r.actor,
          CASE WHEN r.status = $33 THEN $26 ELSE r.status END,
          r.producer, r.producer_key, r.payload_digest, r.request_json, r.reply_provider, r.reply_address,
@@ -188,7 +189,7 @@ WITH scope AS MATERIALIZED (
          r.resumes_turn_id, r.root_turn_id, r.run_fence, r.input_run_id, r.input_fence,
          COALESCE(r.opened_at, now()), r.interpreted_at, clock_timestamp(),
          r.durable_task_id, r.durable_task_generation, r.durable_task_activity,
-         r.durable_task_activity_sequence, (r.opened_at IS NOT NULL), r.created_at
+         r.durable_task_activity_sequence, (r.opened_at IS NOT NULL), r.created_at, $54::jsonb
   FROM removed_inbox r
   RETURNING reply_provider, reply_address,
             (SELECT ri.status = $33 FROM removed_inbox ri WHERE ri.id = loops.done_turns.id) AS closed,
@@ -304,7 +305,7 @@ SELECT
         AS output_tokens,
     ad.nanos AS charged_nanos, ad.model_nanos,
     c.fleet_id, c.turn_id, c.workspace_id, c.actor, c.event_type, c.status, c.token_count,
-    c.wall_ms, c.failure_reason, c.failure_detail, c.resumes_turn_id, c.durable_task_id,
+    c.wall_ms, c.failure_reason, c.failure_detail, $54::jsonb AS effort_fallback, c.resumes_turn_id, c.durable_task_id,
     dt.title AS durable_task_title, c.created_at, c.updated_at,
     CASE WHEN ad.lines = 0 AND NOT EXISTS (
               SELECT 1 FROM billing.usage_events charge
