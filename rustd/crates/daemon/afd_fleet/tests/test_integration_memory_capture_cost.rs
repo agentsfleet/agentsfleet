@@ -97,15 +97,16 @@ async fn test_report_memory_capture_drops_redundant_unlocked_fence() {
     let fail_before = push_failures(&metrics);
     let ran = run_report_window(&owner, &plane, &run).await;
     assert_eq!(push_failures(&metrics) - fail_before, 0);
-    // Eliminates the unlocked `self.fenced` checkout/query in `capture_for`:
-    // api checkouts drop 7 -> 6, total SQL drops 12 -> 11, loops.runs drops 5 -> 4.
+    // Eliminates the unlocked `self.fenced` checkout/query in `capture_for` (7 -> 6, 12 -> 11)
+    // and folds `workspace_scrubber` metadata into one query (6 -> 5 checkouts, 11 -> 10 SQL);
+    // `loops.runs` stays at 4.
     assert_eq!(
         run.fixtures.database.acquires() - acq_before,
-        6,
+        5,
         "{:?}",
         ran.statements()
     );
-    assert_eq!(ran.total(), 11, "{:?}", ran.statements());
+    assert_eq!(ran.total(), 10, "{:?}", ran.statements());
     assert_eq!(
         ran.calls_containing("loops.runs"),
         4,

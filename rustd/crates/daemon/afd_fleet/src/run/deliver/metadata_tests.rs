@@ -12,7 +12,8 @@ use serde_json::json;
 
 use super::{
     DeliveryMetadataRow, PREPARE_DELIVERY_METADATA, ROW_KIND_MCP_SERVER, ROW_KIND_REPOSITORY,
-    ROW_KIND_RESTRICTION, ROW_KIND_TENANT_CONNECTION, ROW_KIND_WORKSPACE_SECRET, decode_rows,
+    ROW_KIND_RESTRICTION, ROW_KIND_TENANT_CONNECTION, ROW_KIND_WORKSPACE_SECRET, SCRUBBER_METADATA,
+    ScrubberMetadataRow, decode_rows, decode_scrubber_rows,
 };
 use crate::run::deliver::select::collect_workspace_secret_names;
 
@@ -207,4 +208,83 @@ fn decode_rows_fails_closed_on_corrupt_incomplete_or_unknown_rows() {
         collect_workspace_secret_names(&decoded.restrictions, &decoded.vault_entries),
         [] as [&str; 0]
     );
+}
+
+fn blank_scrubber_row(row_kind: &str) -> ScrubberMetadataRow {
+    ScrubberMetadataRow {
+        row_kind: row_kind.to_owned(),
+        key_name: None,
+        slug: None,
+        display_name: None,
+        endpoint_url: None,
+        auth_kind: None,
+        secret_name: None,
+        auth_header: None,
+        app: None,
+    }
+}
+
+#[test]
+fn scrubber_metadata_sql_projects_no_ciphertext_or_hardcoded_kinds() {
+    let lower = SCRUBBER_METADATA.to_ascii_lowercase();
+    for forbidden in [
+        "ciphertext",
+        "dek_nonce",
+        "dek_tag",
+        "secret_nonce",
+        "secret_tag",
+        "to_jsonb",
+        "'custom_secret'",
+        "'mcp_token'",
+        "'connection'",
+    ] {
+        assert!(
+            !lower.contains(forbidden),
+            "scrubber metadata SQL must never contain `{forbidden}`"
+        );
+    }
+}
+
+#[test]
+fn decode_scrubber_rows_handles_empty_populated_and_corrupt_rows() {
+    let empty = decode_scrubber_rows(Vec::new());
+    assert_eq!(empty.workspace_names, [] as [String; 0]);
+    assert_eq!(empty.enabled_mcp, []);
+
+    let decoded = decode_scrubber_rows(vec![
+        ScrubberMetadataRow {
+            key_name: Some("stripe".to_owned()),
+            ..blank_scrubber_row(ROW_KIND_WORKSPACE_SECRET)
+        },
+        ScrubberMetadataRow {
+            key_name: Some("hostless-secret".to_owned()),
+            ..blank_scrubber_row(ROW_KIND_WORKSPACE_SECRET)
+        },
+        blank_scrubber_row(ROW_KIND_WORKSPACE_SECRET),
+        ScrubberMetadataRow {
+            slug: Some("docs".to_owned()),
+            display_name: Some("Docs MCP".to_owned()),
+            endpoint_url: Some("https://docs.example.test/mcp".to_owned()),
+            auth_kind: Some("bearer_secret".to_owned()),
+            secret_name: Some("mcp:01900000-0000-7000-8000-000000000001".to_owned()),
+            ..blank_scrubber_row(ROW_KIND_MCP_SERVER)
+        },
+        ScrubberMetadataRow {
+            slug: Some("corrupt-hosted".to_owned()),
+            display_name: Some("Corrupt Hosted".to_owned()),
+            endpoint_url: Some("https://corrupt.example.test/mcp".to_owned()),
+            auth_kind: Some("bearer_secret".to_owned()),
+            secret_name: Some("corrupt-mcp".to_owned()),
+            app: Some(json!({"resource": "http://insecure.example/mcp"})),
+            ..blank_scrubber_row(ROW_KIND_MCP_SERVER)
+        },
+        blank_scrubber_row(ROW_KIND_MCP_SERVER),
+        blank_scrubber_row("unknown_row_kind"),
+    ]);
+
+    assert_eq!(decoded.workspace_names, ["stripe", "hostless-secret"]);
+    assert_eq!(decoded.enabled_mcp.len(), 1);
+    let docs = decoded.enabled_mcp.first().expect("one enabled MCP server");
+    assert_eq!(docs.slug, "docs");
+    assert_eq!(docs.auth_kind, AuthKind::BearerSecret);
 }

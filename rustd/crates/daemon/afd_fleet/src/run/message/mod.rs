@@ -227,21 +227,15 @@ impl RunService {
         tenant_id: &Uuid7,
         workspace_id: &Uuid7,
     ) -> Result<Scrub> {
-        let entries = self.vault.directory().list(workspace_id).await?;
-        let enabled_mcp = {
-            let mut connection = self.runs.pool().acquire().await?;
-            afd_app::mcp::McpServers::list_enabled_on(&mut connection, tenant_id)
-                .await
-                .map_err(crate::error::query("list enabled organization mcp servers"))?
-        };
-        let hosted_mcp = crate::run::deliver::hosted_mcp_allowed(&enabled_mcp);
-        let workspace_names: Vec<&str> = entries
+        let metadata = self.load_scrubber_metadata(tenant_id, workspace_id).await?;
+        let hosted_mcp = crate::run::deliver::hosted_mcp_allowed(&metadata.enabled_mcp);
+        let workspace_names: Vec<&str> = metadata
+            .workspace_names
             .iter()
-            .filter(|entry| entry.kind() == Some(Kind::CustomSecret))
-            .map(|entry| entry.name.as_str())
+            .map(String::as_str)
             .collect();
         let mut tenant_names: Vec<&str> = Vec::new();
-        for server in &enabled_mcp {
+        for server in &metadata.enabled_mcp {
             if let Some(secret) = server.secret_name.as_deref()
                 && !tenant_names.contains(&secret)
             {
@@ -262,5 +256,33 @@ impl RunService {
         )
         .await?;
         Ok(Scrub::of_values(RunCredentials::of_map(&secrets).values())?)
+    }
+
+    async fn load_scrubber_metadata(
+        &self,
+        tenant_id: &Uuid7,
+        workspace_id: &Uuid7,
+    ) -> Result<crate::run::deliver::ScrubberMetadata> {
+        if self.vault.uses_pool(self.runs.pool()) {
+            let mut connection = self.runs.pool().acquire().await?;
+            return crate::run::deliver::read_scrubber_on(&mut connection, tenant_id, workspace_id)
+                .await;
+        }
+        let entries = self.vault.directory().list(workspace_id).await?;
+        let enabled_mcp = {
+            let mut connection = self.runs.pool().acquire().await?;
+            afd_app::mcp::McpServers::list_enabled_on(&mut connection, tenant_id)
+                .await
+                .map_err(crate::error::query("list enabled organization mcp servers"))?
+        };
+        let workspace_names = entries
+            .into_iter()
+            .filter(|entry| entry.kind() == Some(Kind::CustomSecret))
+            .map(|entry| entry.name)
+            .collect();
+        Ok(crate::run::deliver::ScrubberMetadata {
+            workspace_names,
+            enabled_mcp,
+        })
     }
 }

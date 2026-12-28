@@ -15,7 +15,7 @@ pub(super) struct Context<'a> {
     pub(super) request: &'a ReportRequest<'a>,
     pub(super) run_id: &'a Uuid7,
     pub(super) now: Timestamp,
-    pub(super) scrub: &'a Scrub,
+    pub(super) scrub: Option<&'a Scrub>,
 }
 
 impl RunService {
@@ -50,6 +50,8 @@ impl RunService {
                 notice,
                 folds,
                 has_checkpoint_head,
+                turn_request_json,
+                memory_publishes_workspace,
             } => {
                 if let Some(plan) = durable_task_plan {
                     plan.announce().await;
@@ -75,7 +77,17 @@ impl RunService {
                 self.announce_folds(&run, run_id.as_str(), folds, answer)
                     .await;
                 if matches!(request.outcome, af_wire::report::Outcome::Processed) {
-                    self.enqueue_memory_ingest(&run, answer, now, scrub).await;
+                    self.enqueue_memory_ingest(
+                        &run,
+                        super::ingest::IngestInputs {
+                            answer,
+                            turn_request_json: turn_request_json.as_deref(),
+                            memory_publishes_workspace,
+                            now,
+                            scrub,
+                        },
+                    )
+                    .await;
                 }
                 if matches!(
                     request.outcome,

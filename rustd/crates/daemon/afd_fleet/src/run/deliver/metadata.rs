@@ -17,7 +17,9 @@ use crate::error::{Result, query};
 use crate::policy::access::{CheckoutRepo, CheckoutRepositories, Restrictions};
 
 const CONTEXT_METADATA: &str = "prepare delivery metadata";
+const CONTEXT_SCRUBBER: &str = "load scrubber metadata";
 const PREPARE_DELIVERY_METADATA: &str = include_str!("sql/prepare_delivery_metadata.sql");
+const SCRUBBER_METADATA: &str = include_str!("sql/scrubber_metadata.sql");
 
 const ROW_KIND_RESTRICTION: &str = "restriction";
 const ROW_KIND_REPOSITORY: &str = "repository";
@@ -34,6 +36,27 @@ pub(super) struct DeliveryMetadata {
     pub(super) enabled_mcp: Vec<EnabledMcpServer>,
     pub(super) vault_entries: Vec<WorkspaceSecret>,
     pub(super) org_connections: Vec<String>,
+}
+
+/// Non-secret metadata assembled to build a workspace [`af_secrets::Scrub`]:
+/// every workspace `custom_secret` key name plus enabled organization MCP servers.
+#[derive(Default)]
+pub(in crate::run) struct ScrubberMetadata {
+    pub(in crate::run) workspace_names: Vec<String>,
+    pub(in crate::run) enabled_mcp: Vec<EnabledMcpServer>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ScrubberMetadataRow {
+    row_kind: String,
+    key_name: Option<String>,
+    slug: Option<String>,
+    display_name: Option<String>,
+    endpoint_url: Option<String>,
+    auth_kind: Option<String>,
+    secret_name: Option<String>,
+    auth_header: Option<String>,
+    app: Option<Value>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -84,6 +107,59 @@ pub(super) async fn read_on(
         .await
         .map_err(query(CONTEXT_METADATA))?;
     Ok(decode_rows(rows))
+}
+
+/// Reads scrubber metadata (workspace `custom_secret` names and enabled
+/// organization MCP servers) in one round-trip on the caller's connection.
+pub(in crate::run) async fn read_scrubber_on(
+    connection: &mut PgConnection,
+    tenant_id: &Uuid7,
+    workspace_id: &Uuid7,
+) -> Result<ScrubberMetadata> {
+    let rows: Vec<ScrubberMetadataRow> = sqlx::query_as(SCRUBBER_METADATA)
+        .bind(workspace_id)
+        .bind(tenant_id)
+        .bind(Kind::CustomSecret.as_str())
+        .bind(Kind::McpToken.as_str())
+        .bind(Kind::Connection.as_str())
+        .bind(ROW_KIND_WORKSPACE_SECRET)
+        .bind(ROW_KIND_MCP_SERVER)
+        .fetch_all(connection)
+        .await
+        .map_err(query(CONTEXT_SCRUBBER))?;
+    Ok(decode_scrubber_rows(rows))
+}
+
+fn decode_scrubber_rows(rows: Vec<ScrubberMetadataRow>) -> ScrubberMetadata {
+    let mut metadata = ScrubberMetadata::default();
+    for row in rows {
+        match row.row_kind.as_str() {
+            ROW_KIND_WORKSPACE_SECRET => {
+                if let Some(key_name) = row.key_name {
+                    metadata.workspace_names.push(key_name);
+                }
+            }
+            ROW_KIND_MCP_SERVER => {
+                if let (Some(slug), Some(display_name), Some(endpoint_url), Some(auth_kind)) =
+                    (row.slug, row.display_name, row.endpoint_url, row.auth_kind)
+                    && let Some(enabled) = (EnabledMcpRow {
+                        app: row.app,
+                        slug,
+                        display_name,
+                        endpoint_url,
+                        auth_kind,
+                        secret_name: row.secret_name,
+                        auth_header: row.auth_header,
+                    })
+                    .into_enabled()
+                {
+                    metadata.enabled_mcp.push(enabled);
+                }
+            }
+            _ => {}
+        }
+    }
+    metadata
 }
 
 fn decode_rows(rows: Vec<DeliveryMetadataRow>) -> DeliveryMetadata {

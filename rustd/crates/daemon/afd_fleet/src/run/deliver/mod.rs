@@ -22,6 +22,7 @@ use crate::run::envelope::Acquired;
 use crate::run::pull::{Assigned, CheckedFleetWork, RunService, Step};
 
 use self::metadata::DeliveryMetadata;
+pub(in crate::run) use self::metadata::{ScrubberMetadata, read_scrubber_on};
 pub(in crate::run) use self::select::hosted_mcp_allowed;
 use self::select::{
     build_mcp_policies, build_workspace_capabilities, collect_tenant_secret_names,
