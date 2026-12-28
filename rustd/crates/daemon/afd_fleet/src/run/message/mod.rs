@@ -71,6 +71,24 @@ impl RunService {
         let standing = self
             .standing(runner_id, run_id, request.fencing_token)
             .await?;
+        self.message_for_standing(&standing, request, channel).await
+    }
+
+    /// One line for the run `standing` already proved, scrubbed and numbered by
+    /// its call.
+    ///
+    /// # Errors
+    /// Refuses an archived fleet, an event that recorded no thread (when
+    /// `channel` is `None`), a restricted vault access, or an unconnected
+    /// proactive Slack provider. Reports a datastore or vault that would not
+    /// answer, and a mask that could not be built — in which case nothing is
+    /// posted.
+    pub async fn message_for_standing(
+        &self,
+        standing: &Standing,
+        request: &MessageRequest<'_>,
+        channel: Option<&ChannelTarget>,
+    ) -> Result<Interim> {
         let (provider, destination) = if let Some(target) = channel {
             (
                 Provider::Slack,
@@ -103,23 +121,15 @@ impl RunService {
             }
             (reply.provider, reply.address)
         };
-        let text = self.masked(&standing, &request.text).await?;
-        let Standing {
-            run_id,
-            fleet_id,
-            workspace_id,
-            tenant_id,
-            turn_id,
-            ..
-        } = standing;
+        let text = self.masked(standing, &request.text).await?;
         Ok(Interim {
             provider,
             destination,
-            workspace_id,
-            tenant_id,
-            fleet_id,
-            turn_id,
-            run_id,
+            workspace_id: standing.workspace_id.clone(),
+            tenant_id: standing.tenant_id.clone(),
+            fleet_id: standing.fleet_id.clone(),
+            turn_id: standing.turn_id.clone(),
+            run_id: standing.run_id.clone(),
             text,
             part: request.call_number,
         })
