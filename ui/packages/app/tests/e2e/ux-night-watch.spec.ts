@@ -30,6 +30,7 @@ test("an addressed preview keeps the source chat and opens the recipient on requ
   await input.press("Enter");
   await expect(page).toHaveURL(/#fleet-1$/);
   await expect(page.getByText("Sent to @linkwarden-restore", {exact: true})).toBeVisible();
+  await expect(page.getByText("Replies will wake this fleet.", {exact: true})).toBeVisible();
   await expect(input).toHaveValue("");
   await page.getByRole("button", {name: "Open chat", exact: true}).click();
   const reply = page.locator("[data-preview-reply]");

@@ -6190,7 +6190,7 @@ function sendMessage() {
     status.hidden=true;
   } else {
     status.hidden=false;
-    status.innerHTML=`<output>Sent to @${esc(target.address)}. Replies will wake this fleet.</output> <button type="button" class="text-button" data-view="${esc(destination)}" data-open-preview-turn>Open chat</button>`;
+    status.innerHTML=`<output><span>Sent to @${esc(target.address)}</span> <span>Replies will wake this fleet.</span></output> <button type="button" class="text-button" data-view="${esc(destination)}" data-open-preview-turn>Open chat</button>`;
     syncPreviewControls(view);
     status.scrollIntoView({block:'nearest',behavior:'instant'});
   }
