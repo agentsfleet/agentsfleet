@@ -208,9 +208,9 @@ async fn test_folded_issue_scope_and_host_lock_cost_and_precedence() {
 // Value: protects=folded Statement 1 enforces Guard::Connected (token_hash +
 // connection_id) under FOR UPDATE; fails_when=connected authority check is
 // dropped or bypassed; seam=Runs::for_connection over live Postgres.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_folded_issue_lock_enforces_connected_stream_authority() {
-    let fixtures = Fixtures::create().await;
+    let fixtures = Fixtures::create_isolated().await;
     let Seeded {
         runners: [runner],
         fleet,
