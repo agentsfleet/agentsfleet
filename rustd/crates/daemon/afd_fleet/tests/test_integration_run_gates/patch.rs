@@ -10,8 +10,11 @@ use super::*;
 
 use af_crypto::entropy::Entropy;
 use af_wire::reasoning::{Choice, Effort};
+use af_wire::subagent_verb::WorkspaceMode;
 use afd_api_wire::fleet::PatchFleetRequest;
+use afd_credential::provider::PLATFORM_MODEL_REF;
 use afd_db::test_util::{ModelSeed, UserSeed, mint_id};
+use afd_fleet::{run::write_fence::WriteFence, subagent::InvokeSubagent};
 use afd_fleet_lifecycle::{Access, Creations, types::SavedFleet};
 use serde_json::{Value, json};
 
@@ -191,6 +194,68 @@ async fn a_model_change_is_one_patch() {
     assert_eq!(text(&next, "/policy/provider"), Some(OTHER_PROVIDER));
     assert_eq!(text(&next, "/policy/api_key"), Some(OTHER_MODEL_KEY));
     assert_eq!(text(&next, "/policy/reasoning_effort"), Some("max"));
+    fixtures.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_subagent_on_another_model_does_not_inherit_the_fleets_effort() {
+    let fixtures = Fixtures::create_isolated().await;
+    let live = Live::issue(&fixtures).await;
+    let entry = other_model(&fixtures, &live).await;
+    Person::sign_in(&fixtures, &live)
+        .await
+        .patch(
+            &live,
+            PatchFleetRequest {
+                model_ref: Some(entry.to_string()),
+                reasoning_effort: Some(Choice::Level(Effort::Max)),
+                ..unchanged()
+            },
+        )
+        .await;
+
+    let runner = &live.ready.runner;
+    let run = live.run_id();
+    let fence = live.fencing_token();
+    let standing = fixtures
+        .plane()
+        .standing(runner, run.clone(), fence)
+        .await
+        .expect("the parent run is active");
+    let child = fixtures
+        .runs()
+        .invoke_subagent(
+            &standing,
+            InvokeSubagent {
+                type_name: None,
+                role: "Review",
+                prompt: "Review the changes",
+                model: None,
+                workspace: WorkspaceMode::Inherit,
+            },
+            &WriteFence::new(runner.clone(), run, fence),
+            fixtures.enrolled_at(),
+        )
+        .await
+        .expect("spawn a child lane");
+
+    // Exercise assignment with a saved model reference on the child lane.
+    sqlx::query("UPDATE loops.threads SET model_override = $2 WHERE id = $1")
+        .bind(&child.conversation_id)
+        .bind(PLATFORM_MODEL_REF)
+        .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
+        .await
+        .expect("the child has a different model from the fleet");
+    let delivered = live
+        .next(&fixtures)
+        .await
+        .expect("the child can run on the selected model");
+    assert_eq!(
+        text(&delivered, "/subagent/lane_id"),
+        Some(child.conversation_id.as_str())
+    );
+    assert_eq!(text(&delivered, "/policy/context/model"), Some(MODEL));
+    assert_eq!(text(&delivered, "/policy/reasoning_effort"), None);
     fixtures.cleanup().await;
 }
 

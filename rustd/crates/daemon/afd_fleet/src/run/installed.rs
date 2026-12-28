@@ -187,4 +187,16 @@ mod tests {
             Some(af_core::error_code::INTERNAL_DB_QUERY)
         );
     }
+
+    #[test]
+    fn an_unknown_saved_effort_refuses_to_install_the_fleet() {
+        let unreadable = FleetWithSession {
+            reasoning_effort: Some("unknown-level".to_owned()),
+            ..FleetWithSession::active(workspace())
+        };
+        assert_eq!(
+            unreadable.install().err().map(|refused| refused.code()),
+            Some(af_core::error_code::INTERNAL_DB_QUERY)
+        );
+    }
 }

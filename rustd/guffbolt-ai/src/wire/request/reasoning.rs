@@ -70,8 +70,11 @@ mod tests {
         assert!(matches!(refused.kind(), ErrorKind::Request { .. }));
         let route = route.with_gateway_effort().unwrap();
         for (level, word) in [
+            (ReasoningEffort::Minimal, "minimal"),
             (ReasoningEffort::Low, "low"),
+            (ReasoningEffort::Medium, "medium"),
             (ReasoningEffort::High, "high"),
+            (ReasoningEffort::XHigh, "xhigh"),
             (ReasoningEffort::Max, "max"),
             (ReasoningEffort::Off, "none"),
         ] {
@@ -99,6 +102,8 @@ mod tests {
             8192,
         )
         .unwrap();
+        let refusal = route.clone().with_gateway_effort().unwrap_err();
+        assert!(matches!(refusal.kind(), ErrorKind::Dialect));
         let body = encode(&route, "gpt-5", Some(ReasoningEffort::High)).unwrap();
         assert_eq!(
             body.pointer("/reasoning/effort").and_then(Value::as_str),

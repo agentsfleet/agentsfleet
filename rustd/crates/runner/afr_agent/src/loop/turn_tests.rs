@@ -12,10 +12,11 @@ use af_core::clock::FixedClock;
 use af_egress::fixture::policy;
 use af_egress::testing::{CountingMint, RecordingTransport};
 use af_wire::activity::{ActivityFrame, StreamTextKind};
+use af_wire::reasoning::Effort;
 use af_wire::tool_trace::ToolCallStatus;
 use afr_tools::catalog::{HTTP_REQUEST, UPDATE_PLAN};
 use afr_tools::{Catalog, ToolErrorCode};
-use guffbolt::{Chunk, Message, Part};
+use guffbolt::{Chunk, Message, Part, ReasoningEffort};
 use tokio_util::sync::CancellationToken;
 
 use af_core::test_util::trace::Capture;
@@ -39,6 +40,32 @@ const EVENT_CREDENTIAL_MINTED: &str = "credential_minted";
 /// The token the test mint answers, and how long it lives: an hour.
 const MINTED: &str = "ghs_minted_token";
 const HOUR: Duration = Duration::from_hours(1);
+
+#[tokio::test]
+async fn conversation_requests_keep_every_assigned_effort() {
+    use Effort as Wire;
+    use ReasoningEffort as Model;
+
+    for (assigned, expected) in [
+        (None, None),
+        (Some(Wire::Off), Some(Model::Off)),
+        (Some(Wire::Minimal), Some(Model::Minimal)),
+        (Some(Wire::Low), Some(Model::Low)),
+        (Some(Wire::Medium), Some(Model::Medium)),
+        (Some(Wire::High), Some(Model::High)),
+        (Some(Wire::XHigh), Some(Model::XHigh)),
+        (Some(Wire::Max), Some(Model::Max)),
+    ] {
+        let script = Script::new([vec![say("Done")]]);
+        let mut run = payload(&[], unbounded());
+        run.policy.reasoning_effort = assigned;
+        let engine = engine(Vec::new(), &script);
+        drive(&engine, &run, &CancellationToken::new()).await;
+        let sent = script.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].reasoning_effort, expected, "assigned {assigned:?}");
+    }
+}
 
 #[tokio::test]
 async fn test_unlisted_tool_refused_run_continues() {
