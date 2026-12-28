@@ -132,15 +132,15 @@ async fn assert_valid_replay_and_conflict(
     router: &axum::Router,
     path: &str,
     token: &str,
-    valid_upload: &Uuid7,
-    source: &Uuid7,
+    ids: &SeededUploads,
+    database: &Db,
 ) {
     let op_id = mint_id().to_string();
     let valid_body = json!({
-        "reply_to_fleet_id": source,
+        "reply_to_fleet_id": ids.source,
         "message": "",
         "operation_id": op_id,
-        "upload_ids": [valid_upload.as_str()],
+        "upload_ids": [ids.valid.as_str()],
     });
     let (status, accepted) = exchange(
         router,
@@ -158,6 +158,11 @@ async fn assert_valid_replay_and_conflict(
         .expect("turn_id on accepted steer")
         .to_owned();
 
+    sqlx::query("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
+        .bind(&ids.source)
+        .execute(&mut *database.acquire().await.expect("API connection"))
+        .await
+        .expect("source archived after receipt loss");
     let (status, replayed) = exchange(
         router,
         Method::POST,
@@ -189,9 +194,10 @@ async fn assert_valid_replay_and_conflict(
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
 
     let conflict_body = json!({
+        "reply_to_fleet_id": ids.source,
         "message": "changed text under same operation_id",
         "operation_id": op_id,
-        "upload_ids": [valid_upload.as_str()],
+        "upload_ids": [ids.valid.as_str()],
     });
     let (status, conflict) = exchange(
         router,
@@ -216,13 +222,14 @@ async fn test_integration_steer_upload_ids_enforces_fleet_workspace_and_stored_s
     let ids = seed_upload_cases(&members).await;
     let path = members.thread();
 
-    assert_valid_replay_and_conflict(&router, &path, &members.bob.token, &ids.valid, &ids.source)
-        .await;
+    assert_valid_replay_and_conflict(&router, &path, &members.bob.token, &ids, &database).await;
     for (source, expected) in [
         (&members.fleet, StatusCode::BAD_REQUEST),
         (&ids.foreign, StatusCode::NOT_FOUND),
+        (&ids.source, StatusCode::CONFLICT),
     ] {
-        let request = json!({"message":"Check build","reply_to_fleet_id":source});
+        let request =
+            json!({"message":"Check build","reply_to_fleet_id":source,"operation_id": mint_id()});
         let (status, response) = exchange(
             &router,
             Method::POST,

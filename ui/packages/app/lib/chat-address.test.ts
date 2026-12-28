@@ -64,6 +64,12 @@ describe("readFleetHandoff", () => {
     expect(readFleetHandoff(`fleet:${id}`, message)).toEqual({name: "chief-of-staff", words: "Run the check.\nReport back."});
   });
 
+  it("reads saved handoffs independently of the instruction wording", () => {
+    const saved = `[from fleet chief-of-staff, fleet_id ${id}; answer with fleet_steer to that id]\nRun the check.`;
+    expect(readFleetHandoff(`fleet:${id}`, saved)).toEqual({name: "chief-of-staff", words: "Run the check."});
+    expect(readFleetHandoff(`fleet:${id}`, saved.replace("answer with", "answer\nwith"))).toBeNull();
+  });
+
   it("leaves ordinary messages and mismatched actor identities untouched", () => {
     expect(readFleetHandoff("steer:owner", message)).toBeNull();
     expect(readFleetHandoff("fleet:other", message)).toBeNull();

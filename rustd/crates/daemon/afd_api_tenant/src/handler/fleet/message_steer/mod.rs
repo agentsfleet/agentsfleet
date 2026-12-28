@@ -93,17 +93,19 @@ pub(crate) async fn steer<D: TenantPlane>(
             )
             .await?;
             let (parsed, upload_ids) = read_steer(&body)?;
+            let reply_to = reply_destination(
+                services.as_ref(),
+                &owned.workspace,
+                &fleet,
+                parsed.reply_to_fleet_id.as_deref(),
+                parsed.operation_id.as_deref(),
+            )
+            .await?;
             (
                 parsed.message.into_owned(),
                 parsed.operation_id.map(Cow::into_owned),
                 upload_ids,
-                reply_destination(
-                    services.as_ref(),
-                    &owned.workspace,
-                    &fleet,
-                    parsed.reply_to_fleet_id.as_deref(),
-                )
-                .await?,
+                reply_to,
             )
         };
     let actor = actor_for(person.person());
@@ -135,10 +137,17 @@ async fn read_multipart_message<D: TenantPlane>(
 ) -> Result<(String, Option<String>, Vec<Uuid7>, Option<Uuid7>), Refusal> {
     // Scope-check fleet ownership and active status BEFORE reading a single byte
     // of the multipart body so archived/deleted fleets never orphan R2 uploads.
-    require_active(services, workspace, fleet).await?;
+    require_active(services, workspace, fleet, None).await?;
     let ((message, operation, source), mut form) =
         multipart::open_multipart(request, read_multipart_request).await?;
-    let reply_to = reply_destination(services, workspace, fleet, source.as_deref()).await?;
+    let reply_to = reply_destination(
+        services,
+        workspace,
+        fleet,
+        source.as_deref(),
+        Some(operation.as_str()),
+    )
+    .await?;
     let mut upload_ids = Vec::new();
     let mut index = 0_usize;
     while let Some(part) = multipart::next_file_part(&mut form, || {
@@ -171,6 +180,7 @@ async fn reply_destination<D: TenantPlane>(
     workspace: &Uuid7,
     fleet: &Uuid7,
     raw: Option<&str>,
+    operation: Option<&str>,
 ) -> Result<Option<Uuid7>, Refusal> {
     let Some(raw) = raw else {
         return Ok(None);
@@ -179,7 +189,13 @@ async fn reply_destination<D: TenantPlane>(
     if &source == fleet {
         return Err(Refusal::malformed(DETAIL_SELF_REPLY));
     }
-    require_active(services, workspace, &source).await?;
+    require_active(
+        services,
+        workspace,
+        &source,
+        operation.map(|id| (fleet, id)),
+    )
+    .await?;
     Ok(Some(source))
 }
 
@@ -187,6 +203,7 @@ async fn require_active<D: TenantPlane>(
     services: &D,
     workspace: &Uuid7,
     fleet: &Uuid7,
+    retry: Option<(&Uuid7, &str)>,
 ) -> Result<(), Refusal> {
     let found = services
         .fleets()
@@ -200,7 +217,20 @@ async fn require_active<D: TenantPlane>(
                 DETAIL_FLEET_NOT_FOUND,
             ));
         }
-        Some(status) if status != FleetStatus::Active => return Err(not_runnable(status)),
+        Some(status) if status != FleetStatus::Active => {
+            // An archived source cannot start new work. A known operation may
+            // still reach append, which verifies the actor and complete payload.
+            if let Some((target, operation)) = retry
+                && services
+                    .steering()
+                    .has_receipt(target, operation)
+                    .await
+                    .map_err(refuse_steer)?
+            {
+                return Ok(());
+            }
+            return Err(not_runnable(status));
+        }
         Some(_) => {}
     }
     Ok(())
