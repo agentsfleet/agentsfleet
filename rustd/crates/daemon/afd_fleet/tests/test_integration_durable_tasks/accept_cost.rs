@@ -396,9 +396,10 @@ async fn test_effects_reserve_and_issue_statement_cost() {
         "{:?}",
         fresh_ran.statements()
     );
-    // 38 -> 35 SQL across full publish_effect (-2 in reserve: folded cursor + RETURNING; -1 in issue: projected execution_deadline).
-    assert_eq!(fresh_acquires, 11, "{:?}", fresh_ran.statements());
-    assert_eq!(fresh_ran.total(), 35, "{:?}", fresh_ran.statements());
+    // 35 -> 25 SQL, 11 -> 7 acquires across full publish_effect
+    // (-6 SQL / -4 acquires in Github::session_with; -2 SQL each in reserve & issue hold_authority).
+    assert_eq!(fresh_acquires, 7, "{:?}", fresh_ran.statements());
+    assert_eq!(fresh_ran.total(), 25, "{:?}", fresh_ran.statements());
 
     // Replay publish_effect runs reserve (guard::run + replay.sql) and read::one (guard::replay_run + one.sql).
     assert_eq!(replay_acquires, 2, "{:?}", replay_ran.statements());
