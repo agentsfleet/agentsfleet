@@ -53,6 +53,7 @@ impl TokenEstimator for Estimator<'_, '_, '_> {
             tools: &[],
             cache_key: shared.fleet_id,
             max_output_tokens: Some(task.output_tokens),
+            reasoning_effort: None,
             single_attempt: false,
         })
     }

@@ -120,6 +120,16 @@ impl Connect for Connector {
         let configured = configured(policy)?;
         let inputs = configured.inputs();
         let route = configured.into_route();
+        let routed_effort = policy.inference.as_ref().and_then(|inference| {
+            af_wire::reasoning::options(&policy.provider, &policy.context.model, inference, None)
+        });
+        let route = if routed_effort.is_some() {
+            route
+                .with_gateway_effort()
+                .map_err(|source| raise::configuration(raise::wire(source)))?
+        } else {
+            route
+        };
         let run_id = run.run_id.as_ref();
         let observer = RunObserver::new(run_id, &policy.provider);
         let connected = Connected::new(

@@ -23,6 +23,8 @@ pub struct SavedFleet {
     pub etag: String,
     /// The workspace model its runs resolve.
     pub model_ref: String,
+    /// Saved reasoning effort override for new runs.
+    pub reasoning_effort: Option<af_wire::reasoning::Effort>,
     /// Where its HTTP tools may reach.
     pub http_egress: af_wire::policy::HttpEgress,
     /// Whether its HTTP tools may also reach the package registries.

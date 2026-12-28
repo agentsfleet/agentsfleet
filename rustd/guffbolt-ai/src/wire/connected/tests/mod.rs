@@ -134,6 +134,7 @@ fn request(messages: &[Message]) -> Request<'_> {
         tools: &[],
         cache_key: "",
         max_output_tokens: Some(37),
+        reasoning_effort: None,
         single_attempt: true,
     }
 }

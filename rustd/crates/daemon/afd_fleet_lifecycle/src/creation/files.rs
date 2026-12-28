@@ -50,6 +50,7 @@ impl Creations {
         let digest = replay::digest(&(
             &request.message,
             &request.model_ref,
+            request.reasoning_effort,
             &request.name,
             true,
             &canonical_repos,
@@ -90,6 +91,7 @@ impl Creations {
         let digest = replay::digest(&(
             &request.message,
             &request.model_ref,
+            request.reasoning_effort,
             &request.name,
             true,
             &canonical_repos,
@@ -188,7 +190,7 @@ impl Creations {
             tx.commit().await.map_err(query(CONTEXT))?;
             return Ok(ShellAttempt::Done(existing, true));
         }
-        let model = model::resolve(&mut tx, &person.owner, request.model_ref.as_deref()).await?;
+        let model = model::for_create(&mut tx, &person.owner, request).await?;
         let reserved = replay::reserve(
             &mut tx,
             replay::Reservation {
@@ -215,6 +217,7 @@ impl Creations {
             &person,
             &name,
             model.as_ref(),
+            request.reasoning_effort,
         )
         .await?;
         if !inserted {

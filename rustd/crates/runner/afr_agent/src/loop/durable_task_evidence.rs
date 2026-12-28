@@ -120,6 +120,7 @@ impl Harness<'_, '_> {
             max_output_tokens: Some(self.shared.output_tokens),
             // It calls no tool and changes nothing, so a refused send may be
             // sent again.
+            reasoning_effort: None,
             single_attempt: false,
         };
         // Like every other call of the run, it may write whatever the model's

@@ -35,6 +35,7 @@ fn installed() -> Installed {
         workspace_id: test_dead::id(2),
         name: FLEET_NAME.to_owned(),
         model_ref: "platform-default".to_owned(),
+        reasoning_effort: None,
         http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
         package_domains: false,
     }
@@ -43,6 +44,7 @@ fn installed() -> Installed {
 /// A policy granting nothing, which the render copies through untouched.
 fn policy() -> ExecutionPolicy<'static> {
     ExecutionPolicy {
+        reasoning_effort: None,
         inference: None,
         model_context_tokens: 0,
         network_policy: NetworkPolicy::default(),

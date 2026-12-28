@@ -252,6 +252,7 @@ impl Lane {
 
     fn key_input(&self) -> PlatformKeyInput {
         PlatformKeyInput {
+            reasoning_effort: None,
             provider: self.provider.clone(),
             source_workspace_id: self.workspace.clone(),
             model: self.model_name.clone(),

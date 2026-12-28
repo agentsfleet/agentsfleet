@@ -13,6 +13,7 @@ use rig_core::{
 };
 use serde::Serialize;
 
+mod effort;
 mod untimed;
 
 use self::untimed::untimed;
@@ -56,6 +57,8 @@ pub(crate) struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) dialect: Option<String>,
     pub(crate) max_output_tokens: u32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) gateway_effort: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -126,6 +129,7 @@ impl Route {
                 base_url: base_url.to_owned(),
                 dialect: dialect.map(str::to_owned),
                 max_output_tokens,
+                gateway_effort: false,
             },
             host: host.into(),
             dialect: wire,

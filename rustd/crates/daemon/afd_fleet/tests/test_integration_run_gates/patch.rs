@@ -9,16 +9,20 @@ use super::access::Live;
 use super::*;
 
 use af_crypto::entropy::Entropy;
+use af_wire::reasoning::{Choice, Effort};
 use afd_api_wire::fleet::PatchFleetRequest;
-use afd_db::test_util::{UserSeed, mint_id};
+use afd_db::test_util::{ModelSeed, UserSeed, mint_id};
 use afd_fleet_lifecycle::{Access, Creations, types::SavedFleet};
 use serde_json::{Value, json};
 
-use crate::seed::{MODEL, PROVIDER};
+use crate::seed::MODEL;
 
 /// The catalogue model a patch moves the fleet onto, beside the platform
 /// default's [`MODEL`].
-const OTHER_MODEL: &str = "claude-fixture-other";
+const OTHER_PROVIDER: &str = "blazeinfer";
+const OTHER_MODEL: &str = "deepseek-ai/deepseek-v4.1-flash-1214";
+const OTHER_INFERENCE: &str =
+    r#"{"api":"chat","base_url":"https://blaze.e2enetworks.net/v1","max_output_tokens":8192}"#;
 
 /// The vault entry the moved-to model reads its key from, and the key.
 const OTHER_MODEL_SECRET: &str = "fleet-other-model";
@@ -87,6 +91,7 @@ impl Person {
 /// A patch that changes nothing but what the caller sets.
 const fn unchanged() -> PatchFleetRequest {
     PatchFleetRequest {
+        reasoning_effort: None,
         status: None,
         name: None,
         model_ref: None,
@@ -98,8 +103,12 @@ const fn unchanged() -> PatchFleetRequest {
 /// Registers [`OTHER_MODEL`] for the live fleet's account, priced and keyed,
 /// and answers the entry a patch names.
 async fn other_model(fixtures: &Fixtures, live: &Live) -> Uuid7 {
-    fixtures.seed_model_rate(PROVIDER, OTHER_MODEL).await;
-    let key = json!({"provider": PROVIDER, "api_key": OTHER_MODEL_KEY});
+    ModelSeed::new(&mint_id(), OTHER_PROVIDER, OTHER_MODEL, CONTEXT_CAP_TOKENS)
+        .inference(OTHER_INFERENCE)
+        .insert(&mut *fixtures.database.acquire().await.expect("a connection"))
+        .await
+        .expect("the effort-enabled model is priced");
+    let key = json!({"provider": OTHER_PROVIDER, "api_key": OTHER_MODEL_KEY});
     fixtures
         .store_secret_kind(
             &live.workspace,
@@ -151,11 +160,13 @@ async fn a_model_change_is_one_patch() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
     assert_eq!(text(&live.payload, "/policy/context/model"), Some(MODEL));
+    assert_eq!(text(&live.payload, "/policy/reasoning_effort"), None);
     let entry = other_model(&fixtures, &live).await;
     let person = Person::sign_in(&fixtures, &live).await;
 
     let change = PatchFleetRequest {
         model_ref: Some(entry.to_string()),
+        reasoning_effort: Some(Choice::Level(Effort::Max)),
         ..unchanged()
     };
     let (before, patched) = person.patch(&live, change).await;
@@ -177,8 +188,9 @@ async fn a_model_change_is_one_patch() {
     .expect("the fleet's receipts");
     assert_eq!(receipts, 1, "one model change, one receipt");
     assert_eq!(text(&next, "/policy/context/model"), Some(OTHER_MODEL));
-    assert_eq!(text(&next, "/policy/provider"), Some(PROVIDER));
+    assert_eq!(text(&next, "/policy/provider"), Some(OTHER_PROVIDER));
     assert_eq!(text(&next, "/policy/api_key"), Some(OTHER_MODEL_KEY));
+    assert_eq!(text(&next, "/policy/reasoning_effort"), Some("max"));
     fixtures.cleanup().await;
 }
 

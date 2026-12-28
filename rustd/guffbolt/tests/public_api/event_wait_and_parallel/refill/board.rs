@@ -245,6 +245,7 @@ impl Conversation for Gated {
             tools,
             cache_key: "refill",
             max_output_tokens: None,
+            reasoning_effort: None,
             single_attempt: false,
         }
     }

@@ -14,12 +14,14 @@ fn checked(head: HeadKind, request_json: &str) -> CheckedFleetWork {
     request_json.clone_into(&mut acquired.request_json);
     acquired.opened.head = head;
     CheckedFleetWork {
+        reasoning_effort: None,
         attempt_id: test_dead::id(9),
         acquired,
         installed: installed::Installed {
             workspace_id: test_dead::id(2),
             name: "Support triage".to_owned(),
             model_ref: "anthropic/claude-opus-5".to_owned(),
+            reasoning_effort: None,
             http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
             package_domains: false,
         },

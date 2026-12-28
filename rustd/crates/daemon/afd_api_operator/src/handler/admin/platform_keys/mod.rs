@@ -33,6 +33,8 @@ const DETAIL_WORKSPACE_UNKNOWN: &str =
 const DETAIL_SOURCE_NOT_SYSTEM_WORKSPACE: &str = "source_workspace_id must be the system workspace";
 const DETAIL_MODEL_UNKNOWN: &str =
     "model is not a priced catalogue row for this provider; add it to /v1/admin/models first";
+const DETAIL_EFFORT_UNSUPPORTED: &str =
+    "Choose a supported reasoning effort or use the shared model default";
 
 /// Lists all active and inactive metadata without reading vault bytes.
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -96,6 +98,7 @@ pub(crate) async fn set<D: OperatorPlane>(
         source_workspace_id: workspace.clone(),
         model: model.clone(),
         base_url: request.base_url.map(Cow::into_owned),
+        reasoning_effort: request.reasoning_effort,
     };
     match services.platform_keys().set(input).await {
         Ok(SetPlatformKey::Set(key)) => set_ok(&identity, &key, provider, model, &workspace),
@@ -107,6 +110,9 @@ pub(crate) async fn set<D: OperatorPlane>(
             error_code::PROVIDER_MODEL_NOT_IN_CATALOGUE,
             DETAIL_MODEL_UNKNOWN,
         ),
+        Ok(SetPlatformKey::UnsupportedEffort) => {
+            reject(error_code::INVALID_REQUEST, DETAIL_EFFORT_UNSUPPORTED)
+        }
         Err(error) => refuse(&error, "admin_platform_key_set_failed"),
     }
 }
@@ -144,6 +150,7 @@ fn set_ok(
         model: Cow::Owned(model),
         source_workspace_id: Cow::Owned(workspace.to_string()),
         active: true,
+        reasoning_effort: key.reasoning_effort,
         request_id: request_id(),
     })
     .into_response()
@@ -234,6 +241,7 @@ struct Validated<'a> {
     source_workspace_id: Uuid7,
     model: Cow<'a, str>,
     base_url: Option<Cow<'a, str>>,
+    reasoning_effort: Option<af_wire::reasoning::Effort>,
 }
 
 fn request(body: &[u8]) -> Result<Validated<'_>, (error_code::ErrorCode, &'static str)> {
@@ -257,6 +265,7 @@ fn request(body: &[u8]) -> Result<Validated<'_>, (error_code::ErrorCode, &'stati
         source_workspace_id,
         model: request.model,
         base_url: request.base_url,
+        reasoning_effort: request.reasoning_effort,
     })
 }
 
@@ -266,6 +275,7 @@ fn item(key: &PlatformKey) -> PlatformKeyItem<'static> {
         source_workspace_id: Cow::Owned(key.source_workspace_id.to_string()),
         model: key.model.clone().map(Cow::Owned),
         active: key.active,
+        reasoning_effort: key.reasoning_effort,
         updated_at: key.updated_at,
     }
 }

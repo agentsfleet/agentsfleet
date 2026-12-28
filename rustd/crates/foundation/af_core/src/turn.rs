@@ -119,6 +119,12 @@ pub mod label {
     /// row written before a schema the parser has since tightened.
     pub const CONFIG_UNREADABLE: &str = "config_unreadable";
 
+    /// The fleet's saved effort is unavailable on its current route.
+    pub const FLEET_EFFORT_UNAVAILABLE: &str = "fleet_effort_unavailable";
+
+    /// The inherited platform effort is unavailable on the current route.
+    pub const PLATFORM_EFFORT_UNAVAILABLE: &str = "platform_effort_unavailable";
+
     /// A write binding could not be turned into rules that bound anything.
     ///
     /// Also new, and also a fleet author's mistake rather than an operational

@@ -42,6 +42,7 @@ async fn streamed(
         tools: &[],
         cache_key: FLEET,
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     tokio::time::timeout(RUN_BUDGET, provider.stream(request).take(BOUND).collect())

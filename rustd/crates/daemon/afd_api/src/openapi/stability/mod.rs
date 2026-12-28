@@ -31,6 +31,11 @@ pub(super) const BETA_FIELDS: &[(&str, &[&str])] = &[
     ("HostedSetup", &["resource", "token"]),
     ("TokenSetup", &["header", "hint", "read_only"]),
     ("NetworkPolicy", &["http_egress", "package_manager_domains"]),
+    ("WorkspaceModel", &["reasoning"]),
+    ("FleetResponse", &["reasoning_effort"]),
+    ("FleetResponse_Value", &["reasoning_effort"]),
+    ("PlatformKeyItem", &["reasoning_effort"]),
+    ("PlatformKeySetResponse", &["reasoning_effort"]),
     ("Mintable", &["allowed_hosts"]),
     (
         "TurnDetail",

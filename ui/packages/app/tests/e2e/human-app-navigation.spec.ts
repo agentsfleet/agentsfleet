@@ -15,7 +15,6 @@ const tabs = [
   ["Team", "Team"],
   ["Security", "Security"],
   ["CLI sign-in", "CLI sign-in"],
-  ["Sign-off", "Visual sign-off"],
 ] as const;
 
 for (const theme of ["dark", "light"] as const) {

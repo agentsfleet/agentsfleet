@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-24
+verified: 2026-12-28
 executable: false
 ---
 
@@ -153,13 +153,33 @@ A foreign key ensures the profile belongs to the same model. Catalogue imports r
 
 ### Changing a fleet's model
 
-Use the model picker in the fleet's header or run `agentsfleet fleet model use <FLEET_ID> <MODEL_REF>`.
+Use the model picker beside the message field or run `agentsfleet fleet model use <FLEET_ID> <MODEL_REF>`.
 The next run uses the new model.
 A run already in progress keeps the model and billing rules it received at assignment.
 
 The dashboard and the command both send `PATCH /v1/workspaces/{workspace_id}/fleets/{fleet_id}` with `model_ref`.
 The daemon records one `model_changed` turn when the reference changes.
 If the model is ineligible, the daemon returns `409 UZ-FLEET-005` and leaves the fleet unchanged.
+
+### Choosing reasoning effort
+
+Use **Reasoning effort** beside the model in New fleet or a fleet conversation. The picker shows choices from the existing workspace model list. The Fireworks and BlazeInfer DeepSeek V4.1 Flash deployments expose Low, High and Max.
+
+A draft or CLI create without a selected effort inherits the model default. Both deployments document High as their default. The shared development platform model is set to Max by the development setup skill.
+
+Use `agentsfleet fleet create "<MESSAGE>" --model <MODEL_REF> --effort max` to set the effort on creation. Use `agentsfleet fleet model use <FLEET_ID> <MODEL_REF> --effort default` to clear a saved override. Copy the model reference from the workspace model list.
+
+Create and patch validate the model and effort together. Changing models clears a saved effort unless the same update selects a supported level. The fleet row holds only its override.
+
+The daemon uses the fleet override first, then the shared platform effort. When both are absent, the provider chooses its default.
+
+The assigned run carries the resolved selection in `ExecutionPolicy`. Conversation requests, including tool follow-ups, use that value. Context summaries and task evidence omit effort.
+
+Invalid saved settings block the next assignment, including runs started by schedules or webhooks. A new run that replaces a lost assignment resolves the model and effort again.
+
+The profile must match the provider, model identifier and endpoint. A workspace key on the same reviewed deployment uses the same choices. Custom endpoints without a profile offer no selector.
+
+[Provider request encoding](../../rustd/guffbolt-ai/README.md#reasoning-effort) describes the wire fields.
 
 ## Limits
 

@@ -50,6 +50,9 @@ pub struct WorkspaceModel {
     /// Maximum output tokens; omitted when model settings are not configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<i64>,
+    /// Effort choices for this deployment when it accepts explicit effort.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<af_wire::reasoning::Options>,
     /// Supported purposes.
     pub eligibility: Eligibility,
     /// Exact current rates.

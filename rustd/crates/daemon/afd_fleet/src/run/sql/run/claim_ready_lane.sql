@@ -47,7 +47,7 @@ WITH has_ready AS MATERIALIZED (
 ), claimed_lane AS MATERIALIZED (
   SELECT l.id, l.fleet_id, l.workspace_id, l.tenant_id, l.thread_type,
          l.parent_thread_id, l.role_name, l.model_override, l.workspace_mode, l.subagent_spec,
-         f.name, f.status, f.tenant_model_id, f.http_egress, f.package_domains,
+         f.name, f.status, f.tenant_model_id, f.reasoning_effort, f.http_egress, f.package_domains,
          f.memory_reads_workspace, f.memory_publishes_workspace,
          COALESCE(pk.expires_at > i.checked_at, false) AS parked,
          pk.runner_id AS keeper
@@ -251,7 +251,7 @@ SELECT cl.id AS thread_id, cl.thread_type, cl.parent_thread_id, cl.role_name, cl
        (SELECT runner_id FROM bumped) AS expired_runner_id,
        (SELECT count(*) FROM loops.runs x
          WHERE x.turn_id = a.id AND x.fleet_id = cl.fleet_id) AS earlier_runs,
-       cl.tenant_id, cl.name, cl.status, cl.tenant_model_id, cl.http_egress, cl.package_domains,
+       cl.tenant_id, cl.name, cl.status, cl.tenant_model_id, cl.reasoning_effort, cl.http_egress, cl.package_domains,
        cl.memory_reads_workspace, cl.memory_publishes_workspace,
        a.inserted, a.created_at AS opened_at, a.status AS event_status,
        k.event_count, k.budget_used_nanos,

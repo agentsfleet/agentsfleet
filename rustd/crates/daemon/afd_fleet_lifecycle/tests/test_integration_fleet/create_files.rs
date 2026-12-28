@@ -27,6 +27,7 @@ async fn a_first_message_of_a_file_alone_starts_a_fleet() {
     let chat = f.chat_model().await;
     let operation = mint();
     let request = valid(CreateFleetRequest {
+        reasoning_effort: None,
         message: String::new(),
         operation_id: operation.to_string(),
         model_ref: Some(chat.to_string()),
@@ -79,6 +80,7 @@ fn file_create_request(
     message: &str,
 ) -> garde::Valid<CreateFleetRequest> {
     valid(CreateFleetRequest {
+        reasoning_effort: None,
         message: message.to_owned(),
         operation_id: operation.to_string(),
         model_ref: Some(model.to_string()),

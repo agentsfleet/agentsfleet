@@ -238,6 +238,7 @@ pub fn redirected(status: u16, from: &reqwest::Url, target: &str) -> Inbound {
 
 /// The policy a closed guard checks requests under: no host, no credential.
 static CLOSED: LazyLock<ExecutionPolicy<'static>> = LazyLock::new(|| ExecutionPolicy {
+    reasoning_effort: None,
     inference: None,
     model_context_tokens: 0,
     network_policy: NetworkPolicy::default(),

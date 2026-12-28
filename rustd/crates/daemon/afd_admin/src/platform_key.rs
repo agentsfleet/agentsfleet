@@ -27,6 +27,8 @@ pub struct PlatformKeyInput {
     pub model: String,
     /// The custom endpoint the default calls, if any.
     pub base_url: Option<String>,
+    /// Explicit inherited effort for the shared model.
+    pub reasoning_effort: Option<af_wire::reasoning::Effort>,
 }
 
 /// Reveal-free platform-default metadata.
@@ -38,6 +40,8 @@ pub struct PlatformKey {
     pub source_workspace_id: Uuid7,
     /// Active model's name, absent after deactivation.
     pub model: Option<String>,
+    /// Explicit inherited effort for the shared model.
+    pub reasoning_effort: Option<af_wire::reasoning::Effort>,
     /// Whether this is the one active default.
     pub active: bool,
     /// Last mutation instant.
@@ -50,6 +54,7 @@ struct DefaultRow {
     provider: String,
     source_workspace_id: Uuid7,
     model_name: Option<String>,
+    reasoning_effort: Option<sqlx::types::Json<af_wire::reasoning::Effort>>,
     active: bool,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     updated_at: Timestamp,
@@ -61,6 +66,7 @@ impl DefaultRow {
             provider: self.provider,
             source_workspace_id: self.source_workspace_id.clone(),
             model: self.model_name,
+            reasoning_effort: self.reasoning_effort.map(|level| level.0),
             active: self.active,
             updated_at: self.updated_at,
         }
@@ -76,6 +82,8 @@ pub enum SetPlatformKey {
     WorkspaceNotFound,
     /// The provider/model pair has no priced catalogue row.
     ModelNotFound,
+    /// The advertised route does not support the requested effort.
+    UnsupportedEffort,
 }
 
 /// Platform-default metadata store.
@@ -120,12 +128,22 @@ impl PlatformKeys {
         let mut connection = self.0.acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_SET))?;
         lock_catalogue(&mut transaction, CONTEXT_SET).await?;
+        if let Some(level) = input.reasoning_effort
+            && let Some(refusal) = check_effort(&mut transaction, &input, level).await?
+        {
+            return Ok(refusal);
+        }
         let upserted: std::result::Result<Option<jiff_sqlx::Timestamp>, _> =
             sqlx::query_scalar(sql::UPSERT_PLATFORM_DEFAULT)
                 .bind(&input.provider)
                 .bind(&input.source_workspace_id)
                 .bind(&input.model)
                 .bind(&input.base_url)
+                .bind(
+                    input
+                        .reasoning_effort
+                        .map(af_wire::reasoning::Effort::as_str),
+                )
                 .fetch_optional(&mut *transaction)
                 .await;
         if let Err(error) = &upserted
@@ -147,6 +165,7 @@ impl PlatformKeys {
             provider: input.provider,
             source_workspace_id: input.source_workspace_id,
             model: Some(input.model),
+            reasoning_effort: input.reasoning_effort,
             active: true,
             updated_at: updated_at.to_jiff(),
         }))
@@ -190,4 +209,33 @@ async fn lock_catalogue(connection: &mut sqlx::PgConnection, context: &'static s
         .await
         .map_err(query(context))?;
     Ok(())
+}
+
+async fn check_effort(
+    transaction: &mut sqlx::PgConnection,
+    input: &PlatformKeyInput,
+    level: af_wire::reasoning::Effort,
+) -> Result<Option<SetPlatformKey>> {
+    let inference = sqlx::query_scalar::<
+        _,
+        Option<sqlx::types::Json<af_wire::inference::ModelInference>>,
+    >(sql::READ_PLATFORM_MODEL_INFERENCE)
+    .bind(&input.provider)
+    .bind(&input.model)
+    .fetch_optional(transaction)
+    .await
+    .map_err(query(CONTEXT_SET))?;
+    let Some(inference) = inference else {
+        return Ok(Some(SetPlatformKey::ModelNotFound));
+    };
+    let options = inference
+        .as_ref()
+        .filter(|_| input.base_url.is_none())
+        .and_then(|inference| {
+            af_wire::reasoning::options(&input.provider, &input.model, &inference.0, None)
+        });
+    Ok(
+        (!options.is_some_and(|options| options.levels.contains(&level)))
+            .then_some(SetPlatformKey::UnsupportedEffort),
+    )
 }

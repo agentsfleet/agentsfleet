@@ -223,6 +223,7 @@ impl Conversation for EvalConv<'_> {
             tools,
             cache_key: "eval",
             max_output_tokens: None,
+            reasoning_effort: None,
             single_attempt: false,
         }
     }

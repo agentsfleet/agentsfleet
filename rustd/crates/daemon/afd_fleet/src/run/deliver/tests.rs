@@ -73,12 +73,14 @@ async fn unread_restrictions_are_raised_and_nothing_is_issued() {
     use crate::run::test_dead;
 
     let checked = super::CheckedFleetWork {
+        reasoning_effort: None,
         attempt_id: test_dead::id(9),
         acquired: test_dead::acquired(),
         installed: crate::run::installed::Installed {
             workspace_id: test_dead::id(2),
             name: "Support triage".to_owned(),
             model_ref: "anthropic/claude-opus-5".to_owned(),
+            reasoning_effort: None,
             http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
             package_domains: false,
         },

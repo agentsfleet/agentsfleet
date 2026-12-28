@@ -2,6 +2,7 @@
 //! owner's selection, resolved and stored at create.
 
 use af_core::id::Uuid7;
+use afd_api_wire::fleet::CreateFleetRequest;
 use afd_credential::provider::{PLATFORM_MODEL_REF, runtime_model};
 use sqlx::PgConnection;
 
@@ -29,6 +30,21 @@ pub(super) fn parse_ref(reference: &str) -> Result<Option<Uuid7>> {
     }
 }
 
+/// Resolves the model and effort carried by either fleet creation path.
+pub(super) async fn for_create(
+    connection: &mut PgConnection,
+    tenant: &Uuid7,
+    request: &CreateFleetRequest,
+) -> Result<Option<Uuid7>> {
+    resolve(
+        connection,
+        tenant,
+        request.model_ref.as_deref(),
+        request.reasoning_effort,
+    )
+    .await
+}
+
 /// The model `requested` names, else the owner's selected model, else the
 /// platform default (`None`), refused unless it resolves for `tenant`.
 ///
@@ -39,6 +55,7 @@ pub(super) async fn resolve(
     connection: &mut PgConnection,
     tenant: &Uuid7,
     requested: Option<&str>,
+    effort: Option<af_wire::reasoning::Effort>,
 ) -> Result<Option<Uuid7>> {
     let model_id = match requested {
         Some(reference) => parse_ref(reference)?,
@@ -49,27 +66,21 @@ pub(super) async fn resolve(
             .map_err(query(CONTEXT))?,
     };
     let reference = model_id.as_ref().map_or(PLATFORM_MODEL_REF, Uuid7::as_str);
-    runtime_model(connection, tenant, reference)
+    let model = runtime_model(connection, tenant, reference)
         .await?
         .ok_or(ErrorKind::Model)?;
-    Ok(model_id)
-}
-
-/// Refuses `reference` unless it resolves to a runtime model for `tenant`:
-/// configured, priced and credentialed, returning its typed `tenant_model_id`.
-///
-/// # Errors
-/// [`ErrorKind::Model`] for a reference that resolves to nothing, and
-/// datastore failures.
-pub(super) async fn eligible(
-    connection: &mut PgConnection,
-    tenant: &Uuid7,
-    reference: &str,
-) -> Result<Option<Uuid7>> {
-    let model_id = parse_ref(reference)?;
-    runtime_model(connection, tenant, reference)
-        .await?
-        .ok_or(ErrorKind::Model)?;
+    if let Some(level) = effort.or(model.configured_effort) {
+        let options =
+            af_wire::reasoning::options(&model.provider, &model.model, &model.inference, None)
+                .ok_or_else(|| {
+                    crate::error::invalid("This model has no adjustable reasoning effort.")
+                })?;
+        if !options.levels.contains(&level) {
+            return Err(crate::error::invalid(
+                "Choose Low, High, or Max for this model.",
+            ));
+        }
+    }
     Ok(model_id)
 }
 

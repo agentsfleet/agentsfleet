@@ -173,6 +173,8 @@ const FAILURE_PRESENTATION: Record<string, TurnFailurePresentation> = {
   resource_kill: { label: "Hit a resource limit", guidance: null },
   runner_crash: { label: "The runner crashed", guidance: null },
   transport_loss: { label: "The response was interrupted", guidance: null },
+  fleet_effort_unavailable: { label: "The saved reasoning effort is unavailable", guidance: null },
+  platform_effort_unavailable: { label: "The platform reasoning effort is unavailable", guidance: null },
   run_expired: { label: "The run expired", guidance: null },
   renewal_terminate: { label: "Stopped by run renewal policy", guidance: null },
   frame_too_large: { label: "Too large for a run to carry", guidance: null },

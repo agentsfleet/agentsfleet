@@ -1,7 +1,7 @@
 -- Targeted lane assignment used by recovery passes and lapsed-lane fallback.
 -- Locks `loops.threads`, opens its oldest `loops.active_turns` turn, and reaps any lapsed predecessor attempt.
 WITH fleet AS MATERIALIZED (
-  SELECT f.id, f.workspace_id, f.tenant_id, f.name, f.status, f.tenant_model_id, f.http_egress,
+  SELECT f.id, f.workspace_id, f.tenant_id, f.name, f.status, f.tenant_model_id, f.reasoning_effort, f.http_egress,
          f.package_domains, f.memory_reads_workspace, f.memory_publishes_workspace
   FROM fleet.fleets f
   JOIN runner.runners placed ON placed.id = $2
@@ -232,7 +232,7 @@ SELECT won_lane.id AS thread_id, won_lane.thread_type, won_lane.parent_thread_id
        (SELECT runner_id FROM bumped) AS expired_runner_id,
        (SELECT count(*) FROM loops.runs x
          WHERE x.turn_id = a.id AND x.fleet_id = $1) AS earlier_runs,
-       f.tenant_id, f.name, f.status, f.tenant_model_id, f.http_egress, f.package_domains,
+       f.tenant_id, f.name, f.status, f.tenant_model_id, f.reasoning_effort, f.http_egress, f.package_domains,
        f.memory_reads_workspace, f.memory_publishes_workspace,
        a.inserted, a.created_at AS opened_at, a.status AS event_status,
        k.event_count, k.budget_used_nanos,

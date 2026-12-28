@@ -6,6 +6,8 @@ import { isInstant } from "../../lib/instant.ts";
 import { nanosSchema } from "../../lib/nanos.ts";
 import { OUTPUT_FORMAT, type Output } from "../../services/output.ts";
 
+import { EffortSchema } from "./effort.ts";
+
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 /** A daemon counter: a decimal string, because nanos outgrow a JavaScript number. */
 export const decimal = Schema.String.check(Schema.isPattern(DECIMAL));
@@ -18,6 +20,7 @@ const nonNegativeInt = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanO
 // FleetSummary in rustd/crates/daemon/afd_api_wire/src/fleet/collection.rs;
 // single-fleet detail (afd_api_wire/src/fleet/output.rs) also carries `pending_approvals`.
 const FleetSummarySchema = Schema.Struct({
+  reasoning_effort: Schema.optional(EffortSchema),
   id: Schema.String, name: Schema.String, status: Schema.String,
   events_processed: decimal, budget_used_nanos: nanosSchema,
   pending_approvals: Schema.optionalKey(nonNegativeInt),
@@ -35,6 +38,7 @@ const FleetPageSchema = Schema.Struct({
 // the tag a write must match, and the model and network a person can change.
 const FleetSchema = Schema.Struct({
   id: Schema.String, name: Schema.String, status: Schema.String, etag: Schema.String,
+  reasoning_effort: Schema.optional(EffortSchema),
   model_ref: Schema.String, http_egress: Schema.Literals(Object.values(HTTP_EGRESS)), package_domains: Schema.Boolean,
 });
 export type Fleet = typeof FleetSchema.Type;

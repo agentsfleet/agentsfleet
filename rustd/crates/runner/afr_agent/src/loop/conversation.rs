@@ -179,6 +179,21 @@ impl Harness<'_, '_> {
         )
     }
 }
+fn model_effort(level: af_wire::reasoning::Effort) -> guffbolt::ReasoningEffort {
+    use af_wire::reasoning::Effort;
+    use guffbolt::ReasoningEffort;
+
+    match level {
+        Effort::Off => ReasoningEffort::Off,
+        Effort::Minimal => ReasoningEffort::Minimal,
+        Effort::Low => ReasoningEffort::Low,
+        Effort::Medium => ReasoningEffort::Medium,
+        Effort::High => ReasoningEffort::High,
+        Effort::XHigh => ReasoningEffort::XHigh,
+        Effort::Max => ReasoningEffort::Max,
+    }
+}
+
 impl guffbolt::Conversation for Harness<'_, '_> {
     type Failure = af_providers::Error;
     type Model = af_providers::Provider;
@@ -281,6 +296,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
             tools,
             cache_key: shared.fleet_id,
             max_output_tokens: window.max_output_tokens,
+            reasoning_effort: shared.payload.policy.reasoning_effort.map(model_effort),
             single_attempt: false,
         }
     }

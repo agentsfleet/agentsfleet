@@ -45,6 +45,7 @@ const GITHUB_CREDENTIAL: &str = "github";
 #[must_use]
 pub fn policy() -> ExecutionPolicy<'static> {
     ExecutionPolicy {
+        reasoning_effort: None,
         inference: None,
         model_context_tokens: 0,
         network_policy: NetworkPolicy {

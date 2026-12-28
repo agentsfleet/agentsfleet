@@ -158,17 +158,14 @@ test("Night Watch replays Guffy’s flight without clearing the draft and respec
   await expect(replay).toBeHidden();
   await expect(flight.locator("img")).toHaveCSS("opacity", "1");
   await expect(flight).toHaveCSS("animation-name", "none");
-  await page.getByRole("link", {name: "Review Night Watch"}).click();
-  await expect(page.getByRole("navigation", {name: "Night Watch walkthrough"})).toBeVisible();
+  await page.getByRole("link", {name: "New fleet preview"}).click();
+  await expect(page.locator("#page-title")).toHaveText("New fleet");
 });
 
-test("Sign-off and App loading open Guffy, and sign-in and sign-up have direct tabs", async ({page}) => {
-  await page.goto(review("review"));
-  for (const approval of ["Conversation approved", "App loading spinner approved", "CLI progress spinner and Orbit approved"]) {
-    await expect(page.getByText(approval, {exact: true})).toBeVisible();
-  }
+test("App loading, sign-in and sign-up have direct tabs", async ({page}) => {
+  await page.goto(review("empty"));
   await page.emulateMedia({reducedMotion: "no-preference"});
-  await page.getByRole("link", {name: "Guffy loader"}).click();
+  await page.getByRole("button", {name: "App loading", exact: true}).click();
   const loader = page.getByRole("status", {name: "Opening your workspace…"});
   const guffy = loader.locator(".guffy-loader svg");
   await expect(guffy).toHaveCSS("animation-name", "guffy-hop");

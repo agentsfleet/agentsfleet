@@ -78,6 +78,7 @@ impl RunService {
         else {
             return Ok(Step::Stop);
         };
+        policy.reasoning_effort = checked.reasoning_effort;
         if let Some(spec) = checked.acquired.subagent_spec.as_ref() {
             crate::subagent::policy::narrow_policy(&mut policy, spec);
         }

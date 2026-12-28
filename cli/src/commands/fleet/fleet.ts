@@ -100,6 +100,7 @@ const statusEffectFromId = (
       ? new Map([[single.id, single.pending_approvals]])
       : yield* pendingGateCounts(wsId, token);
   yield* printFleetRows(read.fleets, waitingByFleet);
+  if (single) yield* output.info(`Reasoning effort · ${single.reasoning_effort ?? "Model default"}`);
 });
 
 /** `agentsfleet fleet status` — every fleet in the active workspace. */

@@ -30,6 +30,7 @@ fn id(suffix: u16) -> Uuid7 {
 /// A fleet policy with a writable repository, an MCP server and `tools`.
 fn fleet_policy(tools: &[&'static str]) -> ExecutionPolicy<'static> {
     ExecutionPolicy {
+        reasoning_effort: None,
         network_policy: NetworkPolicy::default(),
         tools: tools.iter().map(|&tool| Cow::Borrowed(tool)).collect(),
         secrets_map: None,

@@ -199,6 +199,7 @@ async fn should_name_a_reply_past_the_cap_the_fleets_error_and_never_reopen_it()
         tools: &[],
         cache_key: "",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     let chunks: Vec<_> = connected.stream(request).collect().await;

@@ -75,6 +75,7 @@ impl Creations {
         let digest = replay::digest(&(
             &request.message,
             &request.model_ref,
+            request.reasoning_effort,
             &request.name,
             false,
             &canonical_repos,
@@ -121,6 +122,7 @@ impl Creations {
         let digest = replay::digest(&(
             &request.message,
             &request.model_ref,
+            request.reasoning_effort,
             &request.name,
             false,
             &canonical_repos,
@@ -183,8 +185,7 @@ impl Creations {
                 .await
                 .map(|created| Attempt::Done(Box::new(created)));
         }
-        let model =
-            model::resolve(&mut tx, &person.owner, create.request.model_ref.as_deref()).await?;
+        let model = model::for_create(&mut tx, &person.owner, create.request).await?;
         let reserved = replay::reserve(
             &mut tx,
             replay::Reservation {
@@ -217,6 +218,7 @@ impl Creations {
             &person,
             &name,
             model.as_ref(),
+            create.request.reasoning_effort,
         )
         .await?;
         if !inserted {
@@ -393,6 +395,7 @@ pub(super) async fn insert(
     person: &Person,
     name: &str,
     model: Option<&Uuid7>,
+    effort: Option<af_wire::reasoning::Effort>,
 ) -> Result<bool> {
     let thread: Option<Uuid7> = sqlx::query_scalar(sql::INSERT)
         .bind(id)
@@ -406,6 +409,7 @@ pub(super) async fn insert(
         .bind(INITIAL_VERSION)
         .bind(af_core::lane::lane_type::CHAT)
         .bind(af_core::lane::status::IDLE)
+        .bind(effort.map(af_wire::reasoning::Effort::as_str))
         .fetch_optional(connection)
         .await
         .map_err(query(CONTEXT))?;

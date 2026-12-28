@@ -47,6 +47,8 @@ pub struct Resolved {
     pub endpoint: Option<Dialled>,
     /// Model settings pinned by explicit native model selection.
     pub inference: Option<af_wire::inference::ModelInference>,
+    /// Explicit setting on the shared platform default.
+    pub configured_effort: Option<af_wire::reasoning::Effort>,
     /// The key itself.
     ///
     /// Private. See the module note: this is the field Invariant 3 is about,
@@ -77,6 +79,7 @@ impl Resolved {
             endpoint,
             api_key,
             inference: None,
+            configured_effort: None,
         }
     }
 

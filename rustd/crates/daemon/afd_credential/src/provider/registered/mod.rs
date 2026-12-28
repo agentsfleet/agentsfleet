@@ -56,6 +56,8 @@ pub struct RegisteredModel {
     pub resolution_version: Box<str>,
     /// Whether provider costs are paid by the platform wallet.
     pub platform_managed: bool,
+    /// Explicit effort configured for the shared platform model, if any.
+    pub configured_effort: Option<af_wire::reasoning::Effort>,
 }
 
 /// One [`sql::ENTRY`] or [`sql::PLATFORM`] row, by the names both give.
@@ -74,6 +76,8 @@ struct RegisteredRow {
     /// Returned by the platform read only: `entry.sql` leaves them out.
     #[sqlx(default)]
     catalogue_version: Option<i64>,
+    #[sqlx(default)]
+    reasoning_effort: Option<Json<af_wire::reasoning::Effort>>,
     #[sqlx(default)]
     secret_id: Option<Uuid7>,
     /// The digest of what the secret holds, and of the endpoint beside it.
@@ -99,6 +103,7 @@ impl RegisteredRow {
             output_nanos_per_million: self.output_nanos_per_million,
             resolution_version: self.resolution_version.as_str().into(),
             platform_managed: reference == PLATFORM_MODEL_REF,
+            configured_effort: self.reasoning_effort.as_ref().map(|level| level.0),
         }
     }
 }

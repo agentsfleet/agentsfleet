@@ -6,6 +6,7 @@
 // workspace's draft intact and clears it only on confirmed success.
 
 import { z } from "zod";
+import { EffortSchema, type Effort } from "@/lib/api/workspace-models";
 
 export type DraftRepository = {
   readonly provider: "github";
@@ -17,6 +18,7 @@ export type NewFleetDraft = {
   readonly text: string;
   readonly files: readonly File[];
   readonly model: string | null;
+  readonly effort?: {modelRef: string; level: Effort} | undefined;
   readonly repositories: readonly DraftRepository[];
 };
 
@@ -37,6 +39,7 @@ export const EMPTY_DRAFT: NewFleetDraft = Object.freeze({
 const PersistedDraftSchema = z.object({
   text: z.string(),
   model: z.string().nullable(),
+  effort: z.object({modelRef: z.string(), level: EffortSchema}).optional(),
   repositories: z.array(
     z.object({
       provider: z.literal("github"),
@@ -78,7 +81,11 @@ export class NewFleetDraftStore {
   setModel(workspace: string, model: string | null): void {
     const current = this.read(workspace);
     if (current.model === model) return;
-    this.#write(workspace, { ...current, model });
+    this.#write(workspace, { ...current, model, effort: undefined });
+  }
+
+  setEffort(workspace: string, effort: NewFleetDraft["effort"]): void {
+    this.#write(workspace, {...this.read(workspace), effort});
   }
 
   setRepositories(workspace: string, repositories: readonly DraftRepository[]): void {
@@ -118,6 +125,7 @@ export class NewFleetDraftStore {
       next.text.length === 0 &&
       next.files.length === 0 &&
       next.model === null &&
+      next.effort === undefined &&
       next.repositories.length === 0;
     if (isEmpty) {
       this.#drafts.delete(workspace);
@@ -149,6 +157,7 @@ function loadFromSession(workspace: string): NewFleetDraft | null {
       text: parsed.data.text,
       files: [],
       model: parsed.data.model,
+      ...parsed.data.effort ? {effort: parsed.data.effort} : {},
       repositories: parsed.data.repositories,
     };
   } catch {
@@ -164,6 +173,7 @@ function saveToSession(workspace: string, draft: NewFleetDraft): void {
       JSON.stringify({
         text: draft.text,
         model: draft.model,
+        effort: draft.effort,
         repositories: draft.repositories,
       }),
     );

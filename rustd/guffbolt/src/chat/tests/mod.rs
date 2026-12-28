@@ -318,6 +318,7 @@ fn the_chat_model_measures_and_reads_images_as_its_own() {
         tools: &[],
         cache_key: "",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     assert_eq!(model.measure(request(&messages)).ok(), Some(1));

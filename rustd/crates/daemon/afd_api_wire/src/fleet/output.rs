@@ -18,6 +18,9 @@ pub struct FleetResponse<'a, S = Value> {
     /// The workspace model the fleet's runs use; copy one from
     /// `GET /v1/workspaces/{workspace_id}/models`.
     pub model_ref: String,
+    /// Saved reasoning effort override for new runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<af_wire::reasoning::Effort>,
     /// Where the fleet's HTTP tools may reach: `public` for any public host, or
     /// `restricted` to the package registries `package_domains` allows. A new
     /// fleet is `public`.

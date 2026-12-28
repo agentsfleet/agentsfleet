@@ -85,6 +85,7 @@ async fn turn(connector: &impl Connect, provider: &str) -> Vec<af_providers::Res
         tools: &tools,
         cache_key: FLEET,
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     provider.stream(request).collect().await

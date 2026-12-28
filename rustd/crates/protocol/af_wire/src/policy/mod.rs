@@ -188,6 +188,9 @@ pub struct ExecutionPolicy<'a> {
     /// Saved model inference settings, required for runtime provider connections.
     #[serde(default)]
     pub inference: Option<crate::inference::ModelInference>,
+    /// Effort selected at assignment for the run's conversation requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<crate::reasoning::Effort>,
     /// Saved physical model context, independent of the fleet's operating cap.
     /// Zero is unresolved and cannot authorize a provider connection.
     #[serde(default)]

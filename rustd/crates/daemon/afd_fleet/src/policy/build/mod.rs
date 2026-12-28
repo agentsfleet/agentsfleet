@@ -74,6 +74,7 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
         .flatten();
     let wire = inputs.provider.wire();
     Ok(ExecutionPolicy {
+        reasoning_effort: None,
         inference: inputs.provider.inference.clone(),
         model_context_tokens: inputs.provider.context_cap_tokens,
         network_policy: network(inputs.network),

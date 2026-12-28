@@ -70,6 +70,7 @@ pub mod notify;
 pub mod paths;
 pub mod policy;
 pub mod protocol;
+pub mod reasoning;
 pub mod redact;
 pub mod report;
 pub mod run;

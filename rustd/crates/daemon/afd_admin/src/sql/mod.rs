@@ -78,6 +78,8 @@ pub(crate) const LIST_PLATFORM_DEFAULTS: &str = include_str!("list_platform_defa
 /// no row refuses through its foreign key.
 ///
 /// `$1` provider · `$2` source workspace · `$3` model name · `$4` base URL.
+pub(crate) const READ_PLATFORM_MODEL_INFERENCE: &str =
+    include_str!("read_platform_model_inference.sql");
 pub(crate) const UPSERT_PLATFORM_DEFAULT: &str = include_str!("upsert_platform_default.sql");
 
 /// Deactivates every default except `$1`'s, keeping one active platform-wide.

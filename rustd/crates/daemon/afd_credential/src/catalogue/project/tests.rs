@@ -19,6 +19,7 @@ fn row() -> Row {
         context: 128_000,
         input: 2_000_000_000,
         output: 8_000_000_000,
+        reasoning_effort: None,
         inference: Some(sqlx::types::Json(af_wire::inference::ModelInference {
             api: af_wire::inference::InferenceApi::Responses,
             base_url: "https://api.openai.com/v1".into(),

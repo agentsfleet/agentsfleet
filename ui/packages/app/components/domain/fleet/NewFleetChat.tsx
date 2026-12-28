@@ -17,7 +17,7 @@ import {
 } from "@phosphor-icons/react/ssr";
 import { Alert, Button, PageTitle, WatchSky } from "@agentsfleet/design-system";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
-import { runtimeModelLabel } from "@/lib/api/workspace-models";
+import { effortLabel, runtimeModelLabel } from "@/lib/api/workspace-models";
 import { RouteLoading } from "@/components/layout/RouteLoading";
 import { ChatThread } from "../shared/chat/ChatThread";
 import { useSlowRequest } from "../shared/chat/use-slow-request";
@@ -52,7 +52,7 @@ export function NewFleetChat({ account, workspace }: { account: string; workspac
 
 function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: string; workspace: string}) {
   const key = draftKey(account, viewer, workspace);
-  const { models, loading, error, open } = useNewFleetModels(workspace);
+  const { models, loading, error, open, refresh } = useNewFleetModels(workspace);
   const readDraft = useCallback(() => newFleetDrafts.read(key), [key]);
   const draft = useSyncExternalStore(
     useCallback((listener) => newFleetDrafts.subscribe(key, listener), [key]),
@@ -69,6 +69,10 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
   );
   const [announcement, setAnnouncement] = useState("");
   const defaultModel = models.find((model) => model.is_default && model.eligibility.runtime);
+  const selectedModel = draft.model === null ? defaultModel : models.find(model => model.ref === draft.model);
+  const draftEffort = draft.effort;
+  const staleEffort = draftEffort && !loading && error === null &&
+    (draftEffort.modelRef !== selectedModel?.ref || !selectedModel?.reasoning?.levels.includes(draftEffort.level));
   const handleCreated = useCallback((createdWorkspace: string) => {
     newFleetDrafts.clear(draftKey(account, viewer, createdWorkspace));
   }, [account, viewer]);
@@ -76,10 +80,13 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     setRepoDialogOpen(false);
     setBranchDialogOpen(false);
   }, [workspace]);
-  const creation = useFleetCreation(workspace, draft.model, {
+  const creation = useFleetCreation(workspace, draft.effort?.modelRef ?? draft.model, {
+    effort: draft.effort?.level,
+    effortError: staleEffort && draftEffort ? `${effortLabel[draftEffort.level]} is no longer available for this model.` : undefined,
     repositories: draft.repositories,
     githubDisconnected: githubConnected === false,
     onCreated: handleCreated,
+    onEffortRefused: refresh,
   });
   const { destination } = creation;
   const slowCreate = useSlowRequest(creation.creating && destination === null);
@@ -100,8 +107,13 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
       error,
       open,
       select: (ref) => newFleetDrafts.setModel(key, ref === WORKSPACE_DEFAULT.ref ? null : ref),
+      effort: {
+        override: draft.effort?.level,
+        ...(draft.effort ? {modelRef: draft.effort.modelRef} : {}),
+        select: level => newFleetDrafts.setEffort(key, level && selectedModel ? {level, modelRef: selectedModel.ref} : undefined),
+      },
     }),
-    [models, draft.model, defaultModel, loading, error, open, key],
+    [models, draft.model, draft.effort, defaultModel, selectedModel, loading, error, open, key],
   );
   const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const adapter = useMemo(

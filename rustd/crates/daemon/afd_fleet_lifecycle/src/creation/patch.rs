@@ -27,6 +27,7 @@ struct Changed<'a> {
     status: &'a str,
     name: &'a str,
     tenant_model_id: Option<Uuid7>,
+    reasoning_effort: Option<af_wire::reasoning::Effort>,
     http_egress: HttpEgress,
     package_domains: bool,
 }
@@ -57,12 +58,20 @@ impl Creations {
         let row = read::lock(&mut tx, access.workspace, fleet).await?;
         check_patch_preconditions(fleet, &row, expected)?;
         let previous_model_ref = model::display_ref(row.tenant_model_id.as_ref());
-        let (tenant_model_id, model_changed) = match patch.model_ref.as_deref() {
-            Some(requested) if requested != previous_model_ref => (
-                model::eligible(&mut tx, &person.owner, requested).await?,
-                true,
-            ),
-            _ => (row.tenant_model_id.clone(), false),
+        let model_changed = patch
+            .model_ref
+            .as_deref()
+            .is_some_and(|requested| requested != previous_model_ref);
+        let reference = patch.model_ref.as_deref().unwrap_or(&previous_model_ref);
+        let reasoning_effort = match patch.reasoning_effort {
+            Some(choice) => choice.effort(),
+            None if model_changed => None,
+            None => row.effort()?,
+        };
+        let tenant_model_id = if model_changed || patch.reasoning_effort.is_some() {
+            model::resolve(&mut tx, &person.owner, Some(reference), reasoning_effort).await?
+        } else {
+            row.tenant_model_id.clone()
         };
         let changed = Changed {
             status: patch
@@ -70,6 +79,7 @@ impl Creations {
                 .map_or(row.status.as_str(), |status| status.as_str()),
             name: patch.name.as_deref().unwrap_or(&row.name),
             tenant_model_id,
+            reasoning_effort,
             http_egress: patch.http_egress.map_or(row.egress()?, stored_egress),
             package_domains: patch.package_domains.unwrap_or(row.package_domains),
         };
@@ -111,10 +121,11 @@ fn validate_patch_input(patch: &garde::Valid<PatchFleetRequest>) -> Result<()> {
     if patch.status.is_none()
         && patch.name.is_none()
         && patch.model_ref.is_none()
+        && patch.reasoning_effort.is_none()
         && !patch.opens_network()
     {
         return Err(invalid(
-            "A name, status, model or network setting is required",
+            "A name, status, model, effort or network setting is required",
         ));
     }
     if let Some(name) = &patch.name {
@@ -163,6 +174,11 @@ async fn update(
         .bind(changed.tenant_model_id.as_ref())
         .bind(changed.http_egress.as_str())
         .bind(changed.package_domains)
+        .bind(
+            changed
+                .reasoning_effort
+                .map(af_wire::reasoning::Effort::as_str),
+        )
         .execute(connection)
         .await
         .map_err(|source| {

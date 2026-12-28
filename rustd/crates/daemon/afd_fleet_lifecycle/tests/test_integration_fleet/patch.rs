@@ -6,7 +6,9 @@
 use af_core::error_code;
 use af_core::id::Uuid7;
 use af_wire::policy::HttpEgress;
+use af_wire::reasoning::{Choice, Effort, Reset};
 use afd_api_wire::fleet::{PatchFleetRequest, PatchStatus};
+use afd_fleet_lifecycle::types::SavedFleet;
 
 use super::fixture::{Fixture, patch, valid};
 use super::mint;
@@ -15,7 +17,7 @@ use super::mint;
 const MODEL_CHANGED: &str = "model_changed";
 
 /// A fleet the owner created on the fixture's model.
-async fn created(f: &Fixture) -> afd_fleet_lifecycle::types::SavedFleet {
+async fn created(f: &Fixture) -> SavedFleet {
     f.creations
         .create(
             f.access(),
@@ -35,6 +37,61 @@ async fn model_changes(f: &Fixture, fleet: &Uuid7) -> i64 {
         .fetch_one(&mut *f.connection().await)
         .await
         .expect("the fleet's receipts")
+}
+
+#[tokio::test]
+async fn effort_saves_with_the_model_and_resets_without_overriding_the_default() {
+    let f = Fixture::isolated().await;
+    let selected = mint();
+    super::seed::effort_model(&f, &mint(), &selected).await;
+    let SavedFleet { id, etag, .. } = created(&f).await;
+    let chosen = f
+        .creations
+        .patch(
+            f.access(),
+            &id,
+            Some(&etag),
+            &valid(PatchFleetRequest {
+                model_ref: Some(selected.to_string()),
+                reasoning_effort: Some(Choice::Level(Effort::Max)),
+                ..patch()
+            }),
+        )
+        .await
+        .expect("the model and effort save together");
+    assert_eq!(chosen.reasoning_effort, Some(Effort::Max));
+    let refused = f
+        .creations
+        .patch(
+            f.access(),
+            &id,
+            Some(&chosen.etag),
+            &valid(PatchFleetRequest {
+                reasoning_effort: Some(Choice::Level(Effort::Medium)),
+                ..patch()
+            }),
+        )
+        .await
+        .expect_err("unsupported effort leaves the fleet alone");
+    assert_eq!(refused.code(), error_code::INVALID_REQUEST);
+    let reset = f
+        .creations
+        .patch(
+            f.access(),
+            &id,
+            Some(&chosen.etag),
+            &valid(PatchFleetRequest {
+                reasoning_effort: Some(Choice::Inherit(Reset::Default)),
+                ..patch()
+            }),
+        )
+        .await
+        .expect("reset clears the saved effort");
+    assert_eq!(
+        (reset.model_ref, reset.reasoning_effort),
+        (chosen.model_ref, None)
+    );
+    f.cleanup().await;
 }
 
 // Value: protects=a model the workspace cannot run is refused as a create

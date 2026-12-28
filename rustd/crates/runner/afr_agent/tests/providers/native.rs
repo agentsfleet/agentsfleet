@@ -75,6 +75,7 @@ async fn streamed(connector: &Native, provider: &str, messages: &[Message]) -> V
         tools: &tools,
         cache_key: CACHE_KEY,
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     model.stream(request).map(Result::unwrap).collect().await
