@@ -110,6 +110,65 @@ struct Census {
     parked: i64,
 }
 
+/// Nullable projection of a `FOR UPDATE` host lock joined off an enclosing
+/// parent-lock CTE (`LEFT JOIN host ON true`).
+///
+/// Decoding through this row type and [`Self::into_held`] keeps host
+/// authorization and assignment-eligibility rules in one place across
+/// [`lock_host`] and callers that fold the host lock into a parent-lock
+/// statement.
+#[derive(Debug, sqlx::FromRow)]
+pub struct OptionalHost {
+    status: Option<String>,
+    cordon_reason: Option<String>,
+    degraded: Option<bool>,
+    run_version: Option<i64>,
+    decision_selected: Option<bool>,
+    serves: Option<bool>,
+    tenant_owned: Option<bool>,
+    authorized: Option<bool>,
+}
+
+impl OptionalHost {
+    /// Converts a `LEFT JOIN` host projection into [`Held`], returning `None`
+    /// when no host row matched or the stream credential/connection proof
+    /// failed (`authorized == false`).
+    #[must_use]
+    pub fn into_held(self) -> Option<Held> {
+        let (
+            Some(status),
+            Some(degraded),
+            Some(run_version),
+            Some(decision_selected),
+            Some(serves),
+            Some(tenant_owned),
+            Some(true),
+        ) = (
+            self.status,
+            self.degraded,
+            self.run_version,
+            self.decision_selected,
+            self.serves,
+            self.tenant_owned,
+            self.authorized,
+        )
+        else {
+            return None;
+        };
+        Some(Held::from_parts(
+            &status,
+            degraded,
+            self.cordon_reason.as_deref(),
+            run_version,
+            decision_selected,
+            Ownership {
+                serves,
+                tenant_owned,
+            },
+        ))
+    }
+}
+
 /// The host row as [`lock_host`] holds it: what the assignment checks before the
 /// guarded run insert counts the host's census itself.
 #[derive(Debug, Clone, Copy)]
@@ -121,6 +180,21 @@ pub struct Held {
 }
 
 impl Held {
+    fn from_parts(
+        status: &str,
+        degraded: bool,
+        cordon_reason: Option<&str>,
+        run_version: i64,
+        decision_selected: bool,
+        ownership: Ownership,
+    ) -> Self {
+        Self {
+            assignments_allowed: assignments_allowed(status, degraded, cordon_reason),
+            run_version,
+            decision_selected,
+            ownership,
+        }
+    }
     /// Whether this host may take the tenant it was locked for: the platform's
     /// hosts take any tenant's work, a tenant's host only its own. Postgres
     /// answers it under the lock, with the predicate the assignment uses.
@@ -155,6 +229,10 @@ impl Held {
     }
 }
 
+fn assignments_allowed(status: &str, degraded: bool, cordon_reason: Option<&str>) -> bool {
+    !degraded && cordon_reason.is_none() && status == crate::sql::RUNNER_STATUS_ACTIVE
+}
+
 /// Lock the host row and prove its owner, without the census.
 ///
 /// For the fleet issue, whose insert counts occupied workers in its own guard:
@@ -170,13 +248,15 @@ pub async fn lock_host<'a>(
 ) -> Result<Option<Held>> {
     Ok(locked(transaction, guard, work_tenant, sql::LOCK_HOST)
         .await?
-        .map(|(_, host)| Held {
-            assignments_allowed: !host.degraded
-                && host.cordon_reason.is_none()
-                && host.status == crate::sql::RUNNER_STATUS_ACTIVE,
-            run_version: host.run_version,
-            decision_selected: host.decision_selected,
-            ownership: host.ownership,
+        .map(|(_, host)| {
+            Held::from_parts(
+                &host.status,
+                host.degraded,
+                host.cordon_reason.as_deref(),
+                host.run_version,
+                host.decision_selected,
+                host.ownership,
+            )
         }))
 }
 
@@ -244,9 +324,11 @@ pub async fn lock<'a>(
         workers: host.worker_count,
         occupied: census.occupied,
         parked: census.parked,
-        assignments_allowed: !host.degraded
-            && host.cordon_reason.is_none()
-            && host.status == crate::sql::RUNNER_STATUS_ACTIVE,
+        assignments_allowed: assignments_allowed(
+            &host.status,
+            host.degraded,
+            host.cordon_reason.as_deref(),
+        ),
         renewals_allowed: !host.degraded && renewable_state(&host.status),
         run_version: host.run_version,
     }))
@@ -309,3 +391,7 @@ pub fn refused_placement(runner: &Uuid7, refusal: PlacementRefusal) {
     );
     tracing::error!(message, error_code, runner_id, reason, event);
 }
+
+#[cfg(test)]
+#[path = "optional_host_tests.rs"]
+mod optional_host_tests;

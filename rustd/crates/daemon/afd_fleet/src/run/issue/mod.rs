@@ -33,6 +33,11 @@ pub use self::refused::{Census, Refused};
 /// Statement name, for the context a query failure carries.
 const CONTEXT_ISSUE: &str = "run issue";
 
+/// Statement 1 of run issuance: acquires `identity.workspaces` (`FOR KEY SHARE`),
+/// active `fleet.fleets` (`FOR KEY SHARE`), and `runner.runners` (`FOR UPDATE`) in
+/// canonical lock order in one round-trip.
+const LOCK_ISSUE_SCOPE_AND_HOST: &str = include_str!("sql/lock_issue_scope_and_host.sql");
+
 /// What the gates resolved, and what the row records about the money.
 ///
 /// Carried in rather than resolved here: the gates resolve what the run bills
@@ -105,16 +110,15 @@ impl Runs {
         let _ = now;
         let mut connection = self.pool().acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_ISSUE))?;
-        if !crate::durable_task::run::parents(&mut transaction, acquired).await? {
-            let _rolled_back = transaction.rollback().await;
-            return Ok(Err(Refused::Scope));
-        }
-        let Some(host) = self
-            .lock_host(&mut transaction, runner_id, billed.tenant_id)
+        let host = match self
+            .lock_issue_scope_and_host(&mut transaction, acquired, runner_id, billed.tenant_id)
             .await?
-        else {
-            let _rolled_back = transaction.rollback().await;
-            return Ok(Err(Refused::HostUnproven));
+        {
+            Ok(host) => host,
+            Err(refused) => {
+                let _rolled_back = transaction.rollback().await;
+                return Ok(Err(refused));
+            }
         };
         let decision = match self
             .validate_and_freeze(&mut transaction, host, runner_id, &billed)
@@ -176,6 +180,37 @@ impl Runs {
             task,
             expires_at,
         }))
+    }
+
+    /// Statement 1 of run issuance: locks `identity.workspaces` and active
+    /// `fleet.fleets` (`FOR KEY SHARE`), then `runner.runners` (`FOR UPDATE`)
+    /// in one statement, preserving `Refused::Scope` -> `Refused::HostUnproven`
+    /// precedence without locking `runner.runners` when the fleet is gone.
+    async fn lock_issue_scope_and_host(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        acquired: &Acquired,
+        runner_id: &Uuid7,
+        work_tenant: &Uuid7,
+    ) -> Result<core::result::Result<afd_runner::capacity::Held, Refused>> {
+        let (digest, connection) = self.host_proof(runner_id);
+        let row =
+            sqlx::query_as::<_, afd_runner::capacity::OptionalHost>(LOCK_ISSUE_SCOPE_AND_HOST)
+                .bind(&acquired.workspace_id)
+                .bind(&acquired.fleet_id)
+                .bind(sql::FLEET_STATUS_ACTIVE)
+                .bind(runner_id)
+                .bind(digest)
+                .bind(connection)
+                .bind(work_tenant)
+                .bind(self.connected())
+                .fetch_optional(&mut **transaction)
+                .await
+                .map_err(query(CONTEXT_ISSUE))?;
+        let Some(row) = row else {
+            return Ok(Err(Refused::Scope));
+        };
+        Ok(row.into_held().ok_or(Refused::HostUnproven))
     }
 
     async fn validate_and_freeze(

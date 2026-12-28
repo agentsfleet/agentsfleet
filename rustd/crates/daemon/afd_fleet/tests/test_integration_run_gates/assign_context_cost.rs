@@ -114,11 +114,13 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
     // `load_assignment_context` folds all 5 best-effort reads (compaction, Page 1
     // history + batched tool calls, memory.window, share overlays, and resumed origin
     // turn) into 1 single-checkout MVCC `UNION ALL` query (down from 5–6 sequential
-    // round-trips), `Runs::issue` reuses its transaction connection to arm
-    // `ExpiryReaper`, lock-free provider resolution reads metadata + sealed envelope
-    // in 1 MVCC query, and `read_access_and_mcp` folds all 5 non-secret delivery
-    // metadata reads onto 1 single-checkout MVCC query, bringing `assign_selected`
-    // down to 7 api checkouts and 10 SQL statements (was 14).
+    // round-trips), `Runs::issue` folds its scope (`identity.lock_workspace` +
+    // `fleet.fleets`) and host (`runner.runners`) locks into 1 statement and reuses
+    // its transaction connection to arm `ExpiryReaper`, lock-free provider resolution
+    // reads metadata + sealed envelope in 1 MVCC query, and `read_access_and_mcp`
+    // folds all 5 non-secret delivery metadata reads onto 1 single-checkout MVCC
+    // query, bringing `assign_selected` down to 7 api checkouts and 9 SQL statements
+    // (was 10 before folding issue scope + host locks).
     assert_eq!(
         acquires,
         7,
@@ -126,7 +128,37 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
         ran.total(),
         ran.statements()
     );
-    assert_eq!(ran.total(), 10, "{:?}", ran.statements());
+    assert_eq!(ran.total(), 9, "{:?}", ran.statements());
+
+    let folded_issue_lock_calls: u64 = ran
+        .statements()
+        .iter()
+        .filter(|(sql, _)| {
+            sql.contains("identity.lock_workspace")
+                && sql.contains("fleet.fleets")
+                && sql.contains("runner.runners")
+                && sql.contains("FOR UPDATE")
+        })
+        .map(|(_, calls)| *calls)
+        .sum();
+    assert_eq!(
+        folded_issue_lock_calls,
+        1,
+        "lock_issue_scope_and_host should execute once: {:?}",
+        ran.statements()
+    );
+    for forbidden_unfolded_lock in [
+        "SELECT worker_count, status,",
+        "SELECT f.id FROM fleet.fleets f\nJOIN workspace w",
+    ] {
+        assert!(
+            !ran.statements()
+                .iter()
+                .any(|(sql, _)| sql.contains(forbidden_unfolded_lock)),
+            "unfolded issue lock query `{forbidden_unfolded_lock}` must not execute: {:?}",
+            ran.statements()
+        );
+    }
 
     let folded_context_calls: u64 = ran
         .statements()
