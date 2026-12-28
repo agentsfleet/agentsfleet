@@ -313,7 +313,8 @@ async fn lazy_memory_ingest_fails_closed_when_scrubber_cannot_load() {
         )
         .await;
     let failed = log.only("memory_ingest_scrub_failed");
-    assert_eq!(failed.field("fleet_id"), Some(reported.fleet_id.as_str()));
+    assert!(failed.field("error_code").is_some());
+    assert_eq!(failed.field("fleet_id"), None);
     assert_eq!(failed.field("turn_id"), Some(reported.turn_id.as_str()));
     assert!(
         log.events()
