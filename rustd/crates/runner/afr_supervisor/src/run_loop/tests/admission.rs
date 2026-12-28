@@ -192,6 +192,10 @@ async fn a_private_persisted_endpoint_refuses_the_run_before_any_model_or_sandbo
     let mut rig = rig();
     let mut refused_run = offering(&[UPDATE_PLAN.name()]);
     refused_run.policy.inference.as_mut().unwrap().base_url = PRIVATE_URL.into();
+    refused_run.policy.effort_fallback = Some(af_wire::reasoning::EffortFallback {
+        requested: Effort::Max,
+        default_level: None,
+    });
 
     rig.run(&refused_run).await.unwrap();
 
@@ -203,6 +207,7 @@ async fn a_private_persisted_endpoint_refuses_the_run_before_any_model_or_sandbo
         "invalid settings are a configuration refusal"
     );
     assert_no_model_call(&rig);
+    assert!(report.get("effort_fallback").is_none());
     assert_eq!(position(&calls, Verb::Load), None);
     let refused = capture.only(EVENT_UNHOSTED);
     assert_eq!(refused.level, tracing::Level::ERROR);
