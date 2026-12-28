@@ -76,6 +76,26 @@ impl Uploads {
         .await
     }
 
+    /// Look up one file on a previously accepted message without reserving or writing bytes.
+    /// The turn ledger checks the complete list of IDs and the sender on replay.
+    ///
+    /// # Errors
+    /// Refuses changed or additional files and database failures.
+    pub async fn replay_message_part(&self, input: &StoreUploadInput) -> Result<Uuid7> {
+        let scope = upload_receipt_scope(&input.workspace_id, &input.fleet_id, input.part_index);
+        let sha256 = af_core::etag::sha256_hex(&input.bytes);
+        let digest = upload_request_digest(&sha256, input.name.as_deref());
+        let mut connection = self.database.acquire().await?;
+        replay_id(
+            &mut connection,
+            input,
+            &scope,
+            &digest,
+            UploadRefusal::MessageReplayConflict,
+        )
+        .await
+    }
+
     /// Verify the upload belongs to this visible chat turn before reading its bytes.
     ///
     /// # Errors
@@ -254,19 +274,20 @@ impl Uploads {
     }
 }
 
-async fn resolve_replay(
+async fn replay_id(
     connection: &mut sqlx::PgConnection,
     input: &StoreUploadInput,
     scope: &str,
     digest: &str,
-) -> Result<Reserved> {
+    missing: UploadRefusal,
+) -> Result<Uuid7> {
     let receipt: Receipt = sqlx::query_as(RECEIPT_REPLAY)
         .bind(scope)
         .bind(&input.operation_id)
         .fetch_optional(&mut *connection)
         .await
         .map_err(query("read upload replay receipt"))?
-        .ok_or_else(|| Uploads::refused(UploadRefusal::StorageUnavailable, None))?;
+        .ok_or_else(|| Uploads::refused(missing, None))?;
     if receipt.request_digest != digest {
         let reason = match input.conflict_kind {
             UploadConflictKind::Message => UploadRefusal::MessageReplayConflict,
@@ -280,7 +301,23 @@ async fn resolve_replay(
         );
         return Err(Uploads::refused(reason, None));
     }
-    let ids = [receipt.resource_id];
+    Ok(receipt.resource_id)
+}
+
+async fn resolve_replay(
+    connection: &mut sqlx::PgConnection,
+    input: &StoreUploadInput,
+    scope: &str,
+    digest: &str,
+) -> Result<Reserved> {
+    let ids = [replay_id(
+        connection,
+        input,
+        scope,
+        digest,
+        UploadRefusal::StorageUnavailable,
+    )
+    .await?];
     let row: Option<UploadRow> = sqlx::query_as(include_str!("sql/list_by_ids.sql"))
         .bind(&input.workspace_id)
         .bind(&input.fleet_id)
