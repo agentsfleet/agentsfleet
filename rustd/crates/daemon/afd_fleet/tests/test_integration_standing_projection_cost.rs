@@ -172,7 +172,8 @@ async fn test_standing_projects_fleet_and_reply_for_message_and_sender() {
         Some((Provider::Slack.id().to_owned(), THREAD.to_owned()))
     );
 
-    // Reply message drops Runs::reply_destination and installed_for: 5 -> 3 SQL, 5 -> 3 acquires.
+    // Reply message folds restriction + scrubber metadata into message_preflight.sql:
+    // message() drops 3 -> 2 SQL / 3 -> 2 acquires; message_for_standing() drops 2 -> 1 SQL / 2 -> 1 acquire.
     let acq_before = stage.fixtures.database.acquires();
     let window = Window::open(&owner).await;
     let interim = plane
@@ -189,15 +190,27 @@ async fn test_standing_projects_fleet_and_reply_for_message_and_sender() {
     assert_eq!(interim.destination, THREAD);
     assert_eq!(interim.text, "checking now");
     assert_eq!(
-        stage.fixtures.database.acquires() - acq_before,
-        3,
+        (
+            stage.fixtures.database.acquires() - acq_before,
+            ran.total(),
+            ran.calls_containing("http_egress"),
+        ),
+        (2, 2, 0),
         "{:?}",
         ran.statements()
     );
-    assert_eq!(ran.total(), 3, "{:?}", ran.statements());
+
+    let acq_before = stage.fixtures.database.acquires();
+    let window = Window::open(&owner).await;
+    let direct = plane
+        .message_for_standing(&standing, &message_req(fence, "direct reply", None), None)
+        .await
+        .expect("direct reply prepares");
+    let ran = window.close().await;
+    assert_eq!(direct.text, "direct reply");
     assert_eq!(
-        ran.calls_containing("http_egress"),
-        0,
+        (stage.fixtures.database.acquires() - acq_before, ran.total()),
+        (1, 1),
         "{:?}",
         ran.statements()
     );
@@ -306,26 +319,45 @@ async fn test_proactive_slack_message_skips_token_decrypt_and_checks_kind() {
         (prepared.provider, prepared.destination.as_str()),
         (Provider::Slack, "ops")
     );
-    // 5 -> 4 SQL statements, 4 -> 3 acquires, 1 -> 0 token decrypts.
+    // Proactive Slack message folds restriction + connection check + scrubber into message_preflight.sql:
+    // message(): 4 -> 2 SQL, 3 -> 2 acquires; message_for_standing(): 3 -> 1 SQL, 2 -> 1 acquire; 0 token decrypts.
     assert_eq!(
-        held.fixtures.database.acquires() - acq_before,
-        3,
+        (
+            held.fixtures.database.acquires() - acq_before,
+            ran.total(),
+            ran.calls_containing("secret_ciphertext"),
+            ran.calls_containing("http_egress"),
+        ),
+        (2, 2, 0, 0),
         "{:?}",
         ran.statements()
     );
-    assert_eq!(ran.total(), 4, "{:?}", ran.statements());
+
+    let acq_before = held.fixtures.database.acquires();
+    let window = Window::open(&owner).await;
+    let direct = plane
+        .message_for_standing(
+            &standing,
+            &message_req(fence, "proactive direct", Some("#ops")),
+            Some(&target),
+        )
+        .await
+        .expect("proactive message_for_standing");
+    let ran = window.close().await;
+    assert_eq!(direct.destination, "ops");
     assert_eq!(
-        ran.calls_containing("secret_ciphertext"),
-        0,
+        (
+            held.fixtures.database.acquires() - acq_before,
+            ran.total(),
+            ran.calls_containing("secret_ciphertext"),
+        ),
+        (1, 1, 0),
         "{:?}",
         ran.statements()
     );
-    assert_eq!(
-        ran.calls_containing("http_egress"),
-        0,
-        "{:?}",
-        ran.statements()
-    );
+
+    // Distinct-vault-pool fallback (`!uses_pool`) still succeeds, refuses unconnected, and refuses restricted.
+    assert_distinct_vault_pool_fallback(&held, &standing, &target).await;
 
     let id_target = ChannelTarget::parse("C01234567").expect("valid id");
     let by_id = plane
@@ -339,6 +371,32 @@ async fn test_proactive_slack_message_skips_token_decrypt_and_checks_kind() {
         .expect("channel id succeeds");
     assert_eq!(by_id.destination, "C01234567");
 
+    assert_restricted_slack_refusals(&held, &plane, &standing, run_id, fence, &target).await;
+    owner.close().await;
+    held.fixtures.cleanup().await;
+}
+
+async fn distinct_vault_plane(held: &Held) -> (RunService, afd_db::Db) {
+    let separate_db = held.fixtures.open(DbRole::Api).await;
+    let kek = std::sync::Arc::new(
+        af_crypto::secret::Kek::from_hex(crate::report_seed::FIXTURE_KEK_HEX).expect("fixture kek"),
+    );
+    let split = RunService {
+        durable_task_reports: None,
+        vault: afd_vault::Vault::new(separate_db.clone(), kek, af_crypto::entropy::Entropy::new()),
+        ..held.fixtures.plane()
+    };
+    (split, separate_db)
+}
+
+async fn assert_restricted_slack_refusals(
+    held: &Held,
+    plane: &RunService,
+    standing: &Standing,
+    run_id: Uuid7,
+    fence: u64,
+    target: &ChannelTarget,
+) {
     held.fixtures
         .restrict_vault(&standing.fleet_id, Provider::Slack.grant_key())
         .await;
@@ -348,7 +406,7 @@ async fn test_proactive_slack_message_skips_token_decrypt_and_checks_kind() {
                 &held.runner,
                 run_id,
                 &message_req(fence, "blocked", Some("#ops")),
-                Some(&target),
+                Some(target),
             )
             .await
             .expect_err("restricted slack refuses")
@@ -356,6 +414,68 @@ async fn test_proactive_slack_message_skips_token_decrypt_and_checks_kind() {
         error_code::ACCESS_RESTRICTED
     );
 
-    owner.close().await;
-    held.fixtures.cleanup().await;
+    let (split, separate_db) = distinct_vault_plane(held).await;
+    assert_eq!(
+        split
+            .message_for_standing(
+                standing,
+                &message_req(fence, "blocked split", Some("#ops")),
+                Some(target),
+            )
+            .await
+            .expect_err("restricted split refuses")
+            .code(),
+        error_code::ACCESS_RESTRICTED
+    );
+    drop(split);
+    separate_db.close().await;
+}
+
+async fn assert_distinct_vault_pool_fallback(
+    held: &Held,
+    standing: &Standing,
+    target: &ChannelTarget,
+) {
+    let (split, separate_db) = distinct_vault_plane(held).await;
+    let fence = held.fence.as_u64();
+    let ok = split
+        .message_for_standing(
+            standing,
+            &message_req(fence, "split proactive", Some("#ops")),
+            Some(target),
+        )
+        .await
+        .expect("split proactive succeeds");
+    assert_eq!(ok.destination, "ops");
+
+    // Distinct-vault-pool reply (check_connection = false) also succeeds cleanly.
+    let mut reply_standing = standing.clone();
+    reply_standing.reply = Some((Provider::Slack.id().to_owned(), THREAD.to_owned()));
+    let reply_ok = split
+        .message_for_standing(
+            &reply_standing,
+            &message_req(fence, "split reply", None),
+            None,
+        )
+        .await
+        .expect("split reply succeeds");
+    assert_eq!(reply_ok.destination, THREAD);
+
+    // Unconnected tenant on distinct-vault-pool refuses ProviderNotConnected.
+    let mut unconnected = standing.clone();
+    unconnected.tenant_id = afd_db::test_util::mint_id();
+    assert_eq!(
+        split
+            .message_for_standing(
+                &unconnected,
+                &message_req(fence, "split unconnected", Some("#ops")),
+                Some(target),
+            )
+            .await
+            .expect_err("split unconnected refuses")
+            .code(),
+        error_code::FLEET_PROVIDER_NOT_CONNECTED
+    );
+    drop(split);
+    separate_db.close().await;
 }

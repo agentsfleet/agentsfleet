@@ -23,17 +23,19 @@
 //! A minted token is the broker's and is never held here; the runner masks
 //! those before it sends, with the guard that minted them.
 
+mod preflight;
+
 use af_core::id::Uuid7;
 use af_secrets::{RunCredentials, Scrub};
 use af_wire::message_verb::MessageRequest;
 use af_wire::turn::FleetSteerBody;
-use afd_app::Provider;
 use afd_app::slack::ChannelTarget;
 use afd_outbound::Interim;
 use afd_vault::Kind;
 
-use crate::error::{Result, message_no_channel, run_not_found};
-use crate::run::delivery::parse_reply_destination;
+use self::preflight::{MessagePreflight, MessageTarget, resolve_target};
+use crate::error::{Result, run_not_found};
+use crate::run::deliver::ScrubberMetadata;
 use crate::run::pull::RunService;
 use crate::run::refusal::FleetRefusal;
 use crate::run::standing::Standing;
@@ -89,42 +91,26 @@ impl RunService {
         request: &MessageRequest<'_>,
         channel: Option<&ChannelTarget>,
     ) -> Result<Interim> {
-        let (provider, destination) = if let Some(target) = channel {
-            (
-                Provider::Slack,
-                self.proactive_slack_destination(&standing.tenant_id, &standing.fleet_id, target)
-                    .await?,
-            )
-        } else {
-            let reply = standing
-                .reply
-                .as_ref()
-                .and_then(|(app, address)| {
-                    parse_reply_destination(
-                        &standing.fleet_id,
-                        &standing.turn_id,
-                        app,
-                        address.clone(),
-                    )
-                })
-                .ok_or_else(message_no_channel)?;
-            let mut connection = self.runs.pool().acquire().await?;
-            let restricted = crate::policy::access::is_restricted_on(
-                &mut connection,
-                &standing.fleet_id,
-                afd_api_wire::access::namespace::VAULT,
-                reply.provider.grant_key(),
+        let target = resolve_target(standing, channel)?;
+        let preflight = self.load_message_preflight(standing, &target).await?;
+        if preflight.restricted {
+            return Err(crate::error::access_restricted());
+        }
+        if target.check_connection && !preflight.connected {
+            return Err(FleetRefusal::ProviderNotConnected.into());
+        }
+        require_active_fleet(standing)?;
+        let scrub = self
+            .scrubber_from_metadata(
+                &standing.tenant_id,
+                &standing.workspace_id,
+                preflight.scrubber,
             )
             .await?;
-            if restricted {
-                return Err(crate::error::access_restricted());
-            }
-            (reply.provider, reply.address)
-        };
-        let text = self.masked(standing, &request.text).await?;
+        let text = scrub.text(&request.text).into_owned();
         Ok(Interim {
-            provider,
-            destination,
+            provider: target.provider,
+            destination: target.destination,
             workspace_id: standing.workspace_id.clone(),
             tenant_id: standing.tenant_id.clone(),
             fleet_id: standing.fleet_id.clone(),
@@ -135,39 +121,60 @@ impl RunService {
         })
     }
 
-    /// Proves Slack is connected in the organization for a boundary-parsed
-    /// proactive channel target before the handler delivers the message.
-    async fn proactive_slack_destination(
+    async fn load_message_preflight(
         &self,
-        tenant_id: &Uuid7,
-        fleet_id: &Uuid7,
-        target: &ChannelTarget,
-    ) -> Result<String> {
-        let mut connection = self.runs.pool().acquire().await?;
-        let restricted = crate::policy::access::is_restricted_on(
-            &mut connection,
-            fleet_id,
-            afd_api_wire::access::namespace::VAULT,
-            Provider::Slack.grant_key(),
-        )
-        .await?;
-        if restricted {
-            return Err(crate::error::access_restricted());
-        }
-        let connected = self
-            .vault
-            .tenant_exists_with_kind_on(
+        standing: &Standing,
+        target: &MessageTarget,
+    ) -> Result<MessagePreflight> {
+        if self.vault.uses_pool(self.runs.pool()) {
+            let mut connection = self.runs.pool().acquire().await?;
+            return preflight::read_on(
                 &mut connection,
-                tenant_id,
-                Provider::Slack.grant_key(),
-                Kind::Connection,
+                &standing.fleet_id,
+                &standing.tenant_id,
+                &standing.workspace_id,
+                target.provider.grant_key(),
+                target.check_connection,
             )
-            .await?;
-        if !connected {
-            return Err(FleetRefusal::ProviderNotConnected.into());
+            .await;
         }
-        Ok(match target {
-            ChannelTarget::Id(value) | ChannelTarget::Name(value) => value.clone(),
+        let restricted = {
+            let mut connection = self.runs.pool().acquire().await?;
+            crate::policy::access::is_restricted_on(
+                &mut connection,
+                &standing.fleet_id,
+                afd_api_wire::access::namespace::VAULT,
+                target.provider.grant_key(),
+            )
+            .await?
+        };
+        if restricted {
+            return Ok(MessagePreflight {
+                restricted: true,
+                ..MessagePreflight::default()
+            });
+        }
+        let connected = if target.check_connection {
+            self.vault
+                .tenant_exists_with_kind(
+                    &standing.tenant_id,
+                    target.provider.grant_key(),
+                    Kind::Connection,
+                )
+                .await?
+        } else {
+            false
+        };
+        if target.check_connection && !connected {
+            return Ok(MessagePreflight::default());
+        }
+        let scrubber = self
+            .load_scrubber_metadata(&standing.tenant_id, &standing.workspace_id)
+            .await?;
+        Ok(MessagePreflight {
+            restricted: false,
+            connected,
+            scrubber,
         })
     }
 
@@ -238,6 +245,16 @@ impl RunService {
         workspace_id: &Uuid7,
     ) -> Result<Scrub> {
         let metadata = self.load_scrubber_metadata(tenant_id, workspace_id).await?;
+        self.scrubber_from_metadata(tenant_id, workspace_id, metadata)
+            .await
+    }
+
+    async fn scrubber_from_metadata(
+        &self,
+        tenant_id: &Uuid7,
+        workspace_id: &Uuid7,
+        metadata: ScrubberMetadata,
+    ) -> Result<Scrub> {
         let hosted_mcp = crate::run::deliver::hosted_mcp_allowed(&metadata.enabled_mcp);
         let workspace_names: Vec<&str> = metadata
             .workspace_names
@@ -272,7 +289,7 @@ impl RunService {
         &self,
         tenant_id: &Uuid7,
         workspace_id: &Uuid7,
-    ) -> Result<crate::run::deliver::ScrubberMetadata> {
+    ) -> Result<ScrubberMetadata> {
         if self.vault.uses_pool(self.runs.pool()) {
             let mut connection = self.runs.pool().acquire().await?;
             return crate::run::deliver::read_scrubber_on(&mut connection, tenant_id, workspace_id)
@@ -290,7 +307,7 @@ impl RunService {
             .filter(|entry| entry.kind() == Some(Kind::CustomSecret))
             .map(|entry| entry.name)
             .collect();
-        Ok(crate::run::deliver::ScrubberMetadata {
+        Ok(ScrubberMetadata {
             workspace_names,
             enabled_mcp,
         })

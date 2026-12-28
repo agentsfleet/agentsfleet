@@ -306,8 +306,8 @@ async fn assert_reply_message_cost(
     use afd_db::test_util::mint_id;
     use afd_db::test_util::statements::Window;
 
-    // Reply-thread POST: 1 auth + 7 handler SQL RTs excl. BEGIN/COMMIT (down from 1 + 10),
-    // and 1 auth + 5 handler acquires (down from 1 + 6).
+    // Reply-thread POST: 1 auth + 6 handler SQL RTs excl. BEGIN/COMMIT (down from 1 + 10),
+    // and 1 auth + 4 handler acquires (down from 1 + 6).
     sqlx::query(
         "UPDATE loops.active_turns \
             SET reply_provider = 'github', reply_address = 'acme/repo#1' \
@@ -332,7 +332,7 @@ async fn assert_reply_message_cost(
         ran.total(),
         database.acquires() - acq,
     );
-    assert_eq!(observed, (1, 3, 1, 8, 6), "{:?}", ran.statements());
+    assert_eq!(observed, (1, 3, 1, 7, 5), "{:?}", ran.statements());
     Ok(())
 }
 
