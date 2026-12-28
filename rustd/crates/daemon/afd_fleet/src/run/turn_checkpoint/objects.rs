@@ -6,7 +6,6 @@ use af_wire::{
     run::{TurnCheckpointRef, TurnCheckpointResponse},
 };
 use jiff_sqlx::ToSqlx as _;
-use sqlx::types::Json;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
@@ -224,20 +223,20 @@ async fn reserve(
     if new.is_empty() {
         return Ok(Ok(Vec::new()));
     }
-    let inserted: Vec<StoredObject> = sqlx::query_as(checkpoint::OBJECTS_INSERT_AND_BYTES)
-        .bind(Json(new))
-        .bind(&custody.owner.current.workspace_id)
-        .bind(&custody.plan.id)
-        .bind(&custody.owner.current.id)
-        .bind(custody.owner.current.fence)
-        .bind(bucket)
-        .bind(custody.owner.limits.orphan_seconds())
-        .bind(bytes)
-        .fetch_all(&mut *custody.owner.tx)
-        .await
-        .map_err(query(
-            "allocate encrypted turn chunks and account upload budget",
-        ))?;
+    let inserted = checkpoint::allocate_objects(
+        &mut custody.owner.tx,
+        &custody.owner.current.workspace_id,
+        (
+            &custody.plan.id,
+            &custody.owner.current.id,
+            custody.owner.current.fence,
+        ),
+        bucket,
+        custody.owner.limits.orphan_seconds(),
+        new,
+        bytes,
+    )
+    .await?;
     Ok(Ok(inserted))
 }
 
@@ -283,16 +282,13 @@ pub(super) async fn scoped_held(
 }
 
 pub(super) async fn protect(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Result<jiff::Timestamp> {
-    let checked_at: jiff_sqlx::Timestamp = sqlx::query_scalar(include_str!(
-        "../../durable_task/checkpoint/sql/objects_protect.sql"
-    ))
-    .bind(ids)
-    .bind(custody.owner.limits.orphan_seconds().saturating_add(60))
-    .bind(custody.pin.expires_at.to_sqlx())
-    .fetch_one(&mut *custody.owner.tx)
+    checkpoint::protect_objects(
+        &mut custody.owner.tx,
+        ids,
+        custody.owner.limits.orphan_seconds(),
+        custody.pin.expires_at,
+    )
     .await
-    .map_err(query("retain turn objects beyond transfer custody"))?;
-    Ok(checked_at.to_jiff())
 }
 
 pub(super) fn ids(ids: &[af_wire::run::CheckpointOperationId]) -> Result<Vec<Uuid7>> {

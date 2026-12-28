@@ -51,29 +51,42 @@ pub(in crate::durable_task) async fn write(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    let position = plan.page_ids.iter().position(|id| id == page);
-    if position.and_then(|position| u32::try_from(position).ok())
-        != Some(input.contents.page_number)
+    let Some(ordinal) = plan
+        .page_ids
+        .iter()
+        .position(|id| id == page)
+        .and_then(|position| u32::try_from(position).ok())
+        .filter(|&position| position == input.contents.page_number)
+        .and_then(|position| i32::try_from(position).ok())
+    else {
+        return Err(DurableTaskRefusal::ReplayConflict.into());
+    };
+    let objects = validate(&mut tx, &plan, &input.contents).await?;
+    super::objects::attach_and_protect(
+        &mut tx,
+        &plan,
+        &objects,
+        &pin,
+        tasks.times().orphan_seconds(),
+    )
+    .await?;
+    let row = super::write_page(
+        &mut tx,
+        page,
+        &plan.id,
+        plan.base_id.as_ref(),
+        &input.digest,
+        &body,
+        ordinal,
+    )
+    .await?
+    .ok_or(DurableTaskRefusal::NotFound)?;
+    if !row.wrote
+        && (row.ordinal != ordinal
+            || row.body.as_deref() != Some(body.as_slice())
+            || row.digest.as_deref() != Some(input.digest.as_str()))
     {
         return Err(DurableTaskRefusal::ReplayConflict.into());
-    }
-    let objects = validate(&mut tx, &plan, &input.contents).await?;
-    super::transfer::protect(&mut tx, &objects, &pin, tasks.times().orphan_seconds()).await?;
-    let existing = selected(&mut tx, &plan, page).await?;
-    if let Some(saved) = &existing.body {
-        if saved != &body || existing.digest.as_deref() != Some(input.digest.as_str()) {
-            return Err(DurableTaskRefusal::ReplayConflict.into());
-        }
-    } else {
-        // An overlay page and a base page share one table; the plan proved the
-        // page is its own above.
-        sqlx::query(include_str!("sql/page_write.sql"))
-            .bind(page)
-            .bind(&input.digest)
-            .bind(&body)
-            .execute(&mut *tx)
-            .await
-            .map_err(query("freeze complete manifest page"))?;
     }
     tx.commit()
         .await
@@ -126,11 +139,7 @@ pub(super) async fn read_authority(
     .await
 }
 
-pub(super) async fn selected(
-    connection: &mut PgConnection,
-    plan: &Plan,
-    page: &Uuid7,
-) -> Result<Page> {
+async fn selected(connection: &mut PgConnection, plan: &Plan, page: &Uuid7) -> Result<Page> {
     sqlx::query_as(include_str!("sql/page_read.sql"))
         .bind(page)
         .bind(&plan.id)
@@ -181,7 +190,6 @@ pub(super) async fn validate(
     // One set read covers every file/history object in this bounded page.
     let ids: Vec<_> = ids.into_iter().collect();
     let objects = super::transfer::scoped(connection, plan, &ids).await?;
-    super::objects::attach(connection, plan, &ids).await?;
     let meta: BTreeMap<_, _> = objects
         .into_iter()
         .map(|object| {

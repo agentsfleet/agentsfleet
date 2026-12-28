@@ -18,7 +18,8 @@ use af_core::id::Uuid7;
 use af_wire::durable_task::{
     CheckpointCommitInput, CheckpointMode, CheckpointPlan, CheckpointTransferPurpose,
 };
-use afd_turns::view::activity::Announcement;
+use afd_api_wire::activity::{SAVE_REFUSED_FOR_SIZE, SAVE_RESUMED};
+use afd_turns::view::activity::{Announcement, EVENT_TYPE_ACTIVITY};
 use sqlx::PgConnection;
 
 use super::manifest::verify_manifest;
@@ -81,10 +82,14 @@ async fn finalize_plan(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    let plan = mark_ready(tx, &owned, plan, &pin, input, tasks.times().build_cache).await?;
+    let (plan, save_refusal_open, waiting) =
+        mark_ready(tx, &owned, plan, &pin, input, tasks.times().build_cache).await?;
     let response = plan.wire(&pin, false)?;
-    let told = resumed(tx, &owned, &plan).await?;
-    let waiting = base_waiters(tx, &plan).await?;
+    let told = if save_refusal_open {
+        resumed(tx, &owned, &plan).await?
+    } else {
+        Announcement::default()
+    };
     Ok((owned, plan, response, told, waiting))
 }
 
@@ -132,45 +137,18 @@ async fn replayed(
     previous.wire(&pin, true)
 }
 
-/// Makes the plan's repository base ready under the manifest it saved.
-///
-/// # Errors
-/// Another plan retired this unsaved base, judging its saver gone: a
-/// checkpoint over it could never be restored.
-async fn retain_base(
-    connection: &mut PgConnection,
-    plan: &mut Plan,
-    input: &CheckpointCommitInput,
-) -> Result<()> {
-    let base_ready = sqlx::query(include_str!("sql/base_ready.sql"))
-        .bind(&plan.base_id)
-        .bind(&input.manifest_root)
-        .execute(connection)
-        .await
-        .map_err(query("retain independently owned verified repository base"))?;
-    if base_ready.rows_affected() == 1 {
-        plan.base_manifest_root = Some(input.manifest_root.clone());
-    }
-    // Neither made ready now nor ready before: the base was retired.
-    if plan.base_manifest_root.is_none() {
-        return Err(DurableTaskRefusal::BaseRetired.into());
-    }
-    Ok(())
+#[derive(sqlx::FromRow)]
+struct IncrementalPublished {
+    ready_updated: i64,
+    save_refusal_open: bool,
 }
 
-/// The runners to tell that the base `plan` saved is ready: every runner with
-/// a live task run in its workspace, since any may hold a capture waiting for
-/// it. None for a capture that saved no base.
-async fn base_waiters(connection: &mut PgConnection, plan: &Plan) -> Result<Vec<Uuid7>> {
-    if plan.mode()? != CheckpointMode::RetainBase {
-        return Ok(Vec::new());
-    }
-    sqlx::query_scalar(include_str!("sql/base_waiters.sql"))
-        .bind(&plan.base_id)
-        .bind(crate::run::sql::RUN_STATUS_ACTIVE)
-        .fetch_all(connection)
-        .await
-        .map_err(query("read the runners a ready base wakes"))
+#[derive(sqlx::FromRow)]
+struct RetainBasePublished {
+    ready_updated: i64,
+    base_ready_updated: i64,
+    save_refusal_open: bool,
+    waiting_runners: Vec<Uuid7>,
 }
 
 /// Tells each runner in `waiting` that a base is ready, once the commit that
@@ -185,8 +163,8 @@ async fn wake(tasks: &DurableTasks, waiting: Vec<Uuid7>) {
 }
 
 /// Proves the plan's upload complete, makes it ready, moves the base or the
-/// task's recovery pointer to it, and turns the writer pin into durable
-/// references; then reads the plan back as it now stands.
+/// task's recovery pointer to it, releases the writer pin, and checks whether
+/// a save-refusal streak is open in one folded write cycle.
 async fn mark_ready(
     connection: &mut PgConnection,
     owned: &execution::Owned,
@@ -194,48 +172,82 @@ async fn mark_ready(
     pin: &Pin,
     input: &CheckpointCommitInput,
     build_cache: af_wire::durable_task::BuildCacheCaps,
-) -> Result<Plan> {
+) -> Result<(Plan, bool, Vec<Uuid7>)> {
     fresh(owned, &plan, input)?;
     accept(connection, &plan, pin, &input.uploaded).await?;
     verify_manifest(connection, &plan, input, build_cache).await?;
     let covered_input_sequence = sql_counter(input.covered_input_sequence, "input cursor")?;
     let effect_watermark = sql_counter(input.effect_watermark, "effect cursor")?;
-    let ready = sqlx::query(include_str!("sql/plan_ready.sql"))
-        .bind(&plan.id)
-        .bind(&input.manifest_root)
-        .bind(&input.history_digest)
-        .bind(covered_input_sequence)
-        .bind(effect_watermark)
-        .execute(&mut *connection)
-        .await
-        .map_err(query("publish complete verified checkpoint manifest"))?;
-    if ready.rows_affected() == 1 {
+    let scope = super::objects::scope(&plan)?;
+    let task_text = owned
+        .current
+        .durable_task_id
+        .as_ref()
+        .map_or_else(String::new, ToString::to_string);
+    let (ready_updated, save_refusal_open, waiting) = if plan.mode()? == CheckpointMode::RetainBase
+    {
+        let row: RetainBasePublished = sqlx::query_as(include_str!("sql/publish_retain_base.sql"))
+            .bind(&plan.id)
+            .bind(&input.manifest_root)
+            .bind(&input.history_digest)
+            .bind(covered_input_sequence)
+            .bind(effect_watermark)
+            .bind(&plan.base_id)
+            .bind(&pin.id)
+            .bind(&plan.owner_run_id)
+            .bind(plan.owner_fence)
+            .bind(&owned.current.fleet_id)
+            .bind(EVENT_TYPE_ACTIVITY)
+            .bind(SAVE_REFUSED_FOR_SIZE)
+            .bind(SAVE_RESUMED)
+            .bind(scope.as_str())
+            .bind(&task_text)
+            .bind(crate::run::sql::RUN_STATUS_ACTIVE)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(query("publish verified retained repository base"))?;
+        if row.base_ready_updated == 1 {
+            plan.base_manifest_root = Some(input.manifest_root.clone());
+        }
+        // Neither made ready now nor ready before: the base was retired.
+        if plan.base_manifest_root.is_none() {
+            return Err(DurableTaskRefusal::BaseRetired.into());
+        }
+        (
+            row.ready_updated,
+            row.save_refusal_open,
+            row.waiting_runners,
+        )
+    } else {
+        let row: IncrementalPublished = sqlx::query_as(include_str!("sql/publish_incremental.sql"))
+            .bind(&plan.id)
+            .bind(&input.manifest_root)
+            .bind(&input.history_digest)
+            .bind(covered_input_sequence)
+            .bind(effect_watermark)
+            .bind(&plan.durable_task_id)
+            .bind(&pin.id)
+            .bind(&plan.owner_run_id)
+            .bind(plan.owner_fence)
+            .bind(&owned.current.fleet_id)
+            .bind(EVENT_TYPE_ACTIVITY)
+            .bind(SAVE_REFUSED_FOR_SIZE)
+            .bind(SAVE_RESUMED)
+            .bind(scope.as_str())
+            .bind(&task_text)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(query("publish verified incremental checkpoint"))?;
+        (row.ready_updated, row.save_refusal_open, Vec::new())
+    };
+    if ready_updated == 1 {
         plan.manifest_root = Some(input.manifest_root.clone());
         plan.history_digest = Some(input.history_digest.clone());
         plan.covered_input_sequence = covered_input_sequence;
         plan.effect_watermark = effect_watermark;
         plan.ready = true;
     }
-    if plan.mode()? == CheckpointMode::RetainBase {
-        retain_base(connection, &mut plan, input).await?;
-    } else {
-        sqlx::query(include_str!("sql/durable_task_checkpoint.sql"))
-            .bind(&plan.durable_task_id)
-            .bind(&plan.id)
-            .execute(&mut *connection)
-            .await
-            .map_err(query("advance the task's recovery pointer once"))?;
-    }
-    sqlx::query(include_str!("sql/pin_release.sql"))
-        .bind(&pin.id)
-        .bind(&plan.owner_run_id)
-        .bind(plan.owner_fence)
-        .execute(&mut *connection)
-        .await
-        .map_err(query(
-            "convert live writer pin to durable manifest references",
-        ))?;
-    Ok(plan)
+    Ok((plan, save_refusal_open, waiting))
 }
 
 /// A delta publishes only over the generation it was planned against, and a

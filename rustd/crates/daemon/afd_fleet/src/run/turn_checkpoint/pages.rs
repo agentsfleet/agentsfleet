@@ -39,17 +39,6 @@ struct ReadPage {
 }
 
 #[derive(sqlx::FromRow)]
-struct WrittenPage {
-    #[sqlx(rename = "page_number")]
-    ordinal: i32,
-    digest: Option<String>,
-    body: Option<Vec<u8>>,
-    wrote: bool,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    checked_at: jiff::Timestamp,
-}
-
-#[derive(sqlx::FromRow)]
 struct LockedPage {
     id: Uuid7,
     #[sqlx(rename = "page_number")]
@@ -115,16 +104,17 @@ pub(super) async fn write(
     }
     let expected_ordinal = i32::try_from(contents.page_number)
         .map_err(|_overflow| TurnCheckpointRefusal::Incompatible)?;
-    let row: WrittenPage = sqlx::query_as(include_str!("sql/page_write.sql"))
-        .bind(id)
-        .bind(&custody.plan.id)
-        .bind(digest)
-        .bind(&body)
-        .bind(expected_ordinal)
-        .fetch_optional(&mut *custody.owner.tx)
-        .await
-        .map_err(query("freeze an immutable turn manifest page"))?
-        .ok_or(TurnCheckpointRefusal::Incompatible)?;
+    let row = checkpoint::write_page(
+        &mut custody.owner.tx,
+        &id,
+        &custody.plan.id,
+        None,
+        digest,
+        &body,
+        expected_ordinal,
+    )
+    .await?
+    .ok_or(TurnCheckpointRefusal::Incompatible)?;
     if !row.wrote {
         if u32::try_from(row.ordinal).ok() != Some(contents.page_number) {
             return Err(TurnCheckpointRefusal::Incompatible.into());
