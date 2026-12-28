@@ -138,16 +138,16 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
         fencing_token: u64,
     ) -> impl Future<Output = afd_fleet::Result<Standing>> + Send;
 
-    /// One line for the run's thread: fenced, counted against the run's
-    /// cap, and scrubbed of the fleet's secret values, ready to post.
+    /// One line for the run's thread, from a proved [`Standing`], scrubbed of
+    /// the fleet's secret values and ready to post.
     ///
     /// # Errors
-    /// Refuses as [`RunPlane::standing`] does, an event that recorded no
-    /// thread, and a run that already said its fill.
+    /// Refuses an archived fleet, an event that recorded no thread (when
+    /// `channel` is `None`), a restricted vault access, or an unconnected
+    /// proactive Slack provider.
     fn message(
         &self,
-        runner_id: &Uuid7,
-        run_id: Uuid7,
+        standing: &Standing,
         request: &MessageRequest<'_>,
         channel: Option<&afd_app::slack::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<Interim>> + Send;

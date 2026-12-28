@@ -226,12 +226,12 @@ async fn recall_counted(
 async fn test_integration_recall_partial_buckets_only_run_needed_pg_queries() {
     let ws = CountedRecallWorkspace::create().await;
 
-    // 1. Own satisfied by backend, shared filled from PG (SEARCH_OWN + SEARCH_SHARED + filtered ANY).
+    // 1. Own satisfied by backend, shared filled from PG (unified SEARCH + filtered ANY).
     let r1 = recall_counted(
         &ws,
         &ws.reader,
         vec![hit("b-own", "backend own", &ws.reader, false)],
-        2,
+        1,
         1,
     )
     .await;
@@ -239,7 +239,7 @@ async fn test_integration_recall_partial_buckets_only_run_needed_pg_queries() {
     assert_eq!(r1.memory[0].content, "backend own");
     assert_eq!(r1.shared[0].writer_fleet_name, "recall-writer");
 
-    // 2. Shared satisfied by backend, own filled from PG without SEARCH_SHARED.
+    // 2. Shared satisfied by backend, own filled from PG (unified SEARCH with reads = false).
     let r2 = recall_counted(
         &ws,
         &ws.reader,

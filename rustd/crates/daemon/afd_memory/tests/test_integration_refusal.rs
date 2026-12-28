@@ -197,6 +197,16 @@ async fn test_a_refused_role_switch_answers_by_who_asked() {
         (operator.code(), operator.detail()),
         (MEM_UNAVAILABLE, ROLE_SWITCH)
     );
+    // A second call on the same 1-connection pool must still report ROLE_SWITCH
+    // rather than an aborted transaction (25P02) left behind by the batched BEGIN.
+    let again = store
+        .forget(owner, "never_written")
+        .await
+        .expect_err("connection rolls back cleanly after refused batched role switch");
+    assert_eq!(
+        (again.code(), again.detail()),
+        (MEM_UNAVAILABLE, ROLE_SWITCH)
+    );
     lane.cleanup().await;
 }
 

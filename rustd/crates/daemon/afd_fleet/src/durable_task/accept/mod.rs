@@ -4,12 +4,16 @@ mod commit;
 mod input;
 mod insert;
 mod prepare;
-mod replay;
+pub(super) mod replay;
 pub(crate) mod source;
 mod write;
 
-use super::{DurableTaskBindings, DurableTaskRun, DurableTasks, PreparedPlan, guard, transaction};
-use crate::error::{Result, query};
+use super::{DurableTaskBindings, DurableTaskRun, DurableTaskScope, DurableTasks, PreparedPlan};
+#[cfg(any(test, feature = "test-util"))]
+use super::{guard, transaction};
+use crate::error::Result;
+#[cfg(any(test, feature = "test-util"))]
+use crate::error::query;
 
 const CONTEXT: &str = "bind a task plan";
 
@@ -17,7 +21,13 @@ const CONTEXT: &str = "bind a task plan";
 /// the accepted text is the input's whole meaning.
 pub(in crate::durable_task) const NO_INTERPRETATION: &str = "";
 
-/// A saved plan's replay, else [`bind`], under the operation's trace and
+#[cfg(any(test, feature = "test-util"))]
+enum ExistingOrScope {
+    Replayed(Box<DurableTaskBindings>),
+    Missing(DurableTaskScope),
+}
+
+/// A saved plan's replay, else [`bind_with_scope`], under the operation's trace and
 /// outcome label: the lifecycle's test-only entry point, kept beside what it
 /// wraps.
 #[cfg(any(test, feature = "test-util"))]
@@ -36,10 +46,10 @@ pub(super) fn observed_bind<'a>(
         async move {
             // The runner's entry point reads a saved plan before it prepares one
             // (`bindings::accept`); this one has no caller above it to do that.
-            if let Some(accepted) = existing(tasks, run, plan).await? {
-                return Ok(accepted);
+            match existing_or_scope(tasks, run, plan).await? {
+                ExistingOrScope::Replayed(accepted) => Ok(*accepted),
+                ExistingOrScope::Missing(scope) => bind_with_scope(tasks, run, plan, scope).await,
             }
-            bind(tasks, run, plan).await
         },
         |bindings| {
             if bindings.replayed {
@@ -52,12 +62,12 @@ pub(super) fn observed_bind<'a>(
     )
 }
 
-pub(super) async fn bind(
+pub(super) async fn bind_with_scope(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     plan: &PreparedPlan,
+    scope: DurableTaskScope,
 ) -> Result<DurableTaskBindings> {
-    let scope = guard::run_scope(tasks.runs.pool(), run).await?;
     let (identities, continuations) = prepare::identities(tasks, &scope, plan).await?;
     let prepared = prepare_turns(tasks, &continuations).await?;
     let committed = commit::commit(
@@ -97,24 +107,31 @@ async fn prepare_turns<'a>(
     Ok(prepared)
 }
 
-pub(super) async fn existing(
+#[cfg(any(test, feature = "test-util"))]
+async fn existing_or_scope(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     plan: &PreparedPlan,
-) -> Result<Option<DurableTaskBindings>> {
+) -> Result<ExistingOrScope> {
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     let current = guard::replay_run(&mut tx, run).await?;
-    let saved = replay::read(&mut tx, &current, plan).await?;
+    let outcome = match replay::read(&mut tx, &current, plan).await? {
+        Some(saved) => ExistingOrScope::Replayed(Box::new(saved)),
+        None => ExistingOrScope::Missing(DurableTaskScope {
+            fleet_id: current.fleet_id,
+            workspace_id: current.workspace_id,
+        }),
+    };
     tx.commit().await.map_err(query(CONTEXT))?;
     transaction::recycle(connection);
-    Ok(saved)
+    Ok(outcome)
 }
 
 async fn announce(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
-    scope: &super::DurableTaskScope,
+    scope: &DurableTaskScope,
     announced: &[(af_core::id::Uuid7, u64)],
 ) {
     for (task, resource_version) in announced {

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use af_core::id::Uuid7;
 use af_crypto::secret::{SecretBytes, SecretString};
 use afd_app::grant::BotIdentity;
-use afd_app::mcp::McpServers;
+use afd_app::mcp::{McpServerRecord, McpServers};
 use afd_app::slack::{Replies, Thread, Unavailable};
 use afd_app::{
     Apps, Catalogued, Connection, Finishing, Forgotten, InstallWebhookContext, JwksFetchError,
@@ -106,6 +106,13 @@ impl WorkspaceApps for Apps {
         tenant: &Uuid7,
     ) -> impl Future<Output = AppResult<Vec<Catalogued>>> + Send {
         Self::catalogue(self, admin, tenant)
+    }
+
+    fn access_inventory(
+        &self,
+        tenant: &Uuid7,
+    ) -> impl Future<Output = AppResult<(Vec<Catalogued>, Vec<McpServerRecord>)>> + Send {
+        Self::access_inventory(self, tenant)
     }
 
     fn forget(

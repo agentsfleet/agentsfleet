@@ -14,6 +14,8 @@ pub mod authority;
 pub mod choice;
 mod guard;
 pub use guard::{Guard, proof};
+mod host;
+pub use host::{Held, OptionalHost};
 mod sql;
 
 /// Which work the census is read for, and so which idle parks it reports;
@@ -110,49 +112,8 @@ struct Census {
     parked: i64,
 }
 
-/// The host row as [`lock_host`] holds it: what the assignment checks before the
-/// guarded run insert counts the host's census itself.
-#[derive(Debug, Clone, Copy)]
-pub struct Held {
-    assignments_allowed: bool,
-    run_version: i64,
-    decision_selected: bool,
-    ownership: Ownership,
-}
-
-impl Held {
-    /// Whether this host may take the tenant it was locked for: the platform's
-    /// hosts take any tenant's work, a tenant's host only its own. Postgres
-    /// answers it under the lock, with the predicate the assignment uses.
-    #[must_use]
-    pub const fn serves(self) -> bool {
-        self.ownership.serves
-    }
-
-    /// Whether a tenant registered this host, so no platform model key may reach it.
-    #[must_use]
-    pub const fn tenant_owned(self) -> bool {
-        self.ownership.tenant_owned
-    }
-
-    /// Whether the host may take new work: active and not degraded. Whether a
-    /// worker is free is the insert's to count.
-    #[must_use]
-    pub const fn can_assign(self) -> bool {
-        self.assignments_allowed
-    }
-
-    /// The placement choice's revision, which the insert advances.
-    #[must_use]
-    pub const fn run_version(self) -> i64 {
-        self.run_version
-    }
-
-    /// Whether the host has a decision profile selected.
-    #[must_use]
-    pub const fn decision_selected(self) -> bool {
-        self.decision_selected
-    }
+fn assignments_allowed(status: &str, degraded: bool, cordon_reason: Option<&str>) -> bool {
+    !degraded && cordon_reason.is_none() && status == crate::sql::RUNNER_STATUS_ACTIVE
 }
 
 /// Lock the host row and prove its owner, without the census.
@@ -170,13 +131,15 @@ pub async fn lock_host<'a>(
 ) -> Result<Option<Held>> {
     Ok(locked(transaction, guard, work_tenant, sql::LOCK_HOST)
         .await?
-        .map(|(_, host)| Held {
-            assignments_allowed: !host.degraded
-                && host.cordon_reason.is_none()
-                && host.status == crate::sql::RUNNER_STATUS_ACTIVE,
-            run_version: host.run_version,
-            decision_selected: host.decision_selected,
-            ownership: host.ownership,
+        .map(|(_, host)| {
+            Held::from_parts(
+                &host.status,
+                host.degraded,
+                host.cordon_reason.as_deref(),
+                host.run_version,
+                host.decision_selected,
+                host.ownership,
+            )
         }))
 }
 
@@ -244,9 +207,11 @@ pub async fn lock<'a>(
         workers: host.worker_count,
         occupied: census.occupied,
         parked: census.parked,
-        assignments_allowed: !host.degraded
-            && host.cordon_reason.is_none()
-            && host.status == crate::sql::RUNNER_STATUS_ACTIVE,
+        assignments_allowed: assignments_allowed(
+            &host.status,
+            host.degraded,
+            host.cordon_reason.as_deref(),
+        ),
         renewals_allowed: !host.degraded && renewable_state(&host.status),
         run_version: host.run_version,
     }))

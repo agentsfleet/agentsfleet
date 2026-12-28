@@ -38,7 +38,7 @@ impl Default for PipelineSettings {
         Self {
             metrics_export_interval_seconds: crate::COLLECT_INTERVAL.as_secs(),
             trace_export_interval_seconds: crate::SPAN_SEND_EVERY.as_secs(),
-            log_export_interval_seconds: 1,
+            log_export_interval_seconds: crate::LOG_SEND_EVERY.as_secs(),
             export_timeout_seconds: None,
             trace_queue_capacity: crate::SPAN_QUEUE,
             trace_batch_size: crate::SPAN_BATCH,

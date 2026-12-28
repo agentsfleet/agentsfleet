@@ -1,4 +1,4 @@
-//! Live-database `pg_stat_statements` proofs for `ExpiryReaper` pre-probing and selective sweeps.
+//! Live-database `pg_stat_statements` proofs for run-only `ExpiryReaper` pre-probing and sweeps.
 #![expect(
     clippy::expect_used,
     reason = "test module: unmet fixture setup preconditions fail loudly"
@@ -6,81 +6,19 @@
 
 use std::time::Duration;
 
-use af_core::{clock, error_code, id::Uuid7, test_util::trace::Capture};
+use af_core::{clock, error_code, test_util::trace::Capture};
 use af_crypto::entropy::Entropy;
-use af_wire::turn::TurnKind;
 use afd_bus::Subject;
 use afd_cron::TimerOutcome;
 use afd_db::DbRole;
 use afd_db::test_util::statements::{Window, counted_database};
-use afd_db::test_util::{FleetSeed, TenantSeed, WorkspaceSeed, mint_id};
 use afd_fleet::run::Runs;
-use afd_runner::{Runners, capacity::authority::Authority};
-use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
+use afd_runner::Runners;
 
-use super::SYSTEM_RETRY_BACKOFF;
-use super::test_integration_timers::{handler_with, open_healthy_connection};
-
-async fn seed_expiry_reaper_fleet(api_db: &afd_db::Db) -> (Uuid7, Uuid7) {
-    let now = clock::now();
-    let (tenant, workspace, fleet) = (mint_id(), mint_id(), mint_id());
-    let mut conn = api_db.acquire().await.expect("api conn");
-    TenantSeed::new(&tenant)
-        .at(now)
-        .insert(&mut *conn)
-        .await
-        .expect("seed tenant");
-    WorkspaceSeed::new(&workspace, &tenant)
-        .at(now)
-        .insert(&mut *conn)
-        .await
-        .expect("seed workspace");
-    FleetSeed::new(
-        &fleet,
-        &workspace,
-        &tenant,
-        afd_state::sql::FLEET_STATUS_ACTIVE,
-    )
-    .name("expiry-reaper-fleet")
-    .tags(&[])
-    .at(now)
-    .insert(&mut *conn)
-    .await
-    .expect("seed fleet");
-    (workspace, fleet)
-}
-
-async fn bind_fleet_lane_to_connection(
-    api_db: &afd_db::Db,
-    bus: &afd_bus::Handle,
-    runner_id: &Uuid7,
-    authority: Authority,
-) -> Uuid7 {
-    let (workspace, fleet) = seed_expiry_reaper_fleet(api_db).await;
-    let turns = Turns::new(api_db.clone(), bus.clone(), Entropy::new());
-    turns
-        .admit(IncomingTurn {
-            producer: Producer::Steer,
-            key: Key::Unrepeatable,
-            fleet: &fleet,
-            workspace: &workspace,
-            actor: "fixture:user",
-            event_type: TurnKind::Chat,
-            request_json: r#"{"message":"ping"}"#,
-            reply: Reply::None,
-            sender_id: None,
-        })
-        .await
-        .expect("admit turn");
-    let runs = Runs::new(api_db.clone(), bus.clone(), Entropy::new()).for_connection(authority);
-    let acquired = runs
-        .select(runner_id, &[])
-        .await
-        .expect("assign turn to connection")
-        .expect("queued turn must be assigned");
-    assert_eq!(acquired.fleet_id, fleet);
-    fleet
-}
+use super::test_integration_timers::{
+    handler_with, issue_active_run_on_connection, open_healthy_connection,
+};
+use super::{SYSTEM_REARM_FLOOR, SYSTEM_RETRY_BACKOFF};
 
 fn assert_backoff(before: jiff::Timestamp, outcome: TimerOutcome) {
     let at = match outcome {
@@ -112,32 +50,63 @@ fn rescheduled_at(outcome: TimerOutcome) -> jiff::Timestamp {
         TimerOutcome::RescheduleAt(at) => Some(at),
         TimerOutcome::Fired | TimerOutcome::CancelledRace | TimerOutcome::Exhausted => None,
     }
-    .expect("healthy runner tick must reschedule")
+    .expect("active healthy run tick must reschedule")
 }
 
-fn assert_probe_only(ran: &afd_db::test_util::statements::Ran, label: &str) {
-    assert_eq!(ran.total(), 2, "{label}: {:?}", ran.statements());
+fn assert_single_run_probe(ran: &afd_db::test_util::statements::Ran, label: &str) {
+    assert_eq!(ran.total(), 1, "{label}: {:?}", ran.statements());
+    assert_eq!(ran.calls_containing("FROM loops.runs"), 1);
+    assert_eq!(ran.calls_containing("MIN(heartbeat_expires_at)"), 0);
     assert_eq!(ran.calls_containing("expired_conns"), 0);
     assert_eq!(ran.calls_containing("reaped AS"), 0);
 }
 
 #[tokio::test]
-async fn healthy_expiry_reaper_tick_skips_reap_ctes() {
+async fn idle_connected_runner_parks_and_active_healthy_run_runs_single_probe() {
     let (database, owner) = counted_database().await;
     let api_db = database.open(DbRole::Api, &[]).await;
     let bus = afd_bus::test_util::unreachable();
     let runners = Runners::new(api_db.clone(), Entropy::new());
     let runs = Runs::new(api_db.clone(), bus.clone(), Entropy::new());
-    let handler = handler_with(api_db.clone(), bus, runners.clone(), runs);
+    let handler = handler_with(api_db.clone(), bus.clone(), runners.clone(), runs);
 
-    let idle_window = Window::open(&owner).await;
+    // Timeline A (idle cluster, 0 runners and then 1 open healthy runner with 0 active runs):
+    // 1 `next_reap_expiry` probe -> `TimerOutcome::Fired` (parks forever; 0 reschedules).
+    let empty_window = Window::open(&owner).await;
     assert_eq!(handler.handle_expiry_reaper().await, TimerOutcome::Fired);
-    assert_probe_only(&idle_window.close().await, "idle tick runs 2 probes only");
+    assert_single_run_probe(&empty_window.close().await, "empty cluster parks");
 
-    let (_runner_id, confirmed) = open_healthy_connection(&runners, "timer-healthy-host").await;
-    let window = Window::open(&owner).await;
+    let (runner_id, confirmed) = open_healthy_connection(&runners, "timer-healthy-host").await;
+    let idle_conn_window = Window::open(&owner).await;
+    assert_eq!(handler.handle_expiry_reaper().await, TimerOutcome::Fired);
+    assert_single_run_probe(
+        &idle_conn_window.close().await,
+        "idle connected runner must park with 1 probe and 0 reschedules",
+    );
+
+    // Timeline B (active healthy run): `Runs::issue` arms `ExpiryReaper` at `heartbeat_expires_at`,
+    // and `handle_expiry_reaper` runs 1 `next_reap_expiry` query (0 connection probes, 0 reap CTEs).
+    let (_fleet, _run_id) = issue_active_run_on_connection(
+        &api_db,
+        &bus,
+        &runner_id,
+        confirmed.authority,
+        "expiry-healthy-fleet",
+    )
+    .await;
+    let armed_delay = afd_cron::timer::claim::next_due_delay(&api_db)
+        .await
+        .expect("read armed expiry_reaper delay")
+        .expect("Runs::issue must arm ExpiryReaper at the run's heartbeat expiry");
+    let expected_delay = clock::elapsed(clock::now(), confirmed.heartbeat_expires_at);
+    assert!(
+        armed_delay.abs_diff(expected_delay) < Duration::from_secs(2),
+        "expected armed delay near {expected_delay:?}, got {armed_delay:?}"
+    );
+
+    let active_window = Window::open(&owner).await;
     let outcome = handler.handle_expiry_reaper().await;
-    let ran = window.close().await;
+    let ran = active_window.close().await;
 
     api_db.close().await;
     owner.close().await;
@@ -149,13 +118,11 @@ async fn healthy_expiry_reaper_tick_skips_reap_ctes() {
         next_at.duration_since(expected).abs() < jiff::SignedDuration::from_millis(50),
         "expected reschedule near {expected}, got {next_at}"
     );
-    assert_probe_only(&ran, "healthy tick must execute only the 2 MIN() probes");
-    assert_eq!(ran.calls_containing("MIN(heartbeat_expires_at)"), 1);
-    assert_eq!(ran.calls_containing("FROM loops.runs"), 1);
+    assert_single_run_probe(&ran, "active healthy run tick must run 1 probe only");
 }
 
 #[tokio::test]
-async fn expired_connection_tick_reaps_wakes_and_reprobes() {
+async fn expired_connection_with_active_run_reaps_wakes_and_parks() {
     let (database, owner) = counted_database().await;
     let api_db = database.open(DbRole::Api, &[]).await;
     let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
@@ -163,8 +130,14 @@ async fn expired_connection_tick_reaps_wakes_and_reprobes() {
     let runs = Runs::new(api_db.clone(), bus.clone(), Entropy::new());
     let (runner_id, confirmed) = open_healthy_connection(&runners, "timer-expired-host").await;
     let conn_id = confirmed.authority.connection().clone();
-    let _fleet =
-        bind_fleet_lane_to_connection(&api_db, &bus, &runner_id, confirmed.authority).await;
+    let (_fleet, _run_id) = issue_active_run_on_connection(
+        &api_db,
+        &bus,
+        &runner_id,
+        confirmed.authority,
+        "expiry-reaped-fleet",
+    )
+    .await;
     let mut wake_sub = bus.subscribe(&Subject::LaneReady).await.expect("subscribe");
 
     afd_runner::connections::test_util::set_heartbeat_expiry(
@@ -175,15 +148,19 @@ async fn expired_connection_tick_reaps_wakes_and_reprobes() {
     .await
     .expect("expire connection");
 
-    let handler = handler_with(api_db.clone(), bus, runners.clone(), runs);
+    let handler = handler_with(api_db.clone(), bus, runners.clone(), runs.clone());
     let window = Window::open(&owner).await;
     let outcome = handler.handle_expiry_reaper().await;
     let ran = window.close().await;
 
-    let after = runners
+    let after_conn = runners
         .next_connection_expiry()
         .await
-        .expect("probe after reap");
+        .expect("probe connection after reap");
+    let after_runs = runs
+        .next_reap_expiry()
+        .await
+        .expect("probe runs after reap");
     tokio::time::timeout(Duration::from_secs(2), wake_sub.recv())
         .await
         .expect("fleet wake published after connection reap")
@@ -194,14 +171,19 @@ async fn expired_connection_tick_reaps_wakes_and_reprobes() {
     database.cleanup().await;
 
     assert_eq!(outcome, TimerOutcome::Fired);
-    assert_eq!(after.earliest, None, "expired connection must be closed");
+    assert_eq!(
+        after_conn.earliest, None,
+        "expired connection must be closed"
+    );
+    assert_eq!(after_runs.earliest, None, "active run must be reaped");
     assert_eq!(ran.calls_containing("expired_conns"), 1);
     assert_eq!(ran.calls_containing("reaped AS"), 1);
-    assert_eq!(ran.calls_containing("MIN(heartbeat_expires_at)"), 2);
+    assert_eq!(ran.calls_containing("AS earliest"), 2);
+    assert_eq!(ran.calls_containing("MIN(heartbeat_expires_at)"), 0);
 }
 
 #[tokio::test]
-async fn probe_failure_on_either_side_logs_attempts_reap_and_backs_off() {
+async fn probe_and_reap_failures_log_and_back_off() {
     let (database, owner) = counted_database().await;
     let api_db = database.open(DbRole::Api, &[]).await;
     let bus = afd_bus::test_util::unreachable();
@@ -213,8 +195,12 @@ async fn probe_failure_on_either_side_logs_attempts_reap_and_backs_off() {
         bus.clone(),
         Entropy::new(),
     );
-    let _ = open_healthy_connection(&healthy_runners, "timer-probe-fault-host").await;
+    let (runner_id, confirmed) =
+        open_healthy_connection(&healthy_runners, "timer-probe-fault-host").await;
+    let conn_id = confirmed.authority.connection().clone();
 
+    // Unreachable `runs`: pre-probe fails, logs `timer_run_next_expiry_failed` +
+    // `timer_expiry_reaper_failed`, and returns `SYSTEM_RETRY_BACKOFF`.
     let run_fault_capture = Capture::install();
     let run_fault_handler = handler_with(
         api_db.clone(),
@@ -222,15 +208,31 @@ async fn probe_failure_on_either_side_logs_attempts_reap_and_backs_off() {
         healthy_runners.clone(),
         offline_runs,
     );
-    let window = Window::open(&owner).await;
     let before = clock::now();
     let outcome = run_fault_handler.handle_expiry_reaper().await;
-    let ran = window.close().await;
     assert_backoff(before, outcome);
-    assert_eq!(ran.calls_containing("expired_conns"), 0);
     assert_event_code(&run_fault_capture, "timer_run_next_expiry_failed");
     assert_event_code(&run_fault_capture, "timer_expiry_reaper_failed");
     drop(run_fault_capture);
+
+    // Expired connection with active run + unreachable `runners`: pre-probe sees overdue run,
+    // connection reap logs `timer_connection_expiry_reaper_failed`, run reap still runs, and
+    // outcome reschedules bounded by `SYSTEM_REARM_FLOOR`..=`SYSTEM_RETRY_BACKOFF`.
+    let (_fleet, _run_id) = issue_active_run_on_connection(
+        &api_db,
+        &bus,
+        &runner_id,
+        confirmed.authority,
+        "expiry-fault-fleet",
+    )
+    .await;
+    afd_runner::connections::test_util::set_heartbeat_expiry(
+        &healthy_runners,
+        &conn_id,
+        clock::before(clock::now(), Duration::from_secs(5)),
+    )
+    .await
+    .expect("expire connection");
 
     let conn_fault_capture = Capture::install();
     let conn_fault_handler = handler_with(api_db.clone(), bus, offline_runners, healthy_runs);
@@ -238,9 +240,14 @@ async fn probe_failure_on_either_side_logs_attempts_reap_and_backs_off() {
     let before = clock::now();
     let outcome = conn_fault_handler.handle_expiry_reaper().await;
     let ran = window.close().await;
-    assert_backoff(before, outcome);
-    assert_eq!(ran.calls_containing("reaped AS"), 0);
-    assert_event_code(&conn_fault_capture, "timer_connection_next_expiry_failed");
+    let retry_at = rescheduled_at(outcome);
+    let floor = clock::after(before, SYSTEM_REARM_FLOOR);
+    let cap = clock::after(before, SYSTEM_RETRY_BACKOFF + Duration::from_secs(1));
+    assert!(
+        retry_at >= floor && retry_at <= cap,
+        "expected reschedule in [{floor}, {cap}], got {retry_at}"
+    );
+    assert_eq!(ran.calls_containing("reaped AS"), 1);
     assert_event_code(&conn_fault_capture, "timer_connection_expiry_reaper_failed");
 
     api_db.close().await;

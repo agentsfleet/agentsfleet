@@ -43,7 +43,6 @@ impl ConnectionOpening {
         }
         let authority = confirmed.authority;
         let heartbeat_expires_at = confirmed.heartbeat_expires_at;
-        arm_expiry_reaper(&self.gateway, heartbeat_expires_at).await;
         let cache = within(
             &self.context.native.stop,
             self.deadline,
@@ -129,17 +128,6 @@ impl ConnectionOpening {
             _ => Err(ErrorKind::Protocol.into()),
         }
     }
-}
-
-/// Arms the on-demand cluster `expiry_reaper` timer at this connection's exact expiry.
-async fn arm_expiry_reaper(gateway: &crate::Gateway, heartbeat_expires_at: jiff::Timestamp) {
-    afd_cron::TimerStore::new(
-        gateway.inner.dependencies.database.clone(),
-        gateway.inner.dependencies.bus.clone(),
-        af_crypto::entropy::Entropy::new(),
-    )
-    .arm_system_timer(afd_cron::TimerType::ExpiryReaper, heartbeat_expires_at)
-    .await;
 }
 
 async fn reap_superseded(

@@ -45,14 +45,15 @@ impl RunService {
             )
             .await?
         else {
-            no_work(request.runner, "no leasable work");
             return Ok(None);
         };
         clock.mark(AssignStage::Select);
+        let ticket =
+            ticket.unwrap_or_else(|| Ticket::from_revision(acquired.opened.host_run_version));
         let mut chosen = self.clone();
         chosen.runs = chosen
             .runs
-            .with_ticket(ticket)
+            .with_ticket(Some(ticket))
             .with_credits(request.credits);
         chosen
             .run_assigned_with(

@@ -86,6 +86,12 @@ pub enum Committed {
         folds: Folds,
         /// Whether this turn owns a row in `runner.checkpoint_heads`.
         has_checkpoint_head: bool,
+        /// The turn's stored `request_json` text, projected from the report
+        /// statement for post-commit memory ingestion without a follow-up read.
+        turn_request_json: Option<String>,
+        /// Whether the fleet held the workspace-memory publish grant when the
+        /// report settled.
+        memory_publishes_workspace: bool,
     },
     /// This runner settled the run before; nothing was written.
     AlreadySettled,
@@ -297,6 +303,8 @@ impl Runs {
             notice,
             folds,
             has_checkpoint_head: settled.has_checkpoint_head,
+            turn_request_json: settled.turn_request_json,
+            memory_publishes_workspace: settled.memory_publishes_workspace,
         })
     }
 }

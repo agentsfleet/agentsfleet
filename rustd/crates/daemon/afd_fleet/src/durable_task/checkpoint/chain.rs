@@ -24,6 +24,15 @@ pub(crate) struct ChainPage {
     pub(crate) body: Option<Vec<u8>>,
 }
 
+/// One stored chain page with the post-read database clock instant.
+#[derive(sqlx::FromRow)]
+pub(crate) struct CheckedChainPage {
+    #[sqlx(flatten)]
+    pub(crate) page: ChainPage,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    pub(crate) checked_at: jiff::Timestamp,
+}
+
 #[derive(sqlx::FromRow)]
 struct Link {
     id: Uuid7,
@@ -89,7 +98,7 @@ pub(crate) async fn page(
     connection: &mut PgConnection,
     checkpoint: &Uuid7,
     page: &Uuid7,
-) -> Result<Option<ChainPage>> {
+) -> Result<Option<CheckedChainPage>> {
     sqlx::query_as(include_str!("sql/chain_page.sql"))
         .bind(page)
         .bind(checkpoint)

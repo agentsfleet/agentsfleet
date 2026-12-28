@@ -55,7 +55,14 @@ pub(super) async fn commit(
     }
     .apply(&mut tx, &mut identities, continuations, prepared)
     .await?;
-    let bindings = finalize_bindings(&mut tx, scope, run, bound, identities).await?;
+    let bindings = finalize_bindings(
+        &mut tx,
+        scope,
+        current.execution_deadline(),
+        bound,
+        identities,
+    )
+    .await?;
     tx.commit().await.map_err(query(CONTEXT))?;
     transaction::recycle(connection);
     Ok(Committed {
@@ -98,7 +105,7 @@ async fn prepare_write(
 async fn finalize_bindings(
     connection: &mut sqlx::PgConnection,
     scope: &DurableTaskScope,
-    run: DurableTaskRun<'_>,
+    execution_deadline: Option<jiff::Timestamp>,
     bound: Option<Uuid7>,
     items: Vec<DurableTaskBinding>,
 ) -> Result<DurableTaskBindings> {
@@ -110,7 +117,6 @@ async fn finalize_bindings(
         ),
         None => None,
     };
-    let execution_deadline = crate::run::deadline::read(connection, run.run_id).await?;
     Ok(DurableTaskBindings {
         items,
         current_durable_task,

@@ -75,6 +75,18 @@ pub trait WorkspaceFleets: Send + Sync + std::fmt::Debug + 'static {
         workspace: &Uuid7,
     ) -> impl Future<Output = FleetResult<BTreeSet<String>>> + Send;
 
+    /// Every fleet this workspace holds paired with its current activity
+    /// counters, read in one statement for a workspace stream's opening
+    /// `hello`.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer. An empty workspace answers an
+    /// empty map.
+    fn live_set_with_counters(
+        &self,
+        workspace: &Uuid7,
+    ) -> impl Future<Output = FleetResult<BTreeMap<String, FleetCounters>>> + Send;
+
     /// Where every fleet of `workspace` in `fleets` stands: the counter
     /// snapshot a `hello` carries so a subscriber is right before its first
     /// frame.
@@ -133,6 +145,13 @@ impl WorkspaceFleets for afd_fleet_lifecycle::Fleets {
         workspace: &Uuid7,
     ) -> impl Future<Output = FleetResult<BTreeSet<String>>> + Send {
         Self::live_set(self, workspace)
+    }
+
+    fn live_set_with_counters(
+        &self,
+        workspace: &Uuid7,
+    ) -> impl Future<Output = FleetResult<BTreeMap<String, FleetCounters>>> + Send {
+        Self::live_set_with_counters(self, workspace)
     }
 
     fn counters(

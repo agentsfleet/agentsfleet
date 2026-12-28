@@ -62,7 +62,7 @@ pub struct RegisteredModel {
 
 /// One [`sql::ENTRY`] or [`sql::PLATFORM`] row, by the names both give.
 #[derive(Debug, sqlx::FromRow)]
-struct RegisteredRow {
+pub(super) struct RegisteredRow {
     provider: String,
     model: String,
     context_window_tokens: i32,
@@ -105,6 +105,34 @@ impl RegisteredRow {
             platform_managed: reference == PLATFORM_MODEL_REF,
             configured_effort: self.reasoning_effort.as_ref().map(|level| level.0),
         }
+    }
+
+    /// Converts a decoded row into a routable [`Registration`], or `None` when
+    /// saved settings are absent or do not route within the model's context and
+    /// the credential's endpoint.
+    pub(super) fn into_registration(self, reference: &str) -> Option<Registration> {
+        let model = self.metadata(reference);
+        let inference = model.inference.as_ref()?;
+        let context = u32::try_from(model.context_window_tokens).unwrap_or_default();
+        let route = match af_providers::settings::Configured::new(inference, context) {
+            Ok(route) if route.accepts_endpoint(model.base_url.as_deref()) => route,
+            _ => return None,
+        };
+        let inference_host = route.into_host();
+        let observed = match (self.catalogue_version, self.secret_id, self.secret_digest) {
+            (Some(catalogue), Some(secret), Some(digest)) => Some(super::cache::Observed {
+                key: super::cache::PlatformKeyKey::observed(catalogue, secret, digest),
+                window: self.valid_for_ms.map(window_left),
+            }),
+            _ => None,
+        };
+        Some(Registration {
+            model,
+            workspace_id: self.workspace_id,
+            key_name: self.key_name,
+            inference_host,
+            observed,
+        })
     }
 }
 
@@ -179,33 +207,7 @@ pub(super) async fn read(
         .await
         .map_err(query(CONTEXT))?;
     ordered.commit().await.map_err(query(CONTEXT))?;
-    let Some(row) = row else {
-        return Ok(None);
-    };
-    let model = row.metadata(reference);
-    let Some(inference) = &model.inference else {
-        return Ok(None);
-    };
-    let context = u32::try_from(model.context_window_tokens).unwrap_or_default();
-    let route = match af_providers::settings::Configured::new(inference, context) {
-        Ok(route) if route.accepts_endpoint(model.base_url.as_deref()) => route,
-        _ => return Ok(None),
-    };
-    let inference_host = route.into_host();
-    let observed = match (row.catalogue_version, row.secret_id, row.secret_digest) {
-        (Some(catalogue), Some(secret), Some(digest)) => Some(super::cache::Observed {
-            key: super::cache::PlatformKeyKey::observed(catalogue, secret, digest),
-            window: row.valid_for_ms.map(window_left),
-        }),
-        _ => None,
-    };
-    Ok(Some(Registration {
-        model,
-        workspace_id: row.workspace_id,
-        key_name: row.key_name,
-        inference_host,
-        observed,
-    }))
+    Ok(row.and_then(|row| row.into_registration(reference)))
 }
 
 /// The span the database measured, as a duration.

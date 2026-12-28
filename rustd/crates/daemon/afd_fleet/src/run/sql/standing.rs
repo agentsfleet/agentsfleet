@@ -35,11 +35,19 @@ SELECT thread_id, fleet_id, workspace_id, tenant_id, model, turn_id, fence, live
   FROM run\n\
  WHERE run_expires_at > clock_timestamp()\n";
 
-/// [`RUN_READ`] and [`RUN_JUDGED`], unlocked.
+/// Closes [`RUN_READ`] for [`SELECT_STANDING`], also projecting the unlocked
+/// fleet name and status plus the turn's recorded reply target.
+const STANDING_JUDGED: &str = "\n)\n\
+SELECT thread_id, fleet_id, workspace_id, tenant_id, model, turn_id, fence, live_seq, actor,\n\
+       fleet_name, fleet_status, reply_provider, reply_address\n\
+  FROM run\n\
+ WHERE run_expires_at > clock_timestamp()\n";
+
+/// [`RUN_READ`] and [`STANDING_JUDGED`], unlocked.
 ///
 /// The schedules verbs act on other tables and the messages verb writes
 /// nothing to the run, so neither holds a lock across the read.
-pub const SELECT_STANDING: &str = const_format::concatcp!(RUN_READ, RUN_JUDGED);
+pub const SELECT_STANDING: &str = const_format::concatcp!(RUN_READ, STANDING_JUDGED);
 
 /// [`SELECT_STANDING`], holding the run row shared until the caller's
 /// transaction ends.

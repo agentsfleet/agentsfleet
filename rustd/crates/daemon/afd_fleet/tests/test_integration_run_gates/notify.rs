@@ -311,3 +311,61 @@ async fn restricted_pushover_refuses_notify_and_omits_delivery_readiness() {
     assert_eq!(notifier.sent().len(), 0);
     fixtures.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_integration_notify_skips_installed_query_and_refuses_archived_fleet() {
+    let fixtures = Fixtures::create_isolated().await;
+    let owner = fixtures.open(afd_db::config::DbRole::Migrator).await;
+    afd_db::test_util::statements::install(&owner).await;
+    let scenario = NotifyScenario::new(&fixtures, vec![Ok(()), Ok(())]).await;
+    scenario.seed_app(&fixtures).await;
+    scenario.seed_connection(&fixtures).await;
+
+    let standing = scenario.standing().await;
+    let item_id = mint_id();
+    let req = scenario.request(item_id.as_str(), 1, "Deploy complete");
+
+    let acq_before = fixtures.database.acquires();
+    let window = afd_db::test_util::statements::Window::open(&owner).await;
+    let delivered = scenario
+        .plane
+        .notify(&standing, &req)
+        .await
+        .expect("notify delivers");
+    let ran = window.close().await;
+    assert!(delivered.response.delivered);
+    // Drops installed_for from scrubber_for: 5 -> 4 SQL statements, 5 -> 4 acquires.
+    assert_eq!(
+        fixtures.database.acquires() - acq_before,
+        4,
+        "{:?}",
+        ran.statements()
+    );
+    assert_eq!(ran.total(), 4, "{:?}", ran.statements());
+    assert_eq!(
+        ran.calls_containing("http_egress"),
+        0,
+        "{:?}",
+        ran.statements()
+    );
+
+    // Archiving the fleet causes standing to carry archived status and notify to refuse
+    // inside scrubber_for without dispatching to the vendor.
+    sqlx::query("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
+        .bind(&scenario.live.ready.fleet)
+        .execute(&mut *fixtures.database.acquire().await.expect("db"))
+        .await
+        .expect("archive fleet");
+    let archived = scenario.standing().await;
+    assert!(!archived.fleet_is_active());
+    let err = scenario
+        .plane
+        .notify(&archived, &req)
+        .await
+        .expect_err("archived fleet notify refuses");
+    assert_eq!(err.code(), error_code::RUN_NOT_FOUND);
+    assert_eq!(scenario.notifier.sent().len(), 1);
+
+    owner.close().await;
+    fixtures.cleanup().await;
+}

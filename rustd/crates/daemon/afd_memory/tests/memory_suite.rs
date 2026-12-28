@@ -45,3 +45,5 @@ mod test_integration_offered_facts;
 mod test_integration_quota_cooldown;
 #[path = "test_integration_recall_short_circuit.rs"]
 mod test_integration_recall_short_circuit;
+#[path = "test_integration_round_trip_cost.rs"]
+mod test_integration_round_trip_cost;

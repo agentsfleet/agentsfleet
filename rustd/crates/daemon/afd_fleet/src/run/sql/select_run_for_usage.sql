@@ -36,7 +36,8 @@ SELECT l.thread_id, COALESCE(s.thread_type, '') AS thread_type,
                   COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
               )
             END > i.checked_at) AS heartbeat_live,
-       (SELECT rev.number FROM model.revision rev WHERE rev.id = 1) AS catalogue_version
+       (SELECT rev.number FROM model.revision rev WHERE rev.id = 1) AS catalogue_version,
+       (SELECT max(seq)::bigint FROM billing.usage_events WHERE run_id = l.id AND kind = $3) AS recorded_through
 FROM locked l
 CROSS JOIN instant i
 JOIN runner.runners r ON r.id = l.runner_id

@@ -33,6 +33,10 @@ use crate::run::sql::history::{SELECT_CALLS_OF_TURNS, SELECT_FINISHED_BEFORE};
 #[path = "history_assignment.rs"]
 mod assignment;
 pub use assignment::{carries_history, turns_before};
+pub(in crate::run) use assignment::{
+    complete_history_page_on, history_unavailable, is_gate_asking_history, is_ordinary_history,
+    turns_before_with_connection,
+};
 
 #[path = "history_frame.rs"]
 mod frame;
@@ -42,7 +46,7 @@ use frame::{CALL_CUT, EVENT_HISTORY_CUT, FRAME_ENVELOPE_BYTES};
 
 #[path = "history_pages.rs"]
 mod pages;
-use pages::{read, read_on};
+use pages::{finish_first_page_on, read, read_on};
 
 #[path = "history_rows.rs"]
 mod rows;

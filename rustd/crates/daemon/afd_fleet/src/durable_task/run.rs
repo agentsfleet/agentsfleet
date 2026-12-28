@@ -10,19 +10,6 @@ use af_core::id::Uuid7;
 use af_wire::durable_task::{DurableTaskContext, DurableTaskState};
 use sqlx::PgConnection;
 
-// Kill holds FOR UPDATE. Recheck active state after that lock wait, before taking
-// the host and thread, so a selected turn cannot survive Kill.
-pub(crate) async fn parents(connection: &mut PgConnection, acquired: &Acquired) -> Result<bool> {
-    let parent: Option<Uuid7> = sqlx::query_scalar(super::sql::LOCK_ISSUE_SCOPE)
-        .bind(&acquired.fleet_id)
-        .bind(&acquired.workspace_id)
-        .bind(crate::run::sql::FLEET_STATUS_ACTIVE)
-        .fetch_optional(connection)
-        .await
-        .map_err(query("hold surviving issue parents before host and thread"))?;
-    Ok(parent.is_some())
-}
-
 #[derive(sqlx::FromRow)]
 struct Selected {
     durable_task_id: Option<Uuid7>,

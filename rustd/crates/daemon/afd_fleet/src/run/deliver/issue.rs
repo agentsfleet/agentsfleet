@@ -2,26 +2,18 @@
 
 use std::time::Instant;
 
-use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
-use af_wire::{
-    durable_task::DurableTaskInputCandidate,
-    policy::ExecutionPolicy,
-    run::{RunPayload, TaskSource},
-};
+use af_wire::{policy::ExecutionPolicy, run::RunPayload};
 use jiff::Timestamp;
 
+use super::best_effort::BestEffortContext;
 use crate::Result;
 use crate::run::{
     AssignedRun, Billed, Issued, Target,
     answer::{Context, payload},
-    envelope::Acquired,
     history,
     pull::{Assigned, CheckedFleetWork, RunService, Step, assignment_lost},
 };
-
-/// The default task source could not be read; the run issues without one.
-const EVENT_TASK_SOURCE_UNREAD: &str = "run_task_source_read_failed";
 
 /// Policy and non-secret workspace capability metadata ready to hand to `issue_ready`.
 pub(super) struct PreparedPolicy<'a> {
@@ -116,39 +108,32 @@ impl RunService {
         workspace_capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
     ) -> Result<Context<'static>> {
         let mut conn = super::ContextConn::new(self.runs.pool());
-        let unfinished_tasks = self.unfinished_tasks(&mut conn, checked, &issued).await?;
         let (checkpoint_turn_id, turn_resume) = self
             .load_turn_resume(&mut conn, runner, checked, &issued)
             .await?;
         let finished_calls = self
             .load_finished_calls(&mut conn, checked, &issued.run_id)
             .await?;
-        let (compaction, after_sequence) = self
-            .load_optional_chat_compaction(
-                &mut conn,
-                checked,
-                &issued,
-                turn_resume.is_some(),
-                policy,
-            )
-            .await;
-        let mut history = self
-            .assignment_history_on(&mut conn, checked, turn_resume.is_some(), after_sequence)
-            .await;
-        let pending_uploads = super::uploads::load_for_assignment(
-            &mut conn,
-            checked,
-            turn_resume.is_some(),
-            &mut history,
-        )
-        .await;
-        let memory = self.window_for(&mut conn, &checked.acquired).await;
-        let task_source = self.task_source(&mut conn, checked, &issued).await;
-        let share_overlays = self
-            .load_share_overlays(&mut conn, &checked.acquired.lane_id)
-            .await;
-        // Release the single database connection before any external R2 signing I/O.
+        let has_turn_resume = turn_resume.is_some();
+        let BestEffortContext {
+            compaction,
+            mut history,
+            mut memory,
+            task_source,
+            share_overlays,
+            unfinished_tasks,
+        } = self
+            .load_best_effort_context(&mut conn, checked, &issued, has_turn_resume, policy)
+            .await?;
+        let pending_uploads =
+            super::uploads::load_for_assignment(&mut conn, checked, has_turn_resume, &mut history)
+                .await;
+        // Release the single database connection before any cross-pool memory read
+        // or external R2 signing I/O (`RULE CNX`).
         drop(conn);
+        if !self.memories.uses_pool(self.runs.pool()) {
+            memory = self.load_window_off_pool(&checked.acquired).await;
+        }
         let uploads = super::uploads::sign_for_assignment(
             self.turn_checkpoints.upload_storage(),
             checked,
@@ -195,19 +180,6 @@ impl RunService {
         .await
     }
 
-    async fn load_share_overlays(
-        &self,
-        conn: &mut super::ContextConn<'_>,
-        lane_id: &Uuid7,
-    ) -> Vec<af_wire::subagent_verb::ShareOverlay<'static>> {
-        let Ok(connection) = conn.get().await else {
-            return Vec::new();
-        };
-        crate::run::Runs::load_share_overlays_on(connection, lane_id)
-            .await
-            .unwrap_or_default()
-    }
-
     async fn load_turn_resume(
         &self,
         conn: &mut super::ContextConn<'_>,
@@ -241,61 +213,6 @@ impl RunService {
         }
         let root = (owner != checked.acquired.turn_id).then(|| owner.as_str().to_owned());
         Ok((root, descriptor))
-    }
-
-    /// Reads unfinished tasks for a judged non-task run.
-    async fn unfinished_tasks(
-        &self,
-        conn: &mut super::ContextConn<'_>,
-        checked: &CheckedFleetWork,
-        issued: &Issued,
-    ) -> Result<Vec<DurableTaskInputCandidate>> {
-        if !(issued.decision.is_some() && issued.task.is_none() && checked.acquired.opened.judged) {
-            return Ok(Vec::new());
-        }
-        let acq = &checked.acquired;
-        crate::durable_task::inputs::unfinished(conn.get().await?, &acq.fleet_id, &acq.workspace_id)
-            .await
-    }
-
-    /// Best-effort default `task_source` for `task_start`.
-    async fn task_source(
-        &self,
-        conn: &mut super::ContextConn<'_>,
-        checked: &CheckedFleetWork,
-        issued: &Issued,
-    ) -> Option<TaskSource> {
-        if issued.decision.is_none() || issued.task.is_some() {
-            return None;
-        }
-        let acquired = &checked.acquired;
-        self.origin_task_source(conn, acquired)
-            .await
-            .unwrap_or_else(|failure| {
-                let Logged { error_code, reason } = failure.logged();
-                let (event, fleet_id, message) = (
-                    EVENT_TASK_SOURCE_UNREAD,
-                    acquired.fleet_id.as_str(),
-                    format_args!("the run issues without a default task source; the read failed"),
-                );
-                tracing::warn!(message, event, error_code, fleet_id, reason);
-                None
-            })
-    }
-
-    async fn origin_task_source(
-        &self,
-        conn: &mut super::ContextConn<'_>,
-        acquired: &Acquired,
-    ) -> Result<Option<TaskSource>> {
-        let origin = crate::run::origin::load(
-            conn.get().await?,
-            &acquired.turn_id,
-            &acquired.fleet_id,
-            &acquired.workspace_id,
-        )
-        .await?;
-        Ok(origin.and_then(|o| o.task_source()))
     }
 }
 

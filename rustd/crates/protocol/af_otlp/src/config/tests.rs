@@ -45,6 +45,11 @@ fn unset_knobs_resolve_to_the_documented_defaults() {
     assert_eq!(config.timeout(), DEFAULT_TIMEOUT);
     assert_eq!(config.headers(), []);
     assert_eq!(config.source(), OTEL_ENDPOINT_KNOB);
+    assert_eq!(crate::LOG_SEND_EVERY, Duration::from_secs(5));
+    assert_eq!(
+        config.pipeline().log_export_interval_seconds,
+        crate::LOG_SEND_EVERY.as_secs()
+    );
 }
 
 /// Both accepted spellings reach the exporter's own two encodings, and the

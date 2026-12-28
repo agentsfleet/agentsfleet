@@ -10,6 +10,7 @@
 mod support;
 
 mod test_integration_fleet;
+mod test_integration_fleet_detail_cost;
 mod test_integration_fleet_page;
 mod test_integration_live_set;
 mod test_integration_purge_ledger_identity;

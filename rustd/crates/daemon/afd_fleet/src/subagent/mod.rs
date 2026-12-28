@@ -22,6 +22,7 @@ pub use self::define::{DefinedRole, NewSubagentRole};
 pub use self::kill::KillOutcome;
 pub use self::listing::{SubagentReads, SubagentRow};
 pub use self::message::{DeliveredMessage, SendSubagentMessage};
+pub(crate) use self::overlays::decode_share_overlays;
 pub use self::refusal::SubagentRefusal;
 pub use self::rollup::{RollupOutcome, SettleNotice, SubagentBootFailure};
 pub use self::spawn::{InvokeSubagent, SpawnedSubagent};

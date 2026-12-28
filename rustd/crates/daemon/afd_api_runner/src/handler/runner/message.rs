@@ -126,7 +126,6 @@ pub(crate) async fn handle<D: RunnerPlane>(
     }
     deliver_message(
         &*services,
-        runner.id(),
         &run_id,
         &standing,
         &request,
@@ -138,7 +137,6 @@ pub(crate) async fn handle<D: RunnerPlane>(
 
 async fn deliver_message<D: RunnerPlane>(
     services: &D,
-    runner_id: &af_core::id::Uuid7,
     run_id: &str,
     standing: &afd_fleet::run::Standing,
     request: &MessageRequest<'_>,
@@ -150,7 +148,7 @@ async fn deliver_message<D: RunnerPlane>(
     // workspace Slack bot token or calling Slack channel lookup APIs.
     let mut interim = services
         .runs()
-        .message(runner_id, standing.run_id.clone(), request, target)
+        .message(standing, request, target)
         .await
         .map_err(refused)?;
     let resolved_channel =

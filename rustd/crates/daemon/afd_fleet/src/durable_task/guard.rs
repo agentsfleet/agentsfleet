@@ -34,12 +34,20 @@ pub(super) struct RunRow {
     pub fleet_status: String,
     pub fleet_name: String,
     pub decision_snapshot: Option<sqlx::types::Json<af_wire::decision::DecisionAssignment>>,
+    pub execution_deadline: Option<jiff_sqlx::Timestamp>,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     pub checked_at: jiff::Timestamp,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     pub run_expires_at: jiff::Timestamp,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     pub thread_expires_at: jiff::Timestamp,
+}
+
+impl RunRow {
+    /// The immutable execution ceiling projected from `loops.runs`.
+    pub(super) fn execution_deadline(&self) -> Option<jiff::Timestamp> {
+        self.execution_deadline.map(jiff_sqlx::Timestamp::to_jiff)
+    }
 }
 
 pub(super) async fn run_scope(

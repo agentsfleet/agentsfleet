@@ -25,7 +25,7 @@ use jiff::Timestamp;
 use crate::error::{Result, posture_corrupt, sequence_corrupt};
 use crate::run::sql::report_statement::HeldFacts;
 
-pub(crate) use self::slice::{Slice, SliceColumns, log_measured};
+pub(crate) use self::slice::{Slice, SliceColumns, log_measured, log_measured_with_max_seq};
 
 /// Logged when a pass could not read its prices and logged its tokens
 /// unpriced.
@@ -98,6 +98,11 @@ impl Pricing {
         PriceBook::load(&mut *connection, provider, model)
             .await
             .map_err(crate::Error::from)
+    }
+
+    /// Self-managed pricing carries an empty book and never queries the catalogue.
+    pub(crate) fn self_managed(provider: &str, model: &str) -> Self {
+        Self::of(PriceBook::default(), Posture::SelfManaged, provider, model)
     }
 
     fn of(book: PriceBook, posture: Posture, provider: &str, model: &str) -> Self {

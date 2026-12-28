@@ -47,28 +47,34 @@ pub(crate) struct SliceColumns {
     #[sqlx(default)]
     fleet_name: Option<String>,
     runtime_seq: Option<i64>,
+    #[sqlx(default)]
+    has_durable_task: bool,
 }
 
 impl SliceColumns {
-    /// The measured slice, when the pass held the fence.
-    pub(crate) fn into_slice(self) -> Option<Slice> {
-        Some(Slice {
-            runtime_seq: self.runtime_seq?,
-            checked_at: self.checked_at?.to_jiff(),
-            started_at: self.started_at?.to_jiff(),
-            runtime_ms: self.d_ms?,
-            tenant_id: self.tenant_id?,
-            workspace_id: self.workspace_id?,
-            fleet_id: self.fleet_id?,
-            fleet_name: self.fleet_name,
-            turn_id: self.turn_id?,
-        })
+    /// The measured slice and whether the locked run owns a durable task.
+    pub(crate) fn into_slice_with_task(self) -> Option<(Slice, bool)> {
+        let has_durable_task = self.has_durable_task;
+        Some((
+            Slice {
+                runtime_seq: self.runtime_seq?,
+                checked_at: self.checked_at?.to_jiff(),
+                started_at: self.started_at?.to_jiff(),
+                runtime_ms: self.d_ms?,
+                tenant_id: self.tenant_id?,
+                workspace_id: self.workspace_id?,
+                fleet_id: self.fleet_id?,
+                fleet_name: self.fleet_name,
+                turn_id: self.turn_id?,
+            },
+            has_durable_task,
+        ))
     }
 }
 
-/// Logs a measured window's lines inside the pass's own transaction; a window
-/// that measured nothing logs nothing. The renewal and the report's settle
-/// each log this way, and both add the window to the run's durable task.
+/// Logs a measured window's lines inside the pass's own transaction. Only runs
+/// owning a durable task (`has_durable_task`) lock and update `fleet.tasks`,
+/// keeping `billing.wallets` a leaf lock.
 ///
 /// # Errors
 /// As [`afd_billing::ledger::log_lines`].
@@ -76,16 +82,50 @@ pub(crate) async fn log_measured(
     connection: &mut sqlx::PgConnection,
     entropy: &af_crypto::entropy::Entropy,
     now: Timestamp,
-    settlement: Option<&Settlement>,
+    settled: &Settlement,
+    has_durable_task: bool,
 ) -> Result<(bool, afd_billing::Nanos)> {
-    if let Some(settled) = settlement {
+    if has_durable_task {
         // Pre-lock the owning durable task before `log_lines` fires
         // `billing.usage_events_settle()` so `billing.wallets` remains a leaf lock.
         crate::durable_task::usage::lock_for_run(&mut *connection, settled.work.id()).await?;
-        let fresh = afd_billing::ledger::log_lines(&mut *connection, entropy, now, settled).await?;
-        let outcome =
-            crate::durable_task::usage::record(connection, settled.work.id(), fresh).await?;
-        return Ok((outcome, fresh));
     }
-    Ok((true, afd_billing::Nanos::ZERO))
+    let fresh = afd_billing::ledger::log_lines(&mut *connection, entropy, now, settled).await?;
+    let outcome = if has_durable_task {
+        crate::durable_task::usage::record(connection, settled.work.id(), fresh).await?
+    } else {
+        true
+    };
+    Ok((outcome, fresh))
+}
+
+/// Logs mid-run model usage lines inside the caller's transaction and returns
+/// `(task_running, model_nanos, max_model_seq)` in the same `INSERT` statement.
+/// Only runs owning a durable task (`has_durable_task`) pre-lock and update
+/// `fleet.tasks`, keeping `billing.wallets` a leaf lock.
+///
+/// # Errors
+/// As [`afd_billing::ledger::log_lines_with_max_seq`].
+pub(crate) async fn log_measured_with_max_seq(
+    connection: &mut sqlx::PgConnection,
+    entropy: &af_crypto::entropy::Entropy,
+    now: Timestamp,
+    settled: &Settlement,
+    has_durable_task: bool,
+) -> Result<(bool, afd_billing::Nanos, Option<u32>)> {
+    if has_durable_task {
+        // Pre-lock the owning durable task before `log_lines_with_max_seq` fires
+        // `billing.usage_events_settle()` so `billing.wallets` remains a leaf lock.
+        crate::durable_task::usage::lock_for_run(&mut *connection, settled.work.id()).await?;
+    }
+    let logged =
+        afd_billing::ledger::log_lines_with_max_seq(&mut *connection, entropy, now, settled)
+            .await?;
+    let outcome = if has_durable_task {
+        crate::durable_task::usage::record(connection, settled.work.id(), logged.model_nanos)
+            .await?
+    } else {
+        true
+    };
+    Ok((outcome, logged.model_nanos, logged.max_model_seq))
 }

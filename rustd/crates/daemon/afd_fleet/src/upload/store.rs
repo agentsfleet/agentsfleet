@@ -6,7 +6,6 @@ use std::time::Instant;
 use af_core::{clock, id::Uuid7};
 use afd_db::constraint::violates_foreign_key;
 use bytes::Bytes;
-use sqlx::Connection as _;
 
 use crate::Result;
 use crate::durable_task::storage::R2CheckpointStore;
@@ -132,10 +131,6 @@ impl Uploads {
             .map_err(|_overflow| Self::refused(UploadRefusal::TooLarge, None))?;
 
         let mut connection = self.database.acquire().await?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(query("begin upload reservation transaction"))?;
         let inserted = sqlx::query_scalar::<_, Uuid7>(include_str!("sql/reserve.sql"))
             .bind(&scope)
             .bind(&input.operation_id)
@@ -148,13 +143,10 @@ impl Uploads {
             .bind(size_bytes)
             .bind(sha256)
             .bind(bucket_reference)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *connection)
             .await;
         match inserted {
             Ok(Some(id)) => {
-                tx.commit()
-                    .await
-                    .map_err(query("commit upload reservation"))?;
                 let size = u64::try_from(size_bytes).unwrap_or(0);
                 let stored = StoredUpload {
                     id,
@@ -165,14 +157,7 @@ impl Uploads {
                 };
                 Ok(Reserved::PendingWrite(stored, bucket_reference.to_owned()))
             }
-            Ok(None) => {
-                let existing = resolve_replay(&mut tx, input, &scope, &digest).await;
-                if let Err(rollback_err) = tx.rollback().await {
-                    let event = "upload_replay_rollback_failed";
-                    tracing::warn!(event, reason = %rollback_err);
-                }
-                existing
-            }
+            Ok(None) => resolve_replay(&mut connection, input, &scope, &digest).await,
             Err(error) if violates_foreign_key(&error, FK_UPLOADS_FLEET_WORKSPACE) => {
                 let reason = UploadRefusal::FleetNotFound;
                 log_refused(&input.workspace_id, &input.fleet_id, None, reason);
@@ -270,7 +255,7 @@ impl Uploads {
 }
 
 async fn resolve_replay(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    connection: &mut sqlx::PgConnection,
     input: &StoreUploadInput,
     scope: &str,
     digest: &str,
@@ -278,7 +263,7 @@ async fn resolve_replay(
     let receipt: Receipt = sqlx::query_as(RECEIPT_REPLAY)
         .bind(scope)
         .bind(&input.operation_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *connection)
         .await
         .map_err(query("read upload replay receipt"))?
         .ok_or_else(|| Uploads::refused(UploadRefusal::StorageUnavailable, None))?;
@@ -301,7 +286,7 @@ async fn resolve_replay(
         .bind(&input.fleet_id)
         .bind(&ids[..])
         .bind(false)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *connection)
         .await
         .map_err(query("load replayed upload row"))?;
     let Some(row) = row else {

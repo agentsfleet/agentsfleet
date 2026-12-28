@@ -43,6 +43,58 @@ async fn publish(case: &Case) {
     fixture.model.finish().await.expect("fixture cleanup");
 }
 
+/// Runs fresh and replayed `publish_effect` inside `pg_stat_statements` windows
+/// against an isolated counted database and returns `(fresh_sql, fresh_acquires,
+/// replay_sql, replay_acquires)`.
+pub(in crate::test_integration_durable_tasks) async fn measure_publish_effect_cost(
+    case: &Case,
+    owner: &afd_db::Db,
+) -> (
+    afd_db::test_util::statements::Ran,
+    u64,
+    afd_db::test_util::statements::Ran,
+    u64,
+) {
+    let fixture = Decisions::create(case).await;
+    let task = fixture.bind_goal().await;
+    let server = Server::start(vec![]).await;
+    let tasks = github_authority::publisher(&fixture, &server).await;
+    let input = garde::Unvalidated::new(prepared(case, task).await)
+        .validate()
+        .expect("bounded publication");
+    script(&server);
+
+    let pool = &case.held.fixtures.database;
+    let acq_before = pool.acquires();
+    let window = afd_db::test_util::statements::Window::open(owner).await;
+    let (receipt, replayed) = tasks
+        .publish_effect(case.run(), &input)
+        .await
+        .expect("native publication");
+    let fresh_ran = window.close().await;
+    let fresh_acquires = pool.acquires() - acq_before;
+    assert!(!replayed);
+    assert_eq!(receipt.ordinal, 1);
+    assert_eq!(receipt.state, DurableTaskEffectState::Confirmed);
+    assert_eq!(receipt.commit, Some("3".repeat(40)));
+
+    let acq_before = pool.acquires();
+    let window = afd_db::test_util::statements::Window::open(owner).await;
+    let (again, replayed) = tasks
+        .publish_effect(case.run(), &input)
+        .await
+        .expect("same effect replay");
+    let replay_ran = window.close().await;
+    let replay_acquires = pool.acquires() - acq_before;
+    assert!(replayed);
+    assert_eq!(again, receipt);
+
+    counts(case, &id(&input.durable_task.durable_task_id)).await;
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
+    (fresh_ran, fresh_acquires, replay_ran, replay_acquires)
+}
+
 // Value: protects=a write of a large change may take its whole time while the
 // runner renews its heartbeat; fails_when=the write ends at the heartbeat's
 // last instant and its result is unknown; seam=the heartbeat's own columns,

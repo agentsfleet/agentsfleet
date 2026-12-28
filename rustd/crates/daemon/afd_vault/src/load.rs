@@ -61,32 +61,7 @@ impl Vault {
         let Some(row) = row else {
             return Ok(None);
         };
-        let Some(kind) = Kind::parse(&row.meta_kind) else {
-            let (error_code, name, stored, event) = (
-                af_core::error_code::VAULT_DATA_INVALID.as_str(),
-                name.as_str(),
-                row.meta_kind.as_str(),
-                "secret_unplaceable_refused",
-            );
-            tracing::warn!(error_code, name, stored, event);
-            return Ok(None);
-        };
-
-        let envelope = row.envelope.into_envelope()?;
-        let opened = envelope.open(&self.kek, &Aad::new(workspace.as_str(), name.as_str()))?;
-
-        let opened = OpenedSecret {
-            kind,
-            bytes: opened,
-        };
-        let (workspace, name, kind, event) = (
-            workspace.as_str(),
-            name.as_str(),
-            opened.kind.as_str(),
-            "secret_opened",
-        );
-        tracing::debug!(workspace, name, kind, event);
-        Ok(Some(opened))
+        self.open_checked(row.envelope, workspace, name, &row.meta_kind, |_| true)
     }
 
     /// The plaintext of one secret this workspace holds.
@@ -156,6 +131,63 @@ impl Vault {
         Ok(stored
             .into_envelope()?
             .open(&self.kek, &Aad::new(workspace.as_str(), name))?)
+    }
+
+    /// Opens an envelope the caller read itself when `name` is a valid
+    /// [`SecretName`], `meta_kind` is a recognized [`Kind`], and `allow`
+    /// accepts that kind.
+    ///
+    /// Fails closed before attempting decryption: an invalid name, an
+    /// unrecognized `meta_kind` (logged as `secret_unplaceable_refused`), or a
+    /// disallowed kind returns `Ok(None)` without opening the envelope.
+    ///
+    /// # Errors
+    /// Reports malformed-envelope or AEAD failures when the kind is accepted.
+    pub fn open_stored_if_kind(
+        &self,
+        stored: crate::StoredEnvelope,
+        workspace: &Uuid7,
+        name: &str,
+        meta_kind: &str,
+        allow: impl FnOnce(Kind) -> bool,
+    ) -> Result<Option<OpenedSecret>> {
+        let Ok(name) = SecretName::parse(name) else {
+            return Ok(None);
+        };
+        self.open_checked(stored, workspace, &name, meta_kind, allow)
+    }
+
+    fn open_checked(
+        &self,
+        stored: crate::StoredEnvelope,
+        workspace: &Uuid7,
+        name: &SecretName,
+        meta_kind: &str,
+        allow: impl FnOnce(Kind) -> bool,
+    ) -> Result<Option<OpenedSecret>> {
+        let Some(kind) = Kind::parse(meta_kind) else {
+            let (error_code, name, stored, event) = (
+                af_core::error_code::VAULT_DATA_INVALID.as_str(),
+                name.as_str(),
+                meta_kind,
+                "secret_unplaceable_refused",
+            );
+            tracing::warn!(error_code, name, stored, event);
+            return Ok(None);
+        };
+        if !allow(kind) {
+            return Ok(None);
+        }
+        let bytes = self.open_stored(stored, workspace, name.as_str())?;
+        let opened = OpenedSecret { kind, bytes };
+        let (workspace, name, kind, event) = (
+            workspace.as_str(),
+            name.as_str(),
+            opened.kind.as_str(),
+            "secret_opened",
+        );
+        tracing::debug!(workspace, name, kind, event);
+        Ok(Some(opened))
     }
 
     /// Opens the requested names in one workspace-scoped read, returning each

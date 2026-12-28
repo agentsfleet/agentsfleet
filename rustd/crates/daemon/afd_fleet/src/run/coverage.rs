@@ -32,8 +32,12 @@ impl RunService {
     /// Whether the payer can fund one more slice against a floor the caller
     /// already priced from the cached book. A floor that could not be priced
     /// fails open, as an unreadable balance does.
+    ///
+    /// Reuses `connection` when `self.biller` reads from the same pool, and
+    /// drops it before calling `self.biller.check` otherwise (RULE `CNX`).
     pub(crate) async fn funds_cover_at(
         &self,
+        connection: Option<sqlx::pool::PoolConnection<sqlx::Postgres>>,
         run: &Renewing,
         run_key: &Uuid7,
         run_id: &str,
@@ -54,14 +58,20 @@ impl RunService {
             workspace: run.workspace_id.clone(),
         };
         let required = Nanos::from_i64(estimate.floor().as_i64().max(1));
-        let funds = self
-            .biller
-            .check(&Ask {
-                work: WorkKey::FleetRun(run_key.clone()),
-                payer,
-                next: required,
-            })
-            .await;
+        let ask = Ask {
+            work: WorkKey::FleetRun(run_key.clone()),
+            payer,
+            next: required,
+        };
+        let funds = match connection {
+            Some(mut conn) if self.biller.uses_pool(self.runs.pool()) => {
+                self.biller.check_on(&mut conn, &ask).await
+            }
+            other => {
+                drop(other);
+                self.biller.check(&ask).await
+            }
+        };
 
         match funds {
             Ok(Funds::Covered | Funds::Unconfirmed) => Ok(()),
@@ -179,7 +189,7 @@ mod tests {
         let floor = afd_billing::rates::Estimate::Priced(afd_billing::Nanos::from_i64(1));
 
         let admitted = crate::run::test_dead::plane()
-            .funds_cover_at(&run, &run.fleet_id, "run-fixture", Ok(floor))
+            .funds_cover_at(None, &run, &run.fleet_id, "run-fixture", Ok(floor))
             .await;
 
         assert!(admitted.is_ok(), "{:?}", admitted.err());

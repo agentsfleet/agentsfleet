@@ -3,13 +3,15 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use af_wire::durable_task::{DurableTaskBindingItem, DurableTaskBindingsInput};
+use af_wire::durable_task::{
+    DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskInputsQuery,
+};
 use afd_bus::{Received, Subject};
-use afd_db::test_util::statements::{Window, counted_database};
+use afd_db::test_util::statements::{Window, counted_database, transactions_begun};
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 
 use super::fixture::Case;
-use super::task_tools::valid;
+use super::task_tools::{statement, task_start, valid};
 
 async fn next_task_changed(tail: &mut afd_bus::Subscription) -> (String, u64) {
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -64,8 +66,9 @@ async fn bind_fresh_and_replay(
         .clone();
     assert_eq!(next_task_changed(tail).await, (task_id.to_string(), 1));
     assert_eq!(fresh_ran.calls_containing("runner.checkpoints"), 0);
-    assert_eq!(fresh_ran.total(), 14, "{:?}", fresh_ran.statements());
-    assert_eq!(fresh_acquires, 5);
+    // 14 -> 12 SQL, 5 -> 4 acquires (folded run_scope + projected execution_deadline).
+    assert_eq!(fresh_ran.total(), 12, "{:?}", fresh_ran.statements());
+    assert_eq!(fresh_acquires, 4);
 
     let acq_before = pool.acquires();
     let window = Window::open(owner).await;
@@ -79,7 +82,8 @@ async fn bind_fresh_and_replay(
     assert!(replayed.replayed);
     assert_eq!(replayed.items, fresh.items);
     assert_eq!(replay_ran.calls_containing("runner.checkpoints"), 0);
-    assert_eq!(replay_ran.total(), 3, "{:?}", replay_ran.statements());
+    // 3 -> 2 SQL (projected execution_deadline on replay_run).
+    assert_eq!(replay_ran.total(), 2, "{:?}", replay_ran.statements());
     assert_eq!(replay_acquires, 1);
     task_id
 }
@@ -139,7 +143,8 @@ async fn test_durable_task_accept_publishes_version_without_follow_up_read() {
     )
     .await;
     assert_eq!(next_task_changed(&mut tail).await, (task_id.to_string(), 2));
-    assert_eq!((first_reads, first_sql, first_acquires), (0, 14, 5));
+    // 14 -> 11 SQL, 5 -> 3 acquires (-3 SQL, -2 tx control = -5 wire RTs, -2 acquires).
+    assert_eq!((first_reads, first_sql, first_acquires), (0, 11, 3));
 
     // A second steer bumps resource_version to 3 without any follow-up read.
     let (second_acquires, second_sql, second_reads) = steer_once(
@@ -150,7 +155,7 @@ async fn test_durable_task_accept_publishes_version_without_follow_up_read() {
     )
     .await;
     assert_eq!(next_task_changed(&mut tail).await, (task_id.to_string(), 3));
-    assert_eq!((second_reads, second_sql, second_acquires), (0, 14, 5));
+    assert_eq!((second_reads, second_sql, second_acquires), (0, 11, 3));
 
     let stored_version = case
         .tasks
@@ -240,6 +245,178 @@ async fn test_durable_task_accept_deduped_event_target_publishes_version_without
     );
     assert_eq!(ran.calls_containing("runner.checkpoints"), 0);
     assert_eq!(next_task_changed(&mut tail).await, (task_id.to_string(), 1));
+
+    owner.close().await;
+    case.held.fixtures.cleanup().await;
+    lane.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_bindings_accept_fresh_new_work_replay_and_inputs_read_cost() {
+    let (lane, owner) = counted_database().await;
+    let case = Case::create(&lane).await;
+    let pool = &case.held.fixtures.database;
+
+    // Stamp a non-null immutable execution deadline on the run so projected
+    // deadline decoding is verified end-to-end across inputs::read, accept, and replay.
+    let deadline = af_core::clock::after(af_core::clock::now(), Duration::from_secs(600));
+    sqlx::query("UPDATE loops.runs SET durable_task_execution_deadline_at = $2 WHERE id = $1")
+        .bind(case.run().run_id)
+        .bind(jiff_sqlx::Timestamp::from(deadline))
+        .execute(&mut *pool.acquire().await.expect("db"))
+        .await
+        .expect("stamp execution deadline");
+
+    // inputs::read on a chat run: 1 tx, 1 acquire, 0 standalone execution_deadline queries.
+    let query = garde::Unvalidated::new(DurableTaskInputsQuery {
+        fencing_token: case.run().fencing_token,
+        limit: 10,
+        starting_after: None,
+        after_input_sequence: None,
+    })
+    .validate()
+    .expect("valid inputs query");
+    let acq_before = pool.acquires();
+    let tx_before = transactions_begun(&owner).await;
+    let window = Window::open(&owner).await;
+    let chat_inputs = case
+        .tasks
+        .inputs(case.run(), &query)
+        .await
+        .expect("chat inputs read");
+    let chat_ran = window.close().await;
+    let chat_acquires = pool.acquires() - acq_before;
+    let chat_tx = transactions_begun(&owner).await - tx_before;
+    assert_eq!(chat_inputs.execution_deadline, Some(deadline));
+    assert_eq!(chat_acquires, 1);
+    assert_eq!(chat_tx, 1);
+    // 5 -> 2 SQL (guard::replay_run + folded chat_inputs_read.sql; -3 post-lock RTs).
+    assert_eq!(chat_ran.total(), 2, "{:?}", chat_ran.statements());
+    assert_eq!(
+        chat_ran.calls_containing("WITH current_source AS MATERIALIZED"),
+        1,
+        "{:?}",
+        chat_ran.statements()
+    );
+    assert_eq!(
+        chat_ran.calls_containing("SELECT durable_task_execution_deadline_at"),
+        0,
+        "{:?}",
+        chat_ran.statements()
+    );
+    assert_eq!(
+        chat_ran.calls_containing("SELECT t.id, t.title, t.status AS state"),
+        0,
+        "{:?}",
+        chat_ran.statements()
+    );
+
+    // Fresh bindings::accept (NewWork): 1 preflight tx + prepare_turns + 1 commit tx.
+    let start_op = afd_db::test_util::mint_id();
+    let start_input = valid(task_start(
+        &case,
+        &case.held.turn_id,
+        &start_op,
+        "Finish migration",
+        "Migration completes cleanly",
+        vec![statement("done")],
+    ));
+    let acq_before = pool.acquires();
+    let tx_before = transactions_begun(&owner).await;
+    let window = Window::open(&owner).await;
+    let accepted = case
+        .tasks
+        .interpret(case.run(), &start_input)
+        .await
+        .expect("fresh bindings::accept succeeds");
+    let fresh_ran = window.close().await;
+    let fresh_acquires = pool.acquires() - acq_before;
+    let fresh_tx = transactions_begun(&owner).await - tx_before;
+    assert!(!accepted.replayed);
+    assert_eq!(accepted.execution_deadline, Some(deadline));
+    // Eliminated preflight_source tx (BEGIN + guard::run + COMMIT), guard::run_scope, and execution_deadline:
+    // 16 -> 13 SQL, 6 -> 4 acquires, 3 -> 2 transactions (-5 wire RTs).
+    assert_eq!(fresh_tx, 2, "{:?}", fresh_ran.statements());
+    assert_eq!(fresh_acquires, 4, "{:?}", fresh_ran.statements());
+    assert_eq!(fresh_ran.total(), 13, "{:?}", fresh_ran.statements());
+
+    // Replay bindings::accept: 1 tx, 1 acquire, 3 -> 2 SQL (replay_run + replay).
+    let acq_before = pool.acquires();
+    let tx_before = transactions_begun(&owner).await;
+    let window = Window::open(&owner).await;
+    let replayed = case
+        .tasks
+        .interpret(case.run(), &start_input)
+        .await
+        .expect("replay bindings::accept succeeds");
+    let replay_ran = window.close().await;
+    assert!(replayed.replayed);
+    assert_eq!(replayed.execution_deadline, Some(deadline));
+    assert_eq!(pool.acquires() - acq_before, 1);
+    assert_eq!(transactions_begun(&owner).await - tx_before, 1);
+    assert_eq!(replay_ran.total(), 2, "{:?}", replay_ran.statements());
+
+    owner.close().await;
+    case.held.fixtures.cleanup().await;
+    lane.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_effects_reserve_and_issue_statement_cost() {
+    let (lane, owner) = counted_database().await;
+    let case = Case::create(&lane).await;
+    let (fresh_ran, fresh_acquires, replay_ran, replay_acquires) = Box::pin(
+        super::decisions::publication_transport::measure_publish_effect_cost(&case, &owner),
+    )
+    .await;
+
+    // Fresh publish_effect folds cursor+insert (-2 SQL), target+available (-1 SQL),
+    // retains bound_pr to drop issue_context (-1 SQL), folds issue+debit (-1 SQL),
+    // folds confirm+confirmed_durable_task (-1 SQL), and drops post-confirm read (-1 SQL, -1 acquire).
+    assert_eq!(
+        fresh_ran.calls_containing("WITH next_ordinal AS"),
+        1,
+        "{:?}",
+        fresh_ran.statements()
+    );
+    assert_eq!(
+        fresh_ran.calls_containing("WITH issued AS"),
+        1,
+        "{:?}",
+        fresh_ran.statements()
+    );
+    assert_eq!(
+        fresh_ran.calls_containing("WITH confirmed AS"),
+        1,
+        "{:?}",
+        fresh_ran.statements()
+    );
+    assert_eq!(
+        fresh_ran.calls_containing("RETURNING commit_sequence AS effect_cursor"),
+        0,
+        "{:?}",
+        fresh_ran.statements()
+    );
+    assert_eq!(
+        fresh_ran.calls_containing("WHERE e.durable_task_id = $1 AND e.operation_id = $2"),
+        1,
+        "{:?}",
+        fresh_ran.statements()
+    );
+    assert_eq!(
+        fresh_ran.calls_containing("SELECT durable_task_execution_deadline_at"),
+        0,
+        "{:?}",
+        fresh_ran.statements()
+    );
+    // Full publish_effect budget: 20 SQL statements and 6 pool acquires across
+    // reserve, GitHub session minting, issue, confirm, and final readback.
+    assert_eq!(fresh_acquires, 6, "{:?}", fresh_ran.statements());
+    assert_eq!(fresh_ran.total(), 20, "{:?}", fresh_ran.statements());
+
+    // Replay publish_effect runs reserve (guard::run + replay.sql) and read::one (guard::replay_run + one.sql).
+    assert_eq!(replay_acquires, 2, "{:?}", replay_ran.statements());
+    assert_eq!(replay_ran.total(), 4, "{:?}", replay_ran.statements());
 
     owner.close().await;
     case.held.fixtures.cleanup().await;

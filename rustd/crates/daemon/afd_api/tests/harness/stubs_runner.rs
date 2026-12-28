@@ -175,18 +175,22 @@ impl RunPlane for NoWork {
     /// Forwards to a live `RunService` when mounted, otherwise refuses.
     fn message(
         &self,
-        runner_id: &Uuid7,
-        run_id: Uuid7,
+        standing: &afd_fleet::run::Standing,
         request: &af_wire::message_verb::MessageRequest<'_>,
         channel: Option<&afd_app::slack::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<afd_outbound::Interim>> + Send {
-        Self::live_message(
+        let (live, standing, req, ch) = (
             self.live.clone(),
-            runner_id.clone(),
-            run_id,
+            standing.clone(),
             Self::owned_message(request),
             channel.cloned(),
-        )
+        );
+        async move {
+            match live {
+                Some(s) => s.message_for_standing(&standing, &req, ch.as_ref()).await,
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
     }
 
     /// Forwards to a live `RunService` when mounted, otherwise refuses with `run_not_found`.

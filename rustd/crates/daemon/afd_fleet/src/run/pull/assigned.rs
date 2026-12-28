@@ -22,16 +22,24 @@ impl RunService {
             serde_json::to_value(af_wire::run::TaggedRun::Fleet(Box::new(run)))
                 .map_err(af_core::json::Unreadable::from)
         };
-        self.run_assigned_with(
-            acquired,
-            runner_id,
-            now,
-            std::time::Instant::now(),
-            &mut af_observability::verb_span::VerbClock::untimed(),
-            &mut encode,
-        )
-        .await?
-        .transpose()
-        .map_err(crate::Error::from)
+        let mut chosen = self.clone();
+        chosen.runs =
+            chosen
+                .runs
+                .with_ticket(Some(afd_runner::capacity::choice::Ticket::from_revision(
+                    acquired.opened.host_run_version,
+                )));
+        chosen
+            .run_assigned_with(
+                acquired,
+                runner_id,
+                now,
+                std::time::Instant::now(),
+                &mut af_observability::verb_span::VerbClock::untimed(),
+                &mut encode,
+            )
+            .await?
+            .transpose()
+            .map_err(crate::Error::from)
     }
 }

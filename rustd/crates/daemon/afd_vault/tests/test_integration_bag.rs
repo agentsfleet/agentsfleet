@@ -250,3 +250,108 @@ async fn open_stored_opens_only_under_the_name_the_row_was_sealed_under() {
     assert_eq!(refused.code(), error_code::INTERNAL_OPERATION_FAILED);
     assert!(!refused.is_datastore_unavailable());
 }
+
+async fn fetch_probe_envelope(
+    conn: &mut sqlx::PgConnection,
+    workspace: &af_core::id::Uuid7,
+) -> StoredEnvelope {
+    sqlx::query_as::<_, StoredEnvelope>(
+        "SELECT dek_ciphertext, dek_nonce, dek_tag, secret_nonce, secret_ciphertext, \
+                secret_tag, kek_version \
+           FROM vault.secrets WHERE workspace_id = $1 AND key_name = $2",
+    )
+    .bind(workspace)
+    .bind("probe")
+    .fetch_one(conn)
+    .await
+    .expect("the stored probe row")
+}
+
+/// `open_stored_if_kind` validates the secret name, stored kind, and caller's
+/// allowlist before opening the envelope, emitting `secret_unplaceable_refused`
+/// on unrecognized kinds.
+#[tokio::test]
+async fn open_stored_if_kind_enforces_name_kind_and_allowlist_before_decrypt() {
+    af_core::test_util::trace::install_subscriber();
+    let lane = Lane::create().await;
+    lane.store("probe", Kind::PlatformKey, COMPLETE).await;
+    let mut connection = lane.pool.acquire().await.expect("a connection");
+
+    // Allowed kind + valid name opens the envelope.
+    let opened = lane
+        .vault
+        .open_stored_if_kind(
+            fetch_probe_envelope(&mut connection, &lane.workspace).await,
+            &lane.workspace,
+            "probe",
+            Kind::PlatformKey.as_str(),
+            |kind| kind == Kind::PlatformKey,
+        )
+        .expect("allowed kind opens")
+        .expect("secret opened");
+    assert_eq!(opened.kind, Kind::PlatformKey);
+    assert!(opened.bytes.expose().windows(3).any(|w| w == b"t-1"));
+
+    // Invalid secret name fails closed with None before decrypting.
+    let bad_name = lane
+        .vault
+        .open_stored_if_kind(
+            fetch_probe_envelope(&mut connection, &lane.workspace).await,
+            &lane.workspace,
+            "INVALID NAME!",
+            Kind::PlatformKey.as_str(),
+            |_| true,
+        )
+        .expect("invalid name is Ok(None)");
+    assert!(bad_name.is_none());
+
+    // Disallowed kind returns None before attempting AEAD decryption (even with wrong AAD name).
+    let disallowed = lane
+        .vault
+        .open_stored_if_kind(
+            fetch_probe_envelope(&mut connection, &lane.workspace).await,
+            &lane.workspace,
+            "wrong-aad-name",
+            Kind::CustomSecret.as_str(),
+            |kind| kind == Kind::PlatformKey,
+        )
+        .expect("disallowed kind must not attempt decryption");
+    assert!(disallowed.is_none());
+
+    // Unrecognized meta_kind logs `secret_unplaceable_refused` and returns None without decrypting.
+    let unplaceable = {
+        let capture = af_core::test_util::trace::Capture::install();
+        let res = lane
+            .vault
+            .open_stored_if_kind(
+                fetch_probe_envelope(&mut connection, &lane.workspace).await,
+                &lane.workspace,
+                "probe",
+                "future_kind",
+                |_| true,
+            )
+            .expect("unplaceable kind is Ok(None)");
+        let logged = capture.only("secret_unplaceable_refused");
+        assert_eq!(
+            logged.field("error_code"),
+            Some(error_code::VAULT_DATA_INVALID.as_str())
+        );
+        assert_eq!(logged.field("name"), Some("probe"));
+        assert_eq!(logged.field("stored"), Some("future_kind"));
+        res
+    };
+    assert!(unplaceable.is_none());
+
+    // Allowed kind with wrong AAD propagates the AEAD failure.
+    let aead_err = lane
+        .vault
+        .open_stored_if_kind(
+            fetch_probe_envelope(&mut connection, &lane.workspace).await,
+            &lane.workspace,
+            "another-name",
+            Kind::PlatformKey.as_str(),
+            |kind| kind == Kind::PlatformKey,
+        )
+        .expect_err("wrong AAD under allowed kind fails AEAD");
+    assert_eq!(aead_err.code(), error_code::INTERNAL_OPERATION_FAILED);
+}

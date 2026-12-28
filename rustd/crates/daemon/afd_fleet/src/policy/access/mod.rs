@@ -66,6 +66,16 @@ impl Restrictions {
         }
     }
 
+    /// Records one stored `(resource_namespace, resource_name)` restriction,
+    /// ignoring unrecognized namespaces.
+    pub(crate) fn insert(&mut self, resource_namespace: &str, resource_name: String) {
+        if resource_namespace == namespace::VAULT {
+            self.vault.insert(resource_name);
+        } else if resource_namespace == namespace::MCP {
+            self.mcp.insert(resource_name);
+        }
+    }
+
     /// Reads all active restrictions for `fleet` on the caller's connection.
     ///
     /// # Errors
@@ -76,16 +86,11 @@ impl Restrictions {
             .fetch_all(connection)
             .await
             .map_err(query(CONTEXT_RESTRICTIONS))?;
-        let mut vault = BTreeSet::new();
-        let mut mcp = BTreeSet::new();
+        let mut restrictions = Self::default();
         for row in rows {
-            if row.resource_namespace == namespace::VAULT {
-                vault.insert(row.resource_name);
-            } else if row.resource_namespace == namespace::MCP {
-                mcp.insert(row.resource_name);
-            }
+            restrictions.insert(&row.resource_namespace, row.resource_name);
         }
-        Ok(Self { vault, mcp })
+        Ok(restrictions)
     }
 
     /// Whether the vault resource (connected app or static secret) `name` is restricted.
@@ -142,6 +147,11 @@ pub struct CheckoutRepo {
 pub struct CheckoutRepositories(Vec<CheckoutRepo>);
 
 impl CheckoutRepositories {
+    /// Appends one configured checkout repository row in deterministic order.
+    pub(crate) fn push(&mut self, repo: CheckoutRepo) {
+        self.0.push(repo);
+    }
+
     /// Reads configured checkout repositories for `fleet`.
     ///
     /// # Errors

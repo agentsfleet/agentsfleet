@@ -20,6 +20,8 @@ mod webhook_registration;
 #[path = "webhook_registration_edges.rs"]
 mod webhook_registration_edges;
 
+#[path = "test_integration_catalogue_cost.rs"]
+mod test_integration_catalogue_cost;
 mod test_integration_connect_roundtrip;
 mod test_integration_mcp_servers;
 #[path = "test_integration_oauth_nonces.rs"]

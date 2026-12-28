@@ -16,6 +16,9 @@ use crate::{
     types::SavedFleet,
 };
 
+#[path = "read_detail.rs"]
+mod detail;
+
 /// [`sql::LOCKED`]'s row, by column name.
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct Stored {
@@ -28,14 +31,14 @@ pub(super) struct Stored {
     pub(super) package_domains: bool,
     pub(super) resource_version: i64,
     #[sqlx(try_from = "StoredInstant")]
-    created_at: Timestamp,
+    pub(super) created_at: Timestamp,
     #[sqlx(try_from = "StoredInstant")]
-    updated_at: Timestamp,
-    memory_reads_workspace: bool,
-    memory_publishes_workspace: bool,
-    events_processed: i64,
-    budget_used_nanos: i64,
-    pending_approvals: i64,
+    pub(super) updated_at: Timestamp,
+    pub(super) memory_reads_workspace: bool,
+    pub(super) memory_publishes_workspace: bool,
+    pub(super) events_processed: i64,
+    pub(super) budget_used_nanos: i64,
+    pub(super) pending_approvals: i64,
 }
 
 impl Stored {
@@ -66,17 +69,14 @@ impl Creations {
     pub async fn read(&self, access: Access<'_>, fleet: &Uuid7) -> Result<SavedFleet> {
         let mut connection = self.database.acquire().await?;
         person::unlocked(&mut connection, access).await?;
-        let row = stored(&mut connection, access.workspace, fleet).await?;
-        let triggers = afd_ingress::trigger::list(&mut connection, access.workspace, fleet).await?;
-        let access_restrictions =
-            afd_approval::AccessRestrictions::list_in(&mut connection, access.workspace, fleet)
-                .await?
-                .ok_or(ErrorKind::NotFound)?;
-        let repositories =
-            afd_approval::FleetRepositories::list_in(&mut connection, access.workspace, fleet)
-                .await?
-                .ok_or(ErrorKind::NotFound)?;
-        project(row, triggers, access_restrictions, repositories)
+        let detail = detail::fetch(&mut connection, access.workspace, fleet).await?;
+        drop(connection);
+        project(
+            detail.fleet,
+            detail.triggers,
+            detail.access_restrictions,
+            detail.repositories,
+        )
     }
 }
 

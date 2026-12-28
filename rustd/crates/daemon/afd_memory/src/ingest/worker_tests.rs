@@ -193,16 +193,16 @@ fn delay_from_secs_handles_absent_non_positive_non_finite_and_positive_values() 
 }
 
 #[tokio::test]
-async fn probe_idle_withdraws_unsaved_gauge_when_database_is_unreachable() {
+async fn process_once_withdraws_unsaved_gauge_when_database_is_unreachable() {
     let worker = IngestWorker::new(
         afd_db::test_util::unreachable_db(),
         Arc::new(NoopBackend),
         Arc::new(Notify::new()),
     );
     let err = worker
-        .probe_idle(af_core::clock::now())
+        .process_once(af_core::clock::now())
         .await
-        .expect_err("unreachable db fails idle probe");
+        .expect_err("unreachable db fails process_once");
     assert_eq!(err.code(), af_core::error_code::INTERNAL_DB_UNAVAILABLE);
 }
 

@@ -1,6 +1,7 @@
 //! Every run reads the same owner-scoped persisted model metadata.
 
 mod resolve;
+mod sql;
 
 use crate::error::Result;
 use af_core::id::Uuid7;

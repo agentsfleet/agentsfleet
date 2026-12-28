@@ -7,7 +7,9 @@
 use std::borrow::Cow;
 
 use af_core::id::Uuid7;
-use af_wire::memory::{LOAD_SHARED_BYTES, LOAD_WINDOW_BYTES, MemoryLoadResponse, SharedMemory};
+use af_wire::memory::{
+    LOAD_SHARED_BYTES, LOAD_WINDOW_BYTES, MemoryDelta, MemoryLoadResponse, SharedMemory,
+};
 use afd_api_wire::fleet::MemoryAccess;
 use afd_db::Db;
 use sqlx::PgConnection;
@@ -15,7 +17,7 @@ use sqlx::PgConnection;
 use crate::access::Access;
 use crate::error::Result;
 use crate::memories::Memories;
-use crate::postgres::PgStore;
+use crate::postgres::{PgStore, WindowEntry};
 use crate::record::{Owner, Record};
 use crate::window::{self, Window};
 
@@ -69,22 +71,18 @@ impl Memories {
     ) -> Result<MemoryLoadResponse<'static>> {
         let owner = Owner { workspace, fleet };
         let entries = PgStore::window_named_on(connection, owner, grants.read).await?;
-        let mut own = Vec::new();
-        let mut shared = Vec::new();
-        for entry in entries {
-            if entry.record.written_by(fleet) {
-                own.push(entry.record);
-            } else {
-                shared.push(SharedMemory {
-                    writer_fleet_name: Cow::Owned(entry.writer_fleet_name),
-                    writer_fleet_id: Cow::Owned(entry.record.fleet.as_str().to_owned()),
-                    updated_at: entry.record.updated_at,
-                    key: Cow::Owned(entry.record.key),
-                    content: Cow::Owned(entry.record.content),
-                    category: Cow::Owned(entry.record.category),
-                });
-            }
-        }
+        Ok(Self::assemble_window(fleet, grants, entries))
+    }
+
+    /// Assembles ordered `memory.window(...)` entries into a run's [`MemoryLoadResponse`],
+    /// enforcing [`LOAD_WINDOW_BYTES`], [`LOAD_SHARED_BYTES`], and emitting [`EVENT_LOADED`].
+    #[must_use]
+    pub fn assemble_window(
+        fleet: &Uuid7,
+        grants: MemoryAccess,
+        entries: Vec<WindowEntry>,
+    ) -> MemoryLoadResponse<'static> {
+        let (own, mut shared) = partition_window_entries(fleet, entries);
         let held = own.len();
         let Window { kept, dropped } = window::select(
             own.into_iter().map(Record::into_delta).collect(),
@@ -94,35 +92,68 @@ impl Memories {
             shared.iter().map(SharedMemory::bytes),
             LOAD_SHARED_BYTES,
         ));
-
-        // Hoisted for the `log` bridge's duplicated field expressions. The
-        // content is never logged — only the tallies and the scope.
-        let fleet_id = fleet.as_str();
-        let (loaded, dropped_count) = (kept.len(), dropped.len());
-        let dropped_bytes = window::total_bytes(&dropped);
-        let shared_count = shared.len();
-        {
-            let (dropped, shared, event, message) = (
-                &dropped_count,
-                &shared_count,
-                &EVENT_LOADED,
-                format_args!("a run was seeded with its memory window; the rest stays durable"),
-            );
-            tracing::debug!(
-                message,
-                fleet_id,
-                held,
-                loaded,
-                dropped,
-                dropped_bytes,
-                shared,
-                event
-            );
-        };
-        Ok(MemoryLoadResponse {
+        log_window_loaded(fleet, held, kept.len(), &dropped, shared.len());
+        MemoryLoadResponse {
             memory: kept,
             shared,
             publish: grants.publish,
-        })
+        }
     }
 }
+
+fn partition_window_entries(
+    fleet: &Uuid7,
+    entries: Vec<WindowEntry>,
+) -> (Vec<Record>, Vec<SharedMemory<'static>>) {
+    let mut own = Vec::new();
+    let mut shared = Vec::new();
+    for entry in entries {
+        if entry.record.written_by(fleet) {
+            own.push(entry.record);
+        } else {
+            shared.push(SharedMemory {
+                writer_fleet_name: Cow::Owned(entry.writer_fleet_name),
+                writer_fleet_id: Cow::Owned(entry.record.fleet.as_str().to_owned()),
+                updated_at: entry.record.updated_at,
+                key: Cow::Owned(entry.record.key),
+                content: Cow::Owned(entry.record.content),
+                category: Cow::Owned(entry.record.category),
+            });
+        }
+    }
+    (own, shared)
+}
+
+fn log_window_loaded(
+    fleet: &Uuid7,
+    held: usize,
+    loaded: usize,
+    dropped_entries: &[MemoryDelta<'_>],
+    shared_count: usize,
+) {
+    // Hoisted for the `log` bridge's duplicated field expressions. The
+    // content is never logged — only the tallies and the scope.
+    let fleet_id = fleet.as_str();
+    let dropped_count = dropped_entries.len();
+    let dropped_bytes = window::total_bytes(dropped_entries);
+    let (dropped, shared, event, message) = (
+        &dropped_count,
+        &shared_count,
+        &EVENT_LOADED,
+        format_args!("a run was seeded with its memory window; the rest stays durable"),
+    );
+    tracing::debug!(
+        message,
+        fleet_id,
+        held,
+        loaded,
+        dropped,
+        dropped_bytes,
+        shared,
+        event
+    );
+}
+
+#[cfg(test)]
+#[path = "assemble_window_tests.rs"]
+mod tests;

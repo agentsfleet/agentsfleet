@@ -90,7 +90,6 @@ pub struct PoolConfig {
     connect_timeout: Duration,
     idle_timeout: Duration,
     max_lifetime: Duration,
-    ping_after_idle: Duration,
 }
 
 impl PoolConfig {
@@ -124,7 +123,6 @@ impl PoolConfig {
             connect_timeout: Duration::from_millis(settings.connect_timeout_ms),
             idle_timeout: Duration::from_secs(settings.idle_timeout_seconds),
             max_lifetime: Duration::from_secs(settings.max_lifetime_seconds),
-            ping_after_idle: Duration::from_millis(settings.ping_after_idle_ms),
         })
     }
 
@@ -170,12 +168,6 @@ impl PoolConfig {
     #[must_use]
     pub const fn max_lifetime(&self) -> Duration {
         self.max_lifetime
-    }
-
-    /// Minimum idle interval before a checkout tests the connection.
-    #[must_use]
-    pub const fn ping_after_idle(&self) -> Duration {
-        self.ping_after_idle
     }
 
     /// The TLS posture this role resolved to, spelled as a connection URL

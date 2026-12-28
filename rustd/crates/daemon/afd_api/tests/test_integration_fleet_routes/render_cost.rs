@@ -129,8 +129,48 @@ async fn fleet_read_uses_one_pool_checkout_for_creations_read() {
     assert_eq!(
         acquires,
         2,
-        "GET /fleets/{{id}} should take 1 checkout for Creations::read + 1 for schedules() (total_sql={})",
-        ran.total()
+        "GET /fleets/{{id}} should take 1 checkout for Creations::read + 1 for schedules() (total_sql={}, stmts={:?})",
+        ran.total(),
+        ran.statements()
+    );
+    assert_eq!(
+        ran.total(),
+        3,
+        "GET /fleets/{{id}} with stub ownership should run PERSON_READ + 1 UNION ALL fleet detail + 1 schedules (stmts={:?})",
+        ran.statements()
+    );
+
+    // With live ownership (production path), workspace membership is already verified
+    // so the handler runs only 2 SQL queries (1 UNION ALL fleet detail + 1 schedules)
+    // plus 1 ownership lookup = 3 total SQL.
+    let scopes = afd_auth::scope::ScopeSet::from_scopes(&afd_auth::scope::Scope::ALL);
+    let live_router = crate::harness::Fleet::live(f.db.clone(), f.owner.as_str(), scopes)
+        .at(af_core::clock::now())
+        .with_live_ownership()
+        .with_dashboard_holding(f.owner.as_str(), scopes)
+        .router();
+    let live_acquires_before = f.db.acquires();
+    let live_window = Window::open(&owner).await;
+    let live_resp = send(
+        &live_router,
+        Method::GET,
+        &f.fleet(&fleet_id),
+        Some(SESSION),
+        "",
+    )
+    .await;
+    let live_ran = live_window.close().await;
+    let live_acquires = f.db.acquires() - live_acquires_before;
+    assert_eq!(live_resp.status(), StatusCode::OK);
+    assert_eq!(
+        live_acquires, 3,
+        "live-ownership GET /fleets/{{id}} takes 1 ownership + 1 Creations::read + 1 schedules"
+    );
+    assert_eq!(
+        live_ran.total(),
+        3,
+        "live-ownership GET /fleets/{{id}} runs 1 ownership + 1 UNION ALL detail + 1 schedules (stmts={:?})",
+        live_ran.statements()
     );
 
     owner.close().await;

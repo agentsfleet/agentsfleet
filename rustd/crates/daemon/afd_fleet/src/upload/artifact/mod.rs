@@ -39,9 +39,25 @@ struct Binding {
     bucket_reference: Option<String>,
 }
 
-impl Binding {
+#[derive(sqlx::FromRow)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "sqlx FromRow mirrors the SQL artifact state predicate columns"
+)]
+struct ArtifactState {
+    preparing: bool,
+    received_bytes: i64,
+    ready: bool,
+    interrupted: bool,
+    cancelled: bool,
+    expired: bool,
+}
+
+impl ArtifactState {
     fn progress(&self) -> Result<Progress> {
-        let state = if self.stored_at.is_some() {
+        let state = if self.preparing {
+            State::Preparing
+        } else if self.ready {
             State::Ready
         } else if self.cancelled {
             State::Cancelled
@@ -56,6 +72,20 @@ impl Binding {
             received_bytes: count(self.received_bytes)?,
             state,
         })
+    }
+}
+
+impl Binding {
+    fn progress(&self) -> Result<Progress> {
+        ArtifactState {
+            preparing: false,
+            received_bytes: self.received_bytes,
+            ready: self.stored_at.is_some(),
+            interrupted: self.interrupted,
+            cancelled: self.cancelled,
+            expired: self.expired,
+        }
+        .progress()
     }
 }
 
@@ -110,51 +140,52 @@ impl Uploads {
     ) -> Result<Progress> {
         let fence = i64::try_from(input.fencing_token).map_err(|_invalid| stale_fence())?;
         let slot = i64::try_from(input.slot).map_err(|_invalid| stale_fence())?;
-        if matches!(input.action, Action::Probe) {
-            // A concurrent scan can see a sealed file just before its report commits.
-            let preparing: bool = sqlx::query_scalar(include_str!("../sql/preparing_artifact.sql"))
-                .bind(run)
-                .bind(runner)
-                .bind(fence)
-                .fetch_one(&mut *self.database.acquire().await?)
-                .await
-                .map_err(query("check report in flight"))?;
-            if preparing {
-                return Ok(Progress {
-                    received_bytes: 0,
-                    state: State::Preparing,
-                });
-            }
-        }
-        let row: Option<Binding> = sqlx::query_as(include_str!("../sql/artifact_transfer.sql"))
-            .bind(run)
-            .bind(runner)
-            .bind(fence)
-            .bind(slot)
-            .fetch_optional(&mut *self.database.acquire().await?)
-            .await
-            .map_err(query("authorize generated file"))?;
-        let Some(file) = row else {
-            return Err(stale_fence());
-        };
-        let current = file.progress()?;
         match input.action {
-            Action::Append(offset) if matches!(current.state, State::Ready | State::Uploading) => {
-                self.append(&file, current, offset, data).await
+            Action::Probe => {
+                // A concurrent scan can see a sealed file just before its report commits.
+                let row: Option<ArtifactState> =
+                    sqlx::query_as(include_str!("../sql/probe_artifact.sql"))
+                        .bind(run)
+                        .bind(runner)
+                        .bind(fence)
+                        .bind(slot)
+                        .fetch_optional(&mut *self.database.acquire().await?)
+                        .await
+                        .map_err(query("probe generated file"))?;
+                row.ok_or_else(stale_fence)?.progress()
             }
-            Action::Interrupt if current.state == State::Uploading => {
-                sqlx::query(include_str!("../sql/interrupt_artifact.sql"))
-                    .bind(&file.id)
-                    .bind(file.received_bytes)
-                    .execute(&mut *self.database.acquire().await?)
-                    .await
-                    .map_err(query("pause generated file"))?;
-                Ok(Progress {
-                    state: State::Interrupted,
-                    ..current
-                })
+            Action::Interrupt => {
+                let row: Option<ArtifactState> =
+                    sqlx::query_as(include_str!("../sql/interrupt_artifact.sql"))
+                        .bind(run)
+                        .bind(runner)
+                        .bind(fence)
+                        .bind(slot)
+                        .fetch_optional(&mut *self.database.acquire().await?)
+                        .await
+                        .map_err(query("pause generated file"))?;
+                row.ok_or_else(stale_fence)?.progress()
             }
-            _ => Ok(current),
+            Action::Append(offset) => {
+                let row: Option<Binding> =
+                    sqlx::query_as(include_str!("../sql/artifact_transfer.sql"))
+                        .bind(run)
+                        .bind(runner)
+                        .bind(fence)
+                        .bind(slot)
+                        .fetch_optional(&mut *self.database.acquire().await?)
+                        .await
+                        .map_err(query("authorize generated file"))?;
+                let Some(file) = row else {
+                    return Err(stale_fence());
+                };
+                let current = file.progress()?;
+                if matches!(current.state, State::Ready | State::Uploading) {
+                    self.append(&file, current, offset, data).await
+                } else {
+                    Ok(current)
+                }
+            }
         }
     }
 

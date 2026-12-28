@@ -96,6 +96,12 @@ async fn ordinary_notifications<F: Future<Output = Result<Probe>>>(
             continue;
         }
         registry.notify_fold_waits(&wake.take_fold_fleets());
+        if registry
+            .candidates(&HashSet::new(), &HashSet::new())
+            .is_empty()
+        {
+            continue;
+        }
         let idle = match pending(registry.runners()).await {
             Ok(Probe::Waiting(runners)) => runners,
             Ok(Probe::Nothing) => continue,

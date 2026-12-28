@@ -9,7 +9,9 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use afd_credential::secrets::{AppCredentials, Supply};
-use afd_vault::{Kind, SecretSummary};
+use afd_vault::Kind;
+#[cfg(test)]
+use afd_vault::SecretSummary;
 
 use crate::policy::access::Restrictions;
 
@@ -45,22 +47,81 @@ pub(in crate::run) fn hosted_mcp_allowed(
         .collect()
 }
 
+/// Non-secret workspace vault metadata projected for run delivery selection.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct WorkspaceSecret {
+    pub(super) name: String,
+    pub(super) kind: Option<Kind>,
+    pub(super) host: Option<String>,
+}
+
+impl WorkspaceSecret {
+    pub(super) fn from_projection(
+        name: String,
+        meta_kind: Option<&str>,
+        meta_host: Option<String>,
+    ) -> Self {
+        let kind = meta_kind.and_then(Kind::parse);
+        let host = if kind == Some(Kind::CustomSecret) {
+            meta_host
+        } else {
+            None
+        };
+        Self { name, kind, host }
+    }
+}
+
+pub(super) trait SecretEntry {
+    fn name(&self) -> &str;
+    fn kind(&self) -> Option<Kind>;
+    fn host(&self) -> Option<&str>;
+}
+
+impl SecretEntry for WorkspaceSecret {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn kind(&self) -> Option<Kind> {
+        self.kind
+    }
+
+    fn host(&self) -> Option<&str> {
+        self.host.as_deref()
+    }
+}
+
+#[cfg(test)]
+impl SecretEntry for SecretSummary {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn kind(&self) -> Option<Kind> {
+        Self::kind(self)
+    }
+
+    fn host(&self) -> Option<&str> {
+        Self::host(self)
+    }
+}
+
 /// Selects deliverable workspace `custom_secret` names by explicit stored [`Kind`],
 /// excluding active per-fleet `restrictions`.
-pub(super) fn collect_workspace_secret_names<'a>(
+pub(super) fn collect_workspace_secret_names<'a, E: SecretEntry>(
     restrictions: &Restrictions,
-    vault_entries: &'a [SecretSummary],
+    vault_entries: &'a [E],
 ) -> Vec<&'a str> {
     let mut names: Vec<&'a str> = Vec::new();
     for entry in vault_entries {
-        if restrictions.is_vault_restricted(&entry.name) {
+        if restrictions.is_vault_restricted(entry.name()) {
             continue;
         }
         if entry.kind() == Some(Kind::CustomSecret)
             && entry.host().is_some()
-            && !names.contains(&entry.name.as_str())
+            && !names.contains(&entry.name())
         {
-            names.push(entry.name.as_str());
+            names.push(entry.name());
         }
     }
     names

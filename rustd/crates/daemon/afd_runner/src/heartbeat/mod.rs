@@ -205,14 +205,14 @@ impl Runners {
         closing: bool,
         has_parked: bool,
     ) -> Vec<String> {
-        let skip_parks = !has_parked && parked.is_none_or(|list| parked::fleets(list).is_empty());
-        if skip_parks {
+        let listed = parked.map_or_default(parked::fleets);
+        if !has_parked && listed.is_empty() {
             Vec::new()
         } else {
             parked::reconcile(
                 connection,
                 runner,
-                parked,
+                &listed,
                 closing,
                 self.heartbeat_interval(),
             )

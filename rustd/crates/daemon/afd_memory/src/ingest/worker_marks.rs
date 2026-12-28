@@ -8,7 +8,7 @@ use jiff::Timestamp;
 
 use af_observability::metrics::label::memory::MemoryOperation;
 
-use super::{ClaimedJob, IngestWorker};
+use super::{ClaimedJob, ClaimedOrIdle, IngestWorker};
 use crate::access::Directory;
 use crate::backend::{BackendError, ScrubbedTurn, log_degraded};
 use crate::error::{self, Result};
@@ -140,7 +140,15 @@ impl IngestWorker {
         Ok(u64::try_from(waiting).unwrap_or_default())
     }
 
-    pub(super) async fn mark_completed(&self, job: &ClaimedJob, now: Timestamp) -> Result<bool> {
+    /// Completes `job` and, when `fetch_next` is true, sequentially claims the
+    /// next due job (or probes when idle) inside the same transaction so a
+    /// `tell_forgotten` put-back from `complete.sql` is visible to `claim.sql`.
+    pub(super) async fn complete_and_next(
+        &self,
+        job: &ClaimedJob,
+        now: Timestamp,
+        fetch_next: bool,
+    ) -> Result<(bool, Option<ClaimedOrIdle>)> {
         const CONTEXT: &str = "complete memory ingest job";
         let mut tx = self.begin_job_tx(CONTEXT).await?;
         let saved: Option<bool> = sqlx::query_scalar(sql::COMPLETE)
@@ -150,8 +158,36 @@ impl IngestWorker {
             .fetch_optional(&mut *tx)
             .await
             .map_err(error::query(CONTEXT))?;
+        let next = if fetch_next {
+            Some(self.claim_or_probe_on(&mut tx, now, CONTEXT).await?)
+        } else {
+            None
+        };
         tx.commit().await.map_err(error::query(CONTEXT))?;
-        Ok(saved.unwrap_or(false))
+        Ok((saved.unwrap_or(false), next))
+    }
+
+    /// Releases an unused claim fetched during `complete_and_next` when
+    /// shutdown cancellation arrived before the next loop iteration started,
+    /// so another replica can claim it immediately instead of waiting out the
+    /// claim hold.
+    pub(super) async fn release_unused_claim(&self, job: &ClaimedJob, now: Timestamp) {
+        if let Err(err) = self
+            .update_job(
+                sql::RELEASE_CLAIM,
+                &job.id,
+                job.claimed_at,
+                Some(now),
+                None,
+                None,
+            )
+            .await
+        {
+            let af_core::error_code::Logged { error_code, reason } =
+                af_core::error_code::Coded::logged(&err);
+            let event = "memory_ingest_release_claim_failed";
+            tracing::warn!(error_code, reason, event);
+        }
     }
 
     async fn mark_retry(
@@ -258,5 +294,41 @@ mod tests {
         assert_eq!(backoff(20), MAX_BACKOFF);
         assert!(backoff(20) <= Duration::from_mins(5));
         assert_eq!(backoff(-1), FIRST_BACKOFF, "no attempt was ever counted");
+    }
+
+    #[tokio::test]
+    async fn release_unused_claim_logs_warning_and_returns_on_db_error() {
+        let capture = af_core::test_util::trace::Capture::install();
+        let now = Timestamp::constant(1_766_000_000, 0);
+        let id = afd_db::test_util::mint_id();
+        let job = ClaimedJob {
+            id: id.clone(),
+            fleet_id: id.clone(),
+            workspace_id: id,
+            payload_json: "{}".to_owned(),
+            attempt_count: 0,
+            claimed_at: jiff_sqlx::ToSqlx::to_sqlx(now),
+            created_at: jiff_sqlx::ToSqlx::to_sqlx(now),
+        };
+        let db = afd_db::test_util::unreachable_db();
+        let store = crate::PgStore::new(db.clone(), af_crypto::entropy::Entropy::new());
+        let worker = IngestWorker::new(
+            db,
+            std::sync::Arc::new(crate::backend::pg_text::PgTextBackend::new(store)),
+            std::sync::Arc::new(tokio::sync::Notify::new()),
+        );
+        worker.release_unused_claim(&job, now).await;
+        let logged = capture.events();
+        let matched = logged
+            .iter()
+            .find(|event| event.field("event") == Some("memory_ingest_release_claim_failed"));
+        assert!(
+            matched.is_some(),
+            "expected release-claim failure warning: {logged:?}"
+        );
+        if let Some(event) = matched {
+            assert!(event.field("error_code").is_some_and(|v| !v.is_empty()));
+            assert!(event.field("reason").is_some_and(|v| !v.is_empty()));
+        }
     }
 }
