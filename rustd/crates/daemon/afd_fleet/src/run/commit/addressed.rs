@@ -2,11 +2,13 @@
 //! This turn carries no reply destination. The fleets can continue explicitly.
 
 use af_core::id::Uuid7;
+use af_validate::TEXT_MAX_CHARS;
 use af_wire::turn::{FleetSteerBody, TurnKind};
 use afd_state::FleetStatus;
 use afd_turns::view::{FleetSteered, Steer};
 use afd_turns::{IncomingTurn, Key, Producer, Reply};
 use sqlx::PgConnection;
+use std::borrow::Cow;
 
 use super::{CONTEXT_COMMIT, Result, Runs, TerminalReport, query};
 
@@ -71,7 +73,7 @@ impl Destination {
     ) -> Result<Option<Queued>> {
         let run = report.run;
         let body = FleetSteerBody::new(
-            report.outcome.response_text,
+            &reply_text(report.outcome.response_text),
             run.fleet_id.as_str(),
             &self.sender_name,
             run.turn_id.as_str(),
@@ -102,5 +104,35 @@ impl Destination {
             },
             message: body.message.into_owned(),
         }))
+    }
+}
+
+/// Keep the full report on the recipient. Its copy is subject to the same
+/// text limit as an explicit fleet steer, before adding the sender line.
+fn reply_text(answer: &str) -> Cow<'_, str> {
+    const NOTICE: &str = "\n[Excerpt. Open the sending fleet for the full answer.]";
+    if answer.len() <= TEXT_MAX_CHARS || answer.chars().count() <= TEXT_MAX_CHARS {
+        return Cow::Borrowed(answer);
+    }
+    let mut excerpt: String = answer
+        .chars()
+        .take(TEXT_MAX_CHARS.saturating_sub(NOTICE.len()))
+        .collect();
+    excerpt.push_str(NOTICE);
+    Cow::Owned(excerpt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cow, TEXT_MAX_CHARS, reply_text};
+
+    #[test]
+    fn returns_full_unicode_answers_up_to_the_steer_limit() {
+        let mut text = "🦉".repeat(TEXT_MAX_CHARS);
+        assert!(matches!(reply_text(&text), Cow::Borrowed(_)));
+        text.push('!');
+        let excerpt = reply_text(&text);
+        assert_eq!(excerpt.chars().count(), TEXT_MAX_CHARS);
+        assert!(excerpt.ends_with("full answer.]"));
     }
 }
