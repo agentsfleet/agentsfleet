@@ -152,13 +152,21 @@ impl Runs {
             return Ok(Err(Refused::Task));
         };
         transaction.commit().await.map_err(query(CONTEXT_ISSUE))?;
+        let reap_at = expires_at.min(acquired.held_until);
+        let wake_timers = afd_cron::TimerStore::arm_system_timer_on(
+            &mut connection,
+            self.entropy(),
+            afd_cron::TimerType::ExpiryReaper,
+            reap_at,
+        )
+        .await;
+        drop(connection);
         self.record_issued_run(
             runner_id,
             &run_id,
             acquired,
             decision.as_deref(),
-            task.is_some(),
-            expires_at,
+            wake_timers,
         )
         .await;
         Ok(Ok(Issued {
@@ -195,13 +203,10 @@ impl Runs {
         run_id: &Uuid7,
         acquired: &Acquired,
         decision: Option<&DecisionAssignment>,
-        has_task: bool,
-        expires_at: Timestamp,
+        wake_timers: bool,
     ) {
-        if has_task || self.active_connection().is_none() {
-            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
-                .arm_system_timer(afd_cron::TimerType::ExpiryReaper, expires_at)
-                .await;
+        if wake_timers {
+            afd_cron::TimerStore::publish_wake(&self.streams()).await;
         }
         runner_runs::acquired(runner_id);
         record_issued(run_id, runner_id, acquired, decision);

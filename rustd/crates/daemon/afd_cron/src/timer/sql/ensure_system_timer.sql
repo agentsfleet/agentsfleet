@@ -19,3 +19,4 @@ DO UPDATE SET
         ELSE 0
     END,
     updated_at = now()
+RETURNING (old.fire_at IS NULL OR new.fire_at < old.fire_at) AS wake

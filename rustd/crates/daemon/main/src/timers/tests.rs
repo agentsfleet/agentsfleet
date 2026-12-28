@@ -1,4 +1,4 @@
-//! Unit tests for `DaemonTimerHandler`, expiry pre-probe decisions, and boot retry paths.
+//! Unit tests for `DaemonTimerHandler`, run-only expiry pre-probe decisions, and boot retry paths.
 #![expect(
     clippy::expect_used,
     reason = "test module: unmet fixture setup preconditions fail loudly"
@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use af_core::{clock, test_util::trace::Capture};
+use af_core::{clock, error_code, test_util::trace::Capture};
 use af_crypto::{entropy::Entropy, secret::Kek};
 use afd_bus::wake::Wake;
 use afd_credential::credential::{Broker, Vendors, platform::Platform};
@@ -19,9 +19,7 @@ use afd_gateway::{FrameCeilings, Gateway, GatewayDependencies, RecoverySettings}
 use afd_runner::{ExpirySnapshot, Runners};
 use afd_turns::Turns;
 
-use super::expiry::{
-    ExpiryProbe, ExpiryWindow, PreProbeDecision, SideProbe, min_optional_timestamp,
-};
+use super::expiry::RunProbe;
 use super::{DaemonTimerHandler, SYSTEM_RETRY_BACKOFF, arm_or_retry_at_boot, next_system_outcome};
 
 pub(super) fn offline_run_service(database: &afd_db::Db, runs: &Runs) -> RunService {
@@ -138,7 +136,6 @@ async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_tim
     }
     let events = capture.events();
     for expected in [
-        "timer_connection_next_expiry_failed",
         "timer_run_next_expiry_failed",
         "timer_connection_expiry_reaper_failed",
         "timer_expiry_reaper_failed",
@@ -186,112 +183,77 @@ fn next_system_outcome_honors_error_backoff_and_rearm_floor() {
 }
 
 #[test]
-fn min_optional_timestamp_picks_earliest_present_instant() {
-    let early = clock::now();
-    let late = clock::after(early, Duration::from_secs(60));
-    assert_eq!(min_optional_timestamp(Some(early), Some(late)), Some(early));
-    assert_eq!(min_optional_timestamp(Some(late), None), Some(late));
-    assert_eq!(min_optional_timestamp(None, Some(early)), Some(early));
-    assert_eq!(min_optional_timestamp(None, None), None);
-}
-
-#[test]
-fn expiry_window_healthy_and_empty_take_fast_path() {
+fn run_probe_healthy_and_empty_skip_reap() {
     let checked = clock::now();
     let soon = clock::after(checked, Duration::from_secs(15));
-    let later = clock::after(checked, Duration::from_secs(45));
 
-    let healthy = ExpiryWindow {
-        connections: SideProbe::Ready(ExpirySnapshot {
-            earliest: Some(later),
-            checked_at: checked,
-        }),
-        runs: SideProbe::Ready(ExpirySnapshot {
-            earliest: Some(soon),
-            checked_at: checked,
-        }),
+    let healthy = ExpirySnapshot {
+        earliest: Some(soon),
+        checked_at: checked,
     };
-    assert_eq!(healthy.decision(), PreProbeDecision::SkipReap(Some(soon)));
-    assert!(!healthy.has_failure());
-    assert_eq!(healthy.into_probe(), ExpiryProbe::Next(Some(soon)));
-    assert!(!healthy.connections.needs_reap());
-    assert!(!healthy.runs.needs_reap());
+    assert_eq!(
+        RunProbe::from_result(Ok(&healthy)),
+        RunProbe::SkipReap(Some(soon))
+    );
 
-    let empty = ExpiryWindow {
-        connections: SideProbe::Ready(ExpirySnapshot {
-            earliest: None,
-            checked_at: checked,
-        }),
-        runs: SideProbe::Ready(ExpirySnapshot {
-            earliest: None,
-            checked_at: checked,
-        }),
+    let empty = ExpirySnapshot {
+        earliest: None,
+        checked_at: checked,
     };
-    assert_eq!(empty.decision(), PreProbeDecision::SkipReap(None));
-    assert_eq!(empty.into_probe(), ExpiryProbe::Next(None));
+    assert_eq!(RunProbe::from_result(Ok(&empty)), RunProbe::SkipReap(None));
 }
 
 #[test]
-fn expiry_window_inclusive_boundary_and_overdue_trigger_reap() {
+fn run_probe_inclusive_boundary_and_overdue_trigger_reap() {
     let checked = clock::now();
-    let later = clock::after(checked, Duration::from_secs(45));
     let past = clock::before(checked, Duration::from_secs(1));
-    let healthy_side = SideProbe::Ready(ExpirySnapshot {
-        earliest: Some(later),
-        checked_at: checked,
-    });
 
     // Exact equality (`earliest == checked_at`) must trigger reaping so closed-connection
     // runs (whose SQL probe returns `statement_timestamp()`) are never missed.
-    let run_at_boundary = ExpiryWindow {
-        connections: healthy_side,
-        runs: SideProbe::Ready(ExpirySnapshot {
-            earliest: Some(checked),
-            checked_at: checked,
-        }),
+    let at_boundary = ExpirySnapshot {
+        earliest: Some(checked),
+        checked_at: checked,
     };
-    assert_eq!(run_at_boundary.decision(), PreProbeDecision::Reap);
-    assert!(!run_at_boundary.connections.needs_reap() && run_at_boundary.runs.needs_reap());
+    assert_eq!(
+        RunProbe::from_result(Ok(&at_boundary)),
+        RunProbe::Reap {
+            probe_failed: false
+        }
+    );
 
-    let conn_overdue = ExpiryWindow {
-        connections: SideProbe::Ready(ExpirySnapshot {
-            earliest: Some(past),
-            checked_at: checked,
-        }),
-        runs: SideProbe::Ready(ExpirySnapshot {
-            earliest: None,
-            checked_at: checked,
-        }),
+    let overdue = ExpirySnapshot {
+        earliest: Some(past),
+        checked_at: checked,
     };
-    assert_eq!(conn_overdue.decision(), PreProbeDecision::Reap);
-    assert!(conn_overdue.connections.needs_reap() && !conn_overdue.runs.needs_reap());
+    assert_eq!(
+        RunProbe::from_result(Ok(&overdue)),
+        RunProbe::Reap {
+            probe_failed: false
+        }
+    );
 }
 
-#[test]
-fn expiry_window_probe_failures_trigger_reap() {
-    let checked = clock::now();
-    let healthy_side = SideProbe::Ready(ExpirySnapshot {
-        earliest: Some(clock::after(checked, Duration::from_secs(45))),
-        checked_at: checked,
-    });
-
-    let conn_failed = ExpiryWindow {
-        connections: SideProbe::Failed,
-        runs: healthy_side,
-    };
-    assert_eq!(conn_failed.decision(), PreProbeDecision::Reap);
-    assert!(conn_failed.has_failure() && conn_failed.connections.needs_reap());
-    assert!(!conn_failed.runs.needs_reap());
-    assert_eq!(conn_failed.into_probe(), ExpiryProbe::Failed);
-
-    let run_failed = ExpiryWindow {
-        connections: healthy_side,
-        runs: SideProbe::Failed,
-    };
-    assert_eq!(run_failed.decision(), PreProbeDecision::Reap);
-    assert!(run_failed.has_failure() && run_failed.runs.needs_reap());
-    assert!(!run_failed.connections.needs_reap());
-    assert_eq!(run_failed.into_probe(), ExpiryProbe::Failed);
+#[tokio::test]
+async fn run_probe_error_logs_and_triggers_reap() {
+    let capture = Capture::install();
+    let offline_runs = Runs::new(
+        afd_db::test_util::unreachable_db(),
+        afd_bus::test_util::unreachable(),
+        Entropy::new(),
+    );
+    let err = offline_runs
+        .next_reap_expiry()
+        .await
+        .expect_err("unreachable db");
+    assert_eq!(
+        RunProbe::from_result(Err(&err)),
+        RunProbe::Reap { probe_failed: true }
+    );
+    let logged = capture.only("timer_run_next_expiry_failed");
+    assert_eq!(
+        logged.field("error_code"),
+        Some(error_code::INTERNAL_DB_UNAVAILABLE.as_str())
+    );
 }
 
 #[tokio::test(start_paused = true)]

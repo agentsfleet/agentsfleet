@@ -101,13 +101,13 @@ async fn test_assign_context_shares_one_pool_checkout_sequentially() {
     let acquires = chat.fixtures.database.acquires() - acquires_before;
 
     assert_follow_up_payload(&answer, &follow_up_id);
-    // `load_assignment_context` runs 5 DB reads here (compaction, finished_before,
-    // calls_of_turns, memory.window, share_overlays) on 1 shared connection, dropping
-    // total `assign_selected` api checkouts from 14 to 10 while keeping SQL count at 21.
+    // `load_assignment_context` runs 5 DB reads on 1 shared connection and `Runs::issue`
+    // reuses its transaction connection to arm `ExpiryReaper`, dropping total `assign_selected`
+    // api checkouts to 9 while keeping SQL count at 21.
     assert_eq!(
         acquires,
-        10,
-        "load_assignment_context should reuse one pool checkout (total_sql={}): {:?}",
+        9,
+        "assign_selected should reuse shared pool checkouts (total_sql={}): {:?}",
         ran.total(),
         ran.statements()
     );

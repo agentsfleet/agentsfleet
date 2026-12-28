@@ -36,13 +36,11 @@ const DRAIN_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCache) {
     let dependencies = &gateway.inner.dependencies;
     let conn_heartbeat_expiry = *handle.heartbeat_expires_at.lock();
-    let first_expiry = match (
-        cache.first_lapse(dependencies.wall_clock.now()),
-        conn_heartbeat_expiry,
-    ) {
-        (Some(run_expiry), Some(conn_expiry)) => Some(run_expiry.min(conn_expiry)),
-        (run_expiry, conn_expiry) => run_expiry.or(conn_expiry),
-    };
+    let first_expiry = cache
+        .first_lapse(dependencies.wall_clock.now())
+        .map(|run_expiry| {
+            conn_heartbeat_expiry.map_or(run_expiry, |conn_expiry| run_expiry.min(conn_expiry))
+        });
     let lapse = first_expiry.map(|at| scheduler::deadline(dependencies, at));
     if handle.drain.is_cancelled() {
         spawn_drain_handoff(gateway, first_expiry);
