@@ -30,6 +30,7 @@ fn of_len(bytes: usize) -> String {
 #[test]
 fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     let at_limit = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Owned(of_len(TEXT_MAX_CHARS)),
         operation_id: Some(Cow::Owned(of_len(OPERATION_ID_MAX_BYTES))),
         upload_ids: Vec::new(),
@@ -37,6 +38,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(at_limit.validate().is_ok(), "a steer at its limits");
 
     let wide_at_limit = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Owned("é".repeat(TEXT_MAX_CHARS)),
         operation_id: None,
         upload_ids: Vec::new(),
@@ -47,6 +49,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     );
 
     let absent_id = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("restart the run"),
         operation_id: None,
         upload_ids: Vec::new(),
@@ -54,6 +57,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(absent_id.validate().is_ok(), "an absent operation id");
 
     let long_message = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Owned(of_len(TEXT_MAX_CHARS + 1)),
         operation_id: None,
         upload_ids: Vec::new(),
@@ -61,6 +65,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(long_message.validate().is_err(), "a message past its cap");
 
     let empty_message = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed(""),
         operation_id: None,
         upload_ids: Vec::new(),
@@ -71,6 +76,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     );
 
     let long_id = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("restart the run"),
         operation_id: Some(Cow::Owned(of_len(OPERATION_ID_MAX_BYTES + 1))),
         upload_ids: Vec::new(),
@@ -78,6 +84,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(long_id.validate().is_err(), "an operation id past its cap");
 
     let empty_id = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("restart the run"),
         operation_id: Some(Cow::Borrowed("")),
         upload_ids: Vec::new(),
@@ -85,6 +92,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(empty_id.validate().is_err(), "a present but empty id");
 
     let nul_id = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("restart the run"),
         operation_id: Some(Cow::Borrowed("op\u{0}1")),
         upload_ids: Vec::new(),
@@ -92,6 +100,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(nul_id.validate().is_err(), "an id holding NUL");
 
     let valid_uploads = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed(""),
         operation_id: None,
         upload_ids: vec!["019a0000-0000-7000-8000-000000000001".to_owned()],
@@ -108,6 +117,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
         "019a0000-0000-7000-0000-000000000001",
     ] {
         let invalid = SteerRequest {
+            reply_to_fleet_id: None,
             message: Cow::Borrowed("retry"),
             operation_id: None,
             upload_ids: vec![bad_upload.to_owned()],
@@ -127,6 +137,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
 fn test_steer_message_holding_nul_is_refused() {
     for message in ["\u{0}", "ship\u{0}it", "ship it\u{0}"] {
         let holding = SteerRequest {
+            reply_to_fleet_id: None,
             message: Cow::Borrowed(message),
             operation_id: None,
             upload_ids: Vec::new(),
@@ -134,6 +145,7 @@ fn test_steer_message_holding_nul_is_refused() {
         assert!(holding.validate().is_err(), "{message:?} holds NUL");
     }
     let clean = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("ship it \u{2728}"),
         operation_id: None,
         upload_ids: Vec::new(),

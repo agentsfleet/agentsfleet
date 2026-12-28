@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
-import { WORKSPACE } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_ID, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 import { COMPOSER_NAME, NOTICES_LABEL, RESEND_LABEL, SEND_LABEL, SEND_UNCONFIRMED_TEXT, UUID_V7 } from "@/tests/fleet-thread/steer-copy";
 
 // The open chat is the fixture's own fleet; `agentbob` is another fleet in its workspace.
@@ -30,6 +30,7 @@ test("an addressed send stays in the current chat until the operator opens the r
   await page.getByRole("textbox", {name: "Message your fleet…"}).fill("@agentbob retry");
   await page.getByRole("button", {name: "Send", exact: true}).click();
   await expect(page.getByText("Sent to @agentbob", {exact: true})).toBeVisible();
+  await expect(page.getByText("Replies will wake this fleet.", {exact: true})).toBeVisible();
   await expect(page).toHaveURL(`${chatProbe}?address=1`);
   await expect(page.getByLabel("Opened fleet")).toBeEmpty();
   await expect(page.getByText("@agentbob retry", {exact: true})).toHaveCount(0);
@@ -38,7 +39,7 @@ test("an addressed send stays in the current chat until the operator opens the r
   await expect(page.getByLabel("Opened fleet")).toHaveText(BOB);
   expect(lookups).toEqual(["?name=agentbob"]);
   expect(posts).toEqual([{path: `/live/v1/workspaces/${WORKSPACE}/fleets/${BOB}/messages`,
-    body: {message: "retry", operation_id: expect.stringMatching(UUID_V7)}}]);
+    body: {message: "retry", operation_id: expect.stringMatching(UUID_V7), reply_to_fleet_id: FLEET_ID}}]);
   // Nothing waits behind it: the send settled, so no unsent notice remains.
   await expect(page.getByRole("list", {name: "Unsent messages"})).toHaveCount(0);
   expect(errors).toEqual([]);

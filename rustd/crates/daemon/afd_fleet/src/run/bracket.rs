@@ -211,6 +211,7 @@ mod tests {
     /// A held event raised by `actor` with the body `request_json`.
     fn held(actor: &str, request_json: &str) -> Acquired {
         Acquired {
+            addressed: false,
             predecessor_run_id: None,
             actor: actor.to_owned(),
             request_json: request_json.to_owned(),

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { findRegisteredModelAction, readModelActivationAction } from "@/app/(dashboard)/w/[workspaceId]/settings/models/actions";
+import { findRegisteredModelAction, getModelLibraryAction, readModelActivationAction } from "@/app/(dashboard)/w/[workspaceId]/settings/models/actions";
 
 vi.mock("@clerk/nextjs/server", () => ({auth: async () => ({getToken: async () => "unit-test-token"})}));
 
@@ -16,6 +16,14 @@ const page = (models: ReturnType<typeof entry>[], cursor: string | null) => Resp
 afterEach(() => vi.unstubAllGlobals());
 
 describe("model source reconciliation through server actions and HTTP clients", () => {
+  it("starts a fresh model search on the standard library's first page", async () => {
+    const library = {version: "1", models: [], next_cursor: null, total: 0};
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(library));
+    vi.stubGlobal("fetch", fetch);
+    expect(await getModelLibraryAction()).toEqual({ok: true, data: library});
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/v1\/models$/), expect.objectContaining({method: "GET"}));
+  });
+
   it("continues past a same-named Main credential to find the submitted Staging entry", async () => {
     const staging = entry(STAGING, "staging-entry");
     const fetch = vi.fn()

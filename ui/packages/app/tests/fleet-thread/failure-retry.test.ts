@@ -3,7 +3,7 @@ import { retryOutcomes, useRetryHistory } from "@/components/domain/conversation
 import * as markdown from "@/components/domain/shared/chat/FleetMarkdown";
 import {FleetThread} from "@/components/domain/conversation/thread/FleetThread";
 import {createElement} from "react";
-import { ACCEPTED, OPERATION_ID, UNAVAILABLE, composerInput, heldRefusal, operationIdOf, send } from "./steer-helpers";
+import { ACCEPTED, NOTICES_LABEL, OPERATION_ID, UNAVAILABLE, composerInput, heldRefusal, operationIdOf, send } from "./steer-helpers";
 import {createEntry} from "@/lib/streaming/fleet-stream-entry";
 import {applyReplyDelta} from "@/lib/streaming/fleet-stream-reply-frames";
 import {setTurns} from "@/lib/streaming/fleet-stream-snapshot";
@@ -30,6 +30,32 @@ it("retries the original request through the normal delivery queue without losin
   fireEvent.click(screen.getByRole("button", {name: RETRY}));
   await waitFor(() => expect(postSteerMock).toHaveBeenCalledWith(WS, ZID, REQUEST, OPERATION_ID, expect.any(AbortSignal)));
   expect(screen.getByText("I started checking.")).toBeTruthy();
+});
+
+it("keeps the recipient's saved uploads and reply destination when the body itself starts with an address", async () => {
+  const origin = "0199a801-1000-7000-8000-0000000000a0";
+  const uploads = ["0199a801-1000-7000-8000-0000000000f0"];
+  const message = "@charlie check";
+  postSteerMock.mockResolvedValue(ACCEPTED("retry-event"));
+  failed(ACTOR, JSON.stringify({message, uploads, reply_to_fleet_id: origin}));
+  fireEvent.click(screen.getByRole("button", {name: RETRY}));
+  await waitFor(() => expect(postSteerMock).toHaveBeenCalledExactlyOnceWith(
+    WS, {fleetId: ZID, openFleetId: ZID, replyToFleetId: origin}, message, OPERATION_ID, expect.any(AbortSignal), undefined, uploads,
+  ));
+});
+
+it("keeps refused transcript retries out of the composer and leaves an identical draft alone on resend", async () => {
+  postSteerMock.mockResolvedValueOnce(UNAVAILABLE).mockResolvedValueOnce(ACCEPTED("retry-event"));
+  const view = failed();
+  await act(async () => {fireEvent.click(screen.getByRole("button", {name: RETRY}));});
+  view.unmount();
+  renderThread();
+  expect(composerInput().value).toBe("");
+  fireEvent.change(composerInput(), {target: {value: REQUEST}});
+  const notices = within(screen.getByRole("list", {name: NOTICES_LABEL}));
+  await act(async () => {fireEvent.click(notices.getByRole("button", {name: RETRY}));});
+  expect(operationIdOf(1)).toBe(operationIdOf(0));
+  expect(composerInput().value).toBe(REQUEST);
 });
 
 it.each([

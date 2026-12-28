@@ -308,8 +308,15 @@ fn only_a_newly_admitted_message_is_counted() {
 #[tokio::test]
 async fn multipart_request_allows_empty_text_and_requires_uuidv7_operation_id() {
     let valid = br#"{"message":"","operation_id":"019a0000-0000-7000-8000-000000000001"}"#;
-    let (msg, op) = read_multipart_request(valid).expect("valid multipart request");
+    let (msg, op, source) = read_multipart_request(valid).expect("valid multipart request");
     assert_eq!(msg, "");
+    assert!(source.is_none());
+    let addressed = br#"{"message":"","operation_id":"019a0000-0000-7000-8000-000000000001","reply_to_fleet_id":"019a0000-0000-7000-8000-000000000002"}"#;
+    let (_, _, source) = read_multipart_request(addressed).expect("addressed file upload");
+    assert_eq!(
+        source.as_deref(),
+        Some("019a0000-0000-7000-8000-000000000002")
+    );
     assert_eq!(op.as_str(), "019a0000-0000-7000-8000-000000000001");
 
     for invalid in [

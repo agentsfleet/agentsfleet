@@ -63,6 +63,8 @@ pub struct Acquired {
     pub turn_id: Uuid7,
     /// Who raised it.
     pub actor: String,
+    /// Whether this turn owes a dashboard reply to another fleet.
+    pub addressed: bool,
     /// Its type.
     pub event_type: String,
     /// Its body, as stored.

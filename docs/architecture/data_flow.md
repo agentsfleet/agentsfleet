@@ -110,7 +110,8 @@ The reply destination on that turn tells the worker which thread should receive 
 
 | Producer | Route | Actor | Dedup key | Reply destination |
 |---|---|---|---|---|
-| `steer` (person) | `POST …/fleets/{fleet_id}/messages` | `steer:<user>` | `<fleet_id>:<operation_id>` | None |
+| `steer` (person) | `POST …/fleets/{fleet_id}/messages` | `steer:<user>` | `<fleet_id>:<operation_id>` | Optional `reply_to_fleet_id` for a dashboard address |
+| `steer` (addressed answer) | Recipient's successful report | `fleet:<recipient_fleet_id>` | `addressed-reply:<recipient_turn_id>` | None |
 | `steer` (fleet) | `fleet_steer` run verb | `fleet:<sender_fleet_id>` | Target, sender turn and a digest of the text | Copied from the sender's turn |
 | `webhook` | `POST /v1/webhooks/{fleet_id}/{source}` | `webhook:<source>` | `{fleet}:{source}:{event_id}` | None |
 | `webhook_app` | `POST /v1/apps/github/events` | `github-app` | `{fleet}:github:{event_id}` | None |

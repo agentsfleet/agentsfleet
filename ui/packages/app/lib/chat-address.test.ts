@@ -58,7 +58,7 @@ it("spells a label as a fleet name and leaves its length to the daemon", () => {
 
 describe("readFleetHandoff", () => {
   const id = "0199a801-1000-7000-8000-0000000000c0";
-  const message = `[from fleet chief-of-staff, fleet_id ${id}; answer with fleet_steer to that id]\nRun the check.\nReport back.`;
+  const message = `[from fleet chief-of-staff, fleet_id ${id}; use fleet_steer to that id for answers or follow-ups only, skip acknowledgments]\nRun the check.\nReport back.`;
 
   it("keeps the sender and the complete message body", () => {
     expect(readFleetHandoff(`fleet:${id}`, message)).toEqual({name: "chief-of-staff", words: "Run the check.\nReport back."});

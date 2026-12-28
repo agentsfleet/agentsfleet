@@ -50,7 +50,10 @@ export const FleetThreadViewport = memo(function FleetThreadViewport({
         {archived ? null : <><ChangesStrip />{!schedulesInSummary && <WakeupStrip />}</>}
         <FleetConnectionNotice status={connectionStatus} historyRecovery={historyRecovery} onRetry={onRetry} focusTarget={draft} />
         {forwarded && onOpenAddressedChat && <div key={forwarded.turnId} className="mb-sm flex flex-wrap items-center gap-sm text-label text-muted-foreground">
-          <output className="wrap-anywhere">Sent to @{forwarded.fleetName}</output>
+          <output className="wrap-anywhere">
+            <span>Sent to @{forwarded.fleetName}</span>{" "}
+            <span className="text-text-subtle">Replies will wake this fleet.</span>
+          </output>
           <Button type="button" variant="ghost" size="compact" className="min-h-11 summary:min-h-9" onClick={() => onOpenAddressedChat(forwarded.fleetId)}>Open chat</Button>
         </div>}
         {archived ? <p className="flex items-center justify-start gap-md border-t border-border p-xl text-label text-muted-foreground summary:justify-center [&>svg]:shrink-0"><ArchiveIcon size={16} aria-hidden="true" />Archived · Permanently stopped. History is read-only.</p>

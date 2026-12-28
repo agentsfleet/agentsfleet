@@ -10,6 +10,10 @@
 //! computes no disposition: a fleet's steer never folds into a live run, and
 //! its sender does not wait to learn where it went.
 
+use af_wire::turn::TurnKind;
+use afd_api_wire::tail::{FrameText, TailFrame};
+use std::borrow::Cow;
+
 use crate::Unheld;
 use af_core::id::Uuid7;
 use afd_db::Precondition;
@@ -78,6 +82,21 @@ impl FleetSteered {
             turn_id,
             admitted_at: None,
         }
+    }
+
+    /// A fresh, bounded receipt for screens watching a busy target fleet.
+    #[must_use]
+    pub fn admission<'a>(&'a self, sender: &Uuid7, text: &'a str) -> Option<TailFrame<'a>> {
+        let created_at = self.admitted_at?;
+        let message = FrameText::within(text, afd_bus::TAIL_BATCH_BYTES);
+        Some(TailFrame::TurnAdmitted {
+            turn_id: Cow::Borrowed(&self.turn_id),
+            actor: Cow::Owned(fleet_actor(sender)),
+            event_type: Cow::Borrowed(TurnKind::Chat.as_str()),
+            message: Cow::Borrowed(message.text),
+            message_trimmed: message.trimmed,
+            created_at,
+        })
     }
 }
 

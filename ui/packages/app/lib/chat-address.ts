@@ -37,7 +37,7 @@ export function parseChatAddress(text: string): ChatAddress | null {
 
 // A live admission and a reloaded message carry the same daemon-authored
 // envelope. Only unwrap it when its identity matches the recorded actor.
-const HANDOFF_HEADER = /^\[from fleet ([a-z0-9-]+), fleet_id ([0-9a-f-]+); answer with fleet_steer to that id\]\n/;
+const HANDOFF_HEADER = /^\[from fleet ([a-z0-9-]+), fleet_id ([0-9a-f-]+); use fleet_steer to that id for answers or follow-ups only, skip acknowledgments\]\n/;
 
 export function readFleetHandoff(actor: string, text: string): { name: string; words: string } | null {
   const header = HANDOFF_HEADER.exec(text);

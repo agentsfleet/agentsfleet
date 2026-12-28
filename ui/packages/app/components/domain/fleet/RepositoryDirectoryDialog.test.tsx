@@ -45,6 +45,27 @@ describe("RepositoryDirectoryDialog", () => {
     ]));
   });
 
+  it("cancels a pending page when switching workspaces and keeps the new workspace's results", async () => {
+    const next = Promise.withResolvers<Response>();
+    const page = (name: string, cursor: string | null) => response({connected: true, next_cursor: cursor,
+      items: [{full_name: name, default_branch: "main", private: true}]});
+    fetcher.mockResolvedValueOnce(page("org/first", "page2"))
+      .mockReturnValueOnce(next.promise)
+      .mockResolvedValueOnce(page("team/new", null));
+    const props = {open: true, onOpenChange: vi.fn(), selected: [], mode: "draft" as const, onCommit: vi.fn()};
+    const view = render(<RepositoryDirectoryDialog {...props} workspace={WORKSPACE} />);
+    fireEvent.click(await screen.findByRole("button", {name: "Load more repositories"}));
+    const signal = fetcher.mock.calls[1]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    view.rerender(<RepositoryDirectoryDialog {...props} workspace="0199a801-1000-7000-8000-000000000099" />);
+    expect(signal?.aborted).toBe(true);
+    await screen.findByLabelText("team/new");
+    await act(async () => next.resolve(page("org/private", null)));
+    expect(screen.getByLabelText("team/new")).toBeTruthy();
+    expect(screen.queryByLabelText("org/private")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("pages a search, keeps its picks and rejects duplicate folders across providers", async () => {
     const directory = (name: string, cursor: string | null) => response({connected: true, next_cursor: cursor,
       items: [{full_name: name, default_branch: "main", private: true}]});

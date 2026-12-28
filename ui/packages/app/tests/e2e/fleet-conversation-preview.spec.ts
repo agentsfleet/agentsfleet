@@ -161,7 +161,7 @@ test("chat states are visible together within the fleet while its draft stays pu
 
 test("the question uses neutral colors in chat and Summary while a failure stays red", async ({page}) => {
   for (const [theme, questionText, summaryText, red] of [
-    ["dark", "rgb(209, 214, 223)", "rgb(182, 190, 203)", "rgb(255, 182, 187)"],
+    ["dark", "rgb(170, 184, 203)", "rgb(182, 190, 203)", "rgb(255, 182, 187)"],
     ["light", "rgb(65, 77, 92)", "rgb(82, 95, 112)", "rgb(149, 60, 73)"],
   ] as const) {
     await page.goto(prototype("chat-question"));

@@ -49,9 +49,8 @@ pub(super) struct HeadTurn {
     turn_id: Uuid7,
     workspace_id: Uuid7,
     durable_task_id: Option<Uuid7>,
-    actor: String,
-    event_type: String,
-    request_json: String,
+    #[sqlx(flatten)]
+    payload: TurnPayload,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     turn_created_at: Timestamp,
     redelivered: bool,
@@ -69,6 +68,14 @@ pub(super) struct HeadTurn {
     setup: FleetWithSession,
     #[sqlx(flatten)]
     opened: OpenedRow,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct TurnPayload {
+    actor: String,
+    addressed: bool,
+    event_type: String,
+    request_json: String,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -177,9 +184,10 @@ impl HeadTurn {
             held_until: self.run_expires_at,
             kind,
             turn_id: self.turn_id,
-            actor: self.actor,
-            event_type: self.event_type,
-            request_json: self.request_json,
+            actor: self.payload.actor,
+            addressed: self.payload.addressed,
+            event_type: self.payload.event_type,
+            request_json: self.payload.request_json,
             workspace_id: self.workspace_id.clone(),
             turn_created_at: self.turn_created_at,
             resume_park: self.parked && self.keeper.as_ref() == Some(runner) && kind == Kind::Fresh,

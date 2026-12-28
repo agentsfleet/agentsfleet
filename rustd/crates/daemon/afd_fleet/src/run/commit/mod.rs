@@ -21,6 +21,7 @@ use crate::run::unanswered;
 use crate::run::usage::Pricing;
 use crate::run::verdict::Terminal;
 
+mod addressed;
 mod after;
 mod question;
 mod refused;
@@ -119,7 +120,8 @@ impl Runs {
         let mut durable_task_settlement = report.durable_task_settlement.take();
         // Plain chat reports with no task, subagent, question, or settled folds
         // execute in a single autocommit statement.
-        let autocommit = !report.run.durable_task
+        let autocommit = !report.returns_answer()
+            && !report.run.durable_task
             && !report.run.is_subagent()
             && durable_task_settlement.is_none()
             && !report.outcome.verdict.waiting()
@@ -136,6 +138,7 @@ impl Runs {
                         .map_err(query(CONTEXT_COMMIT))?,
                 )
             };
+            let destination = report.lock_destination(conn.as_conn()).await?;
             let answer = self
                 .run_report_statement(conn.as_conn(), &report, pricing)
                 .await?;
@@ -148,6 +151,7 @@ impl Runs {
                                 &report,
                                 *settled,
                                 durable_task_settlement.take(),
+                                destination,
                             ))
                             .await
                         }
@@ -259,6 +263,7 @@ impl Runs {
         report: &TerminalReport<'_>,
         settled: SettledReport,
         durable_task_settlement: Option<crate::durable_task::DurableTaskSettlement<'_>>,
+        destination: Option<addressed::Destination>,
     ) -> Result<Committed> {
         let (notice, stop_report) = self
             .settle_durable_task_in_tx(&mut transaction, report, &settled, durable_task_settlement)
@@ -294,7 +299,14 @@ impl Runs {
             }
             None => None,
         };
+        let wake = match destination.filter(|_| settled.closed.is_some()) {
+            Some(destination) => destination.stage(self, &mut transaction, report).await?,
+            None => None,
+        };
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
+        if let Some(reply) = wake {
+            reply.publish(self, &report.run.fleet_id).await;
+        }
         self.finish_after_commit(report, subagent_rollup.as_ref(), staged)
             .await;
         Ok(Committed::Settled {

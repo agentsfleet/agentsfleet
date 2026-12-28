@@ -27,13 +27,10 @@ use af_core::error_code::{self, ErrorCode};
 use af_core::id::Uuid7;
 use af_validate::{Sentences, TEXT_MAX_CHARS};
 use af_wire::steer_verb::{FleetSteerAccepted, FleetSteerRequest};
-use af_wire::turn::TurnKind;
-use afd_api_wire::tail::{FrameText, TailFrame};
 use afd_fleet::run::Standing;
-use afd_fleet::run::message::SteerSender;
 use afd_http::handler::{Refusal, parse_id, read_strict_body};
 use afd_turns::Unheld;
-use afd_turns::view::{FleetSteer, FleetSteered, fleet_actor};
+use afd_turns::view::{FleetSteer, FleetSteered};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -157,7 +154,9 @@ pub(crate) async fn handle<D: RunnerPlane>(
     let answered = services.steering().append_from_fleet(steer, &guard).await;
     let steered = settled(answered, &standing, &target)?;
     log_admitted(&standing, &target, &steered);
-    announce(&*services, &target, &standing, &sender, &steered).await;
+    if let Some(frame) = steered.admission(&standing.fleet_id, &sender.message) {
+        services.steering().announce(target.as_str(), &frame).await;
+    }
     let accepted = FleetSteerAccepted {
         replayed: steered.replayed(),
         turn_id: Cow::Owned(steered.turn_id),
@@ -224,32 +223,6 @@ fn refusal_of(error: afd_turns::view::Error) -> Refusal {
     } else {
         Refusal::at(EVENT_FAILED)(error)
     }
-}
-
-/// Tells every screen on the target the message was admitted, before a
-/// runner takes it. Once: a repeat carries no intake instant.
-async fn announce<D: RunnerPlane>(
-    services: &D,
-    target: &Uuid7,
-    standing: &Standing,
-    sender: &SteerSender,
-    steered: &FleetSteered,
-) {
-    let Some(created_at) = steered.admitted_at else {
-        return;
-    };
-    let actor = fleet_actor(&standing.fleet_id);
-    // Kept to the tail batch, as a person's steer is; the turn holds it whole.
-    let message = FrameText::within(&sender.message, afd_bus::TAIL_BATCH_BYTES);
-    let frame = TailFrame::TurnAdmitted {
-        turn_id: Cow::Borrowed(&steered.turn_id),
-        actor: Cow::Borrowed(&actor),
-        event_type: Cow::Borrowed(TurnKind::Chat.as_str()),
-        message: Cow::Borrowed(message.text),
-        message_trimmed: message.trimmed,
-        created_at,
-    };
-    services.steering().announce(target.as_str(), &frame).await;
 }
 
 /// Logs a refused steer by its code and both fleets; never its words.

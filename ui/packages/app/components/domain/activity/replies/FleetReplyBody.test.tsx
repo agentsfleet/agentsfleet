@@ -60,11 +60,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 it("places the model default notice above the settled answer without remounting its text", async () => {
-  const view = render(<Transcriptless status="received" />);
-  const paragraph = await screen.findByText(REPLY_TEXT);
+  const partial = `${REPLY_TEXT}\n\n**Merged`;
+  const view = render(<Transcriptless status="received" text={partial} />);
+  // The fallback already displays the first paragraph. Only Streamdown repairs the unfinished emphasis.
+  await screen.findByText("Merged", {selector: "strong"});
+  const paragraph = screen.getByText(REPLY_TEXT);
   const effortNotice = "Medium is unavailable. Used model default (High).";
   expect(screen.queryByText(effortNotice)).toBeNull();
-  view.rerender(<Transcriptless status="processed" fields={{effortNotice}} />);
+  view.rerender(<Transcriptless status="processed" text={partial + "**"} fields={{effortNotice}} />);
   const notice = await screen.findByText(effortNotice, {selector: "output"});
   expect(screen.getByText(REPLY_TEXT)).toBe(paragraph);
   expect(notice.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

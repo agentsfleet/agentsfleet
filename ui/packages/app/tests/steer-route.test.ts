@@ -154,6 +154,20 @@ describe("steer route — what it refuses before minting", () => {
     for (const body of bodies) await expectRefused(await post(steerRequest({ body })), HTTP.BAD_REQUEST);
   });
 
+  it("refuses malformed reply destinations before minting", async () => {
+    for (const reply_to_fleet_id of ["foreign/fleets/name", "", false, {name: "other"}]) {
+      const body = JSON.stringify({...STEER, reply_to_fleet_id});
+      await expectRefused(await post(steerRequest({body})), HTTP.BAD_REQUEST);
+    }
+    expect(getTokenFn).not.toHaveBeenCalled();
+  });
+
+  it("refuses invalid stored upload references before minting", async () => {
+    const body = JSON.stringify({...STEER, upload_ids: ["not-an-upload-id"]});
+    await expectRefused(await post(steerRequest({body})), HTTP.BAD_REQUEST);
+    expect(getTokenFn).not.toHaveBeenCalled();
+  });
+
   it("answers 401 without calling the daemon when nobody is signed in", async () => {
     getTokenFn.mockResolvedValueOnce(null);
     const res = await post(steerRequest());
@@ -163,6 +177,21 @@ describe("steer route — what it refuses before minting", () => {
 });
 
 describe("steer route — what it passes on", () => {
+  it("forwards the origin fleet inside the steer without changing the target workspace or recipient", async () => {
+    steerFleetMock.mockResolvedValueOnce(ACCEPTED);
+    const addressed = {...STEER, reply_to_fleet_id: "0199a801-1000-7000-8000-0000000000a0"};
+    expect((await post(steerRequest({body: JSON.stringify(addressed)}))).status).toBe(HTTP.ACCEPTED);
+    expect(steerFleetMock).toHaveBeenCalledExactlyOnceWith(WS, FLEET, addressed, TOKEN);
+  });
+
+  it("forwards a recipient's retry with its own uploads and the original return address", async () => {
+    steerFleetMock.mockResolvedValueOnce(ACCEPTED);
+    const retry = {...STEER, message: "@charlie check", reply_to_fleet_id: "0199a801-1000-7000-8000-0000000000a0",
+      upload_ids: ["0199a801-1000-7000-8000-0000000000f0"]};
+    expect((await post(steerRequest({body: JSON.stringify(retry)}))).status).toBe(HTTP.ACCEPTED);
+    expect(steerFleetMock).toHaveBeenCalledExactlyOnceWith(WS, FLEET, retry, TOKEN);
+  });
+
   it("forwards each attachment with the same operation id", async () => {
     steerFleetMock.mockResolvedValueOnce(ACCEPTED);
     const message = {...STEER, images: [{media_type: "image/png", data: "iVBORw0KGgo="}]};

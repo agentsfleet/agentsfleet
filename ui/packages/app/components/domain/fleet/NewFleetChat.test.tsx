@@ -1,4 +1,4 @@
-import type { AppendMessage } from "@assistant-ui/react";
+import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
 import type { Effort, WorkspaceModel } from "@/lib/api/workspace-models";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -119,6 +119,24 @@ describe("New fleet", () => {
     await act(async () => held.resolve(response({items: [SHARED_EFFORT], next_cursor: null})));
     await send(MESSAGE);
     expect(posts[0]).toMatchObject({model_ref: DEFAULT_MODEL.ref, reasoning_effort: "medium"});
+    expect(modelReads).toEqual([MODEL_LIST]);
+  });
+
+  it("pins the effective level over a stale preference and can return to workspace inheritance", async () => {
+    models = [MODEL, SHARED_EFFORT];
+    newFleetDrafts.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "medium"});
+    mount();
+    const picker = await screen.findByRole("combobox", {name: "Reasoning effort"});
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole("option", {name: "Max"}));
+    expect(picker.textContent).toBe("Max");
+    expect(newFleetDrafts.read(owned(WORKSPACE)).effort).toEqual({modelRef: DEFAULT_MODEL.ref, level: "max"});
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole("option", {name: "Use model default · Max"}));
+    expect(picker.textContent).toBe("Max · Default");
+    expect(newFleetDrafts.read(owned(WORKSPACE)).effort).toBeUndefined();
+    await send(MESSAGE);
+    expect(posts).toEqual([{message: MESSAGE, operation_id: expect.stringMatching(UUID_V7)}]);
     expect(modelReads).toEqual([MODEL_LIST]);
   });
 
@@ -353,7 +371,7 @@ describe("the creation owner", () => {
     expect(result.current.pending).toEqual([unsent]);
   });
 
-  it("can replay an unconfirmed create even after the catalogue marks its model unavailable", async () => {
+  it("allows only an unchanged replay after the catalogue marks the model unavailable", async () => {
     answers.push(() => {throw new TypeError("connection reset");});
     const {result, rerender} = renderHook(
       (options: FleetCreationOptions) => useFleetCreation(WORKSPACE, MODEL.ref, options),
@@ -362,6 +380,11 @@ describe("the creation owner", () => {
     await act(async () => {await result.current.onNew(appended(MESSAGE)).catch(() => undefined);});
     expect(result.current.pending[0]?.state).toBe("unknown");
     rerender({effort: "max", modelUnavailable: true});
+    await act(async () => {
+      await expect(result.current.onNew(appended("Use the new plan."))).rejects.toBeInstanceOf(MessageNotSentError);
+    });
+    expect(posts).toHaveLength(1);
+    expect(result.current.pending[0]?.operationId).toBe(posts[0]?.operation_id);
     await act(async () => {await result.current.onNew(appended(MESSAGE));});
     expect(posts).toHaveLength(2);
     expect(posts[0]?.reasoning_effort).toBe("max");

@@ -200,6 +200,7 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
     assert_eq!(row.role, "subagent");
 
     let acq = Acquired {
+        addressed: false,
         predecessor_run_id: None,
         lane_id: id(6),
         lane_type: af_core::lane::lane_type::SUBAGENT.to_owned(),

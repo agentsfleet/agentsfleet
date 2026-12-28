@@ -15,6 +15,18 @@ it.each(readers)("accepts recorded facts and future event names without losing p
   expect(page.next_cursor).toBe("next");
 });
 
+it("keeps the unfiltered timeline and its valid effort notices when one notice is malformed", async () => {
+  const fallback = {requested: "medium", default_level: "high"};
+  const items = [
+    {...row({turn_id: "first"}), effort_fallback: fallback},
+    {...row({turn_id: "second"}), effort_fallback: {requested: "constructor"}},
+  ];
+  fetchMock.mockResolvedValueOnce(Response.json({items, next_cursor: null}));
+  const page = await listWorkspaceTurns("workspace", "session", {});
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/workspaces\/workspace\/turns$/), expect.anything());
+  expect(page.items.map(turn => [turn.turn_id, turn.effort_fallback])).toEqual([["first", fallback], ["second", undefined]]);
+});
+
 it.each([null, {}, {items: [], next_cursor: 1}, {items: [row({created_at: "bad"})], next_cursor: null},
   {items: [{...row(), updated_at: Date.now()}], next_cursor: null},
   {items: [{...row(), tokens: "12"}], next_cursor: null}])("refuses malformed activity without turning it into an empty result", async (body) => {

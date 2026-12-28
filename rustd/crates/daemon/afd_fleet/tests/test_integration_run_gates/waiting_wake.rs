@@ -31,7 +31,20 @@ async fn a_checkpoint_free_question_answer_carries_what_the_fleet_asked() {
     let request = "Review the sample order and ask for a notebook color.";
     let question = "Should the notebooks be blue or green?";
     let fixtures = Fixtures::create().await;
-    let live = Live::with_request(&fixtures, &json!({"message": request}).to_string()).await;
+    let source = afd_db::test_util::mint_id();
+    let live = Live::with_request(
+        &fixtures,
+        &json!({"message": request, "reply_to_fleet_id": source}).to_string(),
+    )
+    .await;
+    fixtures
+        .seed_fleet(
+            &source,
+            &live.workspace,
+            &live.ready.tenant,
+            &crate::requests::placement_tag(&live.ready.fleet),
+        )
+        .await;
     let (run, fence) = run_identity(&live.payload);
     let mut report = waiting(&run, &live.ready.turn_id, fence);
     report.response_text = Cow::Borrowed(question);
@@ -90,6 +103,34 @@ async fn a_checkpoint_free_question_answer_carries_what_the_fleet_asked() {
         .expect("the person's answer");
     assert_eq!(answer.message, "Blue");
     assert_eq!(answer.asked_turn_id, live.ready.turn_id.as_str());
+    assert!(!resumed.event.request_json.contains("reply_to_fleet_id"));
+    let (resumed_run, token) = run_identity(&delivered);
+    let resumed_turn = Uuid7::parse(&resumed.event.turn_id).expect("continuation");
+    let mut finished = waiting(&resumed_run, &resumed_turn, token);
+    finished.outcome = Outcome::Processed;
+    finished.response_text = Cow::Borrowed("Blue notebooks ordered");
+    Box::pin(fixtures.plane().report_with(
+        &live.ready.runner,
+        &finished,
+        fixtures.metered_since(&live.ready.fleet).await,
+        None,
+        &mut af_observability::verb_span::VerbClock::untimed(),
+    ))
+    .await
+    .expect("the completed answer is reported");
+    let replies: Vec<String> = sqlx::query_scalar(
+        "SELECT request_json ->> 'message' FROM loops.active_turns WHERE fleet_id=$1",
+    )
+    .bind(&source)
+    .fetch_all(&mut *fixtures.database.acquire().await.expect("connection"))
+    .await
+    .expect("returned answers");
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert!(
+        replies
+            .first()
+            .is_some_and(|text| text.ends_with("\nBlue notebooks ordered"))
+    );
     fixtures.cleanup().await;
 }
 

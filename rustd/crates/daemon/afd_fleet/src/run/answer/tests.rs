@@ -85,6 +85,7 @@ fn rendered_with_uploads(
     uploads: Vec<RunUpload>,
 ) -> Value {
     let acquired = Acquired {
+        addressed: false,
         predecessor_run_id: None,
         resume_park,
         ..test_dead::acquired()

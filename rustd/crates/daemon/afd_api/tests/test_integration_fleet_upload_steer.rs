@@ -55,6 +55,8 @@ fn body_detail(body: &Value) -> Option<&str> {
 }
 
 struct SeededUploads {
+    source: Uuid7,
+    foreign: Uuid7,
     valid: Uuid7,
     foreign_workspace: Uuid7,
     sibling_fleet: Uuid7,
@@ -83,6 +85,8 @@ async fn seed_upload_cases(members: &Members) -> SeededUploads {
     )
     .await;
     let ids = SeededUploads {
+        source: sibling_fleet.clone(),
+        foreign: foreign_fleet.clone(),
         valid: mint_id(),
         foreign_workspace: mint_id(),
         sibling_fleet: mint_id(),
@@ -129,9 +133,11 @@ async fn assert_valid_replay_and_conflict(
     path: &str,
     token: &str,
     valid_upload: &Uuid7,
+    source: &Uuid7,
 ) {
     let op_id = mint_id().to_string();
     let valid_body = json!({
+        "reply_to_fleet_id": source,
         "message": "",
         "operation_id": op_id,
         "upload_ids": [valid_upload.as_str()],
@@ -167,6 +173,21 @@ async fn assert_valid_replay_and_conflict(
         Some(first_turn.as_str())
     );
 
+    let mut redirected = valid_body.clone();
+    redirected
+        .as_object_mut()
+        .expect("request")
+        .remove("reply_to_fleet_id");
+    let (status, body) = exchange(
+        router,
+        Method::POST,
+        path,
+        Some(token),
+        &redirected.to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
     let conflict_body = json!({
         "message": "changed text under same operation_id",
         "operation_id": op_id,
@@ -195,7 +216,23 @@ async fn test_integration_steer_upload_ids_enforces_fleet_workspace_and_stored_s
     let ids = seed_upload_cases(&members).await;
     let path = members.thread();
 
-    assert_valid_replay_and_conflict(&router, &path, &members.bob.token, &ids.valid).await;
+    assert_valid_replay_and_conflict(&router, &path, &members.bob.token, &ids.valid, &ids.source)
+        .await;
+    for (source, expected) in [
+        (&members.fleet, StatusCode::BAD_REQUEST),
+        (&ids.foreign, StatusCode::NOT_FOUND),
+    ] {
+        let request = json!({"message":"Check build","reply_to_fleet_id":source});
+        let (status, response) = exchange(
+            &router,
+            Method::POST,
+            &path,
+            Some(&members.bob.token),
+            &request.to_string(),
+        )
+        .await;
+        assert_eq!(status, expected, "{response}");
+    }
 
     for (label, bad_upload) in [
         ("foreign workspace upload", &ids.foreign_workspace),

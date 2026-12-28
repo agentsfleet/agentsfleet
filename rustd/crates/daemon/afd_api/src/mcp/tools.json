@@ -193,6 +193,13 @@
                   "null"
                 ]
               },
+              "reply_to_fleet_id": {
+                "description": "For an addressed message, wake this other active fleet in the same\nworkspace with the recipient's successful answer. Omit for a direct send.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "upload_ids": {
                 "description": "Identifiers of files already uploaded to this fleet, reused without\nre-uploading bytes (for example, when retrying a failed message).\n\nEvery identifier must be a version 7 UUID belonging to this workspace\nand fleet whose upload completed. Unowned, unknown, or incomplete\nidentifiers are refused with 400 `UZ-REQ-001`.",
                 "items": {

@@ -80,10 +80,10 @@ WITH probe AS MATERIALIZED (
      AND (s.active_run_id IS NULL OR s.active_run_id = l.id)
     LEFT JOIN runner.connections c ON c.id = l.active_connection_id
     JOIN (
-        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM loops.active_turns
+        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation, request_json ? 'reply_to_fleet_id' AS addressed FROM loops.active_turns
         UNION ALL
-        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM loops.done_turns
-    ) head ON head.id = l.turn_id AND head.fleet_id = l.fleet_id AND head.producer IS NOT NULL
+        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation, request_json ? 'reply_to_fleet_id' AS addressed FROM loops.done_turns
+    ) head ON head.id = l.turn_id AND head.fleet_id = l.fleet_id AND head.producer IS NOT NULL AND NOT head.addressed
     WHERE EXISTS (SELECT 1 FROM probe WHERE needs_lock)
       AND l.id = $1 AND l.runner_id = $2
       AND l.fencing_token = $3 AND l.status = $4
@@ -92,12 +92,12 @@ WITH probe AS MATERIALIZED (
 ), instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at FROM run
 ), ahead AS MATERIALIZED (
-    SELECT w.id, w.sequence, w.durable_task_id, w.durable_task_generation, w.producer, w.actor, w.workspace_id, w.has_uploads
+    SELECT w.id, w.sequence, w.durable_task_id, w.durable_task_generation, w.producer, w.actor, w.workspace_id, w.separate_run
     FROM run
     CROSS JOIN instant i
     CROSS JOIN LATERAL (
         (SELECT a.id, a.sequence, a.durable_task_id, a.durable_task_generation, a.producer, a.actor, a.workspace_id,
-                a.request_json ? 'uploads' AS has_uploads
+                a.request_json ?| ARRAY['uploads', 'reply_to_fleet_id'] AS separate_run
          FROM loops.active_turns a
          WHERE run.reply_provider IS NOT NULL AND a.thread_id = run.thread_id
            AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
@@ -106,7 +106,7 @@ WITH probe AS MATERIALIZED (
          ORDER BY a.sequence)
         UNION ALL
         (SELECT a.id, a.sequence, a.durable_task_id, a.durable_task_generation, a.producer, a.actor, a.workspace_id,
-                a.request_json ? 'uploads' AS has_uploads
+                a.request_json ?| ARRAY['uploads', 'reply_to_fleet_id'] AS separate_run
          FROM loops.active_turns a
          WHERE run.reply_provider IS NULL AND a.thread_id = run.thread_id
            AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
@@ -120,7 +120,7 @@ WITH probe AS MATERIALIZED (
     FROM (
         SELECT id, sequence,
                durable_task_id IS NULL AND durable_task_generation IS NULL AND CASE
-                   WHEN producer = $6 THEN actor <> $7 AND actor LIKE $8 AND NOT has_uploads
+                   WHEN producer = $6 THEN actor <> $7 AND actor LIKE $8 AND NOT separate_run
                    WHEN producer = $9 THEN COALESCE(
                        app.slack_person_allowed(workspace_id, actor, $10, $11, $12), false)
                    WHEN producer = $13 THEN true

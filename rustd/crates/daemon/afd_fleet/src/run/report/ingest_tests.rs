@@ -61,6 +61,7 @@ impl MemoryBackend for StubBackend {
 
 fn sample_reported() -> Reported {
     Reported {
+        addressed: false,
         lane_id: id(1),
         lane_type: "chat".into(),
         parent_lane_id: None,

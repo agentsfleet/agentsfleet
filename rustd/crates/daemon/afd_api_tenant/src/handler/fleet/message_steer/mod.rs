@@ -83,21 +83,31 @@ pub(crate) async fn steer<D: TenantPlane>(
     let mut clock = VerbClock::<SteerStage>::start();
     let fleet = parse_fleet_id(&fleet_id)?;
     clock.agent(fleet.as_str());
-    let (message, operation_id, upload_ids) = if multipart::is_multipart(request.headers()) {
-        read_multipart_message(services.as_ref(), &owned.workspace, &fleet, request).await?
-    } else {
-        let body =
-            multipart::read_bounded_body(request.into_body(), af_wire::protocol::MESSAGE_BYTES_MAX)
-                .await?;
-        let (parsed, upload_ids) = read_steer(&body)?;
-        (
-            parsed.message.into_owned(),
-            parsed.operation_id.map(Cow::into_owned),
-            upload_ids,
-        )
-    };
+    let (message, operation_id, upload_ids, reply_to) =
+        if multipart::is_multipart(request.headers()) {
+            read_multipart_message(services.as_ref(), &owned.workspace, &fleet, request).await?
+        } else {
+            let body = multipart::read_bounded_body(
+                request.into_body(),
+                af_wire::protocol::MESSAGE_BYTES_MAX,
+            )
+            .await?;
+            let (parsed, upload_ids) = read_steer(&body)?;
+            (
+                parsed.message.into_owned(),
+                parsed.operation_id.map(Cow::into_owned),
+                upload_ids,
+                reply_destination(
+                    services.as_ref(),
+                    &owned.workspace,
+                    &fleet,
+                    parsed.reply_to_fleet_id.as_deref(),
+                )
+                .await?,
+            )
+        };
     let actor = actor_for(person.person());
-    let request_json = stored_payload(&message, &upload_ids)?;
+    let request_json = stored_payload(&message, &upload_ids, reply_to.as_ref())?;
     let steering = services.steering();
     let appended = steering
         .append(
@@ -122,26 +132,13 @@ async fn read_multipart_message<D: TenantPlane>(
     workspace: &Uuid7,
     fleet: &Uuid7,
     request: Request,
-) -> Result<(String, Option<String>, Vec<Uuid7>), Refusal> {
+) -> Result<(String, Option<String>, Vec<Uuid7>, Option<Uuid7>), Refusal> {
     // Scope-check fleet ownership and active status BEFORE reading a single byte
     // of the multipart body so archived/deleted fleets never orphan R2 uploads.
-    let found = services
-        .fleets()
-        .ingress_status(workspace, fleet)
-        .await
-        .map_err(fleet_refusal)?;
-    match found {
-        None => {
-            return Err(Refusal::coded(
-                error_code::AGENTSFLEET_NOT_FOUND,
-                DETAIL_FLEET_NOT_FOUND,
-            ));
-        }
-        Some(status) if status != FleetStatus::Active => return Err(not_runnable(status)),
-        Some(_) => {}
-    }
-    let ((message, operation), mut form) =
+    require_active(services, workspace, fleet).await?;
+    let ((message, operation, source), mut form) =
         multipart::open_multipart(request, read_multipart_request).await?;
+    let reply_to = reply_destination(services, workspace, fleet, source.as_deref()).await?;
     let mut upload_ids = Vec::new();
     let mut index = 0_usize;
     while let Some(part) = multipart::next_file_part(&mut form, || {
@@ -164,7 +161,47 @@ async fn read_multipart_message<D: TenantPlane>(
     if message.is_empty() && upload_ids.is_empty() {
         return Err(Refusal::malformed(DETAIL_MESSAGE_EMPTY));
     }
-    Ok((message, Some(operation.to_string()), upload_ids))
+    Ok((message, Some(operation.to_string()), upload_ids, reply_to))
+}
+
+async fn reply_destination<D: TenantPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    raw: Option<&str>,
+) -> Result<Option<Uuid7>, Refusal> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let source = parse_fleet_id(raw)?;
+    if &source == fleet {
+        return Err(Refusal::malformed("Choose another fleet for replies."));
+    }
+    require_active(services, workspace, &source).await?;
+    Ok(Some(source))
+}
+
+async fn require_active<D: TenantPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+) -> Result<(), Refusal> {
+    let found = services
+        .fleets()
+        .ingress_status(workspace, fleet)
+        .await
+        .map_err(fleet_refusal)?;
+    match found {
+        None => {
+            return Err(Refusal::coded(
+                error_code::AGENTSFLEET_NOT_FOUND,
+                DETAIL_FLEET_NOT_FOUND,
+            ));
+        }
+        Some(status) if status != FleetStatus::Active => return Err(not_runnable(status)),
+        Some(_) => {}
+    }
+    Ok(())
 }
 
 fn ensure_storage_ready(

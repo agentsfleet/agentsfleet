@@ -33411,6 +33411,13 @@
             "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). Reuse it with the same message, files, and sender for one run\nand charge; reusing it with a different payload returns 409 `UZ-AGT-016`.",
             "maxLength": 36,
             "minLength": 36
+          },
+          "reply_to_fleet_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional source fleet to wake with the answer, as for a JSON message."
           }
         },
         "additionalProperties": false
@@ -33432,6 +33439,13 @@
               "null"
             ],
             "description": "Your retry identifier, 1 to 2,631 bytes with no NUL character (U+0000).\n\nReuse it with the same message and sender for one run and charge. Reuse with different\ntext or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys\nshare one sender. Omit it to create a new message on every request. Safe retries\nremain valid after stopping or pausing the fleet."
+          },
+          "reply_to_fleet_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an addressed message, wake this other active fleet in the same\nworkspace with the recipient's successful answer. Omit for a direct send."
           },
           "upload_ids": {
             "type": "array",
