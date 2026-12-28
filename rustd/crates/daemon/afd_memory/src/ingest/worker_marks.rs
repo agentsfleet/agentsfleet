@@ -298,10 +298,9 @@ mod tests {
 
     #[tokio::test]
     async fn release_unused_claim_logs_warning_and_returns_on_db_error() {
+        let capture = af_core::test_util::trace::Capture::install();
         let now = Timestamp::constant(1_766_000_000, 0);
-        let Ok(id) = Uuid7::parse("01900000-0000-7000-8000-000000000001") else {
-            return;
-        };
+        let id = afd_db::test_util::mint_id();
         let job = ClaimedJob {
             id: id.clone(),
             fleet_id: id.clone(),
@@ -319,5 +318,17 @@ mod tests {
             std::sync::Arc::new(tokio::sync::Notify::new()),
         );
         worker.release_unused_claim(&job, now).await;
+        let logged = capture.events();
+        let matched = logged
+            .iter()
+            .find(|event| event.field("event") == Some("memory_ingest_release_claim_failed"));
+        assert!(
+            matched.is_some(),
+            "expected release-claim failure warning: {logged:?}"
+        );
+        if let Some(event) = matched {
+            assert!(event.field("error_code").is_some_and(|v| !v.is_empty()));
+            assert!(event.field("reason").is_some_and(|v| !v.is_empty()));
+        }
     }
 }

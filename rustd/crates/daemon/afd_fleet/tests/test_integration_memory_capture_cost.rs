@@ -328,8 +328,8 @@ async fn test_runner_memory_verbs_project_scope_and_trim_capture_round_trips() {
     let run = held_in(fixtures).await;
     let plane = run.fixtures.plane();
 
-    // Standalone RunService::capture: 7 -> 6 SQL excl. BEGIN/COMMIT, 2 -> 1 acquire
-    // (drops redundant pre-tx fence while retaining post-write expiry recheck).
+    // Standalone RunService::capture budget: 6 SQL statements excl. BEGIN/COMMIT
+    // and 1 pool acquire, retaining the post-write live-fence expiry recheck.
     let acq = run.fixtures.database.acquires();
     let window = Window::open(&owner).await;
     let captured = plane

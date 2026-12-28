@@ -13,7 +13,8 @@
 //! transaction performs — so a pooled connection recovers its role on either path.
 //! Reads and forgets use [`PgStore::as_memory_role`]. Capture borrows the caller's
 //! transaction, switches to `memory_runtime` via `SET LOCAL ROLE` when writing
-//! entries, and leaves the role in `memory_runtime` until `COMMIT` or `ROLLBACK`.
+//! entries, and restores `api_runtime` afterwards so the caller can keep querying
+//! `api_runtime` tables before `COMMIT` or `ROLLBACK`.
 
 mod page;
 mod read;

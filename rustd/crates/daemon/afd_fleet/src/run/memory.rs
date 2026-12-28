@@ -1,31 +1,15 @@
 //! The runner's memory verbs: what a run is seeded with, what it learned, and
 //! what it asks for past its window.
 //!
-//! # They authorize differently
+//! Load checks that the runner holds a live, non-superseded run on the fleet.
+//! Capture and recall cross-check the run against the fleet and require the
+//! run's own live fencing token (`crate::run::fence`). Past the fence,
+//! `afd_memory` owns grants, storage, and the window.
 //!
-//! Load asks "does this runner hold a live run on this fleet, and has no
-//! reassignment moved the fleet past it" — a read of a fleet's own memory by the
-//! runner currently running it.
-//!
-//! Capture and recall ask more. The body names the run, exactly as a report
-//! does; the statement cross-checks that run against the path's fleet, so a
-//! runner cannot reach one fleet's memory holding another's run; and the
-//! token is fenced by the rule report and renew apply — it must be the run's
-//! own, and the run must still hold the fleet — so a holder a reassignment has
-//! already superseded reads and writes nothing, whatever token it presents.
-//!
-//! The fence statements in [`crate::run::fence`] scope the run to this
-//! runner and fleet; `Fence::current` and `Fence::holds` then apply the
-//! supersession and own-token rule report and renew share. Past the fence,
-//! memory is `afd_memory`'s: the grants, the store and the window are decided
-//! there.
-//!
-//! # Capture authority spans its write
-//!
-//! Reads use a live fence observation. Capture holds the fleet grant row
-//! (`FOR NO KEY UPDATE`), thread (`FOR SHARE`), and run (`FOR SHARE`) on the
-//! write transaction, then rechecks the run after writing so expiry or
-//! connection closure during a `memory.entries` lock wait rolls back cleanly.
+//! Capture holds `fleet.fleets` (`FOR NO KEY UPDATE`), `loops.threads`
+//! (`FOR SHARE`), and `loops.runs` (`FOR SHARE`) on the write transaction,
+//! then rechecks the run after writing so expiry or connection closure during
+//! a `memory.entries` lock wait rolls back cleanly.
 
 use af_core::id::Uuid7;
 use af_observability::verb_span::{CaptureStage, LoadStage, VerbClock};
@@ -316,34 +300,40 @@ impl RunService {
 
 /// The CONTENT is never logged — only the tallies and the scope.
 fn log_captured(fleet_id: &Uuid7, counted: Captured) {
-    let fleet_id = fleet_id.as_str();
+    let fleet = fleet_id.as_str();
     let Captured {
         stored,
         skipped,
         unpublished,
         swept,
     } = counted;
+    let (fleet_id, event, message) = (
+        &fleet,
+        &EVENT_CAPTURED,
+        format_args!("a run's memory was persisted"),
+    );
     tracing::debug!(
+        message,
         fleet_id,
         stored,
         skipped,
         unpublished,
         swept,
-        event = EVENT_CAPTURED,
-        "a run's memory was persisted"
+        event
     );
 }
 
 /// The refusal a fenced memory verb answers, logged once for every caller.
-fn superseded(fleet_id: &Uuid7, fencing_token: Option<u64>, fence: Fence) -> crate::Error {
-    let (fleet_id, own, live_seq) = (fleet_id.as_str(), fence.own(), fence.live_seq());
-    tracing::debug!(
-        fleet_id,
-        fencing_token,
-        own,
-        live_seq,
-        event = EVENT_FENCED,
-        "a superseded run, or a token not its own, reached memory; nothing was read or stored"
+fn superseded(fleet_id: &Uuid7, token: Option<u64>, fence: Fence) -> crate::Error {
+    let (fleet, own, live_seq) = (fleet_id.as_str(), fence.own(), fence.live_seq());
+    let (fleet_id, fencing_token, event, message) = (
+        &fleet,
+        &token,
+        &EVENT_FENCED,
+        format_args!(
+            "a superseded run, or a token not its own, reached memory; nothing was read or stored"
+        ),
     );
+    tracing::debug!(message, fleet_id, fencing_token, own, live_seq, event);
     stale_fence()
 }

@@ -29,13 +29,14 @@ async fn expired_run_blocked_on_memory_lock_rolls_back_capture() {
         run.fixtures.database.clone(),
         af_crypto::entropy::Entropy::new(),
     );
-    seed_expiring_entry(&run).await;
+    seed_initial_entry(&run).await;
 
     let mut connection = run.fixtures.database.acquire().await.expect("blocker");
     let (tx, blocker) = hold_memory_entry_lock(&mut connection, &run.fleet).await;
+    shorten_run_deadline(&run).await;
     let capture = spawn_capture_write(&run, "expired-write");
     wait_for_capture(&run.fixtures.database, blocker).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    wait_until_run_expired(&run.fixtures.database, &run.issued.run_id).await;
     tx.rollback().await.expect("release memory entry lock");
 
     let refused = capture
@@ -49,7 +50,7 @@ async fn expired_run_blocked_on_memory_lock_rolls_back_capture() {
     run.fixtures.cleanup().await;
 }
 
-async fn seed_expiring_entry(run: &Held) {
+async fn seed_initial_entry(run: &Held) {
     let initial = MemoryPushRequest {
         fencing_token: run.fence.as_u64(),
         memory: vec![entry("initial", Visibility::Fleet)],
@@ -59,13 +60,37 @@ async fn seed_expiring_entry(run: &Held) {
         .capture(&run.runner, &run.issued.run_id, &initial, run.now)
         .await
         .expect("seed initial memory entry");
+}
+
+async fn shorten_run_deadline(run: &Held) {
     sqlx::query(
-        "UPDATE loops.runs SET run_expires_at = clock_timestamp() + interval '200 milliseconds' WHERE id = $1",
+        "UPDATE loops.runs SET run_expires_at = clock_timestamp() + interval '1 second' WHERE id = $1",
     )
     .bind(&run.issued.run_id)
     .execute(&mut *run.fixtures.database.acquire().await.expect("expiry"))
     .await
     .expect("shorten run deadline");
+}
+
+async fn wait_until_run_expired(db: &afd_db::Db, run_id: &af_core::id::Uuid7) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let expired: bool = sqlx::query_scalar(
+            "SELECT clock_timestamp() > run_expires_at FROM loops.runs WHERE id = $1",
+        )
+        .bind(run_id)
+        .fetch_one(&mut *db.acquire().await.expect("clock check"))
+        .await
+        .expect("check run expiry");
+        if expired {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "run did not expire within 5s"
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 async fn hold_memory_entry_lock<'a>(

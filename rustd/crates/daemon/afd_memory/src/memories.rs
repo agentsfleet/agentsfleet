@@ -219,8 +219,8 @@ impl Memories {
     /// Writes on the caller's transaction, locking grants until its commit.
     ///
     /// The transaction starts under the API role; when any delta is admitted,
-    /// `SET LOCAL ROLE memory_runtime` remains active on the transaction until
-    /// `COMMIT` or `ROLLBACK`.
+    /// `write` switches to `memory_runtime` via `SET LOCAL ROLE` for the upsert
+    /// and restores `api_runtime` before returning.
     ///
     /// # Errors
     /// Refuses missing fleets and database failures. The caller must roll back on failure.
