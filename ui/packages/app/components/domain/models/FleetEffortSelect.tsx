@@ -23,9 +23,9 @@ export function FleetEffortSelect({choice}: {choice: FleetModelChoice}) {
   const inherited = profile.effective_default;
   const supported = override !== undefined && profile.levels.includes(override);
   const display = supported ? effortLabel[override] : `${effortLabel[inherited]} · Default`;
-  // An unavailable saved choice runs at the effective level. Keep the
-  // inheritance action selectable so it also clears the old preference.
-  const selection = override === undefined ? INHERIT : supported ? override : inherited;
+  // The trigger shows the effective level. Keep the saved value distinct so
+  // both pinning that level and clearing an unavailable preference fire.
+  const selection = override ?? INHERIT;
   return <Select value={selection} disabled={disabled} onValueChange={value => {
     if (value === INHERIT) setting.select(undefined);
     else {

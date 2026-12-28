@@ -73,6 +73,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
   const selectedModel = draft.model === null ? defaultModel : models.find(model => model.ref === draft.model);
   // An effort belongs to the model it was chosen for. When the workspace
   // default changes, a restored draft follows it without pinning the old model.
+  const resolvingPreference = loading && draft.model === null && draft.effort !== undefined;
   const draftEffort = draft.effort?.modelRef === (draft.model ?? defaultModel?.ref) ? draft.effort : undefined;
   const modelUnavailable = selectedModel?.eligibility.runtime === false;
   const handleCreated = useCallback((createdWorkspace: string) => {
@@ -84,7 +85,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
   }, [workspace]);
   const creation = useFleetCreation(workspace, draftEffort?.modelRef ?? draft.model, {
     effort: draftEffort?.level,
-    modelUnavailable,
+    modelUnavailable: modelUnavailable || resolvingPreference,
     repositories: draft.repositories,
     githubDisconnected: githubConnected === false,
     onCreated: handleCreated,
@@ -104,7 +105,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
         modelRef: defaultModel?.ref,
         label: defaultModel ? `${WORKSPACE_DEFAULT.label} · ${defaultModel.label}` : WORKSPACE_DEFAULT.label,
       },
-      changing: false,
+      changing: resolvingPreference,
       loading,
       error: error ?? (modelUnavailable ? MODEL_UNAVAILABLE : null),
       open,
@@ -114,7 +115,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
         select: level => newFleetDrafts.setEffort(key, level && selectedModel ? {level, modelRef: selectedModel.ref} : undefined),
       },
     }),
-    [models, draft.model, draftEffort, defaultModel, selectedModel, loading, error, modelUnavailable, open, key],
+    [models, draft.model, draftEffort, defaultModel, selectedModel, resolvingPreference, loading, error, modelUnavailable, open, key],
   );
   const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const adapter = useMemo(

@@ -236,6 +236,7 @@ export const pollTurnTerminal = (
           shown.tools.history(res["tool_calls"]);
           const next = res.status === TURN_STATUS.WAITING ? readContinuedByTurnId(res) : undefined;
           if (next && !seen.has(next)) {
+            if (res["effort_fallback"]) replyPrinter(output, printLine).complete(undefined, res["effort_fallback"]);
             seen.add(next);
             activeTurnId = next;
             observed = false;

@@ -108,6 +108,20 @@ describe("New fleet", () => {
     expect(screen.queryByRole("list", {name: "Unsent messages"})).toBeNull();
   });
 
+  it("keeps a restored preference while the workspace default is loading", async () => {
+    const held = Promise.withResolvers<Response>();
+    modelAnswers.push(() => held.promise);
+    newFleetDrafts.setText(owned(WORKSPACE), MESSAGE);
+    newFleetDrafts.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "medium"});
+    mount();
+    expect(composer().disabled).toBe(true);
+    expect(posts).toHaveLength(0);
+    await act(async () => held.resolve(response({items: [SHARED_EFFORT], next_cursor: null})));
+    await send(MESSAGE);
+    expect(posts[0]).toMatchObject({model_ref: DEFAULT_MODEL.ref, reasoning_effort: "medium"});
+    expect(modelReads).toEqual([MODEL_LIST]);
+  });
+
   it("sends a saved effort for the same model even when the level is no longer listed", async () => {
     models = [MODEL, SHARED_EFFORT];
     newFleetDrafts.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "medium"});
@@ -163,6 +177,7 @@ describe("New fleet", () => {
     storage.setEffort(owned(WORKSPACE), {modelRef: DEFAULT_MODEL.ref, level: "max"});
     expect(new NewFleetDraftStore().read(owned(WORKSPACE)).effort).toEqual({modelRef: DEFAULT_MODEL.ref, level: "max"});
     mount();
+    await waitFor(() => expect(composer().disabled).toBe(false));
     if (items.length) {
       expect((await screen.findByRole("combobox", {name: "Reasoning effort"})).textContent).toBe("Max · Default");
     }

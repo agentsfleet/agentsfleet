@@ -78,12 +78,12 @@ it("shows the applied default for a stale preference and only lists available le
   expect(picker().textContent).toBe("Max · Default");
   expect(screen.queryByRole("status")).toBeNull();
   fireEvent.click(picker());
-  expect((await screen.findByRole("option", {name: "Max"})).getAttribute("data-state")).toBe("checked");
+  const max = await screen.findByRole("option", {name: "Max"});
   expect(screen.queryByRole("option", {name: "Medium"})).toBeNull();
-  fireEvent.click(screen.getByRole("option", {name: "Low"}));
-  expect(select).toHaveBeenCalledWith("low");
-  rendered.rerender(view({...choice, changing: true, effort: {...effort, override: "low"}}));
-  expect(picker().textContent).toBe("Low");
+  fireEvent.click(max);
+  expect(select).toHaveBeenCalledWith("max");
+  rendered.rerender(view({...choice, changing: true, effort: {...effort, override: "max"}}));
+  expect(picker().textContent).toBe("Max");
   expect(picker()).toHaveProperty("disabled", true);
 });
 

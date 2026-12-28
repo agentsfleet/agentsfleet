@@ -231,6 +231,7 @@ const applyActiveFrame = (
     }
     state.trackedChildren.delete(nextTurnId);
     state.seenTurns.add(nextTurnId);
+    handlers.reply.complete(undefined, payload["effort_fallback"]);
     state.activeTurnId = nextTurnId;
     handlers.reply.reset();
     state.attempt = createAttempt(handlers);
