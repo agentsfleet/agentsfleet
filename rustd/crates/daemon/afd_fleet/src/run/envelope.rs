@@ -161,6 +161,10 @@ pub struct Opened {
     /// Whether the run can be judged: the host is task-capable and has a
     /// decision profile selected, so the run may start and join durable tasks.
     pub judged: bool,
+    /// The host's `run_version` observed when the assignment claimed the lane,
+    /// rechecked under the host lock at issue time unless an explicit ticket
+    /// overrides it.
+    pub host_run_version: i64,
     /// Producer, continuation parent, and Slack allowlist check read with the head turn.
     pub origin: HeadOrigin,
     /// The fleet row and its session, as the assignment read them.
@@ -185,6 +189,7 @@ impl Opened {
             head: HeadKind::DurableTask,
             may_resume_checkpoint: false,
             judged: false,
+            host_run_version: 0,
             origin: HeadOrigin::default(),
             setup: FleetWithSession::active(workspace_id),
         }

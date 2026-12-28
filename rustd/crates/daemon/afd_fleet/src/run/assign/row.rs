@@ -9,6 +9,29 @@ use crate::run::envelope::{Acquired, HeadKind, HeadOrigin, Kind, Opened};
 use crate::run::installed::FleetWithSession;
 use crate::run::turn::{Delivery, Received};
 
+/// Result row decoded from `claim_ready_lane.sql`: either a claimed head turn
+/// (`claimed = true`) or the empty-queue sentinel (`claimed = false`, proving
+/// `loops.active_turns` held zero rows in the same snapshot).
+pub(super) enum ClaimRow {
+    Claimed(Box<HeadTurn>),
+    EmptyQueue,
+}
+
+#[derive(sqlx::FromRow)]
+struct ClaimFlag {
+    claimed: bool,
+}
+
+impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for ClaimRow {
+    fn from_row(row: &'r sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
+        if ClaimFlag::from_row(row)?.claimed {
+            Ok(Self::Claimed(Box::new(HeadTurn::from_row(row)?)))
+        } else {
+            Ok(Self::EmptyQueue)
+        }
+    }
+}
+
 /// The turn row whose lane and fence the transaction just won.
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct HeadTurn {
@@ -66,6 +89,7 @@ struct OpenedRow {
     platform_secret_id: Option<Uuid7>,
     platform_secret_digest: Option<String>,
     inputs_waiting: bool,
+    host_run_version: i64,
     #[sqlx(flatten)]
     head: HeadRow,
 }
@@ -97,6 +121,7 @@ impl HeadTurn {
             platform_secret_id,
             platform_secret_digest,
             inputs_waiting,
+            host_run_version,
             head:
                 HeadRow {
                     tasked,
@@ -133,6 +158,7 @@ impl HeadTurn {
             },
             may_resume_checkpoint,
             judged,
+            host_run_version,
             origin,
             setup: self.setup,
         };

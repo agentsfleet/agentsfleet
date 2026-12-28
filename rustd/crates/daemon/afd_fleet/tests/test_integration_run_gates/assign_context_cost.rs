@@ -7,6 +7,7 @@ use std::time::Duration;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
 use af_fleet_runtime::config::HttpEgress;
+use af_observability::verb_span::VerbClock;
 use af_wire::memory::{MemoryDelta, Visibility};
 use af_wire::turn::TurnKind;
 use afd_api_wire::access::namespace;
@@ -14,6 +15,7 @@ use afd_app::registry::test_apps::app_entry;
 use afd_db::config::DbRole;
 use afd_db::test_util::statements::{self, Window};
 use afd_db::test_util::{AccessRestrictionSeed, FleetRepositorySeed, mint_id};
+use afd_fleet::run::AssignRequest;
 use afd_vault::Kind;
 use serde_json::json;
 
@@ -619,6 +621,79 @@ async fn test_prepare_delivery_metadata_distinct_vault_pool_fallback() {
     );
 
     vault_db.close().await;
+    owner.close().await;
+    chat.fixtures.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_assign_with_ready_turn_skips_ticket_query() {
+    let fixtures = Fixtures::create_isolated().await;
+    let owner = fixtures.open(DbRole::Migrator).await;
+    statements::install(&owner).await;
+    let chat = Chat::open_in(fixtures).await;
+    chat.ask(TurnKind::Chat, FIRST_MESSAGE, chat.fixtures.enrolled_at())
+        .await;
+    let first = chat.run(&chat.runner, chat.fixtures.enrolled_at()).await;
+    chat.answer_remembering(
+        &chat.runner,
+        &first,
+        FIRST_ANSWER,
+        learned(),
+        chat.fixtures.after(SLICE),
+    )
+    .await;
+    let follow_up_id = chat
+        .ask(TurnKind::Chat, FOLLOW_UP, chat.fixtures.after(ASKED_LATER))
+        .await;
+
+    let plane = chat.fixtures.plane();
+    let acquires_before = chat.fixtures.database.acquires();
+    let window = Window::open(&owner).await;
+    let answer = plane
+        .assign_with(
+            AssignRequest {
+                runner: &chat.runner,
+                parked: &[],
+                degraded: false,
+                credits: 1,
+                now: chat.fixtures.after(SLICE * 2),
+                recovery: None,
+            },
+            &mut VerbClock::untimed(),
+            |run, _metadata| serde_json::to_value(run).expect("serialize tagged run"),
+        )
+        .await
+        .expect("ready assign_with issues")
+        .expect("assigned payload");
+    let ran = window.close().await;
+    let acquires = chat.fixtures.database.acquires() - acquires_before;
+
+    assert_follow_up_payload(&answer, &follow_up_id);
+    // `assign_with` drops the separate `assignment_ticket` query (projecting
+    // `host_run_version` in `claim_ready_lane.sql`): 1 checkout + 1 SQL for
+    // claim + 7 checkouts + 9 SQL for delivery = 8 checkouts, 10 SQL
+    // (was 9 checkouts, 11 SQL).
+    assert_eq!(
+        acquires,
+        8,
+        "ready assign_with should use 8 pool checkouts (total_sql={}): {:?}",
+        ran.total(),
+        ran.statements()
+    );
+    assert_eq!(ran.total(), 10, "{:?}", ran.statements());
+    assert_eq!(
+        ran.calls_containing("SELECT run_version FROM runner.runners"),
+        0,
+        "assignment_ticket pre-query must not run: {:?}",
+        ran.statements()
+    );
+    assert_eq!(
+        ran.calls_containing("has_ready AS MATERIALIZED"),
+        1,
+        "claim_ready_lane must execute once: {:?}",
+        ran.statements()
+    );
+
     owner.close().await;
     chat.fixtures.cleanup().await;
 }

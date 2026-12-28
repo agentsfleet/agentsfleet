@@ -2,7 +2,8 @@
 -- Locks `loops.threads`, opens its oldest `loops.active_turns` turn, and reaps any lapsed predecessor attempt.
 WITH fleet AS MATERIALIZED (
   SELECT f.id, f.workspace_id, f.tenant_id, f.name, f.status, f.tenant_model_id, f.http_egress,
-         f.package_domains, f.memory_reads_workspace, f.memory_publishes_workspace
+         f.package_domains, f.memory_reads_workspace, f.memory_publishes_workspace,
+         placed.run_version AS host_run_version
   FROM fleet.fleets f
   JOIN runner.runners placed ON placed.id = $2
   WHERE f.id = $1 AND f.status = $11
@@ -245,6 +246,7 @@ SELECT won_lane.id AS thread_id, won_lane.thread_type, won_lane.parent_thread_id
                AND COALESCE(r.capability_report @> jsonb_build_object($8::text, true), false)
                AND r.decision_platform_model_id IS NOT NULL
           FROM runner.runners r WHERE r.id = $2) AS judged,
+       f.host_run_version,
        a.producer,
        a.resumes_turn_id,
        CASE

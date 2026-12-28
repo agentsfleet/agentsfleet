@@ -28,11 +28,7 @@ impl RunService {
         if request.degraded {
             return Ok(None);
         }
-        let hosts = afd_runner::Runners::new(self.runs.pool().clone(), self.runs.entropy().clone());
-        let Some(ticket) = hosts.assignment_ticket(request.runner).await? else {
-            return Ok(None);
-        };
-        self.assign_fleet_with(&mut request, Some(ticket), clock, |run, metadata| {
+        self.assign_fleet_with(&mut request, None, clock, |run, metadata| {
             emit(TaggedRun::Fleet(Box::new(run)), metadata)
         })
         .await
@@ -44,9 +40,9 @@ mod tests {
     use crate::run::test_dead;
 
     // Value: protects=a degraded runner is answered no work before any
-    // datastore is asked; fails_when=the degraded guard moves after the host
-    // ticket read, which this dead pool refuses; seam=`assign_with` over
-    // datastores nobody answers on.
+    // datastore is asked; fails_when=the degraded guard moves after selection,
+    // which this dead pool refuses; seam=`assign_with` over datastores nobody
+    // answers on.
     #[tokio::test]
     async fn a_degraded_runner_is_given_no_run() {
         let mut emitted = 0;
