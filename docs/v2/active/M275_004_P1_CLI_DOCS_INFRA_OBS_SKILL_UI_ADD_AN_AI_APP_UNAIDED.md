@@ -438,3 +438,5 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 29, 2026: 09:46 PM IST (04:16 PM UTC)): "and look at the text too to make it better" — context: Write clearer permission and sign-in copy while preserving all authorization facts.
 - > Owner (Indy, Dec 29, 2026: 09:46 PM IST (04:16 PM UTC)): "inthe same PR" — context: Include CLI consent polish in the paired release PR.
 - > Owner (Indy, Dec 29, 2026: 10:12 PM IST (04:42 PM UTC)): "also pull the chore(deps) PR982 into your branch as wekl" — context: Include the three GitHub Actions bumps from Dependabot PR #982 in the 0.615.0 follow-up.
+- > Owner (Indy, Dec 29, 2026: 10:18 PM IST (04:48 PM UTC)): "There is another agent working on the PR, if it merged first and picked 0.615.0 then move yours up accordingly" — context: Recalculate the release version from the newest origin/main before publishing and after a competing release lands.
+- > Owner (Indy, Dec 29, 2026: 10:18 PM IST (04:48 PM UTC)): "indy is off to bed, CI job is green and greptile are green, merge the PR" — context: Merge the combined PR only when CI and Greptile are green on the final head.
