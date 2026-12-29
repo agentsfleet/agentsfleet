@@ -5533,7 +5533,7 @@ const catalogToolExamples = [
     ['message', 'Posted progress', {text: 'The title check is running.'}, ['The title check is running.']],
     ['notify', 'Sent notification', {title: 'Linkwarden check', message: 'The title check passed.'}, ['The title check passed.']],
     ['fleet_activity', 'Read fleet activity', {}, ['Release watch · Reviewing check results']],
-    ['fleet_steer', 'Sent fleet message', {fleet_id: exampleFleetId, text: 'Share the current check result.'}, ['To Release watch']],
+    ['fleet_steer', 'Sent fleet message', {fleet_id: exampleFleetId, intent: 'request', text: 'Share the current check result.'}, ['Delivered to fleet Release watch as event 1. It runs on its own.']],
   ]},
   {title: 'Subagents', glyph: 'users', panel: 'Subagent result', examples: [
     ['spawn_agent', 'Started helper', {message: exampleChildNote}, [{agent_id: 1}]],

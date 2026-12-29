@@ -1,10 +1,46 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, act } from "@testing-library/react";
 import { WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import * as fleetClient from "@/lib/api/fleet-client";
 import { fetcher } from "@/tests/helpers/repository-fetch";
 import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 
 describe("Repository dialog pagination and search", () => {
+  it("ignores the old workspace connection when the directory resolves after cancellation", async () => {
+    const first = Promise.withResolvers<fleetClient.GithubRepositoriesPage>();
+    const read = vi.spyOn(fleetClient, "listGithubRepositories").mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({connected: true, next_cursor: null,
+        items: [{full_name: "team/current", default_branch: "main", private: true}]});
+    const status = vi.fn();
+    const dialog = (workspace: string) => <RepositoryDirectoryDialog open workspace={workspace} onOpenChange={vi.fn()}
+      mode="draft" selected={[]} onCommit={vi.fn()} onConnectionStatus={status} />;
+    const view = render(dialog(WORKSPACE));
+    const signal = read.mock.calls[0]?.[2];
+    view.rerender(dialog("0199a801-1000-7000-8000-000000000099"));
+    expect(signal?.aborted).toBe(true);
+    await screen.findByLabelText("team/current");
+    await act(async () => first.resolve({connected: false, next_cursor: null, items: []}));
+    expect(status.mock.calls).toEqual([[true]]);
+    expect(screen.getByLabelText("team/current")).toBeTruthy();
+  });
+
+  it("retains the saved selection and branch through a failed read and retry in the editor", async () => {
+    const selected = [{provider: "github" as const, repository: "team/saved", base_branch: "release"}];
+    const commit = vi.fn();
+    fetcher.mockResolvedValueOnce(response({user_message: "Directory unavailable"}, 503))
+      .mockResolvedValueOnce(response({connected: true, next_cursor: null,
+        items: [{full_name: "team/new", default_branch: "main", private: true}]}));
+    render(<RepositoryDirectoryDialog open workspace={WORKSPACE} onOpenChange={vi.fn()}
+      mode="existing" selected={selected} onCommit={commit} />);
+    await screen.findByText("Directory unavailable");
+    expect(screen.getByLabelText("team/saved").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", {name: "Try again"}));
+    fireEvent.click(await screen.findByLabelText("team/new"));
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
+    expect(commit).toHaveBeenCalledWith([...selected, {provider: "github", repository: "team/new", base_branch: null}]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it("queries the server with debounced ?q= when more pages exist, surfaces errors, and aborts cleanly", async () => {
     vi.useFakeTimers();
     try {
