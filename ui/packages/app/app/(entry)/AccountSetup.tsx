@@ -1,10 +1,10 @@
 "use client";
 
+import type { SetupSender } from "@/lib/analytics/setup-alert";
 import { useEffect, useEffectEvent, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { BrandMark, Button, DISCORD_URL, PageTitle, Section } from "@agentsfleet/design-system";
 import { retryDelayMs } from "@/lib/streaming/fleet-stream-reconnect";
-import { setupAlert } from "@/lib/analytics/setup-alert";
 import { useSessionRefresh } from "@/lib/auth/client";
 
 // Clerk writes the tenant claim after signup. A fresh session can see it
@@ -111,10 +111,18 @@ function useSetupReport(subject: string | null) {
     let stopped = false;
     let timer: number | undefined;
     let retries = 0;
-    const send = setupAlert(subject, ACCOUNT_SETUP_SLOW_MS);
-    // A missing receipt must never delay the next workspace check.
+    let send: SetupSender | undefined;
+    // Healthy signups do not need the reporting client or its UUID generator.
+    const attempt = async () => {
+      if (!send) {
+        const { setupAlert } = await import("@/lib/analytics/setup-alert");
+        if (stopped) return "stop";
+        send = setupAlert(subject, ACCOUNT_SETUP_SLOW_MS);
+      }
+      return send(AbortSignal.timeout(ACCOUNT_SETUP_STEADY_POLL_MS));
+    };
     async function report() {
-      const result = await send(AbortSignal.timeout(ACCOUNT_SETUP_STEADY_POLL_MS)).catch(() => 0);
+      const result = await attempt().catch(() => 0);
       if (stopped || result === "stop") return;
       if (result === "accepted") {
         setReported(true);

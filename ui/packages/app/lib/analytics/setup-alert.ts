@@ -1,10 +1,10 @@
-import { isRecord } from "../api/decode";
 import { v7 } from "uuid";
+import { isPlainRecord } from "./auth-privacy";
 import { PUBLIC_ANALYTICS_CONFIG } from "./config";
 import { EVENTS, type EventProps } from "./events";
 import { setupReportingState } from "./posthog";
 
-type SetupSender = (signal: AbortSignal) => Promise<"accepted" | "stop" | number>;
+export type SetupSender = (signal: AbortSignal) => Promise<"accepted" | "stop" | number>;
 
 const RETRYABLE_STATUS = new Set([404, 408, 429, 500, 502, 503, 504]);
 
@@ -67,9 +67,9 @@ async function readReceipt(response: Response, uuid: string, subject: string): R
     if (error instanceof SyntaxError) return null;
     throw error;
   });
-  if (!isRecord(receipt) || !isRecord(receipt.results)) return "stop";
+  if (!isPlainRecord(receipt) || !isPlainRecord(receipt.results)) return "stop";
   const record = receipt.results[uuid];
-  if (!isRecord(record)) return "stop";
+  if (!isPlainRecord(record)) return "stop";
   if (record.result === "retry") return delay;
   if (record.result !== "ok" || record.details === "person_processing_disabled") return "stop";
   return setupReportingState(subject) === "contactable" ? "accepted" : "stop";

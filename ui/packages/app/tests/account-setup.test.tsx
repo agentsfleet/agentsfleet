@@ -151,6 +151,18 @@ describe("AccountSetup", () => {
     expect(screen.queryByText(/email you/)).toBeNull();
   });
 
+  it("skips the alert if setup closes while the reporting code loads", async () => {
+    const renewal = Promise.withResolvers<void>();
+    reload.mockReturnValueOnce(renewal.promise);
+    const {unmount} = render(<AccountSetup />);
+    act(() => { vi.advanceTimersByTime(ACCOUNT_SETUP_SLOW_MS); });
+    expect(screen.getByRole("button", {name: "Check again"})).toBeTruthy();
+    unmount();
+    await act(async () => renewal.resolve());
+    await vi.dynamicImportSettled();
+    expect(sendAlert).not.toHaveBeenCalled();
+  });
+
   it("ignores a receipt for the previous account", async () => {
     const reply = Promise.withResolvers<"accepted">();
     sendAlert.mockReturnValueOnce(reply.promise);

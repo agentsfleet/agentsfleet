@@ -10,8 +10,6 @@ import { EVENT_PROP_KEYS } from "./events";
 import {
   filterAuthenticationEvent,
   onAuthenticationRoute,
-  POSTHOG_PRIVACY_OPTIONS,
-  sanitizeOutgoingEvent,
   sanitizeProps,
 } from "./auth-privacy";
 import { AnalyticsIdentityGate } from "./identity-gate";
@@ -300,9 +298,9 @@ async function initializeClient(cfg: AnalyticsConfig): Promise<void> {
   if (onAuthenticationRoute() || !identityGate.ready()) return;
   const posthog = loaded.default;
   posthog.init(cfg.key, {
-    ...POSTHOG_PRIVACY_OPTIONS,
+    ...loaded.POSTHOG_PRIVACY_OPTIONS,
     extensionClasses: loaded.AnalyticsExtensions,
-    before_send: (event: CaptureResult | null) => identityGate.allowsEvents() ? sanitizeOutgoingEvent(event) : null,
+    before_send: (event: CaptureResult | null) => identityGate.allowsEvents() ? loaded.sanitizeOutgoingEvent(event) : null,
     // PostHog invokes loaded before enabling its queue or capturing the initial pageview.
     loaded: (client: PostHogLike) => { posthogClient = client; flushPending(); },
     api_host: cfg.host,

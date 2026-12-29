@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { EVENTS } from "../lib/analytics/events";
-import { clientWithGroups, loadReadyModule } from "./helpers/posthog";
+import { clientWithGroups, loadDeferredModule, loadModule, loadReadyModule } from "./helpers/posthog";
 
 vi.mock("posthog-js/dist/extension-bundles", () => ({ AnalyticsExtensions: {autocapture: class {}} }));
 
@@ -31,14 +31,62 @@ describe("PostHog signup handoff", () => {
     return {mod, network, client, send};
   }
 
+  it("skips a report when the deployment has no analytics key", async () => {
+    const {mod} = await loadModule();
+    await mod.initAnalytics();
+    const network = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", network);
+    const {setupAlert} = await import("../lib/analytics/setup-alert");
+    expect(await setupAlert("user_opening", 90_000)(new AbortController().signal)).toBe("stop");
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("waits for identity and consent when the client is still loading", async () => {
+    vi.stubGlobal("requestIdleCallback", (ready: () => void) => ready());
+    const {mod, finishImport} = await loadDeferredModule({pathname: "/"});
+    const network = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, {status: 503}));
+    vi.stubGlobal("fetch", network);
+    const {setupAlert} = await import("../lib/analytics/setup-alert");
+    const send = setupAlert("user_opening", 90_000);
+    const signal = new AbortController().signal;
+    mod.identifyAnalyticsUser({id: "user_opening"});
+    expect(await send(signal)).toBe(0);
+    expect(network).not.toHaveBeenCalled();
+    await finishImport();
+    expect(await send(signal)).toBe(0);
+    expect(network).toHaveBeenCalledTimes(1);
+  });
+
+  it("honors an HTTP date, ignores a malformed delay and retries a broken receipt stream", async () => {
+    const {network, send} = await setup();
+    const now = Date.parse("2026-12-29T00:00:00Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const later = new Date(now + 65_000).toUTCString();
+      const reset = new TypeError("connection reset");
+      const interrupted = new Response(new ReadableStream({start(controller) {
+        controller.error(reset);
+      }}));
+      network.mockResolvedValueOnce(new Response(null, {status: 503, headers: {"Retry-After": later}}))
+        .mockResolvedValueOnce(new Response(null, {status: 429, headers: {"Retry-After": "later"}}))
+        .mockResolvedValueOnce(interrupted);
+      expect(await send()).toBe(65_000);
+      expect(await send()).toBe(0);
+      await expect(send()).rejects.toBe(reset);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("sends the wait and signed-in identity, keeps email on the person and reuses both IDs on retry", async () => {
     const {mod, network, client, send} = await setup();
     const person = {id: "user_opening", email: "setup@example.test"};
     mod.identifyAnalyticsUser(person);
     mod.identifyAnalyticsUser(person);
     expect(client.setPersonProperties).toHaveBeenCalledExactlyOnceWith({email: person.email});
-    network.mockRejectedValueOnce(new Error("offline"));
-    await expect(send()).rejects.toThrow("offline");
+    const offline = new TypeError("offline");
+    network.mockRejectedValueOnce(offline);
+    await expect(send()).rejects.toBe(offline);
     const request = network.mock.calls[0];
     if (!request) throw new Error("Missing setup report");
     const [path, init] = request;
