@@ -303,38 +303,47 @@ async fn runner_access_refuses_malformed_bodies_hosts_and_run_ids() {
     }
 }
 
-/// Fleet steers refuse bad target ids, empty or NUL text, unknown keys, and missing fences early.
+/// Fleet steers refuse bad target ids, empty or NUL text, bad intents, unknown keys and missing fences.
 #[tokio::test]
 async fn fleet_steer_refuses_bad_bodies_with_the_route_sentences() {
     let router = Fleet::new()
         .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
         .router();
     let path = format!("/v1/runners/me/runs/{RUN_ID}/steers");
+    let request = |id: &str, text: &str| {
+        serde_json::json!({"fencing_token":1, "fleet_id":id, "intent":"request", "text":text})
+            .to_string()
+    };
+    let bad_id = "fleet_id must be a valid UUIDv7";
+    let bad_text = "text must be 1 to 1048576 characters with no NUL";
+    let malformed = "Malformed steer body";
     let cases = [
+        (request("docs-bot", "hi"), bad_id),
         (
-            r#"{"fencing_token":1,"fleet_id":"docs-bot","text":"hi"}"#.to_owned(),
-            "fleet_id must be a valid UUIDv7",
+            request("zzzzzzzz-zzzz-7zzz-8zzz-zzzzzzzzzzzz", "hi"),
+            bad_id,
+        ),
+        (request(FLEET_ID, ""), bad_text),
+        (request(FLEET_ID, "a\0b"), bad_text),
+        (
+            format!(
+                r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","intent":"request","text":"hi","extra":1}}"#
+            ),
+            malformed,
         ),
         (
-            r#"{"fencing_token":1,"fleet_id":"zzzzzzzz-zzzz-7zzz-8zzz-zzzzzzzzzzzz","text":"hi"}"#
-                .to_owned(),
-            "fleet_id must be a valid UUIDv7",
+            format!(r#"{{"fleet_id":"{FLEET_ID}","intent":"request","text":"hi"}}"#),
+            malformed,
         ),
         (
-            format!(r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","text":""}}"#),
-            "text must be 1 to 1048576 characters with no NUL",
+            format!(r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","text":"hi"}}"#),
+            malformed,
         ),
         (
-            format!(r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","text":"a\u0000b"}}"#),
-            "text must be 1 to 1048576 characters with no NUL",
-        ),
-        (
-            format!(r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","text":"hi","extra":1}}"#),
-            "Malformed steer body",
-        ),
-        (
-            format!(r#"{{"fleet_id":"{FLEET_ID}","text":"hi"}}"#),
-            "Malformed steer body",
+            format!(
+                r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","intent":"other","text":"hi"}}"#
+            ),
+            malformed,
         ),
     ];
     for (body, sentence) in cases {
