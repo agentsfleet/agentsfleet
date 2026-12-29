@@ -70,8 +70,7 @@ For a trigger change, look for `trigger_changed` in the [operator logs](./observ
 
 ### Dashboard events
 
-Check `EVENTS` in `events.ts` for the current list.
-It covers workspaces, API keys, models, provider keys, secrets, fleets, fleet memory, apps, approvals and dashboard errors (`dashboard_error_shown`).
+[`EVENTS`](../../ui/packages/app/lib/analytics/events.ts) covers workspaces, API keys, models, provider keys, secrets, fleets, fleet memory, apps, approvals and dashboard errors (`dashboard_error_shown`).
 `captureProductEvent` adds the pathname and omits query strings and fragments. The setup alert skips this queue and sends no path.
 
 `AnalyticsBootstrap` passes the signed-in Clerk identity and current route to `lib/analytics/posthog.ts`.
@@ -91,7 +90,7 @@ It also sets `workspace_count` and `workspace_plan`.
 Watch `workspace_setup_stalled` for signups that still lack a tenant claim after 90 seconds.
 The dashboard sends `wait_ms` and uses the Clerk user ID as PostHog’s `distinct_id`. The primary email, when available, belongs to the person profile.
 
-A slow page load can have other causes. For those, filter `dashboard_error_shown` by `surface` (`entry` or `dashboard`). The first failure has `attempt: 0`. After three quick retries, `attempt: 3` marks the first slow retry.
+For page errors, filter `dashboard_error_shown` by `surface` (`entry` or `dashboard`). The first failure has `attempt: 0`. After three quick retries, `attempt: 3` marks the first slow retry.
 
 The [setup alert](../../ui/packages/app/lib/analytics/setup-alert.ts) uses [PostHog Capture v1](https://posthog.com/docs/api/capture-v1) to check the receipt for this one event.
 Retries keep the same event and request IDs. An opt-out, a missing address or an unconfirmed report leaves the ordinary retry message in place.

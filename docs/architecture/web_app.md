@@ -88,7 +88,8 @@ The dashboard renews the session before reading the workspace list. Only one ren
 
 After 90 seconds, **Check again** becomes available and the dashboard [reports the delay](product_analytics.md#when-workspace-setup-stalls).
 If the renewal stalls, background checks use the current session.
-An unanswered entry request reaches the retry screen after 30 seconds. Only a successful empty response leads to **Create workspace**.
+
+The initial workspace and fleet lookups share a 30-second deadline. If it expires, the dashboard shows the retry screen. Only a successful empty workspace list leads to **Create workspace**.
 
 Losing all memberships returns [`403 UZ-AUTH-001`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-AUTH-001) and keeps you signed in.
 Ask an owner to invite you back.
