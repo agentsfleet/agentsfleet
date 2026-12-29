@@ -56,4 +56,5 @@ Browser consent also serves AI apps. It shows the source of the app name as desc
 Device verification keeps the CLI title and code check. Clerk supplies no identity source for a device request.
 
 Both views use “Unknown app” for a missing name and show “Stay signed in until you disconnect” once.
-This disclosure leaves the submitted scope and the verification code unchanged.
+Each permission has a plain-language description. **Show scopes** reveals the OAuth names beside those descriptions. An unfamiliar permission always shows its scope name.
+Viewing the names leaves the submitted scope and the verification code unchanged.

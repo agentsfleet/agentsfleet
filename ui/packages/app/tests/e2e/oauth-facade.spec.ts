@@ -4,7 +4,7 @@ import { test } from "./fixtures/chat-probe";
 function layout(card: Locator) {
   return card.evaluate(node => {
     const title = node.querySelector("h1,h2")!;
-    const action = node.querySelector("button")!;
+    const action = node.querySelector("button:last-child:not([aria-expanded])")!;
     const cardStyle = getComputedStyle(node);
     const titleStyle = getComputedStyle(title);
     return {padding: cardStyle.paddingLeft, radius: cardStyle.borderRadius, titleSize: titleStyle.fontSize,
@@ -26,6 +26,12 @@ for (const theme of ["light", "dark"] as const) {
       await expect(card.getByText("release-verification@example.com")).toHaveCSS("font-size", "14px");
       await expect(card.getByRole("heading", {name: "Requested access"})).toHaveCSS("line-height", "16px");
       const requested = card.getByRole("region", {name: "Requested access"});
+      const toggle = requested.getByRole("button", {name: "Show scopes"});
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(requested.locator("code:visible")).toHaveCount(0);
+      await expect(requested.getByText("Confirm your identity")).toBeVisible();
+      await expect(requested.getByText("Read your basic profile, including your name")).toBeVisible();
+      await expect(requested.getByText("See your email address and verification status")).toBeVisible();
       await expect(requested.locator("code")).toHaveText(["openid", "profile", "email", "offline_access"]);
       await expect(requested.getByText(/Stay signed in until you disconnect/)).toBeVisible();
       await expect(card.getByText("release-verification@example.com")).toBeVisible();
@@ -37,6 +43,7 @@ for (const theme of ["light", "dark"] as const) {
       } else {
         await expect(card.getByText("Access goes to a program on this computer.")).toBeVisible();
         await expect(card).not.toContainText("127.0.0.1");
+        await expect(card.getByText("If you didn’t start this sign-in, choose Deny.")).toBeVisible();
       }
       const box = await card.boundingBox();
       expect(box!.x).toBeGreaterThan(0);
@@ -73,6 +80,17 @@ for (const theme of ["light", "dark"] as const) {
       await expect(allow).toHaveCSS("font-weight", "600");
       expect((await deny.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect((await allow.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await page.keyboard.press("Tab");
+      await expect(toggle).toBeFocused();
+      await page.keyboard.press("Enter");
+      const hide = requested.getByRole("button", {name: "Hide scopes"});
+      await expect(hide).toHaveAttribute("aria-expanded", "true");
+      await expect(requested.locator("code:visible")).toHaveText(["openid", "profile", "email", "offline_access"]);
+      await example.getByRole("button", {name: "Show scopes"}).click();
+      await expect(example.getByRole("region", {name: "Requested access"})).toHaveText(await requested.innerText(), {useInnerText: true});
+      await expect(hide).toBeFocused();
+      await page.keyboard.press("Space");
+      await expect(requested.locator("code:visible")).toHaveCount(0);
       await page.keyboard.press("Tab");
       await expect(deny).toBeFocused();
       await page.keyboard.press("Tab");

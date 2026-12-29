@@ -107,11 +107,12 @@ The approved design may add rows. Update this table before the first edit.
 | `README.md` | EDIT | §1: sign up from the quick start and copy the AI app prompt |
 | `docs/architecture/*.md`, `docs/architecture/data_model.html`, `tests/fixtures/fleets/README.md` | EDIT | Owner requested a full review of architecture prose, fleet behavior and fixture examples |
 | `.orly/LOCAL.md`, `public/openapi.json` | EDIT | §6 release rule and generated stream contract |
-| `rustd/crates/protocol/af_wire/src/protocol/mod.rs`, `rustd/crates/daemon/afd_api_runner/src/handler/runner/stream.rs` | EDIT | §6 remove the shared revision and required header |
+| `rustd/crates/protocol/{af_wire/src/protocol/mod,af_stream/src/framing/memory}.rs`, `rustd/crates/daemon/afd_api_runner/src/handler/runner/stream.rs` | EDIT | §6 remove the shared revision and required header |
 | `rustd/crates/daemon/afd_gateway/src/{binding,stream_headers,connection/opening/mod,error/classify,error/kind}.rs` | EDIT | §6 validate stream metadata and omit the revision echo |
 | `rustd/crates/runner/afr_supervisor/src/{downlink/connect,downlink/opening_tests,downlink/terminal_tests,test_util/native/mod,renew/tests}.rs` | EDIT | §6 runner opening and test daemons |
 | `rustd/crates/daemon/afd_api/tests/{harness/native/session,runner_plane/native_opening}.rs`, `rustd/crates/e2e/af_e2e/tests/test_integration_runner_stream/{authority/signals,raw/opening}.rs` | EDIT | §6 native transport and ownership tests |
 | `rustd/crates/foundation/af_core/src/{error_code,problem}/fleet.rs` | EDIT | §6 explain transport and frame errors |
+| `ui/packages/app/app/globals.css`, `docs/designs/human-app.css` | EDIT | §7 consent header, permissions and design reference |
 | The separate `agentsfleet/docs` repository | EDIT | Review all current guides against the runtime and examples.  §1: welcome page and README, §3: CLI pages and changelog, §5: guide before production |
 
 ## Applicable Rules
@@ -277,6 +278,13 @@ Remove the runner revision header, its echo and both checks. Keep credential, co
 - **Dimension 6.2** — invalid metadata cannot claim work → Test `an_unknown_stream_kind_cannot_claim_a_runner`
 - **Dimension 6.3** — the runner refuses an invalid reply → Test `an_opening_answered_out_of_turn_is_a_protocol_refusal`
 
+### §7 — Make the CLI permission request easier to read
+
+Show the app, account and requested permissions in plain language. Keep the scope identifiers available on demand. Unknown permissions must remain visible. Keep the identity warnings, callback destination, device code, submitted scopes and decisions from §2.
+
+- **Dimension 7.1** — scope details never submit the form → Test `shows plain permissions and toggles scope names without submitting`
+- **Dimension 7.2** — a keyboard user can inspect, allow or deny on narrow and wide screens → Playwright `oauth-facade.spec.ts` with both themes and both flows
+
 ## Interfaces
 
 The daemon's public discovery document stays unchanged. The dashboard adds `GET /api/ai-apps`, which returns only the validated `resource` on success. It returns `404` for an unpublished address and `502` for an unreadable document.
@@ -416,3 +424,7 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 29, 2026: 09:30 PM IST (04:00 PM UTC)): "Remove the version header and check entirely. Let mixed builds connect and reject invalid messages as they arrive." [trigger: rustd/crates/protocol/af_wire/src/protocol/mod.rs] — context: Remove version negotiation on both sides and keep message checks.
 - > Owner (Indy, Dec 29, 2026: 09:30 PM IST (04:00 PM UTC)): "there is no legacy or mixed builds they both move up in pairs" — context: Release the daemon and runners together with no compatibility path.
 - > Owner (Indy, Dec 29, 2026: 09:30 PM IST (04:00 PM UTC)): "if there is a migration needed then indy needs to handle to support the insync of daemon/runners" — context: Indy handles any migration needed for a paired rollout.
+- > Owner (Indy, Dec 29, 2026: 09:46 PM IST (04:16 PM UTC)): "yes 0.615" — context: Use 0.615.0 for this release.
+- > Owner (Indy, Dec 29, 2026: 09:46 PM IST (04:16 PM UTC)): "also i need this to be made prettier?" — context: Polish the CLI consent page in the supplied screenshot.
+- > Owner (Indy, Dec 29, 2026: 09:46 PM IST (04:16 PM UTC)): "and look at the text too to make it better" — context: Write clearer permission and sign-in copy while preserving all authorization facts.
+- > Owner (Indy, Dec 29, 2026: 09:46 PM IST (04:16 PM UTC)): "inthe same PR" — context: Include CLI consent polish in the paired release PR.
