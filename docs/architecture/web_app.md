@@ -122,10 +122,10 @@ The route reads the API origin's public `/.well-known/oauth-protected-resource` 
 Only a valid HTTPS `resource` ending in the exact path `/mcp` enables setup.
 A missing document hides the controls. Other failures emit `mcp_address_unreadable` with only `malformed` or `unreachable`.
 
-The shortcut above the account menu and the links on New fleet and Apps & tools copy a prompt for the person's AI app.
-It specifies the exact server for that deployment.
+**Copy prompt** above the account menu copies instructions with this deployment’s server address.
+**Show prompt** reveals the copied text. If copying fails, the text appears for manual selection.
 
-Manual setup shows one value at a time. The person can select it if clipboard access fails.
+Choose **Manual setup** in the popup or **Connect your AI app** on New fleet to see one setup value at a time.
 
 The public [setup page](https://agentsfleet.net/agents) offers a prompt for hosted access and keeps the terminal installer separate.
 The app asks for access in the browser. Only the app can tell whether setup succeeded.

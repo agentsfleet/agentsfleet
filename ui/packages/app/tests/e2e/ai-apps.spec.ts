@@ -12,6 +12,10 @@ for (const width of [320, 390, 1440]) {
     const shortcut = page.getByRole("button", {name: "Connect your AI agent"});
     await expect(shortcut.locator("[data-app-marks]")).toBeVisible();
     await expect(shortcut.locator("circle")).toHaveCount(3);
+    await expect(page.getByRole("heading", {name: "Apps & tools", exact: true})).toBeVisible();
+    await expect(page.getByText("Ask a fleet from your AI app", {exact: true})).toHaveCount(0);
+    await expect(page.getByRole("button", {name: "Copy setup prompt", exact: true})).toHaveCount(0);
+    await expect(page.getByRole("button", {name: "Manual setup", exact: true})).toHaveCount(0);
     const caption = shortcut.getByText("Copy prompt");
     if (width === 1440) await expect(caption).toBeVisible();
     else await expect(caption).toBeHidden();
@@ -19,7 +23,12 @@ for (const width of [320, 390, 1440]) {
     await shortcut.focus();
     await shortcut.press("Enter");
     const panel = page.getByRole("dialog", {name: "AI app setup"});
-    await expect(panel.getByText(/Setup prompt copied/)).toBeVisible();
+    await expect(panel.getByText("Copied. Paste into your AI app.")).toBeVisible();
+    await expect(panel.locator("code")).toBeHidden();
+    await panel.getByText("Show prompt").press("Enter");
+    await expect(panel.locator("code")).toHaveText(await page.evaluate(() => navigator.clipboard.readText()));
+    await panel.getByText("Hide prompt").press("Space");
+    await expect(panel.locator("code")).toBeHidden();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("https://agentsfleet.net/agents");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Use only this deployment’s MCP server: " + resource);
     await panel.getByRole("button", {name: "Manual setup"}).press("Enter");
@@ -33,7 +42,9 @@ for (const width of [320, 390, 1440]) {
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
     await expect(shortcut).toBeFocused();
-    await page.getByRole("button", {name: "Manual setup"}).press("Enter");
+    await shortcut.press("Enter");
+    await expect(panel.getByText("Copied. Paste into your AI app.")).toBeVisible();
+    await panel.getByRole("button", {name: "Manual setup"}).press("Enter");
     for (const [app, value] of [
       ["Other app", resource], ["Claude", resource],
       ["Claude Code", "claude mcp add --scope user --transport http agentsfleet " + resource],

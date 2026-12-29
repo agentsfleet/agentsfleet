@@ -290,6 +290,14 @@ Keep the identity warnings, callback destination, device code, submitted scopes 
 - **Dimension 7.1** — revealing and hiding the scope names preserves the submitted value and keeps unknown scopes visible → Test `shows plain permissions and toggles scope names without submitting` (unit, Vitest).
 - **Dimension 7.2** — Tab reaches the scope toggle, Deny and Allow in order. Enter activates each focused control → Test `CLI {type} approval fits the viewport and discloses each scope in {theme}` (end-to-end, Playwright) for device and callback in both themes on narrow and wide screens.
 
+### §8 — Keep one setup action in the dashboard
+
+Remove the extra setup row on Apps & tools. Keep one prompt shortcut above the account menu and one link on New fleet for manual setup.
+
+- **Dimension 8.1** — after a successful copy, `Show prompt` reveals the exact clipboard value. When copying fails, the text stays visible → Test `the setup event carries only the app` (unit, Vitest).
+- **Dimension 8.2** — a keyboard user can reach manual setup through the sidebar on Apps & tools at 320, 390 and 1440 pixels → Test `copies one setup value at a time from Apps & tools by keyboard at {width}px` (end-to-end, Playwright).
+- **Dimension 8.3** — the public guide explains how to check the first reply before showing developer credentials → Test `keeps the setup prompt separate from the terminal installer` (unit, Vitest).
+
 ## Interfaces
 
 Each `POST /v1/runners/me/stream` carries `agentsfleet-runner-kind`. Control sends a bearer token and may name the previous owner in `agentsfleet-runner-connection`. Work, reports and progress send the confirmed connection identifier on that same connection without a bearer token.
@@ -440,3 +448,6 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 29, 2026: 10:12 PM IST (04:42 PM UTC)): "also pull the chore(deps) PR982 into your branch as wekl" — context: Include the three GitHub Actions bumps from Dependabot PR #982 in the 0.615.0 follow-up.
 - > Owner (Indy, Dec 29, 2026: 10:18 PM IST (04:48 PM UTC)): "There is another agent working on the PR, if it merged first and picked 0.615.0 then move yours up accordingly" — context: Recalculate the release version from the newest origin/main before publishing and after a competing release lands.
 - > Owner (Indy, Dec 29, 2026: 10:18 PM IST (04:48 PM UTC)): "indy is off to bed, CI job is green and greptile are green, merge the PR" — context: Merge the combined PR only when CI and Greptile are green on the final head.
+- > Owner (Indy, Dec 29, 2026: 10:51 PM IST (05:21 PM UTC)): "Also when i clicked Copy Prompt in the app ui, the popup that opens is the test crisp and avoids slop and a bit shorteR?" — context: Keep successful copies compact, with the exact setup text available on demand. Keep manual copy visible on clipboard failure.
+- > Owner (Indy, Dec 29, 2026: 10:51 PM IST (05:21 PM UTC)): "i feel the agents page is not well written?" — context: Tighten the public guide and docs. Lead with the first reply and keep manual setup close to the prompt.
+- > Owner (Indy, Dec 29, 2026: 10:54 PM IST (05:24 PM UTC)): "Also the `copy setup prompt | Manual setup` line can be removed, since you have `Copy prompt` CTA" — context: Remove the duplicate row on Apps & tools. The sidebar action opens Manual setup. New fleet keeps a single discovery link.

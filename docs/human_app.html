@@ -5451,7 +5451,6 @@ function connectionsView() {
     ${origin ? `<button type="button" class="text-button repository-return" data-view="${esc(origin)}" data-return-to-repositories>
       <span aria-hidden="true">←</span> Return to ${origin === 'empty' ? 'New fleet' : 'fleet'}
     </button>` : ''}
-    <div>Ask a fleet from your AI app. <button class="text-button" data-setup-copy>Copy setup prompt</button> <button class="text-button" data-setup-manual>Manual setup</button></div>
     <div class="connection-tools"><input type="search" id="connection-filter" aria-label="Search apps and MCP servers" placeholder="Search apps &amp; tools">
       <button class="text-button" id="jump-mcp">MCP servers ↓</button></div>
     <div class="connection-label"><h3>App connections</h3><output id="app-count">${count} of ${previewConnections.length+1} connected</output></div>
@@ -7354,13 +7353,18 @@ document.addEventListener('click', async event => {
     dialog('Manual setup', '<p>For production, paste this URL in your app’s remote MCP server field.</p><code>https://mcp.agentsfleet.net/mcp</code>');
     return;
   }
-  const text = 'Connect me to agentsfleet in this app using https://agentsfleet.net/agents. Let me approve access and choose a fleet. Then ask it “What can you help me with?” and show me its reply.';
-  let message;
+  const text = 'Connect me to agentsfleet in this app using https://agentsfleet.net/agents. Let me approve access and choose a fleet. Then ask it “What can you help me with?” and show me its reply. Use only this deployment’s MCP server: https://mcp.agentsfleet.net/mcp';
+  const manual = '<button class="text-button" data-setup-manual>Manual setup</button>';
+  const preview = '<p>' + text + '</p>';
   try {
     await navigator.clipboard.writeText(text);
-    message = 'Setup prompt copied — paste into your agent';
-  } catch { message = 'Couldn’t copy. Select the text and copy it yourself.'; }
-  dialog(message, '<p>' + text + '</p><button class="text-button" data-setup-manual>Manual setup</button>');
+  } catch {
+    dialog('Couldn’t copy. Select the text below.', preview + manual);
+    return;
+  }
+  dialog('Copied. Paste into your AI app.', '<details data-setup-preview><summary>Show prompt</summary>' + preview + '</details>' + manual);
+  const details = document.querySelector('[data-setup-preview]');
+  if (details) details.ontoggle = () => { details.querySelector('summary').textContent = details.open ? 'Hide prompt' : 'Show prompt'; };
 });
 </script>
 </body>

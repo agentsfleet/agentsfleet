@@ -8,6 +8,10 @@ it("keeps the setup prompt separate from the terminal installer", () => {
   expect(screen.getByText(/Connect me to agentsfleet in this app/)).toHaveTextContent("https://agentsfleet.net/agents");
   expect(screen.getByText("curl -fsSL https://agentsfleet.dev | bash")).toBeVisible();
   expect(screen.getByText("Manual setup", { selector: "summary" })).toBeVisible();
+  const firstReply = screen.getByRole("region", { name: "Check your first reply" });
+  expect(firstReply).toHaveTextContent("choose Deny");
+  expect(firstReply).toHaveTextContent("same question and reply");
+  expect(screen.getByRole("link", { name: "Setup guide" })).toHaveAttribute("href", "https://docs.agentsfleet.net/ai-apps");
 });
 
 it("shows the copy result and only valid manual values", async () => {
