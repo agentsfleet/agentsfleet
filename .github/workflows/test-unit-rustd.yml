@@ -102,7 +102,7 @@ jobs:
           save-if: false
       # The unit lane runs through cargo-nextest; the version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-nextest@0.9.152
       - name: Test the runner's crates
@@ -129,7 +129,7 @@ jobs:
           save-if: false
       # The unit lane runs through cargo-nextest; the version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-nextest@0.9.152
       - name: Test agentsfleetd
@@ -156,7 +156,7 @@ jobs:
           save-if: false
       # The unit lane runs through cargo-nextest; the version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-nextest@0.9.152
       - name: Test the daemon's library crates
@@ -195,7 +195,7 @@ jobs:
           save-if: true
       # lint-rustd fails on unused dependencies through `cargo shear`; the
       # version matches CARGO_SHEAR_VERSION in make/quality.mk.
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-shear@1.14.0
       - name: Lint the Rust workspace
