@@ -2,6 +2,7 @@
 
 use afd_auth::runner::Liveness;
 use http::{Method, StatusCode};
+use serde_json::json;
 
 use super::{FLEET_ID, RUN_ID, RUNNER_TOKEN, code_of};
 use crate::harness::{Fleet, detail_of, json_body, runner_id, send};
@@ -63,10 +64,7 @@ async fn runner_conflicts_name_the_state_that_refuses_them() {
         let document = json_body(refused).await;
         assert_eq!(
             (document.get("error_code"), document.get("current_state")),
-            (
-                Some(&serde_json::json!("UZ-RUN-005")),
-                Some(&serde_json::json!("superseded"))
-            ),
+            (Some(&json!("UZ-RUN-005")), Some(&json!("superseded"))),
             "{method} {path}"
         );
     }
@@ -88,8 +86,8 @@ async fn runner_conflicts_name_the_state_that_refuses_them() {
     assert_eq!(
         (document.get("error_code"), document.get("current_state")),
         (
-            Some(&serde_json::json!("UZ-GH-001")),
-            Some(&serde_json::json!("reconnect_required"))
+            Some(&json!("UZ-GH-001")),
+            Some(&json!("reconnect_required"))
         )
     );
 }
@@ -138,7 +136,7 @@ async fn runner_tool_call_records_validate_and_render() {
     assert_eq!(kept.status(), StatusCode::OK);
     assert_eq!(
         json_body(kept).await,
-        serde_json::json!({"stored_count": 2, "skipped_count": 0})
+        json!({"stored_count": 2, "skipped_count": 0})
     );
 }
 
@@ -187,7 +185,7 @@ async fn a_granted_mint_renders_only_the_token_and_its_expiry() {
     assert_eq!(minted.status(), StatusCode::OK);
     assert_eq!(
         json_body(minted).await,
-        serde_json::json!({"token": TOKEN, "expires_at": "2025-10-09T09:03:20Z"})
+        json!({"token": TOKEN, "expires_at": "2025-10-09T09:03:20Z"})
     );
 }
 
@@ -310,16 +308,12 @@ async fn fleet_steer_refuses_bad_bodies_with_the_route_sentences() {
         .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
         .router();
     let path = format!("/v1/runners/me/runs/{RUN_ID}/steers");
-    let request = |id: &str, text: &str| serde_json::json!({"fencing_token":1, "fleet_id":id, "intent":"request", "text":text});
-    let mut extra = request(FLEET_ID, "hi");
-    extra["extra"] = 1.into();
-    let mut wrong = request(FLEET_ID, "hi");
-    wrong["intent"] = "other".into();
-    let missing = |field: &str| {
-        let mut body = request(FLEET_ID, "hi");
-        body.as_object_mut().expect("steer object").remove(field);
-        body
-    };
+    let request = |id: &str, text: &str| json!({"fencing_token":1, "fleet_id":id, "intent":"request", "text":text});
+    let extra =
+        json!({"fencing_token":1,"fleet_id":FLEET_ID,"intent":"request","text":"hi","extra":1});
+    let unfenced = json!({"fleet_id":FLEET_ID,"intent":"request","text":"hi"});
+    let unspecified = json!({"fencing_token":1,"fleet_id":FLEET_ID,"text":"hi"});
+    let wrong = json!({"fencing_token":1,"fleet_id":FLEET_ID,"intent":"other","text":"hi"});
     let bad_id = "fleet_id must be a valid UUIDv7";
     let bad_text = "text must be 1 to 1048576 characters with no NUL";
     let malformed = "Malformed steer body";
@@ -332,8 +326,8 @@ async fn fleet_steer_refuses_bad_bodies_with_the_route_sentences() {
         (request(FLEET_ID, ""), bad_text),
         (request(FLEET_ID, "a\0b"), bad_text),
         (extra, malformed),
-        (missing("fencing_token"), malformed),
-        (missing("intent"), malformed),
+        (unfenced, malformed),
+        (unspecified, malformed),
         (wrong, malformed),
     ];
     for (body, sentence) in cases {

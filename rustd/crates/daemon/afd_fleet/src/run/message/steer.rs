@@ -49,7 +49,7 @@ impl RunService {
         let text = self.mask_with(standing, text).await?;
         let fingerprint = FleetSteer::fingerprint(&text);
         let prior = if !standing.exchange.is_empty() && standing.actor == fleet_actor(target) {
-            &standing.exchange[..]
+            standing.exchange.as_slice()
         } else {
             &[]
         };
