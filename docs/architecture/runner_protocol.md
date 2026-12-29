@@ -98,6 +98,7 @@ Once the daemon records ownership, `Welcome` carries the confirmed `connection_i
 The runner receives host policy in `Down::Policy` and heartbeat replies.
 
 Work, reports and progress each open on that same connection. Each stream sends its kind and the confirmed connection ID without a bearer token.
+
 The [gateway](../../rustd/crates/daemon/afd_gateway/src/stream_headers.rs) rejects missing or repeated stream kinds before assigning work.
 The [runner](../../rustd/crates/runner/afr_supervisor/src/downlink/connect.rs) rejects a reply that arrives out of order or names the wrong connection.
 
