@@ -1,19 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useId, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import {
   BrowserIcon,
   CaretDownIcon,
-  ChatCircleTextIcon,
-  ClockClockwiseIcon,
-  EnvelopeSimpleIcon,
-  FingerprintIcon,
   InfoIcon,
   KeyIcon,
-  PaperPlaneTiltIcon,
   TerminalWindowIcon,
-  UserIcon,
 } from "@phosphor-icons/react/ssr";
 import {
   Alert,
@@ -40,14 +34,15 @@ export type OAuthVerification =
 
 type Connection = "terminal" | "browser";
 
-const PERMISSIONS: ReadonlyMap<string, {icon: typeof KeyIcon; text: string}> = new Map([
-  ["openid", {icon: FingerprintIcon, text: "Confirm your identity"}],
-  ["profile", {icon: UserIcon, text: "Read your basic profile, including your name"}],
-  ["email", {icon: EnvelopeSimpleIcon, text: "See your email address and verification status"}],
-  ["fleet:read", {icon: ChatCircleTextIcon, text: "See your fleets and their conversations"}],
-  ["fleet:write", {icon: PaperPlaneTiltIcon, text: "Send messages to your fleets as you. A fleet can act with the apps and secrets it already has"}],
-  ["offline_access", {icon: ClockClockwiseIcon, text: "Stay signed in until you disconnect"}],
-]);
+type PermissionMap = ReadonlyMap<string, {readonly icon: ReactNode; readonly text: string}>;
+const Permissions = createContext<PermissionMap>(new Map());
+
+export function OAuthPermissions({ permissions, children }: {
+  readonly permissions: PermissionMap;
+  readonly children: ReactNode;
+}) {
+  return <Permissions value={permissions}>{children}</Permissions>;
+}
 
 export function OAuthShell({ children }: { readonly children: ReactNode }) {
   return (
@@ -161,6 +156,7 @@ export function OAuthApproval({ applicationName, identity, userEmail, scopes, ve
 }
 
 function OAuthScopeList({ scopes }: { readonly scopes: readonly OAuthScopeItem[] }) {
+  const permissions = useContext(Permissions);
   const label = useId();
   const list = useId();
   const [showScopes, setShowScopes] = useState(false);
@@ -178,11 +174,10 @@ function OAuthScopeList({ scopes }: { readonly scopes: readonly OAuthScopeItem[]
       </div>
       <ul id={list} className="space-y-lg text-description leading-label">
         {displayed.map(({scope, description}) => {
-          const permission = PERMISSIONS.get(scope);
-          const Glyph = permission?.icon ?? KeyIcon;
+          const permission = permissions.get(scope);
           const summary = permission?.text ?? description;
           return <li key={scope} className="flex items-start gap-lg">
-            <Glyph aria-hidden="true" size={18} className="mt-xs shrink-0 text-pulse" />
+            {permission?.icon ?? <KeyIcon aria-hidden="true" size={18} className="mt-xs shrink-0 text-pulse" />}
             <div className="min-w-0 wrap-anywhere">
               {summary && <p>{summary}</p>}
               <code hidden={Boolean(permission) && !showScopes} className="font-mono text-eyebrow text-muted-foreground">{scope}</code>

@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { mocks } from "./oauth-facade-fixture";
+import OAuthLayout from "@/app/oauth/layout";
 import OAuthConsentPage from "@/app/oauth/consent/page";
 
 afterEach(cleanup);
@@ -17,7 +18,7 @@ it("shows plain permissions and toggles scope names without submitting", () => {
       scope, description: null, requiresConsent: true,
     })),
   };
-  const { container } = render(<OAuthConsentPage />);
+  const { container } = render(<OAuthConsentPage />, {wrapper: OAuthLayout});
   const toggle = screen.getByRole("button", { name: "Show scopes" });
   const submitted = container.querySelector('input[name="scope"]');
   expect(toggle.getAttribute("type")).toBe("button");

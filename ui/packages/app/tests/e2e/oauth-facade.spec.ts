@@ -33,6 +33,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(requested.getByText("Confirm your identity")).toBeVisible();
       await expect(requested.getByText("Read your basic profile, including your name")).toBeVisible();
       await expect(requested.getByText("See your email address and verification status")).toBeVisible();
+      await expect(requested.locator('li > svg[aria-hidden="true"]')).toHaveCount(4);
       await expect(requested.locator("code")).toHaveText(["openid", "profile", "email", "offline_access"]);
       await expect(requested.getByText(/Stay signed in until you disconnect/)).toBeVisible();
       await expect(card.getByText("release-verification@example.com")).toBeVisible();
