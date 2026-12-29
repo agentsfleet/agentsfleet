@@ -25,8 +25,6 @@ test.use({trace: "off", screenshot: "off", video: "off"});
 // The walk, plus the prime fleet's first turn settling before the key lists it.
 const JOURNEY_TIMEOUT_MS = 420_000;
 const ACTION_TIMEOUT_MS = 60_000;
-const MENU_CLICK_TIMEOUT_MS = 5_000;
-const MENU_CLICK_ATTEMPTS = 3;
 const TEMP_DIR_PREFIX = "agentsfleet-workspace-admin-";
 const fixture = primeFleet(PRIME_FLEET.researchChat);
 

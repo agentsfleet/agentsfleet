@@ -10,11 +10,15 @@
 //! computes no disposition: a fleet's steer never folds into a live run, and
 //! its sender does not wait to learn where it went.
 
+use af_wire::turn::TurnKind;
+use afd_api_wire::tail::{FrameText, TailFrame};
+use std::borrow::Cow;
+
 use crate::Unheld;
 use af_core::id::Uuid7;
 use afd_db::Precondition;
 
-use super::intake::{fleet_operation_id, fleet_steer_turn, scoped_key};
+use super::intake::{fleet_steer_turn, scoped_key};
 use super::{Steer, answer_repeat};
 use crate::view::error::Result;
 
@@ -49,10 +53,29 @@ pub struct FleetSteer<'a> {
     /// The event the sender is running: where the reply destination is
     /// copied from, and half the key.
     pub sender_event: &'a Uuid7,
-    /// The sender's words, with its secret values masked.
-    pub masked_text: &'a str,
+    /// The same masked fingerprint used to detect an unchanged exchange.
+    pub fingerprint: &'a str,
     /// The stored body, `af_wire::turn::FleetSteerBody`, serialized.
     pub request_json: &'a str,
+}
+
+/// Width of the existing 128-bit operation key suffix, in hexadecimal.
+const FINGERPRINT_HEX: usize = 32;
+
+impl FleetSteer<'_> {
+    /// The first 128 bits of the masked text's SHA-256 in hex. Compute it once
+    /// for the retry key and the bounded exchange history. Never hash raw secrets.
+    #[must_use]
+    pub fn fingerprint(masked_text: &str) -> String {
+        let mut digest = af_core::etag::sha256_hex(masked_text.as_bytes());
+        digest.truncate(FINGERPRINT_HEX);
+        digest
+    }
+}
+
+/// A retry key names the sender's event and the masked words delivered.
+fn fleet_operation_id(event: &Uuid7, fingerprint: &str) -> String {
+    scoped_key(event.as_str(), fingerprint)
 }
 
 /// What a fleet's steer was answered with.
@@ -79,6 +102,21 @@ impl FleetSteered {
             admitted_at: None,
         }
     }
+
+    /// A fresh, bounded receipt for screens watching a busy target fleet.
+    #[must_use]
+    pub fn admission<'a>(&'a self, sender: &Uuid7, text: &'a str) -> Option<TailFrame<'a>> {
+        let created_at = self.admitted_at?;
+        let message = FrameText::within(text, afd_bus::TAIL_BATCH_BYTES);
+        Some(TailFrame::TurnAdmitted {
+            turn_id: Cow::Borrowed(&self.turn_id),
+            actor: Cow::Owned(fleet_actor(sender)),
+            event_type: Cow::Borrowed(TurnKind::Chat.as_str()),
+            message: Cow::Borrowed(message.text),
+            message_trimmed: message.trimmed,
+            created_at,
+        })
+    }
 }
 
 impl Steer {
@@ -95,7 +133,7 @@ impl Steer {
         guard: &dyn Precondition,
     ) -> Result<core::result::Result<FleetSteered, Unheld>> {
         let actor = fleet_actor(steer.sender_fleet);
-        let operation = fleet_operation_id(steer.sender_event, steer.masked_text);
+        let operation = fleet_operation_id(steer.sender_event, steer.fingerprint);
         let key = scoped_key(steer.target.as_str(), &operation);
         let turn = fleet_steer_turn(
             steer.target,
@@ -132,7 +170,8 @@ impl Steer {
 mod tests {
     use af_core::id::Uuid7;
 
-    use super::super::intake::fleet_operation_id;
+    use super::FleetSteer;
+    use super::fleet_operation_id;
     use super::{FLEET_ACTOR_PREFIX, fleet_actor, is_fleet_actor};
     use crate::view::steer::{ACTOR_MACHINE, is_steer_actor, steer_actor};
 
@@ -160,11 +199,20 @@ mod tests {
     #[test]
     fn the_operation_id_is_the_event_and_a_digest_of_the_words() {
         let event = id(EVENT);
-        let first = fleet_operation_id(&event, "run the hourly check");
-        assert_eq!(first, fleet_operation_id(&event, "run the hourly check"));
-        assert_ne!(first, fleet_operation_id(&event, "run it again"));
+        let first = fleet_operation_id(&event, &FleetSteer::fingerprint("run the hourly check"));
+        assert_eq!(
+            first,
+            fleet_operation_id(&event, &FleetSteer::fingerprint("run the hourly check"))
+        );
+        assert_ne!(
+            first,
+            fleet_operation_id(&event, &FleetSteer::fingerprint("run it again"))
+        );
         let other = id("0190d5c2-7e1a-7000-8000-00000000e002");
-        assert_ne!(first, fleet_operation_id(&other, "run the hourly check"));
+        assert_ne!(
+            first,
+            fleet_operation_id(&other, &FleetSteer::fingerprint("run the hourly check"))
+        );
         let (head, digest) = first.split_once(':').unwrap_or_default();
         assert_eq!(head, EVENT);
         assert_eq!(digest.len(), 32);

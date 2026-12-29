@@ -183,6 +183,7 @@ impl Conversation for Child<'_> {
             tools,
             cache_key: "",
             max_output_tokens: window.max_output_tokens,
+            reasoning_effort: None,
             single_attempt: false,
         }
     }

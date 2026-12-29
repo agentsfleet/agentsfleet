@@ -96,6 +96,7 @@ pub(crate) fn id(seed: u8) -> Uuid7 {
 /// handed it.
 pub(crate) fn acquired() -> Acquired {
     Acquired {
+        addressed: false,
         predecessor_run_id: None,
         lane_id: id(1),
         lane_type: af_core::lane::lane_type::CHAT.to_owned(),

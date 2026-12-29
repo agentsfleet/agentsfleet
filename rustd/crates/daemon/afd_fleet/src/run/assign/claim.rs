@@ -6,26 +6,42 @@ use af_observability::producers;
 use sqlx::Connection as _;
 
 use super::ledger::CONTEXT;
-use super::row::HeadTurn;
+use super::row::{ClaimRow, HeadTurn};
 use crate::error::{Result, query};
 use crate::run::envelope::Acquired;
 use crate::run::runner_runs;
 use crate::run::sql::{self, queue};
 use crate::run::store::Runs;
 
+/// What `claim_ready_lane` observed in one statement.
+pub(super) enum ClaimOutcome {
+    /// A ready lane was atomically claimed and opened.
+    Claimed(Box<Acquired>),
+    /// `loops.active_turns` held zero rows in the same snapshot, so the
+    /// fallback candidate scan can be skipped.
+    EmptyQueue,
+    /// No ready lane was claimed, but `loops.active_turns` was non-empty
+    /// (for example a lapsed run whose `ready_at` is `NULL`), so the fallback
+    /// candidate scan must run.
+    Fallback,
+}
+
 impl Runs {
     /// Claims one disjoint ready lane via `idx_threads_ready_schedule` (`FOR NO KEY UPDATE SKIP LOCKED`)
     /// in a single transaction with zero candidate collisions across concurrent assigners.
+    ///
+    /// Keeps an explicit transaction so a client-side `FromRow` decode failure
+    /// rolls back both the thread fence and the turn update before commit.
     pub(super) async fn claim_ready_lane(
         &self,
         connection: &mut sqlx::PgConnection,
         runner: &Uuid7,
         parked: &[&Uuid7],
         hint: Option<&Uuid7>,
-    ) -> Result<Option<Acquired>> {
+    ) -> Result<ClaimOutcome> {
         let runtime_line_id = self.entropy().uuid7(af_core::clock::now())?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT))?;
-        let row: Option<HeadTurn> = sqlx::query_as(queue::CLAIM_READY_LANE)
+        let row: Option<ClaimRow> = sqlx::query_as(queue::CLAIM_READY_LANE)
             .bind(runner)
             .bind(sql::FLEET_STATUS_ACTIVE)
             .bind(self.clock().ttl())
@@ -51,17 +67,25 @@ impl Runs {
             .bind(af_core::lane::lane_type::TASK)
             .bind(af_core::lane::status::RUNNING)
             .bind(af_core::lane::status::CANCELLED)
+            .bind(afd_turns::Producer::SlackMention.as_str())
+            .bind(afd_app::Provider::Slack.id())
+            .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
+            .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;
-        let Some(row) = row else {
-            // `won_lane` is gated on `EXISTS (SELECT 1 FROM locked)`, so an empty
+        let Some(ClaimRow::Claimed(head)) = row else {
+            // `won_lane` is gated on `EXISTS (SELECT 1 FROM locked)`, so a non-claim
             // answer wrote nothing; committing avoids needless rollback churn.
             transaction.commit().await.map_err(query(CONTEXT))?;
-            return Ok(None);
+            return Ok(if matches!(row, Some(ClaimRow::EmptyQueue)) {
+                ClaimOutcome::EmptyQueue
+            } else {
+                ClaimOutcome::Fallback
+            });
         };
-        let acquired = commit_head_turn(transaction, row, runner).await?;
-        Ok(Some(acquired))
+        let acquired = commit_head_turn(transaction, *head, runner).await?;
+        Ok(ClaimOutcome::Claimed(Box::new(acquired)))
     }
 }
 

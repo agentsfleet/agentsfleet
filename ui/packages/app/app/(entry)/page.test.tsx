@@ -192,6 +192,28 @@ describe("dashboard entry — an opened account", () => {
     }
   });
 
+  it.each(["workspace", "fleet"])("recovers when the initial %s read never answers", async (step) => {
+    const abort = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(abort.signal);
+    try {
+      if (step === "fleet") network.mockResolvedValueOnce(workspacePage([OWNED_WORKSPACE]));
+      network.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) {
+          reject(new Error("No deadline"));
+          return;
+        }
+        signal.addEventListener("abort", () => reject(signal.reason), {once: true});
+        abort.abort(new DOMException("No response", "TimeoutError"));
+      }));
+      await expect(DashboardIndexPage()).rejects.toMatchObject({status: 408});
+      expect(timeout).toHaveBeenCalledWith(30_000);
+      expect(network.mock.calls.every(([, init]) => init?.signal === abort.signal)).toBe(true);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it("propagates a fleet-list failure to the retry boundary", async () => {
     network.mockResolvedValueOnce(workspacePage([OWNED_WORKSPACE]));
     network.mockResolvedValueOnce(problem(503, "UZ-INTERNAL-003"));

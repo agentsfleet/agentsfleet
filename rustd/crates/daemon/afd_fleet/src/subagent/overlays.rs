@@ -27,15 +27,14 @@ struct ActiveAttemptRow {
 
 impl Runs {
     /// Loads pending settled `share` child overlays embedded in `loops.active_turns` for
-    /// a waking parent lane.
+    /// a waking parent lane, reusing the caller's connection.
     ///
     /// # Errors
     /// Reports datastore failures.
-    pub(crate) async fn load_share_overlays(
-        &self,
+    pub(crate) async fn load_share_overlays_on(
+        connection: &mut PgConnection,
         lane_id: &Uuid7,
     ) -> Result<Vec<ShareOverlay<'static>>> {
-        let mut connection = self.pool().acquire().await?;
         let raw_list: Vec<String> = sqlx::query_scalar(sql::LOAD_SHARE_OVERLAYS)
             .bind(lane_id)
             .bind(TurnKind::SubagentMsg.as_str())
@@ -43,16 +42,7 @@ impl Runs {
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_OVERLAYS))?;
-        let mut overlays = Vec::with_capacity(raw_list.len());
-        for raw in &raw_list {
-            if let Ok(parsed) = serde_json::from_str::<ShareOverlay<'_>>(raw) {
-                overlays.push(into_owned_overlay(parsed));
-            }
-        }
-        Ok(bound_share_overlays(
-            overlays,
-            SHARE_OVERLAYS_TOTAL_MAX_BYTES,
-        ))
+        Ok(decode_share_overlays(&raw_list))
     }
 
     /// Builds and applies the parent wakeup + durable-task rollup for a settling
@@ -153,6 +143,18 @@ impl Runs {
             super::kill::publish_cancels(self, &targets).await;
         }
     }
+}
+
+/// Decodes serialized `share_overlay` JSON entries, skipping unreadable rows, and
+/// bounds cumulative patch bytes to [`SHARE_OVERLAYS_TOTAL_MAX_BYTES`].
+pub(crate) fn decode_share_overlays(raw_list: &[String]) -> Vec<ShareOverlay<'static>> {
+    let mut overlays = Vec::with_capacity(raw_list.len());
+    for raw in raw_list {
+        if let Ok(parsed) = serde_json::from_str::<ShareOverlay<'_>>(raw) {
+            overlays.push(into_owned_overlay(parsed));
+        }
+    }
+    bound_share_overlays(overlays, SHARE_OVERLAYS_TOTAL_MAX_BYTES)
 }
 
 fn into_owned_overlay(overlay: ShareOverlay<'_>) -> ShareOverlay<'static> {

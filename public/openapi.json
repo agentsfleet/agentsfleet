@@ -8945,7 +8945,7 @@
           "Runners"
         ],
         "summary": "Steer another fleet",
-        "description": "Puts work on another fleet in the running fleet's workspace, as a chat message that names the sender. The target answers in the sender's thread and runs under its own setup. The same words from the same event return the first `turn_id` with `replayed` true. A steer to the sender returns 409 `UZ-AGT-018`. A fleet outside the workspace returns 404 `UZ-AGT-009`.",
+        "description": "Puts work on another fleet in the running fleet's workspace, as a chat message that names the sender. Acknowledgments and unchanged two-way exchanges return a sender-only receipt without a target turn. New work has no hop limit. The same words from the same event return the first `turn_id` with `replayed` true. A steer to the sender returns 409 `UZ-AGT-018`. A fleet outside the workspace returns 404 `UZ-AGT-009`.",
         "operationId": "runner_steer_fleet",
         "parameters": [
           {
@@ -10725,7 +10725,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v13"
+            "example": "agentsfleet.runner.v15"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -24648,6 +24648,19 @@
         },
         "additionalProperties": false
       },
+      "Choice": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Effort",
+            "description": "Use this effort from the next run."
+          },
+          {
+            "$ref": "#/components/schemas/Reset",
+            "description": "Clear the override."
+          }
+        ],
+        "description": "An update either selects a level or clears the previous override."
+      },
       "ChoiceOption": {
         "type": "object",
         "description": "One mutually exclusive choice with its reviewed meaning.",
@@ -24910,6 +24923,10 @@
             "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). A retry with the same `operation_id` and request answers the\nfirst fleet; the same key with other text answers 409 `UZ-FLEET-004`.",
             "maxLength": 36,
             "minLength": 36
+          },
+          "reasoning_effort": {
+            "$ref": "#/components/schemas/Effort",
+            "description": "Optional model-specific effort override for new runs."
           },
           "repositories": {
             "type": "array",
@@ -25310,6 +25327,17 @@
                 "provider": {
                   "type": "string",
                   "description": "Approved provider identifier."
+                },
+                "reasoning": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Options",
+                      "description": "Effort choices for this deployment when it accepts explicit effort."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "ref": {
                   "type": "string",
@@ -28033,6 +28061,43 @@
           "description": "The provider's own challenge field, echoed under its own name."
         }
       },
+      "Effort": {
+        "type": "string",
+        "description": "A request's explicit reasoning setting. Absence leaves the choice to the provider.",
+        "enum": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      "EffortFallback": {
+        "type": "object",
+        "description": "Records a run that used its model default instead of the requested effort.",
+        "required": [
+          "requested"
+        ],
+        "properties": {
+          "default_level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "The effective default when the deployment documents it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requested": {
+            "$ref": "#/components/schemas/Effort",
+            "description": "The effort unavailable on the route that handled this turn."
+          }
+        }
+      },
       "Eligibility": {
         "type": "object",
         "description": "What a model's saved settings support.",
@@ -28091,6 +28156,17 @@
             "$ref": "#/components/schemas/ContextBudget",
             "description": "Context-budget knobs for the run."
           },
+          "effort_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffortFallback",
+                "description": "Present when this turn uses the model default for an unavailable effort."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "inference": {
             "oneOf": [
               {
@@ -28133,6 +28209,17 @@
           "provider": {
             "type": "string",
             "description": "Inference provider name."
+          },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Effort selected at assignment for the run's conversation requests."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "repository_binding": {
             "oneOf": [
@@ -28456,6 +28543,19 @@
             "format": "int64",
             "description": "Current unanswered approval gates."
           },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Saved reasoning effort override for new runs."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "repositories": {
             "type": "array",
             "items": {
@@ -28561,6 +28661,19 @@
             "format": "int64",
             "description": "Current unanswered approval gates."
           },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Saved reasoning effort override for new runs."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "repositories": {
             "type": "array",
             "items": {
@@ -28591,24 +28704,83 @@
         }
       },
       "FleetSteerAccepted": {
-        "type": "object",
-        "description": "What a fleet's steer was answered with.",
-        "required": [
-          "turn_id",
-          "replayed"
-        ],
-        "properties": {
-          "replayed": {
-            "type": "boolean",
-            "description": "Whether an earlier send of the same words from the same event already\nadmitted it. When `true`, `turn_id` is that send's event. Beta: this field may change shape before it is stable.",
-            "x-stability": "beta"
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The target has the work.",
+            "required": [
+              "turn_id",
+              "replayed",
+              "disposition"
+            ],
+            "properties": {
+              "disposition": {
+                "type": "string",
+                "description": "Beta: this field may change shape before it is stable.",
+                "enum": [
+                  "admitted"
+                ],
+                "x-stability": "beta"
+              },
+              "replayed": {
+                "type": "boolean",
+                "description": "Whether an earlier send already admitted this work. Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              },
+              "turn_id": {
+                "type": "string",
+                "description": "The target's event. The runner owns it past the reply buffer. Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              }
+            }
           },
-          "turn_id": {
-            "type": "string",
-            "description": "The event the steer became on the target fleet. Beta: this field may change shape before it is stable.",
-            "x-stability": "beta"
+          {
+            "type": "object",
+            "description": "The sender confirmed receipt. Nothing was sent to the target.",
+            "required": [
+              "disposition"
+            ],
+            "properties": {
+              "disposition": {
+                "type": "string",
+                "description": "Beta: this field may change shape before it is stable.",
+                "enum": [
+                  "acknowledged"
+                ],
+                "x-stability": "beta"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An unchanged exchange ended without another message or run.",
+            "required": [
+              "disposition"
+            ],
+            "properties": {
+              "disposition": {
+                "type": "string",
+                "description": "Beta: this field may change shape before it is stable.",
+                "enum": [
+                  "unchanged"
+                ],
+                "x-stability": "beta"
+              }
+            }
           }
-        }
+        ],
+        "description": "Only a steer delivered to the other fleet has a turn identifier."
+      },
+      "FleetSteerIntent": {
+        "type": "string",
+        "description": "Why a fleet is contacting another fleet.",
+        "enum": [
+          "request",
+          "question",
+          "result",
+          "blocker",
+          "acknowledgment"
+        ]
       },
       "FleetSteerRequest": {
         "type": "object",
@@ -28616,6 +28788,7 @@
         "required": [
           "fencing_token",
           "fleet_id",
+          "intent",
           "text"
         ],
         "properties": {
@@ -28631,9 +28804,13 @@
             "maxLength": 36,
             "minLength": 36
           },
+          "intent": {
+            "$ref": "#/components/schemas/FleetSteerIntent",
+            "description": "Why the sender is contacting the fleet."
+          },
           "text": {
             "type": "string",
-            "description": "What to ask it: 1 to 1,048,576 characters with no NUL character.",
+            "description": "The message contains 1 to 1,048,576 characters with no NUL character.",
             "maxLength": 1048576,
             "minLength": 1
           }
@@ -30393,6 +30570,32 @@
           }
         }
       },
+      "Options": {
+        "type": "object",
+        "description": "The choices and defaults shown for a workspace model.",
+        "required": [
+          "levels",
+          "provider_default",
+          "effective_default"
+        ],
+        "properties": {
+          "effective_default": {
+            "$ref": "#/components/schemas/Effort",
+            "description": "Inherited level shown when a fleet has no override."
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Effort"
+            },
+            "description": "Supported explicit levels."
+          },
+          "provider_default": {
+            "$ref": "#/components/schemas/Effort",
+            "description": "Documented provider behavior when effort is omitted."
+          }
+        }
+      },
       "PageResponse_ApiKeySummary": {
         "type": "object",
         "description": "One result page with `items`, `total`, and `next_cursor`. A null `next_cursor` means the\nlast page.",
@@ -30795,6 +30998,10 @@
             "type": "boolean",
             "description": "Whether the fleet's HTTP tools may also reach the package registries."
           },
+          "reasoning_effort": {
+            "$ref": "#/components/schemas/Choice",
+            "description": "Optional effort change. Send `default` to clear the override."
+          },
           "status": {
             "$ref": "#/components/schemas/PatchStatus",
             "description": "`archived` archives the fleet. Terminal."
@@ -30974,6 +31181,19 @@
             "type": "string",
             "description": "Provider and vault-row name."
           },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Explicit inherited effort for the shared route."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "source_workspace_id": {
             "type": "string",
             "description": "Workspace holding the key."
@@ -31010,6 +31230,17 @@
             "type": "string",
             "description": "Provider and vault-row name."
           },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Effort inherited by fleets using this shared model."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_workspace_id": {
             "type": "string",
             "description": "Workspace holding that vault row."
@@ -31039,6 +31270,19 @@
           "provider": {
             "type": "string",
             "description": "Provider and vault-row name."
+          },
+          "reasoning_effort": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Effort",
+                "description": "Explicit inherited effort for the shared route."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "request_id": {
             "type": "string",
@@ -31418,6 +31662,13 @@
             "description": "Repositories the run may reach."
           }
         }
+      },
+      "Reset": {
+        "type": "string",
+        "description": "An explicit reset in a settings update.",
+        "enum": [
+          "default"
+        ]
       },
       "ResolveApprovalRequest": {
         "type": "object",
@@ -33224,6 +33475,13 @@
             "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). Reuse it with the same message, files, and sender for one run\nand charge; reusing it with a different payload returns 409 `UZ-AGT-016`.",
             "maxLength": 36,
             "minLength": 36
+          },
+          "reply_to_fleet_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional source fleet to wake with the answer, as for a JSON message."
           }
         },
         "additionalProperties": false
@@ -33245,6 +33503,13 @@
               "null"
             ],
             "description": "Your retry identifier, 1 to 2,631 bytes with no NUL character (U+0000).\n\nReuse it with the same message and sender for one run and charge. Reuse with different\ntext or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys\nshare one sender. Omit it to create a new message on every request. Safe retries\nremain valid after stopping or pausing the fleet."
+          },
+          "reply_to_fleet_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an addressed message, wake this other active fleet in the same\nworkspace with the recipient's successful answer. Omit for a direct send."
           },
           "upload_ids": {
             "type": "array",
@@ -34826,6 +35091,17 @@
             ],
             "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
           },
+          "effort_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffortFallback",
+                "description": "Present when this turn uses the model default for an unavailable effort."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "event_type": {
             "type": "string",
             "description": "How the turn entered the system, as stored."
@@ -35118,6 +35394,17 @@
               "null"
             ],
             "description": "Title of the durable task this turn ran for, absent on ordinary chat turns."
+          },
+          "effort_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EffortFallback",
+                "description": "Present when this turn uses the model default for an unavailable effort."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "event_type": {
             "type": "string",
@@ -35602,6 +35889,19 @@
           "provider": {
             "type": "string",
             "description": "Approved provider identifier."
+          },
+          "reasoning": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Options",
+                "description": "Effort choices for this deployment when it accepts explicit effort."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "ref": {
             "type": "string",

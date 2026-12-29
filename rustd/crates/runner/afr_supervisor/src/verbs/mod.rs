@@ -7,12 +7,10 @@
 //! to try again. The context verbs retry too: a read changes nothing and a
 //! save is a compare-and-swap on the version it names.
 
-use std::borrow::Cow;
-
 use af_core::id::Uuid7;
 use af_wire::access_verb::{AccessRequest, AccessRequested};
 use af_wire::message_verb::MessagePosted;
-use af_wire::steer_verb::FleetSteerAccepted;
+use af_wire::steer_verb::{FleetSteerAccepted, FleetSteerIntent};
 use afr_tools::FleetsCall;
 use afr_tools::verbs::{AccessAnswer, TriggerCall};
 use afr_tools::{ScheduleCall, SubagentCall, Unanswered};
@@ -112,19 +110,15 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
     async fn fleet_steer(
         &self,
         fleet: &Uuid7,
+        intent: FleetSteerIntent,
         text: &str,
     ) -> Result<FleetSteerAccepted<'static>, Unanswered> {
         let body = self
             .plane
-            .fleet_steer(self.run_id, self.fencing_token, fleet, text)
+            .fleet_steer(self.run_id, self.fencing_token, fleet, intent, text)
             .await
             .map_err(|failure| unanswered(&failure))?;
-        body.decode::<FleetSteerAccepted<'_>>()
-            .map(|accepted| FleetSteerAccepted {
-                turn_id: Cow::Owned(accepted.turn_id.into_owned()),
-                replayed: accepted.replayed,
-            })
-            .map_err(|failure| unanswered(&failure))
+        body.decode().map_err(|failure| unanswered(&failure))
     }
 
     async fn schedules(&self, call: ScheduleCall<'_>) -> Result<String, Unanswered> {

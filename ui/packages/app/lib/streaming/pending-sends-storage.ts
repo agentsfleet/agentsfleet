@@ -35,12 +35,21 @@ export type PendingSendOutcome =
   | typeof PENDING_SEND_STATE.UNKNOWN
   | typeof PENDING_SEND_STATE.CONFLICT;
 
+// Transcript retries already belong to this fleet. Their words are the stored
+// body, even when they start with another @name.
+export const RetrySourceSchema = z.object({
+  turnId: z.string().min(1),
+  replyToFleetId: z.uuidv7().optional(),
+});
+export type RetrySource = z.infer<typeof RetrySourceSchema>;
+
 // The stored shape, parsed rather than trusted.
 const PendingSendSchema = z.object({
   operationId: z.string(),
   text: z.string(),
   hasFiles: z.boolean().optional(),
   uploadIds: z.array(z.string().min(1)).optional(),
+  retry: RetrySourceSchema.optional(),
   errorDetail: z.string().optional(),
   state: z.enum([
     PENDING_SEND_STATE.SENDING,

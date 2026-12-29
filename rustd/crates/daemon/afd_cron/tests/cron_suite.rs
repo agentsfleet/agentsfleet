@@ -12,8 +12,6 @@ mod support;
 mod error_surface;
 #[path = "model.rs"]
 mod model;
-#[path = "testing_harness.rs"]
-mod testing_harness;
 #[path = "validate.rs"]
 mod validate;
 

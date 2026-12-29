@@ -166,6 +166,22 @@ pub trait Biller: Send + Sync + std::fmt::Debug {
     /// The biller could not answer. [`FailOpen`] admits the work then.
     async fn check(&self, ask: &Ask) -> Result<Funds>;
 
+    /// Whether this biller reads balances from `pool` directly, so a caller
+    /// already holding a connection from `pool` can call [`Self::check_on`]
+    /// instead of checking out a second connection.
+    fn uses_pool(&self, _pool: &afd_db::Db) -> bool {
+        false
+    }
+
+    /// Whether `ask.payer`'s balance can fund `ask.next`, reading through an
+    /// already-acquired connection from the biller's pool when supported.
+    ///
+    /// # Errors
+    /// The biller could not answer. [`FailOpen`] admits the work then.
+    async fn check_on(&self, _connection: &mut sqlx::PgConnection, ask: &Ask) -> Result<Funds> {
+        self.check(ask).await
+    }
+
     /// `payer`'s live settled balance (`billing.wallets.balance_nanos`).
     ///
     /// # Errors

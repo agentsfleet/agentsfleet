@@ -8,11 +8,13 @@ use crate::{Result, error::query};
 
 #[derive(sqlx::FromRow)]
 struct FoldRow {
-    id: Uuid7,
-    sequence: i64,
+    id: Option<Uuid7>,
+    sequence: Option<i64>,
     input_run_id: Option<Uuid7>,
     input_fence: Option<i64>,
     foldable: bool,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
 }
 
 pub(super) async fn validate(
@@ -25,7 +27,7 @@ pub(super) async fn validate(
         return Ok(expected);
     };
     let pattern = format!("{}%", afd_turns::view::ACTOR_PREFIX);
-    let actual: Vec<FoldRow> = sqlx::query_as(include_str!("sql/validate_folds.sql"))
+    let rows: Vec<FoldRow> = sqlx::query_as(include_str!("sql/validate_folds.sql"))
         .bind(&owner.current.turn_id)
         .bind(&owner.current.fleet_id)
         .bind(&owner.current.workspace_id)
@@ -43,11 +45,14 @@ pub(super) async fn validate(
         .fetch_all(&mut *owner.tx)
         .await
         .map_err(query("lock and validate exact checkpoint-covered inputs"))?;
-    owner.fresh().await?;
+    if let Some(first) = rows.first() {
+        owner.check_live(first.checked_at)?;
+    }
+    let actual: Vec<FoldRow> = rows.into_iter().filter(|row| row.id.is_some()).collect();
     if actual.len() != folds.len()
         || actual.iter().zip(folds).any(|(row, saved)| {
-            row.id.as_str() != saved.turn_id.0
-                || row.sequence != saved.sequence
+            row.id.as_ref().map(Uuid7::as_str) != Some(saved.turn_id.0.as_str())
+                || row.sequence != Some(saved.sequence)
                 || !row.foldable
                 || writer.is_some_and(|(run, fence)| {
                     row.input_run_id.as_ref() != Some(run) || row.input_fence != Some(fence)
@@ -62,21 +67,27 @@ pub(super) async fn validate(
     Ok(expected)
 }
 
-pub(super) async fn adopt(owner: &mut TurnRunGuard<'_>, plan: &Plan) -> Result<Vec<FoldRef>> {
+pub(super) async fn adopt(
+    owner: &mut TurnRunGuard<'_>,
+    plan: &Plan,
+) -> Result<(Vec<FoldRef>, Option<jiff::Timestamp>)> {
     let folds = plan.folds()?;
     let ids = validate(owner, &folds, None).await?;
+    if ids.is_empty() {
+        return Ok((folds, None));
+    }
     // `validate` locked every covered row and proved it foldable at or below
     // this fence, which are the statement's own conditions, so it moves all.
-    sqlx::query(include_str!("sql/adopt_folds.sql"))
+    let checked_at: jiff_sqlx::Timestamp = sqlx::query_scalar(include_str!("sql/adopt_folds.sql"))
         .bind(&ids)
         .bind(&owner.current.id)
         .bind(owner.current.fence)
         .bind(&owner.current.fleet_id)
         .bind(&owner.current.workspace_id)
-        .execute(&mut *owner.tx)
+        .fetch_one(&mut *owner.tx)
         .await
         .map_err(query(
             "adopt only authenticated checkpoint input membership",
         ))?;
-    Ok(folds)
+    Ok((folds, Some(owner.check_live(checked_at.to_jiff())?)))
 }

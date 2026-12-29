@@ -6,7 +6,6 @@ use std::time::Instant;
 use af_core::{clock, id::Uuid7};
 use afd_db::constraint::violates_foreign_key;
 use bytes::Bytes;
-use sqlx::Connection as _;
 
 use crate::Result;
 use crate::durable_task::storage::R2CheckpointStore;
@@ -77,29 +76,24 @@ impl Uploads {
         .await
     }
 
-    /// Loads stored uploads belonging to `(workspace_id, fleet_id)` matching `ids`.
+    /// Look up one file on a previously accepted message without reserving or writing bytes.
+    /// The turn ledger checks the complete list of IDs and the sender on replay.
     ///
     /// # Errors
-    /// Returns a datastore error if the query cannot complete.
-    pub async fn list_by_ids(
-        &self,
-        workspace_id: &Uuid7,
-        fleet_id: &Uuid7,
-        ids: &[Uuid7],
-    ) -> Result<Vec<StoredUpload>> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
+    /// Refuses changed or additional files and database failures.
+    pub async fn replay_message_part(&self, input: &StoreUploadInput) -> Result<Uuid7> {
+        let scope = upload_receipt_scope(&input.workspace_id, &input.fleet_id, input.part_index);
+        let sha256 = af_core::etag::sha256_hex(&input.bytes);
+        let digest = upload_request_digest(&sha256, input.name.as_deref());
         let mut connection = self.database.acquire().await?;
-        let rows: Vec<UploadRow> = sqlx::query_as(include_str!("sql/list_by_ids.sql"))
-            .bind(workspace_id)
-            .bind(fleet_id)
-            .bind(ids)
-            .bind(true)
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(query("list stored uploads by id"))?;
-        rows.into_iter().map(row_to_stored).collect()
+        replay_id(
+            &mut connection,
+            input,
+            &scope,
+            &digest,
+            UploadRefusal::MessageReplayConflict,
+        )
+        .await
     }
 
     /// Verify the upload belongs to this visible chat turn before reading its bytes.
@@ -143,28 +137,6 @@ impl Uploads {
         Ok(Some((upload, Bytes::from(bytes))))
     }
 
-    /// Loads every stored upload belonging to `(workspace_id, fleet_id)`, in upload order.
-    ///
-    /// Used on checkpointed continuation runs so a fresh sandbox re-places earlier
-    /// uploads that were excluded from checkpoint tar streams.
-    ///
-    /// # Errors
-    /// Returns a datastore error if the query cannot complete.
-    pub async fn list_for_fleet(
-        &self,
-        workspace_id: &Uuid7,
-        fleet_id: &Uuid7,
-    ) -> Result<Vec<StoredUpload>> {
-        let mut connection = self.database.acquire().await?;
-        let rows: Vec<UploadRow> = sqlx::query_as(include_str!("sql/list_for_fleet.sql"))
-            .bind(workspace_id)
-            .bind(fleet_id)
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(query("list stored uploads for fleet"))?;
-        rows.into_iter().map(row_to_stored).collect()
-    }
-
     async fn reserve_row(
         &self,
         input: &StoreUploadInput,
@@ -179,10 +151,6 @@ impl Uploads {
             .map_err(|_overflow| Self::refused(UploadRefusal::TooLarge, None))?;
 
         let mut connection = self.database.acquire().await?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(query("begin upload reservation transaction"))?;
         let inserted = sqlx::query_scalar::<_, Uuid7>(include_str!("sql/reserve.sql"))
             .bind(&scope)
             .bind(&input.operation_id)
@@ -195,13 +163,10 @@ impl Uploads {
             .bind(size_bytes)
             .bind(sha256)
             .bind(bucket_reference)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *connection)
             .await;
         match inserted {
             Ok(Some(id)) => {
-                tx.commit()
-                    .await
-                    .map_err(query("commit upload reservation"))?;
                 let size = u64::try_from(size_bytes).unwrap_or(0);
                 let stored = StoredUpload {
                     id,
@@ -212,14 +177,7 @@ impl Uploads {
                 };
                 Ok(Reserved::PendingWrite(stored, bucket_reference.to_owned()))
             }
-            Ok(None) => {
-                let existing = resolve_replay(&mut tx, input, &scope, &digest).await;
-                if let Err(rollback_err) = tx.rollback().await {
-                    let event = "upload_replay_rollback_failed";
-                    tracing::warn!(event, reason = %rollback_err);
-                }
-                existing
-            }
+            Ok(None) => resolve_replay(&mut connection, input, &scope, &digest).await,
             Err(error) if violates_foreign_key(&error, FK_UPLOADS_FLEET_WORKSPACE) => {
                 let reason = UploadRefusal::FleetNotFound;
                 log_refused(&input.workspace_id, &input.fleet_id, None, reason);
@@ -316,19 +274,20 @@ impl Uploads {
     }
 }
 
-async fn resolve_replay(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+async fn replay_id(
+    connection: &mut sqlx::PgConnection,
     input: &StoreUploadInput,
     scope: &str,
     digest: &str,
-) -> Result<Reserved> {
+    missing: UploadRefusal,
+) -> Result<Uuid7> {
     let receipt: Receipt = sqlx::query_as(RECEIPT_REPLAY)
         .bind(scope)
         .bind(&input.operation_id)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *connection)
         .await
         .map_err(query("read upload replay receipt"))?
-        .ok_or_else(|| Uploads::refused(UploadRefusal::StorageUnavailable, None))?;
+        .ok_or_else(|| Uploads::refused(missing, None))?;
     if receipt.request_digest != digest {
         let reason = match input.conflict_kind {
             UploadConflictKind::Message => UploadRefusal::MessageReplayConflict,
@@ -342,13 +301,29 @@ async fn resolve_replay(
         );
         return Err(Uploads::refused(reason, None));
     }
-    let ids = [receipt.resource_id];
+    Ok(receipt.resource_id)
+}
+
+async fn resolve_replay(
+    connection: &mut sqlx::PgConnection,
+    input: &StoreUploadInput,
+    scope: &str,
+    digest: &str,
+) -> Result<Reserved> {
+    let ids = [replay_id(
+        connection,
+        input,
+        scope,
+        digest,
+        UploadRefusal::StorageUnavailable,
+    )
+    .await?];
     let row: Option<UploadRow> = sqlx::query_as(include_str!("sql/list_by_ids.sql"))
         .bind(&input.workspace_id)
         .bind(&input.fleet_id)
         .bind(&ids[..])
         .bind(false)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *connection)
         .await
         .map_err(query("load replayed upload row"))?;
     let Some(row) = row else {

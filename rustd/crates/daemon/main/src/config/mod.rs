@@ -9,8 +9,6 @@ mod urls;
 mod values;
 
 #[cfg(test)]
-mod durable_task_tests;
-#[cfg(test)]
 mod fly_parity_tests;
 #[cfg(test)]
 mod origin_tests;

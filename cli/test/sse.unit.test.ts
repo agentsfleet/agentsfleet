@@ -52,13 +52,6 @@ describe("parseSseFrame", () => {
     expect(ev).toEqual({ id: null, type: "raw", data: "hello" });
   });
 
-  it("preserves a `data:` payload that has no leading space", () => {
-    // A spaceless `data:` line whose first char is non-space takes the
-    // no-space branch directly (line 128); trimStart() is a no-op here.
-    const ev = parseSseFrame("event: raw\ndata:tight");
-    expect(ev).toEqual({ id: null, type: "raw", data: "tight" });
-  });
-
   it("parses JSON delivered through the spaceless `data:` branch", () => {
     const ev = parseSseFrame("event: chunk\ndata:{\"turn_id\":\"z\",\"text\":\"q\"}");
     expect(ev?.type).toBe("chunk");

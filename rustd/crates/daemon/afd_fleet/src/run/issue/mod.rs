@@ -27,11 +27,12 @@ use crate::run::runner_runs;
 use crate::run::sql;
 use crate::run::store::Runs;
 
+mod lock;
 mod refused;
 pub use self::refused::{Census, Refused};
 
 /// Statement name, for the context a query failure carries.
-const CONTEXT_ISSUE: &str = "run issue";
+pub(super) const CONTEXT_ISSUE: &str = "run issue";
 
 /// What the gates resolved, and what the row records about the money.
 ///
@@ -70,11 +71,7 @@ pub struct Issued {
 }
 
 impl Runs {
-    /// Write the run row for `acquired`, and the audit row that explains it.
-    ///
-    /// One statement lands the run, its `run_acquired` event and a fresh run's
-    /// meter reset, so an observer can never see a run with no audit row, or a
-    /// fresh run metering from a previous run's cursor.
+    /// Issue the run for `acquired` and initialize its metering cursor.
     ///
     /// [`Refused`] when a guard wrote no run, such as an assignment that is no
     /// longer this pass's: its fence was superseded or it lapsed, so another
@@ -109,62 +106,82 @@ impl Runs {
         let _ = now;
         let mut connection = self.pool().acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_ISSUE))?;
-        if !crate::durable_task::run::parents(&mut transaction, acquired).await? {
-            let _rolled_back = transaction.rollback().await;
-            return Ok(Err(Refused::Scope));
-        }
-        let Some(host) = self
-            .lock_host(&mut transaction, runner_id, billed.tenant_id)
-            .await?
-        else {
-            let _rolled_back = transaction.rollback().await;
-            return Ok(Err(Refused::HostUnproven));
-        };
-        let decision = match self
-            .validate_and_freeze(&mut transaction, host, runner_id, &billed)
+        let issued = match self
+            .issue_in_tx(&mut transaction, runner_id, acquired, &billed, run_id)
             .await?
         {
-            Ok(decision) => decision,
+            Ok(issued) => issued,
             Err(refused) => {
                 let _rolled_back = transaction.rollback().await;
                 return Ok(Err(refused));
             }
         };
+        transaction.commit().await.map_err(query(CONTEXT_ISSUE))?;
+        let reap_at = issued.expires_at.min(acquired.held_until);
+        let wake_timers = afd_cron::TimerStore::arm_system_timer_on(
+            &mut connection,
+            self.entropy(),
+            afd_cron::TimerType::ExpiryReaper,
+            reap_at,
+        )
+        .await;
+        drop(connection);
+        self.record_issued_run(
+            runner_id,
+            &issued.run_id,
+            acquired,
+            issued.decision.as_deref(),
+            wake_timers,
+        )
+        .await;
+        Ok(Ok(issued))
+    }
+
+    async fn issue_in_tx(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        runner_id: &Uuid7,
+        acquired: &Acquired,
+        billed: &Billed<'_>,
+        run_id: Uuid7,
+    ) -> Result<core::result::Result<Issued, Refused>> {
+        let host = match self
+            .lock_issue_scope_and_host(transaction, acquired, runner_id, billed.tenant_id)
+            .await?
+        {
+            Ok(host) => host,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let decision = match self
+            .validate_and_freeze(transaction, host, runner_id, billed)
+            .await?
+        {
+            Ok(decision) => decision,
+            Err(refused) => return Ok(Err(refused)),
+        };
         let row = run_row(
-            (runner_id, acquired, &billed),
+            (runner_id, acquired, billed),
             &run_id,
             decision.as_deref(),
             host.run_version(),
             self.active_connection(),
         );
-        let Some(created_at) = row.insert(&mut transaction).await? else {
+        let Some(created_at) = row.insert(transaction).await? else {
             let refused = self
-                .refused_insert(&mut transaction, runner_id, acquired, billed.tenant_id)
+                .refused_insert(transaction, runner_id, acquired, billed.tenant_id)
                 .await?;
-            let _rolled_back = transaction.rollback().await;
             return Ok(Err(refused));
         };
         let Some((task, expires_at)) = crate::durable_task::run::attach(
-            &mut transaction,
+            transaction,
             acquired,
             (runner_id, &run_id),
             self.limits().tasks.run_seconds(),
         )
         .await?
         else {
-            let _rolled_back = transaction.rollback().await;
             return Ok(Err(Refused::Task));
         };
-        transaction.commit().await.map_err(query(CONTEXT_ISSUE))?;
-        self.record_issued_run(
-            runner_id,
-            &run_id,
-            acquired,
-            decision.as_deref(),
-            task.is_some(),
-            expires_at,
-        )
-        .await;
         Ok(Ok(Issued {
             run_id,
             created_at,
@@ -174,65 +191,19 @@ impl Runs {
         }))
     }
 
-    async fn validate_and_freeze(
-        &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        host: afd_runner::capacity::Held,
-        runner_id: &Uuid7,
-        billed: &Billed<'_>,
-    ) -> Result<core::result::Result<Option<Box<DecisionAssignment>>, Refused>> {
-        if let Err(refused) = self.permits_issue(host, runner_id, billed) {
-            return Ok(Err(refused));
-        }
-        super::decision::freeze(
-            transaction,
-            runner_id,
-            host.decision_selected(),
-            self.unreadable_profiles(),
-        )
-        .await
-    }
-
     async fn record_issued_run(
         &self,
         runner_id: &Uuid7,
         run_id: &Uuid7,
         acquired: &Acquired,
         decision: Option<&DecisionAssignment>,
-        has_task: bool,
-        expires_at: Timestamp,
+        wake_timers: bool,
     ) {
-        if has_task || self.active_connection().is_none() {
-            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
-                .arm_system_timer(afd_cron::TimerType::ExpiryReaper, expires_at)
-                .await;
+        if wake_timers {
+            afd_cron::TimerStore::publish_wake(&self.streams()).await;
         }
         runner_runs::acquired(runner_id);
         record_issued(run_id, runner_id, acquired, decision);
-    }
-
-    /// Whether the locked host may take this run before the insert counts
-    /// its workers and rechecks the assignment's deadline itself.
-    fn permits_issue(
-        &self,
-        host: afd_runner::capacity::Held,
-        runner_id: &Uuid7,
-        billed: &Billed<'_>,
-    ) -> core::result::Result<(), Refused> {
-        if !host.can_assign() {
-            return Err(Refused::HostClosed);
-        }
-        if !self
-            .ticket()
-            .is_none_or(|ticket| ticket.permits_revision(host.run_version()))
-        {
-            return Err(Refused::ChoiceStale);
-        }
-        if let Some(refusal) = placement_refusal(host, billed) {
-            afd_runner::capacity::refused_placement(runner_id, refusal);
-            return Err(Refused::Placement);
-        }
-        Ok(())
     }
 }
 
@@ -319,18 +290,3 @@ fn record_issued(
 /// LOG-EVENT (`.orly/standards/domains/logging.md`) value. Dashboards match on this spelling,
 /// so changing it is an operator-visible change.
 const EVENT_RUN_ISSUED: &str = "run_issued";
-
-/// The placement a tenant's runner may not take: another tenant's work, or work
-/// whose model key is the platform's. The assignment filters both; this is the check
-/// under the host lock that a hole in that filter cannot pass.
-fn placement_refusal(
-    host: afd_runner::capacity::Held,
-    billed: &Billed<'_>,
-) -> Option<afd_runner::capacity::PlacementRefusal> {
-    use afd_runner::capacity::PlacementRefusal;
-    if !host.serves() {
-        return Some(PlacementRefusal::ForeignTenant);
-    }
-    (host.tenant_owned() && billed.posture == afd_billing::rates::Posture::Platform.as_str())
-        .then_some(PlacementRefusal::PlatformModel)
-}

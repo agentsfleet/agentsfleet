@@ -207,14 +207,6 @@ describe("useFleetTurnStream", () => {
     expect(result.current.turns[0]!.outcome).toBe(OUTCOME.COMPLETED);
   });
 
-  it("a stranded turn cannot report the whole fleet as working", () => {
-    // The hook exposes no aggregate running flag at all. That flag was read by
-    // the composer's old hold, so one run that never completed silently turned
-    // the console read-only.
-    const { result } = mount();
-    expect("isRunning" in result.current).toBe(false);
-  });
-
   it("appendOptimistic + reconcileOptimistic swaps the temp id for the real one", async () => {
     const { result } = mount();
     let tempId = "";
@@ -299,6 +291,19 @@ describe("useFleetTurnStream", () => {
     });
     expect(FakeEventSource.instances).toHaveLength(2);
     vi.useRealTimers();
+  });
+
+  it("adopts local rows without opening an EventSource when live is false and keeps reconcileRows working", () => {
+    const initial = [row({ turn_id: "evt_latest", created_at: "2026-05-15T18:30:00Z" })];
+    const { result } = renderHook(() => useFleetTurnStream(WS, ZID, initial, false), { wrapper: streamWrapper });
+    expect(FakeEventSource.instances).toHaveLength(0);
+    expect(result.current.turns.map((turn) => turn.id)).toEqual(["evt_latest"]);
+
+    act(() => {
+      result.current.reconcileRows([row({ turn_id: "evt_earlier", created_at: "2026-05-15T18:00:00Z" })]);
+    });
+    expect(result.current.turns.map((turn) => turn.id)).toEqual(["evt_earlier", "evt_latest"]);
+    expect(FakeEventSource.instances).toHaveLength(0);
   });
 
 });

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use af_core::id::Uuid7;
 use afd_db::Db;
-use sqlx::Acquire as _;
+use sqlx::Connection as _;
 
 pub(super) use super::mutations::apply_mutations;
 use super::openai::ExistingFact;
@@ -16,7 +16,6 @@ use crate::window::SEMANTIC_CATEGORY;
 const SEARCH_HYBRID: &str = include_str!("sql/search_hybrid.sql");
 const SEARCH_FTS: &str = include_str!("sql/search_fts.sql");
 const OFFERED_FACTS: &str = include_str!("sql/offered_facts.sql");
-const SET_HNSW_ITERATIVE_SCAN: &str = include_str!("sql/set_hnsw_iterative_scan.sql");
 
 #[derive(sqlx::FromRow)]
 struct SearchRow {
@@ -63,7 +62,7 @@ pub(super) async fn search_hybrid(
     let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(10);
     let candidate_limit = limit_i64.saturating_mul(4).max(20);
     let mut connection = acquire(database).await?;
-    let mut tx = begin_memory_tx(&mut connection).await?;
+    let mut tx = begin_memory_hnsw_tx(&mut connection).await?;
     let rows = sqlx::query_as::<_, SearchRow>(SEARCH_HYBRID)
         .bind(&scope.fleet_id)
         .bind(&scope.workspace_id)
@@ -120,7 +119,11 @@ pub(super) async fn offered_facts(
     offer: &Offer<'_>,
 ) -> Result<Vec<ExistingFact>, BackendError> {
     let mut connection = acquire(database).await?;
-    let mut tx = begin_memory_tx(&mut connection).await?;
+    let mut tx = if offer.embedding.is_some() {
+        begin_memory_hnsw_tx(&mut connection).await?
+    } else {
+        begin_memory_tx(&mut connection).await?
+    };
     let rows = sqlx::query_as::<_, FactRow>(OFFERED_FACTS)
         .bind(&scope.fleet_id)
         .bind(&scope.workspace_id)
@@ -159,19 +162,22 @@ pub(super) async fn acquire(
     Ok(database.acquire().await.map_err(crate::Error::from)?)
 }
 
-pub(super) async fn begin_memory_tx(
+async fn begin_memory_tx(
     connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
 ) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, BackendError> {
-    let mut tx = connection.begin().await.map_err(db_err)?;
-    sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
-        .execute(&mut *tx)
+    connection
+        .begin_with(crate::sql::BEGIN_MEMORY_ROLE)
         .await
-        .map_err(db_err)?;
-    sqlx::query(SET_HNSW_ITERATIVE_SCAN)
-        .execute(&mut *tx)
+        .map_err(db_err)
+}
+
+async fn begin_memory_hnsw_tx(
+    connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, BackendError> {
+    connection
+        .begin_with(crate::sql::BEGIN_MEMORY_ROLE_HNSW)
         .await
-        .map_err(db_err)?;
-    Ok(tx)
+        .map_err(db_err)
 }
 
 pub(super) fn db_err(err: sqlx::Error) -> BackendError {

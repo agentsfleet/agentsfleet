@@ -101,6 +101,16 @@ test("streamed Markdown settles and reopens with the same structure and no autom
   expect(pageErrors).toEqual([]);
   await reply.locator("h1").first().scrollIntoViewIfNeeded();
   await info.attach("markdown", {body: await page.screenshot({scale:"css", animations:"disabled"}), contentType:"image/png"});
+  for (const [theme, body, heading, divider] of [
+    ["dark", "rgb(215, 225, 237)", "rgb(245, 246, 248)", "rgb(42, 64, 87)"],
+    ["light", "rgb(32, 36, 43)", "rgb(32, 36, 43)", "rgb(183, 203, 215)"],
+  ] as const) {
+    await page.evaluate(value => document.documentElement.setAttribute("data-theme", value), theme);
+    await expect(reply.locator("p").first()).toHaveCSS("color", body);
+    await expect(reply.locator("h1").first()).toHaveCSS("color", heading);
+    await expect(reply.locator("td").first()).toHaveCSS("color", body);
+    await expect(reply.locator("td").first()).toHaveCSS("border-top-color", divider);
+  }
 });
 
 test("a live task report renders inline and fenced code from the saved request", async ({page, chatProbe}) => {

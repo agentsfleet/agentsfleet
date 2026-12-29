@@ -78,7 +78,10 @@ fn foreign_secret() -> SecretBytes {
     reason = "verify never calls the vendor, so these clients are inert fixtures that send nothing"
 )]
 fn connectors() -> Apps {
-    let environment = MapEnv::from_pairs([(DbRole::Api.url_knob(), NOWHERE)]);
+    let environment = MapEnv::from_pairs([
+        (DbRole::Api.url_knob(), NOWHERE),
+        (afd_db::config::ACQUIRE_TIMEOUT_KNOB, "50"),
+    ]);
     let pool = PoolConfig::resolve(&environment, DbRole::Api).expect("the fixture URL resolves");
     let database = Db::unreachable(&pool);
     let kek = std::sync::Arc::new(af_crypto::secret::Kek::from_bytes([7_u8; 32]));
@@ -236,29 +239,5 @@ async fn a_state_nobody_checked_the_presenter_of_spends_nothing() {
     assert!(
         spent.is_none(),
         "a presenter nobody checked is answered like a spent slot"
-    );
-}
-
-/// Every rejection reaches a log under its own word.
-///
-/// One code answers the caller — telling them WHICH way their state was
-/// refused would help somebody probing — while the log has to be able to
-/// distinguish them, because the four mean four different things to an operator.
-#[tokio::test]
-async fn the_four_rejections_are_four_different_words_in_the_log() {
-    let words = [
-        Rejected::Malformed.reason(),
-        Rejected::BadSignature.reason(),
-        Rejected::Expired.reason(),
-        Rejected::ForeignSubject.reason(),
-    ];
-    let mut unique = words.to_vec();
-    unique.sort_unstable();
-    unique.dedup();
-
-    assert_eq!(
-        unique.len(),
-        words.len(),
-        "two rejections share a word, so a log cannot tell them apart: {words:?}"
     );
 }

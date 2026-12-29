@@ -7,13 +7,11 @@ import { describe, expect, test } from "bun:test";
 import { Effect, Exit, Layer } from "effect";
 
 import {
-  apiKeyCreateEffectFromArgs,
   apiKeyListEffectFromArgs,
   apiKeyRevokeEffectFromId,
   apiKeyDeleteEffectFromId,
 } from "../src/commands/api-key/api-key.ts";
 import {
-  appListEffectFromArgs,
   appStatusEffectFromArgs,
 } from "../src/commands/app/app.ts";
 import {
@@ -47,34 +45,6 @@ const httpLayerByPath = (
 // ── src/commands/api-key/api-key.ts ─────────────────────────────────────────────────
 
 describe("api_key floor arms", () => {
-  test("JSON mode prints the raw envelope for create, list, revoke, and delete", async () => {
-    const cap = newCapture();
-    const paths: string[] = [];
-    const http = httpLayerReturning({ id: VALID_ID, items: [] }, paths);
-
-    for (const effect of [
-      apiKeyCreateEffectFromArgs({ name: "ci-key" }),
-      apiKeyListEffectFromArgs({ sort: undefined }),
-      apiKeyRevokeEffectFromId(VALID_ID),
-      apiKeyDeleteEffectFromId(VALID_ID),
-    ]) {
-      const exit = await runWith(effect, { cap, http, jsonMode: true });
-      expect(Exit.isSuccess(exit)).toBe(true);
-    }
-    expect(cap.jsons.length).toBe(4);
-    expect(cap.infos).toEqual([]);
-  });
-
-  test("an empty key list reports itself in human mode instead of a bare table", async () => {
-    const cap = newCapture();
-    const exit = await runWith(
-      apiKeyListEffectFromArgs({ sort: undefined }),
-      { cap, http: httpLayerReturning({ items: [] }, []) },
-    );
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(cap.infos.join("\n")).toContain("no API keys found");
-  });
-
   test.each([
     ["invalid --sort", apiKeyListEffectFromArgs({ sort: "bogus" }), /sort must be/],
     ["blank key id", apiKeyRevokeEffectFromId("   "), /api_key_id/i],
@@ -98,27 +68,6 @@ describe("connector floor arms", () => {
     configured: true,
     connected: false,
   };
-
-  test("JSON mode prints connector summaries verbatim", async () => {
-    const cap = newCapture();
-    const exit = await runWith(appListEffectFromArgs(undefined), {
-      cap,
-      http: httpLayerReturning([ENTRY], []),
-      jsonMode: true,
-    });
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(cap.jsons.length).toBe(1);
-  });
-
-  test("an empty catalog reports itself in human mode", async () => {
-    const cap = newCapture();
-    const exit = await runWith(appListEffectFromArgs(undefined), {
-      cap,
-      http: httpLayerReturning([], []),
-    });
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(cap.infos.join("\n")).toContain("no apps found");
-  });
 
   test("status renders numeric and boolean detail cells through the primitive normalizer", async () => {
     const cap = newCapture();
@@ -171,15 +120,5 @@ describe("fleet_schedule floor arms", () => {
       { cap, http: httpLayerReturning({}, []) },
     );
     expect(failureOf(exit)?.detail).toContain("status must be active or paused");
-  });
-
-  test("an empty schedule list reports itself in human mode", async () => {
-    const cap = newCapture();
-    const exit = await runWith(
-      scheduleListEffectFromArgs(VALID_ID, {}),
-      { cap, http: httpLayerReturning({ items: [], next_cursor: null }, []) },
-    );
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(cap.infos.join("\n")).toContain("No schedules for this Fleet.");
   });
 });

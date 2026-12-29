@@ -178,6 +178,7 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
         fleet_id: test_dead::id(1),
         read_only: false,
         vault_restrictions: std::collections::BTreeSet::new(),
+        held_accounts: None,
     };
     let handle = serde_json::Value::Object(serde_json::Map::from_iter([(
         af_core::credential::FIELD_REFRESH_TOKEN.to_owned(),
@@ -218,6 +219,7 @@ fn restricted_integration_is_refused_by_admit_mint() {
         fleet_id: test_dead::id(1),
         read_only: false,
         vault_restrictions: std::collections::BTreeSet::from(["github".to_owned()]),
+        held_accounts: None,
     };
     let err = admission::check_unrestricted(&scope, "github")
         .expect_err("restricted integration must be refused");
@@ -228,4 +230,34 @@ fn restricted_integration_is_refused_by_admit_mint() {
             .map(|error| error.code()),
         None
     );
+}
+
+#[test]
+fn durable_task_github_mint_requires_github_installation_claim() {
+    use super::claim::Claim;
+    use super::require_github_installation;
+    use afd_app::Provider;
+
+    let (token, installation) = require_github_installation((
+        minted(),
+        Claim::Installation {
+            provider: Provider::GitHub,
+            id: 42,
+        },
+    ))
+    .expect("GitHub App installation claim passes");
+    assert_eq!(token.token.as_str(), "at_live");
+    assert_eq!(installation, 42);
+
+    for rejected in [
+        Claim::Unowned,
+        Claim::Installation {
+            provider: Provider::Slack,
+            id: 42,
+        },
+    ] {
+        let err = require_github_installation((minted(), rejected))
+            .expect_err("non-GitHub-App claim must be refused");
+        assert_eq!(err.code(), error_code::DURABLE_TASK_INVALID_TARGET);
+    }
 }

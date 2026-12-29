@@ -1,4 +1,4 @@
-//! The frames that go before the tick: a run's first frame and its first
+//! The frames that go before the tick: a run's first frame, first text and first
 //! answer, the accounting they leave untouched, and the clock the run's
 //! frames are read against.
 #![expect(
@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
+use af_wire::activity::{ActivityFrame, FleetResponseChunk, StreamTextKind};
 use afr_agent::EventSink as _;
 use afr_telemetry::labels::FrameDrop;
 use afr_telemetry::testing::{Recorded, Tally, scoped};
@@ -79,6 +80,42 @@ async fn test_first_answer_chunk_flushes_in_order() {
             ],
             "the first frame alone, then the buffered frames ahead of the first answer"
         );
+        drop(sink);
+    });
+    assert_eq!(pump.dropped, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reasoning_does_not_delay_the_first_answer() {
+    let (plane, mut calls) = activities(|_call| Answer::Reply(bytes::Bytes::new()));
+    let run = Uuid7::parse(RUN_ID).unwrap();
+    let (sink, mut pump) = channel(&plane, &run, &crate::config::Tuning::DEFAULT);
+
+    let ((), ()) = tokio::join!(pump.run(), async {
+        sink.emit(started(CALL));
+        let frame = |stream_seq, text_kind, text: &'static str| {
+            ActivityFrame::FleetResponseChunk(FleetResponseChunk {
+                text: text.into(),
+                text_kind,
+                first_chunk_after_ms: None,
+                stream_start: stream_seq == 0,
+                stream_contiguous: true,
+                stream_seq,
+            })
+        };
+        sink.emit(frame(0, StreamTextKind::Reasoning, "checking"));
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(drain(&mut calls).len(), 2);
+        sink.emit(completed(CALL, 3));
+        sink.emit(frame(1, StreamTextKind::Answer, ANSWER));
+        sink.emit(frame(2, StreamTextKind::Answer, "later"));
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(
+            posted_frames(&drain(&mut calls)),
+            vec![vec!["tool_call_completed", "fleet_response_chunk"]]
+        );
+        tokio::time::sleep(super::FLUSH_EVERY).await;
+        assert_eq!(drain(&mut calls).len(), 1);
         drop(sink);
     });
     assert_eq!(pump.dropped, 0);

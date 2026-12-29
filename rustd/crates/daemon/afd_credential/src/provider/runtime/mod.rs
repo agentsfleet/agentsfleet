@@ -1,6 +1,7 @@
 //! Every run reads the same owner-scoped persisted model metadata.
 
 mod resolve;
+mod sql;
 
 use crate::error::Result;
 use af_core::id::Uuid7;
@@ -20,6 +21,8 @@ pub struct RuntimeModel {
     pub context_cap_tokens: u32,
     /// Non-secret settings pinned with the selected model generation.
     pub inference: ModelInference,
+    /// Explicit setting on the shared platform default.
+    pub configured_effort: Option<af_wire::reasoning::Effort>,
     /// Credential, endpoint, catalogue and selection generation.
     pub resolution_version: String,
 }
@@ -46,6 +49,7 @@ fn project(model: super::RegisteredModel) -> Option<RuntimeModel> {
         model: model.model.into_string(),
         context_cap_tokens: u32::try_from(model.context_window_tokens).ok()?,
         inference,
+        configured_effort: model.configured_effort,
         resolution_version: model.resolution_version.into_string(),
     })
 }

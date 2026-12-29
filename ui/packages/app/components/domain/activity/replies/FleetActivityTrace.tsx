@@ -1,11 +1,12 @@
 import { CaretRightIcon, CheckCircleIcon, FileTextIcon, ImagesIcon, PencilSimpleIcon, PlugsConnectedIcon, TerminalWindowIcon, UsersIcon } from "@phosphor-icons/react/ssr";
 import { cn } from "@agentsfleet/design-system";
+import { memo } from "react";
 import { readActivityTrace } from "./fleet-activity-trace";
 
 const ICONS = {files: FileTextIcon, images: ImagesIcon, agent: UsersIcon, edits: PencilSimpleIcon,
   app: PlugsConnectedIcon, process: TerminalWindowIcon, check: CheckCircleIcon};
 
-export function FleetActivityTrace({data}: {data: unknown}) {
+export const FleetActivityTrace = memo(function FleetActivityTrace({data}: {data: unknown}) {
   const rows = readActivityTrace(data);
   if (!rows.length) return <p className="text-label text-muted-foreground">Activity details · Preview unavailable.</p>;
   return <ul aria-label="Work activity" className="min-w-0">
@@ -22,4 +23,4 @@ export function FleetActivityTrace({data}: {data: unknown}) {
       </details></li>;
     })}
   </ul>;
-}
+});

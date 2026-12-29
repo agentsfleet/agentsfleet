@@ -186,7 +186,7 @@ impl Host {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn triggers_subagents_notify_and_context_load_map_errors_and_notify_ok() {
     let (fail_plane, _calls) = plane(|call| Answer::Fail(error::unavailable(call.verb, 503)));
     let run = Uuid7::parse(RUN_ID).unwrap();

@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 use sqlx::PgExecutor;
 
-use super::INSERT_LINES;
+use super::{INSERT_LINES, INSERT_LINES_WITH_MAX_SEQ};
 use crate::biller::{Attribution, Settlement};
 use crate::error::{charge_overflow, query};
 use crate::price::RatedLine;
@@ -14,6 +14,25 @@ use crate::{Nanos, Result};
 
 /// What the statement was doing, for [`query`].
 const CONTEXT_LOG: &str = "log usage lines";
+
+/// Newly logged coding-request spend and the highest recorded model request
+/// sequence for the run, returned from [`log_lines_with_max_seq`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoggedLines {
+    /// Newly inserted coding-request cost (`kind = 'model'`), excluding runtime
+    /// and duplicate lines.
+    pub model_nanos: Nanos,
+    /// Highest `seq` durably stored in `billing.usage_events` for this run with
+    /// `kind = 'model'`, combining previously committed rows with newly
+    /// inserted lines.
+    pub max_model_seq: Option<u32>,
+}
+
+#[derive(sqlx::FromRow)]
+struct LoggedLinesRow {
+    model_nanos: i64,
+    max_model_seq: Option<i64>,
+}
 
 /// Writes `settlement`'s lines on `executor`, charging each new one.
 ///
@@ -38,22 +57,75 @@ pub async fn log_lines<'e>(
     if settlement.lines.is_empty() {
         return Ok(Nanos::ZERO);
     }
+    let (ids, unpriced) = prepare_lines(entropy, now, settlement)?;
+    let (model_nanos,): (i64,) = bind_lines(INSERT_LINES, ids, unpriced, settlement)
+        .fetch_one(executor)
+        .await
+        .map_err(query(CONTEXT_LOG))?;
+    Ok(Nanos::from_i64(model_nanos))
+}
+
+/// Writes `settlement`'s lines on `executor` and returns both newly inserted
+/// model spend and the highest recorded model request `seq` for the run in one
+/// SQL statement.
+///
+/// # Errors
+/// The statement would not run, a row id could not be minted, or an unpriced
+/// token count overflows `i64`.
+pub async fn log_lines_with_max_seq<'e>(
+    executor: impl PgExecutor<'e>,
+    entropy: &Entropy,
+    now: Timestamp,
+    settlement: &Settlement,
+) -> Result<LoggedLines> {
+    let (ids, unpriced) = prepare_lines(entropy, now, settlement)?;
+    let row: LoggedLinesRow = bind_lines(INSERT_LINES_WITH_MAX_SEQ, ids, unpriced, settlement)
+        .fetch_one(executor)
+        .await
+        .map_err(query(CONTEXT_LOG))?;
+    let max_model_seq = row
+        .max_model_seq
+        .map(|seq| u32::try_from(seq.max(0)).unwrap_or(u32::MAX));
+    Ok(LoggedLines {
+        model_nanos: Nanos::from_i64(row.model_nanos),
+        max_model_seq,
+    })
+}
+
+fn prepare_lines(
+    entropy: &Entropy,
+    now: Timestamp,
+    settlement: &Settlement,
+) -> Result<(Vec<Uuid7>, Vec<i64>)> {
     let ids = settlement
         .lines
         .iter()
         .map(|_line| Ok(entropy.uuid7(now)?))
         .collect::<Result<Vec<Uuid7>>>()?;
+    let unpriced = settlement
+        .lines
+        .iter()
+        .map(|line| i64::try_from(line.unpriced_tokens).map_err(|_overflow| charge_overflow()))
+        .collect::<Result<Vec<i64>>>()?;
+    Ok((ids, unpriced))
+}
+
+fn bind_lines<'a, O>(
+    sql: &'static str,
+    ids: Vec<Uuid7>,
+    unpriced: Vec<i64>,
+    settlement: &'a Settlement,
+) -> sqlx::query::QueryAs<'a, sqlx::Postgres, O, sqlx::postgres::PgArguments>
+where
+    O: for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow>,
+{
     let Attribution::Fleet {
         fleet,
         fleet_name,
         turn_id,
     } = &settlement.attribution;
     let lines = &settlement.lines;
-    let unpriced = lines
-        .iter()
-        .map(|line| i64::try_from(line.unpriced_tokens).map_err(|_overflow| charge_overflow()))
-        .collect::<Result<Vec<i64>>>()?;
-    let model_nanos: i64 = sqlx::query_scalar(INSERT_LINES)
+    sqlx::query_as(sql)
         .bind(ids)
         .bind(settlement.work.id())
         .bind(&settlement.payer.tenant)
@@ -87,10 +159,6 @@ pub async fn log_lines<'e>(
         .bind(column(lines, |line| line.usage.kind.as_str()))
         .bind(af_wire::usage::LineKind::Model.as_str())
         .bind(af_wire::usage::LineKind::Runtime.as_str())
-        .fetch_one(executor)
-        .await
-        .map_err(query(CONTEXT_LOG))?;
-    Ok(Nanos::from_i64(model_nanos))
 }
 
 /// One column of `lines`, for an `unnest` bind.
@@ -105,7 +173,7 @@ mod tests {
     use af_wire::usage::{LineKind, UsageLine};
     use jiff::Timestamp;
 
-    use super::log_lines;
+    use super::{log_lines, log_lines_with_max_seq};
     use crate::Nanos;
     use crate::biller::{Account, Attribution, Settlement, WorkKey};
     use crate::error::ErrorKind;
@@ -225,6 +293,19 @@ mod tests {
         assert!(
             matches!(refused.kind(), ErrorKind::ChargeOverflow),
             "{refused:?}"
+        );
+        let with_max_refused = log_lines_with_max_seq(
+            &pool,
+            &Entropy::new(),
+            Timestamp::UNIX_EPOCH,
+            &settlement(&id, vec![line(past)]),
+        )
+        .await
+        .err()
+        .ok_or("an overflowing count is refused by log_lines_with_max_seq")?;
+        assert!(
+            matches!(with_max_refused.kind(), ErrorKind::ChargeOverflow),
+            "{with_max_refused:?}"
         );
         Ok(())
     }

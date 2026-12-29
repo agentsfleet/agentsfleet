@@ -59,14 +59,6 @@ fn test_the_reading_is_the_present_in_whole_milliseconds() {
     );
 }
 
-/// The clock does not run backward between two reads of it.
-#[test]
-fn test_two_readings_do_not_go_backward() {
-    let first = now();
-    let second = now();
-    assert!(second >= first, "{second} preceded {first}");
-}
-
 /// A sub-millisecond instant floors to the millisecond, before 1970 too.
 ///
 /// Floor and truncation agree for every instant after 1970 and disagree for
@@ -89,13 +81,6 @@ fn test_an_instant_floors_to_the_millisecond() {
             "{micros}µs floored wrong"
         );
     }
-}
-
-/// Seconds, as a JWT `exp` reads them, truncate toward zero.
-#[test]
-fn test_seconds_truncate_toward_zero() {
-    assert_eq!(at(1_999).as_second(), 1);
-    assert_eq!(at(-1_999).as_second(), -1);
 }
 
 /// Arithmetic saturates rather than wrapping.

@@ -30,6 +30,8 @@ enum ErrorKind {
     },
     #[error("changed decision settings require a new profile revision")]
     DecisionRevision,
+    #[error("changed inference settings would invalidate the active platform reasoning effort")]
+    PlatformEffort,
     #[error("coding models require a nonempty coding price schedule")]
     CodingPrices,
     #[error("model decision settings are invalid")]
@@ -69,6 +71,7 @@ impl Error {
             | ErrorKind::Inference { .. }
             | ErrorKind::DecisionSettings { .. }
             | ErrorKind::DecisionRevision
+            | ErrorKind::PlatformEffort
             | ErrorKind::CodingPrices => error_code::INVALID_REQUEST,
             ErrorKind::Datastore { .. } => error_code::INTERNAL_DB_UNAVAILABLE,
             ErrorKind::Query { source, .. } => afd_db::error::query_code(source),
@@ -90,6 +93,9 @@ impl Error {
             }
             ErrorKind::DecisionRevision => {
                 "Changed decision settings require a new profile revision"
+            }
+            ErrorKind::PlatformEffort => {
+                "Clear the active platform reasoning effort before changing inference settings to a route that does not support it"
             }
             ErrorKind::CodingPrices => {
                 "Coding models require a nonempty coding price schedule; only decision-only models may omit it"
@@ -125,6 +131,10 @@ af_core::error_lifts!(Error, ErrorKind:
 
 pub(super) fn decision_revision() -> Error {
     ErrorKind::DecisionRevision.into()
+}
+
+pub(super) fn platform_effort() -> Error {
+    ErrorKind::PlatformEffort.into()
 }
 
 pub(super) fn coding_prices() -> Error {

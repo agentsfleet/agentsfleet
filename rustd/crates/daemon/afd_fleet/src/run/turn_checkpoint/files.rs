@@ -53,20 +53,21 @@ impl<'a> FileOwner<'a> {
             }
             _ => {}
         }
+        let checked_at = pin.checked_at;
         let namespace = format!("turn:{}", owner.current.turn_id);
-        let mut locked = Self {
+        let locked = Self {
             owner,
             plan,
             pin,
             namespace,
             purpose,
         };
-        locked.fresh().await?;
+        locked.check_live(checked_at)?;
         Ok(locked)
     }
 
-    pub(super) async fn fresh(&mut self) -> Result<()> {
-        let now = self.owner.fresh().await?;
+    fn check_live(&self, now: jiff::Timestamp) -> Result<()> {
+        let now = self.owner.check_live(now)?;
         if !self.pin.live(now)
             || self.purpose == CheckpointTransferPurpose::Upload && self.plan.expires_at <= now
         {
@@ -76,7 +77,13 @@ impl<'a> FileOwner<'a> {
     }
 
     pub(super) async fn commit(mut self) -> Result<()> {
-        self.fresh().await?;
+        let now = self.owner.fresh().await?;
+        self.check_live(now)?;
+        self.owner.commit_checked().await
+    }
+
+    pub(super) async fn commit_checked(self, checked_at: jiff::Timestamp) -> Result<()> {
+        self.check_live(checked_at)?;
         self.owner.commit_checked().await
     }
 }

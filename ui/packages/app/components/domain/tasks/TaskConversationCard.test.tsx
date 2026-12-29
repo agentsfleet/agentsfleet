@@ -1,22 +1,30 @@
+import type { TaskRunProgressData } from "./TaskRunProgress";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
 import { detail, DURABLE_TASK_IDS, summary } from "@/tests/helpers/task-reads";
 import { FleetDurableTaskProvider } from "./FleetTaskProvider";
 import { DurableTaskPanel } from "./TaskPanel";
-import { TaskRunBlock } from "./TaskRunBlock";
-import { revealTaskCard } from "./TaskCardLinks";
+import { TaskConversationCard } from "./TaskConversationCard";
+import { revealTaskCard, TaskAnnotation } from "./TaskCardLinks";
 
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 const scope = {workspaceId: "work", fleetId: "fleet", subject: "owner", revision: 0};
 const task = summary(undefined, "blocked");
 const turns = [evt({id: "t1", durableTaskId: task.id})];
 
+function Attempt({row, progress}: {row: string; progress?: TaskRunProgressData}) {
+  return <article>
+    <TaskAnnotation taskId={task.id} messageId={row} title={task.title} answer={row} />
+    <TaskConversationCard taskId={task.id} messageId={row} progress={progress} />{row}
+  </article>;
+}
+
 function Conversation({rows, archived = false, revision = 0, showProgress = false}: {rows: string[]; archived?: boolean; revision?: number; showProgress?: boolean}) {
   const progress = showProgress ? {content: [], activity: null, outcome: "Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress.",
     running: false, stopped: true} : undefined;
   return <FleetDurableTaskProvider {...scope} revision={revision} turns={turns} readOnly={archived}>
-    <section aria-label="Replies">{rows.map(row => <TaskRunBlock key={row} title={task.title} state={task.status} durableTaskId={task.id} progress={progress}>{row}</TaskRunBlock>)}</section>
+    <section aria-label="Replies">{rows.map(row => <Attempt key={row} row={row} progress={progress} />)}</section>
     <DurableTaskPanel {...scope} />
   </FleetDurableTaskProvider>;
 }
@@ -29,6 +37,12 @@ it("opens and focuses the single task editor from Summary while every attempt st
   const replies = within(screen.getByRole("region", {name: "Replies"}));
   const work = within(await screen.findByRole("region", {name: "Durable tasks"}));
   const jump = work.getByRole("button", {name: /PR #123 repair/});
+  expect(await work.findByText(detail(task).context.objective)).toBeTruthy();
+  expect(work.getByText("2 runs")).toBeTruthy();
+  const latest = work.getByRole("button", {name: "Latest update"});
+  expect(work.getByText("Follow-up attempt")).toBeTruthy();
+  fireEvent.click(latest);
+  expect(document.activeElement?.closest("article")).toBe(replies.getByText("Follow-up attempt").closest("article"));
   const card = await replies.findByRole("button", {expanded: true, name: /PR #123 repair/});
   expect(work.queryByRole("button", {name: "Cancel"})).toBeNull();
   fireEvent.click(card);
@@ -48,6 +62,8 @@ it("opens and focuses the single task editor from Summary while every attempt st
   expect(draft.value).toBe("A more precise check");
   fireEvent.keyDown(draft, {key: "Escape"});
   expect(document.activeElement).toBe(replies.getByRole("button", {name: /^Edit completion check 1/}));
+  fireEvent.click(latest);
+  expect(document.activeElement?.closest("article")).toBe(replies.getByText("Follow-up attempt").closest("article"));
   expect(network).toHaveBeenCalledTimes(2);
   view.rerender(<Conversation rows={["Follow-up attempt"]} archived />);
   expect(await replies.findByRole("button", {expanded: true, name: /PR #123 repair/})).toBeTruthy();
@@ -81,8 +97,41 @@ it("tries the same stopped task again from its saved progress and leaves the sto
   current = {...task, status: "ready", generation: 2, resource_version: 2};
   pending.resolve(Response.json({...saved, resource_version: 2, context: {...saved.context, generation: 2, state: "ready"}}, {headers}));
   await waitFor(() => expect(replies.queryByRole("button", {name: "Try again"})).toBeNull());
-  expect(document.activeElement).toBe(replies.getByRole("button", {name: "PR #123 repair Stopped"}));
+  expect(document.activeElement).toBe(replies.getByRole("button", {name: "PR #123 repair Queued"}));
+  expect(screen.getByRole<HTMLButtonElement>("button", {name: "Pause"}).disabled).toBe(false);
+  expect(replies.getByText("Someone stopped the run.")).toBeTruthy();
   expect(replies.getByText("Stopped attempt")).toBeTruthy();
+});
+
+it("keeps one live set of controls and attributes the final goal and checkpoint only to the retry", async () => {
+  let current = summary(task.id, "running", 2);
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => Response.json(path.endsWith("/durable_tasks")
+    ? {items: [current], next_cursor: null} : detail(current, current.status === "done" ? current.id : null),
+    {headers: {etag: `"${"a".repeat(64)}"`}})));
+  const check = {items: [{kind: "durable_task_decision_completed", progress: {
+    activity_id: task.id, durable_task_id: task.id, source_turn_id: null, operation: "goal", phase: "recorded",
+    provider: null, model: null, completed: 1, total: 1,
+  }}]};
+  const progress = {content: [], running: false, stopped: false, outcome: "", activity: check};
+  const attempts = () => <FleetDurableTaskProvider {...scope} revision={current.resource_version} turns={turns}>
+    <Attempt row="First" progress={progress} />
+    <Attempt row="Stopped" progress={{...progress, stopped: true}} />
+    <Attempt row="Retry" progress={{...progress, running: current.status === "running"}} />
+    <DurableTaskPanel {...scope} />
+  </FleetDurableTaskProvider>;
+  const view = render(attempts());
+  expect(await screen.findByRole("button", {name: "Pause"})).toBeTruthy();
+  current = summary(task.id, "done", 3);
+  view.rerender(attempts());
+  const [first, stopped, retry] = screen.getAllByRole("article");
+  if (!first || !stopped || !retry) throw new Error("Missing task attempt");
+  expect(await within(retry).findByText("Passed")).toBeTruthy();
+  expect(await within(retry).findByText("Progress saved")).toBeTruthy();
+  expect(within(first).getByText("Recorded")).toBeTruthy();
+  expect(within(stopped).getByText("Didn’t finish")).toBeTruthy();
+  expect(screen.getAllByText("Progress saved")).toHaveLength(1);
+  expect(screen.getAllByText("Passed")).toHaveLength(1);
+  expect(screen.queryByRole("button", {name: "Pause"})).toBeNull();
 });
 
 it("retains the terminal task's goal and repository progress from a native turn binding", async () => {

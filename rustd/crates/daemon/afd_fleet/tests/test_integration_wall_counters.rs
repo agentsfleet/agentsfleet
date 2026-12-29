@@ -41,9 +41,6 @@ const SILENCE_BUDGET: Duration = Duration::from_millis(500);
 /// The frame kind the receive publishes.
 const EVENT_RECEIVED: &str = "turn_received";
 
-/// The frame kind a closing would publish, and which a park never does.
-const EVENT_COMPLETE: &str = "turn_complete";
-
 /// A seeded fleet whose narrative log this test opens and then leaves parked.
 struct Parked {
     fixtures: Fixtures,
@@ -57,7 +54,9 @@ struct Parked {
 /// the pull hands the frame — the row is then left open, which is what a
 /// park is from the tail's point of view: nothing closes it.
 async fn parked() -> Parked {
-    let fixtures = Fixtures::create().await;
+    // The runner can also claim untagged turns. A concurrent fleet creation
+    // must not supply the first delivery or the redelivery under test.
+    let fixtures = Fixtures::create_isolated().await;
     let Seeded {
         runners: [runner],
         fleet,
@@ -141,13 +140,13 @@ async fn a_parked_event_still_reports_its_event_count() {
     );
 
     // Nothing closes a parked event, so the tail hears nothing more — and in
-    // particular never an `turn_complete` for it.
+    // particular never a `turn_complete` for it.
     let silence = tokio::time::timeout(SILENCE_BUDGET, run.tail.recv()).await;
     assert!(
         silence.is_err(),
         "a park publishes no completion, but the tail heard: {silence:?}"
     );
-    let _ = EVENT_COMPLETE;
+    run.fixtures.cleanup().await;
 }
 
 /// The park writes no usage line and moves no budget — it is
@@ -198,6 +197,8 @@ async fn a_parked_event_moves_no_budget() {
         af_core::turn::status::RECEIVED,
         "the parked row is still open — a retry, not a settled charge"
     );
+    drop(connection);
+    run.fixtures.cleanup().await;
 }
 
 /// A redelivery finds the row already there: it answers no counters, and the
@@ -226,4 +227,5 @@ async fn a_redelivery_answers_no_counters_and_the_tail_stays_quiet() {
         silence.is_err(),
         "a redelivery publishes no frame: {silence:?}"
     );
+    run.fixtures.cleanup().await;
 }

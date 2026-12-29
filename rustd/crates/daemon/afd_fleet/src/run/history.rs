@@ -18,16 +18,14 @@
 //! frame and that turn, and [`fit_frame`] drops an assignment's oldest turns,
 //! then empties its oldest finished calls, until it fits one, and logs it.
 
-use std::collections::BTreeMap;
 use std::fmt::Debug;
 
 use af_core::id::Uuid7;
 use af_core::turn::status;
-use af_wire::protocol::MESSAGE_BYTES_MAX;
-use af_wire::run::Turn;
 use afd_db::Db;
 use afd_turns::view::Cursor;
 use jiff_sqlx::ToSqlx as _;
+use sqlx::PgConnection;
 
 use crate::error::query;
 use crate::run::sql::history::{SELECT_CALLS_OF_TURNS, SELECT_FINISHED_BEFORE};
@@ -35,12 +33,20 @@ use crate::run::sql::history::{SELECT_CALLS_OF_TURNS, SELECT_FINISHED_BEFORE};
 #[path = "history_assignment.rs"]
 mod assignment;
 pub use assignment::{carries_history, turns_before};
+pub(in crate::run) use assignment::{
+    complete_history_page_on, history_unavailable, is_gate_asking_history, is_ordinary_history,
+    turns_before_with_connection,
+};
 
 #[path = "history_frame.rs"]
 mod frame;
 pub use frame::fit_frame;
 #[cfg(test)]
 use frame::{CALL_CUT, EVENT_HISTORY_CUT, FRAME_ENVELOPE_BYTES};
+
+#[path = "history_pages.rs"]
+mod pages;
+use pages::{finish_first_page_on, read, read_on};
 
 #[path = "history_rows.rs"]
 mod rows;
@@ -102,6 +108,12 @@ pub trait Thread: Send + Sync + Debug {
 
     /// The finished turns one [`Self::finished_before`] read asks for.
     fn page_turns(&self) -> i64;
+
+    /// Returns the page size when this implementation reads from `pool`, so a
+    /// caller already holding a connection on `pool` can reuse it sequentially.
+    fn page_turns_for_pool(&self, _pool: &Db) -> Option<i64> {
+        None
+    }
 }
 
 /// The fleet threads a chat run's history is read from, in Postgres.
@@ -140,17 +152,7 @@ impl Thread for Conversations {
         limit: i64,
     ) -> crate::Result<Vec<FinishedTurn>> {
         let mut connection = self.database.acquire().await?;
-        sqlx::query_as(SELECT_FINISHED_BEFORE)
-            .bind(workspace)
-            .bind(fleet)
-            .bind(at.created_at.to_sqlx())
-            .bind(&at.turn_id)
-            .bind(FINISHED.as_slice())
-            .bind(limit)
-            .bind(after_sequence)
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(query("read a fleet's finished turns"))
+        finished_before_on(&mut connection, workspace, fleet, at, after_sequence, limit).await
     }
 
     async fn calls_of_turns(
@@ -164,93 +166,55 @@ impl Thread for Conversations {
             return Ok(Vec::new());
         }
         let mut connection = self.database.acquire().await?;
-        let budget = i64::try_from(max_bytes).unwrap_or(i64::MAX);
-        sqlx::query_as(SELECT_CALLS_OF_TURNS)
-            .bind(workspace)
-            .bind(fleet)
-            .bind(turns)
-            .bind(budget)
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(query("read a page of earlier tool calls"))
+        calls_of_turns_on(&mut connection, workspace, fleet, turns, max_bytes).await
     }
 
     fn page_turns(&self) -> i64 {
         self.page_turns
     }
-}
 
-/// Non-task turn ids of `page` (newest first) up to the first turn whose own
-/// stored bytes push past one frame.
-fn page_call_ids(page: &[FinishedTurn], mut stored: usize) -> Vec<Uuid7> {
-    let mut ids = Vec::new();
-    for row in page {
-        if row.durable_task_id.is_none() {
-            ids.push(row.turn_id.clone());
-        }
-        stored += row.stored_bytes();
-        if stored > MESSAGE_BYTES_MAX {
-            break;
-        }
+    fn page_turns_for_pool(&self, pool: &Db) -> Option<i64> {
+        self.database.same_pool(pool).then_some(self.page_turns)
     }
-    ids
 }
 
-/// Every finished turn before `at`, oldest first, with its calls, read a page
-/// at a time, newest first, until the thread ends or stored bytes pass one
-/// frame. Each page reads its non-task calls in one bounded statement.
-async fn read(
-    thread: &dyn Thread,
+async fn finished_before_on(
+    connection: &mut PgConnection,
     workspace: &Uuid7,
     fleet: &Uuid7,
     at: &Cursor,
     after_sequence: Option<i64>,
-) -> crate::Result<(Vec<Turn<'static>>, usize)> {
-    let mut newest_first = Vec::new();
-    let mut stored = 0_usize;
-    let mut cursor = at.clone();
-    let page_turns = thread.page_turns();
-    'pages: loop {
-        let page = thread
-            .finished_before(workspace, fleet, &cursor, after_sequence, page_turns)
-            .await?;
-        let ended = i64::try_from(page.len()).map_or(true, |read| read < page_turns);
-        let Some(oldest) = page.last() else {
-            break;
-        };
-        cursor = Cursor {
-            created_at: oldest.created_at,
-            turn_id: oldest.turn_id.clone(),
-        };
-        let ids = page_call_ids(&page, stored);
-        let remaining = MESSAGE_BYTES_MAX.saturating_sub(stored);
-        let mut by_turn: BTreeMap<Uuid7, Vec<CallRow>> = BTreeMap::new();
-        if !ids.is_empty() {
-            for call in thread
-                .calls_of_turns(workspace, fleet, &ids, remaining)
-                .await?
-            {
-                by_turn.entry(call.turn_id.clone()).or_default().push(call);
-            }
-        }
-        for row in page {
-            let made = if row.durable_task_id.is_some() {
-                Vec::new()
-            } else {
-                by_turn.remove(&row.turn_id).unwrap_or_default()
-            };
-            stored += row.stored_bytes() + made.iter().map(CallRow::stored_bytes).sum::<usize>();
-            newest_first.extend(turn(row, made));
-            if stored > MESSAGE_BYTES_MAX {
-                break 'pages;
-            }
-        }
-        if ended {
-            break;
-        }
-    }
-    newest_first.reverse();
-    Ok((newest_first, stored))
+    limit: i64,
+) -> crate::Result<Vec<FinishedTurn>> {
+    sqlx::query_as(SELECT_FINISHED_BEFORE)
+        .bind(workspace)
+        .bind(fleet)
+        .bind(at.created_at.to_sqlx())
+        .bind(&at.turn_id)
+        .bind(FINISHED.as_slice())
+        .bind(limit)
+        .bind(after_sequence)
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(query("read a fleet's finished turns"))
+}
+
+async fn calls_of_turns_on(
+    connection: &mut PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    turns: &[Uuid7],
+    max_bytes: usize,
+) -> crate::Result<Vec<CallRow>> {
+    let budget = i64::try_from(max_bytes).unwrap_or(i64::MAX);
+    sqlx::query_as(SELECT_CALLS_OF_TURNS)
+        .bind(workspace)
+        .bind(fleet)
+        .bind(turns)
+        .bind(budget)
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(query("read a page of earlier tool calls"))
 }
 
 #[cfg(test)]

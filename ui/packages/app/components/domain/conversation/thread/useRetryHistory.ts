@@ -33,7 +33,7 @@ function readLinks(key: string): Link[] {
   } catch {return [];}
 }
 
-export function useRetryHistory(workspace: string, fleet: string, subject: string | null, turns: FleetTurn[]) {
+export function useRetryHistory(workspace: string, fleet: string, subject: string | null, turns: readonly FleetTurn[]) {
   const key = JSON.stringify(["fleet-retries", workspace, fleet, subject]);
   const [links, setLinks] = useState<Link[]>([]);
   useEffect(() => {setLinks(readLinks(key));}, [key]);

@@ -9,11 +9,8 @@ use jiff::Timestamp;
 
 /// A run plane that by default answers no-work.
 ///
-/// The production plane holds a bus connection beside its stores, and these
-/// suites should not build one: what they prove is the router's guard, scope
-/// and refusal matrix, which is decided BEFORE any verb runs. A stub that answers each verb the same way keeps that boundary honest,
-/// because a suite here cannot accidentally start asserting on run
-/// behaviour that belongs to `afd_fleet`'s own integration lane.
+/// This stub isolates the router's guard, scope and refusal tests from
+/// the production bus and the run service's integration tests.
 ///
 /// [`NoWork::refusing`] makes the memory verbs and the mint answer one chosen
 /// refusal instead, for a suite that proves how a route RENDERS a refusal the
@@ -162,6 +159,7 @@ impl RunPlane for NoWork {
         runner_id: &Uuid7,
         run_id: Uuid7,
         fencing_token: u64,
+        _peer: Option<&Uuid7>,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::Standing>> + Send {
         Self::live_standing(
             self.live.clone(),
@@ -175,18 +173,22 @@ impl RunPlane for NoWork {
     /// Forwards to a live `RunService` when mounted, otherwise refuses.
     fn message(
         &self,
-        runner_id: &Uuid7,
-        run_id: Uuid7,
+        standing: &afd_fleet::run::Standing,
         request: &af_wire::message_verb::MessageRequest<'_>,
         channel: Option<&afd_app::slack::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<afd_outbound::Interim>> + Send {
-        Self::live_message(
+        let (live, standing, req, ch) = (
             self.live.clone(),
-            runner_id.clone(),
-            run_id,
+            standing.clone(),
             Self::owned_message(request),
             channel.cloned(),
-        )
+        );
+        async move {
+            match live {
+                Some(s) => s.message_for_standing(&standing, &req, ch.as_ref()).await,
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
     }
 
     /// Forwards to a live `RunService` when mounted, otherwise refuses with `run_not_found`.
@@ -238,6 +240,8 @@ impl RunPlane for NoWork {
     fn sender(
         &self,
         _standing: &afd_fleet::run::Standing,
+        _target: &Uuid7,
+        _intent: af_wire::steer_verb::FleetSteerIntent,
         _text: &str,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::message::SteerSender>> + Send {
         std::future::ready(Err(afd_fleet::Error::run_not_found()))

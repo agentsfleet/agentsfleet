@@ -26,14 +26,14 @@ use std::sync::Arc;
 use af_core::error_code::{self, ErrorCode};
 use af_core::id::Uuid7;
 use af_validate::{Sentences, TEXT_MAX_CHARS};
-use af_wire::steer_verb::{FleetSteerAccepted, FleetSteerRequest};
-use af_wire::turn::TurnKind;
-use afd_api_wire::tail::{FrameText, TailFrame};
+use af_wire::steer_verb::{FleetSteerAccepted, FleetSteerIntent, FleetSteerRequest};
 use afd_fleet::run::Standing;
 use afd_fleet::run::message::SteerSender;
+use afd_fleet::run::write_fence::WriteFence;
 use afd_http::handler::{Refusal, parse_id, read_strict_body};
+use afd_state::FleetStatus;
 use afd_turns::Unheld;
-use afd_turns::view::{FleetSteer, FleetSteered, fleet_actor};
+use afd_turns::view::{FleetSteer, FleetSteered};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -44,7 +44,7 @@ use http::StatusCode;
 use super::fleets::{DETAIL_FLEET_ID, DETAIL_FLEET_NOT_FOUND, STATE_SUPERSEDED, proven};
 use super::schedule::write_fence;
 use crate::auth::RunnerIdentity;
-use crate::services::{FleetSteering as _, RunPlane as _, RunnerPlane};
+use crate::services::{FleetSteering as _, RunPlane as _, RunnerPlane, WorkspaceFleets as _};
 
 /// The scoped event a steer that failed outright is logged under.
 const EVENT_FAILED: &str = "runner_fleet_steer_failed";
@@ -91,8 +91,9 @@ const STATE_ADMITTED: &str = "admitted";
 #[cfg(feature = "openapi")]
 const DESCRIPTION: &str = concat!(
     "Puts work on another fleet in the running fleet's workspace, as a chat message ",
-    "that names the sender. The target answers in the sender's thread and runs ",
-    "under its own setup. The same words from the same event return the first ",
+    "that names the sender. Acknowledgments and unchanged two-way exchanges ",
+    "return a sender-only receipt without a target turn. New work has no hop limit. ",
+    "The same words from the same event return the first ",
     "`turn_id` with `replayed` true. A steer to the sender returns 409 `UZ-AGT-018`. ",
     "A fleet outside the workspace returns 404 `UZ-AGT-009`.",
 );
@@ -124,14 +125,9 @@ pub(crate) async fn handle<D: RunnerPlane>(
 ) -> Result<Response, Refusal> {
     let request = read_request(&body)?;
     let target = parse_id(&request.fleet_id, DETAIL_FLEET_ID)?;
-    let standing = proven(
-        &*services,
-        runner.id(),
-        &run_id,
-        request.fencing_token,
-        EVENT_FAILED,
-    )
-    .await?;
+    let peer = (request.intent != FleetSteerIntent::Acknowledgment).then_some(&target);
+    let token = request.fencing_token;
+    let standing = proven(&*services, runner.id(), &run_id, token, peer, EVENT_FAILED).await?;
     if target == standing.fleet_id {
         log_refused(&standing, &target, error_code::FLEET_STEER_SELF);
         return Err(Refusal::conflict(
@@ -142,27 +138,80 @@ pub(crate) async fn handle<D: RunnerPlane>(
     }
     let sender = services
         .runs()
-        .sender(&standing, &request.text)
+        .sender(&standing, &target, request.intent, &request.text)
         .await
         .map_err(Refusal::at(EVENT_FAILED))?;
-    let guard = write_fence(runner.id(), &run_id, request.fencing_token)?;
+    let quiet = |accepted| receipt(&*services, &standing, &target, accepted);
+    let (fingerprint, message, request_json) = match sender {
+        SteerSender::Acknowledged => return quiet(FleetSteerAccepted::Acknowledged).await,
+        SteerSender::Unchanged => return quiet(FleetSteerAccepted::Unchanged).await,
+        SteerSender::Work {
+            fingerprint,
+            message,
+            request_json,
+        } => (fingerprint, message, request_json),
+    };
+    let guard = write_fence(runner.id(), &run_id, token)?;
     let steer = FleetSteer {
         target: &target,
         workspace: &standing.workspace_id,
         sender_fleet: &standing.fleet_id,
         sender_event: &standing.turn_id,
-        masked_text: &sender.text,
-        request_json: &sender.request_json,
+        fingerprint: &fingerprint,
+        request_json: &request_json,
     };
-    let answered = services.steering().append_from_fleet(steer, &guard).await;
-    let steered = settled(answered, &standing, &target)?;
-    log_admitted(&standing, &target, &steered);
-    announce(&*services, &target, &standing, &sender, &steered).await;
-    let accepted = FleetSteerAccepted {
+    admit(&*services, &standing, steer, &guard, &message).await
+}
+
+/// Only newly admitted work needs an announcement.
+async fn admit<D: RunnerPlane>(
+    services: &D,
+    standing: &Standing,
+    steer: FleetSteer<'_>,
+    guard: &WriteFence,
+    message: &str,
+) -> Result<Response, Refusal> {
+    let answered = services.steering().append_from_fleet(steer, guard).await;
+    let steered = settled(answered, standing, steer.target)?;
+    log_admitted(standing, steer.target, &steered);
+    if let Some(frame) = steered.admission(&standing.fleet_id, message) {
+        services
+            .steering()
+            .announce(steer.target.as_str(), &frame)
+            .await;
+    }
+    let accepted = FleetSteerAccepted::Admitted {
         replayed: steered.replayed(),
         turn_id: Cow::Owned(steered.turn_id),
     };
     Ok((StatusCode::ACCEPTED, Json(accepted)).into_response())
+}
+
+/// A receipt never reaches admission, so check target scope here. No turn,
+/// lease, bus announcement or model call is created for either disposition.
+async fn receipt<D: RunnerPlane>(
+    services: &D,
+    standing: &Standing,
+    target: &Uuid7,
+    accepted: FleetSteerAccepted<'_>,
+) -> Result<Response, Refusal> {
+    match services
+        .fleets()
+        .ingress_status(&standing.workspace_id, target)
+        .await
+        .map_err(Refusal::at(EVENT_FAILED))?
+    {
+        None => Err(Refusal::coded(
+            error_code::AGENTSFLEET_NOT_FOUND,
+            DETAIL_FLEET_NOT_FOUND,
+        )),
+        Some(FleetStatus::Active) => Ok((StatusCode::ACCEPTED, Json(accepted)).into_response()),
+        Some(status) => Err(Refusal::conflict(
+            error_code::AGENTSFLEET_NOT_ACTIVE,
+            DETAIL_NOT_ACTIVE,
+            status.as_str(),
+        )),
+    }
 }
 
 /// The request, read strictly and proved inside its bounds.
@@ -224,32 +273,6 @@ fn refusal_of(error: afd_turns::view::Error) -> Refusal {
     } else {
         Refusal::at(EVENT_FAILED)(error)
     }
-}
-
-/// Tells every screen on the target the message was admitted, before a
-/// runner takes it. Once: a repeat carries no intake instant.
-async fn announce<D: RunnerPlane>(
-    services: &D,
-    target: &Uuid7,
-    standing: &Standing,
-    sender: &SteerSender,
-    steered: &FleetSteered,
-) {
-    let Some(created_at) = steered.admitted_at else {
-        return;
-    };
-    let actor = fleet_actor(&standing.fleet_id);
-    // Kept to the tail batch, as a person's steer is; the turn holds it whole.
-    let message = FrameText::within(&sender.message, afd_bus::TAIL_BATCH_BYTES);
-    let frame = TailFrame::TurnAdmitted {
-        turn_id: Cow::Borrowed(&steered.turn_id),
-        actor: Cow::Borrowed(&actor),
-        event_type: Cow::Borrowed(TurnKind::Chat.as_str()),
-        message: Cow::Borrowed(message.text),
-        message_trimmed: message.trimmed,
-        created_at,
-    };
-    services.steering().announce(target.as_str(), &frame).await;
 }
 
 /// Logs a refused steer by its code and both fleets; never its words.

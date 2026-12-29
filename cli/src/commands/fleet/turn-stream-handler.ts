@@ -22,7 +22,7 @@ import { AttemptOutput } from "./attempt-output.ts";
 
 export interface TurnReplySink {
   readonly chunk: (raw: string) => void;
-  readonly complete: (raw: unknown) => void;
+  readonly complete: (raw: unknown, fallback: unknown) => void;
   readonly reset: () => void;
   readonly flush: () => void;
 }
@@ -231,6 +231,7 @@ const applyActiveFrame = (
     }
     state.trackedChildren.delete(nextTurnId);
     state.seenTurns.add(nextTurnId);
+    handlers.reply.complete(undefined, payload["effort_fallback"]);
     state.activeTurnId = nextTurnId;
     handlers.reply.reset();
     state.attempt = createAttempt(handlers);
@@ -238,7 +239,7 @@ const applyActiveFrame = (
     state.bufferedFrames.delete(nextTurnId);
     return replay ? { stop: false, replay } : { stop: false };
   }
-  handlers.reply.complete(reply);
+  handlers.reply.complete(reply, payload["effort_fallback"]);
   onComplete({ status, turnId: state.activeTurnId });
   return { stop: true };
 };

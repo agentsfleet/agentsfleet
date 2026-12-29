@@ -1,7 +1,7 @@
 ---
-type: reference
+type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
@@ -9,14 +9,17 @@ executable: false
 
 ## What it is
 
-If shutdown stalls, find the worker’s owner, stop signal and wake condition in the [daemon](#daemon-tasks) or [runner](#runner-tasks) table.
+If shutdown stalls, find the waiting [daemon task](#daemon-tasks) or [runner task](#runner-tasks).
+Check who owns it, what can wake it and which shared resources it still holds.
 
 Both `agentsfleetd` and `agentsfleet-runner` use Tokio, Rust's asynchronous runtime.
 [Data flow](./data_flow.md) traces messages through channels and the NATS message bus.
 
 ## Why it exists
 
-Close workers before their database pool. Acquire shared rows in [the same order](#row-lock-and-advisory-lock-order) to avoid deadlocks.
+Closing the database pool while a worker still needs it can interrupt shutdown.
+Two workers that lock the same rows in opposite orders can each end up waiting for the other.
+Before adding a task, identify its owner, its stop signal and its [lock order](#row-lock-and-advisory-lock-order).
 
 ## How it behaves
 
@@ -46,7 +49,8 @@ Use `std::sync::Mutex` for a short map update that completes before the task wai
 `Supervisor::spawn` in the daemon binary gives each process-lifetime task a cancellation token and keeps its handle.
 `test_boot_to_ready_on_compose` compares a booted daemon's task inventory against `BACKGROUND_TASKS` (`daemon/main/src/inventory.rs`).
 
-Long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `app:outbound`, `app:webhook_refresh`), a runner connection or cancellation.
+Idle workers wait for a connection, a message, a deadline or cancellation.
+The table includes both supervised tasks and work that individual requests own.
 
 | Task | Spawned by | Shared state and its guard | Stop path |
 |---|---|---|---|
@@ -80,7 +84,7 @@ The [runner crates](./runner_execution.md#crates) communicate with the daemon an
 |---|---|---|---|
 | Native connection | `afr_supervisor::run` | Four streams carry requests and matching replies. Channels and permits limit work in flight. | The connection stays open until workers finish accepted work. The supervisor then joins the task. |
 | Heartbeat policy | `afr_supervisor::run` | The current assignment, in a `watch` channel | Halt, then joined |
-| Workers (N) | `worker_pool::serve`, one `JoinSet` | Each worker owns its run and sandbox (C5). One coordinator tracks busy lanes. | During normal shutdown, workers have 275 seconds to finish accepted work and 5 seconds for cleanup. The runner then cancels and joins remaining workers. |
+| Workers | `worker_pool::serve`, one `JoinSet` | Each worker owns its run and sandbox (C5). One coordinator tracks busy lanes. | The [shutdown timer](runner_protocol.md#results-and-acknowledgements) limits time for accepted work and cleanup. The supervisor aborts and joins workers that exceed it. |
 | Park keeper | `Parks::start` | Parked sandboxes kept for a fleet's next run, owned by the task | `parks.shutdown()` after the join destroys every park |
 | Warm-slot keeper | `afr_engine`'s `WarmSlots::start` on a Firecracker runner | The task boots microVMs ahead of time. A run claims one through a channel. | `WarmSlots::shutdown` stops starting new machines, waits for current starts and destroys unclaimed machines. |
 | Guest agent link, one per sandbox | `afr_guest_client` over a socket pair or vsock | The guest agent has at most eight calls at once; the rest wait their turn. The client reconnects when a call finds the sandbox's guest agent connection closed. | Ends with its sandbox |
@@ -153,16 +157,19 @@ Tests coordinate through explicit signals and use `#[tokio::test(start_paused)]`
 
 ### Row-lock and advisory-lock order
 
-Each write takes its row locks and advisory locks in one canonical order, so concurrent writers queue instead of deadlocking.
-Lane operations lock `loops.threads` → `loops.active_turns` → `loops.runs` (never locking `fleet.fleets` on hot intake or durable-task continuations).
+Check the order below before changing a write that locks several rows.
+A person's chat message and a durable-task continuation both avoid locking `fleet.fleets`.
+When one fleet sends work to another, the daemon locks the recipient's fleet row before its chat lane.
 
 | Operation | Locks, in order | Statement |
 |---|---|---|
-| Message intake | `loops.threads` (`NO KEY UPDATE`), `loops.active_turns` insert, `loops.timers` cancel; never locks `fleet.fleets` | `afd_turns`'s `sql/admit_one.sql` |
+| Chat message from a person | Lane advisory lock (seed 3), insert into `loops.active_turns`, update `loops.threads` if needed, cancel matching timers | [`admit_one.sql`](../../rustd/crates/daemon/afd_turns/src/sql/admit_one.sql) |
+| Work sent with `fleet_steer` | Recipient fleet `FOR KEY SHARE`, lane advisory lock (seed 3), recipient chat lane `FOR NO KEY UPDATE`, sender's run `FOR SHARE` before accepting the message | [`lock_chat_scope.sql`](../../rustd/crates/daemon/afd_turns/src/sql/lock_chat_scope.sql) and [`WriteFence::holds`](../../rustd/crates/daemon/afd_fleet/src/run/write_fence.rs) |
+| Return an answer to a dashboard `@fleet` message | Workspace `FOR KEY SHARE`, both fleets `FOR SHARE` in ID order, both chat lanes `FOR NO KEY UPDATE` in ID order, then settle the report | [`lock_addressed_reply.sql`](../../rustd/crates/daemon/afd_fleet/src/run/sql/lock_addressed_reply.sql) |
 | Lane claim | `runner.runners` `KEY SHARE`, then fleet `KEY SHARE` and `loops.threads` `NO KEY UPDATE` (both `SKIP LOCKED`, on `idx_threads_ready_schedule`), `loops.active_turns`, the previous `loops.runs` row | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
 | Run start | Fleet `KEY SHARE`, `runner.runners` `FOR UPDATE`, then `loops.threads`, `loops.active_turns` `FOR SHARE`, `loops.runs` insert, `fleet.tasks` | `afd_fleet`'s `run/issue/mod.rs` |
 | Host-heartbeat | Single `runner.connections` row (`heartbeat_expires_at` update; zero `loops.runs` updates) | `afd_runner`'s `connections/` |
-| Host-heartbeat bulk reap | Expired `runner.connections`, `loops.runs` on `active_connection_id`, `loops.threads` (`ready_at`) | `afd_runner`'s `connections/` |
+| Connection expiry or replacement | `runner.connections`, then `loops.threads` in ID order, then `loops.runs` in ID order | [`reap_expired.sql`](../../rustd/crates/daemon/afd_runner/src/connections/reap_expired.sql) and [`reap_superseded.sql`](../../rustd/crates/daemon/afd_runner/src/connections/reap_superseded.sql) |
 | Stop | Fleet `KEY SHARE`, `loops.threads` `NO KEY UPDATE`; then `loops.active_turns`, `loops.runs`, the turn's gate | `afd_turns`'s `view/stop/` |
 | Fold retry | `loops.threads` `NO KEY UPDATE`, `loops.runs` `FOR SHARE`, folded `loops.active_turns` rows | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
 | Gate answer | Fleet `KEY SHARE`, `loops.threads` `NO KEY UPDATE`, gate, `loops.active_turns` | `afd_approval`'s `sql/resolve_gate.sql` |
@@ -177,6 +184,9 @@ Lane operations lock `loops.threads` → `loops.active_turns` → `loops.runs` (
 | Schedule create or edit | Fleet `KEY SHARE`, then an advisory lock on `uuid_hash(fleet_id)` | `afd_cron`'s `lock_fleet.sql`, `lock_fleet_in_workspace.sql` |
 | Retire a revoked runner | Locks the runner row. Foreign keys remove its connections and parks and clear the runner ID on its attempts. | `afd_runner`'s `delete_runner_if_in_state.sql` |
 
+Two fleets can finish [answering each other](user_flow.md#fleet-to-fleet-messages) at the same time.
+Taking locks in ID order prevents each transaction from holding its own lane while it waits for the other.
+
 Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `loops.threads`.
 Taking the lane first would meet delete in the opposite order (`afd_approval`'s `test_integration_resolve_behind_stop.rs`).
 
@@ -184,7 +194,8 @@ A claim keeps the lock on a lane it passes over because another claim just won i
 The run starting on that lane holds the runner's row and waits for the lane.
 So the claim takes the runner's row before any lane (`test_integration_a_task_starts_while_another_is_assigned_to_the_same_runner`).
 
-Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`). Settlement and continuation insert into `loops.active_turns` commit in one flat transaction with no `SAVEPOINT` and without locking `fleet.fleets`.
+Durable-task continuations bypass `max_queued_turns` (see `stage_without_fleet_lock`).
+The daemon settles the current turn and adds its continuation to `loops.active_turns` in one transaction, without a `SAVEPOINT`.
 
 When a tool posts an item or creates a schedule, Postgres checks its fleet reference with `FOR KEY SHARE`.
 Only `FOR UPDATE` blocks that check, so memory capture uses `FOR NO KEY UPDATE`.

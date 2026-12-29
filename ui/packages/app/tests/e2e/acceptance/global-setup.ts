@@ -37,7 +37,8 @@ import {
   type MintedFixture,
   type ProvisionedUser,
 } from "./fixtures/clerk-admin";
-import { bootstrapTenant } from "./fixtures/bootstrap";
+import { bootstrapTenant, TenantBootstrapError } from "./fixtures/bootstrap";
+import { ClerkRequestError } from "./fixtures/clerk-request";
 import { cleanWorkspaceFleets, hasIsolatedFixtureDatabase } from "./fixtures/teardown";
 import { ensureSecondWorkspace, getDefaultWorkspaceId } from "./fixtures/seed";
 import {
@@ -49,11 +50,6 @@ import {
 import { diagnoseApiError } from "./fixtures/preflight";
 import { loadWorktreeEnv } from "./fixtures/env-loader";
 import { initializeBrowserSessions } from "./fixtures/browser-sessions";
-
-// Defensive: playwright.acceptance.config.ts loads worktree-root .env, but
-// globalSetup is the actual fail-fast point for missing creds and should
-// re-load idempotently in case it's invoked outside the standard config.
-loadWorktreeEnv();
 
 const REQUIRED_ENV = [
   "NEXT_PUBLIC_API_URL",
@@ -69,6 +65,8 @@ const REQUIRED_ENV = [
 const DEFAULT_REGULAR_EMAIL = "regular-fixture@e2e.agentsfleet.net";
 const DEFAULT_ADMIN_EMAIL = "admin-fixture@e2e.agentsfleet.net";
 const DEFAULT_OPERATOR_EMAIL = "operator-fixture@e2e.agentsfleet.net";
+const NETWORK_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT"]);
+const REVOCATION_FAILED = "session revocation failed";
 
 // Random per-create password. The harness never logs in via password;
 // CLERK_SECRET_KEY admin API mints sessions directly. A stable password
@@ -164,12 +162,13 @@ async function primeVercelBypassState(): Promise<void> {
 }
 
 export default async function globalSetup(): Promise<void> {
+  loadWorktreeEnv();
   for (const key of REQUIRED_ENV) {
     if (!process.env[key]) failLoud(key);
   }
   initializeBrowserSessions();
-  await primeVercelBypassState();
-  await clerkSetup();
+  await setupStep("Vercel bypass", primeVercelBypassState);
+  await setupStep("Clerk testing token", clerkSetup);
   // Ordered setup keeps JWT claims fresh:
   //   1. provisionUser: ensure each Clerk user exists (no JWT yet).
   //      Tags new users with publicMetadata.is_test_fixture=true so
@@ -182,7 +181,7 @@ export default async function globalSetup(): Promise<void> {
   //      publicMetadata, so agentsfleetd API calls that require tenant context
   //      succeed.
   const users = fixtureUsers();
-  const provisioned = await Promise.all(users.map(provisionUser));
+  const provisioned = await Promise.all(users.map(provisionFixture));
   const fixtures = await mintFixtures(provisioned);
   writeCache(fixtures);
   // A shared development account can have CLI tests running before the first
@@ -207,24 +206,61 @@ export default async function globalSetup(): Promise<void> {
   }
 }
 
-async function mintFixtures(provisioned: readonly ProvisionedUser[]): Promise<MintedFixture[]> {
-  const results = await Promise.allSettled(
+export function provisionFixture(user: FixtureUserSpec): Promise<ProvisionedUser> {
+  return setupStep(`${user.key} Clerk provisioning`, () => provisionUser(user));
+}
+
+export async function mintFixtures(provisioned: readonly ProvisionedUser[]): Promise<MintedFixture[]> {
+  const results = await Promise.all(
     provisioned.map(async (user) => {
-      await bootstrapTenant(user);
-      await finalizeFixtureMetadata(user);
-      return attachJwt(user);
+      let stage = "tenant bootstrap";
+      try {
+        await bootstrapTenant(user);
+        stage = "Clerk metadata";
+        await finalizeFixtureMetadata(user);
+        stage = "session mint";
+        return await attachJwt(user);
+      } catch (error) {
+        // Playwright only shows the top-level message. Raw causes can carry credentials.
+        if (stage === "session mint" && error instanceof AggregateError) {
+          // mintTokens reports a failed token request and its failed cleanup together.
+          return `${user.key} ${stage}${fixtureFailureDetail(error.errors[0])}, ${user.key} ${REVOCATION_FAILED}`;
+        }
+        return `${user.key} ${stage}${fixtureFailureDetail(error)}`;
+      }
     }),
   );
-  const fixtures: MintedFixture[] = [];
-  const failures: unknown[] = [];
-  for (const result of results) {
-    if (result.status === "fulfilled") fixtures.push(result.value);
-    else failures.push(result.reason);
-  }
+  const fixtures = results.filter((result) => typeof result !== "string");
+  const failures = results.filter((result) => typeof result === "string");
   if (failures.length > 0) {
-    await Promise.allSettled(fixtures.map((fixture) => revokeSession(fixture.sessionId)));
-    if (failures.length === 1) throw failures[0];
-    throw new AggregateError(failures, "fixture session minting failed");
+    const cleanup = await Promise.allSettled(fixtures.map((fixture) => revokeSession(fixture.sessionId)));
+    fixtures.forEach((fixture, index) => {
+      if (cleanup[index]?.status === "rejected") failures.push(`${fixture.key} ${REVOCATION_FAILED}`);
+    });
+    throw new Error(`Fixture setup failed: ${failures.join(", ")}`);
   }
   return fixtures;
+}
+
+// Playwright request errors can include headers, and Clerk lookup paths include emails.
+async function setupStep<T>(stage: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw new Error(`Fixture setup failed: ${stage}${fixtureFailureDetail(error)}`);
+  }
+}
+
+function fixtureFailureDetail(error: unknown): string {
+  if (error instanceof TenantBootstrapError || error instanceof ClerkRequestError) {
+    return ` (HTTP ${error.status})`;
+  }
+  // Node wraps network failures in a fetch error. Clerk wraps fetch once more.
+  const cause = error instanceof Error ? error.cause : undefined;
+  for (const item of [error, cause, cause instanceof Error ? cause.cause : undefined]) {
+    if (item && typeof item === "object" && "code" in item && typeof item.code === "string" && NETWORK_CODES.has(item.code)) {
+      return ` (${item.code})`;
+    }
+  }
+  return "";
 }

@@ -80,6 +80,7 @@ pub(super) fn built(wire: Wire, messages: &[Message], tools: &[ToolSpec<'_>]) ->
         tools,
         cache_key: CACHE_KEY,
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     request(&route, Inputs::ALL, &turn).unwrap()
@@ -191,6 +192,7 @@ fn should_refuse_a_result_that_answers_no_call() {
         tools: &[],
         cache_key: CACHE_KEY,
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
 
@@ -271,6 +273,7 @@ fn should_refuse_a_call_that_names_no_tool() {
         tools: &[],
         cache_key: CACHE_KEY,
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
 
@@ -300,6 +303,7 @@ fn should_refuse_to_offer_a_function_that_has_no_name() {
         tools: &tools,
         cache_key: CACHE_KEY,
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
 
@@ -326,6 +330,7 @@ fn should_refuse_a_replay_it_cannot_read_rather_than_send_the_turn_without_it() 
         tools: &[],
         cache_key: CACHE_KEY,
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
 
@@ -365,6 +370,7 @@ fn should_omit_empty_prompt_cache_key_on_responses_wire() {
         tools: &[],
         cache_key: "",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
 

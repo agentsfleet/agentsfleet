@@ -13,24 +13,33 @@ pub(super) async fn validate(
     digest: &str,
 ) -> Result<()> {
     let mut tree = ancestors(owner, plan).await?;
-    let mut digests = Vec::with_capacity(plan.page_ids.len());
+    let saved_pages = pages::selected_all(owner, plan).await?;
+    let mut digests = Vec::with_capacity(saved_pages.len());
+    let mut decoded = Vec::with_capacity(saved_pages.len());
+    let mut ids = BTreeSet::new();
     let mut previous = String::new();
-    for id in &plan.page_ids {
-        let saved = pages::selected(owner, plan, id).await?;
+    for (id, saved) in saved_pages {
         // `decode` holds the page number to its stored ordinal, which
         // `pages_allocate.sql` numbers from the plan's page order.
         let page = pages::decode(&saved)?;
-        pages::validate(owner, plan, &page, pages::Stored::Verified).await?;
-        digests.push((
-            id.to_string(),
-            saved.digest.ok_or(TurnCheckpointRefusal::Incompatible)?,
-        ));
-        for entry in page.entries {
+        pages::collect_objects(plan, &page, &mut ids)?;
+        for entry in &page.entries {
             // Order runs across pages: no path at or before the last one.
             if entry.path() <= previous.as_str() {
                 return Err(TurnCheckpointRefusal::Incompatible.into());
             }
             entry.path().clone_into(&mut previous);
+        }
+        digests.push((
+            id.to_string(),
+            saved.digest.ok_or(TurnCheckpointRefusal::Incompatible)?,
+        ));
+        decoded.push(page);
+    }
+    let sizes = pages::verify_objects(owner, plan, &ids, pages::Stored::Verified).await?;
+    for page in decoded {
+        pages::sizes_match(&page, &sizes)?;
+        for entry in page.entries {
             tree.apply(entry);
         }
     }

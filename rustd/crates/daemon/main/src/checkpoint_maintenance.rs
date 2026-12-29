@@ -12,6 +12,9 @@
 //!   cancel ─► the pass in flight is dropped; its transaction rolls back
 //! ```
 
+use std::future::Future as _;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use afd_bus::Subscription;
@@ -54,6 +57,7 @@ pub(crate) async fn spawn(
 async fn run(tasks: &DurableTasks, mut wake: Option<Subscription>, token: &CancellationToken) {
     let mut cursor = CheckpointMaintenanceCursor::default();
     while !token.is_cancelled() {
+        drain_ready(&mut wake);
         let mut errored = false;
         let mut deferred_any = false;
         loop {
@@ -122,18 +126,45 @@ fn next_sleep_deadline(
     }
 }
 
-/// Returns on the next wake or gap, or stays pending once the subscription closes.
+/// Returns on the next wake or gap after coalescing any already-buffered wakes,
+/// or stays pending once the subscription closes.
 async fn pinged(wake: &mut Option<Subscription>) {
     let Some(subscription) = wake.as_mut() else {
         return std::future::pending().await;
     };
-    if let Err(failure) = subscription.recv().await {
-        let error_code = failure.code().as_str();
-        let reason = failure.reason();
-        let event = "checkpoint_maintenance_wake_closed";
-        tracing::warn!(error_code, reason, event);
-        *wake = None;
+    match subscription.recv().await {
+        Ok(_) => drain_ready(wake),
+        Err(failure) => close_wake(wake, &failure),
     }
+}
+
+/// Drains wake messages already buffered on `wake` without blocking so a burst
+/// triggers one maintenance pass; logs and drops `wake` if closure is observed.
+fn drain_ready(wake: &mut Option<Subscription>) {
+    let Some(subscription) = wake.as_mut() else {
+        return;
+    };
+    let mut cx = Context::from_waker(Waker::noop());
+    loop {
+        let next = pin!(subscription.recv()).poll(&mut cx);
+        match next {
+            Poll::Ready(Ok(_)) => {}
+            Poll::Ready(Err(failure)) => {
+                close_wake(wake, &failure);
+                return;
+            }
+            Poll::Pending => return,
+        }
+    }
+}
+
+/// Logs wake-subscription closure and clears the subscription handle.
+fn close_wake(wake: &mut Option<Subscription>, failure: &afd_bus::Error) {
+    let error_code = failure.code().as_str();
+    let reason = failure.reason();
+    let event = "checkpoint_maintenance_wake_closed";
+    tracing::warn!(error_code, reason, event);
+    *wake = None;
 }
 
 /// Whether a pass removed anything, so the next may find more behind its batch.

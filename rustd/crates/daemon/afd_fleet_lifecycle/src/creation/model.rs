@@ -49,27 +49,12 @@ pub(super) async fn resolve(
             .map_err(query(CONTEXT))?,
     };
     let reference = model_id.as_ref().map_or(PLATFORM_MODEL_REF, Uuid7::as_str);
-    runtime_model(connection, tenant, reference)
+    if runtime_model(connection, tenant, reference)
         .await?
-        .ok_or(ErrorKind::Model)?;
-    Ok(model_id)
-}
-
-/// Refuses `reference` unless it resolves to a runtime model for `tenant`:
-/// configured, priced and credentialed, returning its typed `tenant_model_id`.
-///
-/// # Errors
-/// [`ErrorKind::Model`] for a reference that resolves to nothing, and
-/// datastore failures.
-pub(super) async fn eligible(
-    connection: &mut PgConnection,
-    tenant: &Uuid7,
-    reference: &str,
-) -> Result<Option<Uuid7>> {
-    let model_id = parse_ref(reference)?;
-    runtime_model(connection, tenant, reference)
-        .await?
-        .ok_or(ErrorKind::Model)?;
+        .is_none()
+    {
+        return Err(ErrorKind::Model.into());
+    }
     Ok(model_id)
 }
 

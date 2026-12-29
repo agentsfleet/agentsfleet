@@ -12,8 +12,7 @@ use super::{
 use crate::report::Ending;
 
 impl Run<'_> {
-    /// Logs a run whose policy names a tool or a model provider the
-    /// engine cannot host, and ends it before anything was prepared for it.
+    /// Logs why the engine refused admission before preparing the run.
     pub(super) fn unhosted(&self, refusal: &afr_agent::Error) -> Ending {
         let (event, detail, name) = match refusal.unhosted() {
             Some(Unhosted::Provider(name)) => (

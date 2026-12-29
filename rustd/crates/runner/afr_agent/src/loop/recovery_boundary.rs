@@ -82,7 +82,7 @@ pub(super) fn prepare_root<'run>(
             opening.push(super::uploads::current_user_message(
                 scrub,
                 run.run,
-                run.uploads,
+                run.workspace.uploads,
                 text,
                 inputs,
             ));

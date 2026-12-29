@@ -1,29 +1,28 @@
-//! `thread.threads.park_expires_at` as a runner's beat reconciles it.
+//! `runner.parks` as a runner's beat reconciles it.
 //!
-//! Both statements are scoped to the beating runner: a park is cleared only on
-//! a thread whose `last_runner_id` is that runner, and a fleet counts as still
-//! parked only where it is.
+//! Scoped to the beating runner: a park is cleared only on a thread whose
+//! `runner_id` is that runner, and a fleet counts as still parked only where
+//! it is.
 
-/// Clears the park on every thread `$1` is the last runner of but did not list,
-/// unless the thread was written within the last beat interval and the list is
-/// not final.
+/// Reconciles `$1`'s parked sandboxes in one statement.
+///
+/// Clears every park `$1` holds that `$2` leaves out (unless written inside
+/// `$3` and `$4` is false), and answers the fleets in `$2` that `$1` should
+/// release (any that is not both active under `$5` and parked on `$1`).
 ///
 /// A runner lists every fleet it parks a sandbox for on each beat, so a fleet
-/// missing from the list is parked nowhere, and the thread stops steering that
-/// fleet's next event to it. The runner lists its parks before its beat goes
-/// out, so a report that commits a park in between reaches a beat that leaves
-/// it out: a thread written within `$3` is left to the next beat, which clears
-/// it if the list still leaves it out. A closing runner's list is final, `$4`:
-/// it has ended every park and parks no more, so nothing it reported can still
-/// stand. `$1` runner, `$2` listed fleet ids, `$3` the heartbeat interval, `$4`
-/// whether the list is final.
-pub const CLEAR_DROPPED_PARKS: &str = include_str!("clear_dropped_parks.sql");
-
-/// The listed fleets `$1` should let go of: every one that is not both active
-/// and last run by `$1`.
+/// missing from `$2` is parked nowhere, and deleting its `runner.parks` row
+/// lets other runners claim that fleet. The runner lists its parks before its
+/// beat goes out, so a report that commits a park in between reaches a beat
+/// that leaves it out: a park written within `$3` is left to the next beat,
+/// which clears it if the list still leaves it out. A closing runner's list is
+/// final (`$4`): it has ended every park and parks no more, so nothing it
+/// reported can still stand.
 ///
-/// A fleet another runner has run since, or one halted or deleted, gives
-/// the same answer as one this runner never parked, so the reply says nothing
-/// about fleets outside the runner's own threads. `$1` runner, `$2` listed fleet
-/// ids, `$3` the active fleet status.
-pub const SELECT_PARKS_TO_RELEASE: &str = include_str!("select_parks_to_release.sql");
+/// The `DELETE` CTE and outer `SELECT` touch strictly disjoint thread sets
+/// (`NOT (thread_id = ANY($2))` vs `thread_id = ANY($2)`), and PostgreSQL
+/// always executes a data-modifying CTE to completion even when `$2` is empty.
+///
+/// `$1` runner, `$2` listed fleet ids, `$3` the heartbeat interval, `$4`
+/// whether the list is final (`closing`), `$5` the active fleet status.
+pub const RECONCILE_PARKS: &str = include_str!("reconcile_parks.sql");

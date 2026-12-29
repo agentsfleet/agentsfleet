@@ -1,51 +1,32 @@
-//! One bounded set read restores immutable meaning and original reply receipts.
+//! Assembles recovered accepted meanings and original reply receipts from the
+//! folded chat-run input read.
 
-use crate::{
-    Result,
-    durable_task::{guard::RunRow, row},
-    error::query,
-};
+use std::collections::BTreeMap;
+
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
     DurableTaskAcceptedInterpretation, DurableTaskItemBinding, DurableTaskRecoveredItem,
-    DurableTaskState,
 };
-use sqlx::PgConnection;
-use std::collections::BTreeMap;
 
-#[derive(sqlx::FromRow)]
-struct InterpretationRow {
-    source_turn_id: Uuid7,
-    source_producer: String,
-    source_request_json: String,
-    item_id: Uuid7,
-    durable_task_id: Uuid7,
-    generation: Option<i64>,
-    state: Option<String>,
-    input_sequence: Option<i64>,
-    action: String,
-    accepted_text: String,
-    interpretation: String,
-    response_text: Option<String>,
+use crate::{Result, durable_task::row};
+
+pub(super) struct InterpretationRow {
+    pub(super) source_turn_id: Uuid7,
+    pub(super) source_producer: String,
+    pub(super) source_request_json: String,
+    pub(super) item_id: Uuid7,
+    pub(super) durable_task_id: Uuid7,
+    pub(super) generation: Option<i64>,
+    pub(super) input_sequence: Option<i64>,
+    pub(super) action: String,
+    pub(super) accepted_text: String,
+    pub(super) interpretation: String,
+    pub(super) response_text: Option<String>,
 }
 
-pub(super) async fn read(
-    connection: &mut PgConnection,
-    current: &RunRow,
-    sources: &[Uuid7],
+pub(super) fn assemble(
+    rows: Vec<InterpretationRow>,
 ) -> Result<BTreeMap<Uuid7, DurableTaskAcceptedInterpretation>> {
-    let rows: Vec<InterpretationRow> =
-        sqlx::query_as(include_str!("../sql/recovered_interpretations.sql"))
-            .bind(sources)
-            .bind(&current.fleet_id)
-            .bind(&current.workspace_id)
-            // A new task's item has no input row; neither carries an interpretation.
-            .bind(crate::durable_task::accept::NO_INTERPRETATION)
-            .fetch_all(connection)
-            .await
-            .map_err(query(
-                "recover complete accepted source meanings and original replies",
-            ))?;
     let mut interpretations: BTreeMap<Uuid7, DurableTaskAcceptedInterpretation> = BTreeMap::new();
     for item in rows {
         let message = crate::durable_task::accept::source::message_for(
@@ -53,12 +34,11 @@ pub(super) async fn read(
             &item.source_request_json,
         )?;
         let action = row::action(&item.action)?;
-        let applies_here = current.durable_task_id.as_ref() == Some(&item.durable_task_id)
-            && item.state.as_deref() == Some(DurableTaskState::Running.as_str());
         let binding = DurableTaskItemBinding {
             item_id: item.item_id.into(),
             durable_task_generation: row::optional_counter(item.generation, "generation")?,
-            applies_here,
+            // Chat-run input reads own no current durable task, so no item applies here.
+            applies_here: false,
             durable_task_id: Some(item.durable_task_id.into()),
             action,
             input_sequence: row::optional_counter(item.input_sequence, "input sequence")?,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sanitizeOutgoingEvent } from "../lib/analytics/outgoing";
+import { sanitizeOutgoingEvent } from "../lib/analytics/analytics-client";
 import { isSensitiveAuthUrl, sanitizeProps } from "../lib/analytics/auth-privacy";
 // The browser extension bundle reads location on import. The bootstrap suite exercises it in a DOM.
 vi.mock("posthog-js/dist/extension-bundles", () => ({ AnalyticsExtensions: {autocapture: class {}} }));

@@ -93,7 +93,7 @@ The approved design may add rows. Update this table before the first edit.
 | `ui/packages/app/components/layout/**`, `ui/packages/app/components/ai-apps/**`, `ui/packages/app/app/api/ai-apps/**`, `ui/packages/app/lib/ai-apps/**`, `ui/packages/app/app/(dashboard)/layout.tsx` | EDIT | signed-in setup and isolated discovery |
 | `ui/packages/design-system/src/ai-setup.ts`, `ui/packages/design-system/src/ai-app-icon.tsx`, `ui/packages/design-system/package.json`, `ui/packages/design-system/src/ai-setup.test.ts` | EDIT | share the approved setup prompt and manual values |
 | `.agents/skills/aft-readiness/**`, `.agents/skills/aft-env/**` | EDIT | hosted identity and sign-in checks |
-| `./VERSION`, `rustd/Cargo.toml`, `rustd/Cargo.lock`, `cli/package.json`, `cli/bun.lock`, `cli/assets/**` | EDIT | release 0.585.0 |
+| `./VERSION`, `rustd/Cargo.toml`, `rustd/Cargo.lock`, `cli/package.json`, `cli/bun.lock`, `cli/assets/**` | EDIT | release 0.605.0 |
 | `ui/packages/app/lib/analytics/events.ts`, `ui/packages/app/lib/analytics/auth-privacy.ts`, `ui/packages/app/lib/analytics/outgoing.ts`, `ui/packages/app/lib/analytics/analytics-client.ts`, `ui/packages/app/lib/analytics/posthog.ts`, `docs/architecture/product_analytics.md` | EDIT | §1: one event |
 | `ui/packages/app/app/oauth/OAuthShell.tsx`, `ui/packages/app/app/oauth/{consent,device}/page.tsx` | EDIT, with the owner's approval | §2: who is asking |
 | `ui/packages/app/tests/**` | EDIT | §1, §2: unit and browser proofs, with their probe pages |
@@ -393,3 +393,7 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 04:46 PM IST (11:16 AM UTC)): "Do the same in the docs repo as well and update in the same PR" — context: Review the companion docs on the branch linked to #974.
 - > Owner (Indy, Dec 27, 2026: 04:50 PM IST (11:20 AM UTC)): "also update the data_model.html by doing a thorough review" — context: Compare the HTML reference with the live schema definitions and row types. No schema changes.
 - > Owner (Indy, Dec 27, 2026: 05:01 PM IST (11:31 AM UTC)): "Keep the changelog - when you get to that." — context: Do not change changelog.mdx during this review.
+- > Owner (Indy, Dec 29, 2026: 07:28 PM IST (01:58 PM UTC)): "pull origin main into your PR 974" — context: Bring the latest product main into the open feature branch.
+- > Owner (Indy, Dec 29, 2026: 07:28 PM IST (01:58 PM UTC)): "prune merged" — context: Prune merged branches while preserving local changes.
+- > Owner (Indy, Dec 29, 2026: 07:28 PM IST (01:58 PM UTC)): "0.605" — context: Use 0.605.0 for #974 over main 0.593.0, replacing the earlier 0.585.0 release choice.
+- > Owner (Indy, Dec 29, 2026: 07:28 PM IST (01:58 PM UTC)): "push the changes, babysit main, and CI green, greptile green and merge the PR" — context: Resume CI and Greptile follow-up and merge #974 only when green. This supersedes the earlier pause and no-merge instruction for #974.

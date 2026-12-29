@@ -16,10 +16,12 @@ pub const LOCK_ITEM: &str = include_str!("lock_item.sql");
 /// `$1` run, `$2` the call's number.
 pub const SELECT_ITEM_OUTPUT: &str = include_str!("select_item_output.sql");
 
-/// What a dead run of the turn stored for this run's next ask of the same key.
+/// Once-per-turn replay lookup: this run's own item at `(run_id, sequence)` or,
+/// when absent, what a dead run of the turn stored for this run's next ask of
+/// the same key.
 ///
-/// `$1` the effect's key, `$2` this run's fence.
-pub const SELECT_LANDED: &str = include_str!("select_landed.sql");
+/// `$1` run, `$2` the call's number, `$3` the effect's key, `$4` this run's fence.
+pub const SELECT_EFFECT_REPLAY: &str = include_str!("select_effect_replay.sql");
 
 /// Writes a call's item with its effect's answer.
 ///

@@ -11,6 +11,7 @@
 
 mod assignments;
 mod conversations;
+mod fast_path;
 mod limits;
 mod settles;
 mod stop;

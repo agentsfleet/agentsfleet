@@ -75,6 +75,7 @@ impl Creations {
         let digest = replay::digest(&(
             &request.message,
             &request.model_ref,
+            request.reasoning_effort,
             &request.name,
             false,
             &canonical_repos,
@@ -121,6 +122,7 @@ impl Creations {
         let digest = replay::digest(&(
             &request.message,
             &request.model_ref,
+            request.reasoning_effort,
             &request.name,
             false,
             &canonical_repos,
@@ -217,6 +219,7 @@ impl Creations {
             &person,
             &name,
             model.as_ref(),
+            create.request.reasoning_effort,
         )
         .await?;
         if !inserted {
@@ -393,6 +396,7 @@ pub(super) async fn insert(
     person: &Person,
     name: &str,
     model: Option<&Uuid7>,
+    effort: Option<af_wire::reasoning::Effort>,
 ) -> Result<bool> {
     let thread: Option<Uuid7> = sqlx::query_scalar(sql::INSERT)
         .bind(id)
@@ -406,6 +410,7 @@ pub(super) async fn insert(
         .bind(INITIAL_VERSION)
         .bind(af_core::lane::lane_type::CHAT)
         .bind(af_core::lane::status::IDLE)
+        .bind(effort.map(af_wire::reasoning::Effort::as_str))
         .fetch_optional(connection)
         .await
         .map_err(query(CONTEXT))?;
@@ -434,7 +439,7 @@ async fn first_turn(
 mod tests {
     use af_core::id::Uuid7;
 
-    use super::{DERIVED_NAME_DIGITS, DERIVED_NAME_PREFIX, derived_name, turn_key};
+    use super::{DERIVED_NAME_DIGITS, DERIVED_NAME_PREFIX, derived_name};
 
     #[expect(clippy::expect_used, reason = "fixture identifiers are well formed")]
     fn id(text: &str) -> Uuid7 {
@@ -450,25 +455,6 @@ mod tests {
         assert_eq!(name, "fleet-00c0ffee1234");
         assert_eq!(name.len(), DERIVED_NAME_PREFIX.len() + DERIVED_NAME_DIGITS);
         assert!(af_fleet_runtime::FleetName::parse(&name).is_ok(), "{name}");
-    }
-
-    #[test]
-    fn two_ids_differing_only_in_their_tail_derive_two_names() {
-        let first = derived_name(&id("019a0000-0000-7000-8000-000000000001"));
-        let second = derived_name(&id("019a0000-0000-7000-8000-000000000002"));
-
-        assert_ne!(first, second);
-    }
-
-    #[test]
-    fn the_first_turns_key_is_the_fleet_and_the_operation() {
-        let fleet = id("019a0000-0000-7000-8000-000000000001");
-        let operation = id("019a0000-0000-7000-8000-000000000002");
-
-        assert_eq!(
-            turn_key(&fleet, &operation),
-            "019a0000-0000-7000-8000-000000000001:019a0000-0000-7000-8000-000000000002"
-        );
     }
 
     #[test]

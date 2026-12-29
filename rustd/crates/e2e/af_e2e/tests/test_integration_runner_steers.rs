@@ -39,12 +39,14 @@ const TOKEN: &str = "glsa_fixture_steer_secret";
 /// The body a steer of `text` from the scenario's seeded event stores.
 fn expected_body(crew: &Crew, text: &str) -> Value {
     let scene = crew.run();
-    let body = FleetSteerBody::new(
+    let mut body = FleetSteerBody::new(
         text,
         scene.fleet.as_str(),
         FLEET_NAME,
         scene.turn_id.as_str(),
     );
+    body.exchange
+        .push(afd_turns::view::FleetSteer::fingerprint(text));
     serde_json::to_value(&body).expect("the body serializes")
 }
 

@@ -241,6 +241,7 @@ pub(super) fn completion(turn_id: &str) -> Value {
             wall_ms: Some(12),
             failure_label: None,
             failure_detail: None,
+            effort_fallback: None,
             resumes_turn_id: None,
             created_at: TURN_CREATED_AT,
             updated_at: EVENT_UPDATED_AT,

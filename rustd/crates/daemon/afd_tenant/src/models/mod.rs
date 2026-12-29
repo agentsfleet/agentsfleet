@@ -242,23 +242,3 @@ impl CatalogueRow {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    /// A catalogue row that will not read keeps this walk's context.
-    ///
-    /// `unreadable_row` exists so every row in the walk reports under one
-    /// context rather than each site inventing its own — so what is worth
-    /// holding is that it lifts a real `sqlx::Error` without dropping the cause
-    /// the operator needs.
-    #[test]
-    fn an_unreadable_catalogue_row_keeps_its_context_and_cause() {
-        use std::error::Error as _;
-
-        let failure = super::unreadable_row(sqlx::Error::PoolClosed);
-
-        assert!(failure.source().is_some(), "the sqlx cause survives");
-        assert_ne!(failure.to_string(), "");
-        assert_ne!(failure.code().as_str(), "");
-    }
-}

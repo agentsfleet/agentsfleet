@@ -14,6 +14,7 @@ use std::{borrow::Cow, sync::Arc};
 
 pub(super) fn request(case: &Case, task: Option<DurableTaskReport>) -> ReportRequest<'_> {
     ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: task,
@@ -176,6 +177,7 @@ async fn a_task_blocked_by_its_runs_end_says_how_the_run_ended() {
         exercise(async |case| {
             let task = task(case, DurableTaskDisposition::Complete).await;
             let report = ReportRequest {
+                effort_fallback: None,
                 outcome,
                 failure_detail: Cow::Borrowed(detail),
                 response_text: Cow::Borrowed(""),

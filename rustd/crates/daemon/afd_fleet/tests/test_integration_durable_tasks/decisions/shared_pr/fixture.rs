@@ -149,6 +149,7 @@ async fn send_report(
 ) {
     let (run_id, turn_id, fence) = target;
     let req = ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         run_id: Cow::Borrowed(run_id),
         turn_id: Cow::Borrowed(turn_id),

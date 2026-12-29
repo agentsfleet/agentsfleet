@@ -83,14 +83,3 @@ fn test_a_stall_is_unavailable_and_carries_its_census() {
         "the sampler carries no stall to prove any of this against"
     );
 }
-
-/// Capacity and unreachable stay apart, because the operator's next move does.
-#[test]
-fn test_capacity_and_outage_are_never_the_same_answer() {
-    for (label, error) in one_of_each_kind() {
-        assert!(
-            !(error.is_pool_capacity() && error.is_datastore_unavailable()),
-            "{label} answers both"
-        );
-    }
-}

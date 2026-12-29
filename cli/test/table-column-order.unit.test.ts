@@ -116,13 +116,4 @@ describe("entityTable renders the age from the row", () => {
     expect(rendered).toContain("AGO");
     expect(rendered).toContain("2h");
   });
-
-  test("a row's own created_at value never reaches the output raw", () => {
-    const rendered = entityTable(
-      spec,
-      [{ name: "reviewer", id: "abc", status: "active", created_at: new Date(now).toISOString() }],
-      WIDE,
-    );
-    expect(rendered).not.toContain(String(now));
-  });
 });

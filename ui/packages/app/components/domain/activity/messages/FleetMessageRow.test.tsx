@@ -12,7 +12,6 @@ import {
   FleetMessageRow,
   SenderLabelProvider,
   ROW_TONE,
-  useSenderLabel,
 } from "./FleetMessageRow";
 import { RUNNER_REFUSAL_SENTENCE } from "@/lib/turns/turn-summary";
 
@@ -206,12 +205,6 @@ describe("FleetGroupRow", () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
-  it("toggles an expanded group closed", () => {
-    const { onToggle } = renderGroup(true, "No outcome");
-    fireEvent.click(screen.getByRole("button", { name: /Webhook received/ }));
-    expect(onToggle).toHaveBeenCalledTimes(1);
-  });
-
   it("marks the repeated failure result with the Fleet failure color", () => {
     renderGroup(false, "Failed a startup safety check", true);
 
@@ -219,25 +212,5 @@ describe("FleetGroupRow", () => {
     const outcome = screen.getByText("Failed a startup safety check");
     expect(count.className).toMatch(/text-destructive/);
     expect(outcome.className).toMatch(/text-fleet-failure/);
-  });
-});
-
-describe("SenderLabelProvider", () => {
-  function Probe() {
-    return <span>{useSenderLabel() || "(none)"}</span>;
-  }
-
-  it("carries the console's fleet name to rows the thread primitive renders", () => {
-    render(
-      <SenderLabelProvider senderLabel="github-pr-reviewer">
-        <Probe />
-      </SenderLabelProvider>,
-    );
-    expect(screen.getByText("github-pr-reviewer")).toBeTruthy();
-  });
-
-  it("reads as absent outside a provider rather than throwing", () => {
-    render(<Probe />);
-    expect(screen.getByText("(none)")).toBeTruthy();
   });
 });

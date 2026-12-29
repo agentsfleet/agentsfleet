@@ -5,7 +5,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { FLEET_DETAIL, FLEET_ID, MODEL, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
+import { EFFORT_MODEL, FLEET_DETAIL, FLEET_ID, MODEL, RESTRICTION_ID, SCHEDULE, TRIGGER_ID, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
 import { rowToTurn } from "@/lib/streaming/fleet-stream-row";
 import { row } from "@/tests/helpers/fleet-stream-fixtures";
@@ -15,6 +15,11 @@ import { FleetListsProvider, useFleetLists } from "./FleetListsProvider";
 import { FleetWorkspace } from "./FleetWorkspace";
 import { FleetNetworkSection } from "../network/FleetNetworkSection";
 import { FleetModelSelect } from "../models/FleetModelSelect";
+
+const DIRECTORY = `/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}`;
+function serveDirectory() {
+  serve("GET", DIRECTORY, () => response({connected: false, items: [], next_cursor: null}));
+}
 
 function useSettledTurns(count: number) {
   const initial = Array.from({length: count}, (_, index) => row({turn_id: String(index)}));
@@ -92,6 +97,7 @@ describe("the lists' owner", () => {
 
   it("reads the lists again only when another turn settles", async () => {
     lists({schedules: [], triggers: [], access: [], repositories: []});
+    serveDirectory();
     function Turns({settled}: {settled: number}) {useSettledTurns(settled); return null;}
     const tree = (settled: number) => <TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
       <Turns settled={settled} /><FleetListSections />
@@ -101,7 +107,7 @@ describe("the lists' owner", () => {
     await screen.findByText(PIN.content, rowLabel);
     view.rerender(tree(2));
     view.rerender(tree(1));
-    expect(calls).toHaveLength(1);
+    expect(calls.map(call => call.path).sort()).toEqual([PINNED_PATH, DIRECTORY].sort());
     serve("GET", `${BASE}/schedules`, () => response(pageOf([SCHEDULE])));
     serve("GET", `${BASE}/triggers`, () => response({items: [WEBHOOK]}));
     serve("GET", `${BASE}/access`, () => response({items: [SENTRY_ACCESS]}));
@@ -111,7 +117,8 @@ describe("the lists' owner", () => {
     expect(await screen.findByText("Webhook · sentry")).toBeTruthy();
     expect(await screen.findByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
     render(<Turns settled={1} />).rerender(<Turns settled={5} />);
-    expect(calls).toHaveLength(6);
+    expect(calls.filter(call => call.path === DIRECTORY)).toHaveLength(1);
+    expect(calls).toHaveLength(7);
   });
 
   it("skips list reads for hydration and earlier pages but refreshes for live and recovered completions", async () => {
@@ -168,12 +175,16 @@ describe("the lists' owner", () => {
     expect(screen.queryByText("Webhook · sentry")).toBeNull();
     expect(screen.queryByRole("button", {name: "Restrict access: GitHub"})).toBeNull();
     lists({schedules: [], triggers: [], access: [SENTRY_ACCESS], repositories: [], pinned: []});
+    serveDirectory();
     view.rerender(tree("another person"));
     expect(screen.getByText("another person's conversation")).toBeTruthy();
     expect(await screen.findByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
     await act(async () => oldMemory.resolve(response({items: [PIN], total: 1, next_cursor: null})));
     expect(screen.queryByText(PIN.content)).toBeNull();
-    expect(calls.map(call => call.path)).toEqual(Array.from({length: initialReads * 2}, () => PINNED_PATH));
+    expect(calls.slice(0, initialReads).map(call => call.path)).toEqual(Array.from({length: initialReads}, () => PINNED_PATH));
+    const next = calls.slice(initialReads).map(call => call.path);
+    expect(next.filter(path => path === DIRECTORY)).toHaveLength(initialReads);
+    expect(next.filter(path => path !== DIRECTORY)).toEqual(Array.from({length: initialReads}, () => PINNED_PATH));
   });
 
   it("checks each unseeded list on mount and shows the endpoint's refusal again after refresh", async () => {
@@ -311,6 +322,33 @@ describe("the fleet's own fields", () => {
     expect(await screen.findByText("That model is not available to this workspace.")).toBeTruthy();
     expect(screen.getByRole("combobox", {name: "Fleet model"}).textContent).toContain(MODEL.label);
     expect(screen.queryByRole("alert", {name: /network/i})).toBeNull();
+  });
+
+  it("saves effort on confirmation and refreshes the choices after a refused reset", async () => {
+    lists();
+    const saved = Promise.withResolvers<Response>();
+    serve("PATCH", BASE, () => saved.promise);
+    render(<TooltipProvider><FleetWorkspace account="account" workspace={WORKSPACE} fleet={detail}
+      models={[EFFORT_MODEL]} viewer="person">
+      <FleetModelSelect label="Saved model" />
+    </FleetWorkspace></TooltipProvider>);
+    const effort = screen.getByRole("combobox", {name: "Reasoning effort"});
+    fireEvent.click(effort);
+    fireEvent.click(await screen.findByRole("option", {name: "Low"}));
+    expect(await screen.findByText("Saving effort…")).toBeTruthy();
+    await act(async () => saved.resolve(response({...FLEET_DETAIL, reasoning_effort: "low", etag: '"v2"'})));
+    expect(effort.textContent).toBe("Low");
+    expect(router.refresh).not.toHaveBeenCalled();
+
+    serve("PATCH", BASE, () => response({detail: "The shared model changed.", error_code: "UZ-REQ-001"}, 400));
+    fireEvent.click(effort);
+    fireEvent.click(await screen.findByRole("option", {name: "Use model default · Max"}));
+    expect(await screen.findByText("The shared model changed.")).toBeTruthy();
+    expect(effort.textContent).toBe("Low");
+    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(calls.filter(call => call.method === "PATCH").map(call => call.body)).toEqual([
+      {reasoning_effort: "low"}, {reasoning_effort: "default"},
+    ]);
   });
 
   it("names the stream's owner by the server's viewer until the client knows the person", async () => {

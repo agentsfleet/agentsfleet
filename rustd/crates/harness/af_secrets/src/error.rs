@@ -75,30 +75,3 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         .expect_err("a DFA past i32::MAX state identifiers refuses to build");
     vec![("matcher", Error::from(refused))]
 }
-
-#[cfg(all(test, feature = "test-util"))]
-mod tests {
-    use std::error::Error as _;
-
-    use af_core::error_code;
-
-    use super::one_of_each_kind;
-
-    #[test]
-    fn the_matcher_refusal_is_an_operation_failure_that_keeps_its_cause() {
-        let samples = one_of_each_kind();
-        let labels: Vec<&str> = samples.iter().map(|(label, _error)| *label).collect();
-        assert_eq!(labels, ["matcher"]);
-        for (_label, error) in &samples {
-            assert_eq!(error.code(), error_code::INTERNAL_OPERATION_FAILED);
-            assert_eq!(
-                error.source().map(ToString::to_string),
-                Some(
-                    "state identifier overflow: failed to create state ID \
-                     from 2147484416, which exceeds the max of 2147483646"
-                        .to_owned()
-                )
-            );
-        }
-    }
-}

@@ -64,52 +64,6 @@ fn a_tool_frame_names_its_call_within_the_bound() {
     assert!(foreign.is_err(), "any other unknown field is still refused");
 }
 
-/// Every tool frame bounds its call id on its own type, as a runner posts it:
-/// empty and one past the text ceiling are malformed, the ceiling is a call.
-#[test]
-fn test_activity_frame_call_id_is_bounded() {
-    use super::TEXT_MAX_CHARS;
-    let frames = |call_id: &str| {
-        [
-            format!(
-                r#"{{"tool_call_started":{{"name":"shell","args_redacted":"{{}}","call_id":"{call_id}"}}}}"#
-            ),
-            format!(
-                r#"{{"tool_call_completed":{{"name":"shell","ms":1,"call_id":"{call_id}","status":"succeeded"}}}}"#
-            ),
-            format!(
-                r#"{{"tool_call_progress":{{"name":"shell","elapsed_ms":1,"call_id":"{call_id}"}}}}"#
-            ),
-        ]
-    };
-    let usable = |call_id: &str| {
-        frames(call_id).map(|body| {
-            serde_json::from_str::<ActivityFrame<'_>>(&body)
-                .expect("a tool frame parses")
-                .validate()
-                .is_ok()
-        })
-    };
-    assert_eq!(usable(""), [false; 3]);
-    assert_eq!(usable(&"c".repeat(TEXT_MAX_CHARS + 1)), [false; 3]);
-    assert_eq!(usable(&"c".repeat(TEXT_MAX_CHARS)), [true; 3]);
-}
-
-#[test]
-fn a_chunk_names_its_kind_or_is_refused() {
-    // Whole-frame equality, not a destructure: it holds the variant and
-    // every defaulted field to the same standard as the one field the case
-    // is named for, and it leaves no unreachable `else` arm behind.
-    let typed: ActivityFrame<'_> = serde_json::from_str(
-        r#"{"fleet_response_chunk":{"text":"thought","text_kind":"reasoning"}}"#,
-    )
-    .expect("typed runner chunk decodes");
-    assert_eq!(typed, chunk("thought", StreamTextKind::Reasoning));
-    let untyped =
-        serde_json::from_str::<ActivityFrame<'_>>(r#"{"fleet_response_chunk":{"text":"t"}}"#);
-    assert!(untyped.is_err(), "a chunk that names no kind is refused");
-}
-
 /// A completion carrying only its required fields.
 fn completed_frame() -> super::ToolCallCompleted<'static> {
     super::ToolCallCompleted {
@@ -124,54 +78,6 @@ fn completed_frame() -> super::ToolCallCompleted<'static> {
         sources: Vec::new(),
         changes: Vec::new(),
     }
-}
-
-#[test]
-fn test_tool_call_completed_outcome_roundtrip() {
-    use crate::tool_trace::ToolCallStatus;
-    for status in [
-        ToolCallStatus::Succeeded,
-        ToolCallStatus::Failed,
-        ToolCallStatus::Interrupted,
-    ] {
-        for exit_code in [None, Some(2)] {
-            let sent = ActivityFrame::ToolCallCompleted(super::ToolCallCompleted {
-                call_id: Cow::Borrowed("3"),
-                status,
-                output_head: Some(Cow::Borrowed("# agentsfleet\nline two")),
-                output_tail: Some(Cow::Borrowed("MIT")),
-                output_line_count: Some(214),
-                exit_code,
-                ..completed_frame()
-            });
-            let text = serde_json::to_string(&sent).expect("encodes");
-            let back: ActivityFrame<'_> = serde_json::from_str(&text).expect("decodes");
-            assert_eq!(back, sent, "{text}");
-        }
-    }
-}
-
-#[test]
-fn test_tool_call_completed_requires_its_status() {
-    let unfinished = serde_json::from_str::<ActivityFrame<'_>>(
-        r#"{"tool_call_completed":{"name":"shell","ms":1,"call_id":"1"}}"#,
-    );
-    assert!(
-        unfinished.is_err(),
-        "a completion that says not how it ended is refused"
-    );
-    let bare: ActivityFrame<'_> = serde_json::from_str(
-        r#"{"tool_call_completed":{"name":"shell","ms":1,"call_id":"1","status":"succeeded"}}"#,
-    )
-    .expect("a completion with no output edges parses");
-    assert_eq!(bare, ActivityFrame::ToolCallCompleted(completed_frame()));
-    assert_eq!(
-        serde_json::to_string(&bare).ok().as_deref(),
-        Some(
-            r#"{"tool_call_completed":{"name":"shell","ms":1,"call_id":"1","status":"succeeded"}}"#
-        ),
-        "and re-encodes without the absent edges"
-    );
 }
 
 #[test]

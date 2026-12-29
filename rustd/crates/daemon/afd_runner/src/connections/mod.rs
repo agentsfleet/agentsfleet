@@ -25,12 +25,64 @@ const NEXT_EXPIRY: &str = include_str!("next_expiry.sql");
 /// The plan tests prepare the same statements with the same units as the daemon.
 #[cfg(feature = "test-util")]
 pub mod test_util {
+    use af_core::id::Uuid7;
+    use jiff::Timestamp;
+    use jiff_sqlx::ToSqlx as _;
+
+    use crate::{Result, error::query, store::Runners};
+
+    const SET_HEARTBEAT_EXPIRY: &str = include_str!("set_heartbeat_expiry.sql");
+    const CONTEXT_SET_EXPIRY: &str = "set host connection expiry for test";
+
     /// Expired host cleanup.
     pub const REAP_EXPIRED: &str = super::REAP_EXPIRED;
     /// Restart cleanup.
     pub const REAP_SUPERSEDED: &str = super::REAP_SUPERSEDED;
     /// Milliseconds per second in the runtime meter.
     pub const MS_PER_SEC: i64 = super::MS_PER_SEC;
+
+    /// Moves one host connection's `heartbeat_expires_at` to `expires_at` so integration
+    /// tests can drive expired-connection reaping deterministically.
+    ///
+    /// # Errors
+    /// Propagates database failures.
+    pub async fn set_heartbeat_expiry(
+        runners: &Runners,
+        connection_id: &Uuid7,
+        expires_at: Timestamp,
+    ) -> Result<()> {
+        let mut connection = runners.pool().acquire().await?;
+        sqlx::query(SET_HEARTBEAT_EXPIRY)
+            .bind(connection_id)
+            .bind(expires_at.to_sqlx())
+            .execute(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_SET_EXPIRY))?;
+        Ok(())
+    }
+}
+
+/// Earliest pending expiry alongside the Postgres clock instant observed by the same read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExpirySnapshot {
+    /// Earliest expiry timestamp across eligible rows, or `None` when none exist.
+    pub earliest: Option<Timestamp>,
+    /// Postgres `statement_timestamp()` at the instant `earliest` was computed.
+    pub checked_at: Timestamp,
+}
+
+impl ExpirySnapshot {
+    /// Returns whether at least one row was already due at `checked_at` (`earliest <= checked_at`).
+    #[must_use]
+    pub fn is_due(self) -> bool {
+        self.earliest.is_some_and(|at| at <= self.checked_at)
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct ExpiryRow {
+    earliest: Option<jiff_sqlx::Timestamp>,
+    checked_at: jiff_sqlx::Timestamp,
 }
 
 /// Outcome of one bulk host-connection reap pass.
@@ -113,16 +165,21 @@ impl Runners {
         Ok(observe_reap(rows, ConnectionReapOutcome::Superseded))
     }
 
-    /// Earliest `heartbeat_expires_at` across open host connections, if any exist.
+    /// Earliest `heartbeat_expires_at` across open host connections alongside the
+    /// database clock at read time.
     ///
     /// # Errors
     /// Propagates database failures.
-    pub async fn next_connection_expiry(&self) -> Result<Option<Timestamp>> {
-        let expiry: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(NEXT_EXPIRY)
-            .fetch_one(&mut *self.pool().acquire().await?)
+    pub async fn next_connection_expiry(&self) -> Result<ExpirySnapshot> {
+        let mut connection = self.pool().acquire().await?;
+        let row: ExpiryRow = sqlx::query_as(NEXT_EXPIRY)
+            .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_NEXT_EXPIRY))?;
-        Ok(expiry.map(jiff_sqlx::Timestamp::to_jiff))
+        Ok(ExpirySnapshot {
+            earliest: row.earliest.map(jiff_sqlx::Timestamp::to_jiff),
+            checked_at: row.checked_at.to_jiff(),
+        })
     }
 }
 
@@ -151,5 +208,50 @@ fn observe_reap(rows: Vec<ReapRow>, outcome: ConnectionReapOutcome) -> Connectio
         connections_reaped: attempts_by_conn.len(),
         attempts_reaped,
         fleets: fleets.into_iter().collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use af_core::clock;
+
+    use super::ExpirySnapshot;
+
+    #[test]
+    fn expiry_snapshot_is_due_uses_inclusive_clock_boundary() {
+        let checked_at = clock::now();
+        let past = clock::before(checked_at, Duration::from_secs(1));
+        let future = clock::after(checked_at, Duration::from_secs(1));
+
+        assert!(
+            !ExpirySnapshot {
+                earliest: None,
+                checked_at,
+            }
+            .is_due()
+        );
+        assert!(
+            ExpirySnapshot {
+                earliest: Some(past),
+                checked_at,
+            }
+            .is_due()
+        );
+        assert!(
+            ExpirySnapshot {
+                earliest: Some(checked_at),
+                checked_at,
+            }
+            .is_due()
+        );
+        assert!(
+            !ExpirySnapshot {
+                earliest: Some(future),
+                checked_at,
+            }
+            .is_due()
+        );
     }
 }

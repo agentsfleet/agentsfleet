@@ -12,6 +12,23 @@ export type ActivityTraceRow = z.infer<typeof TRACE_ROW>;
 export function activityTracePart(rows: ActivityTraceRow[]) {
   return {type: "data" as const, name: ACTIVITY_TRACE_PART, data: rows};
 }
+
+// A tool frame replaces the calls array. Text deltas keep it, and a settled
+// turn can reuse it while changing the status used to describe its work.
+type Trace = Pick<FleetTurn, "id" | "status"> & {part: ReturnType<typeof activityTracePart> | null};
+const TRACES = new WeakMap<readonly FleetToolCall[], Trace>();
+
+export function recordedActivityPart(turn: FleetTurn) {
+  const {tools, id, status} = turn;
+  if (!tools?.length) return null;
+  const previous = TRACES.get(tools);
+  if (previous?.id === id && previous.status === status) return previous.part;
+  const rows = recordedActivityTrace(turn);
+  const part = rows.length ? activityTracePart(rows) : null;
+  TRACES.set(tools, {id, status, part});
+  return part;
+}
+
 export function readActivityTrace(data: unknown): ActivityTraceRow[] {
   const result = z.array(TRACE_ROW).safeParse(data);
   return result.success ? result.data : [];

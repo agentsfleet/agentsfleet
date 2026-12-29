@@ -78,6 +78,31 @@ async fn exercise_platform_keys(router: &axum::Router, fixture: &Fixture) {
         json_body(set).await.get("active").and_then(Value::as_bool),
         Some(true)
     );
+    let unsupported = serde_json::json!({
+        "provider": fixture.provider,
+        "source_workspace_id": fixture.workspace,
+        "model": fixture.platform_model,
+        "reasoning_effort": "high",
+    });
+    let response = send(
+        router,
+        Method::PUT,
+        collection,
+        Some(&fixture.token),
+        &unsupported.to_string(),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let rejection = json_body(response).await;
+    assert_eq!(
+        rejection.get("error_code").and_then(Value::as_str),
+        Some(af_core::error_code::INVALID_REQUEST.as_str())
+    );
+    assert_eq!(
+        rejection.get("detail").and_then(Value::as_str),
+        Some("Choose a supported reasoning effort or use the shared model default")
+    );
+
     let listed = send(router, Method::GET, collection, Some(&fixture.token), "").await;
     model_refusals::in_use(router, fixture).await;
     assert_eq!(listed.status(), StatusCode::OK);
@@ -162,27 +187,30 @@ async fn a_model_outside_the_catalogue_is_named_as_absent(
     fixture: &Fixture,
     collection: &str,
 ) {
-    let unknown = send(
-        router,
-        Method::PUT,
-        collection,
-        Some(&fixture.token),
-        &serde_json::json!({
-            "provider": fixture.provider,
-            "source_workspace_id": fixture.workspace,
-            "model": format!("not-in-the-catalogue-{}", mint_id()),
-        })
-        .to_string(),
-    )
-    .await;
-    assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(
-        json_body(unknown)
-            .await
-            .get("error_code")
-            .and_then(Value::as_str),
-        Some(af_core::error_code::PROVIDER_MODEL_NOT_IN_CATALOGUE.as_str())
-    );
+    for effort in [None, Some("high")] {
+        let unknown = send(
+            router,
+            Method::PUT,
+            collection,
+            Some(&fixture.token),
+            &serde_json::json!({
+                "provider": fixture.provider,
+                "source_workspace_id": fixture.workspace,
+                "model": format!("not-in-the-catalogue-{}", mint_id()),
+                "reasoning_effort": effort,
+            })
+            .to_string(),
+        )
+        .await;
+        assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            json_body(unknown)
+                .await
+                .get("error_code")
+                .and_then(Value::as_str),
+            Some(af_core::error_code::PROVIDER_MODEL_NOT_IN_CATALOGUE.as_str())
+        );
+    }
 }
 
 /// Deactivating the provider's key answers inactive, and a second deactivation

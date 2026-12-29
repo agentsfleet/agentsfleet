@@ -48,7 +48,7 @@ pub(super) async fn read(
         root: bytes,
         folds: covered,
     }));
-    owner.commit().await?;
+    owner.commit_checked().await?;
     transaction::recycle(connection);
     Ok(response)
 }
@@ -80,14 +80,14 @@ pub(super) async fn adopt(
     }
     let _descriptor = plan.descriptor(&owner)?;
     let pin = pins::exact(&mut owner, checkpoint).await?;
-    if !pin.belongs(&owner, super::READER) || !pin.live(owner.fresh().await?) {
+    if !pin.belongs(&owner, super::READER) || !pin.live(owner.check_live(pin.checked_at)?) {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
-    let covered = folds::adopt(&mut owner, &plan).await?;
-    if !pin.live(owner.fresh().await?) {
+    let (covered, after_folds) = folds::adopt(&mut owner, &plan).await?;
+    if after_folds.is_some_and(|now| !pin.live(now)) {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
-    owner.commit().await?;
+    owner.commit_checked().await?;
     transaction::recycle(connection);
     Ok(TurnCheckpointResponse::Adopted(covered))
 }

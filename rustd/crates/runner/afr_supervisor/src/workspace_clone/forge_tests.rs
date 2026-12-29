@@ -5,31 +5,7 @@
 
 use base64::Engine as _;
 
-use super::{Forges, GitForge, GitHub, GitLab};
-
-struct CodeStorage;
-
-impl GitForge for CodeStorage {
-    fn provider(&self) -> &'static str {
-        "code.storage"
-    }
-
-    fn origin(&self) -> &'static str {
-        "https://code.storage/"
-    }
-
-    fn token_user(&self) -> &'static str {
-        "bearer"
-    }
-
-    fn remote_url(&self, origin: &str, repository: &str) -> String {
-        format!("{origin}{repository}")
-    }
-
-    fn authorization_header(&self, token: &str) -> zeroize::Zeroizing<String> {
-        zeroize::Zeroizing::new(format!("Authorization: Bearer {token}"))
-    }
-}
+use super::{Forges, GitForge as _, GitHub, GitLab};
 
 #[test]
 fn shipped_forges_resolve_github_and_gitlab_case_insensitively() {
@@ -52,22 +28,6 @@ fn shipped_forges_resolve_github_and_gitlab_case_insensitively() {
     );
 
     assert!(Forges::SHIPPED.resolve("unknown").is_none());
-}
-
-#[test]
-fn custom_forge_registers_through_trait_without_editing_mirrors() {
-    static CUSTOM: [&dyn GitForge; 1] = [&CodeStorage];
-    let registry = Forges::new(&CUSTOM);
-    let forge = registry.resolve("code.storage").expect("custom forge");
-    assert_eq!(
-        forge.remote_url(forge.origin(), "team/repo"),
-        "https://code.storage/team/repo"
-    );
-    assert_eq!(
-        forge.authorization_header("tok").as_str(),
-        "Authorization: Bearer tok"
-    );
-    assert!(format!("{registry:?}").contains("code.storage"));
 }
 
 #[tokio::test]

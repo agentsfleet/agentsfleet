@@ -19,6 +19,7 @@ fn row() -> Row {
         context: 128_000,
         input: 2_000_000_000,
         output: 8_000_000_000,
+        reasoning_effort: None,
         inference: Some(sqlx::types::Json(af_wire::inference::ModelInference {
             api: af_wire::inference::InferenceApi::Responses,
             base_url: "https://api.openai.com/v1".into(),
@@ -74,4 +75,15 @@ fn an_invalid_runtime_route_is_refused_for_runtime_and_listed_as_ineligible() {
     let listed =
         eligible(invalid(), None).expect("an unfiltered listing shows every configured model");
     assert!(!listed.eligibility.runtime);
+}
+
+#[test]
+fn a_stale_effort_keeps_the_model_available_without_a_picker() {
+    let mut saved = row();
+    saved.reasoning_effort = Some(sqlx::types::Json(af_wire::reasoning::Effort::Max));
+    let model =
+        eligible(saved, Some(ModelPurpose::Runtime)).expect("runtime uses the provider default");
+    assert!(model.is_default);
+    assert!(model.eligibility.runtime);
+    assert!(model.reasoning.is_none());
 }

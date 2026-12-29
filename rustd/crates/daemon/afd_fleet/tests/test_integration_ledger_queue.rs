@@ -14,6 +14,7 @@ use sqlx::Connection as _;
 
 use crate::{seed::seeded_parts, support::Fixtures};
 
+mod claim_fast_path;
 mod contention;
 mod delivery;
 mod lost_rings;

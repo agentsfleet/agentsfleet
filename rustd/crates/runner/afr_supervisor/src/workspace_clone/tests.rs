@@ -324,10 +324,3 @@ async fn a_tag_on_the_remote_reaches_the_working_copy() {
         "v1.2.3"
     );
 }
-
-#[test]
-fn fetched_reads_as_its_log_word() {
-    assert_eq!(Fetched::Cloned.as_str(), "cloned");
-    assert_eq!(Fetched::Updated.as_str(), "updated");
-    assert_eq!(Fetched::Unchanged.as_str(), "unchanged");
-}

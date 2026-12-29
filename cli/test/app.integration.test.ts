@@ -13,7 +13,7 @@ import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.t
 
 const WS_ID = "01900000-0000-7000-8000-000000c011ec";
 const authedScope = <T>(fn: () => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_connector" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 describe("connector commands", () => {
   test("an unconfigured connector shows the administrator action without requesting connection details", async () => {

@@ -31,9 +31,12 @@ struct WindowRow {
 }
 
 /// One loaded window entry with the writer fleet's display name for shared rows.
-pub(crate) struct WindowEntry {
-    pub(crate) record: Record,
-    pub(crate) writer_fleet_name: String,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowEntry {
+    /// The memory record returned by `memory.window(...)`.
+    pub record: Record,
+    /// Writer fleet display name for shared rows (empty for own rows).
+    pub writer_fleet_name: String,
 }
 
 /// Runs `statement` and reads every row it returns.
@@ -70,8 +73,17 @@ impl PgStore {
         owner: Owner<'_>,
         reads: bool,
     ) -> Result<Vec<WindowEntry>> {
-        let failure = Failure::Runner(CONTEXT_LIST);
         let mut connection = self.database.acquire().await?;
+        Self::window_named_on(&mut connection, owner, reads).await
+    }
+
+    /// Runs [`Self::window_named`] over a caller-held connection on the same pool.
+    pub(crate) async fn window_named_on(
+        connection: &mut PgConnection,
+        owner: Owner<'_>,
+        reads: bool,
+    ) -> Result<Vec<WindowEntry>> {
+        let failure = Failure::Runner(CONTEXT_LIST);
         let rows = sqlx::query(sql::SELECT_WINDOW)
             .bind(owner.fleet)
             .bind(owner.workspace)
@@ -119,21 +131,13 @@ impl PgStore {
         let pattern = page::pattern(query);
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.as_memory_role(failure, async |connection| {
-            let own = sqlx::query(sql::SEARCH_OWN)
+            let statement = sqlx::query(sql::SEARCH)
                 .bind(owner.fleet)
+                .bind(owner.workspace)
                 .bind(pattern.as_str())
                 .bind(limit)
-                .bind(owner.workspace);
-            let mut rows = fetch(connection, own, failure).await?;
-            if reads {
-                let shared = sqlx::query(sql::SEARCH_SHARED)
-                    .bind(owner.workspace)
-                    .bind(owner.fleet)
-                    .bind(pattern.as_str())
-                    .bind(limit);
-                rows.extend(fetch(connection, shared, failure).await?);
-            }
-            Ok(rows)
+                .bind(reads);
+            fetch(connection, statement, failure).await
         })
         .await
     }

@@ -22,24 +22,6 @@ async fn operator_reads_are_mounted_behind_their_exact_scopes() {
         )
         .router();
     assert_runner_reads_reach_store(&runner_reader).await;
-
-    let fleet_reader = Fleet::new()
-        .with_person(
-            TENANT_KEY,
-            OPERATOR,
-            ScopeSet::from_scopes(&[Scope::FleetRead]),
-        )
-        .router();
-    // The bundle catalog went with bundle import; no scope reaches it.
-    let bundles = send(
-        &fleet_reader,
-        Method::GET,
-        "/v1/fleets/bundles",
-        Some(TENANT_KEY),
-        "",
-    )
-    .await;
-    assert_eq!(bundles.status(), StatusCode::NOT_FOUND);
 }
 
 async fn assert_runner_reads_reach_store(runner_reader: &axum::Router) {

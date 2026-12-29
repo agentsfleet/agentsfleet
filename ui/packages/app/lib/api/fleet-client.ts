@@ -4,6 +4,7 @@
 // exact body the daemon's Interfaces declare.
 
 import { z } from "zod";
+import type { Effort } from "./workspace-models";
 import { type MemoryEntrySchema, MemoryPageSchema } from "./memory-schemas";
 import { fleetPath } from "./fleet-paths";
 import {
@@ -40,14 +41,14 @@ export type CreateFleet = {
   message: string;
   operation_id: string;
   model_ref?: string;
+  reasoning_effort?: Effort;
   repositories?: readonly InitialFleetRepository[];
   files?: readonly File[];
 };
 export type CreatedFleet = {fleetId: string; turnId: string; replayed: boolean};
-export type FleetChange = {name: string} | {model_ref: string} | {http_egress: HttpEgress} | {package_domains: boolean};
+export type FleetChange = {name: string} | {model_ref: string; reasoning_effort?: Effort | "default"} | {reasoning_effort: Effort | "default"} | {http_egress: HttpEgress} | {package_domains: boolean};
 export type PinnedMemory = z.infer<typeof MemoryEntrySchema>;
 export type CreateRestriction = {namespace?: string; name: string};
-export type GithubRepository = z.infer<typeof GithubRepositorySchema>;
 export type GithubRepositoriesPage = z.infer<typeof GithubRepositoriesSchema>;
 export type GithubBranchesPage = z.infer<typeof GithubBranchesSchema>;
 

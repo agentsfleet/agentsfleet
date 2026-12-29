@@ -22,7 +22,7 @@ use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig
 use serde_json::{Value, json};
 
 use crate::e2e::scenario_with;
-use crate::test_integration_e2e_packed_cas::seed::settle_initial_turn;
+use crate::e2e_runner_tasks::settle_initial_turn;
 use crate::wire::{capable_beat, heartbeat, report, report_body, wait_for_assignment};
 
 const MCP_HOST: &str = "mcp.fixture.test";

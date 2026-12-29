@@ -11,6 +11,7 @@
 
 import { Option } from "effect";
 import { Flag, Argument } from "effect/cli";
+import { EFFORT_CHOICES } from "../../commands/fleet/effort.ts";
 import {
   EXAMPLE_UUIDV7,
   EXPECTED_API_KEY_ID,
@@ -245,6 +246,11 @@ export const fleetModelFlag = textFlag(
   FLAG.model,
   "Model reference from the workspace model catalogue (default: the workspace's model)",
   METAVAR.ref,
+);
+
+export const effortFlag = Flag.Literals("effort", EFFORT_CHOICES).pipe(
+  Flag.withDescription("Set a supported reasoning effort, or use the model default"),
+  Flag.optional,
 );
 
 export const forceFlag = Flag.Boolean("force").pipe(

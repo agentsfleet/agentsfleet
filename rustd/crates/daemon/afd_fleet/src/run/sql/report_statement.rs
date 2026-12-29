@@ -51,6 +51,7 @@ pub(crate) struct ReportStatement<'a> {
     pub(crate) wall_ms: i64,
     pub(crate) failure_reason: Option<String>,
     pub(crate) failure_detail: Option<&'a str>,
+    pub(crate) effort_fallback: Option<af_wire::reasoning::EffortFallback>,
     pub(crate) tool_calls: Option<&'a str>,
     pub(crate) parked_until: Option<Timestamp>,
     pub(crate) sandbox_idle_park: std::time::Duration,
@@ -121,6 +122,7 @@ impl<'a> ReportStatement<'a> {
             .bind(af_core::lane::lane_type::CHAT)
             .bind(af_core::turn::status::WAITING)
             .bind(af_wire::turn::TurnKind::Continuation.as_str())
+            .bind(self.effort_fallback.map(sqlx::types::Json))
             .fetch_one(connection)
             .await
             .map_err(query(CONTEXT))?;
@@ -176,6 +178,8 @@ struct AnswerRow {
     has_durable_task: Option<bool>,
     has_checkpoint_head: Option<bool>,
     reply_provider: Option<String>,
+    turn_request_json: Option<String>,
+    memory_publishes_workspace: bool,
     owed_id: Option<Uuid7>,
     resolved_tool_calls: Option<String>,
     input_tokens: Option<i64>,
@@ -213,6 +217,8 @@ pub(crate) struct SettledReport {
     pub(crate) closed: Option<Closed>,
     pub(crate) owed: Option<Uuid7>,
     pub(crate) reply_provider: Option<String>,
+    pub(crate) turn_request_json: Option<String>,
+    pub(crate) memory_publishes_workspace: bool,
     pub(crate) resolved_tool_calls: Option<String>,
     pub(crate) tokens: RunTokens,
     pub(crate) charged: afd_billing::Nanos,
@@ -246,6 +252,8 @@ impl ReportAnswer {
             closed,
             owed: answer.owed_id,
             reply_provider: answer.reply_provider,
+            turn_request_json: answer.turn_request_json,
+            memory_publishes_workspace: answer.memory_publishes_workspace,
             resolved_tool_calls: answer.resolved_tool_calls,
             tokens,
             charged: afd_billing::Nanos::from_i64(answer.charged_nanos),

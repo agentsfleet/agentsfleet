@@ -130,6 +130,31 @@ async fn write(
     (page, digest)
 }
 
+/// Writes `contents` as `plan`'s first page, answering whatever the daemon does.
+async fn write_page(
+    tasks: &DurableTasks,
+    case: &Case,
+    task: &DecisionDurableTaskVersion,
+    plan: &CheckpointPlan,
+    contents: CheckpointPage,
+) -> Result<CheckpointPage, afd_fleet::Error> {
+    let page = plan.page_ids.first().expect("allocated page");
+    tasks
+        .write_checkpoint_page(
+            case.run(),
+            &id(&plan.checkpoint_id),
+            &id(page),
+            &valid(CheckpointPageInput {
+                fencing_token: case.run().fencing_token,
+                durable_task: task.clone(),
+                pin_id: plan.pin.id.clone(),
+                digest: digest_of(&contents),
+                contents,
+            }),
+        )
+        .await
+}
+
 /// Asserts `result` failed with `code`, naming `why`.
 fn refused<T: std::fmt::Debug>(result: Result<T, afd_fleet::Error>, code: ErrorCode, why: &str) {
     let failure = result.expect_err(why);

@@ -30,10 +30,6 @@ function operatorTurn(index: number): FleetTurn {
   return evt({ id: `turn-${index}`, role: USER, actor: OPERATOR, text: `ask ${index}`, reply: `answer ${index}`, status: PROCESSED });
 }
 
-function convertTurn(turn: FleetTurn): ThreadMessageLike {
-  return { role: turn.role, id: turn.id, content: [{ type: "text", text: turn.text }] };
-}
-
 // The library's cache, reduced to what matters here: a message converts once
 // per entry object.
 function converterMirror(convert: (entry: FleetThreadEntry) => ThreadMessageLike) {

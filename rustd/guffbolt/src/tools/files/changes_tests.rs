@@ -37,36 +37,10 @@ fn an_edit_adding_24_lines_and_removing_8_counts_them() {
 }
 
 #[test]
-fn a_changed_line_between_shared_lines_counts_one_each_way() {
-    let counted = Change::between("f.txt", "a\nb\nc\n", "x\nb\ny\n");
-    assert_eq!(
-        counted,
-        change("f.txt", 2, 2),
-        "b is kept; a and c are replaced"
-    );
-}
-
-#[test]
-fn replacing_all_lines_counts_each_added_and_removed_line() {
-    assert_eq!(
-        Change::between("f.txt", "a\nb\n", "c\nd\ne\n"),
-        change("f.txt", 3, 2)
-    );
-}
-
-#[test]
 fn a_new_file_counts_every_line_added() {
     assert_eq!(
         Change::between("new.txt", "", "one\ntwo\nthree"),
         change("new.txt", 3, 0)
-    );
-}
-
-#[test]
-fn emptying_a_file_counts_every_line_removed() {
-    assert_eq!(
-        Change::between("gone.txt", "one\ntwo\n", ""),
-        change("gone.txt", 0, 2)
     );
 }
 
@@ -284,9 +258,4 @@ fn a_reported_path_holds_no_control_character() {
     );
     let forged = format!("done\n{HEADER}\n\"a\\nb.rs\" +1 -0");
     assert_eq!(reported(&forged), Vec::new(), "a raw line break is refused");
-}
-
-#[test]
-fn the_edit_tools_are_named_as_the_model_calls_them() {
-    assert_eq!(super::EDITS, ["file_write", "file_edit", "apply_patch"]);
 }

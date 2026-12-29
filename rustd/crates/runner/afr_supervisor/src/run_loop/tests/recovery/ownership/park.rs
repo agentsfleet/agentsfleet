@@ -1,40 +1,9 @@
 //! A durable run's sandbox is never parked: when its history cannot be saved
 //! the task is blocked, and the sandbox is killed for its release.
 
+use super::final_capture_tests::ending;
 use super::*;
 use crate::run_loop::park::{Fate, Kept};
-use af_wire::durable_task::{DecisionDurableTaskVersion, DurableTaskReport};
-
-/// The fixture's run, ended with history to save and a waiting task.
-fn ending(fixture: &Fixture) -> Result<Ending> {
-    let task = fixture
-        .prepared
-        .inputs
-        .current_durable_task
-        .clone()
-        .ok_or_else(|| error::config("fixture task missing"))?;
-    let mut output = test_support::answer();
-    output.task = Some(DurableTaskReport {
-        durable_task: DecisionDurableTaskVersion {
-            durable_task_id: task.durable_task_id.to_string(),
-            generation: task.generation,
-        },
-        disposition: DurableTaskDisposition::Waiting,
-        decision_call_id: Some(ID.to_owned()),
-        checkpoint_id: None,
-        covered_input_sequence: 7,
-        effect_watermark: 5,
-    });
-    output.recovery = Some(DurableTaskRecovery {
-        task,
-        history: Zeroizing::new(b"saved conversation".to_vec()),
-        moved_head: None,
-    });
-    Ok(Ending::Ran {
-        output: Box::new(output),
-        first_chunk: None,
-    })
-}
 
 fn kept(fixture: &Fixture, sandbox: Box<dyn Sandbox>) -> Result<Kept> {
     Ok(Kept {

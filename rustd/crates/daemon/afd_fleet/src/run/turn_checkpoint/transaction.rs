@@ -6,14 +6,23 @@ use sqlx::{Postgres, pool::PoolConnection};
 
 use crate::Result;
 
-pub(super) type Connection = ScopeGuard<PoolConnection<Postgres>, fn(PoolConnection<Postgres>)>;
+pub(in crate::run) type Connection =
+    ScopeGuard<PoolConnection<Postgres>, fn(PoolConnection<Postgres>)>;
 
 pub(super) async fn acquire(database: &Db) -> Result<Connection> {
-    Ok(scopeguard::guard(database.acquire().await?, discard))
+    Ok(guard(database.acquire().await?))
+}
+
+pub(in crate::run) fn guard(connection: PoolConnection<Postgres>) -> Connection {
+    scopeguard::guard(connection, discard)
+}
+
+pub(in crate::run) fn into_inner(connection: Connection) -> PoolConnection<Postgres> {
+    ScopeGuard::into_inner(connection)
 }
 
 pub(super) fn recycle(connection: Connection) {
-    drop(ScopeGuard::into_inner(connection));
+    drop(into_inner(connection));
 }
 
 fn discard(connection: PoolConnection<Postgres>) {

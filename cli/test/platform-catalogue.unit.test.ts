@@ -34,6 +34,8 @@ test("creates and updates a priced catalogue model from JSON", async () => {
 });
 
 test.each([{}, {...MODEL_INPUT, prices: []}, {...MODEL_INPUT, prices: [MODEL.prices[0], MODEL.prices[0]]},
+  {...MODEL_INPUT, prices: [{...MODEL.prices[0], effective_from: "2026-13-17T18:06:49Z"}]},
+  {...MODEL_INPUT, prices: [{...MODEL.prices[0], effective_until: "2026-02-29T18:06:49Z"}]},
   {...MODEL_INPUT, prices: [{...MODEL.prices[0], input_nanos_per_mtok: "-1"}]}])("refuses invalid catalogue input without writing", async input => {
   const result = await fixture.run(["models", "create", "--file", "-", "--json"], JSON.stringify(input));
   expect(result.code).toBe(4); expect(JSON.parse(result.stderr).error.code).toBe("INVALID_ARGUMENT"); expect(fixture.calls).toEqual([]);
@@ -91,13 +93,6 @@ test("surfaces a scoped model refusal without retrying", async () => {
   expect(result.stdout).toBe(""); expect(fixture.calls).toHaveLength(1);
 });
 
-test.each(["list", "show", "stage", "update", "publish", "unpublish", "delete"])("platform_catalogue_routes_and_commands_are_removed: %s", async verb => {
-  const result = await fixture.run(["fleet-library", verb, "--json"]);
-  expect(result.code).toBe(4);
-  expect(JSON.parse(result.stderr).error.code).toBe("UNKNOWN_COMMAND");
-  expect(fixture.calls.map(call => `${call.method} ${call.url.pathname}`)).toEqual(["GET /v1/users/me"]);
-});
-
 test("reads provider defaults without credential material", async () => {
   fixture.respond = () => Response.json({keys: [{provider: "example", source_workspace_id: WORKSPACE_ID, model: "reasoning-model", active: true, updated_at: INSTANT}]});
   const result = await fixture.run(["models", "default", "list", "--json"]);
@@ -106,9 +101,13 @@ test("reads provider defaults without credential material", async () => {
 });
 
 test("selects a provider default from a workspace and deletes it by encoded provider", async () => {
-  fixture.respond = call => call.method === "DELETE" ? new Response(null, {status: 204}) : Response.json({provider: "example", model: "reasoning-model", active: true});
-  const result = await fixture.run(["models", "default", "use", "--provider", "example", "--workspace", WORKSPACE_ID, "--model", "reasoning-model", "--json"]);
-  expect(result.code).toBe(0); expect(fixture.calls[0]?.body).toEqual({provider: "example", source_workspace_id: WORKSPACE_ID, model: "reasoning-model"});
+  fixture.respond = call => call.method === "DELETE" ? new Response(null, {status: 204})
+    : Response.json({provider: "example", model: "reasoning-model", active: true, reasoning_effort: "max"});
+  const result = await fixture.run(["models", "default", "use", "--provider", "example", "--workspace", WORKSPACE_ID,
+    "--model", "reasoning-model", "--effort", "max", "--json"]);
+  expect(result.code).toBe(0);
+  expect(fixture.calls[0]?.body).toEqual({provider: "example", source_workspace_id: WORKSPACE_ID, model: "reasoning-model", reasoning_effort: "max"});
+  expect(JSON.parse(result.stdout).reasoning_effort).toBe("max");
   const deleted = await fixture.run(["models", "default", "delete", "custom/provider", "--json"]);
   expect(deleted.code).toBe(0); expect(fixture.calls[1]?.url.pathname).toBe("/v1/admin/platform-keys/custom%2Fprovider");
 });

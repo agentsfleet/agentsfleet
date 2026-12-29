@@ -46,8 +46,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 sqlx = { workspace = true, features = ["derive"] }
-# The checkout-ping proof reads its counter back through the capturing provider.
-af_observability = { workspace = true, features = ["test-util"] }
 # The crate that spells `fleet.fleets.http_egress`, which the seeded network
 # is pinned against.
 af_fleet_runtime.workspace = true

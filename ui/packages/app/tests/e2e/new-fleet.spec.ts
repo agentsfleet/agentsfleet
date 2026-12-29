@@ -6,7 +6,6 @@ import { MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 
 // The probe mounts New fleet and the fleet page under a router that moves the
 // address bar; its server stands in for `POST W/fleets` and the new fleet's thread read.
-const CREATE_PATH = `/live/v1/workspaces/${WORKSPACE}/fleets`;
 const DIRECT_CREATE_PATH = `/v1/workspaces/${WORKSPACE}/fleets`;
 const MODELS_PATH = `/live/v1/workspaces/${WORKSPACE}/models`;
 const MESSAGE = "Triage the newest support tickets and draft replies for the duplicates.";
@@ -316,10 +315,11 @@ test("chooses repositories, configures branches, isolates cross-workspace drafts
   // Disconnected GitHub blocks creating a fleet with selected repositories.
   githubConnected = false;
   await repoTrigger.click();
-  await expect(page.getByText("Connect GitHub to choose repositories.")).toBeVisible();
+  await expect(picker.getByRole("link", {name: "Connect a repository provider"})).toHaveAttribute("href", "/settings/apps?workspace_id=" + WORKSPACE);
+  await expect(picker.getByRole("checkbox", {checked: true})).toHaveCount(2);
   await page.keyboard.press("Escape");
   await page.getByRole("button", {name: "Send", exact: true}).click();
-  await expect(page.getByText("Reconnect GitHub to start a fleet with these repositories.")).toBeVisible();
+  await expect(page.getByText("Reconnect the repository provider to start a fleet with these repositories.")).toBeVisible();
   expect(creates).toHaveLength(0);
 
   // Reconnect GitHub and send -> carries exact repo and base choices into POST /fleets.

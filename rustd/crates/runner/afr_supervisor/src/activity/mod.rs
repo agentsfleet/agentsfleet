@@ -14,10 +14,9 @@
 //! batcher and keeps taking frames, so a streamed answer joins it rather than
 //! being dropped piecemeal; only a batch that has filled while it waited is
 //! dropped, counted and logged. The last batch of a run waits for room
-//! instead. Two frames skip the tick: a run's first frame, and its first
-//! answer chunk with whatever was buffered before it, so the live tail shows
-//! a run has started, and its first words, without the batching delay (see
-//! [`Early`]).
+//! instead. The first frame, first text and first answer skip the tick.
+//! A reasoning chunk can start the text stream before the answer arrives.
+//! Each early flush includes everything buffered before it (see [`Early`]).
 //!
 //! A run that stops waiting for the drain drops the pump with frames still
 //! held — in the batch, the queue, a post in flight, or the channel from the
@@ -31,7 +30,7 @@ use std::time::Duration;
 
 use af_core::error_code;
 use af_core::id::Uuid7;
-use af_wire::activity::{ActivityFrame, ActivityRequest};
+use af_wire::activity::{ActivityFrame, ActivityRequest, StreamTextKind};
 use afr_agent::EventSink;
 use afr_telemetry::labels::FrameDrop;
 use afr_telemetry::record;
@@ -55,7 +54,8 @@ pub(crate) const MAX_BATCHES_HELD: usize = 4;
 // limit: RN15
 pub(crate) const MAX_BATCH_BYTES: usize = 64 * 1024;
 /// How long a partial batch waits for company before it is sent anyway; a
-/// run's first frame and first answer chunk do not wait (see `Early`).
+/// run's first frame, first text and first answer do not wait (see `Early`).
+// limit: RN15
 const FLUSH_EVERY: Duration = Duration::from_millis(250);
 /// How long a progress note may take to reach the daemon before it is dropped,
 /// so that telling a person about the work never holds the work up.
@@ -92,24 +92,31 @@ impl EventSink for ActivitySink {
     }
 }
 
-/// Which frames go the moment they arrive rather than on the tick: a run's
-/// first frame, and its first answer chunk with whatever was buffered before
-/// it. Each is tried once; a batch every slot refuses waits for the tick like
-/// any other, and is never waited on from the emitting side.
+/// The next frame that skips the batch timer. A full queue still waits
+/// for the normal tick so streaming cannot block the run.
 #[derive(Debug, Default)]
-struct Early {
-    frame_tried: bool,
-    answer_tried: bool,
+enum Early {
+    #[default]
+    Frame,
+    Text,
+    Answer,
+    Done,
 }
 
 impl Early {
-    /// Whether the batch `frame` just joined should go now.
     const fn wants(&mut self, frame: &ActivityFrame<'_>) -> bool {
-        let answer = matches!(frame, ActivityFrame::FleetResponseChunk(_));
-        let first = !self.frame_tried || (answer && !self.answer_tried);
-        self.frame_tried = true;
-        self.answer_tried |= answer;
-        first
+        *self = match (&*self, frame) {
+            (Self::Done, _) => return false,
+            (_, ActivityFrame::FleetResponseChunk(chunk))
+                if matches!(chunk.text_kind, StreamTextKind::Answer) =>
+            {
+                Self::Done
+            }
+            (Self::Frame | Self::Text, ActivityFrame::FleetResponseChunk(_)) => Self::Answer,
+            (Self::Frame, _) => Self::Text,
+            _ => return false,
+        };
+        true
     }
 }
 

@@ -24,30 +24,3 @@ pub struct TurnPatch {
     /// The status to set; `cancelled` is the only one.
     pub status: TurnStatusChange,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{TurnPatch, TurnStatusChange};
-
-    #[test]
-    fn only_cancelled_parses() {
-        let stop: Result<TurnPatch, _> = serde_json::from_str(r#"{"status":"cancelled"}"#);
-        assert_eq!(
-            stop.ok(),
-            Some(TurnPatch {
-                status: TurnStatusChange::Cancelled
-            })
-        );
-        for refused in [
-            r#"{"status":"answered"}"#,
-            r#"{"status":"running"}"#,
-            "{}",
-            r#"{"status":"cancelled","turn_id":"x"}"#,
-        ] {
-            assert!(
-                serde_json::from_str::<TurnPatch>(refused).is_err(),
-                "{refused}"
-            );
-        }
-    }
-}

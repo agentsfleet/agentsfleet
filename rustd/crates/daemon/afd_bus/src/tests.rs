@@ -117,15 +117,6 @@ async fn the_wake_wildcard_hears_every_threads_wake_and_nothing_else() -> Result
     Ok(())
 }
 
-#[tokio::test]
-async fn an_adapter_with_no_connection_to_lose_reports_connected() -> Result {
-    // The detached adapter keeps the trait's default, which `/readyz` reads
-    // through the handle without knowing which adapter booted.
-    let (bus, _server) = test_util::detached()?;
-    assert!(bus.connected().await);
-    Ok(())
-}
-
 /// The payload [`Defaults`] refuses.
 const REFUSED: &str = "refused";
 
@@ -225,14 +216,6 @@ async fn a_frame_json_cannot_spell_is_refused_before_any_reader_sees_it() -> Res
         "after",
         "nothing reached the reader first"
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_subscription_debugs_without_its_stream() -> Result {
-    let (bus, _server) = test_util::detached()?;
-    let subscription = bus.subscribe(&Subject::Gap).await?;
-    assert_eq!(format!("{subscription:?}"), "Subscription { .. }");
     Ok(())
 }
 

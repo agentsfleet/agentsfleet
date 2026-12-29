@@ -120,6 +120,7 @@ impl Harness<'_, '_> {
             max_output_tokens: Some(self.shared.output_tokens),
             // It calls no tool and changes nothing, so a refused send may be
             // sent again.
+            reasoning_effort: None,
             single_attempt: false,
         };
         // Like every other call of the run, it may write whatever the model's
@@ -231,14 +232,10 @@ mod tests {
         }
     }
 
-    fn returned(id: &str, output: &str) -> Message {
-        Message::tool_result(id, output)
-    }
-
     #[test]
     fn results_are_attributed_by_id_only_when_the_issuing_step_identifies_the_tool() {
         let evidence = completed_group(&[
-            returned("orphan", "restored output"),
+            Message::tool_result("orphan", "restored output"),
             issued(&[
                 ("a", "first"),
                 ("b", "second"),
@@ -248,15 +245,15 @@ mod tests {
                 ("unnamed_tool", ""),
                 ("older", "older_tool"),
             ]),
-            returned("b", "second result"),
-            returned("a", "first result"),
-            returned("a", "already consumed"),
-            returned("shared", "ambiguous result"),
-            returned("", "missing ID"),
-            returned("unnamed_tool", "missing tool name"),
+            Message::tool_result("b", "second result"),
+            Message::tool_result("a", "first result"),
+            Message::tool_result("a", "already consumed"),
+            Message::tool_result("shared", "ambiguous result"),
+            Message::tool_result("", "missing ID"),
+            Message::tool_result("unnamed_tool", "missing tool name"),
             issued(&[("a", "next_step")]),
-            returned("older", "old step's orphan"),
-            returned("a", "new result"),
+            Message::tool_result("older", "old step's orphan"),
+            Message::tool_result("a", "new result"),
         ]);
         let results: Vec<_> = evidence
             .iter()

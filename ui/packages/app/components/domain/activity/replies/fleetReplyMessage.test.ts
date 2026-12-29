@@ -88,6 +88,25 @@ describe("toReplyMessage", () => {
     expect(changed?.type === "tool-call" && first?.type === "tool-call" && changed.result !== first.result).toBe(true);
   });
 
+  it("reuses only the validated snapshot of a completed call and reads a retry afresh", () => {
+    const call = {name: "shell", callId: CALL_ID, startedAtMs: STARTED, ms: null, done: false};
+    const result = (tools: FleetTurn["tools"]) => replyParts(evt({tools})).find(part => part.type === "tool-call")?.result;
+    expect(readToolResult(result([call]))).toBeUndefined();
+    const failed = {...call, done: true, status: FAILED, exitCode: 1};
+    const receipt = result([failed]);
+    expect(readToolResult(receipt)).toMatchObject({status: FAILED, exitCode: 1});
+    expect(readToolResult(result([failed]))).toBe(receipt);
+    const retried = result([{...failed, status: SUCCEEDED, exitCode: 0}]);
+    expect(readToolResult(retried)).toMatchObject({status: SUCCEEDED, exitCode: 0});
+    expect(readToolResult(receipt)?.exitCode).toBe(1);
+
+    const external = {status: "invalid", exitCode: 1};
+    expect(readToolResult(external)).toEqual({exitCode: 1});
+    external.status = SUCCEEDED;
+    external.exitCode = 0;
+    expect(readToolResult(external)).toEqual({status: SUCCEEDED, exitCode: 0});
+  });
+
   it("should hand every call that named no arguments one empty object", () => {
     // Left off, the library mints a fresh `{}` per conversion, and a fresh
     // object misses the memo of every cell and fold that holds it.

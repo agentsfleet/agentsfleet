@@ -8,9 +8,10 @@
 use std::collections::BTreeSet;
 
 use af_core::id::Uuid7;
+use afd_api_wire::access::namespace;
+use afd_app::Provider;
 
 use crate::error::{Result, query};
-use crate::policy::access::Restrictions;
 use crate::run::sql;
 use crate::run::store::Runs;
 
@@ -31,6 +32,10 @@ pub struct MintScope {
     pub read_only: bool,
     /// Vault resource names explicitly restricted on this fleet.
     pub(crate) vault_restrictions: BTreeSet<String>,
+    /// Prefetched `(provider, external_account_ids)` held by `tenant_id` in
+    /// `app.connections`, populated when the requested connector uses an App
+    /// installation exchange.
+    pub(crate) held_accounts: Option<(Provider, BTreeSet<String>)>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -43,6 +48,8 @@ struct MintScopeRow {
     live_fence: i64,
     attempt_matches: bool,
     live: bool,
+    vault_restrictions: Vec<String>,
+    held_accounts: Vec<String>,
 }
 
 impl Runs {
@@ -56,11 +63,27 @@ impl Runs {
         run_id: &Uuid7,
         fencing_token: u64,
     ) -> Result<Option<MintScope>> {
+        self.mint_scope_for_app(runner_id, run_id, fencing_token, None)
+            .await
+    }
+
+    /// As [`Self::mint_scope`], optionally prefetching `tenant_id`'s held
+    /// `app.connections` external account identifiers for `provider` in the
+    /// same query.
+    pub(crate) async fn mint_scope_for_app(
+        &self,
+        runner_id: &Uuid7,
+        run_id: &Uuid7,
+        fencing_token: u64,
+        provider: Option<Provider>,
+    ) -> Result<Option<MintScope>> {
         let mut connection = self.pool().acquire().await?;
         let found: Option<MintScopeRow> = sqlx::query_as(sql::run::SELECT_RUN_SCOPE_FOR_MINT)
             .bind(run_id)
             .bind(runner_id)
             .bind(sql::RUN_STATUS_ACTIVE)
+            .bind(namespace::VAULT)
+            .bind(provider.map(Provider::id))
             .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_SCOPE))?;
@@ -76,15 +99,14 @@ impl Runs {
         if !row.live {
             return Ok(None);
         }
-        let (workspace_id, tenant_id, fleet_id, read_only) =
-            (row.workspace_id, row.tenant_id, row.fleet_id, row.read_only);
-        let restrictions = Restrictions::read_on(&mut connection, &fleet_id).await?;
+        let held_accounts = provider.map(|p| (p, row.held_accounts.into_iter().collect()));
         Ok(Some(MintScope {
-            workspace_id,
-            tenant_id,
-            fleet_id,
-            read_only,
-            vault_restrictions: restrictions.into_vault(),
+            workspace_id: row.workspace_id,
+            tenant_id: row.tenant_id,
+            fleet_id: row.fleet_id,
+            read_only: row.read_only,
+            vault_restrictions: row.vault_restrictions.into_iter().collect(),
+            held_accounts,
         }))
     }
 
@@ -119,22 +141,5 @@ impl Runs {
             .fetch_one(connection)
             .await
             .map_err(query(CONTEXT_INSTALL_HELD))
-    }
-
-    pub(crate) async fn hold_install_on(
-        connection: &mut sqlx::PgConnection,
-        workspace: &Uuid7,
-        account: &str,
-    ) -> Result<bool> {
-        Ok(
-            sqlx::query_scalar::<_, String>(include_str!("sql/run/hold_app_connection.sql"))
-                .bind("github")
-                .bind(account)
-                .bind(workspace)
-                .fetch_optional(connection)
-                .await
-                .map_err(query(CONTEXT_INSTALL_HELD))?
-                .is_some(),
-        )
     }
 }

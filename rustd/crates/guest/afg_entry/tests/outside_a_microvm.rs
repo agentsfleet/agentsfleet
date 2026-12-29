@@ -36,13 +36,3 @@ fn the_agent_started_by_hand_logs_why_it_refuses_and_ends_in_failure() {
     assert!(logged.contains("not process 1"), "{logged}");
     assert!(output.stdout.is_empty(), "the console is the error stream");
 }
-
-/// A flag the engine does not write is refused by the parser before the agent
-/// does anything, and says which.
-#[test]
-fn a_flag_the_engine_does_not_write_is_refused_by_name() {
-    let (output, logged) = started(&["--no-such-flag".into()]);
-
-    assert_eq!(output.status.code(), Some(2));
-    assert!(logged.contains("--no-such-flag"), "{logged}");
-}

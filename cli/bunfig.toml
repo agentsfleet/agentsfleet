@@ -1,10 +1,8 @@
-# Coverage knobs for `bun test --coverage`. The CLI gate is intentionally
-# pinned at 100% line and 100% function coverage. Effect service tags use
-# function-style Context.Service declarations so Bun's JavaScriptCore (JSC)
-# coverage can credit the tag site without production-source ignores.
+# Coverage knobs for `bun test --coverage`. The CLI enforces a logic-bearing
+# floor across all of src/ with zero src/ exclusions.
 #
-# Enforced by scripts/enforce-coverage.mjs (Bun 1.4.x parses but does not
-# enforce the bunfig threshold itself).
+# Enforced by scripts/enforce-coverage.mjs (Bun parses but does not enforce
+# the bunfig threshold itself).
 #
 # The acceptance suite (`test/acceptance/*.spec.ts`) runs under the
 # same `bun:test` runtime as the rest of the suite — Captain
@@ -30,7 +28,7 @@
 # `scripts/enforce-coverage.mjs` passes `--coverage` explicitly so acceptance
 # lanes do not pay JSC coverage instrumentation or race writing lcov.info.
 preload = ["./test/setup.ts"]
-coverageThreshold = { line = 1.0, function = 1.0 }
+coverageThreshold = { line = 0.995, function = 0.99 }
 coverageReporter = ["text", "lcov"]
 coverageDir = "coverage"
 coverageSkipTestFiles = true

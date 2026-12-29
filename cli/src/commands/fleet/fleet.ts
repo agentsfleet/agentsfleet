@@ -22,6 +22,7 @@ import { pendingGateCounts } from "../approvals/pending.ts";
 import { AGENTSFLEET_STATUS } from "../../constants/fleet-status.ts";
 import { formatDollars } from "../../constants/billing.ts";
 import { decodeFleet, decodeFleetList, type FleetsRead } from "./read.ts";
+import { requestedEffort } from "./effort.ts";
 import type { CliError } from "../../errors/index.ts";
 
 const FLEET_SHOW_USAGE = "agentsfleet fleet show <fleet_id>" as const;
@@ -91,17 +92,23 @@ const statusEffectFromId = (
     yield* output.info(NO_FLEETS_HINT);
     return;
   }
-  // The list omits pending approvals; an unreadable inbox must stay unknown.
-  yield* printFleetRows(read.fleets, yield* pendingGateCounts(wsId, token));
+  // Single-fleet detail carries `pending_approvals` directly; only fall back
+  // to walking the workspace approvals inbox for the list view or when the
+  // detail omits it so an unknown count never renders as 0.
+  const single = fleetId === undefined ? undefined : read.fleets[0];
+  const waitingByFleet =
+    single?.pending_approvals !== undefined
+      ? new Map([[single.id, single.pending_approvals]])
+      : yield* pendingGateCounts(wsId, token);
+  yield* printFleetRows(read.fleets, waitingByFleet);
+  if (single) yield* output.info(requestedEffort(single.reasoning_effort));
 });
 
 /** `agentsfleet fleet status` — every fleet in the active workspace. */
 export const statusEffect = statusEffectFromId(undefined);
 
 /** `agentsfleet fleet show <fleet_id>` — that one fleet. */
-export const fleetShowEffectFromId = (
-  fleetId: string | undefined,
-): Effect.Effect<void, CliError, FleetServices> => statusEffectFromId(fleetId);
+export const fleetShowEffectFromId = statusEffectFromId;
 
 // Archive is terminal: the server cancels the fleet's live work and keeps its
 // history, and the fleet never runs again. One PATCH under the tag the GET

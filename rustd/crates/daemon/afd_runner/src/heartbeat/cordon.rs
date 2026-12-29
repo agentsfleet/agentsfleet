@@ -80,11 +80,22 @@ impl Runners {
             }
             (Err(error), _) | (_, Err(error)) => report(EVENT_LIVENESS_WRITE, runner, &error),
         }
+        self.touch_liveness(connection, runner, health.authority)
+            .await
+    }
+
+    /// Best-effort liveness touch that never proves continuous healthy return.
+    pub(super) async fn touch_liveness(
+        &self,
+        connection: &mut PgConnection,
+        runner: &Uuid7,
+        authority: Option<&Authority>,
+    ) -> Option<Liveness> {
         let result: Result<Option<Uuid7>, sqlx::Error> =
             sqlx::query_scalar(sql::runner::TOUCH_RUNNER_LAST_SEEN)
                 .bind(runner)
-                .bind(health.authority.map(|owner| owner.digest().as_str()))
-                .bind(health.authority.map(Authority::connection))
+                .bind(authority.map(|owner| owner.digest().as_str()))
+                .bind(authority.map(Authority::connection))
                 .bind(sql::RUNNER_STATUS_ACTIVE)
                 .fetch_optional(connection)
                 .await;
@@ -101,15 +112,13 @@ impl Runners {
     }
 }
 
-/// Whether the beat itself reads healthy: not degraded, not closing, and
-/// carrying no report or verdict the bounds refuse.
-pub(super) fn healthy(
+/// Whether the beat's own inputs read healthy before checking stored capability:
+/// not closing, and carrying no report or selftest verdict the bounds refuse.
+pub(super) fn beat_inputs_healthy(
     beat: &HeartbeatRequest<'_>,
     incoming: Option<&CapabilityReport<'_>>,
-    verdict: Verdict,
 ) -> bool {
-    !verdict.is_degraded()
-        && !beat.closing
+    !beat.closing
         && (beat.capability_report.is_none() || incoming.is_some())
         && beat
             .selftest
@@ -117,13 +126,24 @@ pub(super) fn healthy(
             .is_none_or(|report| bounds::accept(report).is_ok())
 }
 
-fn write_failed(runner: &Uuid7, error: &sqlx::Error) {
+/// Whether the beat itself reads healthy: not degraded, not closing, and
+/// carrying no report or verdict the bounds refuse.
+pub(super) fn healthy(
+    beat: &HeartbeatRequest<'_>,
+    incoming: Option<&CapabilityReport<'_>>,
+    verdict: Verdict,
+) -> bool {
+    !verdict.is_degraded() && beat_inputs_healthy(beat, incoming)
+}
+
+pub(super) fn write_failed(runner: &Uuid7, error: &sqlx::Error) {
     let error_code = af_core::error_code::INTERNAL_DB_QUERY.as_str();
-    tracing::warn!(event = EVENT_LIVENESS_WRITE, runner_id = runner.as_str(), error_code, reason = %error);
+    let runner_id = runner.as_str();
+    tracing::warn!(event = EVENT_LIVENESS_WRITE, runner_id, error_code, reason = %error);
 }
 
 /// Counts and logs a cordon a healthy return lifted.
-fn announce_lift(runner: &Uuid7) {
+pub(super) fn announce_lift(runner: &Uuid7) {
     af_observability::producers::fleet::runner::cordon_changed(
         af_observability::metrics::label::fleet::CordonChange::Lifted,
     );

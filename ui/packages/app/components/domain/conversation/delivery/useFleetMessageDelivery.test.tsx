@@ -182,7 +182,7 @@ describe("useMessageDelivery", () => {
     vi.mocked(ctx.writers.find).mockImplementation((operationId) => stored.get(operationId));
 
     await act(() => hook.result.current.onNew(message("", {
-      [RETRIED_REQUEST]: "failed-1",
+      [RETRIED_REQUEST]: {turnId: "failed-1"},
       [RETRIED_UPLOADS]: { ids: [savedUpload.id], uploads: [savedUpload] },
     })));
     expect(appendOptimistic).toHaveBeenCalledWith("", expect.any(String), undefined, [savedUpload]);
@@ -191,7 +191,7 @@ describe("useMessageDelivery", () => {
 
     await act(async () => {
       await expect(hook.result.current.onNew(message("", {
-        [RETRIED_REQUEST]: "failed-2",
+        [RETRIED_REQUEST]: {turnId: "failed-2"},
         [RETRIED_UPLOADS]: { ids: [savedUpload.id], uploads: [] },
       }))).rejects.toBeInstanceOf(MessageNotSentError);
     });
@@ -338,7 +338,7 @@ describe("a reused operation id", () => {
 });
 
 describe("a send's performance marks", () => {
-  it("test_delivery_marks_send_accepted_first_frame_complete: one send leaves four marks under its id, in order", async () => {
+  it("test_delivery_marks_send_accepted_first_frame_complete: one send leaves each mark under its id, in order", async () => {
     postSteer.mockResolvedValue(ACCEPTED);
     const { hook } = delivery();
     await act(() => hook.result.current.onNew(message(DEPLOY)));
@@ -364,7 +364,7 @@ describe("a send's performance marks", () => {
     });
     for (const frame of [chunkOf(SECOND_TURN_ID), chunkOf(TURN_ID), completionOf(SECOND_TURN_ID), completionOf(TURN_ID)]) sendMarks.frame(frame);
     const marks = markedSends();
-    expect(marks).toHaveLength(8);
+    expect(marks).toHaveLength(2 * IN_ORDER.length);
     for (const operationId of [sentId(1), sentId(2)]) {
       expect(marks.filter(([, id]) => id === operationId).map(([name]) => name)).toEqual(IN_ORDER);
     }

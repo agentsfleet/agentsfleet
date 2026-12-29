@@ -9,7 +9,7 @@ import type { DurableTaskResource } from "./use-task-read";
 import type { DurableTaskDetails } from "./use-task-details";
 import type { RecordedChangeRepository } from "../conversation/summary/recorded-changes";
 import type { DurableTaskReference } from "./task-references";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { readDurableTasks } from "@/lib/api/tasks";
 import { confirmed, useDurableTaskRead } from "./use-task-read";
 import { useDurableTaskDetails } from "./use-task-details";
@@ -60,6 +60,19 @@ export const useFleetDurableTaskView = () => useContext(ViewContext);
 /** What a list read from the thread's messages says of itself while older ones are not loaded. */
 export const useMessagesShownNote = () => useContext(ViewContext)?.hasEarlier ? "From the messages shown" : undefined;
 export const useFleetLinkedWork = () => useContext(LinkedWorkContext);
+
+/** All surfaces prefer the newest confirmed task, even while an older list is refreshing. */
+export function useFleetTask(taskId: string | null | undefined) {
+  // Ordinary replies have no task. Keep them off list and detail refreshes.
+  const read = taskId ? use(LinkedWorkContext)?.read : null;
+  const page = read && confirmed(read.resource);
+  const current = taskId ? page?.items.find(item => item.id === taskId) : undefined;
+  const resource = (taskId && page ? read.details.get(taskId) : undefined) ?? {kind: "loading", previous: null} as const;
+  const detail = confirmed(resource);
+  const task = detail && (!current || detail.resource_version >= current.resource_version)
+    ? {id: detail.context.durable_task_id, title: detail.title, status: detail.context.state, resource_version: detail.resource_version} : current;
+  return {task, current, resource, read, detail};
+}
 
 function DurableTaskReadOwner({workspaceId, fleetId, revision, turns = EMPTY_TURNS, scope, publish}: FleetDurableTaskProps & {scope: string; publish: (read: FleetDurableTaskReadState) => void}) {
   const load = useCallback((signal: AbortSignal) => readDurableTasks(workspaceId, fleetId, signal), [workspaceId, fleetId]);

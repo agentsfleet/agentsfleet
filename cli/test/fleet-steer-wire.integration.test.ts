@@ -22,7 +22,7 @@ const stale = frame("turn_complete", {...done, final_reply: BAD});
 async function run(open: () => Response, saved: unknown = {...done, response_text: SAVED}) {
   const rec = makeRecorder();
   const result = await Effect.runPromiseExit(steerEffectFromArgs(FLEET_ID, "go", {}, {
-    stdin: streamFrom([], false), stdout: nullOutput(),
+    stdin: streamFrom([], false), stdout: nullOutput(), pollIntervalMs: 1,
     streamGet: (url, headers, cb, options) => streamGet(url, headers, cb, {...options, fetchImpl: async () => open()}),
   }).pipe(Effect.provide(makeLayer(rec, <T>(input: HttpRequestInput) =>
     (input.method === POST ? {turn_id: TURN_ID} : saved) as T))));
@@ -113,6 +113,18 @@ test("an omitted oversized reply is restored from the existing tool read exactly
   const {result, reads, output} = await run(() => new Response(chunk(0, "partial") + frame("turn_complete", {...done, final_reply: null})));
   expect(Exit.isSuccess(result)).toBe(true);
   expect(reads).toHaveLength(1);
+  expect(output.split(SAVED)).toHaveLength(2);
+});
+
+test("only the active completion can announce an effort change, even when the reply needs recovery", async () => {
+  const foreign = frame("turn_complete", { ...done, turn_id: OTHER_TURN_ID, effort_fallback: { requested: "max" } });
+  const effort_fallback = { requested: "medium", default_level: "high" };
+  const wire = foreign + chunk(0, "partial") + frame("turn_complete", { ...done, final_reply: null, effort_fallback }) + stale;
+  const { result, reads, output } = await run(() => new Response(wire), { ...done, response_text: SAVED, effort_fallback });
+  expect(Exit.isSuccess(result)).toBe(true);
+  expect(reads).toHaveLength(1);
+  expect(output).not.toContain("Max is unavailable");
+  expect(output.split("Medium is unavailable. Used model default (High).")).toHaveLength(2);
   expect(output.split(SAVED)).toHaveLength(2);
 });
 

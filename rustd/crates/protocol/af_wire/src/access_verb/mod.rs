@@ -69,6 +69,3 @@ pub struct AccessRequested<'a> {
     #[serde(borrow)]
     pub gate_id: Option<Cow<'a, str>>,
 }
-
-#[cfg(test)]
-mod tests;

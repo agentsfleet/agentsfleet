@@ -5,6 +5,7 @@
 //! to 20 MiB each, stored sequentially before the turn is admitted.
 
 mod actor;
+mod attachments;
 mod input;
 
 use std::borrow::Cow;
@@ -15,7 +16,6 @@ use af_observability::metrics::label::fleet::SteerPlaced;
 use af_observability::verb_span::{SteerStage, VerbClock};
 use af_wire::turn::{SteerAccepted, SteerDisposition, TurnKind};
 use afd_api_wire::tail::{FrameText, TailFrame};
-use afd_fleet::upload::{StoreUploadInput, UploadConflictKind, Uploads};
 use afd_http::handler::{Refusal, fleet_refusal, multipart};
 use afd_state::FleetStatus;
 use afd_turns::view::Steered;
@@ -29,11 +29,11 @@ use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::services::{FleetSteering, TenantPlane, WorkspaceFleets as _};
 
 use self::actor::actor_for;
-use self::input::{DETAIL_MESSAGE_EMPTY, read_multipart_request, read_steer, stored_payload};
+use self::attachments::read_multipart_message;
+use self::input::{read_steer, stored_payload};
 use super::detail::{FleetPath, parse_fleet_id};
 
 const EVENT_STEER: &str = "fleet_steer_failed";
-const EVENT_UPLOAD_STEER: &str = "fleet_steer_upload_failed";
 const STATE_ADMITTED: &str = "admitted";
 const DETAIL_FLEET_NOT_FOUND: &str = "Fleet not found";
 const DETAIL_NOT_ACTIVE: &str = "Fleet is not active";
@@ -83,21 +83,14 @@ pub(crate) async fn steer<D: TenantPlane>(
     let mut clock = VerbClock::<SteerStage>::start();
     let fleet = parse_fleet_id(&fleet_id)?;
     clock.agent(fleet.as_str());
-    let (message, operation_id, upload_ids) = if multipart::is_multipart(request.headers()) {
-        read_multipart_message(services.as_ref(), &owned.workspace, &fleet, request).await?
-    } else {
-        let body =
-            multipart::read_bounded_body(request.into_body(), af_wire::protocol::MESSAGE_BYTES_MAX)
-                .await?;
-        let (parsed, upload_ids) = read_steer(&body)?;
-        (
-            parsed.message.into_owned(),
-            parsed.operation_id.map(Cow::into_owned),
-            upload_ids,
-        )
-    };
+    let (message, operation_id, upload_ids, reply_to) =
+        if multipart::is_multipart(request.headers()) {
+            read_multipart_message(services.as_ref(), &owned.workspace, &fleet, request).await?
+        } else {
+            read_json_message(services.as_ref(), &owned.workspace, &fleet, request).await?
+        };
     let actor = actor_for(person.person());
-    let request_json = stored_payload(&message, &upload_ids)?;
+    let request_json = stored_payload(&message, &upload_ids, reply_to.as_ref())?;
     let steering = services.steering();
     let appended = steering
         .append(
@@ -117,14 +110,70 @@ pub(crate) async fn steer<D: TenantPlane>(
     Ok(accepted(steered.turn_id, replayed, steered.placed))
 }
 
-async fn read_multipart_message<D: TenantPlane>(
+async fn read_json_message<D: TenantPlane>(
     services: &D,
     workspace: &Uuid7,
     fleet: &Uuid7,
     request: Request,
-) -> Result<(String, Option<String>, Vec<Uuid7>), Refusal> {
-    // Scope-check fleet ownership and active status BEFORE reading a single byte
-    // of the multipart body so archived/deleted fleets never orphan R2 uploads.
+) -> Result<(String, Option<String>, Vec<Uuid7>, Option<Uuid7>), Refusal> {
+    let body =
+        multipart::read_bounded_body(request.into_body(), af_wire::protocol::MESSAGE_BYTES_MAX)
+            .await?;
+    let (parsed, upload_ids) = read_steer(&body)?;
+    let (reply_to, _) = reply_destination(
+        services,
+        workspace,
+        fleet,
+        parsed.reply_to_fleet_id.as_deref(),
+        parsed.operation_id.as_deref(),
+    )
+    .await?;
+    Ok((
+        parsed.message.into_owned(),
+        parsed.operation_id.map(Cow::into_owned),
+        upload_ids,
+        reply_to,
+    ))
+}
+
+const DETAIL_SELF_REPLY: &str = "Choose another fleet for replies.";
+
+#[derive(Clone, Copy)]
+enum Admission {
+    MayStore,
+    ReplayOnly,
+}
+
+async fn reply_destination<D: TenantPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    raw: Option<&str>,
+    operation: Option<&str>,
+) -> Result<(Option<Uuid7>, Admission), Refusal> {
+    let Some(raw) = raw else {
+        return Ok((None, Admission::MayStore));
+    };
+    let source = parse_fleet_id(raw)?;
+    if &source == fleet {
+        return Err(Refusal::malformed(DETAIL_SELF_REPLY));
+    }
+    let admission = require_active(
+        services,
+        workspace,
+        &source,
+        operation.map(|id| (fleet, id)),
+    )
+    .await?;
+    Ok((Some(source), admission))
+}
+
+async fn require_active<D: TenantPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    retry: Option<(&Uuid7, &str)>,
+) -> Result<Admission, Refusal> {
     let found = services
         .fleets()
         .ingress_status(workspace, fleet)
@@ -137,80 +186,23 @@ async fn read_multipart_message<D: TenantPlane>(
                 DETAIL_FLEET_NOT_FOUND,
             ));
         }
-        Some(status) if status != FleetStatus::Active => return Err(not_runnable(status)),
+        Some(status) if status != FleetStatus::Active => {
+            // An archived source cannot start new work. A known operation may
+            // still reach append, which verifies the actor and complete payload.
+            if let Some((target, operation)) = retry
+                && services
+                    .steering()
+                    .has_receipt(target, operation)
+                    .await
+                    .map_err(refuse_steer)?
+            {
+                return Ok(Admission::ReplayOnly);
+            }
+            return Err(not_runnable(status));
+        }
         Some(_) => {}
     }
-    let ((message, operation), mut form) =
-        multipart::open_multipart(request, read_multipart_request).await?;
-    let mut upload_ids = Vec::new();
-    let mut index = 0_usize;
-    while let Some(part) = multipart::next_file_part(&mut form, || {
-        ensure_storage_ready(services.uploads(), workspace, fleet)
-    })
-    .await?
-    {
-        let id = store_steer_part(
-            services.uploads(),
-            workspace,
-            fleet,
-            &operation,
-            index,
-            part,
-        )
-        .await?;
-        upload_ids.push(id);
-        index += 1;
-    }
-    if message.is_empty() && upload_ids.is_empty() {
-        return Err(Refusal::malformed(DETAIL_MESSAGE_EMPTY));
-    }
-    Ok((message, Some(operation.to_string()), upload_ids))
-}
-
-fn ensure_storage_ready(
-    uploads: &Uploads,
-    workspace: &Uuid7,
-    fleet: &Uuid7,
-) -> Result<(), Refusal> {
-    if uploads.is_configured() {
-        Ok(())
-    } else {
-        uploads.log_storage_unavailable(workspace, Some(fleet));
-        Err(Refusal::coded(
-            error_code::UPLOAD_STORAGE_UNAVAILABLE,
-            afd_fleet::error::detail::DETAIL_UPLOAD_STORAGE_UNAVAILABLE,
-        ))
-    }
-}
-
-async fn store_steer_part(
-    uploads: &Uploads,
-    workspace_id: &Uuid7,
-    fleet_id: &Uuid7,
-    operation_id: &Uuid7,
-    part_index: usize,
-    part: multipart::UploadedPart,
-) -> Result<Uuid7, Refusal> {
-    uploads
-        .store_part(StoreUploadInput {
-            workspace_id: workspace_id.clone(),
-            fleet_id: fleet_id.clone(),
-            operation_id: operation_id.clone(),
-            part_index,
-            conflict_kind: UploadConflictKind::Message,
-            name: part.name,
-            declared_media_type: part.declared_media_type,
-            bytes: part.bytes,
-        })
-        .await
-        .map(|stored| stored.id)
-        .map_err(|error| {
-            if error.code() == error_code::AGENTSFLEET_OPERATION_CONFLICT {
-                Refusal::conflict_at(EVENT_UPLOAD_STEER, STATE_ADMITTED)(error)
-            } else {
-                Refusal::at(EVENT_UPLOAD_STEER)(error)
-            }
-        })
+    Ok(Admission::MayStore)
 }
 
 async fn announce_admitted(

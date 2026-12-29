@@ -23,10 +23,13 @@ function View({open}: {open?: (id: string) => void}) {
 it("announces the recipient and opens its chat only from the receipt action", () => {
   const open = vi.fn();
   const view = render(<View open={open} />);
-  expect(view.getAllByRole("status")).toContain(view.getByText("Sent to @gtm-lead"));
+  const receipt = view.getByText("Sent to @gtm-lead").closest("output");
+  expect(view.getAllByRole("status")).toContain(receipt);
+  expect(receipt?.textContent).toBe("Sent to @gtm-lead Replies will wake this fleet.");
   expect(open).not.toHaveBeenCalled();
   fireEvent.click(view.getByRole("button", {name: "Open chat"}));
   expect(open).toHaveBeenCalledExactlyOnceWith(RECEIPT.fleetId);
   view.rerender(<View />);
   expect(view.queryByText("Sent to @gtm-lead")).toBeNull();
+  expect(view.queryByText("Replies will wake this fleet.")).toBeNull();
 });

@@ -129,7 +129,7 @@ function isAbort(cause: unknown): boolean {
   return cause instanceof Error && cause.name === "AbortError";
 }
 
-/** True for the runtime's own network timeout — `TimeoutError`, never `AbortError`. This app sets none. */
+/** The runtime and the workspace entry deadline both use `TimeoutError`. */
 function isTimeout(cause: unknown): boolean {
   return cause instanceof Error && cause.name === "TimeoutError";
 }

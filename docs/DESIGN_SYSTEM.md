@@ -19,6 +19,10 @@ Use the top tabs to compare the same task across screens. The **Terminal** tab o
 
 **Workspace animation** follows **App loading** and opens its own replayable tab. [Workspace animation](human_app.html#workspace-setup)
 
+In **Your Fleets**, open [Background tasks](human_app.html#task-replies). Watch for the **Book 8 demos** update after the exchange about release notes. The earlier stopped run keeps its original card and technical details.
+
+**Summary** shows the goal, progress and latest question. **Latest update** jumps to that message in chat. **Reply to task** quotes the task in one message to the fleet.
+
 **Tool walkthrough** shows the proposed Working and Stopped task cards after the durable-task example. The task report below them includes inline code and a copyable fenced shell command. [Task run proposal](human_app.html#task-run-preview) · [Task report formatting](human_app.html#tool-code-examples)
 
 Open the HTML file in a browser with JavaScript enabled. A standalone copy includes its fonts, mascot, icons, and playable Orbit preview. The readable stylesheet lives beside the design notes. [Preview stylesheet](designs/human-app.css)

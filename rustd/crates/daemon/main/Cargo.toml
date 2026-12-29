@@ -30,6 +30,7 @@ path = "src/main.rs"
 test-util = [
     "afd_admin/test-util",
     "afd_fleet/test-util",
+    "afd_runner/test-util",
     "afd_api/test-util",
     "afd_auth/test-util",
     "afd_app/test-util",
@@ -177,6 +178,7 @@ af_crypto = { workspace = true, features = ["test-util"] }
 afd_admin = { workspace = true, features = ["test-util"] }
 af_stream = { workspace = true, features = ["test-util"] }
 afd_bus = { workspace = true, features = ["test-util"] }
+afd_runner = { workspace = true, features = ["test-util"] }
 base64.workspace = true
 # The `tracing` capture the suites read their log lines back through
 # (`af_core::test_util::trace`). A dev-dependency feature only.

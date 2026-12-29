@@ -13,7 +13,7 @@ use af_crypto::entropy::Entropy;
 use af_wire::message_verb::MessageRequest;
 use af_wire::paths;
 use af_wire::schedule_verb::{QUERY_FENCING_TOKEN, TimerCreateRequest};
-use af_wire::steer_verb::FleetSteerRequest;
+use af_wire::steer_verb::{FleetSteerIntent, FleetSteerRequest};
 use afr_tools::FleetsCall;
 use afr_tools::ScheduleCall;
 use bytes::Bytes;
@@ -173,22 +173,22 @@ impl ControlPlane {
         }
     }
 
-    /// Puts `text` on `fleet` for the fleet `run_id` runs.
+    /// Sends the fleet's intent and masked message for a delivery decision.
     ///
     /// # Errors
-    /// A refusal, or a transport failure; never retried by the supervisor:
-    /// a resend of the same words is the model's, and the daemon answers it
-    /// with the first event.
+    /// The supervisor returns refusals and transport failures without retrying.
     pub(crate) async fn fleet_steer(
         &self,
         run_id: &Uuid7,
         fencing_token: u64,
         fleet: &Uuid7,
+        intent: FleetSteerIntent,
         text: &str,
     ) -> Result<Body> {
         let body = FleetSteerRequest {
             fencing_token,
             fleet_id: Cow::Borrowed(fleet.as_str()),
+            intent,
             text: Cow::Borrowed(text),
         };
         let path = run_path(run_id, paths::RUN_STEERS_SUFFIX);

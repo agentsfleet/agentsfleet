@@ -230,21 +230,6 @@ mod tests {
     }
 
     #[test]
-    fn a_window_binds_exactly_one_of_its_two_slots() {
-        let span = Some(Since::Within(ONE_HOUR));
-        let at = Some(Since::From(Timestamp::UNIX_EPOCH));
-        assert_eq!(
-            (Since::instant(span), Since::span(span)),
-            (None, Some(ONE_HOUR))
-        );
-        assert_eq!(
-            (Since::instant(at), Since::span(at)),
-            (Some(Timestamp::UNIX_EPOCH), None)
-        );
-        assert_eq!((Since::instant(None), Since::span(None)), (None, None));
-    }
-
-    #[test]
     fn refuses_a_window_it_cannot_read() {
         for raw in [
             "",

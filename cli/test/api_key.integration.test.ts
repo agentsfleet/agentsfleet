@@ -8,7 +8,7 @@ const WS_ID = "01900000-0000-7000-8000-000000a91eaf";
 const KEY_ID = "ak_id_01900000";
 const RAW_KEY = "ak_test_raw_key_value_only_shown_once";
 const authedScope = <T>(fn: () => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_api_key" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 describe("api-key commands", () => {
   test("`api-key create` POSTs key_name and prints the raw key exactly once", async () => {

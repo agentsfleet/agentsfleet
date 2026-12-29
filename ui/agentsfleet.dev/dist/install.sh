@@ -9,7 +9,7 @@
 # Environment variables:
 #   AGENTSFLEET_INSTALL  - install prefix (default: ~/.agentsfleet); CLI lands in <prefix>/bin
 #
-# agentsfleet is a Node CLI distributed on npm, so Node.js (node + npm) is required.
+# npm installs the package. Its executable runs under Bun.
 #
 # Partial-download safety: helpers + constants below are side-effect-free until the
 # final `main "$@"` line runs. If the curl stream truncates, that line never arrives
@@ -19,14 +19,14 @@
 
 readonly PKG="@agentsfleet/cli"
 readonly NEXT_CMD="agentsfleet login"
-readonly NODE_MIN="18"
+readonly BUN_RANGE=">=1.5.0"
 readonly NODE_URL="https://nodejs.org"
 
 # Exit codes
 readonly EX_NET=1     # network unreachable / DNS failure
 readonly EX_NPM=2     # npm install failed (non-network)
 readonly EX_PREFIX=3  # install prefix not writable
-readonly EX_NODE=5    # Node toolchain missing
+readonly EX_RUNTIME=5    # Installer or runtime unavailable
 
 # ─── Colors (only when stdout is a terminal) ─────────────────────────────────
 
@@ -73,11 +73,15 @@ parse_args() {
 
 # ─── Prerequisites ───────────────────────────────────────────────────────────
 
-require_node() {
+require_tools() {
   if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-    die "$EX_NODE" "Node.js (node + npm) is required but was not found.
-  agentsfleet is a Node CLI — install Node.js >=${NODE_MIN} from ${NODE_URL}, then re-run:
+    die "$EX_RUNTIME" "Node.js (node + npm) is required but was not found.
+  Install Node.js from ${NODE_URL}, then re-run:
     curl -fsSL https://agentsfleet.dev | bash"
+  fi
+  if ! command -v bun >/dev/null 2>&1 ||
+     ! bun -e 'process.exit(Bun.semver.satisfies(Bun.version, process.argv[1]) ? 0 : 1)' "$BUN_RANGE"; then
+    die "$EX_RUNTIME" "The agentsfleet command requires Bun $BUN_RANGE. Install it from https://bun.sh and retry."
   fi
 }
 
@@ -92,7 +96,7 @@ ensure_prefix() {
   if ! mkdir -p "$BIN_DIR" 2>/dev/null || [[ ! -w "$BIN_DIR" ]]; then
     die "$EX_PREFIX" "install prefix is not writable: ${PREFIX}
   Set AGENTSFLEET_INSTALL to a writable directory and re-run:
-    AGENTSFLEET_INSTALL=\$HOME/.agentsfleet curl -fsSL https://agentsfleet.dev | bash"
+    curl -fsSL https://agentsfleet.dev | AGENTSFLEET_INSTALL=\$HOME/.agentsfleet bash"
   fi
 }
 
@@ -186,10 +190,13 @@ main() {
   setup_colors
   parse_args "$@"
   [[ "${EUID:-$(id -u)}" -eq 0 ]] && warn "running as root is not required for a ~/.agentsfleet install."
-  require_node
+  require_tools
   ensure_prefix
   maybe_prompt_upgrade
   install_cli
+  if ! "$BIN_DIR/agentsfleet" --version; then
+    die "$EX_NPM" "The installed command failed to run at $BIN_DIR/agentsfleet."
+  fi
   setup_path
   print_next
 }

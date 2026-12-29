@@ -3,18 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import { Time, TooltipProvider } from "@agentsfleet/design-system";
 
-// The dashboard layout is a Server Component that authenticates, lists
-// workspaces, and reads operator scopes. None of that is what these tests are
-// about, so each is stubbed to the point where the returned element TREE is
-// inspectable — the tree is the assertion.
+// Stub the server reads to inspect the layout before hydration.
 vi.mock("@clerk/nextjs/server", () => ({
   auth: () => Promise.resolve({ getToken: () => Promise.resolve(null) }),
 }));
 vi.mock("@/lib/workspace", () => ({
   listTenantWorkspacesCached: () => Promise.resolve({ items: [], total: 0 }),
-}));
-vi.mock("@/lib/auth/platform", () => ({
-  readSessionScopes: () => Promise.resolve(new Set<string>()),
 }));
 vi.mock("@/components/layout/ShellFrame", () => ({
   ShellFrame: ({ children }: { children: ReactNode }) => children,

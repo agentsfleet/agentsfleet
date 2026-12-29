@@ -35,7 +35,7 @@ test.each(["CERT_HAS_EXPIRED", "ERR_INVALID_URL"])("event polling surfaces perma
     return Response.json({turn_id: TURN_ID, status: "processed"});
   }});
   const result = await Effect.runPromiseExit(
-    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN)).pipe(
+    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), undefined, undefined, 1).pipe(
       Effect.provide(httpClientLayer), Effect.provide(config), Effect.provide(Layer.succeed(Output, outputDouble())),
     ),
   );
@@ -88,7 +88,7 @@ test("event polling respects the server's retry opt-out", async () => {
     return Response.json({error: {retry_after_seconds: 0}}, {status: 503});
   }});
   const result = await Effect.runPromiseExit(
-    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN)).pipe(
+    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), undefined, undefined, 1).pipe(
       Effect.provide(httpClientLayer), Effect.provide(config), Effect.provide(Layer.succeed(Output, outputDouble())),
     ),
   );
@@ -108,7 +108,7 @@ test("event polling waits for an admitted event to reach the read store", async 
       : Response.json({turn_id: TURN_ID, status: "processed"});
   }});
   const result = await Effect.runPromise(
-    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN)).pipe(
+    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), undefined, undefined, 1).pipe(
       Effect.provide(httpClientLayer), Effect.provide(config), Effect.provide(Layer.succeed(Output, outputDouble())),
     ),
   );
@@ -125,7 +125,7 @@ test("event polling surfaces disappearance after observing the admitted event", 
     return Response.json({turn_id: TURN_ID, status: "processed"});
   }});
   const result = await Effect.runPromiseExit(
-    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN)).pipe(
+    pollTurnTerminal(WS_ID, FLEET_ID, TURN_ID, Redacted.make(TOKEN), undefined, undefined, 1).pipe(
       Effect.provide(httpClientLayer), Effect.provide(config), Effect.provide(Layer.succeed(Output, outputDouble())),
     ),
   );

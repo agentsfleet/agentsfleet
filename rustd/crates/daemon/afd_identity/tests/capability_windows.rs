@@ -30,20 +30,12 @@ use afd_identity::capability::{ClaimSource, DEFAULT_STALE_CEILING, DEFAULT_TTL};
 use afd_identity::error::ClaimUnavailable;
 
 use crate::support::signing::TENANT;
-use crate::support::{CLOCK_ORIGIN, ONE_MS};
+use crate::support::{CLOCK_ORIGIN, ONE_MS, block_on};
 
 const CLAIM: &str = "fleet:admin billing:read";
 
 fn subject() -> Subject {
     Subject::new("user_2aXyTest").expect("a non-blank subject")
-}
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a current-thread runtime")
-        .block_on(future)
 }
 
 /// A provider whose answer and availability a test drives.

@@ -247,8 +247,6 @@ mod authorization;
 
 mod decisions;
 
-mod retired;
-
 mod memory;
 
 mod satellites;

@@ -48,25 +48,10 @@ mod open;
 ///
 /// Behind `PgBouncer` the pool's sockets face its `client_idle_timeout`, which
 /// defaults to zero (never closed), so nothing on the pooler side reaps under
-/// this reaper; the checkout ping ([`PING_AFTER_IDLE`]) covers a backend that
-/// went away anyway.
+/// this reaper. A backend that goes away while idle fails one statement, sqlx
+/// discards the connection, and the next checkout dials fresh.
 // limit: DB05
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_mins(10);
-
-/// How long a connection sits idle before a checkout tests it.
-///
-/// sqlx's default pings on every checkout: one Sync and its answer, up to 37
-/// times a chat whose statements are milliseconds apart. A connection used
-/// inside this second goes out untested. A backend lost inside it fails one
-/// statement, sqlx discards the connection, and the next checkout dials. A
-/// failover idles a pool for longer than this, so a pool coming back from one
-/// tests every connection it hands out.
-pub(crate) const PING_AFTER_IDLE: Duration = Duration::from_secs(1);
-
-const _: () = assert!(
-    PING_AFTER_IDLE.as_millis() < IDLE_TIMEOUT.as_millis(),
-    "a connection the reaper would close is never one a checkout skips testing"
-);
 
 /// How long a connection may live before the reaper retires it, idle or not.
 ///
@@ -89,6 +74,8 @@ pub struct Db {
     /// bootstrap it on a lazy pool, and does not report it back either.
     min_connections: u32,
     waiting: Arc<AtomicU64>,
+    #[cfg(feature = "test-util")]
+    acquires: Arc<AtomicU64>,
 }
 
 impl Db {
@@ -145,6 +132,8 @@ impl Db {
             max_connections,
             min_connections,
             waiting: Arc::new(AtomicU64::new(0)),
+            #[cfg(feature = "test-util")]
+            acquires: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -174,6 +163,7 @@ impl Db {
             max_connections: config.max_connections(),
             min_connections: config.min_connections(),
             waiting: Arc::new(AtomicU64::new(0)),
+            acquires: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -265,6 +255,20 @@ impl Db {
         self.role
     }
 
+    /// Whether `self` and `other` draw connections from the same underlying pool.
+    #[must_use]
+    pub fn same_pool(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.waiting, &other.waiting)
+    }
+
+    /// Successful [`Self::acquire`] count on this pool instance alone, isolated
+    /// from sibling tests sharing a single-process test binary.
+    #[cfg(feature = "test-util")]
+    #[must_use]
+    pub fn acquires(&self) -> u64 {
+        self.acquires.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Closes the pool and waits for its connections to drain.
     ///
     /// Named rather than left to `Drop`: closing is asynchronous, `Drop` cannot
@@ -272,5 +276,21 @@ impl Db {
     /// is still holding open. The daemon's supervisor calls this in stop order.
     pub async fn close(&self) {
         self.pool.close().await;
+    }
+}
+
+#[cfg(all(test, feature = "test-util"))]
+mod tests {
+    use crate::test_util::unreachable_db;
+
+    #[tokio::test]
+    async fn same_pool_matches_clones_and_distinguishes_distinct_pools() {
+        let first = unreachable_db();
+        let cloned = first.clone();
+        let second = unreachable_db();
+        assert!(first.same_pool(&cloned));
+        assert!(!first.same_pool(&second));
+        assert_eq!(first.acquires(), 0);
+        assert_eq!(cloned.acquires(), 0);
     }
 }

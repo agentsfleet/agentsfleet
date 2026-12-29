@@ -2,7 +2,7 @@
 
 import type { RecoveryProps } from "./use-error-retry";
 import { useId } from "react";
-import { Button, PageLayout, PageTitle, Section } from "@agentsfleet/design-system";
+import { Button, DISCORD_URL, PageLayout, PageTitle, Section } from "@agentsfleet/design-system";
 import { RetryCountdownRing } from "./RetryCountdownRing";
 import { useErrorRetry } from "./use-error-retry";
 
@@ -13,7 +13,7 @@ const ERROR_DESCRIPTION_SLOW = "We’ll keep trying while this page is open.";
 const RETRY_NOW_LABEL = "Retry now";
 
 export default function DashboardError({error, retry: retrySegment}: RecoveryProps) {
-  const retry = useErrorRetry(retrySegment, error);
+  const retry = useErrorRetry(retrySegment, error, "dashboard");
   const { slow, secondsRemaining } = retry;
   const checking = secondsRemaining === 0;
   const titleId = useId();
@@ -33,9 +33,12 @@ export default function DashboardError({error, retry: retrySegment}: RecoveryPro
           <output className="font-sans text-label text-info tabular-nums">
             {checking ? "Checking now…" : `Retrying in ${secondsRemaining}s · attempt ${retry.attempt}`}
           </output>
-          <Button type="button" className="mt-sm min-h-11" onClick={retry.retryNow} disabled={checking} data-testid="dashboard-error-retry">
-            {RETRY_NOW_LABEL}
-          </Button>
+          <div className="flex items-center gap-lg">
+            <Button type="button" className="mt-sm min-h-11" onClick={retry.retryNow} disabled={checking} data-testid="dashboard-error-retry">
+              {RETRY_NOW_LABEL}
+            </Button>
+            {slow && <a className="text-label hover:underline" href={DISCORD_URL} target="_blank" rel="noopener noreferrer">Discord</a>}
+          </div>
         </div>
       </Section>
     </PageLayout>

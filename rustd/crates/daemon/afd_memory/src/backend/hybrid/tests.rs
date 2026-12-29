@@ -3,6 +3,8 @@
     reason = "unit tests assert invariants by panicking"
 )]
 
+use std::time::Duration;
+
 use af_core::id::Uuid7;
 use af_secrets::Scrub;
 
@@ -10,7 +12,7 @@ use super::openai::{self, ExistingFact, ReconcileAction};
 use super::prompt;
 use super::reconcile::{TURN_QUERY_MAX_BYTES, collect_texts, prepare_mutations, turn_query_text};
 use super::store::PreparedMutation;
-use crate::backend::ScrubbedTurn;
+use crate::backend::{BackendError, ScrubbedTurn};
 
 /// When every fixture turn settled.
 const SETTLED: jiff::Timestamp = jiff::Timestamp::UNIX_EPOCH;
@@ -181,16 +183,9 @@ fn a_late_turn_leaves_newer_facts_alone() {
     ));
 }
 
-#[tokio::test]
-async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
-    use std::time::Duration;
-
-    use af_crypto::secret::SecretString;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-
+async fn embed_failure(base: String, timeout: Duration) -> BackendError {
     use super::{DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, HybridConfig};
-    use crate::backend::BackendError;
+    use af_crypto::secret::SecretString;
 
     let key = SecretString::new("sk-test".into());
     #[expect(
@@ -201,21 +196,22 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
         .no_proxy()
         .build()
         .expect("client");
-    let mk_cfg = |base: String| HybridConfig {
+    let cfg = HybridConfig {
         openai_base_url: base,
         llm_model: DEFAULT_LLM_MODEL.into(),
         embed_model: DEFAULT_EMBED_MODEL.into(),
     };
+    openai::embed_one(&client, &cfg, &key, "hi", timeout)
+        .await
+        .expect_err("a failed provider cannot supply an embedding")
+}
 
-    let err = openai::embed_one(
-        &client,
-        &mk_cfg("http://127.0.0.1:1/v1".into()),
-        &key,
-        "hi",
-        Duration::from_millis(50),
-    )
-    .await
-    .expect_err("closed port is unavailable");
+#[tokio::test]
+async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let err = embed_failure("http://127.0.0.1:1/v1".into(), Duration::from_millis(50)).await;
     assert!(matches!(err, BackendError::Transport(_)));
 
     let bad_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -230,15 +226,7 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
             );
         }
     });
-    let err = openai::embed_one(
-        &client,
-        &mk_cfg(format!("http://{bad_addr}/v1")),
-        &key,
-        "hi",
-        Duration::from_secs(1),
-    )
-    .await
-    .expect_err("invalid JSON is BadResponse");
+    let err = embed_failure(format!("http://{bad_addr}/v1"), Duration::from_secs(1)).await;
     assert!(matches!(err, BackendError::Decode(_)));
     bad_srv.abort();
 
@@ -249,25 +237,14 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
     });
-    let err = openai::embed_one(
-        &client,
-        &mk_cfg(format!("http://{hang_addr}/v1")),
-        &key,
-        "hi",
-        Duration::from_millis(20),
-    )
-    .await
-    .expect_err("hanging server times out");
+    let err = embed_failure(format!("http://{hang_addr}/v1"), Duration::from_millis(20)).await;
     assert!(matches!(err, BackendError::Timeout));
     hang_srv.abort();
+}
 
-    let dead_env = af_core::env::MapEnv::from_pairs([(
-        afd_db::config::DbRole::Api.url_knob(),
-        "postgres://127.0.0.1:1/none",
-    )]);
-    let dead_pool = afd_db::config::PoolConfig::resolve(&dead_env, afd_db::config::DbRole::Api)
-        .expect("lazy dead pool");
-    let dead_db = afd_db::Db::unreachable(&dead_pool);
+#[tokio::test]
+async fn an_empty_mutation_batch_does_not_need_a_database() {
+    let dead_db = afd_db::test_util::unreachable_db();
     let scope = crate::backend::MemoryScope {
         workspace_id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("ws"),
         fleet_id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("fl"),
@@ -279,9 +256,14 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
         &scope,
         Vec::new(),
         jiff::Timestamp::UNIX_EPOCH,
+        None,
     )
     .await
     .expect("empty mutations short-circuit");
+}
+
+#[test]
+fn a_pool_timeout_is_retryable_but_a_missing_row_is_final() {
     assert!(matches!(
         super::store::db_err(sqlx::Error::PoolTimedOut),
         BackendError::Datastore { refused: false, .. }
@@ -328,11 +310,11 @@ impl sqlx::error::DatabaseError for StubDbError {
 fn db_err_classifies_sqlstate_codes() {
     assert!(matches!(
         super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("53300")))),
-        crate::BackendError::Datastore { refused: false, .. }
+        BackendError::Datastore { refused: false, .. }
     ));
     assert!(matches!(
         super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("22P02")))),
-        crate::BackendError::Datastore { refused: true, .. }
+        BackendError::Datastore { refused: true, .. }
     ));
     // A read-only server during a failover, and a privilege missing after a
     // deploy: neither is the turn's fault, so neither gives it up.

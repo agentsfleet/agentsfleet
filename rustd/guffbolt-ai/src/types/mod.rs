@@ -9,7 +9,7 @@ mod tool;
 
 pub use self::media::{Inputs, Kind, Media, MediaType, Part};
 pub use self::message::{Call, Message, Replay};
-pub use self::model::{Chunk, End, Model, Request, TextKind, Usage};
+pub use self::model::{Chunk, End, Model, ReasoningEffort, Request, TextKind, Usage};
 pub use self::tool::ToolSpec;
 
 #[cfg(test)]

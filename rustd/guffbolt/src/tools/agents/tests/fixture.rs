@@ -210,6 +210,7 @@ impl Conversation for Chat<'_, '_> {
             tools,
             cache_key: &self.key,
             max_output_tokens: window.max_output_tokens,
+            reasoning_effort: None,
             single_attempt: false,
         }
     }

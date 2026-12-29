@@ -27,10 +27,7 @@ export const EVENTS = {
   app_requested: "app_requested",
   ai_app_setup_used: "ai_app_setup_used",
   approval_resolved: "approval_resolved",
-  // The dashboard error boundary rendered. Until this existed the boundary
-  // received the Error and dropped it, so every dashboard failure was invisible
-  // — and the page now tells the user a support agent is working on it, which
-  // is only true if the failure actually reaches somewhere a human reads.
+  workspace_setup_stalled: "workspace_setup_stalled",
   dashboard_error_shown: "dashboard_error_shown",
 } as const;
 
@@ -57,6 +54,7 @@ export type EventProps = {
   [EVENTS.app_requested]: { app_id: string; app_name: string };
   [EVENTS.ai_app_setup_used]: { app: AiApp };
   [EVENTS.approval_resolved]: { gate_id: string; decision: string; has_reason: boolean };
+  [EVENTS.workspace_setup_stalled]: { wait_ms: number };
   // `error_name` is the error's CLASS ("TypeError"), never its message: a
   // message is free text and routinely carries a URL, id, or payload fragment
   // from wherever it was thrown. `digest` is Next's server-error hash — in
@@ -64,6 +62,7 @@ export type EventProps = {
   // correlates the browser event with the server log. `attempt` distinguishes
   // a first failure from one that survived the automatic retries.
   [EVENTS.dashboard_error_shown]: {
+    surface: "entry" | "dashboard";
     error_name: string;
     digest?: string;
     attempt: number;
@@ -90,5 +89,6 @@ export const EVENT_PROP_KEYS = {
   [EVENTS.app_requested]: ["app_id", "app_name"],
   [EVENTS.ai_app_setup_used]: ["app"],
   [EVENTS.approval_resolved]: ["gate_id", "decision", "has_reason"],
-  [EVENTS.dashboard_error_shown]: ["error_name", "digest", "attempt"],
+  [EVENTS.workspace_setup_stalled]: ["wait_ms"],
+  [EVENTS.dashboard_error_shown]: ["surface", "error_name", "digest", "attempt"],
 } as const satisfies { [E in EventName]: readonly (keyof EventProps[E])[] };

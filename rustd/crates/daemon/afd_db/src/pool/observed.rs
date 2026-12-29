@@ -89,7 +89,7 @@ impl Drop for Acquisition {
 }
 
 /// The metric label for `role`'s pool.
-pub(super) const fn pool_role(role: DbRole) -> PoolRole {
+const fn pool_role(role: DbRole) -> PoolRole {
     match role {
         DbRole::Default => PoolRole::Default,
         DbRole::Api => PoolRole::Api,

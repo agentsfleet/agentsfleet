@@ -76,6 +76,9 @@ fn main() -> guffbolt_ai::Result<()> {
 }
 ```
 
+For a custom conversation, set the level on each request that should use it.
+See [reasoning effort in guffbolt-ai](../guffbolt-ai/README.md#reasoning-effort).
+
 ## 2. Send text and a file
 
 Every user message and tool result holds a list of `Part` values.

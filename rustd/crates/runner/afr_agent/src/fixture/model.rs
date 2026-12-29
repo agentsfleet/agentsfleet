@@ -15,7 +15,9 @@ use af_wire::policy::ExecutionPolicy;
 use af_wire::run::RunPayload;
 use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
-use guffbolt::{Call, Chunk, End, Inputs, Message, Model, Request, TextKind, Usage};
+use guffbolt::{
+    Call, Chunk, End, Inputs, Message, Model, ReasoningEffort, Request, TextKind, Usage,
+};
 
 use super::RECEIVER_HELD;
 
@@ -32,6 +34,7 @@ pub(crate) struct Sent {
     pub(crate) single_attempt: bool,
     /// The most it let the model write.
     pub(crate) max_output_tokens: Option<u32>,
+    pub(crate) reasoning_effort: Option<ReasoningEffort>,
 }
 
 /// One scripted turn: the chunks it streams, then the failure it ends on.
@@ -202,6 +205,7 @@ impl Model for Replay {
             cache_key: request.cache_key.to_owned(),
             single_attempt: request.single_attempt,
             max_output_tokens: request.max_output_tokens,
+            reasoning_effort: request.reasoning_effort,
         };
         self.sent.send(sent).expect(RECEIVER_HELD);
         let index = self.turns.next.fetch_add(1, Ordering::Relaxed);

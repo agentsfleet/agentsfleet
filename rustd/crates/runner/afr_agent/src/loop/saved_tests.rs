@@ -84,7 +84,7 @@ fn chat(count: u64) -> RunPayload<'static> {
 /// A saved checkpoint of `run`'s thread, covering through `covered_through`,
 /// written for this run's model and fixed prompt text.
 fn checkpoint(run: &RunPayload<'_>, covered_through: u64) -> Value {
-    let fixed = Prompt::new(run, &afr_memory::Seed::default(), false).fixed;
+    let fixed = Prompt::new(run, &afr_memory::Seed::default(), false, &[]).fixed;
     let (model, pinned) = super::context::digests(
         &run.policy.context.model,
         run.policy.inference.as_ref(),
@@ -240,7 +240,7 @@ async fn drive(model: &Sized, run: &RunPayload<'_>, thread: &Thread) -> RunOutpu
     let frames = Frames::default();
     let output = engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             recovered_durable_task: None,

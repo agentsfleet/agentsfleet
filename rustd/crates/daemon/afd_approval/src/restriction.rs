@@ -11,7 +11,7 @@ use af_crypto::entropy::Entropy;
 use afd_api_wire::approval::{GATE_TYPE_ACCESS_RESTORE, status as approval_status};
 use afd_db::Db;
 use jiff::Timestamp;
-use sqlx::Acquire as _;
+use sqlx::{Acquire as _, PgConnection};
 
 use crate::inbox::Inbox;
 use crate::restriction_rows::{InsertedRestriction, RestoredRow, StoredRestriction};
@@ -118,11 +118,25 @@ impl AccessRestrictions {
         fleet: &Uuid7,
     ) -> Result<Option<Vec<RestrictionRow>>> {
         let mut connection = self.database.acquire().await?;
+        Self::list_in(&mut connection, workspace, fleet).await
+    }
+
+    /// Lists every active access restriction on `fleet` on a caller-held
+    /// connection, newest first. Returns `Ok(None)` when `workspace` holds no
+    /// fleet with that id.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn list_in(
+        connection: &mut PgConnection,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+    ) -> Result<Option<Vec<RestrictionRow>>> {
         let rows =
             sqlx::query_as::<_, StoredRestriction>(restriction_sql::SELECT_FLEET_RESTRICTIONS)
                 .bind(fleet)
                 .bind(workspace)
-                .fetch_all(&mut *connection)
+                .fetch_all(connection)
                 .await
                 .map_err(error::query(CONTEXT_LIST))?;
         if rows.is_empty() {
@@ -242,24 +256,5 @@ impl AccessRestrictions {
             resource_namespace,
             resource_name,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::RestoreOutcome;
-
-    #[test]
-    fn restore_outcomes_stay_distinct() {
-        let restored = RestoreOutcome::Restored {
-            resource_namespace: "vault".to_owned(),
-            resource_name: "github".to_owned(),
-        };
-        assert_ne!(restored, RestoreOutcome::RestrictionAbsent);
-        assert_ne!(restored, RestoreOutcome::FleetAbsent);
-        assert_ne!(
-            RestoreOutcome::RestrictionAbsent,
-            RestoreOutcome::FleetAbsent
-        );
     }
 }

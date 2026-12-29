@@ -50,23 +50,26 @@ export const FleetThreadViewport = memo(function FleetThreadViewport({
         {archived ? null : <><ChangesStrip />{!schedulesInSummary && <WakeupStrip />}</>}
         <FleetConnectionNotice status={connectionStatus} historyRecovery={historyRecovery} onRetry={onRetry} focusTarget={draft} />
         {forwarded && onOpenAddressedChat && <div key={forwarded.turnId} className="mb-sm flex flex-wrap items-center gap-sm text-label text-muted-foreground">
-          <output className="wrap-anywhere">Sent to @{forwarded.fleetName}</output>
+          <output className="wrap-anywhere">
+            <span>Sent to @{forwarded.fleetName}</span>{" "}
+            <span className="text-text-subtle">Replies will wake this fleet.</span>
+          </output>
           <Button type="button" variant="ghost" size="compact" className="min-h-11 summary:min-h-9" onClick={() => onOpenAddressedChat(forwarded.fleetId)}>Open chat</Button>
         </div>}
         {archived ? <p className="flex items-center justify-start gap-md border-t border-border p-xl text-label text-muted-foreground summary:justify-center [&>svg]:shrink-0"><ArchiveIcon size={16} aria-hidden="true" />Archived · Permanently stopped. History is read-only.</p>
           : <SteerComposer inputRef={draft} modelLabel={modelLabel} pending={pending} onResend={onResend} heldFilesFor={heldFilesFor} onDismiss={onDismiss} onRestored={onRestored} onDraft={onDraft} turnStop={turnStop} answeringQuestion={answeringQuestion} />}
       </>}>
-        <SettledReplyStatus><ChatHistory turnsCount={turnsCount} connectionStatus={connectionStatus} bindQuestion={bindQuestion} historyFailed={historyFailed} /></SettledReplyStatus>
+        <SettledReplyStatus><ChatHistory archived={archived} turnsCount={turnsCount} connectionStatus={connectionStatus} bindQuestion={bindQuestion} historyFailed={historyFailed} /></SettledReplyStatus>
       </ChatThread>
     </FleetQuestionPresentation>
   </FleetLiveUpdates>;
 });
 
-function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed }: Pick<FleetThreadViewportProps, "turnsCount" | "connectionStatus" | "bindQuestion" | "historyFailed">) {
+function ChatHistory({ archived, turnsCount, connectionStatus, bindQuestion, historyFailed }: Pick<FleetThreadViewportProps, "archived" | "turnsCount" | "connectionStatus" | "bindQuestion" | "historyFailed">) {
   const readingHistory = useAuiState(s => s.thread.isLoadingEarlier);
   const hasEarlier = useAuiState(s => s.thread.hasEarlier);
-  // Only an empty conversation needs a loading cue. Recovery stays beside the draft.
-  const isIdleEmpty = turnsCount === 0 && connectionStatus === CONNECTION_STATUS.LIVE;
+  // Only an empty live conversation waits on the stream or invites a message.
+  const isIdleEmpty = !archived && turnsCount === 0 && connectionStatus === CONNECTION_STATUS.LIVE;
   return (
     // A log is a polite live region by default, and a streamed reply rewrites
     // it on every flush — a screen reader re-read the growing answer each
@@ -90,7 +93,7 @@ function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed
           </span>
         </Button>
       </ThreadPrimitive.LoadEarlier>}
-      {!turnsCount && !readingHistory && !historyFailed && <FleetConnectionIndicator status={connectionStatus} />}
+      {!archived && !turnsCount && !readingHistory && !historyFailed && <FleetConnectionIndicator status={connectionStatus} />}
       {isIdleEmpty ? (
         <p className="px-sm py-lg text-sm text-muted-foreground">{EMPTY_HINT}</p>
       ) : null}

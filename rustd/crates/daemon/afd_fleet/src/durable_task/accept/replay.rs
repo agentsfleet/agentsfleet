@@ -22,7 +22,7 @@ struct Existing {
     input_sequence: Option<i64>,
 }
 
-pub(super) async fn read(
+pub(in crate::durable_task) async fn read(
     connection: &mut PgConnection,
     current: &RunRow,
     plan: &PreparedPlan,
@@ -66,7 +66,7 @@ pub(super) async fn read(
     // Reading a receipt grants no execution and changes no terminal state,
     // generation or allowance. A continuation's assignment owns attempt attachment.
     let current_durable_task = guard::context(&mut *connection, current).await?;
-    let execution_deadline = crate::run::deadline::read(connection, &current.run_id).await?;
+    let execution_deadline = current.execution_deadline();
     Ok(Some(DurableTaskBindings {
         items,
         current_durable_task,

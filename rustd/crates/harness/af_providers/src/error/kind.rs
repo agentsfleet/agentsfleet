@@ -123,6 +123,13 @@ pub(crate) enum ErrorKind {
     #[error("the model's address is private or reserved, so no request was sent to it")]
     BlockedEndpoint,
 
+    /// The saved route cannot encode the requested effort.
+    #[error("the selected endpoint does not support the requested reasoning effort")]
+    UnsupportedEffort {
+        #[source]
+        source: guffbolt_ai::Error,
+    },
+
     /// The conversation cannot be sent as it stands: a result answers no
     /// call, a call names no tool, or a turn's record will not read. The
     /// words are the wire's.

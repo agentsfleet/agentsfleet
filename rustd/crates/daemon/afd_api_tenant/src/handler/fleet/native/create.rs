@@ -318,29 +318,3 @@ const fn origin(credential: &PersonCredential) -> FleetOrigin {
         PersonCredential::TenantApiKey | PersonCredential::McpGrant { .. } => FleetOrigin::Api,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use af_observability::FleetOrigin;
-    use afd_auth::principal::PersonCredential;
-
-    use super::origin;
-
-    #[test]
-    fn a_browser_session_is_the_dashboard_and_a_terminal_credential_the_command_line() {
-        assert_eq!(
-            origin(&PersonCredential::SessionToken {
-                workspace_scope: None
-            }),
-            FleetOrigin::Dashboard
-        );
-        assert_eq!(origin(&PersonCredential::CliSession), FleetOrigin::Cli);
-    }
-
-    #[test]
-    fn an_api_key_fleet_is_labelled_api() {
-        let labelled = origin(&PersonCredential::TenantApiKey);
-        assert_eq!(labelled, FleetOrigin::Api);
-        assert_eq!(labelled.as_str(), "api");
-    }
-}

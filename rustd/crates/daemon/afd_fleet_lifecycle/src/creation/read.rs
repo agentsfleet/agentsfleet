@@ -16,6 +16,9 @@ use crate::{
     types::SavedFleet,
 };
 
+#[path = "read_detail.rs"]
+mod detail;
+
 /// [`sql::LOCKED`]'s row, by column name.
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct Stored {
@@ -23,21 +26,32 @@ pub(super) struct Stored {
     pub(super) name: String,
     pub(super) status: String,
     pub(super) tenant_model_id: Option<Uuid7>,
+    pub(super) reasoning_effort: Option<String>,
     pub(super) http_egress: String,
     pub(super) package_domains: bool,
     pub(super) resource_version: i64,
     #[sqlx(try_from = "StoredInstant")]
-    created_at: Timestamp,
+    pub(super) created_at: Timestamp,
     #[sqlx(try_from = "StoredInstant")]
-    updated_at: Timestamp,
-    memory_reads_workspace: bool,
-    memory_publishes_workspace: bool,
-    events_processed: i64,
-    budget_used_nanos: i64,
-    pending_approvals: i64,
+    pub(super) updated_at: Timestamp,
+    pub(super) memory_reads_workspace: bool,
+    pub(super) memory_publishes_workspace: bool,
+    pub(super) events_processed: i64,
+    pub(super) budget_used_nanos: i64,
+    pub(super) pending_approvals: i64,
 }
 
 impl Stored {
+    /// The row's explicit reasoning effort, if set.
+    pub(super) fn effort(&self) -> Result<Option<af_wire::reasoning::Effort>> {
+        self.reasoning_effort
+            .as_deref()
+            .map(|stored| {
+                af_wire::reasoning::Effort::parse(stored).ok_or_else(|| absent("reasoning_effort"))
+            })
+            .transpose()
+    }
+
     /// The row's HTTP egress scope; a spelling this build cannot read is a
     /// stored fault.
     pub(super) fn egress(&self) -> Result<HttpEgress> {
@@ -53,27 +67,16 @@ impl Creations {
     /// A caller who is not a current member, a fleet outside the workspace,
     /// and datastore failures.
     pub async fn read(&self, access: Access<'_>, fleet: &Uuid7) -> Result<SavedFleet> {
-        let (row, triggers) = {
-            let mut connection = self.database.acquire().await?;
-            person::unlocked(&mut connection, access).await?;
-            let row = stored(&mut connection, access.workspace, fleet).await?;
-            let triggers =
-                afd_ingress::trigger::list(&mut connection, access.workspace, fleet).await?;
-            (row, triggers)
-        };
-        // Read after the fleet's connection went back: the access stores take
-        // their own, and a request holds one at a time.
-        let access_restrictions = self
-            .restrictions
-            .list(access.workspace, fleet)
-            .await?
-            .ok_or(ErrorKind::NotFound)?;
-        let repositories = self
-            .repositories
-            .list(access.workspace, fleet)
-            .await?
-            .ok_or(ErrorKind::NotFound)?;
-        project(row, triggers, access_restrictions, repositories)
+        let mut connection = self.database.acquire().await?;
+        person::unlocked(&mut connection, access).await?;
+        let detail = detail::fetch(&mut connection, access.workspace, fleet).await?;
+        drop(connection);
+        project(
+            detail.fleet,
+            detail.triggers,
+            detail.access_restrictions,
+            detail.repositories,
+        )
     }
 }
 
@@ -119,12 +122,14 @@ pub(super) fn project(
         HttpEgress::Restricted => af_wire::policy::HttpEgress::Restricted,
         HttpEgress::Public => af_wire::policy::HttpEgress::Public,
     };
+    let reasoning_effort = row.effort()?;
     Ok(SavedFleet {
         etag: etag(&row.id, row.resource_version),
         id: row.id,
         name: row.name,
         status: row.status,
         model_ref: model::display_ref(row.tenant_model_id.as_ref()),
+        reasoning_effort,
         http_egress,
         package_domains: row.package_domains,
         triggers,

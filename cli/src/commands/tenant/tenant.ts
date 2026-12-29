@@ -14,7 +14,7 @@ import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { resolveAuthToken, resolveWorkspaceId, WORKSPACE_FLAG } from "../workspace/guards.ts";
 import { Workspaces } from "../../services/workspaces.ts";
 import { isSignedNanos } from "../../lib/nanos.ts";
-import { isNumber, isString } from "../../lib/guards.ts";
+import { isNumber } from "../../lib/guards.ts";
 import {
   PROVIDER_MODE,
   formatDollars,
@@ -27,23 +27,20 @@ import {
 import { ValidationError, type CliError } from "../../errors/index.ts";
 import { EMPTY_CELL } from "../../output/index.ts";
 
-// <$1 left → warn on reset.
 const PROVIDER_SHOWN = "Tenant provider" as const;
 const PROVIDER_ADDED = "Tenant provider added" as const;
 const PROVIDER_REMOVED = "Tenant provider removed" as const;
 
 const LOW_BALANCE_THRESHOLD_NANOS = BigInt(NANOS_PER_USD);
 
-
 interface ProviderResponse {
   readonly mode?: string;
   readonly provider?: string;
   readonly model?: string;
   readonly context_cap_tokens?: number;
-  readonly secret_ref?: string | null;
+  readonly secret_ref?: string;
   readonly workspace_id?: string;
-  readonly synthesised_default?: boolean;
-  readonly error?: string;
+  readonly platform_default_available: boolean;
 }
 
 interface BillingResponse {
@@ -102,23 +99,7 @@ export const tenantProviderShowEffect: Effect.Effect<
     return;
   }
 
-  // The handler surfaces resolver failures via an `error` field — surface
-  // it before the table so the operator sees the broken state immediately.
-  if (isString(res.error) && res.error.length > 0) {
-    const ref = res.secret_ref ?? "(unknown)";
-    const msg =
-      res.error === "credential_missing"
-        ? `⚠ Secret ${ref} is missing from vault — re-add under the same name OR run 'agentsfleet models reset'.`
-        : `⚠ Provider resolver error: ${res.error} (secret_ref=${ref})`;
-    yield* output.error(msg);
-  }
-
   yield* renderProviderTable(res);
-
-  if (res.synthesised_default === true) {
-    yield* output.info("");
-    yield* output.info("(this is the platform default — no tenant_providers row)");
-  }
 });
 
 export const tenantProviderAddEffectFromArgs = (

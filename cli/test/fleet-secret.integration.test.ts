@@ -11,7 +11,7 @@ import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.t
 
 const WS_ID = "ws_cred_ext_test";
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_cred_ext" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 const run = (routes: MockRoutes, args: ReadonlyArray<string>) =>
   authedScope(() =>

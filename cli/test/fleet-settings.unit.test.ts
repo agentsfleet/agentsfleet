@@ -32,6 +32,21 @@ const sent = (calls: ReadonlyArray<MockCall>) => calls.map((call) => `${call.met
 const patchOf = (calls: ReadonlyArray<MockCall>) => calls.find((call) => call.method === "PATCH");
 
 describe("fleet model use", () => {
+  test("saves a valid preference without promising that this model supports it", async () => {
+    const result = await run(["fleet", "model", "use", FLEET.id, "owner/fast", "--effort", "max"],
+      patched({ model_ref: "owner/fast", reasoning_effort: "max" }));
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("Requested effort · Max");
+    expect(sent(result.calls)).toEqual([`GET ${FLEET_PATH}`, `PATCH ${FLEET_PATH}`]);
+  });
+
+  test("invalid effort spelling never sends a request", async () => {
+    const result = await run(["fleet", "model", "use", FLEET.id, "owner/fast", "--effort", "maxx"], {});
+    expect(result.code).not.toBe(0);
+    expect(result.err).toContain("maxx");
+    expect(result.calls).toEqual([]);
+  });
+
   test("patches model_ref under the read tag and names the model the fleet now runs on", async () => {
     const result = await run(["fleet", "model", "use", FLEET.id, "owner/fast"], patched({ model_ref: "owner/fast" }));
     expect(result.code).toBe(0);
@@ -80,9 +95,15 @@ describe("fleet model use", () => {
   });
 
   test("a stdout that is not a terminal gets the fleet the daemon answered as JSON", async () => {
-    const result = await run(["fleet", "model", "use", FLEET.id, "owner/fast"], patched({ model_ref: "owner/fast" }), false);
+    const result = await run(["fleet", "model", "use", FLEET.id, "owner/fast", "--effort", "high"],
+      patched({ model_ref: "owner/fast", reasoning_effort: "high" }), false);
     expect(result.code).toBe(0);
-    expect(JSON.parse(result.out)).toMatchObject({ id: FLEET.id, model_ref: "owner/fast", etag: '"fleet-2"' });
+    expect(JSON.parse(patchOf(result.calls)?.body ?? "{}")).toEqual({ model_ref: "owner/fast", reasoning_effort: "high" });
+    expect(JSON.parse(result.out)).toMatchObject({ id: FLEET.id, model_ref: "owner/fast", reasoning_effort: "high", etag: '"fleet-2"' });
+    const reset = await run(["fleet", "model", "use", FLEET.id, "owner/fast", "--effort", "default"], patched({ model_ref: "owner/fast" }));
+    expect(reset.code).toBe(0);
+    expect(reset.out).toContain("Requested effort · Model default");
+    expect(JSON.parse(patchOf(reset.calls)?.body ?? "{}")).toEqual({ model_ref: "owner/fast", reasoning_effort: "default" });
   });
 
   test.each([["an empty reference", ""], ["a blank reference", "  "]] as const)("%s is a usage error with no request", async (_case, ref) => {

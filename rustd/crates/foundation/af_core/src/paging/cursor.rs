@@ -1,13 +1,4 @@
-//! The keyset boundary itself — its two forms, and the string a client holds.
-//!
-//! Split from `paging.rs` at the file cap, along the line that file's own
-//! header draws: the wire form of a cursor is a DATA FORMAT a client holds
-//! across deploys. That is a promise of its own, and it lives in a file of its
-//! own — while `paging.rs` keeps what a REQUEST is parsed into, which is a
-//! different job that merely holds one of these.
-//!
-//! Re-exported from the parent, so `af_core::paging::Cursor` is still where
-//! every caller finds it.
+//! Both cursor forms must remain readable across deployments.
 
 use std::fmt::{self, Display, Formatter};
 

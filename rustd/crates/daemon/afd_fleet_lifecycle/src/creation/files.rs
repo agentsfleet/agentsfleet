@@ -50,6 +50,7 @@ impl Creations {
         let digest = replay::digest(&(
             &request.message,
             &request.model_ref,
+            request.reasoning_effort,
             &request.name,
             true,
             &canonical_repos,
@@ -90,6 +91,7 @@ impl Creations {
         let digest = replay::digest(&(
             &request.message,
             &request.model_ref,
+            request.reasoning_effort,
             &request.name,
             true,
             &canonical_repos,
@@ -215,6 +217,7 @@ impl Creations {
             &person,
             &name,
             model.as_ref(),
+            request.reasoning_effort,
         )
         .await?;
         if !inserted {

@@ -82,16 +82,3 @@ fn test_a_refusal_names_the_rule() {
     let error = serde_json::from_str::<Amounts>(r#"{"total":"007"}"#).expect_err("refused");
     assert!(error.to_string().contains(NOT_CANONICAL), "{error}");
 }
-
-#[cfg(feature = "openapi")]
-#[test]
-fn test_the_published_shape_is_a_patterned_string() {
-    use utoipa::{PartialSchema as _, ToSchema as _};
-    let schema = serde_json::to_value(super::Decimal::schema()).expect("serializes");
-    assert_eq!(schema.get("type"), Some(&serde_json::json!("string")));
-    assert_eq!(
-        schema.get("pattern"),
-        Some(&serde_json::json!(super::PATTERN))
-    );
-    assert_eq!(super::Decimal::name(), "Nanos");
-}

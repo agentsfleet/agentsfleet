@@ -12,6 +12,7 @@ CREATE TABLE fleet.fleets (
     name                        TEXT    NOT NULL,
     status                      TEXT    NOT NULL,
     tenant_model_id             UUID,
+    reasoning_effort            TEXT,
     http_egress                 TEXT    NOT NULL,
     package_domains             BOOLEAN NOT NULL,
     required_tags               TEXT[]  NOT NULL,

@@ -12,6 +12,7 @@ import { postSteer, type SteerResult } from "@/lib/api/fleet-steer";
 import { messageFiles, sameFiles } from "@/lib/api/message-files";
 import { STEER_DISPOSITION, type SteerAccepted } from "@/lib/api/fleets-types";
 import { ACTOR } from "@/lib/turns/turn-summary";
+import { RetrySourceSchema, type RetrySource } from "@/lib/streaming/pending-sends-storage";
 import { mintOperationId } from "@/lib/streaming/operation-id";
 import { ERROR_CODE, UPLOAD_UNAVAILABLE } from "@/lib/errors";
 import { SEND_MARK, sendMarks } from "@/lib/streaming/send-marks";
@@ -92,7 +93,9 @@ export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): Mes
     // Transcript retries never submitted the draft. They get a fresh operation
     // and cannot displace even an in-flight composer send's recovery.
     const original = msg.metadata.custom[RETRIED_REQUEST];
-    const send = original ? undefined : ++sends.current;
+    const retry = original === undefined ? undefined : RetrySourceSchema.safeParse(original);
+    if (retry && !retry.success) throw new MessageNotSentError();
+    const send = retry ? undefined : ++sends.current;
     const text = extractMessageText(msg);
     const files = messageFiles(msg);
     const retriedUploads = readRetriedUploads(msg);
@@ -104,7 +107,7 @@ export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): Mes
     if (operationId === null) throw new MessageNotSentError();
     restored?.restoreRoute?.();
     if (restored?.spent) dismiss(restored.operationId);
-    if (await deliver(operationId, text, files, typeof original === "string" ? original : undefined, retriedUploads)) return;
+    if (await deliver(operationId, text, files, retry?.data, retriedUploads)) return;
     // Only the latest refusal returns to the draft. Retyping older words starts a fresh operation.
     if (sends.current === send) remember(operationId, text, files);
     throw new MessageNotSentError();
@@ -121,7 +124,7 @@ export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): Mes
     if (spent) dismiss(operationId);
     else forget(operationId);
     const retriedUploads = entry.uploadIds?.length ? { ids: entry.uploadIds, uploads: [] } : undefined;
-    void deliver(sendAs, entry.text, files, undefined, retriedUploads);
+    void deliver(sendAs, entry.text, files, entry.retry, retriedUploads);
   }, [deliver, writers, forget, heldFilesFor, dismiss]);
 
   return useMemo(
@@ -156,13 +159,13 @@ function useFileDelivery(ctx: DeliveryCtx) {
       return {owner: writers, sends};
     });
   }, [writers]);
-  const deliver = useCallback(async (id: string, text: string, files?: readonly File[], original?: string, retriedUploads?: RetriedUploads) => {
-    if (!files?.length) return send(id, text, undefined, original, retriedUploads);
+  const deliver = useCallback(async (id: string, text: string, files?: readonly File[], retry?: RetrySource, retriedUploads?: RetriedUploads) => {
+    if (!files?.length) return send(id, text, undefined, retry, retriedUploads);
     setHeld(previous => {
       const sends = new Map(previous?.owner === writers ? previous.sends : NO_FILES);
       return {owner: writers, sends: sends.set(id, files)};
     });
-    const accepted = await send(id, text, files);
+    const accepted = await send(id, text, files, retry);
     if (accepted) releaseFiles(id);
     return accepted;
   }, [writers, send, releaseFiles]);
@@ -228,13 +231,14 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
   const { workspaceId, fleetId, fleetName, sentAs, appendOptimistic, discardOptimistic, writers } = ctx;
   const acknowledged = useAcknowledgement(ctx);
   return useCallback(
-    (operationId: string, text: string, files?: readonly File[], original?: string, retriedUploads?: RetriedUploads): Promise<boolean> => {
+    (operationId: string, text: string, files?: readonly File[], retry?: RetrySource, retriedUploads?: RetriedUploads): Promise<boolean> => {
       const uploadIds = retriedUploads?.ids;
       // A document lost before acknowledgement leaves a recoverable send.
       writers.begin({
         operationId, text, submittedAtMs: Date.now(),
         ...(files?.length ? {hasFiles: true} : {}),
         ...(uploadIds ? {uploadIds: [...uploadIds]} : {}),
+        ...(retry ? {retry} : {}),
       });
       sendMarks.mark(SEND_MARK.SEND, operationId);
       const optimisticUploads = files?.length
@@ -260,16 +264,20 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
       const send = async (): Promise<boolean> => {
         if (signal.aborted) return unsent();
         dispatched = true;
-        const route = await answerOf(signal, () => routeOf(text, { workspaceId, fleetId, fleetName }, operationId, signal, Boolean(files?.length || uploadIds)));
+        // The recipient has already consumed the first @name. Never route its body again.
+        const route = retry ? {ok: true as const, fleetId, fleetName, words: text}
+          : await answerOf(signal, () => routeOf(text, { workspaceId, fleetId, fleetName }, operationId, signal, Boolean(files?.length || uploadIds)));
         if (route === null) return ended(PENDING_SEND_STATE.UNKNOWN);
         if (!route.ok) return ended(route.outcome, route.detail);
+        const replyToFleetId = route.fleetId === fleetId ? retry?.replyToFleetId : fleetId;
+        const target = replyToFleetId ? {fleetId: route.fleetId, replyToFleetId, openFleetId: fleetId} : fleetId;
         const result = await answerOf(signal, () => (files?.length
-          ? postSteer(workspaceId, route.fleetId, route.words, operationId, signal, files)
+          ? postSteer(workspaceId, target, route.words, operationId, signal, files)
           : uploadIds
-            ? postSteer(workspaceId, route.fleetId, route.words, operationId, signal, undefined, uploadIds)
-            : postSteer(workspaceId, route.fleetId, route.words, operationId, signal)));
+            ? postSteer(workspaceId, target, route.words, operationId, signal, undefined, uploadIds)
+            : postSteer(workspaceId, target, route.words, operationId, signal)));
         if (result === null) return ended(PENDING_SEND_STATE.UNKNOWN);
-        if (result.ok) return acknowledged(operationId, tempId, result.data, route, original);
+        if (result.ok) return acknowledged(operationId, tempId, result.data, route, retry?.turnId);
         return ended(outcomeOf(result), refusedFor(result, files));
       };
       const slot = enqueue(`${workspaceId}:${fleetId}`, send);

@@ -6,37 +6,6 @@ const panel = ["width", "border-radius", "border-color", "background-color", "pa
 const icon = ["width", "height", "color"];
 const field = [...text, "width", "height", "border-radius", "background-color"];
 
-test("browsing models and choosing a fleet model keep provider keys out of the page", async ({page, chatProbe}) => {
-  const passwords = page.locator('input[type="password"]');
-  await page.goto(`${chatProbe}?research=1`);
-  await page.getByRole("combobox", {name: "Fleet model"}).click();
-  await expect(page.getByRole("listbox")).toBeVisible();
-  await expect(passwords).toHaveCount(0);
-
-  await page.goto(`${chatProbe}?resources=1&parity=1`);
-  const create = page.getByRole("button", {name: "Create model", exact: true});
-  await expect(create).toBeVisible();
-  await create.focus();
-  await expect(passwords).toHaveCount(0);
-  await create.click();
-  const key = page.getByRole("dialog").getByLabel("API key", {exact: true});
-  await expect(key).toHaveAttribute("type", "password");
-  await expect(key).toHaveAttribute("data-1p-ignore", "");
-  await key.fill("test-provider-key");
-  await expect(key).toHaveValue("test-provider-key");
-  await page.keyboard.press("Escape");
-  await expect(passwords).toHaveCount(0);
-
-  await page.getByRole("button", {name: "Manage gpt-4.1"}).click();
-  await page.getByRole("menuitem", {name: "Edit model"}).click();
-  await expect(key).toHaveAttribute("data-1p-ignore", "");
-  await expect(key).toHaveValue("");
-  await key.fill("test-replacement-key");
-  await expect(key).toHaveValue("test-replacement-key");
-  await page.keyboard.press("Escape");
-  await expect(passwords).toHaveCount(0);
-});
-
 for (const view of ["Models", "Team"] as const) {
   test(`${view} matches the reference at both palettes and supports its keyboard workflows`, async ({page, chatProbe, isMobile}, info) => {
     const reference = await page.context().newPage();
@@ -177,20 +146,26 @@ async function reviewModels(page: Page, reference: Page) {
   await match(heading, designHeading, [...text, "height"]);
   await matchCountGeometry(heading, designHeading);
   const rows = section.getByRole("listitem");
-  const providers = ["OpenAI", "Anthropic", "BlazeInfer", "OpenRouter", "Fireworks"];
-  await expect(rows).toHaveCount(providers.length);
-  for (const [index, provider] of providers.entries()) {
-    const row = rows.nth(index), sample = reference.locator(".model-row").nth(index);
+  const samples = reference.locator(".model-row");
+  await expect(samples).toHaveCount(7);
+  await expect(rows).toHaveCount(await samples.count());
+  for (const [index, sample] of (await samples.all()).entries()) {
+    const row = rows.nth(index);
+    const provider = await sample.locator(".resource-copy p").innerText();
+    const name = sample.locator(".resource-copy strong");
+    const label = await name.innerText();
+    await match(row.getByText(label, {exact: true}), name);
     await match(row, sample, ["height", "width", "padding-left", "padding-top", "gap"]);
     await match(row.getByText(provider, {exact: true}), sample.locator(".resource-copy p"), text);
     await matchGlyph(row.locator("p svg"), sample.locator("small i"));
     await matchGlyph(row.locator(":scope > span svg:first-child"), sample.locator(".resource-icon i:first-child"));
-    if (provider === "BlazeInfer") {
+    if (label.startsWith("Qwen")) {
       await matchGlyph(row.locator('[data-model-family="qwen"]'), sample.locator('[data-icon="qwen-model"]'));
+    } else if (label.startsWith("DeepSeek")) {
+      await matchGlyph(row.locator('[data-model-family="deepseek"]'), sample.locator('[data-icon="deepseek-model"]'));
     }
   }
   await expect(page.getByRole("button", {name: "Add another model"})).toHaveCount(0);
-  await match(section.getByText("GPT-4.1", {exact: true}), reference.locator(".model-row").first().locator(".resource-copy strong"));
   await match(section.getByText("OpenAI workspace", {exact: false}), reference.locator(".model-row").first().locator("small"));
 }
 

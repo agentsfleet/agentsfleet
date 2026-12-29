@@ -1,4 +1,4 @@
-import { filterAuthenticationEvent, isSensitiveAuthUrl, onAuthenticationRoute, stripUrlQueryAndHash } from "./auth-privacy";
+import { filterAuthenticationEvent, isPlainRecord, isSensitiveAuthUrl, onAuthenticationRoute, stripUrlQueryAndHash } from "./auth-privacy";
 import { EVENTS } from "./events";
 
 const STRIPPED_EVENT_KEYS: ReadonlySet<string> = new Set([
@@ -68,10 +68,6 @@ export function sanitizeOutgoingEvent<T>(event: T): T | null {
     delete event.$set_once;
   }
   return filterAuthenticationEvent(event);
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function shouldStripKey(key: string): boolean {

@@ -213,3 +213,58 @@ async fn a_replica_drain_ends_a_waiting_pass_without_waiting_for_it() -> TestRes
     );
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn idle_connection_with_heartbeat_expiry_skips_lapse_and_handoff() -> TestResult {
+    for mode in ["drain", "superseded", "normal"] {
+        let wake = Wake::default();
+        let gateway = gateway(&wake)?;
+        let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
+        *handle.heartbeat_expires_at.lock() = Some(clock::after(NOW, Duration::from_secs(10)));
+        match mode {
+            "drain" => handle.drain.cancel(),
+            "superseded" => handle.supersede(),
+            _ => {}
+        }
+        let cache = RunCache::default();
+        let mut generations = wake.generations();
+        generations.borrow_and_update();
+
+        depart(&gateway, &handle, &cache);
+        if mode != "normal" {
+            assert_eq!(
+                gateway.in_flight(),
+                0,
+                "idle {mode} departure must not arm expiry_reaper"
+            );
+        }
+        advance(Duration::from_secs(600)).await;
+        assert!(
+            !requested(&mut generations)?,
+            "idle {mode} departure must not schedule a lapse recheck"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_run_departure_picks_earlier_connection_heartbeat_expiry() -> TestResult {
+    let wake = Wake::default();
+    let gateway = gateway(&wake)?;
+    let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
+    *handle.heartbeat_expires_at.lock() = Some(clock::after(NOW, Duration::from_secs(7)));
+    let cache = RunCache::default();
+    hold(&cache, 3, Duration::from_secs(20))?;
+    let mut generations = wake.generations();
+    generations.borrow_and_update();
+
+    depart(&gateway, &handle, &cache);
+    advance(Duration::from_millis(6_999)).await;
+    assert!(!requested(&mut generations)?);
+    advance(ONE_MILLISECOND).await;
+    assert!(
+        requested(&mut generations)?,
+        "departure must honor min(run_expiry, conn_heartbeat_expiry)"
+    );
+    Ok(())
+}

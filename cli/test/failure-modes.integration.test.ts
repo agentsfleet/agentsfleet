@@ -27,7 +27,7 @@ const FLEET_ID = "01900000-0000-7000-8000-000000fa17e2";
 // auth-service 503 is surfaced); a non-TTY login is refused before any fetch.
 const ttyStdin = { isTTY: true } as unknown as NodeJS.ReadableStream;
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_fail" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 function errorEnvelope(
   code: string,

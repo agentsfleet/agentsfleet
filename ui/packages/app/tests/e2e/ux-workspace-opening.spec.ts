@@ -11,12 +11,10 @@ function prototype(route: string): string {
 const CLOCK = new Date("2026-12-25T00:00:00Z");
 
 test("the Workspace animation opens from the permanent preview navigation in a new tab", async ({context, page, isMobile}) => {
-  await page.goto(prototype("review"));
-  const walkthrough = page.getByRole("navigation", {name: "Night Watch walkthrough"});
-  const review = page.getByRole("link", {name: "Review Night Watch"});
-  await walkthrough.getByRole("link", {name: "Terminal", exact: true}).click();
-  await expect(page.getByRole("region", {name: "Orbit game"})).toBeVisible();
+  await page.goto(prototype("empty"));
   const navigation = page.getByRole("navigation", {name: "Review views"});
+  await navigation.getByRole("button", {name: "Terminal", exact: true}).click();
+  await expect(page.getByRole("region", {name: "Orbit game"})).toBeVisible();
   const views = await navigation.locator("button, a").allTextContents();
   expect(views[views.indexOf("App loading") + 1]).toBe("Workspace animation");
   const [animation] = await Promise.all([
@@ -36,16 +34,9 @@ test("the Workspace animation opens from the permanent preview navigation in a n
   await animation.emulateMedia({reducedMotion: "reduce"});
   await expect(replay).toBeHidden();
   await animation.close();
-  await review.click();
-  const [connection] = await Promise.all([
-    context.waitForEvent("page"),
-    walkthrough.getByRole("link", {name: "App connection recovery"}).click(),
-  ]);
-  await expect(connection).toHaveURL(prototype("app-connection"));
-  await expect(connection.getByRole("heading", {name: "App connection recovery"})).toBeFocused();
-  await expect(page).toHaveURL(prototype("review"));
-  await connection.close();
-  await walkthrough.getByRole("link", {name: "Compact Summary"}).click();
+  await page.goto(prototype("app-connection"));
+  await expect(page.getByRole("heading", {name: "App connection recovery"})).toBeFocused();
+  await page.goto(prototype("compact-summary"));
   await expect(page).toHaveURL(prototype("compact-summary"));
   const landscape = page.locator("#fleet-summary .watch-sky");
   await expect(landscape).toBeInViewport({ratio: 1});
@@ -89,6 +80,20 @@ test("Tool walkthrough presents a task run and themed code samples in both theme
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     await expect(inline).toHaveCSS("color", ink);
     await expect(fence).toHaveCSS("background-color", background);
+  }
+});
+
+test("delayed setup promises email only in the reported preview", async ({page}) => {
+  for (const state of ["waiting", "reported"]) {
+    const url = new URL(prototype("workspace-setup"));
+    url.searchParams.set("setup", state);
+    await page.goto(url.href);
+    const card = page.getByRole("region", {name: "Setting up your workspace"});
+    await expect(card.getByRole("status")).toHaveText("This is taking longer than usual");
+    await expect(card.getByText(/We’ll email you/)).toHaveCount(state === "reported" ? 1 : 0);
+    await expect(card.getByRole("link", {name: "Discord"})).toHaveAttribute("href", "https://discord.gg/H9hH2nqQjh");
+    await card.getByRole("button", {name: "Check again"}).click();
+    await expect(page.locator("#message")).toBeFocused();
   }
 });
 
@@ -156,8 +161,7 @@ test("the retry countdown recovers automatically and Retry now skips the wait", 
   await page.emulateMedia({reducedMotion: "no-preference"});
   await page.clock.install({time: CLOCK});
   await page.clock.pauseAt(new Date(CLOCK.valueOf() + 1_000));
-  await page.goto(prototype("review"));
-  await page.getByRole("link", {name: "Error screen", exact: true}).click();
+  await page.goto(prototype("workspace-retry"));
   await expect(page).toHaveURL(prototype("workspace-retry"));
   const countdown = page.getByRole("status").filter({hasText: /^Retrying in /});
   await expect(countdown).toHaveText("Retrying in 2s · attempt 2");

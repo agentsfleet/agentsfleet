@@ -239,15 +239,17 @@ test("repository picker stays anchored through first load, filtering, selection 
   await page.evaluate(() => document.fonts.ready);
   await checkTriggerSpace(page);
   const original = await watchComposer(page);
-  await trigger.click();
-  await expect(dialog.getByText("Loading repositories…")).toBeVisible();
+  await expect(trigger).toBeDisabled();
+  await expect(dialog).toHaveCount(0);
   await capture("loading");
   await expect(draft).not.toHaveAttribute("data-disappeared", "true");
+  first.resolve();
+  await trigger.click();
   await expect(search).toBeFocused();
-  await expect(done).toBeDisabled();
+  await expect(done).toBeEnabled();
   const loading = await geometry();
   await search.fill("platform");
-  first.resolve();
+  expect(requests).toBe(1);
   await expect(item).toBeVisible();
   await expect(search).toBeFocused();
   expect(await geometry()).toEqual(loading);
@@ -283,7 +285,7 @@ function pickerControls(page: Page, isMobile: boolean) {
   };
   const item = dialog.getByRole("checkbox", {name: "agentsfleet/platform-images"});
   const geometry = async () => Promise.all([dialog, search, done, draft].map(node => node.boundingBox()));
-  return {trigger, item, dialog, draft, done, search, capture, geometry};
+  return {trigger, item, dialog, draft, done, search, capture, geometry, isMobile};
 }
 
 async function watchComposer(page: Page) {
@@ -320,7 +322,10 @@ async function checkReopening(page: Page, picker: Picker, resolve: () => void, l
   await trigger.press("Enter");
   await expect(item).toBeChecked();
   const overlay = page.locator('div[data-state="open"]:has(+ [role="dialog"])');
-  await overlay.click({position: {x: 4, y: 4}});
+  const position = {x: 4, y: 4};
+  if (picker.isMobile) await overlay.tap({position});
+  else await overlay.click({position});
+  await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", {name: "Configure branches"})).toBeFocused();

@@ -11,91 +11,81 @@ vault_prod="${VAULT_PROD:-ZMB_CD_PROD}"
 
 missing=0
 
-# The read-through cache, as three parallel lists rather than two associative
-# arrays: bash 3.2 has no `declare -A`, and the gate reads a few dozen refs, so
-# a linear scan is invisible next to the `op read` it exists to avoid. Status
-# is kept beside the value because a ref that FAILED must not be retried on
-# every later question about it — a wrong credential and an unreadable one are
-# both answered once.
-OP_CACHE_REFS=()
-OP_CACHE_VALUES=()
-OP_CACHE_STATUSES=()
+if ! command -v jq >/dev/null 2>&1; then
+  echo "❌ missing required command: jq" >&2
+  exit 1
+fi
 
-# The cache slot holding `$1`, or nothing when it has never been read.
-op_cache_index() {
+# Parent-shell per-item cache (bash 3.2 parallel arrays; no `$(...)` subshells
+# so cached `op item get` payloads survive across check_ref/check_distinct/port).
+OP_ITEM_KEYS=()
+OP_ITEM_JSONS=()
+OP_ITEM_STATUSES=()
+OP_ITEM_JSON=""
+OP_READ_VALUE=""
+OP_CACHE_INDEX=-1
+
+op_item_cache_find() {
   local wanted="$1" index=0
-  while [ "$index" -lt "${#OP_CACHE_REFS[@]}" ]; do
-    if [ "${OP_CACHE_REFS[index]}" = "$wanted" ]; then
-      printf '%s' "$index"
-      return 0
-    fi
+  OP_CACHE_INDEX=-1
+  while [ "$index" -lt "${#OP_ITEM_KEYS[@]}" ]; do
+    if [ "${OP_ITEM_KEYS[index]}" = "$wanted" ]; then OP_CACHE_INDEX="$index"; return 0; fi
     index=$((index + 1))
   done
   return 1
 }
 
-# Files `$2`/`$3` under `$1`, replacing an earlier answer for the same ref.
-op_cache_put() {
-  local ref="$1" status="$2" value="$3" index
-  if index="$(op_cache_index "$ref")"; then
-    OP_CACHE_STATUSES[index]="$status"
-    OP_CACHE_VALUES[index]="$value"
-    return 0
+op_item_cache_put() {
+  if op_item_cache_find "$1"; then
+    OP_ITEM_STATUSES[OP_CACHE_INDEX]="$2"; OP_ITEM_JSONS[OP_CACHE_INDEX]="$3"; return 0
   fi
-  OP_CACHE_REFS+=("$ref")
-  OP_CACHE_STATUSES+=("$status")
-  OP_CACHE_VALUES+=("$value")
+  OP_ITEM_KEYS+=("$1"); OP_ITEM_STATUSES+=("$2"); OP_ITEM_JSONS+=("$3")
 }
 
 case "$stage" in
   bootstrap|deployment) ;;
-  *)
-    echo "Unknown STAGE: $stage (supported: bootstrap, deployment)" >&2
-    exit 2
-    ;;
+  *) echo "Unknown STAGE: $stage (supported: bootstrap, deployment)" >&2; exit 2 ;;
 esac
 
-op_read_with_retry() {
-  local ref="$1" cached
-  if cached="$(op_cache_index "$ref")"; then
-    if [ "${OP_CACHE_STATUSES[cached]}" = "ok" ]; then
-      printf '%s' "${OP_CACHE_VALUES[cached]}"
-      return 0
-    fi
-    return 1
+op_fetch_item() {
+  local vault="$1" item="$2" key="$1/$2"
+  OP_ITEM_JSON=""
+  if op_item_cache_find "$key"; then
+    [ "${OP_ITEM_STATUSES[OP_CACHE_INDEX]}" = "ok" ] || return 1
+    OP_ITEM_JSON="${OP_ITEM_JSONS[OP_CACHE_INDEX]}"; return 0
   fi
-
-  local attempts="${OP_READ_RETRIES:-2}"
-  local delay_s="${OP_READ_BASE_DELAY_SECONDS:-1}"
-  local min_interval_s="${OP_READ_MIN_INTERVAL_SECONDS:-0.2}"
-  local value=""
-
-  for attempt in $(seq 1 "$attempts"); do
-    # A 0-duration sleep has no observable effect but still forks a process —
-    # tests set OP_READ_MIN_INTERVAL_SECONDS=0 precisely to disable the pacing
-    # delay, and paid a fork per ref-check anyway. Skip the fork when the
-    # delay is a literal no-op; production's real 0.2s default is unaffected.
+  local attempts="${OP_READ_RETRIES:-4}" delay_s="${OP_READ_BASE_DELAY_SECONDS:-2}"
+  local min_interval_s="${OP_READ_MIN_INTERVAL_SECONDS:-0.2}" attempt=1 payload=""
+  while [ "$attempt" -le "$attempts" ]; do
     [ "$min_interval_s" = "0" ] || sleep "$min_interval_s"
-    if value="$(op read "$ref" 2>/dev/null)"; then
-      op_cache_put "$ref" ok "$value"
-      printf '%s' "$value"
-      return 0
+    if payload="$(op item get "$item" --vault "$vault" --format json --reveal 2>/dev/null)" && [ -n "$payload" ]; then
+      op_item_cache_put "$key" ok "$payload"; OP_ITEM_JSON="$payload"; return 0
     fi
-
-    if [ "$attempt" -lt "$attempts" ]; then
-      sleep "$delay_s"
-    fi
+    if [ "$attempt" -lt "$attempts" ]; then sleep "$delay_s"; delay_s=$((delay_s * 2)); fi
+    attempt=$((attempt + 1))
   done
+  op_item_cache_put "$key" err ""; return 1
+}
 
-  op_cache_put "$ref" err ""
-  return 1
+op_read_ref() {
+  local ref="$1" rest vault item field
+  OP_READ_VALUE=""
+  rest="${ref#op://}"; vault="${rest%%/*}"; rest="${rest#*/}"; item="${rest%%/*}"; field="${rest#*/}"
+  [ -n "$vault" ] && [ -n "$item" ] && [ -n "$field" ] && [ "$ref" != "$rest" ] || return 1
+  op_fetch_item "$vault" "$item" || return 1
+  OP_READ_VALUE="$(printf '%s' "$OP_ITEM_JSON" | jq -er --arg f "$field" '
+    ((.fields // []) | map(select(.label == $f))) as $lbl |
+    if ($lbl | length) == 1 then $lbl[0].value // empty
+    else ((.fields // []) | map(select(.id == $f))) as $id |
+      if ($id | length) == 1 then $id[0].value // empty else empty end
+    end' 2>/dev/null || true)"
+  [ -n "$OP_READ_VALUE" ]
 }
 
 check_ref() {
   local ref="$1"
-  local value
-  value="$(op_read_with_retry "$ref" || true)"
-  if [ -z "$value" ]; then
+  op_read_ref "$ref" || true
+  if [ -z "$OP_READ_VALUE" ]; then
     echo "✗ MISSING: $ref"
     missing=$((missing + 1))
   else
@@ -105,12 +95,11 @@ check_ref() {
 
 check_url_ref() {
   local ref="$1"
-  local value
-  value="$(op_read_with_retry "$ref" || true)"
-  if [ -z "$value" ]; then
+  op_read_ref "$ref" || true
+  if [ -z "$OP_READ_VALUE" ]; then
     echo "✗ MISSING: $ref"
     missing=$((missing + 1))
-  elif ! echo "$value" | grep -qE '^https://[^[:space:]]+$'; then
+  elif ! printf '%s\n' "$OP_READ_VALUE" | grep -qE '^https://[^[:space:]]+$'; then
     echo "✗ INVALID URL: $ref"
     missing=$((missing + 1))
   else
@@ -122,10 +111,12 @@ check_distinct() {
   local left_ref="$1"
   local right_ref="$2"
   local label="$3"
-
   local left right
-  left="$(op_read_with_retry "$left_ref" || true)"
-  right="$(op_read_with_retry "$right_ref" || true)"
+
+  op_read_ref "$left_ref" || true
+  left="$OP_READ_VALUE"
+  op_read_ref "$right_ref" || true
+  right="$OP_READ_VALUE"
 
   if [ -z "$left" ] || [ -z "$right" ]; then
     return
@@ -152,12 +143,12 @@ check_port_ref() {
   local ref="$1"
   local expected="$2"
   local label="$3"
-  local value port
-  value="$(op_read_with_retry "$ref" || true)"
+  local port
+  op_read_ref "$ref" || true
   # An absent string was already counted by check_ref; counting it twice would
   # report one missing field as two failures.
-  [ -n "$value" ] || return 0
-  port="$(printf '%s' "$value" |
+  [ -n "$OP_READ_VALUE" ] || return 0
+  port="$(printf '%s' "$OP_READ_VALUE" |
     sed -nE 's#^postgres(ql)?://[^@/]*@[^/?]*:([0-9]+)(/.*)?$#\2#p')"
   if [ "$port" = "$expected" ]; then
     echo "✓ port $expected: $label"

@@ -51,6 +51,7 @@ async fn timed(model: &Connected) -> (Vec<crate::Result<Chunk>>, Duration) {
     let started = tokio::time::Instant::now();
     let messages = [Message::user("hello")];
     let asked = Request {
+        reasoning_effort: None,
         single_attempt: false,
         ..request(&messages)
     };

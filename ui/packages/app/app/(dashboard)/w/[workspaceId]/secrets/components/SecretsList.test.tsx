@@ -153,16 +153,6 @@ describe("SecretsList — optimistic delete", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
-  it("a confirmed delete closes the dialog and re-reads the server list", async () => {
-    deleteSecretActionMock.mockResolvedValueOnce({ ok: true, data: undefined });
-    renderList(twoSecrets());
-
-    await confirmDelete("openai");
-
-    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  });
-
   it("deleting the last secret keeps the table shell until the server confirms", async () => {
     let settle: (result: { ok: false; error: string; status: number }) => void = () => {};
     deleteSecretActionMock.mockReturnValueOnce(

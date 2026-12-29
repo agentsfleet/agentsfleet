@@ -1,19 +1,19 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
-# API resources: fleets, their access and the run verbs
+# Workspace and runner API routes
 
-Choose a route by caller. People manage a workspace or fleet. Runners act on a single assigned run.
+Choose the route by caller. A person manages a fleet through workspace routes.
+A runner can act only on a run it holds.
 
 ## What it is
 
-A person uses workspace routes, either directly or with an API key.
-A fleet's tools ask the runner to call routes that apply only to the current run.
-These calls are the run verbs.
+Use these prefixes to read the route examples.
+A run verb is a request the runner makes on behalf of a fleet, such as asking for access.
 
 | Prefix | Path | Caller |
 |---|---|---|
@@ -21,12 +21,17 @@ These calls are the run verbs.
 | `F` | `W/fleets/{fleet_id}` | a person or an API key |
 | `L` | `/v1/runners/me/runs/{run_id}` | a runner, for one run it holds |
 
-The daemon issues UUIDv7 identifiers. [OpenAPI](../../public/openapi.json) lists the [routes](../../rustd/crates/daemon/afd_http/src/route/).
-Request and response types live in `af_wire` and `afd_api_wire`.
+The daemon creates version 7 universally unique identifiers (UUIDv7).
+The [OpenAPI description](../../public/openapi.json) lists routes, request bodies, permissions and errors.
+
+Find request and response types in `af_wire` and `afd_api_wire`.
+The route definitions live in `rustd/crates/daemon/afd_http/src/route/`.
 
 ## Why it exists
 
-A fleet can request access during a run. Only a caller with `approval:resolve` can lift a restriction.
+Your first message creates a fleet.
+The fleet can add schedules and triggers and ask for access during a run.
+You can review its work, steer it, approve requests and remove access through workspace routes.
 
 ## How it behaves
 
@@ -45,7 +50,7 @@ Checkout repositories use `fleet:read` and `fleet:write`.
 
 ### Example: creating a fleet
 
-The example omits authorization headers. Without `model_ref`, the daemon uses the account’s selected model or the platform default.
+The example omits authorization headers. Without `model_ref`, the daemon uses the [account’s selected model](models.md) or the platform default.
 
 ```http
 POST /v1/workspaces/0199a801-1000-7000-8000-000000000001/fleets
@@ -95,11 +100,13 @@ Reusing the key with a different body returns `409 UZ-FLEET-004`.
 Retrying after someone deletes the fleet returns `410 UZ-FLEET-006` while the receipt is valid.
 
 Keep each text-only message between 1 and 1,048,576 characters (`af_validate::TEXT_MAX_CHARS`).
-When attaching files via `multipart/form-data`, or referencing existing fleet files via JSON `upload_ids` on `POST F/messages`, `message` may be empty.
+You can leave `message` empty if you attach files or pass existing `upload_ids` to `POST F/messages`.
 The daemon rejects longer messages with `UZ-REQ-004`.
 
 `POST W/fleets` and `POST F/messages` accept `application/json` or `multipart/form-data`.
-Multipart requests begin with a `request` JSON part carrying a Universally Unique Identifier version 7 (UUIDv7) `operation_id` bounded by `TEXT_BODY_BYTES_MAX`.
+
+Start a multipart body with a JSON `request` part containing a UUIDv7 `operation_id`.
+The entire part must fit within `TEXT_BODY_BYTES_MAX` bytes.
 Zero or more `file` parts follow, up to 20 MiB each (`413 UZ-REQ-002` on overflow).
 
 The daemon stores each file sequentially in private object storage before reading the next.
@@ -109,13 +116,13 @@ Deployments without object storage reject files with `503 UZ-AGT-028` while stil
 `GET F/turns/{turn_id}/uploads/{upload_id}/download` requires current `fleet:read` access.
 Use the upload ID from the same turn.
 
-For generated files, the settled turn supplies an optional `artifacts` array.
-Each entry carries `id`, `reference`, `size_bytes`, `sha256` `available` and transfer progress (`state`, `received_bytes`).
+For generated files, check the settled turn’s `artifacts` array.
+Each entry includes `id`, `reference`, `size_bytes`, `sha256`, `available` and transfer progress (`state`, `received_bytes`).
 
 Use `GET F/turns/{turn_id}/artifacts/{artifact_id}/download` with current `fleet:read` access.
 The reference matches a link in the answer. It is never a download parameter.
 
-The reference holds at most 2,668 bytes, what one Postgres index entry has room for.
+The Postgres index limits each reference to 2,668 bytes.
 The answer names each linked file whose path is longer, and says that it was not delivered.
 
 Both endpoints accept a single byte range, returning 206 or 416.
@@ -157,10 +164,10 @@ A schedule has a `next_run_at` value only when its `run_state` is `scheduled`.
 
 ### Fleet routes
 
-`public/openapi.json` lists each route's request body, required permissions and errors.
-
 `POST W/fleets` writes the fleet, its thread and its first turn in one transaction for text-only requests.
-File-carrying multipart creations run in three steps: fleet plus thread and receipt, sequential upload storage, then first turn admission.
+
+For a request with attachments, the daemon first saves the fleet, thread and retry receipt.
+It then stores the files one at a time before accepting the first turn.
 Retrying an interrupted creation with the same `operation_id` reuses the fleet and finishes the first turn.
 
 If no model is available, the daemon returns `409 UZ-FLEET-005` and saves nothing.
@@ -170,15 +177,25 @@ If no model is available, the daemon returns `409 UZ-FLEET-005` and saves nothin
 Approving or denying needs `approval:resolve`.
 The workspace also exposes `W/secrets`, `W/turns` and `W/turns/stream`.
 
-`PATCH F` needs `If-Match` and at least one field of `{status: "archived", name, model_ref, http_egress, package_domains}`.
-A model change writes one `model_changed` turn.
+Send `If-Match` with `PATCH F`.
+Include at least one of `status` (`"archived"`), `name`, `model_ref`, `reasoning_effort`, `http_egress` or `package_domains`.
 An archived fleet refuses the edit with `409 UZ-AGT-020`.
 
+Changing models records a `model_changed` turn and clears the previous effort unless you supply a new one.
+To clear the override without changing models, send `{"reasoning_effort":"default"}`.
+See [model settings](./models.md) for how the daemon handles an unavailable level.
+
 To keep the fleet's history, set `status` to `archived`.
+`DELETE F` requires `fleet:admin` and `If-Match`, even for an archived fleet.
 
-`DELETE F` cancels live work and removes the fleet, chat, files, settings and memory. [Billing records and settled runs survive](postgres_schemas.md#deletion-matrix).
-Deletion requires `fleet:admin` and `If-Match`.
+**Deletion is permanent.** The daemon removes the transcript, active runs, approvals, restrictions, repository settings, triggers and memory.
+[Settled runs and usage records remain](postgres_schemas.md#deletion-matrix).
 
+When you address another fleet, send `POST F/messages` to the recipient with the originating fleet's ID in `reply_to_fleet_id`.
+Both fleets must be active in the same workspace.
+The recipient's successful answer wakes the originating fleet.
+
+For a direct message, omit `reply_to_fleet_id`.
 A person's text can join the current chat run if it belongs to the same conversation and no earlier message blocks it.
 When `POST F/messages` returns `disposition: folded`, use `folded_into_turn_id` to find the turn that will answer.
 
@@ -186,14 +203,14 @@ A message with uploaded files keeps its own turn.
 New chat messages never join a durable task's run.
 If an earlier message belongs to a task, the new message waits in the queue.
 
-To retry `POST F/messages`, keep the sender, message and `operation_id` the same.
+To retry `POST F/messages`, keep the sender, message, files, `reply_to_fleet_id` and `operation_id` the same.
 Changing the sender or text under that key returns `409 UZ-AGT-016`.
 Omitting the key creates a new message on every request.
 
 `PATCH F/schedules/{id}` requires `If-Match` and returns `400` for an `override` body.
 After `DELETE F/triggers/{id}`, the trigger's webhook URL returns `404`.
 
-`POST F/access-restrictions` blocks an account app, workspace secret or remote server on one fleet.
+`POST F/access-restrictions` blocks a fleet from using an account app, a workspace secret tied to a host or an MCP server.
 `DELETE F/access-restrictions/{id}` lifts the restriction and atomically approves any open `access_restore` card.
 
 A live run [keeps the access it already has](./user_flow.md#access).
@@ -219,14 +236,14 @@ If the daemon refuses the request, the model receives a tool result in the form 
 | `L/schedules`, `L/schedules/{id}` and `L/schedules/{id}/runs` | Managed schedules and their run history |
 | `POST L/timers`, `GET L/timers` and `DELETE L/timers/{timer_id}` | The `schedule` tool creates, lists and cancels the fleet's own timers. |
 | `POST L/messages` | `message` posts a line to the current turn's thread. |
-| `POST L/steers` | `fleet_steer` sends work to another fleet in the workspace. A retry returns the original turn. |
+| `POST L/steers` | `fleet_steer` requires an intent. Admitted work returns a turn ID that retries reuse. An acknowledgment or unchanged exchange returns only a receipt. |
 | `GET L/fleets`, `GET L/fleets/{fleet_id}/turns` | `fleet_activity` reads other fleets' activity. |
 | `POST L/items` | The runner records finished calls directly. |
 | `POST L/durable_tasks/bindings` | `task_start`, `task_input` |
 
 When `POST L/access` opens an approval card, the run ends and waits for a decision, just as it would for a question.
 [Durable tasks](./durable_tasks.md) covers the other `L/durable_tasks/*` verbs for decisions, inputs, effects and checkpoints.
-The [runner protocol](./runner_protocol.md) handles streaming, host heartbeats, folded messages and reports outside HTTP.
+The [runner stream](./runner_protocol.md) carries host heartbeats, folded messages and reports over HTTP/3 or HTTP/2.
 
 ### Errors
 

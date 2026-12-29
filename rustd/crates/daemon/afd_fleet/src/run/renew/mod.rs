@@ -3,19 +3,20 @@
 //! Liveness belongs to the runner's single host-connection heartbeat
 //! (`runner.connections`), so active runs issue zero mid-run `UPDATE`s to
 //! `thread.runs` or `thread.threads`. Instead, runners stream each completed
-//! model request through [`RunService::record_usage_report`], which validates
-//! ownership and fencing, prices the lines, records them idempotently, and
-//! answers the highest recorded request sequence.
+//! model request through [`crate::run::pull::RunService::record_usage_report`],
+//! which validates ownership and fencing, prices the lines, records them
+//! idempotently, and answers the highest recorded request sequence.
+
+mod usage;
+mod usage_tx;
 
 use af_core::id::Uuid7;
-use af_wire::usage::RequestUsage;
-use jiff::Timestamp;
+use af_wire::usage::LineKind;
 
-use crate::error::{Result, query, run_cancelled, run_lost, run_not_found, stale_fence};
-use crate::run::pull::RunService;
+use crate::error::{Result, query};
 use crate::run::sql;
 use crate::run::store::Runs;
-use crate::run::usage::Pricing;
+use crate::run::usage::Slice;
 
 /// Statement name, for the context a query failure carries.
 const CONTEXT_LOAD: &str = "usage report run load";
@@ -59,6 +60,16 @@ pub struct Renewing {
     pub catalogue_version: Option<i64>,
 }
 
+struct UsageRead {
+    run: Renewing,
+    recorded_through: Option<u32>,
+}
+
+struct UsageWriteLoad {
+    run: Renewing,
+    slice: Option<Slice>,
+}
+
 impl Runs {
     /// The run `run_id` names, if it belongs to `runner_id`.
     ///
@@ -74,19 +85,34 @@ impl Runs {
         Self::load_for_renew_on(&mut connection, run_id, runner_id).await
     }
 
-    pub(crate) async fn load_for_usage(
-        &self,
+    async fn load_for_usage_read_on(
+        connection: &mut sqlx::PgConnection,
         run_id: &Uuid7,
         runner_id: &Uuid7,
-    ) -> Result<Option<Renewing>> {
-        let mut connection = self.pool().acquire().await?;
-        let found: Option<RunForRenew> = sqlx::query_as(sql::renew::SELECT_RUN_FOR_USAGE)
+    ) -> Result<Option<UsageRead>> {
+        let found: Option<RunForUsageRead> = sqlx::query_as(sql::renew::SELECT_RUN_FOR_USAGE)
             .bind(run_id)
             .bind(runner_id)
-            .fetch_optional(&mut *connection)
+            .bind(LineKind::Model.as_str())
+            .fetch_optional(connection)
             .await
             .map_err(query(CONTEXT_LOAD))?;
-        Ok(found.map(Renewing::from))
+        Ok(found.map(UsageRead::from))
+    }
+
+    async fn load_for_usage_write_on(
+        connection: &mut sqlx::PgConnection,
+        run_id: &Uuid7,
+        runner_id: &Uuid7,
+    ) -> Result<Option<UsageWriteLoad>> {
+        let found: Option<RunForUsageWrite> =
+            sqlx::query_as(sql::renew::SELECT_RUN_FOR_USAGE_WRITE)
+                .bind(run_id)
+                .bind(runner_id)
+                .fetch_optional(connection)
+                .await
+                .map_err(query(CONTEXT_LOAD))?;
+        Ok(found.map(UsageWriteLoad::from))
     }
 
     pub(crate) async fn load_for_renew_on(
@@ -126,6 +152,26 @@ struct RunForRenew {
     catalogue_version: Option<i64>,
 }
 
+/// [`sql::renew::SELECT_RUN_FOR_USAGE`]'s row for empty-line usage reports.
+#[derive(sqlx::FromRow)]
+struct RunForUsageRead {
+    #[sqlx(flatten)]
+    base: RunForRenew,
+    recorded_through: Option<i64>,
+}
+
+/// [`sql::renew::SELECT_RUN_FOR_USAGE_WRITE`]'s row for locked mid-run usage writes.
+#[derive(sqlx::FromRow)]
+struct RunForUsageWrite {
+    #[sqlx(flatten)]
+    base: RunForRenew,
+    slice_checked_at: jiff_sqlx::Timestamp,
+    started_at: jiff_sqlx::Timestamp,
+    fleet_name: Option<String>,
+    turn_id: Uuid7,
+    turn_exists: bool,
+}
+
 impl From<RunForRenew> for Renewing {
     fn from(row: RunForRenew) -> Self {
         Self {
@@ -150,114 +196,31 @@ impl From<RunForRenew> for Renewing {
     }
 }
 
-impl RunService {
-    /// Records completed model request lines for a live run without updating
-    /// `thread.runs` or `thread.threads`, answering the highest recorded model
-    /// request sequence.
-    ///
-    /// # Errors
-    /// Refuses unknown runs (`404`), stale fencing tokens (`409`), cancelled or
-    /// lost attempts, and exhausted tenant balances; known request lines are
-    /// recorded idempotently before cancellation or balance refusals are raised.
-    pub async fn record_usage_report(
-        &self,
-        runner_id: &Uuid7,
-        attempt_id: &Uuid7,
-        fencing_token: u64,
-        lines: &[RequestUsage],
-        now: Timestamp,
-    ) -> Result<Option<u32>> {
-        let Some(run) = self.runs.load_for_usage(attempt_id, runner_id).await? else {
-            return Err(run_not_found());
-        };
-        let presented_fence = i64::try_from(fencing_token).ok();
-        let attempt_matches = run
-            .live_attempt_id
-            .as_ref()
-            .is_none_or(|live| live == attempt_id);
-        if presented_fence != Some(run.run_fence)
-            || run.run_fence < run.live_fence
-            || !attempt_matches
-        {
-            return Err(stale_fence());
+impl From<RunForUsageRead> for UsageRead {
+    fn from(row: RunForUsageRead) -> Self {
+        Self {
+            run: Renewing::from(row.base),
+            recorded_through: row
+                .recorded_through
+                .map(|seq| u32::try_from(seq.max(0)).unwrap_or(u32::MAX)),
         }
-        let posture = Pricing::posture_of(&run.posture)?;
-        let (cached, pricing) = self.load_usage_pricing(&run, posture, attempt_id).await;
-        let subagent_lane_id =
-            (run.lane_type == af_core::lane::lane_type::SUBAGENT).then_some(&run.lane_id);
-        let (recorded_through, task_allowed, _spent_nanos) = self
-            .runs
-            .record_usage_lines(
-                runner_id,
-                attempt_id,
-                &pricing,
-                lines,
-                subagent_lane_id,
-                now,
-            )
-            .await?;
-        if !task_allowed {
-            self.runs.cancel_lane_tree_on_exhaustion(&run.lane_id).await;
-            return Err(run_lost());
-        }
-        if run.cancelled {
-            return Err(run_cancelled());
-        }
-        let connection_ok = self
-            .runs
-            .active_connection()
-            .is_none_or(|conn| run.host_connection_id.as_ref() == Some(conn));
-        if run.status != sql::RUN_STATUS_ACTIVE || !run.heartbeat_live || !connection_ok {
-            return Err(run_lost());
-        }
-        let estimate = match &cached {
-            Ok(pricing) => afd_billing::Accounts::estimate_from(pricing.book(), posture, now)
-                .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault))),
-            Err(fault) => Err(std::sync::Arc::clone(fault)),
-        };
-        if let Err(err) = self
-            .funds_cover_at(&run, attempt_id, attempt_id.as_str(), estimate)
-            .await
-        {
-            self.runs.cancel_lane_tree_on_exhaustion(&run.lane_id).await;
-            return Err(err);
-        }
-        Ok(recorded_through)
     }
+}
 
-    async fn load_usage_pricing(
-        &self,
-        run: &Renewing,
-        posture: afd_billing::rates::Posture,
-        attempt_id: &Uuid7,
-    ) -> (
-        Result<std::sync::Arc<Pricing>, std::sync::Arc<crate::Error>>,
-        std::sync::Arc<Pricing>,
-    ) {
-        let cached = self
-            .runs
-            .prices()
-            .try_get_or_load(
-                self.runs.pool(),
-                posture,
-                &run.provider,
-                &run.model,
-                run.catalogue_version,
-            )
-            .await;
-        let pricing = match &cached {
-            Ok(pricing) => std::sync::Arc::clone(pricing),
-            Err(_fault) => std::sync::Arc::new(
-                Pricing::load(
-                    self.runs.pool(),
-                    posture,
-                    &run.provider,
-                    &run.model,
-                    attempt_id.as_str(),
-                )
-                .await,
-            ),
-        };
-        (cached, pricing)
+impl From<RunForUsageWrite> for UsageWriteLoad {
+    fn from(row: RunForUsageWrite) -> Self {
+        let run = Renewing::from(row.base);
+        let slice = row.turn_exists.then(|| Slice {
+            runtime_seq: 0,
+            checked_at: row.slice_checked_at.to_jiff(),
+            started_at: row.started_at.to_jiff(),
+            runtime_ms: 0,
+            tenant_id: run.tenant_id.clone(),
+            workspace_id: run.workspace_id.clone(),
+            fleet_id: run.fleet_id.clone(),
+            fleet_name: row.fleet_name,
+            turn_id: row.turn_id,
+        });
+        Self { run, slice }
     }
 }

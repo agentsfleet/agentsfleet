@@ -73,7 +73,7 @@ async fn background_still_running_wait_and_exit_drain_in_take_input() {
     let sink = frames.sink();
     let output = engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             recovered_durable_task: None,
@@ -113,7 +113,7 @@ async fn next_runtime_event_returns_none_without_active_background_work() {
     let provider = af_providers::Connect::connect(&script.replay(), &run_payload).unwrap();
     let selection = catalog.select(&[RUN_COMMAND.name()]).unwrap();
     let scrub = af_secrets::Scrub::new(&run_payload.policy).unwrap();
-    let prompt = crate::prompt::Prompt::new(&run_payload, &afr_memory::Seed::default(), true);
+    let prompt = crate::prompt::Prompt::new(&run_payload, &afr_memory::Seed::default(), true, &[]);
     let agent = ScriptedGuest::new([]);
     let slot = afr_guest_client::AgentSlot::ready(&agent);
     let frames = Frames::default();
@@ -122,7 +122,7 @@ async fn next_runtime_event_returns_none_without_active_background_work() {
     let mint = CountingMint::never();
     let stop = CancellationToken::new();
     let run = AgentRun {
-        uploads: &[],
+        workspace: crate::PreparedWorkspace::default(),
         browser: None,
         recovery: None,
         recovered_durable_task: None,

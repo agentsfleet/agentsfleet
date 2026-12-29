@@ -1,8 +1,12 @@
 import {expect, type Locator} from "@playwright/test";
 import {test} from "./fixtures/chat-probe";
-import {RESEARCH} from "./fixtures/web-research-data";
+import {expectWebSources} from "./fixtures/web-sources";
+import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
+import {RESEARCH, researchTurn} from "./fixtures/web-research-data";
 
 test("a customer can follow a research question, both actions, and the cited answer in fleet chat", async ({page, chatProbe, isMobile}, info) => {
+  await page.route("**/live/v1/tenants/me/apps/github/repositories?*", route =>
+    route.fulfill({json: {connected: false, items: [], next_cursor: null}}));
   // Exercise both supported citation styles across the two browser projects.
   await page.goto(`${chatProbe}?research=1${isMobile ? "&plain=1" : ""}`);
   const chat = page.getByRole("log", {name: "Chat"});
@@ -19,15 +23,7 @@ test("a customer can follow a research question, both actions, and the cited ans
   const actions = answer.getByRole("list", {name: "Tool activity"});
   await expect(actions.getByRole("button", {name: /Searched the web/})).toContainText(RESEARCH.query);
   await expect(actions.getByRole("button", {name: /Read page/})).toContainText(first.url);
-  await page.mouse.move(0, 0);
-  for (const [theme, heading, caption] of [["light", "rgb(65, 77, 92)", "rgb(102, 112, 123)"], ["dark", "rgb(209, 214, 223)", "rgb(133, 139, 149)"]] as const) {
-    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
-    await expect(group).toHaveCSS("color", heading);
-    await expect(group).toHaveCSS("font-weight", "550");
-    await expect(actions.getByText(RESEARCH.query, {exact: true})).toHaveCSS("color", caption);
-    await expect(actions.getByText(first.url, {exact: true})).toHaveCSS("color", caption);
-    await expect(answer.getByText(RESEARCH.answer, {exact: true})).not.toHaveCSS("color", caption);
-  }
+  await checkResearchContrast(answer, group, actions);
   const search = actions.locator('li[data-tool="web_search"]');
   const receipt = search.getByLabel("Recorded web sources");
   await search.getByRole("button", {expanded: false}).click();
@@ -51,11 +47,34 @@ test("a customer can follow a research question, both actions, and the cited ans
   await expect(citation).toBeVisible();
   await expect(citation).toHaveAttribute("href", first.url);
   const panel = page.getByRole("region", {name: "Sources", exact: true});
-  await panel.getByText("Files and links", {exact: true}).click();
-  const sources = panel.getByRole("link");
-  await expect(panel.getByRole("link", {name: first.title, exact: true})).toHaveAttribute("href", first.url);
-  await expect(sources).toHaveCount(RESEARCH.sources.length);
-  expect(await sources.evaluateAll(links => links.map(link => link.getAttribute("href")))).toEqual(RESEARCH.sources.map(source => source.url));
+  await expect(panel.getByRole("link", {name: "Connect a repository provider"})).toBeVisible();
+  await expectWebSources(page, new Map(RESEARCH.sources.map(source => [source.url, source.title])));
+});
+
+async function checkResearchContrast(answer: Locator, group: Locator, actions: Locator) {
+  const [first] = RESEARCH.sources;
+  const page = answer.page();
+  await page.mouse.move(0, 0);
+  for (const [theme, heading, caption] of [["light", "rgb(65, 77, 92)", "rgb(102, 112, 123)"], ["dark", "rgb(170, 184, 203)", "rgb(133, 139, 149)"]] as const) {
+    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    await expect(group).toHaveCSS("color", heading);
+    await expect(group).toHaveCSS("font-weight", "550");
+    await expect(actions.getByText(RESEARCH.query, {exact: true})).toHaveCSS("color", caption);
+    await expect(actions.getByText(first.url, {exact: true})).toHaveCSS("color", caption);
+    await expect(answer.getByText(RESEARCH.answer, {exact: true})).not.toHaveCSS("color", caption);
+  }
+}
+
+test("expanding citations keeps both source labels when the browser normalizes their URLs", async ({page, chatProbe}) => {
+  const sources = [...RESEARCH.sources, {url: "https://example.com", title: "Example"}, {url: "https://example.com/", title: "Example home"}];
+  const turn = researchTurn(SCHEDULE_TURN, false);
+  const search = turn.tool_calls?.calls[0];
+  if (!search) throw new Error("Missing search call in the research fixture");
+  search.sources = sources;
+  await page.route(/\/messages(?:\?|$)/, route =>
+    route.fulfill({json: {items: [turn], total: null, next_cursor: null}}));
+  await page.goto(`${chatProbe}?research=1`);
+  await expectWebSources(page, new Map(sources.map(source => [source.url, source.title])));
 });
 
 test("the Page receipt aligns its source and output to the header gutter in both themes", async ({page, chatProbe}) => {

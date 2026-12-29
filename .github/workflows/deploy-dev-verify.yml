@@ -89,10 +89,6 @@ jobs:
             echo "  flyctl machine start $MID"
             flyctl machine start "$MID" --app "$APP" || true
           done
-          # flyctl machine start is async; give release_command (`agentsfleetd migrate`)
-          # + serve startup time to settle so the 180s /healthz loop isn't doing
-          # all the real waiting on a cold start.
-          sleep 20
         env:
           FLY_API_TOKEN: ${{ env.FLY_API_TOKEN }}
 
@@ -100,12 +96,13 @@ jobs:
         env:
           EXPECTED_COMMIT: ${{ inputs.build-commit }}
           EXPECTED_VERSION: ${{ inputs.version }}
-        # Poll /healthz via Cloudflare Tunnel until green or timeout (3 min).
-        # Prints HTTP status + response body on each attempt for diagnostics.
+        # Poll /healthz via Cloudflare Tunnel immediately every 5s until green
+        # or timeout (3 min = 36 attempts), replacing the prior blind sleep 20.
         run: |
           echo "Waiting for agentsfleetd-dev..."
           STATUS="000"
-          for i in $(seq 1 18); do
+          started=$(date +%s)
+          for i in $(seq 1 36); do
             BODY=$(curl -sf -w "\n%{http_code}" \
               https://api-dev.agentsfleet.net/healthz 2>&1 || echo -e "\n000")
             STATUS=$(echo "$BODY" | tail -1)
@@ -113,12 +110,12 @@ jobs:
             if [ "$STATUS" = "200" ] && printf '%s' "$RESP" | jq -e \
               --arg commit "$EXPECTED_COMMIT" --arg version "$EXPECTED_VERSION" \
               '.commit == $commit and .version == $version' >/dev/null; then
-              echo "✓ /healthz green after $((i * 10))s"
+              echo "✓ /healthz green after $(( $(date +%s) - started ))s (attempt $i)"
               MATCHED=true
               break
             fi
-            echo "  attempt $i: status=$STATUS body=$RESP — retrying in 10s..."
-            sleep 10
+            echo "  attempt $i: status=$STATUS body=$RESP — retrying in 5s..."
+            sleep 5
           done
           if [ "${MATCHED:-false}" != true ]; then
             echo "✗ /healthz did not return the expected release after 180s (last status=$STATUS)"

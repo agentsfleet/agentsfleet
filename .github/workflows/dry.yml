@@ -12,83 +12,81 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.detect.outputs.app }}
+      website: ${{ steps.detect.outputs.website }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: detect
+        uses: ./.github/actions/ci-changes
+        with:
+          workflow-file: .github/workflows/dry.yml
+
   dry-website:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup-bun-playwright
         with:
-          bun-version-file: package.json
-      - name: Install website dependencies
-        run: bun install --frozen-lockfile
-        working-directory: ui/packages/website
-      - name: Restore Playwright browser cache
-        id: playwright-cache-website
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-website-${{ hashFiles('bun.lock', 'ui/packages/website/package.json') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-website-
-      - name: Install Playwright browsers
-        run: |
-          if [ "${{ steps.playwright-cache-website.outputs.cache-hit }}" = "true" ]; then
-            bunx --bun --no-install playwright install chromium
-          else
-            bunx --bun --no-install playwright install --with-deps chromium
-          fi
-        working-directory: ui/packages/website
+          working-directory: ui/packages/website
       - name: Run website dry Playwright lane
         run: make dry-website
 
   dry-app:
-    name: dry-app (${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    name: dry-app (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup-bun-playwright
         with:
-          bun-version-file: package.json
-      - name: Install app dependencies
-        run: bun install --frozen-lockfile
-        working-directory: ui/packages/app
-      - name: Restore Playwright browser cache
-        id: playwright-cache-app
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-app-${{ hashFiles('bun.lock', 'ui/packages/app/package.json') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-app-
-      - name: Install Playwright browsers
-        run: |
-          if [ "${{ steps.playwright-cache-app.outputs.cache-hit }}" = "true" ]; then
-            bunx --bun --no-install playwright install chromium
-          else
-            bunx --bun --no-install playwright install --with-deps chromium
-          fi
-        working-directory: ui/packages/app
+          working-directory: ui/packages/app
       - name: Load Clerk dev keys from 1Password
-        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        uses: ./.github/actions/load-1p-secrets
         with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
-          CLERK_SECRET_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
-      - name: Run app dry lane (shard ${{ matrix.shard }}/2)
+          op-service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          jitter-max-seconds: '8'
+          refs: |
+            NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
+            CLERK_SECRET_KEY=op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
+      - name: Run app dry lane (shard ${{ matrix.shard }}/4)
         env:
           AF_DRY_PROD_SERVER: '1'
-          PLAYWRIGHT_SHARD: ${{ matrix.shard }}/2
+          PLAYWRIGHT_SHARD: ${{ matrix.shard }}/4
         run: make dry-app
 
   dry:
     runs-on: ubuntu-latest
-    needs: [dry-website, dry-app]
+    needs: [changes, dry-website, dry-app]
+    if: ${{ !cancelled() }}
     steps:
-      - name: All dry lanes green
-        run: echo "All dry lanes passed"
+      - name: Fail unless every active dry lane succeeded
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEBSITE_GATE: ${{ needs.changes.outputs.website }}
+          WEBSITE_RESULT: ${{ needs.dry-website.result }}
+          APP_GATE: ${{ needs.changes.outputs.app }}
+          APP_RESULT: ${{ needs.dry-app.result }}
+        run: |
+          [ "$CHANGES_RESULT" = "success" ] || { echo "✗ changes finished '$CHANGES_RESULT'"; exit 1; }
+          check_gated() {
+            case "$2" in
+              true) [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              false) [ "$3" = "skipped" ] || [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              *) echo "✗ $1 received invalid gate '$2' (result=$3)"; exit 1 ;;
+            esac
+          }
+          check_gated dry-website "$WEBSITE_GATE" "$WEBSITE_RESULT"
+          check_gated dry-app "$APP_GATE" "$APP_RESULT"
+          echo "All active dry lanes passed"

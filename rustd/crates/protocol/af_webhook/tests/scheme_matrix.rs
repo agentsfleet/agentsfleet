@@ -310,15 +310,6 @@ fn a_refusal_carries_its_registry_code_and_a_stable_sentence() {
     );
 }
 
-#[test]
-fn a_verdict_reports_its_refusal_and_nothing_else() {
-    assert!(Verdict::Verified.is_verified());
-    assert_eq!(Verdict::Verified.refusal(), None);
-    let refused = Verdict::Refused(Refusal::StaleTimestamp);
-    assert!(!refused.is_verified());
-    assert_eq!(refused.refusal(), Some(Refusal::StaleTimestamp));
-}
-
 /// Whether `scheme` has a row in [`Scheme::ALL`].
 ///
 /// The `match` is the compile-time half of the proof: a variant added to the

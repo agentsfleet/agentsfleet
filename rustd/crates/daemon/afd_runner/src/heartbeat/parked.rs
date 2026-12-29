@@ -14,7 +14,6 @@ use af_wire::runner::ParkedFleets;
 use garde::{Unvalidated, Valid};
 use sqlx::PgConnection;
 
-use super::best_effort;
 use crate::sql;
 
 /// The event a park reconcile that did not land is logged under.
@@ -38,34 +37,25 @@ pub fn fleets(parked: &Valid<ParkedFleets<'_>>) -> Vec<Uuid7> {
         .collect()
 }
 
-/// Clears every park `runner`'s threads record that `parked` leaves out, and
+/// Clears every park `runner`'s threads record that `listed` leaves out, and
 /// answers which listed fleets the runner should release: any that is no
-/// longer active, or that another runner has run since. No proved list
-/// parks nothing. A `closing` runner's list is final: a park written inside
-/// the last beat interval is cleared too, rather than left to a next beat.
+/// longer active, or that another runner has run since. An empty slice parks
+/// nothing. A `closing` runner's list is final: a park written inside the last
+/// beat interval is cleared too, rather than left to a next beat.
 pub(super) async fn reconcile(
     connection: &mut PgConnection,
     runner: &Uuid7,
-    parked: Option<&Valid<ParkedFleets<'_>>>,
+    listed: &[Uuid7],
     closing: bool,
     heartbeat_interval: std::time::Duration,
 ) -> Vec<String> {
-    let parked = parked.map_or_default(fleets);
-    let listed: Vec<&Uuid7> = parked.iter().collect();
-    let clear = sqlx::query(sql::parked::CLEAR_DROPPED_PARKS)
+    // A query error or row that will not decode degrades best-effort: dropped
+    // parks retry and kept parks live one beat longer, and the warning says why.
+    let released = sqlx::query_scalar::<_, Uuid7>(sql::parked::RECONCILE_PARKS)
         .bind(runner)
-        .bind(&listed)
+        .bind(listed)
         .bind(heartbeat_interval)
-        .bind(closing);
-    best_effort(clear, connection, EVENT_PARKS_RECONCILE, runner).await;
-    if listed.is_empty() {
-        return Vec::new();
-    }
-    // A row that will not decode fails the answer like a failed read: the
-    // runner keeps its parks one beat longer, and the warning says why.
-    let released = sqlx::query_scalar::<_, Uuid7>(sql::parked::SELECT_PARKS_TO_RELEASE)
-        .bind(runner)
-        .bind(&listed)
+        .bind(closing)
         .bind(sql::FLEET_STATUS_ACTIVE)
         .fetch_all(&mut *connection)
         .await;

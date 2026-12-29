@@ -10,7 +10,7 @@ use jiff::Timestamp;
 use serde_json::json;
 
 use super::{
-    Exchange, GithubAccess, Granted, Installed, Overreach, Permission, TokenRequest, installation,
+    Exchange, GithubAccess, Granted, Installed, Overreach, TokenRequest, installation,
     installation_id, mint,
 };
 use crate::credential::outcome::{Outcome, Retry};
@@ -127,13 +127,6 @@ fn verify_refuses_empty_permissions() {
         granted(json!({})).verify(GithubAccess::ReadOnly, &inst),
         Err(Overreach::Unstated)
     );
-}
-
-#[test]
-fn permission_levels_order_so_that_stronger_is_greater() {
-    assert!(Permission::Read < Permission::Write);
-    assert!(Permission::Write < Permission::Admin);
-    assert!(Permission::Admin < Permission::Unknown);
 }
 
 #[test]

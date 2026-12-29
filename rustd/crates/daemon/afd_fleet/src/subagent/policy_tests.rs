@@ -18,11 +18,8 @@ use af_wire::policy::{
 use af_wire::subagent_verb::WorkspaceMode;
 
 use super::policy::{build_child_spec, child_tools, narrow_policy};
-use super::{LaneLineage, RawSubagentRow, SubagentRefusal, SubagentSpec, context_for_acquired};
-use crate::durable_task::{
-    DurableTaskFuture, DurableTaskReportOwner, DurableTaskRun, DurableTaskScope,
-    HeadRefreshRetryOutcome, PreparedReport, head_refresh_retry_delay,
-};
+use super::{LaneLineage, RawSubagentRow, SubagentSpec, context_for_acquired};
+use crate::durable_task::head_refresh_retry_delay;
 use crate::run::affinity::Fence;
 use crate::run::envelope::{Acquired, Kind, Opened};
 
@@ -33,6 +30,8 @@ fn id(suffix: u16) -> Uuid7 {
 /// A fleet policy with a writable repository, an MCP server and `tools`.
 fn fleet_policy(tools: &[&'static str]) -> ExecutionPolicy<'static> {
     ExecutionPolicy {
+        effort_fallback: None,
+        reasoning_effort: None,
         network_policy: NetworkPolicy::default(),
         tools: tools.iter().map(|&tool| Cow::Borrowed(tool)).collect(),
         secrets_map: None,
@@ -167,20 +166,6 @@ fn only_an_inherit_child_and_its_descendants_lose_repository_write() {
 
 #[test]
 fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
-    // Every SubagentRefusal variant maps code, detail, and Display cleanly.
-    for reason in [
-        SubagentRefusal::DepthCapReached,
-        SubagentRefusal::OpenCapReached,
-        SubagentRefusal::RoleExists,
-        SubagentRefusal::ModelDenied,
-        SubagentRefusal::UnknownRole,
-        SubagentRefusal::LaneNotFound,
-        SubagentRefusal::LaneCancelled,
-    ] {
-        assert!(reason.code().as_str().starts_with("UZ-"));
-        assert_ne!(reason.to_string(), "");
-    }
-
     let spec = SubagentSpec {
         system_prompt: Some("verify".to_owned()),
         ..spec(WorkspaceMode::Share, None, 1)
@@ -215,6 +200,7 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
     assert_eq!(row.role, "subagent");
 
     let acq = Acquired {
+        addressed: false,
         predecessor_run_id: None,
         lane_id: id(6),
         lane_type: af_core::lane::lane_type::SUBAGENT.to_owned(),
@@ -247,59 +233,4 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
     // Overflow & ceiling edges in head_refresh_retry_delay.
     assert_eq!(head_refresh_retry_delay(10), Duration::from_secs(60));
     assert_eq!(head_refresh_retry_delay(64), Duration::from_secs(60));
-}
-
-#[tokio::test]
-async fn default_report_owner_schedule_head_refresh_retry_returns_skipped() {
-    #[derive(Debug)]
-    struct MinimalOwner;
-    impl DurableTaskReportOwner for MinimalOwner {
-        fn prepare_report<'a>(
-            &'a self,
-            _run: DurableTaskRun<'a>,
-            _input: &'a af_wire::report::ReportRequest<'a>,
-        ) -> DurableTaskFuture<'a, Option<PreparedReport>> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-    let owner = MinimalOwner;
-    let scope = DurableTaskScope {
-        workspace_id: id(1),
-        fleet_id: id(2),
-    };
-    let res = owner
-        .schedule_head_refresh_retry(scope, id(3), clock::now())
-        .await
-        .unwrap();
-    assert_eq!(res, HeadRefreshRetryOutcome::Skipped);
-
-    // Exhaustion tree cancel and best-effort bus publishers degrade cleanly when offline (`overlays.rs:152`, `kill.rs:290-292`, `tail.rs:51-52`).
-    let _capture = af_core::test_util::trace::Capture::install();
-    let offline_runs = crate::run::Runs::new(
-        afd_db::test_util::unreachable_db(),
-        afd_bus::test_util::unreachable(),
-        af_crypto::entropy::Entropy::new(),
-    );
-    offline_runs.cancel_lane_tree_on_exhaustion(&id(4)).await;
-    super::kill::publish_cancels(
-        &offline_runs,
-        &[super::CancelTarget {
-            runner_id: id(1),
-            run_id: id(2),
-        }],
-    )
-    .await;
-    super::tail::publish_settled(
-        &offline_runs,
-        &super::SettleTail {
-            fleet_id: id(1),
-            turn_id: id(2),
-            parent_lane_id: id(3),
-            child_lane_id: id(4),
-            role: "offline".to_owned(),
-            workspace_mode: "inherit".to_owned(),
-            status: "cancelled".to_owned(),
-        },
-    )
-    .await;
 }

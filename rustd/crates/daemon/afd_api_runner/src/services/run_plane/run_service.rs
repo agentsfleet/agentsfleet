@@ -8,6 +8,7 @@ use super::{
 };
 use af_core::paging::{Walk, Walked};
 use af_wire::access_verb::AccessRequest;
+use af_wire::steer_verb::FleetSteerIntent;
 use af_wire::trigger_verb::TriggerAddRequest;
 use afd_fleet::run::RunService;
 use afd_fleet::run::access::AccessAsked;
@@ -96,18 +97,18 @@ impl RunPlane for RunService {
         runner_id: &Uuid7,
         run_id: Uuid7,
         fencing_token: u64,
+        peer: Option<&Uuid7>,
     ) -> impl Future<Output = afd_fleet::Result<Standing>> + Send {
-        Self::standing(self, runner_id, run_id, fencing_token)
+        Self::standing_with_peer(self, runner_id, run_id, fencing_token, peer)
     }
 
     fn message(
         &self,
-        runner_id: &Uuid7,
-        run_id: Uuid7,
+        standing: &Standing,
         request: &MessageRequest<'_>,
         channel: Option<&afd_app::slack::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<Interim>> + Send {
-        Self::message(self, runner_id, run_id, request, channel)
+        Self::message_for_standing(self, standing, request, channel)
     }
 
     fn notify(
@@ -145,9 +146,11 @@ impl RunPlane for RunService {
     fn sender(
         &self,
         standing: &Standing,
+        target: &Uuid7,
+        intent: FleetSteerIntent,
         text: &str,
     ) -> impl Future<Output = afd_fleet::Result<SteerSender>> + Send {
-        Self::sender(self, standing, text)
+        Self::sender(self, standing, target, intent, text)
     }
 
     fn request_access(

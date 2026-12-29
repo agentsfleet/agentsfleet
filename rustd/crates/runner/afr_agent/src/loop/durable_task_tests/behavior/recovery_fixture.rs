@@ -275,7 +275,7 @@ pub(super) async fn execute_until(
     };
     engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: native
                 .sink

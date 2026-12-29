@@ -41,30 +41,3 @@ async fn destination_lookup_is_scoped_to_the_turn_and_fleet() -> Fallible {
     lane.cleanup().await;
     Ok(())
 }
-
-/// A continuation that inherits names the earlier event by its id, and the
-/// row it writes copies that event's destination in the same statement.
-#[tokio::test]
-async fn an_inherited_destination_is_copied_from_the_named_row() -> Fallible {
-    let lane = Lane::seed().await?;
-    let turns = over_lane(&lane).await?;
-    let stated = ReplyTo::To {
-        app: APP,
-        address: THREAD,
-    };
-    let earlier = admit(&turns, steer(&lane, mint_id().as_str(), stated)).await?;
-    let inherited = ReplyTo::Inherit {
-        turn_id: &earlier.stored.id,
-    };
-    let later = admit(&turns, steer(&lane, mint_id().as_str(), inherited)).await?;
-
-    let copied: (Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT reply_provider, reply_address FROM loops.active_turns WHERE id = $1",
-    )
-    .bind(&later.stored.id)
-    .fetch_one(&mut *lane.database.acquire().await?)
-    .await?;
-    assert_eq!(copied, (Some(APP.to_owned()), Some(THREAD.to_owned())));
-    lane.cleanup().await;
-    Ok(())
-}

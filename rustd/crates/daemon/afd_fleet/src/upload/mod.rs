@@ -7,6 +7,7 @@
 
 mod artifact;
 pub use artifact::ArtifactReader;
+mod read;
 mod sniff;
 mod store;
 
@@ -242,27 +243,14 @@ pub(super) fn log_refused(
 #[cfg(test)]
 mod tests {
     #![expect(clippy::expect_used, reason = "test constructs deterministic Uuid7")]
-    use super::{UploadRefusal, UploadRow, Uploads, row_to_stored, upload_request_digest};
-    use af_crypto::entropy::Entropy;
+    use super::{UploadRow, row_to_stored, upload_request_digest};
 
-    #[tokio::test]
-    async fn refusal_sentences_unconfigured_signing_and_unnamed_digest_behave_cleanly() {
-        for refusal in [
-            UploadRefusal::StorageUnavailable,
-            UploadRefusal::TooLarge,
-            UploadRefusal::MessageReplayConflict,
-            UploadRefusal::CreateReplayConflict,
-            UploadRefusal::FleetNotFound,
-        ] {
-            assert_ne!(refusal.code().as_str(), "");
-            assert_ne!(refusal.detail(), "");
-        }
+    #[test]
+    fn unnamed_upload_digest_differs_and_negative_size_row_is_refused() {
         assert_ne!(
             upload_request_digest("abc", None),
             upload_request_digest("abc", Some("a.txt"))
         );
-        let uploads = Uploads::new(afd_db::test_util::unreachable_db(), None, Entropy::new());
-        assert!(!uploads.is_configured());
         let id = af_core::id::Uuid7::parse("019f0000-0000-7000-8000-000000000001").expect("uuid");
         let bad = UploadRow {
             id,

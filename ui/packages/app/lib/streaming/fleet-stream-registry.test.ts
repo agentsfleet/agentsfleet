@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { __resetRegistryForTests, CONNECTION_STATUS, appendOptimistic, getSnapshot, reconcileServerRows, streams, subscribe } from "@/tests/helpers/fleet-streams";
+import { __resetRegistryForTests, CONNECTION_STATUS, FleetStreams, appendOptimistic, getSnapshot, reconcileServerRows, streams, subscribe } from "@/tests/helpers/fleet-streams";
 import { FakeEventSource } from "@/tests/helpers/fake-event-source";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { AGENTSFLEET_TURN_STATUS } from "./fleet-stream-row";
@@ -222,5 +222,48 @@ describe("fleet-stream-registry — refcount + idle release", () => {
     expect(clearSpy).toHaveBeenCalledTimes(2);
     expect(sourceAt(0).closed).toBe(true);
     clearSpy.mockRestore();
+  });
+});
+
+describe("fleet-stream-registry — non-live archived entries", () => {
+  it("adopts a local entry without opening an EventSource and keeps history reconciliation working", () => {
+    const first = subscribe(WS, Z_A, [row({ turn_id: "evt_latest", created_at: "2026-05-15T18:30:00Z" })], () => {}, { live: false });
+    const second = subscribe(WS, Z_A, NO_SEED, () => {}, { live: false });
+    expect(FakeEventSource.instances).toHaveLength(0);
+    expect(getSnapshot(Z_A).turns.map((turn) => turn.id)).toEqual(["evt_latest"]);
+
+    reconcileServerRows(Z_A, [row({ turn_id: "evt_earlier", created_at: "2026-05-15T18:00:00Z" })]);
+    expect(getSnapshot(Z_A).turns.map((turn) => turn.id)).toEqual(["evt_earlier", "evt_latest"]);
+    expect(FakeEventSource.instances).toHaveLength(0);
+    first();
+    second();
+  });
+
+  it("honors a non-live registry default for subscribers that omit live options", () => {
+    const archivedStreams = new FleetStreams({ live: false });
+    const release = archivedStreams.subscribe(WS, Z_A, [row({ turn_id: "evt_archived" })], () => {});
+    expect(FakeEventSource.instances).toHaveLength(0);
+    expect(archivedStreams.getSnapshot(Z_A).turns.map((turn) => turn.id)).toEqual(["evt_archived"]);
+    release();
+    archivedStreams.close();
+  });
+
+  it("closes an active stream without discarding the local entry when a fleet transitions to archived", () => {
+    const releaseLive = subscribe(WS, Z_A, [row({ turn_id: "evt_seed" })], () => {}, { live: true });
+    const source = sourceAt(0);
+    source.open();
+    source.heartbeat();
+    expect(getSnapshot(Z_A).connectionStatus).toBe(CONNECTION_STATUS.LIVE);
+
+    const releaseArchived = subscribe(WS, Z_A, NO_SEED, () => {}, { live: false });
+    expect(source.closed).toBe(true);
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(getSnapshot(Z_A).connectionStatus).toBe(CONNECTION_STATUS.CONNECTING);
+    expect(getSnapshot(Z_A).turns.map((turn) => turn.id)).toEqual(["evt_seed"]);
+
+    reconcileServerRows(Z_A, [row({ turn_id: "evt_older", created_at: "2026-05-15T18:00:00Z" })]);
+    expect(getSnapshot(Z_A).turns.map((turn) => turn.id)).toEqual(["evt_older", "evt_seed"]);
+    releaseLive();
+    releaseArchived();
   });
 });

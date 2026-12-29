@@ -82,6 +82,8 @@ mod e2e_event;
 mod e2e_native;
 #[path = "support/e2e_retire.rs"]
 mod e2e_retire;
+#[path = "support/e2e_runner_tasks.rs"]
+mod e2e_runner_tasks;
 #[path = "support/e2e_seed.rs"]
 mod e2e_seed;
 #[path = "support/e2e_seed_keys.rs"]

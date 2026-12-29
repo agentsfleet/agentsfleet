@@ -11,6 +11,26 @@ use crate::{
 use af_core::id::Uuid7;
 use af_wire::durable_task::{DurableTaskEffectInput, PUBLICATION_TIME};
 
+#[derive(sqlx::FromRow)]
+struct LockedTask {
+    resource_version: i64,
+}
+
+async fn announce_changed(
+    tasks: &DurableTasks,
+    scope: &DurableTaskScope,
+    durable_task_id: &Uuid7,
+    held: Option<LockedTask>,
+    updated_version: Option<i64>,
+) {
+    if let Some(version) = held
+        .map(|locked| updated_version.unwrap_or(locked.resource_version))
+        .and_then(|version| u64::try_from(version).ok())
+    {
+        tasks.publish_changed(scope, durable_task_id, version).await;
+    }
+}
+
 pub(in crate::durable_task) struct PublicationPermit<'a> {
     deadline: jiff::Timestamp,
     effect_id: String,
@@ -51,18 +71,15 @@ impl<'a> PublicationPermit<'a> {
 /// When a write that starts now must be over: after [`PUBLICATION_TIME`], or at
 /// the task's own end. The runner's heartbeat is renewed beside the write, so
 /// its last instant proves the run alive and never ends the write.
-async fn write_until(
-    connection: &mut sqlx::PgConnection,
-    run: DurableTaskRun<'_>,
-    current: &crate::durable_task::guard::RunRow,
-) -> Result<jiff::Timestamp> {
+fn write_until(current: &crate::durable_task::guard::RunRow) -> Result<jiff::Timestamp> {
     let now = af_core::clock::now();
     if current.run_expires_at.min(current.thread_expires_at) <= now {
         return Err(DurableTaskRefusal::StaleState.into());
     }
     let whole = af_core::clock::after(now, PUBLICATION_TIME);
-    let end = crate::run::deadline::read(connection, run.run_id).await?;
-    Ok(end.map_or(whole, |end| end.min(whole)))
+    Ok(current
+        .execution_deadline()
+        .map_or(whole, |end| end.min(whole)))
 }
 
 pub(super) async fn issue<'a>(
@@ -74,7 +91,7 @@ pub(super) async fn issue<'a>(
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     let owned = execution::load(&mut tx, run, &input.durable_task).await?;
-    let deadline = write_until(&mut tx, run, &owned.current).await?;
+    let deadline = write_until(&owned.current)?;
     if i64::try_from(owned.snapshot.context.generation)
         .map_err(|_overflow| DurableTaskRefusal::StaleState)?
         != effect.durable_task_generation
@@ -83,18 +100,12 @@ pub(super) async fn issue<'a>(
             "stop_generation",
         )? != effect.stop_generation
         || owned.snapshot.context.covered_input_sequence != input.covered_input_sequence
-    {
-        return Err(DurableTaskRefusal::StaleState.into());
-    }
-    let (sequence, head): (i64, String) = sqlx::query_as(include_str!("sql/issue_context.sql"))
-        .bind(&effect.durable_task_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(query(
-            "recheck input and target immediately before publication",
-        ))?;
-    if super::super::row::counter(sequence, "input sequence")? != input.covered_input_sequence
-        || head != effect.expected_head
+        || owned.snapshot.context.input_sequence != input.covered_input_sequence
+        || owned
+            .snapshot
+            .bound_pr
+            .as_deref()
+            .is_none_or(|pr| pr.head != effect.expected_head)
     {
         return Err(DurableTaskRefusal::StaleState.into());
     }
@@ -110,11 +121,6 @@ pub(super) async fn issue<'a>(
     if updated.rows_affected() != 1 {
         return Err(DurableTaskRefusal::EffectUncertain.into());
     }
-    sqlx::query(include_str!("sql/debit.sql"))
-        .bind(&effect.durable_task_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query("count issued task publication"))?;
     tx.commit()
         .await
         .map_err(query("commit publication stop cutoff"))?;
@@ -145,45 +151,34 @@ pub(super) async fn confirm(tasks: &DurableTasks, effect: &Effect, commit: &str)
         .execute(&mut *tx)
         .await
         .map_err(query("serialize late publication receipt"))?;
-    let held: Option<String> = sqlx::query_scalar(super::super::sql::LOCK_DURABLE_TASK)
+    let locked: Option<LockedTask> = sqlx::query_as(super::super::sql::LOCK_DURABLE_TASK)
         .bind(&effect.durable_task_id)
         .bind(&effect.fleet_id)
         .bind(&effect.workspace_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(query("lock confirmed publication owner"))?;
-    let updated = sqlx::query(include_str!("sql/confirm.sql"))
+    let updated_version: Option<i64> = sqlx::query_scalar(include_str!("sql/confirm.sql"))
         .bind(&effect.id)
         .bind(commit)
         .bind("confirmed")
         .bind("issued")
         .bind("unknown")
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(query("retain attributable GitHub receipt"))?;
-    if updated.rows_affected() == 1 {
-        sqlx::query(include_str!("sql/confirmed_durable_task.sql"))
-            .bind(&effect.durable_task_id)
-            .bind(effect.ordinal)
-            .bind(commit)
-            .bind(&effect.tested_tree)
-            .bind(&effect.expected_head)
-            .execute(&mut *tx)
-            .await
-            .map_err(query("advance confirmed native effect watermark"))?;
-    }
     tx.commit()
         .await
         .map_err(query("commit confirmed publication receipt"))?;
     transaction::recycle(connection);
-    if held.is_some() {
-        let id = effect.durable_task_id.clone();
-        if let Ok(snapshot) = super::super::read::read(tasks, &scope, &id).await {
-            tasks
-                .publish_changed(&scope, &id, snapshot.resource_version)
-                .await;
-        }
-    }
+    announce_changed(
+        tasks,
+        &scope,
+        &effect.durable_task_id,
+        locked,
+        updated_version,
+    )
+    .await;
     Ok(())
 }
 
@@ -222,34 +217,34 @@ pub(super) async fn refuse_moved(
         .execute(&mut *tx)
         .await
         .map_err(query("serialize moved-head target advance"))?;
-    let locked_state: Option<String> = sqlx::query_scalar(super::super::sql::LOCK_DURABLE_TASK)
+    let locked: Option<LockedTask> = sqlx::query_as(super::super::sql::LOCK_DURABLE_TASK)
         .bind(&effect.durable_task_id)
         .bind(&effect.fleet_id)
         .bind(&effect.workspace_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(query("lock moved-head task owner"))?;
-    sqlx::query(include_str!("sql/refuse_moved.sql"))
+    let updated_version: Option<i64> = sqlx::query_scalar(include_str!("sql/refuse_moved.sql"))
         .bind(&effect.id)
         .bind("refused")
         .bind(previous)
         .bind(&moved.head)
         .bind(&moved.tree)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(query("refuse stale publication and advance task head"))?;
     tx.commit()
         .await
         .map_err(query("commit moved-head refusal"))?;
     transaction::recycle(connection);
-    if locked_state.is_some() {
-        let id = effect.durable_task_id.clone();
-        if let Ok(snapshot) = super::super::read::read(tasks, &scope, &id).await {
-            tasks
-                .publish_changed(&scope, &id, snapshot.resource_version)
-                .await;
-        }
-    }
+    announce_changed(
+        tasks,
+        &scope,
+        &effect.durable_task_id,
+        locked,
+        updated_version,
+    )
+    .await;
     let (event, durable_task_id, head, reason) = (
         "dt_target_head_moved",
         effect.durable_task_id.as_str(),
@@ -280,7 +275,3 @@ async fn state(tasks: &DurableTasks, effect: &Effect, state: &str, previous: &st
     transaction::recycle(connection);
     Ok(())
 }
-
-#[cfg(all(test, feature = "test-util"))]
-#[path = "record_tests.rs"]
-mod tests;

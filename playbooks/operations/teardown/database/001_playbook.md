@@ -71,11 +71,12 @@ The gate's verification prints a summary.
 ```text
 User schemas: 0
 User tables: 0
-<varies: App roles: N, unchanged and non-zero>
-User functions: 0
-User triggers: 0
-User indexes: 0
+Public schema tables: 0
+App roles: N
 ```
 
-`public` holds no tables.
-Re-running migrations re-grants everything; to remove a role, run `DROP ROLE <ROLE_NAME>;`.
+The verifier requires a nonzero application role count and no remaining user schemas or tables.
+It ignores the PostgreSQL and provider objects excluded by `teardown.sql`.
+A failed connection, query or unreadable result stops the gate.
+
+Running migrations again restores grants on the recreated schemas.

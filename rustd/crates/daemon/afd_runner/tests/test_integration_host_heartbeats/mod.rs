@@ -8,7 +8,10 @@
 
 mod contention;
 mod fixture;
+mod parked;
 mod reap;
+mod renew;
+mod renew_refusals;
 
 use std::time::Duration;
 

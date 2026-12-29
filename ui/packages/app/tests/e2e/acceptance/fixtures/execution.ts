@@ -15,14 +15,17 @@
  */
 import type { RunnerRunResponse, RunnerListResponse } from "@/tests/helpers/runner-control";
 import type { TurnDetail, ThreadPage } from "@/lib/api/turns";
+import { HTTP_STATUS_NOT_FOUND } from "@/lib/api/errors";
 import { RunOutcome } from "@/tests/helpers/runner-control-types";
-import { clientFor, type ClientHandle } from "./api-client";
+import { clientFor, FixtureHttpError, type ClientHandle } from "./api-client";
 import { FIXTURE_KEY } from "./constants";
+
+/** Browser messages have a receipt. Wakes and continuations can only exclude previously observed turns. */
+export type TurnSelection = ReadonlySet<string> | {turn_id: string; folded_into_turn_id?: string | null};
 
 /** No turn seen yet: every run and turn of the fleet counts. */
 const NONE_SEEN: ReadonlySet<string> = new Set();
-/** Browser messages have a receipt. Wakes and continuations can only exclude previously observed turns. */
-export type TurnSelection = ReadonlySet<string> | {turn_id: string; folded_into_turn_id?: string | null};
+const TURN_NOT_FOUND = "UZ-AGT-015";
 
 // One spelling each for the statuses and failure classes this module reads
 // (RULE UFS). The turn statuses mirror `af_core::turn::status`
@@ -38,6 +41,9 @@ export const TURN_STATUS = {
   gateBlocked: "gate_blocked",
   // A run that asked a person — a question, or `request_access` — settles its turn here.
   waiting: "waiting",
+  cancelled: "cancelled",
+  sleeping: "sleeping",
+  recorded: "recorded",
 } as const;
 
 /** The statuses a turn holds while its work is still owed: admitted, or taken by a run. */
@@ -295,6 +301,11 @@ export async function threadTurnIds(
   return new Set(page.items.map((item) => item.turn_id));
 }
 
+/** A receipt can arrive before the runner opens the turn for detail reads. */
+export function isTurnNotFound(error: unknown): error is FixtureHttpError {
+  return error instanceof FixtureHttpError && error.status === HTTP_STATUS_NOT_FOUND && error.code === TURN_NOT_FOUND;
+}
+
 /**
  * An acknowledged message has a detail URL. For an unexpected delivery without
  * a receipt, read the thread for a new, settled turn of the requested kind.
@@ -307,8 +318,15 @@ export async function readTerminalTurn(
   kind: string = TURN_KIND_CHAT,
 ): Promise<TurnDetail | null> {
   if ("turn_id" in selection) {
-    const turn = await clientFor(handle).get<TurnDetail>(`/v1/workspaces/${workspaceId}/fleets/${fleetId}/turns/${selection.turn_id}`);
-    return turn.event_type === kind && turnHasSettled(turn.status) ? turn : null;
+    try {
+      const turn = await clientFor(handle).get<TurnDetail>(`/v1/workspaces/${workspaceId}/fleets/${fleetId}/turns/${selection.turn_id}`);
+      return turn.event_type === kind && turnHasSettled(turn.status) ? turn : null;
+    } catch (error) {
+      // A receipt can precede opening. A message folded into another run can
+      // open as late as settlement (rustd/crates/daemon/afd_fleet/src/run/fold.rs).
+      if (isTurnNotFound(error)) return null;
+      throw error;
+    }
   }
   const page = await clientFor(handle).get<ThreadPage>(
     `/v1/workspaces/${workspaceId}/fleets/${fleetId}/messages`,

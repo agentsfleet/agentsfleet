@@ -38,6 +38,8 @@ pub struct Reported {
     pub turn_id: Uuid7,
     /// Who or what raised the event.
     pub actor: String,
+    /// Whether this turn owes a dashboard reply to another fleet.
+    pub addressed: bool,
     /// The billing posture resolved at issue.
     pub posture: String,
     /// The provider resolved at issue.
@@ -101,6 +103,7 @@ struct RunForReport {
     tenant_id: Uuid7,
     turn_id: Uuid7,
     actor: String,
+    addressed: bool,
     posture: String,
     provider: String,
     model: String,
@@ -124,6 +127,7 @@ impl RunForReport {
             tenant_id: self.tenant_id,
             turn_id: self.turn_id,
             actor: self.actor,
+            addressed: self.addressed,
             posture: self.posture,
             provider: self.provider,
             model: self.model,

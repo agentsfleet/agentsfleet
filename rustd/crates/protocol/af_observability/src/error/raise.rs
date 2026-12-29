@@ -1,7 +1,4 @@
 //! How a failure becomes an [`Error`]: the lift, and the raisers that bind data.
-//!
-//! Split from the type itself so [`super`] holds the vocabulary — the kinds and
-//! the code each is read under — while this holds the ways to produce one.
 
 use super::{Error, ErrorKind};
 

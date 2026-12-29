@@ -347,6 +347,13 @@ code, pre, kbd { font-family: var(--ff-mono); }
 .fleet-chat-heading, [data-resource-header] {
   background: linear-gradient(112deg, var(--pulse-glow), transparent 65%);
 }
+:root:not([data-theme="light"]) .fleet-thread-log .fleet-markdown,
+:root:not([data-theme="light"]) .fleet-thread-log .fleet-markdown table {
+  color: var(--conversation-ink);
+}
+:root:not([data-theme="light"]) .fleet-thread-log .fleet-markdown :is(h1, h2, h3, h4, h5, th) {
+  color: var(--text);
+}
 .fleet-inline-code {
   color: var(--foreground);
   background: color-mix(in srgb, var(--foreground) 9%, transparent);

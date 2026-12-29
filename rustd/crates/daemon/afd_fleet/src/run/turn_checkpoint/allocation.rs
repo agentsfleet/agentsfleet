@@ -9,6 +9,20 @@ use super::{
 };
 use crate::{Result, error::query, run::Runs};
 
+#[derive(sqlx::FromRow)]
+struct HeadRow {
+    head_checkpoint_id: Option<Uuid7>,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
+}
+
+#[derive(sqlx::FromRow)]
+struct AllocatedHead {
+    generation: i64,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
+}
+
 pub(super) async fn initialize_head(owner: &mut TurnRunGuard<'_>) -> Result<Option<Uuid7>> {
     sqlx::query(include_str!("sql/head_insert.sql"))
         .bind(&owner.current.turn_id)
@@ -21,13 +35,13 @@ pub(super) async fn initialize_head(owner: &mut TurnRunGuard<'_>) -> Result<Opti
 }
 
 pub(super) async fn head(owner: &mut TurnRunGuard<'_>) -> Result<Option<Uuid7>> {
-    let row: Option<(Uuid7, Option<Uuid7>, i64)> = sqlx::query_as(include_str!("sql/head.sql"))
+    let row: HeadRow = sqlx::query_as(include_str!("sql/head.sql"))
         .bind(&owner.current.turn_id)
-        .fetch_optional(&mut *owner.tx)
+        .fetch_one(&mut *owner.tx)
         .await
         .map_err(query("hold event-owned recovery head"))?;
-    owner.fresh().await?;
-    Ok(row.and_then(|(_event, head, _next)| head))
+    owner.check_live(row.checked_at)?;
+    Ok(row.head_checkpoint_id)
 }
 
 pub(super) async fn room(owner: &mut TurnRunGuard<'_>, head: Option<&Uuid7>) -> Result<()> {
@@ -65,7 +79,6 @@ pub(super) async fn room(owner: &mut TurnRunGuard<'_>, head: Option<&Uuid7>) -> 
         }
         ready -= 1;
     }
-    owner.fresh().await?;
     Ok(())
 }
 
@@ -77,21 +90,20 @@ pub(super) async fn create(
     cipher: af_wire::durable_task::CheckpointCipher,
 ) -> Result<Uuid7> {
     let expected = input.expected_head.as_ref().map(guard::id).transpose()?;
-    let (_head, generation): (Option<Uuid7>, i64) =
-        sqlx::query_as(include_str!("sql/head_allocate.sql"))
-            .bind(&owner.current.turn_id)
-            .bind(&expected)
-            .bind(i64::MAX)
-            .fetch_optional(&mut *owner.tx)
-            .await
-            .map_err(query("allocate next turn generation"))?
-            .ok_or(TurnCheckpointRefusal::Limit)?;
-    let now = owner.fresh().await?;
+    let allocated: AllocatedHead = sqlx::query_as(include_str!("sql/head_allocate.sql"))
+        .bind(&owner.current.turn_id)
+        .bind(&expected)
+        .bind(i64::MAX)
+        .fetch_optional(&mut *owner.tx)
+        .await
+        .map_err(query("allocate next turn generation"))?
+        .ok_or(TurnCheckpointRefusal::Limit)?;
+    let now = owner.check_live(allocated.checked_at)?;
     let id = runs.entropy().uuid7(now)?;
     let pages = std::iter::repeat_with(|| runs.entropy().uuid7(now))
         .take(usize::try_from(input.page_count).map_err(|_overflow| TurnCheckpointRefusal::Limit)?)
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    let head = (generation, expected.as_ref());
+    let head = (allocated.generation, expected.as_ref());
     insert(owner, input, &id, head, &pages, cipher.into()).await?;
     sqlx::query(super::RECEIPT_INSERT)
         .bind(super::receipt_scope(

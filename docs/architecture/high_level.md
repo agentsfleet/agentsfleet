@@ -1,19 +1,26 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
 # How `agentsfleet` fits together
 
-The daemon saves work in Postgres and assigns it to runners. A fleet can respond to commits and timers after you close the browser.
+The daemon records work in Postgres. A runner calls the model and runs tools.
+[See how they connect](#the-pieces) or [follow a failed export](#investigate-a-failed-export) from a bug report to a production check.
 
 ## What it is
 
-Your first message creates a [fleet](user_flow.md#what-a-fleet-is-made-of) with its own chat and memory.
-The dashboard and command line send requests to `agentsfleetd`.
-The runner uses [Guffbolt](../../rustd/guffbolt/GUIDE.md) to call the model, checks tool requests and runs commands in a sandbox.
+A [fleet](user_flow.md#what-a-fleet-is-made-of) is an agent with a name, a conversation and memory.
+Your first message creates the fleet. Its permissions decide which tools and services it can use.
+
+When you close the browser, the fleet can still respond to a configured trigger or schedule.
+`agentsfleetd`, the service we call the daemon, saves each request and assigns work to a runner.
+
+The runner uses [Guffbolt](../../rustd/guffbolt/GUIDE.md) to ask the model what to do next.
+It checks tool requests and runs commands in an isolated sandbox.
+The dashboard and command-line client both send requests to the daemon.
 
 | Question | Answer |
 |---|---|
@@ -21,18 +28,18 @@ The runner uses [Guffbolt](../../rustd/guffbolt/GUIDE.md) to call the model, che
 | What carries live signals? | Core NATS sends live messages within one region. It keeps no history. ([deployment](datastore_scaling.md#deployment)) |
 | What wakes a fleet? | A person's message, a schedule, a signed webhook, or a connected app event (GitHub, Slack, Linear, Jira, Zoho Desk) |
 | Can a fleet answer during a repair? | Yes. The chat and the repair use separate queues called lanes. They can run at the same time. |
-| What can a fleet touch? | Its tools, unrestricted account apps and host-bound workspace secrets. The network policy limits destinations. Remote Model Context Protocol (MCP) servers require `allow_all`. |
+| What can a fleet touch? | The fleet inherits account connections and workspace secrets. [Access restrictions](user_flow.md#access) and [network settings](runner_execution.md#network-egress) narrow what it can use. |
 
 ## Why it exists
 
-The person who reported an export timeout may leave before the fix ships. The fleet can keep the failing input, tested commit and deployed version across runs.
+A fix can take several runs. One run reproduces the failure, another tests a patch and a later run checks the release.
+The saved conversation lets your team compare results across runs and decide whether to deploy.
 
 ## How it behaves
 
-### A software factory in practice
+### Investigate a failed export
 
-Imagine that a file with 5,000 rows exports in seconds. A file with 50,000 rows times out.
-Give the fleet a goal and a clear stopping point.
+An export succeeds with 5,000 rows and times out with 50,000. Give the fleet the failing input and a stopping point.
 
 > Fix the timeout. Test the same file. Show me the patch and the checks before I deploy.
 
@@ -68,11 +75,10 @@ If the service denies access, restore read access and try again. A missing resul
 
 Keep the schedule separate from the repair task. Finishing the task leaves the schedule free to catch a later regression.
 
-The watching fleet can ask another fleet to investigate the failing example and report back.
-Start a new repair for the regression, then repeat the same test after the next deployment.
-The six checks end the watch unless someone schedules more.
+If a check fails, [ask another fleet to investigate](user_flow.md#fleet-to-fleet-messages) and include the release ID, input and elapsed time.
+After the next deployment, rerun the same test.
 
-The [`dispatcher` fixture](../../tests/fixtures/fleets/dispatcher.json) sets timers, registers `owl-post` and asks `scout` for a reply. Its release task reads GitHub and reports to Slack.
+The [`dispatcher` test fleet](../../tests/fixtures/fleets/dispatcher.json) exercises scheduled work, webhook delivery, delegation and status reporting from GitHub to Slack.
 The example above combines these capabilities with a team's own tests, release pipeline and monitoring access.
 
 ### The pieces
@@ -90,7 +96,7 @@ The example above combines these capabilities with a team's own tests, release p
  |                       |<------------------------->| Postgres                  |
  +-----------------------+                           | every durable fact        |
              ^                                       +---------------------------+
-             |  one push stream per runner host
+             |  one connection per runner host
              v
  +-----------------------+
  | agentsfleet-runner    |
@@ -110,7 +116,7 @@ The daemon sends work over that connection. The runner connects to neither Postg
 - **One attempt per lane.** The [scheduler](thread_model.md#loopsthreads-and-runnerparks) assigns each chat, task or subagent lane to one runner at a time.
 - **Instructions.** The model sees the fleet’s instructions, conversation and pinned memory.
 - **Access.** The runner enforces the fleet’s permissions and network settings. A prompt cannot grant access to a repository.
-- **Secrets.** The runner's egress guard attaches sign-in headers by destination host just before sending `http_request`. This happens outside the sandbox; the model sends plain requests and never sees credential bytes.
+- **Secrets.** For `http_request`, the runner checks the destination host and attaches matching credentials outside the sandbox. The model never receives the saved secret.
 - **Questions and approvals.** The daemon saves a card for `ask_user` and access requests that require a decision. A reply resumes the work.
 - **Long conversations.** The runner summarizes older history as the request approaches the model’s input limit. It keeps the instructions, pinned memory and tools.
 

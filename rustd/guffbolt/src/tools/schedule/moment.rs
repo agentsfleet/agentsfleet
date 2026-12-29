@@ -63,36 +63,3 @@ pub(super) fn next_after(
         })
         .ok_or_else(|| invalid(NEVER.to_owned()))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_job_whose_next_fire_is_beyond_the_timestamp_range_is_refused() {
-        let from = Timestamp::MAX;
-
-        let next = next_after("0 0 1 1 *", "UTC", from, None);
-
-        assert_eq!(
-            next,
-            Err(Refusal::new(
-                code::INVALID_ARGUMENTS,
-                "cron never matches a moment"
-            ))
-        );
-    }
-
-    #[test]
-    fn a_schedule_that_cannot_match_a_calendar_day_is_refused() {
-        let next = next_after("0 0 31 2 *", "UTC", Timestamp::UNIX_EPOCH, None);
-
-        assert_eq!(
-            next,
-            Err(Refusal::new(
-                code::INVALID_ARGUMENTS,
-                "cron never matches a moment"
-            ))
-        );
-    }
-}

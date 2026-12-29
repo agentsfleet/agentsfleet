@@ -17,7 +17,7 @@ import { workspaceIdFromPath } from "@/lib/workspace-routes";
 
 type Props = {inputRef: RefObject<HTMLTextAreaElement | null>; placeholder: string; disabled: boolean};
 /** `inline`: a chosen fleet is mentioned where the caret is, never made the message's recipient. */
-type AddressProps = Props & {inline: boolean; answeringQuestion?: boolean};
+type AddressProps = Props & {inline: boolean; answeringQuestion?: boolean; blockSend?: boolean};
 type Picker = ReturnType<typeof useFleetAddress>;
 type KeyControls = {
   open: boolean; inputRef: Props["inputRef"]; choices: readonly NativeFleetSummary[]; selected: number;

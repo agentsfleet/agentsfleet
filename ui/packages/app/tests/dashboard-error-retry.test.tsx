@@ -109,6 +109,7 @@ describe("dashboard error boundary — automatic recovery", () => {
     // none restarts the ladder or stops it.
     for (let failure = 1; failure <= 20; failure += 1) {
       const mounted = renderBoundary(reset, new Error("still broken"));
+      expect(screen.getByRole("link", {name: "Discord"}).getAttribute("href")).toBe("https://discord.gg/H9hH2nqQjh");
       expect(screen.getByRole("heading", {name: "Still couldn’t open this page"})).toBeTruthy();
       expect(screen.getByRole("status").textContent).toBe(`Retrying in 30s · attempt ${RETRY_DELAYS_MS.length + failure}`);
       act(() => {
@@ -264,7 +265,7 @@ describe("dashboard error boundary — automatic recovery", () => {
 });
 
 describe("dashboard error boundary — reporting", () => {
-  it("captures the failure, so the support line is not an empty promise", () => {
+  it("reports dashboard failures without including the message", () => {
     const error = Object.assign(new TypeError("cannot read properties of null"), {
       digest: "3092374019",
     });
@@ -272,6 +273,7 @@ describe("dashboard error boundary — reporting", () => {
 
     expect(captureProductEventMock).toHaveBeenCalledOnce();
     expect(captureProductEventMock).toHaveBeenCalledWith(EVENTS.dashboard_error_shown, {
+      surface: "dashboard",
       error_name: "TypeError",
       digest: "3092374019",
       attempt: 0,
@@ -289,7 +291,7 @@ describe("dashboard error boundary — reporting", () => {
     // fixture bends rather than the gate.
     const fakeCredential = ["sk", "live", "n0tar3al"].join("-");
     const secretish = `failed to fetch /v1/secrets?token=${fakeCredential}`;
-    renderBoundary(vi.fn(), new Error(secretish));
+    renderBoundary(vi.fn(), Object.assign(new Error(secretish), {name: secretish, digest: secretish}));
 
     const sent = JSON.stringify(captureProductEventMock.mock.calls);
     expect(sent).not.toContain(secretish);

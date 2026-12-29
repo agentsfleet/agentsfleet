@@ -1,12 +1,6 @@
-//! What the provider suites share: a fake provider on a real socket, a run
-//! naming it, and the loop driving that run.
-//!
-//! The fake answers each request with the next scripted reply, read through
-//! an atomic cursor, and streams a reply's events one per body chunk, so the
-//! transport is exercised and not only the parser (RULE STR). Every request it
-//! saw comes back over a channel, and every connection it accepted is counted,
-//! so a suite can tell a request that never left from one the fake could not
-//! read.
+//! A socket-backed provider streams one event per chunk. Counting connections
+//! separately from recorded requests distinguishes a call never sent from
+//! one the provider could not read.
 
 #![expect(
     clippy::unwrap_used,
@@ -329,7 +323,10 @@ async fn drive(
         recovered_durable_task: None,
         recovered_turn: None,
         run,
-        uploads,
+        workspace: afr_agent::PreparedWorkspace {
+            uploads,
+            overlay_results: &[],
+        },
         memory: afr_memory::Seed::default(),
         agent: &agent,
         mint: &CountingMint::never(),

@@ -103,6 +103,7 @@ impl Stage {
         now: Timestamp,
     ) {
         let request = ReportRequest {
+            effort_fallback: None,
             artifacts: Vec::new(),
             folded_through_sequence: None,
             durable_task: None,

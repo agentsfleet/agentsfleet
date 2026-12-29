@@ -31,11 +31,15 @@ fn standing() -> Standing {
         run_id: id(RUN),
         lane_id: id(SENDER),
         fleet_id: id(SENDER),
+        fleet_name: "fixture-fleet".to_owned(),
+        fleet_status: "active".to_owned(),
         workspace_id: id(RUN),
         tenant_id: id(RUN),
         model: "claude-opus-5-5".to_owned(),
         turn_id: id(EVENT),
+        exchange: Vec::new(),
         actor: "fixture:operator".to_owned(),
+        reply: None,
     }
 }
 

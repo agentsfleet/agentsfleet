@@ -25,6 +25,7 @@ use crate::support::Fixtures;
 /// `parked_until`.
 pub(crate) fn processed(held: &Held, parked_until: Option<Timestamp>) -> ReportRequest<'_> {
     ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         folded_through_sequence: None,
         durable_task: None,

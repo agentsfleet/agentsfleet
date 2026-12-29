@@ -16,8 +16,6 @@ use jiff::Timestamp;
 use crate::error::{Result, cursor_invalid, query, runner_not_found};
 use crate::sql;
 
-const CONTEXT_TOTAL: &str = "runner run total";
-const CONTEXT_CURSOR: &str = "runner run cursor";
 const CONTEXT_PAGE: &str = "runner run page";
 
 pub(crate) const DETAIL_BAD_CURSOR: &str = "starting_after must be a run id held by this runner, and must match workspace_id and fleet when those filters are set";
@@ -38,6 +36,10 @@ impl RunnerRunHistory {
     /// Lists a filtered page and its filtered total, with each run's
     /// destination as `viewer` (the tenant the caller acts in) may open it.
     ///
+    /// Runs as one autocommit CTE over a single Postgres MVCC snapshot so
+    /// runner existence, filtered total, cursor check, and page rows agree
+    /// without an explicit `REPEATABLE READ` transaction.
+    ///
     /// # Errors
     /// Reports a missing runner, a cursor outside this filtered stream, a row
     /// this projection cannot decode, or an unavailable datastore.
@@ -51,77 +53,120 @@ impl RunnerRunHistory {
         limit: u32,
     ) -> Result<RunnerRunsResponse<'static>> {
         let mut connection = self.database.acquire().await?;
-        let mut tx = sqlx::Connection::begin_with(
-            connection.as_mut(),
-            afd_db::statement::BEGIN_REPEATABLE_READ_ONLY,
-        )
-        .await
-        .map_err(query(CONTEXT_TOTAL))?;
         // The fleet filter is a fleet's name, or its id when it reads as one.
         let fleet_id = fleet.and_then(|text| Uuid7::parse(text).ok());
-        let fleet_id = fleet_id.as_ref();
-        let total: i64 = sqlx::query_scalar(sql::SELECT_RUNNER_RUN_TOTAL)
-            .bind(runner)
-            .bind(workspace)
-            .bind(fleet)
-            .bind(fleet_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_TOTAL))?
-            .ok_or_else(runner_not_found)?;
-
-        let boundary = match starting_after {
-            Some(cursor) => Some((
-                sqlx::query_scalar::<_, jiff_sqlx::Timestamp>(sql::SELECT_RUNNER_RUN_CURSOR)
-                    .bind(cursor)
-                    .bind(runner)
-                    .bind(workspace)
-                    .bind(fleet)
-                    .bind(fleet_id)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(query(CONTEXT_CURSOR))?
-                    .ok_or_else(cursor_invalid)?,
-                cursor,
-            )),
-            None => None,
-        };
-
         // One row past the page proves another page follows; a full page alone
         // does not, since the stream may end exactly on it.
-        let mut rows = sqlx::query_as::<_, RunRow>(sql::SELECT_RUNNER_RUN_PAGE)
+        let rows = sqlx::query_as::<_, RunPageRow>(sql::SELECT_RUNNER_RUNS_PAGE)
             .bind(runner)
             .bind(workspace)
             .bind(fleet)
+            .bind(fleet_id.as_ref())
+            .bind(starting_after)
             .bind(i64::from(limit) + 1)
-            .bind(boundary.map(|(created_at, _)| created_at))
-            .bind(boundary.map(|(_, id)| id))
-            .bind(fleet_id)
-            .fetch_all(&mut *tx)
+            .fetch_all(connection.as_mut())
             .await
             .map_err(query(CONTEXT_PAGE))?;
-        tx.commit().await.map_err(query(CONTEXT_PAGE))?;
-        let page = usize::try_from(limit).unwrap_or(usize::MAX);
-        let more = rows.len() > page;
-        rows.truncate(page);
-        let items = rows
-            .into_iter()
-            .map(|row| row.into_item(viewer))
-            .collect::<Vec<_>>();
-        let next_cursor = more
-            .then(|| items.last().map(|item| item.id.clone()))
-            .flatten();
-        Ok(RunnerRunsResponse {
-            items,
-            total,
-            next_cursor,
+        drop(connection);
+        decode_page(rows, viewer, limit)
+    }
+}
+
+fn decode_page(
+    rows: Vec<RunPageRow>,
+    viewer: &Uuid7,
+    limit: u32,
+) -> Result<RunnerRunsResponse<'static>> {
+    let Some(first) = rows.first() else {
+        return Err(runner_not_found());
+    };
+    if first.cursor_missing {
+        return Err(cursor_invalid());
+    }
+    let total = first.total;
+    let mut runs: Vec<RunRow> = rows.into_iter().filter_map(RunPageRow::into_run).collect();
+    let page = usize::try_from(limit).unwrap_or(usize::MAX);
+    let more = runs.len() > page;
+    runs.truncate(page);
+    let items = runs
+        .into_iter()
+        .map(|row| row.into_item(viewer))
+        .collect::<Vec<_>>();
+    let next_cursor = more
+        .then(|| items.last().map(|item| item.id.clone()))
+        .flatten();
+    Ok(RunnerRunsResponse {
+        items,
+        total,
+        next_cursor,
+    })
+}
+
+/// One row of [`sql::SELECT_RUNNER_RUNS_PAGE`]; run columns are `NULL` on the
+/// single sentinel row emitted for an empty page or a missing cursor.
+#[derive(Debug, sqlx::FromRow)]
+struct RunPageRow {
+    total: i64,
+    cursor_missing: bool,
+    id: Option<Uuid7>,
+    fleet_id: Option<Uuid7>,
+    fleet_name: Option<String>,
+    fleet_exists: Option<bool>,
+    workspace_id: Option<Uuid7>,
+    tenant_id: Option<Uuid7>,
+    turn_id: Option<Uuid7>,
+    event_type: Option<String>,
+    actor: Option<String>,
+    run_status: Option<String>,
+    run_expires_at: Option<jiff_sqlx::Timestamp>,
+    created_at: Option<jiff_sqlx::Timestamp>,
+    fencing_token: Option<i64>,
+    provider: Option<String>,
+    model: Option<String>,
+    posture: Option<String>,
+    metered_input_token_count: Option<i64>,
+    metered_cached_token_count: Option<i64>,
+    metered_output_token_count: Option<i64>,
+    event_status: Option<String>,
+    failure_reason: Option<String>,
+    failure_detail: Option<String>,
+    wall_ms: Option<i64>,
+    is_reassignment: Option<bool>,
+}
+
+impl RunPageRow {
+    fn into_run(self) -> Option<RunRow> {
+        Some(RunRow {
+            id: self.id?,
+            fleet_id: self.fleet_id?,
+            fleet_name: self.fleet_name,
+            fleet_exists: self.fleet_exists?,
+            workspace_id: self.workspace_id?,
+            tenant_id: self.tenant_id?,
+            turn_id: self.turn_id?,
+            event_type: self.event_type,
+            actor: self.actor,
+            run_status: self.run_status?,
+            run_expires_at: self.run_expires_at?.to_jiff(),
+            created_at: self.created_at?.to_jiff(),
+            fencing_token: self.fencing_token?,
+            provider: self.provider?,
+            model: self.model?,
+            posture: self.posture?,
+            metered_input_token_count: self.metered_input_token_count?,
+            metered_cached_token_count: self.metered_cached_token_count?,
+            metered_output_token_count: self.metered_output_token_count?,
+            event_status: self.event_status,
+            failure_reason: self.failure_reason,
+            failure_detail: self.failure_detail,
+            wall_ms: self.wall_ms,
+            is_reassignment: self.is_reassignment?,
         })
     }
 }
 
-/// One page row, by the names [`sql::SELECT_RUNNER_RUN_PAGE`] gives its
-/// columns.
-#[derive(Debug, sqlx::FromRow)]
+/// One decoded run row from a non-sentinel page entry.
+#[derive(Debug)]
 struct RunRow {
     id: Uuid7,
     fleet_id: Uuid7,
@@ -133,9 +178,7 @@ struct RunRow {
     event_type: Option<String>,
     actor: Option<String>,
     run_status: String,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     run_expires_at: Timestamp,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     created_at: Timestamp,
     fencing_token: i64,
     provider: String,

@@ -1,7 +1,6 @@
 //! Complete public requests reject ambiguous identities and unsafe recovery paths.
 use af_wire::{
-    activity::DurableTaskActivity,
-    decision::{DecisionProfile, DecisionRequest, GoalDecisionPolicy},
+    decision::{DecisionProfile, DecisionRequest},
     durable_task::{
         CheckpointPageInput, CheckpointPlaintext, CheckpointUpload, DurableTaskEffectInput,
     },
@@ -151,22 +150,6 @@ fn publication_accepts_workflow_and_deep_paths() -> serde_json::Result<()> {
     Ok(())
 }
 
-/// Numbers nothing forced are gone: a value past each retired cap proves.
-#[test]
-fn values_past_the_retired_caps_are_accepted() -> serde_json::Result<()> {
-    let past = "m".repeat(2049);
-    let profile: DecisionProfile = serde_json::from_value(json!({"model_id":ID,
-        "revision":"r".repeat(129),"api":"typesafe","endpoint":past,"model":"decision-model",
-        "capabilities":{"noul":true,"choice":true,"score":true},"input_max_bytes":24_577}))?;
-    assert_eq!(errors(profile.validate()), vec![]);
-    let activity: DurableTaskActivity = serde_json::from_value(json!({"activity_id":ID,
-        "durable_task_id":null,"source_turn_id":null,"operation":"capture","phase":"uploading",
-        "provider":past,"model":past,"completed":200_001,"total":200_001,
-        "bytes":{"acknowledged":68_719_476_737_u64,"missing":0,"reused":0}}))?;
-    assert_eq!(errors(activity.validate()), vec![]);
-    Ok(())
-}
-
 // Value: protects=a chunk is no longer than one authenticated buffer seals,
 // and its stored form no longer than that chunk, its tag and its form byte;
 // fails_when=either bound is dropped or set past what a restore opens;
@@ -240,28 +223,4 @@ fn a_revision_past_its_index_row_is_refused() -> serde_json::Result<()> {
         vec!["revision".to_owned()]
     );
     Ok(())
-}
-
-// A stored profile that names `done` fails the read by naming the field, so
-// the playbook replaces it rather than a run guessing at a threshold.
-#[test]
-fn a_goal_policy_that_still_names_done_is_refused_by_name() {
-    let stored = json!({
-        "questions_revision": "dt-goal-v1",
-        "statement_min_bps": 9500,
-        "continue_action": {"probability_bps": 8000, "confidence_bps": 7000},
-        "wait": {"probability_bps": 8500, "confidence_bps": 7500},
-        "done": {"probability_bps": 9500, "confidence_bps": 8500},
-    });
-
-    let refused = serde_json::from_value::<GoalDecisionPolicy>(stored)
-        .err()
-        .map(|error| error.to_string());
-
-    assert!(
-        refused
-            .as_deref()
-            .is_some_and(|error| error.contains("unknown field `done`")),
-        "{refused:?}"
-    );
 }

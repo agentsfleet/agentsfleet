@@ -239,7 +239,7 @@ async fn resumed(run: &RunPayload<'_>, recovered: &TurnRecovery) -> (Vec<Message
 
     engine
         .run(AgentRun {
-            uploads: &[],
+            workspace: crate::PreparedWorkspace::default(),
             browser: None,
             recovery: None,
             recovered_durable_task: None,

@@ -28,26 +28,22 @@
 //! that takes a dead run's turn over reads what it finished
 //! ([`Runs::finished_calls`]).
 
+mod finished;
+
 use af_core::id::Uuid7;
-use af_wire::run::EarlierCall;
 use af_wire::tool_detail::{ItemKind, ItemStatus};
 use sqlx::{Postgres, Transaction};
 
 use crate::error::{Result, query};
-use crate::run::history::{CallRow, call};
 use crate::run::pull::RunService;
 use crate::run::sql::effect as statement;
 use crate::run::standing::Standing;
-use crate::run::store::Runs;
 
 /// Statement name, for the context a query failure carries.
 const CONTEXT_CLAIM: &str = "claim an effect's item";
 
 /// Statement name, for the context a query failure carries.
 const CONTEXT_RECORD: &str = "record an effect's item";
-
-/// Statement name, for the context a query failure carries.
-const CONTEXT_FINISHED: &str = "read a turn's finished calls";
 
 /// A retried call found its item and answered what the first stored.
 const EVENT_DEDUPLICATED: &str = "effect_deduplicated";
@@ -189,21 +185,59 @@ impl Claimed {
 
     /// Answers the call with what a dead run's same ask stored, writing it as
     /// this run's item too, so this run's next ask alike counts past it.
-    async fn repeat(mut self, landed: Landed) -> Result<String> {
-        self.write(&landed.arguments, &landed.output).await?;
+    async fn repeat(mut self, arguments: &str, output: String) -> Result<String> {
+        self.write(arguments, &output).await?;
         self.transaction
             .commit()
             .await
             .map_err(query(CONTEXT_CLAIM))?;
-        Ok(landed.output)
+        Ok(output)
     }
 }
 
-/// What a dead run of the turn stored for the same ask.
+/// What `select_effect_replay.sql` found for an effect: either this run's own
+/// stored answer (`same_run = true`) or a dead run's landed answer
+/// (`same_run = false`) ready to be copied onto this run's item.
 #[derive(sqlx::FromRow)]
-struct Landed {
-    arguments: String,
+struct EffectReplay {
+    same_run: bool,
+    arguments: Option<String>,
     output: String,
+}
+
+/// Checks for an existing answer on `connection`: `SELECT_EFFECT_REPLAY` for
+/// once-per-turn effects, or `SELECT_ITEM_OUTPUT` alone for once-per-call.
+async fn find_replay_on(
+    connection: &mut sqlx::PgConnection,
+    standing: &Standing,
+    sequence: i64,
+    key: &str,
+    fence: i64,
+    landing: Landing,
+) -> Result<Option<EffectReplay>> {
+    match landing {
+        Landing::OncePerCall => {
+            let output: Option<String> = sqlx::query_scalar(statement::SELECT_ITEM_OUTPUT)
+                .bind(&standing.run_id)
+                .bind(sequence)
+                .fetch_optional(connection)
+                .await
+                .map_err(query(CONTEXT_CLAIM))?;
+            Ok(output.map(|output| EffectReplay {
+                same_run: true,
+                arguments: None,
+                output,
+            }))
+        }
+        Landing::OncePerTurn => sqlx::query_as(statement::SELECT_EFFECT_REPLAY)
+            .bind(&standing.run_id)
+            .bind(sequence)
+            .bind(key)
+            .bind(fence)
+            .fetch_optional(connection)
+            .await
+            .map_err(query(CONTEXT_CLAIM)),
+    }
 }
 
 impl RunService {
@@ -220,29 +254,24 @@ impl RunService {
         effect: Effect<'_>,
     ) -> Result<Option<String>> {
         let sequence = i64::try_from(effect.call_number).unwrap_or(i64::MAX);
+        let key = (effect.landing == Landing::OncePerTurn).then(|| effect.key(&standing.turn_id));
+        let fence = i64::try_from(effect.fencing_token).unwrap_or(i64::MAX);
         let mut connection = self.runs.pool().acquire().await?;
-        let stored: Option<String> = sqlx::query_scalar(statement::SELECT_ITEM_OUTPUT)
-            .bind(&standing.run_id)
-            .bind(sequence)
-            .fetch_optional(&mut *connection)
-            .await
-            .map_err(query(CONTEXT_CLAIM))?;
-        if let Some(output) = stored {
-            return Ok(Some(output));
-        }
-        if effect.landing == Landing::OncePerTurn {
-            let key = effect.key(&standing.turn_id);
-            let fence = i64::try_from(effect.fencing_token).unwrap_or(i64::MAX);
-            let prior: Option<Landed> = sqlx::query_as(statement::SELECT_LANDED)
-                .bind(&key)
-                .bind(fence)
-                .fetch_optional(&mut *connection)
-                .await
-                .map_err(query(CONTEXT_CLAIM))?;
-            drop(connection);
-            if prior.is_some()
-                && let Claim::Done(output) = self.claim_effect(standing, effect).await?
-            {
+        let found = find_replay_on(
+            &mut connection,
+            standing,
+            sequence,
+            key.as_deref().unwrap_or(""),
+            fence,
+            effect.landing,
+        )
+        .await?;
+        drop(connection);
+        if let Some(replay) = found {
+            if replay.same_run {
+                return Ok(Some(replay.output));
+            }
+            if let Claim::Done(output) = self.claim_effect(standing, effect).await? {
                 return Ok(Some(output));
             }
         }
@@ -261,32 +290,27 @@ impl RunService {
     pub async fn claim_effect(&self, standing: &Standing, effect: Effect<'_>) -> Result<Claim> {
         let sequence = i64::try_from(effect.call_number).unwrap_or(i64::MAX);
         let key = effect.key(&standing.turn_id);
+        let fence = i64::try_from(effect.fencing_token).unwrap_or(i64::MAX);
         let connection = self.runs.pool().acquire().await?;
         let mut transaction = Transaction::begin(connection, None)
             .await
             .map_err(query(CONTEXT_CLAIM))?;
+        // Separate statement before the replay read so Read Committed takes
+        // its snapshot after waiting on the advisory lock.
         sqlx::query(statement::LOCK_ITEM)
             .bind(&key)
             .execute(&mut *transaction)
             .await
             .map_err(query(CONTEXT_CLAIM))?;
-        let stored: Option<String> = sqlx::query_scalar(statement::SELECT_ITEM_OUTPUT)
-            .bind(&standing.run_id)
-            .bind(sequence)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(query(CONTEXT_CLAIM))?;
-        let fence = i64::try_from(effect.fencing_token).unwrap_or(i64::MAX);
-        let landed: Option<Landed> = match stored {
-            Some(_) => None,
-            None if effect.landing == Landing::OncePerCall => None,
-            None => sqlx::query_as(statement::SELECT_LANDED)
-                .bind(&key)
-                .bind(fence)
-                .fetch_optional(&mut *transaction)
-                .await
-                .map_err(query(CONTEXT_CLAIM))?,
-        };
+        let replay = find_replay_on(
+            &mut transaction,
+            standing,
+            sequence,
+            &key,
+            fence,
+            effect.landing,
+        )
+        .await?;
         let claimed = Claimed {
             transaction,
             standing: standing.clone(),
@@ -296,42 +320,21 @@ impl RunService {
             tool: effect.tool,
             key,
         };
-        let output = match (stored, landed) {
-            (Some(output), _) => {
+        let output = match replay {
+            Some(found) if found.same_run => {
                 let _rolled_back = claimed.transaction.rollback().await;
-                output
+                found.output
             }
-            (None, Some(landed)) => claimed.repeat(landed).await?,
-            (None, None) => return Ok(Claim::Fresh(Box::new(claimed))),
+            Some(found) => {
+                let arguments = found.arguments.as_deref().unwrap_or("{}");
+                claimed.repeat(arguments, found.output).await?
+            }
+            None => return Ok(Claim::Fresh(Box::new(claimed))),
         };
         let (run_id, item_id) = (standing.run_id.as_str(), effect.item_id.as_str());
         let (effect_kind, event) = (effect.tool, EVENT_DEDUPLICATED);
         tracing::info!(run_id, item_id, effect_kind, event);
         Ok(Claim::Done(output))
-    }
-}
-
-impl Runs {
-    /// Every call another run of `turn` finished, oldest first: what `run`,
-    /// taking the turn over, reconciles before it acts again.
-    ///
-    /// # Errors
-    /// Reports a datastore that would not answer.
-    pub async fn finished_calls(
-        &self,
-        fleet: &Uuid7,
-        turn: &Uuid7,
-        run: &Uuid7,
-    ) -> Result<Vec<EarlierCall<'static>>> {
-        let mut connection = self.pool().acquire().await?;
-        let rows: Vec<CallRow> = sqlx::query_as(statement::SELECT_FINISHED_CALLS)
-            .bind(fleet)
-            .bind(turn)
-            .bind(run)
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(query(CONTEXT_FINISHED))?;
-        Ok(rows.into_iter().filter_map(call).collect())
     }
 }
 

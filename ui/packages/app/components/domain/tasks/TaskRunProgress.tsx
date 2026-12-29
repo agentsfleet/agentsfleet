@@ -28,7 +28,6 @@ export type TaskRunProgressData = {
   outcome: string;
   running: boolean;
   stopped: boolean;
-  state?: DurableTaskStatus;
 };
 
 export function TaskRunProgress({data, state, saved, children}: {
@@ -48,7 +47,8 @@ export function TaskRunProgress({data, state, saved, children}: {
     recordedToolState(part.toolName, readToolResult(part.result), false) === CELL_STATE.FAILED).length;
   const {plan, toolCount, completedSteps, currentStep} = readRunProgress(content);
   const stepNumber = plan && currentStep ? plan.steps.indexOf(currentStep) + 1 : 0;
-  const goalLabel = state === "done" ? "Passed" : goal ? running ? "In progress" : "Didn’t finish" : stopped ? "Didn’t finish" : "Not run yet";
+  const goalLabel = stopped ? "Didn’t finish" : state === "done" ? "Passed" : !goal ? "Not run yet"
+    : goal.progress.phase === "recorded" ? "Recorded" : running ? "In progress" : "Didn’t finish";
   const rows = [
     {icon: ListChecksIcon, label: "Plan", value: plan ? `${completedSteps} of ${plan.steps.length} steps done` : "No plan recorded"},
     {icon: TerminalWindowIcon, label: "Tools", value: `${toolCount} used${failed ? ` · ${failed} didn’t work` : ""}`},

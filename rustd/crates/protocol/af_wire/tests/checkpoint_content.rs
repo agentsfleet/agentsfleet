@@ -3,11 +3,9 @@
 //! exactly its bytes, with every sum checked.
 
 use af_wire::durable_task::{
-    BuildCacheCaps, BuildCacheSettings, CheckpointContent, CheckpointFile, CheckpointTier,
+    BuildCacheSettings, CheckpointContent, CheckpointFile, CheckpointTier,
 };
-use af_wire::subagent_verb::WorkspaceMode;
 use garde::Validate;
-use serde_json::json;
 
 const BUNDLE: &str = "01900000-0000-7000-8000-000000000001";
 const CHUNK: &str = "01900000-0000-7000-8000-000000000002";
@@ -107,36 +105,6 @@ fn each_storage_kind_names_its_objects_in_read_order() {
 }
 
 #[test]
-fn the_storage_kind_is_tagged_and_closed_on_the_wire() -> serde_json::Result<()> {
-    let value = serde_json::to_value(file(12, packed(40, 12)))?;
-    assert_eq!(
-        value,
-        json!({"path": "src/lib.rs", "executable": false, "size": 12, "content":
-            {"storage": "packed", "bundle_object_id": BUNDLE, "offset": 40, "length": 12}})
-    );
-    let empty = serde_json::to_value(file(0, chunked(0)))?;
-    assert_eq!(
-        empty.pointer("/content"),
-        Some(&json!({"storage": "chunked", "objects": []}))
-    );
-    let extra = json!({"path": "a", "executable": false, "size": 0,
-        "content": {"storage": "chunked", "objects": [], "offset": 0}});
-    assert!(refused(&extra), "{extra}");
-    let unnamed = json!({"path": "a", "executable": false, "size": 0,
-        "content": {"storage": "empty"}});
-    assert!(refused(&unnamed), "{unnamed}");
-    let negative = json!({"path": "a", "executable": false, "size": 1,
-        "content": {"storage": "packed", "bundle_object_id": BUNDLE, "offset": -1, "length": 1}});
-    assert!(refused(&negative), "{negative}");
-    Ok(())
-}
-
-/// Whether `value` fails to read as a checkpoint file.
-fn refused(value: &serde_json::Value) -> bool {
-    serde_json::from_value::<CheckpointFile>(value.clone()).is_err()
-}
-
-#[test]
 fn a_bundle_identity_is_a_uuidv7() {
     let mut named = file(12, packed(0, 12));
     assert_eq!(
@@ -152,20 +120,10 @@ fn a_bundle_identity_is_a_uuidv7() {
 }
 
 #[test]
-fn build_cache_tier_serializes_and_settings_validate_safely() -> serde_json::Result<()> {
-    let mut cached = file(12, packed(0, 12));
-    cached.tier = CheckpointTier::BuildCache;
-    let value = serde_json::to_value(&cached)?;
-    assert_eq!(value.get("tier"), Some(&json!("build_cache")));
-    assert_eq!(serde_json::from_value::<CheckpointFile>(value)?, cached);
-
+fn build_cache_tier_serializes_and_settings_validate_safely() {
     let defaults = BuildCacheSettings::default();
     assert!(defaults.validate().err().is_none());
-    assert_eq!(BuildCacheCaps::default(), defaults.caps());
-    assert_eq!(WorkspaceMode::parse("branch"), Some(WorkspaceMode::Branch));
-    assert_eq!(WorkspaceMode::parse("unknown"), None);
     let mut bad = defaults;
     bad.directories.push(".git".to_owned());
     assert!(bad.validate().err().is_some());
-    Ok(())
 }

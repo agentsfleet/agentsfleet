@@ -17,7 +17,7 @@ const mcpTargetArgument = Argument.String("server").pipe(
 );
 
 const mcpSlugArgument = Argument.String("slug").pipe(
-  Argument.withDescription("Short lowercase name (1–32 a-z, 0-9, or - characters)"),
+  Argument.withDescription("1–64 lowercase letters, digits or hyphens. Start and end with a letter or digit."),
 );
 
 const mcpUrlFlag = Flag.String("url").pipe(

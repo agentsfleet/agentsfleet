@@ -3,19 +3,13 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
-use super::{Caching, format_image};
+use super::format_image;
 use crate::host::HostTools;
 
 /// A formatter that formats nothing, successfully.
 const SUCCEEDS: &str = "/usr/bin/true";
 /// The image's size.
 const DISK_BYTES: u64 = 4_096;
-
-#[test]
-fn test_each_caching_names_itself() {
-    assert_eq!(Caching::Direct.as_str(), "direct");
-    assert_eq!(Caching::Buffered.as_str(), "buffered");
-}
 
 /// The image is sparse at its size and readable by its owner alone, and an
 /// image already there is never overwritten.

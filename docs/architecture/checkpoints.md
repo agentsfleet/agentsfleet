@@ -1,18 +1,20 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
 # Checkpoints
 
-A [replacement runner](./runner_fleet.md#failure-recovery-model) can [restore the last complete checkpoint](#restore-on-a-replacement-runner). Work after that save may repeat.
+If a runner dies during a test, its [replacement](#restore-on-a-replacement-runner) can recover saved files.
+Check whether the replacement has already restarted the test.
+Before repeating a write, check what the first attempt changed.
 
 ## What it is
 
 A checkpoint saves the conversation and, when the run uses a sandbox, its workspace files.
-The runner can restore the files on a new host, but it cannot resume a running test process.
+It excludes running processes.
 
 Development and production save checkpoints with `resume_from_checkpoint` on (the default).
 With it off, the daemon skips interrupted chat turns that have a committed checkpoint.
@@ -21,7 +23,7 @@ With it off, the daemon skips interrupted chat turns that have a committed check
 | Question | Answer |
 |---|---|
 | What it holds | The conversation, accepted answers, finished child-agent results, memory changes and the folded messages it covers; workspace files when the run has a sandbox |
-| Who owns it | One execution lane (`runner.checkpoints.thread_id NOT NULL` referencing `loops.threads`, covering chat, durable task, and subagent lanes uniformly) |
+| Who owns it | A chat, durable task or subagent thread |
 | Where history lives | Sealed under the workspace's checkpoint key, in Postgres |
 | Where files live | Sealed objects in Cloudflare R2 object storage, configured by `[checkpoint.storage]` |
 | What seals them | Each workspace keeps one checkpoint key in its vault, using `aes_256_gcm`. |
@@ -30,7 +32,8 @@ With it off, the daemon skips interrupted chat turns that have a committed check
 
 ## Why it exists
 
-Without a checkpoint, the next runner starts from the original message.
+Without a checkpoint, [the next runner](runner_fleet.md#failure-recovery-model) starts the turn from its original message.
+With recovery enabled, the replacement can start from the last complete save.
 
 Suppose a task pushed a change to a pull request just before the runner failed.
 If the last checkpoint predates that push, the replacement may repeat the work.
@@ -118,28 +121,32 @@ The replacement drops reasoning signed by the previous provider because a differ
 
 ### Where the records live
 
-| Workload | Saved state | Owner |
+To find the latest committed save, look up the turn or task that needs recovery.
+Each [checkpoint](../../rustd/crates/daemon/afd_db/schema/20261122090200_runner_checkpoints.sql) also names its owning thread in `thread_id`.
+
+| Workload | Saved state | Where to find the current checkpoint |
 |---|---|---|
-| Chat lane, no files | Encrypted history root in Postgres | `loops.threads.head_checkpoint_id` (and the turn's head reference) |
-| Chat lane, with files | The same root, plus an ordered manifest and encrypted file chunks in R2 | The same lane head |
-| Durable task lane | Task history and a file manifest over a shared repository base | `loops.threads.head_checkpoint_id` and `fleet.tasks.checkpoint_id` |
+| Chat turn without files | Encrypted history in Postgres | [`runner.checkpoint_heads.head_checkpoint_id`](../../rustd/crates/daemon/afd_fleet/src/run/turn_checkpoint/sql/publish.sql) for that `turn_id` |
+| Chat turn with files | The same history, an ordered manifest and encrypted file chunks in R2 | The same turn's checkpoint head |
+| Durable task | Task history and a file manifest over a shared repository base | [`fleet.tasks.checkpoint_id`](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/publish_incremental.sql) |
 
 ```text
-loops.threads.head_checkpoint_id ──┐        ┌── fleet.tasks.checkpoint_id
-                                ▼        ▼
-                       runner.checkpoints (thread_id NOT NULL -> loops.threads.id)
-                         │ pages · pins · object_refs
-                         ▼
-                       runner.checkpoint_objects        vault.secrets (encryption-checkpoint, one per workspace)
-                         │ delete trigger
-                         ▼
-                       runner.checkpoint_purges
-
-runner.checkpoint_bases: a workspace's verified repository base, shared by task checkpoints
-loops.replay_receipts:  scope <workspace>:turn:<turn>:checkpoint, (scope, operation_id) unique
+runner.checkpoint_heads.head_checkpoint_id ──┐
+                                             ├─► runner.checkpoints ─► loops.threads
+fleet.tasks.checkpoint_id ───────────────────┘          │
+                                                       ├─► pages and restore pins
+                                                       └─► object references
+                                                            │
+                                                            ▼
+                                                  runner.checkpoint_objects
+                                                            │ delete trigger
+                                                            ▼
+                                                  runner.checkpoint_purges
 ```
 
-The [checkpoint schema](../../rustd/crates/daemon/afd_db/schema/20261122090200_runner_checkpoints.sql) binds every checkpoint directly to one `loops.threads` row through `thread_id NOT NULL` (eliminating polymorphic dual-owner constraints). A base outlives the task that first captured it ([bases](../../rustd/crates/daemon/afd_db/schema/20261122090100_runner_checkpoint_bases.sql)).
+The vault holds one `encryption-checkpoint` key per workspace.
+For a turn save, `loops.replay_receipts` pairs `<workspace>:turn:<turn>:checkpoint` with `operation_id` to identify retries.
+A [repository base](../../rustd/crates/daemon/afd_db/schema/20261122090100_runner_checkpoint_bases.sql) can outlive the task that first saved it.
 
 Two tasks in the same workspace can share the base for one pull request commit.
 While the first task uploads the base, the second can receive `409 UZ-DT-011` with `current_state` set to `saving`.
@@ -164,11 +171,19 @@ Waiting saves can then request a new plan immediately.
 Only the plan can authorize the save.
 If the notification gets lost, the runner retries after the usual delay.
 
-Checkpoint storage writes use a reader-writer advisory lock protocol ([workspace lock functions](../../rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql)):
-- **Normal commits and object registration** call `identity.lock_thread_storage(workspace_id, scope_key)`. This takes the **shared** workspace lock `pg_advisory_xact_lock_shared(hashtextextended(workspace_id::text, 1))` plus an **exclusive** lock `pg_advisory_xact_lock(hashtextextended(scope_key, 2))` on `thread_id` (or `workspace_id:repository`). Parallel lanes in the same workspace commit concurrently without blocking one another.
-  
-  If two concurrent saves in one repository register the same unverified chunk, the daemon returns `Busy` without inserting new rows. The runner waits out only the busy batch in ascending chunk-key order (bounded by `operation_deadline` and cancellation), avoiding transient failures and deadlocks.
-- **Workspace key rotation and orphan Garbage Collection (GC)** call `identity.lock_workspace_storage(workspace_id)`. This takes the **exclusive** workspace lock `pg_advisory_xact_lock(hashtextextended(workspace_id::text, 1))`, so rotation and GC wait for active lane commits to finish.
+The daemon uses [two advisory locks](../../rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql) so unrelated saves can run at the same time.
+
+| Operation | Lock order |
+|---|---|
+| Register objects or commit a save | `identity.lock_thread_storage(workspace_id, scope_key)` takes a shared workspace lock, then an exclusive lock on the thread or repository. |
+| Rotate the key or remove unreferenced objects | `identity.lock_workspace_storage(workspace_id)` waits for active saves, then takes the exclusive workspace lock. |
+
+The workspace lock uses `hashtextextended(workspace_id::text, 1)`.
+The second lock uses `hashtextextended(scope_key, 2)`, where the scope is `thread_id` or `workspace_id:repository`.
+
+If two saves register the same unverified chunk, the daemon returns `Busy` for the competing batch without adding rows.
+The runner retries only that batch, in ascending chunk-key order.
+Cancellation or `operation_deadline` ends the wait.
 
 ### Publication
 
@@ -307,7 +322,8 @@ Guest workspace walks and checkpoint scans exclude `.agentsfleet/uploads/`, so u
 Rotating the workspace key deletes its checkpoints and repository bases.
 An interrupted run loses its saved progress, and the next save uploads all files again.
 
-A platform operator with `platform-key:admin` can run `agentsfleet platform checkpoint-key rotate <workspace_id>`.
+A platform operator with `platform-key:admin` can run `agentsfleet platform checkpoint-key rotate <WORKSPACE_ID>`.
+Use the ID of the workspace whose saved progress you intend to discard.
 The command calls `POST /v1/admin/workspaces/{workspace_id}/checkpoint-key/rotate`.
 
 ```text
@@ -395,7 +411,7 @@ The [development notes](../development.md#recovery-bench-on-a-rig) show the comm
 - [Production](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml) and [development](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml) each set `[checkpoint.storage]` to their own R2 bucket. Both turn chat recovery on.
 - Without `[checkpoint.storage]`, the daemon can save only conversation history.
 - A replacement restores files through the temporary host directory. `Snapshots::restore` cannot read a daemon checkpoint directly.
-- The [`checkpoint_maintenance` worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs) sleeps with zero idle polling on `af.checkpoint.maintenance.wake` and the next due deadline.
+- The [`checkpoint_maintenance` worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs) waits for `af.checkpoint.maintenance.wake` or the next deadline.
   Failed bucket deletes retry after five minutes.
   It removes expired generations and unreferenced objects after 60 minutes (`FS13`), keeping any parent a live delta needs.
 - Each save has an upload limit. The workspace has no total storage quota.

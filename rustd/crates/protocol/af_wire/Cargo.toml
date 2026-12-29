@@ -43,18 +43,19 @@ strum.workspace = true
 # so a build with this feature on emits the same bytes as one without it — the
 # round-trip suite re-proves that rather than asserting it.
 utoipa = { workspace = true, optional = true }
+# The runner publishes the same intent enum that the daemon reads.
+schemars = { workspace = true, optional = true }
 
 [features]
 # Generates the OpenAPI schemas for these wire types. NOT default: the shipped
 # daemon resolves a dependency graph carrying serde, serde_json and jiff alone.
 openapi = ["dep:utoipa"]
+tool-schema = ["dep:schemars"]
 # Fixture values the suites share, such as a runner policy's
 # `durable_tasks_enabled`. No production reader.
 test-util = []
 
 [dev-dependencies]
-# Pins every route template in one reviewed snapshot.
-insta.workspace = true
 # Checks the published nanos patterns against the strings serde writes.
 regex.workspace = true
 serde_json.workspace = true

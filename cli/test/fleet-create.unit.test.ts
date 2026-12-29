@@ -37,7 +37,7 @@ describe("fleet create", () => {
     expect(error).toBeInstanceOf(ValidationError);
     expect(error).toMatchObject({
       detail: "message or --attach is required",
-      suggestion: 'usage: agentsfleet fleet create ["<message>"] [--name <name>] [--model <ref>] [--attach <path>]...',
+      suggestion: 'usage: agentsfleet fleet create ["<message>"] [--name <name>] [--model <ref>] [--effort <level>] [--attach <path>]...',
     });
     if (Exit.isFailure(exit)) expect(exitCodeForFailure(exit.cause)).toBe(4);
     expect(rec.requests).toEqual([]);
@@ -115,7 +115,12 @@ describe("fleet create through the command line", () => {
         const result = await run(apiUrl, ["fleet", "create", "watch checkout errors", "--name", "checkout-watch", "--json"]);
         expect(result.code).toBe(0);
         expect(JSON.parse(result.out)).toEqual({ fleet_id: NEW_FLEET_ID, turn_id: FIRST_TURN_ID });
-        expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({ message: "watch checkout errors", name: "checkout-watch" });
+        const inherited = JSON.parse(calls[0]?.body ?? "{}");
+        expect(inherited).toMatchObject({ message: "watch checkout errors", name: "checkout-watch" });
+        expect(inherited).not.toHaveProperty("reasoning_effort");
+        const explicit = await run(apiUrl, ["fleet", "create", "watch checkout errors", "--model", "platform-default", "--effort", "max", "--json"]);
+        expect(explicit.code).toBe(0);
+        expect(JSON.parse(calls[1]?.body ?? "{}")).toMatchObject({ model_ref: "platform-default", reasoning_effort: "max" });
       });
     });
   });

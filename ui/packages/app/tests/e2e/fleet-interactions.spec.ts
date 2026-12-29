@@ -103,6 +103,35 @@ function expectSteadySend(samples: Sample[]) {
   expect(last.top).toBe(12);
 }
 
+for (const [connected, label] of [
+  [false, "Connect a repository provider"],
+  [true, "Manage repository access"],
+] as const) {
+  for (const draft of [true, false]) {
+    test((draft ? "New fleet" : "Summary") + " opens Apps & tools directly for " + label, async ({page, chatProbe, isMobile, context}) => {
+      let reads = 0;
+      await page.route("**/live/v1/tenants/me/apps/github/repositories?*", route => {
+        reads++;
+        return route.fulfill({json: {connected, items: [], next_cursor: null}});
+      });
+      await page.route("**/settings/apps?*", route => route.fulfill({contentType: "text/html", body: "<h1>Apps &amp; tools</h1>"}));
+      await page.setViewportSize(isMobile ? {width: 375, height: 812} : {width: 1612, height: 816});
+      await page.goto(chatProbe + (draft ? "?newFleet=1" : "?alignment=1&geometry=1&toolCases=linkwarden"));
+      if (!draft && isMobile) await page.getByRole("button", {name: "Summary", exact: true}).click();
+      const setup = page.getByRole("link", {name: label});
+      await expect(setup).toBeVisible();
+      const path = "/settings/apps?workspace_id=" + WORKSPACE;
+      await expect(setup).toHaveAttribute("href", path);
+      await expect(page.getByRole("button", {name: /^(Choose|Add) repositories/})).toHaveCount(0);
+      await expect(page.getByRole("dialog", {name: "Choose repositories"})).toHaveCount(0);
+      expect(reads).toBe(1);
+      await setup.click();
+      await expect(page).toHaveURL(chatProbe + path);
+      expect(context.pages()).toHaveLength(1);
+    });
+  }
+}
+
 async function stubRepositories(page: Page) {
   const first = Promise.withResolvers<void>();
   const save = Promise.withResolvers<void>();
@@ -146,13 +175,15 @@ test("Summary opens Add repositories immediately and keeps the actions still thr
   await page.evaluate(() => document.fonts.ready);
   const submit = dialog.locator('button[type="submit"]');
   const position = () => Promise.all([dialog, search, submit].map(node => node.boundingBox()));
+  await expect(trigger).toBeDisabled();
+  await expect(dialog).toHaveCount(0);
+  first.resolve();
+  await expect(trigger).toBeEnabled();
   await openOnFirstFrame(trigger);
-  await expect(dialog.getByText("Loading repositories…")).toBeVisible();
   await expect(search).toBeFocused();
   const start = await position();
   await page.screenshot({path: info.outputPath("loading.png"), scale: "css"});
   await search.fill("platform");
-  first.resolve();
   await expect(item).toBeVisible();
   await expect(submit).toBeDisabled();
   await search.press("ArrowDown");

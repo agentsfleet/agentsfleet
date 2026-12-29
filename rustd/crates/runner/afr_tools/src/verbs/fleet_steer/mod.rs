@@ -6,7 +6,7 @@
 //! this same tool. Its progress is read with `fleet_activity`.
 
 use af_core::id::Uuid7;
-use af_wire::steer_verb::FleetSteerAccepted;
+use af_wire::steer_verb::{FleetSteerAccepted, FleetSteerIntent};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -27,7 +27,9 @@ pub(crate) struct Steer {
     /// The fleet to ask: its `fleet_id` from `fleet_activity`, or from the
     /// first line of a message another fleet sent this one.
     fleet_id: String,
-    /// What to ask it, in plain words. At most 1,048,576 characters.
+    /// Why the recipient needs this message.
+    intent: FleetSteerIntent,
+    /// What changed or what you need. At most 1,048,576 characters.
     text: String,
 }
 
@@ -38,9 +40,10 @@ pub(crate) struct FleetSteer;
 #[async_trait::async_trait]
 impl Handler for FleetSteer {
     const ENTRY: &'static Entry = &FLEET_STEER;
-    const DESCRIPTION: &'static str = "Ask another fleet in this workspace to do something, \
-        by its fleet_id. Returns at once: that fleet runs on its own and can answer with \
-        fleet_steer. Read what it did with fleet_activity.";
+    const DESCRIPTION: &'static str = "Send work, questions, results or blockers to another \
+        fleet by fleet_id. Follow up whenever there is new work or information. Name the \
+        changed step or result when repeating work. The delivery receipt is enough. Never \
+        call just to acknowledge. Silence is fine. Read progress with fleet_activity.";
     type Arguments = Steer;
 
     async fn run(&self, arguments: Steer, context: ToolContext<'_, '_>) -> ToolOutput {
@@ -49,23 +52,29 @@ impl Handler for FleetSteer {
         };
         let text = egress::masked(context.run, arguments.text);
         answered_with(
-            context.run.verbs.fleet_steer(&fleet, &text).await,
+            context
+                .run
+                .verbs
+                .fleet_steer(&fleet, arguments.intent, &text)
+                .await,
             |accepted| ToolOutput::succeeded(sentence(&fleet, &accepted)),
         )
     }
 }
 
-/// What the model reads once the other fleet has the work.
+/// Quiet receipts end the exchange without inviting a retry.
 fn sentence(fleet: &Uuid7, accepted: &FleetSteerAccepted<'_>) -> String {
-    let turn_id = &accepted.turn_id;
-    if accepted.replayed {
-        format!(
-            "fleet {fleet} already has this request as event {turn_id}; this is the same run, not a new one"
-        )
-    } else {
-        format!(
-            "asked fleet {fleet}: event {turn_id}. It runs on its own and can answer with fleet_steer."
-        )
+    match accepted {
+        FleetSteerAccepted::Admitted { turn_id, replayed: false } => format!(
+            "Delivered to fleet {fleet} as event {turn_id}. It runs on its own."
+        ),
+        FleetSteerAccepted::Admitted { turn_id, replayed: true } => format!(
+            "Fleet {fleet} already has event {turn_id}. This is the same run."
+        ),
+        FleetSteerAccepted::Acknowledged =>
+            "Acknowledgment only. No message sent or run started. No reply needed.".to_owned(),
+        FleetSteerAccepted::Unchanged =>
+            "No new information. No message sent or run started. Follow up only when something changes.".to_owned(),
     }
 }
 

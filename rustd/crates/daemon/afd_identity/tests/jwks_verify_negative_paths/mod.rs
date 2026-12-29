@@ -25,6 +25,8 @@ use afd_identity::{JwksVerifier, StaticKeySet, VerifierConfig, jwks_url};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
+use crate::support::block_on;
+
 // ── The recorded fixtures ────────────────────────────────────────────────
 
 /// Base64url modulus of the shared 2048-bit RSA test key.
@@ -85,14 +87,6 @@ fn verifier(document: String, clock: Arc<dyn Clock>) -> JwksVerifier<StaticKeySe
         VerifierConfig::new(ISSUER, AUDIENCE),
         clock,
     )
-}
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a current-thread runtime")
-        .block_on(future)
 }
 
 // ── The happy path, so the negatives mean something ──────────────────────

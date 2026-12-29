@@ -16,8 +16,8 @@ import { parseRequestedLimit, readEveryPage, readLimitedPages } from "../../lib/
 import { nextPageCommand } from "../../lib/next-page.ts";
 import { validateRequiredId } from "../../lib/id.ts";
 import { formatSubagentSummary } from "./lifecycle-activity.ts";
-import { decodeSubagentPage } from "./read.ts";
-import { previewText } from "./turns.ts";
+import { checkTurnPage, decodeSubagentPage } from "./read.ts";
+import { turnPreview } from "./turns.ts";
 import { ui, EMPTY_CELL, instantCell } from "../../output/index.ts";
 import {
   ValidationError,
@@ -26,25 +26,9 @@ import {
 
 const LOGS_LISTED = "Fleet turn log" as const;
 const DEFAULT_LOGS_LIMIT = "20";
-// The detail says what is wrong; the suggestion says what to run. Before
-// M171 both carried the same sentence, so the rendered failure repeated
-// itself and told the operator nothing new on the second line.
 const FLEET_REQUIRED = "--fleet <id> is required";
 const USAGE =
   "usage: agentsfleet fleet logs --fleet <id> [--limit <n>] [--cursor <token>]";
-
-
-interface TurnRow {
-  readonly created_at?: string | null;
-  readonly response_text?: string | null;
-  readonly status?: string | null;
-  readonly actor?: string | null;
-}
-
-interface LogsResponse {
-  readonly items?: ReadonlyArray<TurnRow>;
-  readonly next_cursor?: string | null;
-}
 
 export interface LogsEffectFlags {
   readonly fleetId?: string | undefined;
@@ -106,7 +90,8 @@ export const logsEffectFromFlags = (
         const qs = new URLSearchParams();
         qs.set("limit", pageLimit === undefined ? limit : String(pageLimit));
         if (cursor !== undefined) qs.set("cursor", cursor);
-        return http.request<LogsResponse>({ path: `${wsFleetTurnsPath(wsId, fleetId)}?${qs.toString()}`, token });
+        return http.request<unknown>({ path: `${wsFleetTurnsPath(wsId, fleetId)}?${qs.toString()}`, token })
+          .pipe(Effect.flatMap(checkTurnPage));
       },
     );
 
@@ -130,7 +115,7 @@ export const logsEffectFromFlags = (
       yield* output.printSection("Turn Stream");
       for (const turn of turns) {
         const ts = instantCell(turn.created_at);
-        const summary = previewText(turn.response_text) || (turn.status ?? "");
+        const summary = turnPreview(turn, turn.status ?? "");
         yield* output.info(
           `  ${ui.dim(ts)}  ${turn.actor ?? EMPTY_CELL}  ${summary}`,
         );

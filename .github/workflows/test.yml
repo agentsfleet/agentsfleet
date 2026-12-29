@@ -25,7 +25,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.detect.outputs.app }}
+      website: ${{ steps.detect.outputs.website }}
+      design_system: ${{ steps.detect.outputs.design_system }}
+      cli: ${{ steps.detect.outputs.cli }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: detect
+        uses: ./.github/actions/ci-changes
+        with:
+          workflow-file: .github/workflows/test.yml
+
   test-unit-cli:
+    needs: changes
+    if: needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,7 +55,7 @@ jobs:
       - name: Install agentsfleet dependencies
         run: bun install --frozen-lockfile
         working-directory: cli
-      - name: Test agentsfleet (100% coverage floor enforced)
+      - name: Test agentsfleet (logic-bearing coverage floor)
         run: make test-unit-cli
       # Written by the step above; the cli lane already emits lcov.
       - name: Upload cli coverage to Codecov
@@ -51,6 +69,8 @@ jobs:
           fail_ci_if_error: true
 
   test-unit-website:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,6 +94,8 @@ jobs:
           fail_ci_if_error: true
 
   test-unit-app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,6 +119,8 @@ jobs:
           fail_ci_if_error: true
 
   test-unit-design-system:
+    needs: changes
+    if: needs.changes.outputs.design_system == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,10 +130,12 @@ jobs:
       - name: Install design-system dependencies
         run: bun install --frozen-lockfile
         working-directory: ui/packages/design-system
-      - name: Test design-system (97% coverage gate)
+      - name: Test design-system (logic-bearing coverage gate)
         run: make test-unit-design-system
 
   bundle-size-website:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -127,6 +153,8 @@ jobs:
         working-directory: ui/packages/website
 
   bundle-size-app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,22 +171,50 @@ jobs:
           NEXT_PUBLIC_API_URL: https://api-test.agentsfleet.net
 
   # Build the exact shipping outputs once; merge and tag only promote them.
+  # Never gated by `changes` because `deploy-dev-build.yml` requires `release-<tree>`
+  # for every merged commit on `main`.
   build-release:
     uses: ./.github/workflows/build-release.yml
 
   test:
     runs-on: ubuntu-latest
-    needs: [test-unit-cli, test-unit-website, test-unit-app, test-unit-design-system, bundle-size-website, bundle-size-app, build-release]
+    needs: [changes, test-unit-cli, test-unit-website, test-unit-app, test-unit-design-system, bundle-size-website, bundle-size-app, build-release]
     # `if: always()` + an explicit result check — a needs-only aggregate is
     # SKIPPED when a dependency fails, and branch protection treats a skipped
     # required check as passing.
     if: always()
     steps:
-      - name: Fail unless every needed job succeeded
+      - name: Fail unless every required or active job succeeded
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          BUILD_RELEASE_RESULT: ${{ needs.build-release.result }}
+          CLI_GATE: ${{ needs.changes.outputs.cli }}
+          CLI_RESULT: ${{ needs.test-unit-cli.result }}
+          WEBSITE_GATE: ${{ needs.changes.outputs.website }}
+          WEBSITE_UNIT_RESULT: ${{ needs.test-unit-website.result }}
+          WEBSITE_BUNDLE_RESULT: ${{ needs.bundle-size-website.result }}
+          APP_GATE: ${{ needs.changes.outputs.app }}
+          APP_UNIT_RESULT: ${{ needs.test-unit-app.result }}
+          APP_BUNDLE_RESULT: ${{ needs.bundle-size-app.result }}
+          DS_GATE: ${{ needs.changes.outputs.design_system }}
+          DS_RESULT: ${{ needs.test-unit-design-system.result }}
         run: |
-          results='${{ join(needs.*.result, ' ') }}'
-          echo "needed job results: $results"
-          for result in $results; do
-            [ "$result" = "success" ] || { echo "✗ a needed job finished '$result'"; exit 1; }
-          done
-          echo "All test lanes passed"
+          check_always() {
+            [ "$2" = "success" ] || { echo "✗ $1 finished '$2'"; exit 1; }
+          }
+          check_gated() {
+            case "$2" in
+              true) [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              false) [ "$3" = "skipped" ] || [ "$3" = "success" ] || { echo "✗ $1 finished '$3' (gate=$2)"; exit 1; } ;;
+              *) echo "✗ $1 received invalid gate '$2' (result=$3)"; exit 1 ;;
+            esac
+          }
+          check_always changes "$CHANGES_RESULT"
+          check_always build-release "$BUILD_RELEASE_RESULT"
+          check_gated test-unit-cli "$CLI_GATE" "$CLI_RESULT"
+          check_gated test-unit-website "$WEBSITE_GATE" "$WEBSITE_UNIT_RESULT"
+          check_gated bundle-size-website "$WEBSITE_GATE" "$WEBSITE_BUNDLE_RESULT"
+          check_gated test-unit-app "$APP_GATE" "$APP_UNIT_RESULT"
+          check_gated bundle-size-app "$APP_GATE" "$APP_BUNDLE_RESULT"
+          check_gated test-unit-design-system "$DS_GATE" "$DS_RESULT"
+          echo "All active test lanes passed"

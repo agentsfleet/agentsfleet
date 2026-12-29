@@ -5,7 +5,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
-import { formatRunDuration } from "@/lib/turns/run-figures-format";
 import { FleetToolGroup } from "@/components/domain/activity/tools/FleetToolGroup";
 import { renderFleetMessage } from "@/components/domain/activity/messages/fleetMessageRenderers";
 import { toReplyMessage } from "@/components/domain/activity/replies/fleetReplyMessage";
@@ -71,7 +70,7 @@ it("keeps the earlier group open when a later tool arrives", () => {
   const view = render(<Groups content={firstCalls} />);
   const [only] = groups();
   if (!only) throw new Error("The original tool group must be present");
-  expect(only.getAttribute("aria-label")).toBe(`Tool activity: Worked for ${formatRunDuration(WALL_MS)} · 2 tools`);
+  expect(only.getAttribute("aria-label")).toBe("Tool activity: Worked for 1m 5s · 2 tools");
   fireEvent.click(only);
   expect(details()).toHaveLength(0);
 

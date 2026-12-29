@@ -11,11 +11,13 @@ use super::{
     write::{Writer, Written},
 };
 use crate::{Result, error::query};
+use af_core::id::Uuid7;
 use afd_turns::PreparedTurn;
 
 pub(super) struct Committed {
     pub bindings: DurableTaskBindings,
     pub queued: Vec<usize>,
+    pub announced: Vec<(Uuid7, u64)>,
 }
 
 pub(super) async fn commit(
@@ -37,10 +39,15 @@ pub(super) async fn commit(
         return Ok(Committed {
             bindings,
             queued: Vec::new(),
+            announced: Vec::new(),
         });
     }
     prepare_write(&mut tx, &current, &source, plan, &identities).await?;
-    let Written { bound, queued } = Writer {
+    let Written {
+        bound,
+        queued,
+        announced,
+    } = Writer {
         tasks,
         current: &current,
         source: &source,
@@ -48,10 +55,21 @@ pub(super) async fn commit(
     }
     .apply(&mut tx, &mut identities, continuations, prepared)
     .await?;
-    let bindings = finalize_bindings(&mut tx, scope, run, bound, identities).await?;
+    let bindings = finalize_bindings(
+        &mut tx,
+        scope,
+        current.execution_deadline(),
+        bound,
+        identities,
+    )
+    .await?;
     tx.commit().await.map_err(query(CONTEXT))?;
     transaction::recycle(connection);
-    Ok(Committed { bindings, queued })
+    Ok(Committed {
+        bindings,
+        queued,
+        announced,
+    })
 }
 
 async fn prepare_write(
@@ -87,8 +105,8 @@ async fn prepare_write(
 async fn finalize_bindings(
     connection: &mut sqlx::PgConnection,
     scope: &DurableTaskScope,
-    run: DurableTaskRun<'_>,
-    bound: Option<af_core::id::Uuid7>,
+    execution_deadline: Option<jiff::Timestamp>,
+    bound: Option<Uuid7>,
     items: Vec<DurableTaskBinding>,
 ) -> Result<DurableTaskBindings> {
     let current_durable_task = match bound {
@@ -99,7 +117,6 @@ async fn finalize_bindings(
         ),
         None => None,
     };
-    let execution_deadline = crate::run::deadline::read(connection, run.run_id).await?;
     Ok(DurableTaskBindings {
         items,
         current_durable_task,
@@ -113,12 +130,12 @@ async fn finalize_bindings(
 /// `loops.threads -> fleet.tasks -> seed-3` lock order.
 async fn lock_steered_task_lanes(
     connection: &mut sqlx::PgConnection,
-    fleet_id: &af_core::id::Uuid7,
-    workspace_id: &af_core::id::Uuid7,
+    fleet_id: &Uuid7,
+    workspace_id: &Uuid7,
     plan: &PreparedPlan,
     identities: &[DurableTaskBinding],
 ) -> Result<()> {
-    let mut task_ids: Vec<af_core::id::Uuid7> = plan
+    let mut task_ids: Vec<Uuid7> = plan
         .items
         .iter()
         .zip(identities.iter())

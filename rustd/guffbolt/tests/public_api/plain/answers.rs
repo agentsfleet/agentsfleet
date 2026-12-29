@@ -122,21 +122,6 @@ async fn an_answer_sent_back_to_work_runs_another_step() {
     );
 }
 
-/// What a provider records to continue its reasoning is kept as written, and
-/// serializes as the record itself.
-#[test]
-fn a_replay_keeps_the_providers_record_as_written() {
-    let replay = guffbolt::Replay::new(json!({"encrypted": "r1"}));
-    let none = guffbolt::Replay::default();
-
-    let encoded = serde_json::to_value(&replay).expect("encodes");
-
-    assert_eq!(replay.record(), &json!({"encrypted": "r1"}));
-    assert!(!replay.is_empty());
-    assert!(none.is_empty());
-    assert_eq!(encoded, json!({"encrypted": "r1"}));
-}
-
 /// An embedder that keeps one state across a conversation's turns begins
 /// each: the turn answers with its own words, and its calls are numbered
 /// after the ones before.

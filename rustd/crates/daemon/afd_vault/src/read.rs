@@ -80,9 +80,21 @@ impl Directory {
     /// not fail the list: they classify as [`Classified::Unplaceable`].
     pub async fn list(&self, workspace: &Uuid7) -> Result<Vec<SecretSummary>> {
         let mut connection = self.database.acquire().await?;
+        self.list_on(connection.as_mut(), workspace).await
+    }
+
+    /// As [`Self::list`], on a caller-held connection.
+    ///
+    /// # Errors
+    /// As [`Self::list`].
+    pub async fn list_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        workspace: &Uuid7,
+    ) -> Result<Vec<SecretSummary>> {
         let rows = sqlx::query_as::<_, ProjectionRow>(sql::SELECT_SECRET_PROJECTIONS)
             .bind(workspace)
-            .fetch_all(connection.as_mut())
+            .fetch_all(connection)
             .await
             .map_err(query(CONTEXT_LIST))?;
 

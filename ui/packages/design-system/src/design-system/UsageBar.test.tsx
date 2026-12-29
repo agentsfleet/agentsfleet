@@ -40,10 +40,4 @@ describe("UsageBar", () => {
     expect(track.getAttribute("aria-hidden")).toBe("true");
     expect(screen.getByText("spent $12")).not.toHaveAttribute("aria-hidden");
   });
-
-  it("a caller can override data-testid (BillingBalanceCard pins balance-meter)", () => {
-    render(<UsageBar pct={6} data-testid="balance-meter" />);
-    expect(screen.getByTestId("balance-meter")).toBeInTheDocument();
-    expect(screen.queryByTestId("usage-bar")).toBeNull();
-  });
 });

@@ -5,11 +5,10 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use af_observability::producers::memory as memory_metrics;
 use jiff::Timestamp;
-use sqlx::Acquire as _;
 
 use af_observability::metrics::label::memory::MemoryOperation;
 
-use super::{ClaimedJob, IngestWorker};
+use super::{ClaimedJob, ClaimedOrIdle, IngestWorker};
 use crate::access::Directory;
 use crate::backend::{BackendError, ScrubbedTurn, log_degraded};
 use crate::error::{self, Result};
@@ -81,8 +80,13 @@ impl IngestWorker {
                 return Ok(None);
             }
         };
+        let turn = turn.claimed(
+            job.id.clone(),
+            job.claimed_at.to_jiff(),
+            job.created_at.to_jiff(),
+        );
         if !turn.is_shared() {
-            return Ok(Some(turn.settled(job.created_at.to_jiff())));
+            return Ok(Some(turn));
         }
         // Read at save time: a queued turn can outlast the grant it was queued
         // under. A grant that cannot be read is neither a yes nor a no.
@@ -91,7 +95,13 @@ impl IngestWorker {
             .await
         {
             Ok(Some(access)) if access.grants.publish => turn,
-            Ok(_) => turn.kept_private(),
+            Ok(Some(_)) => turn.kept_private(),
+            Ok(None) => {
+                let fleet_id = job.fleet_id.as_str();
+                let event = "memory_ingest_fleet_deleted";
+                tracing::debug!(fleet_id, event);
+                return Ok(None);
+            }
             Err(unread) => {
                 let failure = BackendError::from(unread);
                 tried(false, now);
@@ -100,7 +110,7 @@ impl IngestWorker {
                 return Ok(None);
             }
         };
-        Ok(Some(turn.settled(job.created_at.to_jiff())))
+        Ok(Some(turn))
     }
 
     /// Publishes how many queued turns last failed to save, or withdraws the
@@ -121,12 +131,7 @@ impl IngestWorker {
 
     async fn unsaved(&self) -> Result<u64> {
         const CONTEXT: &str = "count memory turns whose last save failed";
-        let mut connection = self.database.acquire().await?;
-        let mut tx = connection.begin().await.map_err(error::query(CONTEXT))?;
-        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
-            .execute(&mut *tx)
-            .await
-            .map_err(error::query(CONTEXT))?;
+        let mut tx = self.begin_job_tx(CONTEXT).await?;
         let waiting: i64 = sqlx::query_scalar(sql::UNSAVED)
             .fetch_one(&mut *tx)
             .await
@@ -135,14 +140,54 @@ impl IngestWorker {
         Ok(u64::try_from(waiting).unwrap_or_default())
     }
 
-    pub(super) async fn mark_completed(
+    /// Completes `job` and, when `fetch_next` is true, sequentially claims the
+    /// next due job (or probes when idle) inside the same transaction so a
+    /// `tell_forgotten` put-back from `complete.sql` is visible to `claim.sql`.
+    pub(super) async fn complete_and_next(
         &self,
-        job_id: &Uuid7,
-        claimed_at: jiff_sqlx::Timestamp,
+        job: &ClaimedJob,
         now: Timestamp,
-    ) -> Result<()> {
-        self.update_job(sql::COMPLETE, job_id, claimed_at, Some(now), None, None)
+        fetch_next: bool,
+    ) -> Result<(bool, Option<ClaimedOrIdle>)> {
+        const CONTEXT: &str = "complete memory ingest job";
+        let mut tx = self.begin_job_tx(CONTEXT).await?;
+        let saved: Option<bool> = sqlx::query_scalar(sql::COMPLETE)
+            .bind(&job.id)
+            .bind(job.claimed_at)
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
+            .fetch_optional(&mut *tx)
             .await
+            .map_err(error::query(CONTEXT))?;
+        let next = if fetch_next {
+            Some(self.claim_or_probe_on(&mut tx, now, CONTEXT).await?)
+        } else {
+            None
+        };
+        tx.commit().await.map_err(error::query(CONTEXT))?;
+        Ok((saved.unwrap_or(false), next))
+    }
+
+    /// Releases an unused claim fetched during `complete_and_next` when
+    /// shutdown cancellation arrived before the next loop iteration started,
+    /// so another replica can claim it immediately instead of waiting out the
+    /// claim hold.
+    pub(super) async fn release_unused_claim(&self, job: &ClaimedJob, now: Timestamp) {
+        if let Err(err) = self
+            .update_job(
+                sql::RELEASE_CLAIM,
+                &job.id,
+                job.claimed_at,
+                Some(now),
+                None,
+                None,
+            )
+            .await
+        {
+            let af_core::error_code::Logged { error_code, reason } =
+                af_core::error_code::Coded::logged(&err);
+            let event = "memory_ingest_release_claim_failed";
+            tracing::warn!(error_code, reason, event);
+        }
     }
 
     async fn mark_retry(
@@ -213,15 +258,7 @@ impl IngestWorker {
         error_code: Option<&str>,
         next_attempt_at: Option<Timestamp>,
     ) -> Result<()> {
-        let mut connection = self.database.acquire().await?;
-        let mut tx = connection
-            .begin()
-            .await
-            .map_err(error::query("update memory ingest job"))?;
-        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
-            .execute(&mut *tx)
-            .await
-            .map_err(error::query("update memory ingest job"))?;
+        let mut tx = self.begin_job_tx("update memory ingest job").await?;
         let mut query = sqlx::query(statement).bind(job_id).bind(claimed_at);
         if let Some(now) = now {
             query = query.bind(jiff_sqlx::ToSqlx::to_sqlx(now));
@@ -257,5 +294,41 @@ mod tests {
         assert_eq!(backoff(20), MAX_BACKOFF);
         assert!(backoff(20) <= Duration::from_mins(5));
         assert_eq!(backoff(-1), FIRST_BACKOFF, "no attempt was ever counted");
+    }
+
+    #[tokio::test]
+    async fn release_unused_claim_logs_warning_and_returns_on_db_error() {
+        let capture = af_core::test_util::trace::Capture::install();
+        let now = Timestamp::constant(1_766_000_000, 0);
+        let id = afd_db::test_util::mint_id();
+        let job = ClaimedJob {
+            id: id.clone(),
+            fleet_id: id.clone(),
+            workspace_id: id,
+            payload_json: "{}".to_owned(),
+            attempt_count: 0,
+            claimed_at: jiff_sqlx::ToSqlx::to_sqlx(now),
+            created_at: jiff_sqlx::ToSqlx::to_sqlx(now),
+        };
+        let db = afd_db::test_util::unreachable_db();
+        let store = crate::PgStore::new(db.clone(), af_crypto::entropy::Entropy::new());
+        let worker = IngestWorker::new(
+            db,
+            std::sync::Arc::new(crate::backend::pg_text::PgTextBackend::new(store)),
+            std::sync::Arc::new(tokio::sync::Notify::new()),
+        );
+        worker.release_unused_claim(&job, now).await;
+        let logged = capture.events();
+        let matched = logged
+            .iter()
+            .find(|event| event.field("event") == Some("memory_ingest_release_claim_failed"));
+        assert!(
+            matched.is_some(),
+            "expected release-claim failure warning: {logged:?}"
+        );
+        if let Some(event) = matched {
+            assert!(event.field("error_code").is_some_and(|v| !v.is_empty()));
+            assert!(event.field("reason").is_some_and(|v| !v.is_empty()));
+        }
     }
 }

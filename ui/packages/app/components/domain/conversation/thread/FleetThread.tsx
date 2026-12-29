@@ -34,8 +34,9 @@ import { reportsOwnRun } from "../../activity/replies/fleetReplyMessage";
 import { FleetConversationLayout } from "../../shared/summary/FleetWorkSidebar";
 import { FleetThreadViewport } from "./FleetThreadViewport";
 import { FleetScopeProvider } from "../stream/FleetScope";
+import { TaskRepliesEnabled } from "@/components/domain/tasks/TaskReply";
 import { FleetDurableTaskProvider } from "../../tasks/FleetTaskProvider";
-import { DurableTaskPanel } from "../../tasks/TaskPanel";
+import { DurableTaskPanel } from "@/components/domain/tasks/TaskPanel";
 import { FLEET_CHAT_CONFIG } from "../../activity/tools/FleetToolRegistry";
 import { useFleetListRefresh } from "./use-fleet-list-refresh";
 import type { BindFleetQuestion } from "../../approvals/FleetQuestion";
@@ -93,11 +94,10 @@ export function FleetThread(props: FleetThreadProps) {
 
 function OwnedFleetThread(props: FleetThreadProps) {
   const {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed, hasEarlier, retries} = useThreadRuntime(props);
-  const turnStop = useTurnStop(props.workspaceId, props.fleetId, stream.turns, stream.reconcileRows);
+  const {workTurns, connectionStatus} = stream;
+  const turnStop = useTurnStop(props.workspaceId, props.fleetId, workTurns, stream.reconcileRows);
   const openFleet = useOpenFleet(props.workspaceId, props.fleetId);
-  const {connectionStatus} = stream;
   const durableTaskSubject = stream.connectionStatus === CONNECTION_STATUS.REVOKED ? null : subject;
-  const {workTurns} = stream;
   const work = useMemo(() => <DurableTaskPanel lists={props.lists} approvalsInChat workspaceId={props.workspaceId} fleetId={props.fleetId}
     subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} readOnly={props.archived} />, [props.lists, props.sources, props.workspaceId, props.fleetId, durableTaskSubject, stream.durableTasksSeq, workTurns, props.archived]);
   return (
@@ -107,11 +107,13 @@ function OwnedFleetThread(props: FleetThreadProps) {
           <SenderNamesProvider names={names}>
             <FleetThreadPanel>
               <FleetDurableTaskProvider files={files} workspaceId={props.workspaceId} fleetId={props.fleetId} subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} schedules={props.schedules} approvals={props.approvals} approvalRevision={stream.approvalsSeq} readOnly={props.archived} hasEarlier={hasEarlier}>
+              <TaskRepliesEnabled value={Boolean(durableTaskSubject && !props.archived && !answeringQuestion)}>
               <FleetConversationLayout work={work}><FleetThreadViewport schedulesInSummary={Boolean(props.lists)} modelLabel={props.modelLabel}
                 archived={props.archived} bindQuestion={bindQuestion} answeringQuestion={answeringQuestion} historyFailed={historyFailed} historyRecovery={stream.historyRecovery}
                 turnsCount={stream.turns.length} connectionStatus={connectionStatus}
                 onRetry={stream.retryConnection} pending={ledger.pending} onResend={delivery.resend} forwarded={delivery.forwarded} onOpenAddressedChat={openFleet}
                 heldFilesFor={delivery.heldFilesFor} onDismiss={delivery.dismiss} onRestored={delivery.noteRestored} onDraft={delivery.noteDraft} turnStop={turnStop} /></FleetConversationLayout>
+              </TaskRepliesEnabled>
               </FleetDurableTaskProvider>
             </FleetThreadPanel>
           </SenderNamesProvider>
@@ -121,8 +123,8 @@ function OwnedFleetThread(props: FleetThreadProps) {
   );
 }
 
-function useThreadStream({workspaceId, fleetId, initial, historyCursor, viewer}: FleetThreadProps) {
-  const stream = useFleetTurnStream(workspaceId, fleetId, initial);
+function useThreadStream({workspaceId, fleetId, initial, historyCursor, viewer, archived}: FleetThreadProps) {
+  const stream = useFleetTurnStream(workspaceId, fleetId, initial, !archived);
   // FleetThread keys this owner and its pending sends by the resolved viewer.
   const subject = viewer;
   const {workTurns} = stream;
@@ -140,7 +142,7 @@ function useThreadRuntime(props: FleetThreadProps) {
   const names = useMemo(() => senderNamesFrom(subject, senderNames), [subject, senderNames]);
   const ledger = useFleetPendingSends({ subject, workspaceId, fleetId });
   // Stable registry methods keep delivery independent of streamed frames.
-  const retries = useRetryHistory(workspaceId, fleetId, subject, stream.turns);
+  const retries = useRetryHistory(workspaceId, fleetId, subject, stream.workTurns);
   const delivery = useMessageDelivery({
     retryAccepted: retries.accepted,
     workspaceId,
@@ -169,7 +171,7 @@ function useThreadRuntime(props: FleetThreadProps) {
   const adapters = useMemo(() => ({attachments: new FileAttachmentAdapter()}), []);
   // Queueing permits another send while this viewer's newest reply runs.
   const queue = useFleetSteerQueue(onNew, runtimeRef);
-  const isRunning = useMemo(() => reportsOwnRun(stream.turns, subject), [stream.turns, subject]);
+  const isRunning = useMemo(() => reportsOwnRun(stream.workTurns, subject), [stream.workTurns, subject]);
   const adapter = useMemo(
     () => ({ isDisabled: archived, isRunning, messages, convertMessage, onNew, queue, adapters,
       hasEarlier: history.hasEarlier, onLoadEarlier: history.load }),

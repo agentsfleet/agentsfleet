@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use af_cgroup::Freezer;
 use af_guest_wire::Sizes;
+use af_guest_wire::protocol::METHOD_SYNC;
 use afg_agent::{Entry, InnerEnvironment, Tenant};
 use afr_engine::{Allowlist, Generation, Limits, ParkMode, Parked as _};
 use afr_guest_client::Client;
@@ -99,11 +100,12 @@ fn asked(leaf: &tempfile::TempDir) -> String {
     fs::read_to_string(leaf.path().join("cgroup.freeze")).unwrap()
 }
 
-/// A client of a guest agent serving `root`, every process it starts placed
-/// in `tenant`'s leaf, and each method the client calls, in the order the
-/// guest agent is sent them: a relay between the two reads every call's line
-/// on its way.
-fn tapped(root: &Path, tenant: Arc<Tenant>) -> (Client, Arc<Mutex<Vec<String>>>) {
+/// Record each call in order, withholding the selected method from the guest.
+fn tapped(
+    root: &Path,
+    tenant: Arc<Tenant>,
+    withhold: Option<&'static str>,
+) -> (Client, Arc<Mutex<Vec<String>>>) {
     let (ours, relayed) = std::os::unix::net::UnixStream::pair().unwrap();
     let (relaying, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
     let server = afg_agent::streamed(on_runtime(theirs)).with_tenant(tenant);
@@ -119,7 +121,11 @@ fn tapped(root: &Path, tenant: Arc<Tenant>) -> (Client, Arc<Mutex<Vec<String>>>)
         while let Ok(Some(line)) = lines.next_line().await {
             let call: serde_json::Value = serde_json::from_str(&line).unwrap();
             let method = call.get("method").and_then(serde_json::Value::as_str);
-            heard.lock().unwrap().push(method.unwrap().to_owned());
+            let method = method.unwrap();
+            heard.lock().unwrap().push(method.to_owned());
+            if Some(method) == withhold {
+                continue;
+            }
             let line = format!("{line}\n");
             to_agent.write_all(line.as_bytes()).await.unwrap();
         }
@@ -146,16 +152,17 @@ async fn an_allowed_plan_changed_to_another_sends_the_new_hosts_file() {
     assert!(!held.contains("first.example"), "{held}");
 }
 
-/// A flush still unanswered at its deadline fails the park, naming the call,
-/// rather than holding it; the leaf it froze stays frozen for the monitor's
-/// end.
+/// A sync timeout leaves the tenant frozen until its monitor stops.
 #[tokio::test]
 async fn a_sync_past_its_deadline_fails_the_park() {
     let root = tempfile::tempdir().unwrap();
     let (leaf, tenant) = tenant(true);
-    let (client, _called) = tapped(root.path(), tenant);
+    let (client, called) = tapped(root.path(), tenant, Some(METHOD_SYNC));
 
-    let outran = synced(&client, Duration::ZERO).await.unwrap_err();
+    // An immediate deadline can race a real reply. Keep the socket open
+    // without forwarding the sync request, so only its deadline can win.
+    let outran = synced(&client, Duration::from_secs(1)).await.unwrap_err();
+    assert_eq!(*called.lock().unwrap(), ["env/freeze", "fs/sync"]);
 
     assert_eq!(
         outran.told(),
@@ -172,7 +179,7 @@ async fn a_sync_past_its_deadline_fails_the_park() {
 async fn a_park_freezes_the_tenant_leaf_before_it_flushes_and_leaves_it_frozen() {
     let root = tempfile::tempdir().unwrap();
     let (leaf, tenant) = tenant(true);
-    let (client, called) = tapped(root.path(), tenant);
+    let (client, called) = tapped(root.path(), tenant, None);
 
     synced(&client, Duration::from_secs(60)).await.unwrap();
 
@@ -186,7 +193,7 @@ async fn a_park_freezes_the_tenant_leaf_before_it_flushes_and_leaves_it_frozen()
 async fn a_leaf_that_will_not_freeze_fails_the_park_before_any_flush() {
     let root = tempfile::tempdir().unwrap();
     let (leaf, tenant) = tenant(false);
-    let (client, called) = tapped(root.path(), tenant);
+    let (client, called) = tapped(root.path(), tenant, None);
 
     let unfrozen = synced(&client, Duration::from_secs(60)).await.unwrap_err();
 

@@ -5,7 +5,10 @@ import { fleetMessageText } from "@/lib/chat-message-text";
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui/react";
 import { useEffect, useState } from "react";
 import { FleetThreadViewport } from "@/components/domain/conversation/thread/FleetThreadViewport";
-import { CONNECTION_STATUS } from "@/components/domain/conversation/stream/useFleetTurnStream";
+import { toReplyMessage } from "@/components/domain/activity/replies/fleetReplyMessage";
+import { FLEET_CHAT_CONFIG } from "@/components/domain/activity/tools/FleetToolRegistry";
+import { launchReviewTurn } from "./launch-review-activity";
+import { CONNECTION_STATUS, convertTurn, type FleetTurn } from "@/components/domain/conversation/stream/useFleetTurnStream";
 
 const OWNER = {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`};
 // `?tall=17,18` makes those answers taller than a settled row's layout placeholder.
@@ -32,7 +35,21 @@ const HISTORY: ThreadMessageLike[] = Array.from({length: 20}, (_, index) => [
 const REPLY_LINE = "Streamed evidence: the callback regression is still running.\n\n";
 
 /** Exercise real chat scrolling while only the incoming turn boundary is simulated. */
-const asThreadMessage = (message: ThreadMessageLike) => message;
+function withTools(sets: number) {
+  const review = launchReviewTurn(Date.now());
+  const tools = Array.from({length: sets}, (_, batch) => (review.tools ?? []).map((tool, index) =>
+    ({...tool, callId: `review-${batch}-${index}`}))).flat();
+  // Answer chunks replace the turn but leave its completed calls untouched.
+  return (message: ThreadMessageLike): ThreadMessageLike => {
+    if (message.status?.type !== "running" || typeof message.content !== "string") return message;
+    const turn: FleetTurn = {...review, id: message.id ?? review.id, tools, status: "received",
+      reasoning: "Reviewing the launch page.", reply: message.content};
+    return toReplyMessage(convertTurn(turn), turn);
+  };
+}
+
+const asThreadMessage = query.has("tools") ? withTools(query.get("tools") === "many" ? 5 : 1)
+  : (message: ThreadMessageLike) => message;
 
 export function ChatScrollFixture() {
   const [messages, setMessages] = useState(HISTORY);
@@ -43,8 +60,11 @@ export function ChatScrollFixture() {
       content: recordedReply(previous.length, "New recorded update: the callback regression is still running. Its result has not been confirmed."),
     }]);
     // One streamed chunk onto the reply this tab's send opened.
-    const chunk = () => setMessages(previous => previous.map((message, index) =>
-      index === previous.length - 1 && typeof message.content === "string" ? {...message, content: `${message.content}${REPLY_LINE}`} : message));
+    const chunk = (event: Event) => {
+      const text = event instanceof CustomEvent && typeof event.detail === "string" ? event.detail : REPLY_LINE;
+      setMessages(previous => previous.map((message, index) =>
+        index === previous.length - 1 && typeof message.content === "string" ? {...message, content: message.content + text} : message));
+    };
     window.addEventListener("fixture:progress", receive);
     window.addEventListener("fixture:chunk", chunk);
     return () => {
@@ -60,7 +80,7 @@ export function ChatScrollFixture() {
       setRunning(true);
     }});
   return <main className="flex h-dvh flex-col bg-background text-foreground">
-    <AssistantRuntimeProvider runtime={runtime}>
+    <AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}>
       <FleetThreadViewport turnsCount={messages.length} connectionStatus={CONNECTION_STATUS.LIVE}
         pending={[]} onRetry={() => {}} onResend={() => {}} onDismiss={() => {}}
         onRestored={() => {}} onDraft={() => {}} />

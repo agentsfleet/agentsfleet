@@ -19,6 +19,8 @@ use afd_auth::verifier::VerifyError;
 use afd_identity::HttpKeySet;
 use afd_identity::jwks::source::KeySetSource;
 
+use crate::support::block_on;
+
 const DIRECT: &afd_identity::Transport = &afd_identity::Transport::Direct;
 
 /// How long a fetch waits before giving up. Generous for a loopback socket and
@@ -103,14 +105,6 @@ async fn serve_once(what: Serve) -> (String, tokio::task::JoinHandle<()>) {
     (url, handle)
 }
 
-fn block_on<F: Future>(future: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a current-thread runtime")
-        .block_on(future)
-}
-
 /// A served document arrives whole.
 #[test]
 fn test_a_served_key_set_is_read_back_verbatim() {
@@ -132,18 +126,6 @@ fn test_a_served_key_set_is_read_back_verbatim() {
         assert_eq!(fetched, document);
         server.await.expect("the server task");
     });
-}
-
-/// The endpoint is reported back, for a boot diagnostic to name.
-#[test]
-fn test_the_fetcher_reports_the_endpoint_it_reads() {
-    let source = HttpKeySet::new(
-        "https://issuer.example/.well-known/jwks.json",
-        TIMEOUT,
-        DIRECT,
-    )
-    .expect("a client");
-    assert_eq!(source.url(), "https://issuer.example/.well-known/jwks.json");
 }
 
 /// A non-success status is refused, whatever body came with it.

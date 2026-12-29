@@ -26,13 +26,15 @@ impl RunService {
         github_access: GithubAccess,
         now: Timestamp,
         anew: bool,
-    ) -> Result<Minted> {
+    ) -> Result<(Minted, Claim)> {
         let credential = self.broker.apps().resolve(app);
 
-        Self::admit_mint(scope, app)?;
+        // Refuse a restricted app before opening the organization's vault.
+        // Even reading the stored handle requires admission.
+        check_unrestricted(scope, app)?;
 
         let handle = self.handle(scope, app).await?;
-        self.admit_handle(scope, app, &handle).await?;
+        let admitted = self.admit_handle(scope, app, &handle).await?;
         let ask = Ask {
             tenant_id: &scope.tenant_id,
             handle: &handle,
@@ -44,13 +46,7 @@ impl RunService {
         }
         let minted = accept(self.broker.mint(ask).await, credential)?;
         self.persist_rotation(scope, app, &handle, &minted).await;
-        Ok(minted)
-    }
-
-    /// Refuses any app that has an active restriction on this fleet before
-    /// touching the organization vault.
-    fn admit_mint(scope: &MintScope, app: &str) -> Result<()> {
-        check_unrestricted(scope, app)
+        Ok((minted, admitted))
     }
 
     async fn handle(&self, scope: &MintScope, app: &str) -> Result<Value> {
@@ -65,18 +61,31 @@ impl RunService {
         serde_json::from_slice(opened.bytes.expose()).map_err(|_shape| vault_data_invalid())
     }
 
-    async fn admit_handle(&self, scope: &MintScope, app: &str, handle: &Value) -> Result<()> {
-        let held = match claim(self.broker.apps(), app, handle) {
-            Ok(Claim::Unowned) => true,
-            Ok(Claim::Installation { provider, id }) => {
-                self.runs
-                    .holds_install(&scope.tenant_id, provider.id(), &id.to_string())
-                    .await?
-            }
+    async fn admit_handle(&self, scope: &MintScope, app: &str, handle: &Value) -> Result<Claim> {
+        let parsed = match claim(self.broker.apps(), app, handle) {
+            Ok(parsed) => parsed,
             Err(refusal) => return Err(refused(scope, app, refusal)),
         };
+        let held = match parsed {
+            Claim::Unowned => true,
+            Claim::Installation { provider, id } => {
+                let account = id.to_string();
+                let prefetched =
+                    scope
+                        .held_accounts
+                        .as_ref()
+                        .is_some_and(|(prefetched, accounts)| {
+                            *prefetched == provider && accounts.contains(&account)
+                        });
+                prefetched
+                    || self
+                        .runs
+                        .holds_install(&scope.tenant_id, provider.id(), &account)
+                        .await?
+            }
+        };
         if held {
-            Ok(())
+            Ok(parsed)
         } else {
             Err(refused(scope, app, github_reconnect_required()))
         }

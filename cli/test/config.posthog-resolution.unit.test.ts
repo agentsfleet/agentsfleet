@@ -32,12 +32,6 @@ afterEach(() => {
 });
 
 describe("CliConfig PostHog resolution", () => {
-  it("exports DEFAULT_POSTHOG_HOST and DEFAULT_POSTHOG_KEY", () => {
-    expect(DEFAULT_POSTHOG_HOST).toBe("https://us.i.posthog.com");
-    expect(DEFAULT_POSTHOG_KEY.length).toBeGreaterThan(0);
-    expect(DEFAULT_POSTHOG_KEY.startsWith("phc_")).toBe(true);
-  });
-
   it("falls back to DEFAULT_POSTHOG_KEY/HOST when env is unset", () => {
     const cfg = resolveCliConfig();
     expect(cfg.telemetryPosthogKey).toBe(DEFAULT_POSTHOG_KEY);

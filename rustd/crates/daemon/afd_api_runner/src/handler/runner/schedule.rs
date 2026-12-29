@@ -247,7 +247,7 @@ pub(super) async fn standing<D: RunnerPlane>(
 ) -> Result<Standing, Refusal> {
     services
         .runs()
-        .standing(runner, run(run_id)?, token)
+        .standing(runner, run(run_id)?, token, None)
         .await
         .map_err(Refusal::conflict_or_at(
             EVENT_FAILED,

@@ -1,9 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen, cleanup } from "@testing-library/react";
 import { IconAction } from "./IconAction";
-function renderAction(node: React.ReactElement) {
-  return render(node);
-}
 
 const Glyph = () => <svg data-testid="glyph" aria-hidden="true" />;
 
@@ -14,7 +11,7 @@ describe("IconAction", () => {
   });
 
   it("test_icon_action_accessible_name", () => {
-    renderAction(
+    render(
       <IconAction label="Cordon">
         <Glyph />
       </IconAction>,
@@ -38,7 +35,7 @@ describe("IconAction", () => {
   });
 
   it("test_icon_action_tooltip_shows_label", async () => {
-    renderAction(
+    render(
       <IconAction label="Cordon">
         <Glyph />
       </IconAction>,
@@ -56,17 +53,15 @@ describe("IconAction", () => {
 
   it("test_icon_action_variant_and_passthrough", () => {
     const onClick = vi.fn();
-    renderAction(
+    render(
       <IconAction label="Revoke" variant="destructive" onClick={onClick}>
         <Glyph />
       </IconAction>,
     );
 
-    // variant reaches the underlying Button's class map.
     const button = screen.getByRole("button", { name: "Revoke" });
     expect(button.className).toContain("bg-destructive");
 
-    // onClick passes through and fires on an enabled action.
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
 
@@ -74,7 +69,7 @@ describe("IconAction", () => {
     // click on a disabled button). Fresh render so only one "Revoke" is mounted.
     cleanup();
     const onDisabledClick = vi.fn();
-    renderAction(
+    render(
       <IconAction label="Revoke" variant="destructive" onClick={onDisabledClick} disabled>
         <Glyph />
       </IconAction>,

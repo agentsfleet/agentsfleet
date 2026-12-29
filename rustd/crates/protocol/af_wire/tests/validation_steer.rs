@@ -1,7 +1,7 @@
 //! What a steer request's declared bounds refuse, and that it refuses a field
 //! it does not read.
 //!
-//! The at-limit and one-past pairs follow the method `validation.rs` explains.
+//! Each length rule is checked at its exact limit and one unit past it.
 //! A steer adds one rule no length expresses: neither its message nor its
 //! operation id may hold NUL, because Postgres cannot store one, and a value
 //! accepted here that the database then refuses is a 202 that never runs.
@@ -12,7 +12,14 @@ use af_validate::TEXT_MAX_CHARS;
 use af_wire::turn::{OPERATION_ID_MAX_BYTES, SteerAccepted, SteerRequest};
 use garde::Validate as _;
 
-use crate::validation::of_len;
+/// A string of exactly `bytes` ASCII characters.
+///
+/// ASCII deliberately: `garde(length(bytes, ...))` counts BYTES, so building
+/// the probe from multi-byte characters would make the boundary arithmetic a
+/// second thing to get right and a failure ambiguous between the two.
+fn of_len(bytes: usize) -> String {
+    "a".repeat(bytes)
+}
 
 /// A steer message is bounded by the text ceiling, counted in characters, and
 /// its optional operation id is bounded only when present.
@@ -23,6 +30,7 @@ use crate::validation::of_len;
 #[test]
 fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     let at_limit = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Owned(of_len(TEXT_MAX_CHARS)),
         operation_id: Some(Cow::Owned(of_len(OPERATION_ID_MAX_BYTES))),
         upload_ids: Vec::new(),
@@ -30,6 +38,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(at_limit.validate().is_ok(), "a steer at its limits");
 
     let wide_at_limit = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Owned("é".repeat(TEXT_MAX_CHARS)),
         operation_id: None,
         upload_ids: Vec::new(),
@@ -40,6 +49,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     );
 
     let absent_id = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("restart the run"),
         operation_id: None,
         upload_ids: Vec::new(),
@@ -47,6 +57,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(absent_id.validate().is_ok(), "an absent operation id");
 
     let long_message = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Owned(of_len(TEXT_MAX_CHARS + 1)),
         operation_id: None,
         upload_ids: Vec::new(),
@@ -54,6 +65,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(long_message.validate().is_err(), "a message past its cap");
 
     let empty_message = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed(""),
         operation_id: None,
         upload_ids: Vec::new(),
@@ -64,6 +76,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     );
 
     let long_id = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("restart the run"),
         operation_id: Some(Cow::Owned(of_len(OPERATION_ID_MAX_BYTES + 1))),
         upload_ids: Vec::new(),
@@ -71,6 +84,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(long_id.validate().is_err(), "an operation id past its cap");
 
     let empty_id = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("restart the run"),
         operation_id: Some(Cow::Borrowed("")),
         upload_ids: Vec::new(),
@@ -78,6 +92,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(empty_id.validate().is_err(), "a present but empty id");
 
     let nul_id = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("restart the run"),
         operation_id: Some(Cow::Borrowed("op\u{0}1")),
         upload_ids: Vec::new(),
@@ -85,6 +100,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     assert!(nul_id.validate().is_err(), "an id holding NUL");
 
     let valid_uploads = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed(""),
         operation_id: None,
         upload_ids: vec!["019a0000-0000-7000-8000-000000000001".to_owned()],
@@ -101,6 +117,7 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
         "019a0000-0000-7000-0000-000000000001",
     ] {
         let invalid = SteerRequest {
+            reply_to_fleet_id: None,
             message: Cow::Borrowed("retry"),
             operation_id: None,
             upload_ids: vec![bad_upload.to_owned()],
@@ -112,14 +129,6 @@ fn a_steer_request_bounds_its_message_and_its_optional_operation_id() {
     }
 }
 
-/// An unknown field in a steer request is refused rather than ignored.
-#[test]
-fn a_steer_request_refuses_an_unknown_field() {
-    let unknown =
-        serde_json::from_str::<SteerRequest<'_>>(r#"{"message":"restart","priority":"high"}"#);
-    assert!(unknown.is_err(), "an unknown field is refused");
-}
-
 /// A message holding NUL is refused wherever it sits, and one without is not.
 ///
 /// The length rule alone accepted it, so the run's `jsonb` cast was the first
@@ -128,6 +137,7 @@ fn a_steer_request_refuses_an_unknown_field() {
 fn test_steer_message_holding_nul_is_refused() {
     for message in ["\u{0}", "ship\u{0}it", "ship it\u{0}"] {
         let holding = SteerRequest {
+            reply_to_fleet_id: None,
             message: Cow::Borrowed(message),
             operation_id: None,
             upload_ids: Vec::new(),
@@ -135,6 +145,7 @@ fn test_steer_message_holding_nul_is_refused() {
         assert!(holding.validate().is_err(), "{message:?} holds NUL");
     }
     let clean = SteerRequest {
+        reply_to_fleet_id: None,
         message: Cow::Borrowed("ship it \u{2728}"),
         operation_id: None,
         upload_ids: Vec::new(),

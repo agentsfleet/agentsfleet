@@ -273,6 +273,20 @@ impl Steer {
         afd_bus::observe_notification(&subject, publication);
     }
 
+    /// Whether the target already holds this operation. The caller must
+    /// still use `append` to check the actor and payload before returning it.
+    ///
+    /// # Errors
+    /// Reports a datastore that could not read the receipt.
+    pub async fn has_receipt(&self, target: &Uuid7, operation: &str) -> Result<bool> {
+        let key = scoped_key(target.as_str(), operation);
+        let stored = self
+            .turns
+            .find_repeated(crate::Producer::Steer, &key)
+            .await?;
+        Ok(stored.is_some_and(|turn| turn.fleet == *target))
+    }
+
     /// A capacity refusal, unless the key is a repeat: then its event.
     async fn repeat_despite(
         &self,

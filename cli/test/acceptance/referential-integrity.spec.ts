@@ -1,22 +1,3 @@
-/**
- * Referential-integrity / cross-resource acceptance scenarios (live,
- * seeded-credentials session). Mirrors lifecycle-with-token / secret-vault
- * : mint a Clerk session JWT, hydrate workspaces.json from
- * the API, then walk cross-resource deletes whose outcome the suite DISCOVERS
- * and DOCUMENTS against api-dev rather than presumes. The load-bearing rule
- * for each scenario is restated as an inline comment at its `describe` block:
- *
- *   (a) delete a secret a tenant provider references → refused-conflict OR
- *       cascade-with-credential_missing disjunction; baseline restored on fail.
- *   (b) `workspace delete` is LOCAL-only (no server DELETE) → the server fleet
- *       survives and stays reachable via `list --workspace`.
- *
- * Prefix-scoped: every fleet + secret is ACCEPTANCE_RUN_PREFIX-named
- * and cleaned in afterAll; no assertion claims global emptiness. Live-only:
- * real tests register only when AGENTSFLEET_ACCEPTANCE_TARGET is an https URL;
- * otherwise the suite skips cleanly (CI runs it live).
- */
-
 import { describe, it, beforeAll, afterAll } from "bun:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -33,19 +14,11 @@ import { attachJwt } from "./fixtures/clerk-admin.ts";
 import { hydrateWorkspacesForToken } from "./fixtures/workspace-hydration.ts";
 import { createProbeFleet } from "./fixtures/seed.ts";
 import { cleanWorkspaceFleets } from "./fixtures/teardown.ts";
-import { sweepSecrets } from "./fixtures/secret-ops.ts";
 import {
   FLAG_WORKSPACE,
   WORKSPACE_LOCAL_REMOVAL_FIELD,
 } from "./fixtures/workspace-ops.ts";
-import {
-  TENANT_PROVIDER_CREATE_ARGS,
-  TENANT_PROVIDER_MODE,
-  restoreProviderBaseline,
-  showProvider,
-} from "./fixtures/tenant-provider-ops.ts";
-import type { ProviderSnapshot } from "./fixtures/tenant-provider-ops.ts";
-import { assertSecretDeleteDisjunction } from "./fixtures/referential-ops.ts";
+import { assertReferencedSecretProtected, probeModel } from "./fixtures/referential-ops.ts";
 import { API_URL_ENV, NO_COLOR_ENV, STATE_DIR_ENV } from "../../src/constants/env.ts";
 
 const target = process.env[ACCEPTANCE_TARGET_ENV] ?? "";
@@ -61,19 +34,11 @@ const SUB_DELETE = "delete" as const;
 const FLAG_DATA = "--data" as const;
 const FLAG_KIND = "--kind" as const;
 const KIND_PROVIDER_KEY = "provider_key" as const;
-const FLAG_SECRET = "--secret" as const;
-const FLAG_MODEL = "--model" as const;
 const FLAG_JSON = "--json" as const;
-
-const KEY_STATUS = "status" as const;
-const STATUS_STORED = "stored" as const;
 
 const NO_COLOR_ON = "1" as const;
 const STATE_DIR_PREFIX = "agentsfleet-refint-" as const;
 
-// A throwaway model identifier for the provider-link probe in scenario (a).
-const PROBE_MODEL = "claude-sonnet-refint-probe" as const;
-// Secret-payload prefix (never asserted; just a recognisable shape).
 const SECRET_PAYLOAD_PREFIX = "sk-ref-" as const;
 
 const INSTALL_TIMEOUT_MS = 120_000;
@@ -108,9 +73,6 @@ if (!isLive) {
     let stateDir = "";
     let env: Record<string, string> = {};
     let workspaceId = "";
-    let providerBaseline: ProviderSnapshot | null = null;
-    let providerMutated = false;
-
     async function run(args: ReadonlyArray<string>): Promise<RunResult> {
       const result = await runFleetctl(args, { env, stdin: "" });
       assertNoSecretLeak(result, sessionJwt);
@@ -120,8 +82,6 @@ if (!isLive) {
     beforeAll(async () => {
       apiUrl = resolveAcceptanceEnv().apiUrl;
       const clerkSecret = resolveClerkSecret();
-      // Tenant-provider mutation is tenant-wide and likely role-gated — mint
-      // the admin identity (mirrors tenant-provider-mutation.spec.ts).
       const email = resolveFixtureEmail("admin");
       const minted = await attachJwt(clerkSecret, { email });
       sessionJwt = minted.sessionJwt;
@@ -134,70 +94,32 @@ if (!isLive) {
       });
       const hydrated = await hydrateWorkspacesForToken({ apiUrl, token: sessionJwt, stateDir });
       workspaceId = hydrated.currentWorkspaceId;
-
-      // Snapshot tenant provider posture so scenario (a) can restore exactly.
-      providerBaseline = await showProvider(env, sessionJwt);
     });
 
     afterAll(async () => {
-      // Restore tenant provider posture EVEN ON FAILURE — shared tenant must
-      // not carry this run's self_managed posture (with a since-deleted
-      // secret) forward.
-      if (env && sessionJwt && (providerMutated || providerBaseline)) {
-        const restoreTo =
-          providerBaseline ?? ({ mode: TENANT_PROVIDER_MODE.platform } as ProviderSnapshot);
-        try { await restoreProviderBaseline(env, sessionJwt, restoreTo); }
-        catch { /* best-effort teardown */ }
-      }
-      if (apiUrl && sessionJwt && workspaceId) {
-        try { await sweepSecrets({ apiUrl, token: sessionJwt, workspaceId }, { runPrefix: ACCEPTANCE_RUN_PREFIX }); }
-        catch { /* best-effort secret sweep */ }
-      }
       try { await cleanWorkspaceFleets(env, { workspaceId, runPrefix: ACCEPTANCE_RUN_PREFIX }); }
       catch { /* best-effort fleet cleanup */ }
       if (stateDir) await fs.rm(stateDir, { recursive: true, force: true });
     });
 
-    // ── (a) secret referenced by a tenant provider, then deleted ──────
-    describe("(a) delete a secret a tenant provider references", () => {
+    // ── (a) secret referenced by a registered model, then deleted ──────
+    describe("(a) delete a secret a registered model references", () => {
       const secretName = refName("provref");
 
-      it("create secret → provider references it → delete is refused OR cascades", async () => {
-        // 1. Store the secret.
-        const added = await run([
-          CMD_SECRET, SUB_CREATE, secretName, FLAG_KIND, KIND_PROVIDER_KEY, FLAG_DATA, secretPayload(), FLAG_JSON,
-        ]);
-        assert.equal(added.code, 0, `secrets create exited ${added.code}: ${added.stderr}`);
-        assert.equal(
-          parseJson<Record<string, unknown>>(added.stdout, "secret-create")[KEY_STATUS],
-          STATUS_STORED,
-          `unexpected secrets create status: ${added.stdout}`,
-        );
-
-        // 2. Point the tenant provider at it. The PUT may accept the posture
-        //    (possibly flagging credential_missing) or reject an unknown
-        //    secret — only treat an accepted PUT as a real reference.
-        const linked = await run([
-          ...TENANT_PROVIDER_CREATE_ARGS, FLAG_SECRET, secretName,
-          FLAG_MODEL, PROBE_MODEL, FLAG_JSON,
-        ]);
-        if (linked.code === 0) {
-          providerMutated = true;
-          const after = await showProvider(env, sessionJwt);
-          assert.equal(after.secret_ref, secretName,
-            `provider did not record the secret reference: ${JSON.stringify(after)}`);
+      it("refuses to delete a secret bound to a registered model", async () => {
+        const model = await probeModel(run);
+        const remove = () => run([CMD_SECRET, SUB_DELETE, secretName, FLAG_JSON]);
+        try {
+          const added = await run([
+            CMD_SECRET, SUB_CREATE, secretName, FLAG_KIND, KIND_PROVIDER_KEY, FLAG_DATA, secretPayload(), FLAG_JSON,
+          ]);
+          assert.equal(added.code, 0, `secrets create exited ${added.code}: ${added.stderr}`);
+          assert.deepEqual(parseJson(added.stdout, "secret-create"), { status: "stored", name: secretName });
+          await assertReferencedSecretProtected({ apiUrl, token: sessionJwt, workspaceId }, secretName, model, remove);
+        } finally {
+          const cleanup = await remove();
+          assert.equal(cleanup.code, 0, `fixture secret cleanup failed: ${cleanup.stderr}`);
         }
-
-        // 3. Delete the referenced secret and DISCOVER the behaviour —
-        //    refused-conflict OR cascade-with-credential_missing (the helper
-        //    pins the disjunction so this body stays under the fn-length bound).
-        const del = await run([CMD_SECRET, SUB_DELETE, secretName, FLAG_JSON]);
-        await assertSecretDeleteDisjunction({
-          del,
-          secretName,
-          providerMutated,
-          showProvider: () => showProvider(env, sessionJwt),
-        });
       }, SCENARIO_TIMEOUT_MS);
     });
 

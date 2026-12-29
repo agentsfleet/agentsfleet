@@ -47,7 +47,7 @@ fn renewal_lost(call: &Call) -> Option<Answer> {
         .then(|| Answer::Fail(error::refused(call.verb, 409, None)))
 }
 
-mod build;
+pub(super) mod build;
 mod build_endings;
 mod completion;
 mod failures;

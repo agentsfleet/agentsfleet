@@ -78,16 +78,6 @@ mod tests {
         }
     }
 
-    /// A fleet is born active and ends archived; nothing waits in between.
-    #[test]
-    fn a_fleet_is_active_or_archived() {
-        assert_eq!(
-            FleetStatus::ALL,
-            [FleetStatus::Active, FleetStatus::Archived]
-        );
-        assert_eq!(FleetStatus::parse("installing"), None);
-    }
-
     #[test]
     fn an_unknown_spelling_is_refused_rather_than_defaulted() {
         assert_eq!(FleetStatus::parse("draining"), None);

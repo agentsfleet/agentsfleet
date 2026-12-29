@@ -6,9 +6,6 @@
 //! run's plane — runs, gates, the vault a run opens — and this crate is the
 //! HOST's: enrolment, liveness, the verdict matrix over what a machine may
 //! assert about itself.
-//! The two meet at exactly one point, the `run_released` audit row the
-//! run's finalize writes, and that meeting is a vocabulary import from
-//! [`sql`] rather than a shared module.
 //!
 //! # Shape
 //!
@@ -50,7 +47,7 @@ pub mod validate;
 pub mod view;
 
 pub use self::admin::SelftestRequested;
-pub use self::connections::ConnectionReapSummary;
+pub use self::connections::{ConnectionReapSummary, ExpirySnapshot};
 pub use self::decision_profile::{DecisionSelection, UnreadableProfile, decision_assignment_on};
 pub use self::edit::{RunnerEdit, RunnerEdited};
 pub use self::error::{

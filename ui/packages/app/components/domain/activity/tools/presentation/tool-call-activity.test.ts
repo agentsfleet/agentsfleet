@@ -22,7 +22,7 @@ describe("recorded tool activity", () => {
   });
   it.each([
     [TOOL_NAME.FLEET_ACTIVITY, {}, "Reading fleet activity", "Read fleet activity", ""],
-    [TOOL_NAME.FLEET_STEER, {fleet_id: "bob-id"}, "Sending fleet message", "Sent fleet message", ""],
+    [TOOL_NAME.FLEET_STEER, {fleet_id: "bob-id"}, "Handling fleet message", "Handled fleet message", ""],
     [TOOL_NAME.WEB_SEARCH, {query: "IANA example domains"}, "Searching the web", "Searched the web", "IANA example domains"],
     [TOOL_NAME.WEB_SEARCH, {}, "Searching the web", "Searched the web", ""],
     [TOOL_NAME.WEB_FETCH, {}, "Reading the page", "Read page", ""],

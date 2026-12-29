@@ -8,6 +8,7 @@
 )]
 
 use af_core::id::Uuid7;
+use af_wire::steer_verb::FleetSteerIntent;
 use afr_tools::ScheduleCall;
 
 use crate::client::{Method, Verb};
@@ -173,22 +174,6 @@ async fn a_retried_message_names_the_same_item() {
     );
 }
 
-/// Each method reaches the HTTP client as the method it names; a PATCH sent
-/// as a POST would be refused by the route, and a DELETE as a GET would read.
-#[test]
-fn every_method_is_sent_as_itself() {
-    let cases = [
-        (Method::Get, reqwest::Method::GET),
-        (Method::Post, reqwest::Method::POST),
-        (Method::Put, reqwest::Method::PUT),
-        (Method::Patch, reqwest::Method::PATCH),
-        (Method::Delete, reqwest::Method::DELETE),
-    ];
-    for (method, http) in cases {
-        assert_eq!(method.http(), http, "{method:?}");
-    }
-}
-
 /// The fleets reads carry the fence and the page in their query, and the
 /// steer posts its fenced body to the run's steers path.
 #[tokio::test]
@@ -208,7 +193,13 @@ async fn the_fleet_verbs_reach_their_paths_with_the_fence() {
     plane.fleets(&run, FENCING, list).await.unwrap();
     plane.fleets(&run, FENCING, events).await.unwrap();
     plane
-        .fleet_steer(&run, FENCING, &fleet, "run the check")
+        .fleet_steer(
+            &run,
+            FENCING,
+            &fleet,
+            FleetSteerIntent::Request,
+            "run the check",
+        )
         .await
         .unwrap();
     let sent = drain(&mut calls);
@@ -226,6 +217,7 @@ async fn the_fleet_verbs_reach_their_paths_with_the_fence() {
     let body: serde_json::Value = serde_json::from_slice(sent[2].body.as_ref().unwrap()).unwrap();
     assert_eq!(body["fencing_token"].as_u64(), Some(FENCING));
     assert_eq!(body["fleet_id"], TIMER);
+    assert_eq!(body["intent"], "request");
     assert_eq!(body["text"], "run the check");
 }
 

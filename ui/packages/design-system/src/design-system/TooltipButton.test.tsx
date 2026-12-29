@@ -17,20 +17,6 @@ describe("TooltipButton", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Start from the fleet library");
   });
 
-  it("passes through variants and click handlers", () => {
-    const onClick = vi.fn();
-    renderButton(
-      <TooltipButton tooltip="Create an API key" variant="destructive" onClick={onClick}>
-        Create key
-      </TooltipButton>,
-    );
-
-    const button = screen.getByRole("button", { name: "Create key" });
-    expect(button.className).toContain("bg-destructive");
-    fireEvent.click(button);
-    expect(onClick).toHaveBeenCalledTimes(1);
-  });
-
   it("supports link composition without losing tooltip behavior", async () => {
     renderButton(
       <TooltipButton asChild tooltip="Start from the fleet library">

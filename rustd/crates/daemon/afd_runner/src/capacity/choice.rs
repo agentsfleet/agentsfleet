@@ -15,6 +15,13 @@ pub struct Ticket {
 }
 
 impl Ticket {
+    /// Build a ticket from a host's `run_version` already projected by an
+    /// assignment statement.
+    #[must_use]
+    pub const fn from_revision(revision: i64) -> Self {
+        Self { revision }
+    }
+
     /// A concurrent placement invalidates this choice before another insert.
     #[must_use]
     pub const fn permits(self, capacity: Capacity) -> bool {
@@ -40,7 +47,7 @@ impl Runners {
             .fetch_optional(&mut *self.pool().acquire().await?)
             .await
             .map_err(query(sql::CONTEXT))?;
-        Ok(revision.map(|revision| Ticket { revision }))
+        Ok(revision.map(Ticket::from_revision))
     }
 }
 
@@ -61,3 +68,7 @@ pub async fn record(
         .map_err(query(sql::CONTEXT))?;
     Ok(result.rows_affected() == 1)
 }
+
+#[cfg(test)]
+#[path = "choice_tests.rs"]
+mod tests;

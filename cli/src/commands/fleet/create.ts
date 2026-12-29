@@ -17,6 +17,7 @@ import { wsFleetsPath } from "../../lib/api-paths.ts";
 import { HttpClient } from "../../services/http-client.ts";
 import { Output } from "../../services/output.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
+import type { EffortChoice } from "./effort.ts";
 import { writesJson } from "./read.ts";
 import { DISPOSITION_QUEUED, DISPOSITION_STARTED } from "./steer-placement.ts";
 import { buildMultipartBody, readAttachedFiles, type AttachedFile } from "./message-files.ts";
@@ -25,10 +26,11 @@ export interface FleetCreateInput {
   readonly message: string;
   readonly name?: string | undefined;
   readonly model?: string | undefined;
+  readonly effort?: EffortChoice | undefined;
   readonly attach?: ReadonlyArray<string> | undefined;
 }
 
-export const FLEET_CREATE_USAGE = 'usage: agentsfleet fleet create ["<message>"] [--name <name>] [--model <ref>] [--attach <path>]...' as const;
+export const FLEET_CREATE_USAGE = 'usage: agentsfleet fleet create ["<message>"] [--name <name>] [--model <ref>] [--effort <level>] [--attach <path>]...' as const;
 const CREATE_RESPONSE_INVALID = "FLEET_CREATE_RESPONSE_INVALID";
 const BAD_GATEWAY = 502;
 
@@ -58,6 +60,7 @@ const createFleet = (
       message: input.message,
       operation_id: uuidv7(),
       ...(input.model === undefined ? {} : { model_ref: input.model }),
+      ...(input.effort === undefined || input.effort === "default" ? {} : {reasoning_effort: input.effort}),
       ...(input.name === undefined ? {} : { name: input.name }),
     };
     const body = yield* http.request<unknown>({

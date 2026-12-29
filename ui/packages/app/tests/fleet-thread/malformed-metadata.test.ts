@@ -2,7 +2,6 @@ import { ev, mockStream, renderThread, useFleetTurnStreamMock } from "./harness"
 import { describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import { OUTCOME } from "@/lib/turns/turn-summary";
-import { FleetThread } from "@/components/domain/conversation/thread/FleetThread";
 import { CONNECTION_STATUS, type FleetTurn } from "@/components/domain/conversation/stream/useFleetTurnStream";
 
 describe("FleetThread — robustness against malformed metadata", () => {

@@ -45,23 +45,7 @@ function TurnFiles({turnId, files, children}: Props) {
   useEffect(() => {
     if (!scope || !byPath.size || (!current?.check && !Array.from(byPath.values()).some(file =>
       file.progress?.state === "uploading" || file.progress?.state === "preparing"))) return;
-    const owner = new AbortController();
-    const {workspaceId, fleetId} = scope;
-    let failedReads = 0;
-    async function refresh() {
-      const result = await readTurnDetailRoute(workspaceId, fleetId, turnId, owner.signal);
-      if (owner.signal.aborted) return;
-      if (result.ok && result.data.turn_id === turnId) {
-        update({source:original, data:bindings(result.data.artifacts)});
-      } else if (!result.ok && (result.status === 401 || result.status === 403 || result.status === 404)) {
-        update({source:original, data:EMPTY});
-      } else {
-        failedReads += 1;
-        timer = setTimeout(() => void refresh(), retryDelayMs(failedReads));
-      }
-    }
-    let timer = setTimeout(() => void refresh(), FIRST_CHECK_DELAY_MS);
-    return () => { owner.abort(); clearTimeout(timer); };
+    return startArtifactStatusPoll(scope.workspaceId, scope.fleetId, turnId, data => update({source: original, data}));
   }, [scope, turnId, byPath, current, original]);
   const value = useMemo(() => {
     const change: Change = (file, action) => update(previous => {
@@ -169,4 +153,44 @@ function ImagePreview({name, url}: {name: string; url: string}) {
         onLoad={() => setState("ready")} onError={() => setState("failed")} />}
     </span>}
   </>;
+}
+
+/** Polls pending artifact progress while visible and pauses timers while hidden. */
+function startArtifactStatusPoll(
+  workspaceId: string,
+  fleetId: string,
+  turnId: string,
+  onUpdate: (data: Bindings) => void,
+): () => void {
+  const owner = new AbortController();
+  let failedReads = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let inFlight = false;
+  const clearTimer = () => { clearTimeout(timer); timer = undefined; };
+  const schedule = (delayMs: number) => {
+    clearTimer();
+    if (document.visibilityState === "hidden") return;
+    timer = setTimeout(() => { timer = undefined; void refresh(); }, delayMs);
+  };
+  async function refresh() {
+    inFlight = true;
+    let result: Awaited<ReturnType<typeof readTurnDetailRoute>>;
+    try { result = await readTurnDetailRoute(workspaceId, fleetId, turnId, owner.signal); }
+    finally { inFlight = false; }
+    if (owner.signal.aborted) return;
+    if (result.ok && result.data.turn_id === turnId) onUpdate(bindings(result.data.artifacts));
+    else if (!result.ok && (result.status === 401 || result.status === 403 || result.status === 404)) onUpdate(EMPTY);
+    else { failedReads += 1; schedule(retryDelayMs(failedReads)); }
+  }
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "hidden") clearTimer();
+    else if (!inFlight && timer === undefined) void refresh();
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  schedule(FIRST_CHECK_DELAY_MS);
+  return () => {
+    owner.abort();
+    clearTimer();
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  };
 }

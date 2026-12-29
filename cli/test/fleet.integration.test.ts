@@ -15,7 +15,7 @@ const FLEET_ID = "01900000-0000-7000-8000-000000c0ffee";
 const IDLE_ID = "01900000-0000-7000-8000-000000c0ffef";
 const CREATE_HINT = 'Start one with: agentsfleet fleet create "<message>"';
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
-  withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_fleet_test" }, fn);
+  withAuthedStateDir({ workspaceId: WS_ID }, fn);
 
 function errorEnvelope(code: string, message: string, requestId = "req_fleet_test") {
   return { error_code: code, detail: message, request_id: requestId };

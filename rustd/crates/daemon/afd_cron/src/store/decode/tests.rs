@@ -59,19 +59,3 @@ fn a_word_this_build_does_not_know_is_refused_rather_than_defaulted() {
     let refused = stored.parse().expect_err("an unknown intent");
     assert!(refused.to_string().contains("desired_status"), "{refused}");
 }
-
-#[test]
-fn a_trigger_source_is_refused_on_its_column() {
-    let mut stored = row();
-    stored.source = "trigger".to_owned();
-    let refused = stored.parse().expect_err("a retired source");
-    assert!(refused.to_string().contains("source"), "{refused}");
-}
-
-#[test]
-fn an_unset_next_fire_instant_reads_as_none() {
-    let mut stored = row();
-    stored.next_fire_at = None;
-    let schedule = stored.parse().expect("a paused row");
-    assert_eq!(schedule.next_fire_at, None);
-}

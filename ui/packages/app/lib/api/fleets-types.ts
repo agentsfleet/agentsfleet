@@ -13,7 +13,6 @@ export const AGENTSFLEET_STATUS = {
   // and keeps the history readable; nothing returns the fleet to `active`.
   ARCHIVED: "archived",
 } as const;
-export type FleetStatus = typeof AGENTSFLEET_STATUS[keyof typeof AGENTSFLEET_STATUS];
 
 // The body of `POST /v1/workspaces/{ws}/fleets/{id}/messages`. Mirrors
 // `af_wire::turn::SteerRequest`. `operation_id` is required here although
@@ -22,6 +21,7 @@ export type FleetStatus = typeof AGENTSFLEET_STATUS[keyof typeof AGENTSFLEET_STA
 export type SteerRequest = {
   message: string;
   operation_id: string;
+  reply_to_fleet_id?: string;
   upload_ids?: readonly string[];
 };
 

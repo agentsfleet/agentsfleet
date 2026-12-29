@@ -1,13 +1,13 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
-# Context lifecycle: compacting a conversation near the model's window
+# How the runner shortens long conversations
 
-Chat retains the original test output. The runner may send a summary to the model when the next request would exceed its context window.
+You can still see a failed test in chat after the runner replaces its output with a summary in the model's next request.
 
 ## What it is
 
@@ -19,9 +19,9 @@ The `af_context` crate chooses which messages to include, and the runner asks th
 
 | Fact | Value | Source |
 |---|---|---|
-| Compaction fires at | 90 percent of the longest prompt the model takes: its window, or `max_input_tokens` where the provider refuses a shorter one. Output is not held back | `af_context::window` |
+| Default threshold | 90% of the smaller of the model window and the provider’s `max_input_tokens`, when set. The run can request earlier summaries. | `af_context::window` |
 | History read in pages of | 64 complete groups | `af_context::plan` |
-| Recent groups kept verbatim | The newest that hold up to 20,000 estimated tokens, and always the newest one | `af_context::plan` (`RETAIN_RECENT_TOKENS`) |
+| Recent groups kept verbatim | Up to 20,000 estimated tokens. The runner keeps the newest group if it fits. | `af_context::plan` (`RETAIN_RECENT_TOKENS`) |
 | Summary output | The model's output allowance that still fits the physical window; no size cap beyond the protocol frame (`af_wire::protocol::MESSAGE_BYTES_MAX`) | `af_context::summary`, `af_context::plan` |
 | Saved summaries | One `loops.compactions` row per thread | `20261108123655_loops_compactions.sql` |
 | Who saves one | A fleet chat's root run, through the `context_load` and `context_save` stream verbs | `afr_agent` loop context |
@@ -44,7 +44,7 @@ history + fixed prompt + pinned memory + current request
                         │
             measure the provider request
                         │
-                fits the window? ──yes──► send the model call
+                below threshold? ──yes──► send the model call
                         │ no
                         ▼
     summarize an older prefix of groups (one model call, tools off)
@@ -63,15 +63,16 @@ After compaction, the planner measures the shorter request again.
 The planner reads history from oldest to newest in pages of 64 groups.
 It selects at least one complete group for the summary and keeps the most recent groups in full, up to 20,000 estimated tokens.
 
-A small window keeps less: half of the room its fixed prompt, memory and current request leave.
+The planner also limits recent history to half the space left below the threshold after counting fixed inputs.
 The newest group stays even when it is larger, unless it alone would not fit the window.
 
-If the summary request passes 90 percent of the longest prompt the model takes, the planner halves the selected groups until it fits.
+If a summary request reaches 90% of the model’s input limit, the planner halves the group count until the request fits.
 It leaves the rest intact for later compaction.
 If no complete group fits, the planner returns a window error without sending a request.
 
-The runner sends the conversation model fixed instructions from `af_context`, the previous summary and the selected groups as JSON.
-It disables tools and retries a dropped connection only before receiving any reply or usage.
+The runner asks the conversation model for a summary with tools off and no reasoning effort override.
+It quotes the previous summary and selected groups as JSON alongside fixed instructions from `af_context`.
+If the connection drops, the runner can retry only before it receives any reply or usage data.
 
 The instructions ask for the goal, constraints, decisions, completed and remaining work, exact references and unresolved failures.
 The model must return only the expected JSON fields.
@@ -82,20 +83,20 @@ It cannot tell whether the summary left out a detail like the failing test's exa
 
 ### When the provider says the request is too long
 
-If the provider rejects a long request before any reply appears, the runner counts it as a full window.
-It compacts the input and retries once.
+A provider can reject a request that passed the runner’s size check.
+If the user has seen no reply, the runner treats the request as filling the window. It compacts the conversation and retries once.
 
-For a summary request, the runner retries with fewer groups. A second refusal ends the turn with the provider status.
+A summary request refused for its length is planned once more over fewer groups.
+Either way, a second refusal ends the turn and names the provider's status.
 
 ### When compaction fails
 
-Check `agentsfleet fleet turns` for the failure detail. A dropped connection reports `transport_loss`. A provider refusal includes the status.
+The runner reports provider errors the same way it does for ordinary calls.
+A dropped connection is `transport_loss`, and a refusal names its status.
+Other errors name the check that failed, such as `summary` for an invalid summary.
 
-Local failures name the guard without a failure class. The guard can be `window`, `stale`, `stale_fence`, `cancelled`, `summary`, `document` or `boundary`.
-
-```text
-the conversation could not be compacted to fit the model's context window: summary
-```
+The guard is `window`, `stale`, `stale_fence`, `cancelled`, `summary`, `document` or `boundary`.
+`agentsfleet fleet turns` shows it in the turn's failure detail.
 
 ### Measuring tokens
 
@@ -103,12 +104,12 @@ the conversation could not be compacted to fit the model's context window: summa
 It measures the request in the format the provider receives, including tool definitions and data for replaying earlier responses.
 The runner does this locally for all models without running a tokenizer or asking the provider to count tokens.
 
-The estimate misses images and can undercount JSON and non-Latin scripts.
-After each call, `Load` in `afr_agent/src/loop/context/load.rs` uses the provider’s reported input count for that call.
+Four bytes per token can undercount JSON and non-Latin text. This estimate also omits image tokens.
+After each call, the runner keeps the larger of its estimate and the provider's input count.
 
-Text the next request adds counts as estimated.
-A shorter request, such as one for a summary, is measured in the same proportion.
-A corrected estimate is never below the plain one.
+For a longer request, the runner adds the estimated cost of the new input.
+For a shorter one, it scales the estimate by the same ratio as the previous correction.
+See [`Load::measured`](../../rustd/crates/runner/afr_agent/src/loop/context/load.rs).
 
 The estimate helps the planner decide whether the request fits.
 The provider's reported usage determines the charge.

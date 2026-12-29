@@ -111,7 +111,7 @@ impl Runners {
             Decision::Refused(_) => return Err(runner_vanished()),
         };
         match self
-            .record_beat(&mut connection, runner, beat, parked, now, row)
+            .record_beat(&mut connection, runner, beat, parked, now, row, false)
             .await?
         {
             Decision::Allowed(beat) => Ok(beat),
@@ -119,6 +119,10 @@ impl Runners {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal beat pipeline shared by unconnected heartbeat and fallback renewal"
+    )]
     async fn record_beat(
         &self,
         connection: &mut PgConnection,
@@ -127,6 +131,7 @@ impl Runners {
         parked: Option<&Valid<ParkedFleets<'_>>>,
         now: Timestamp,
         row: PolicyRow,
+        touch_only: bool,
     ) -> Result<Decision<Beat>> {
         let authority = row.authority.as_ref();
         let incoming = bounded_report(beat);
@@ -151,9 +156,11 @@ impl Runners {
         // beat its reconciliation.
         let reported =
             persist_selftest(connection, runner, authority, beat.selftest.as_ref()).await;
-        let valid = authority.is_some() && cordon::healthy(beat, incoming, verdict);
-        let liveness = self
-            .bump_liveness(
+        let liveness = if touch_only {
+            self.touch_liveness(connection, runner, authority).await
+        } else {
+            let valid = authority.is_some() && cordon::healthy(beat, incoming, verdict);
+            self.bump_liveness(
                 connection,
                 runner,
                 now,
@@ -164,24 +171,15 @@ impl Runners {
                     host,
                 },
             )
-            .await;
+            .await
+        };
         if liveness.is_some_and(|result| !result.accepted) {
             return Ok(Decision::Refused(Refusal::Superseded));
         }
-        let skip_parks = liveness.is_some_and(|result| !result.has_parked)
-            && parked.is_none_or(|list| parked::fleets(list).is_empty());
-        let release_parked = if skip_parks {
-            Vec::new()
-        } else {
-            parked::reconcile(
-                connection,
-                runner,
-                parked,
-                beat.closing,
-                self.heartbeat_interval(),
-            )
-            .await
-        };
+        let has_parked = liveness.is_none_or(|result| result.has_parked);
+        let release_parked = self
+            .reconcile_parks(connection, runner, parked, beat.closing, has_parked)
+            .await;
         // The gauge's only input. Liveness is a Postgres row a collection
         // callback cannot read — it is a network round trip, and the SDK
         // collects on a thread that must not make one — so the beat that
@@ -197,6 +195,29 @@ impl Runners {
             heartbeat_expires_at: None,
             cancel_attempts: Vec::new(),
         }))
+    }
+
+    async fn reconcile_parks(
+        &self,
+        connection: &mut PgConnection,
+        runner: &Uuid7,
+        parked: Option<&Valid<ParkedFleets<'_>>>,
+        closing: bool,
+        has_parked: bool,
+    ) -> Vec<String> {
+        let listed = parked.map_or_default(parked::fleets);
+        if !has_parked && listed.is_empty() {
+            Vec::new()
+        } else {
+            parked::reconcile(
+                connection,
+                runner,
+                &listed,
+                closing,
+                self.heartbeat_interval(),
+            )
+            .await
+        }
     }
 
     /// Draws the identifier a transition event is written under.
@@ -306,6 +327,7 @@ mod host;
 pub mod parked;
 pub(crate) use host::RefusedFacts;
 mod policy;
+mod renew;
 mod verdict;
 
 #[cfg(test)]

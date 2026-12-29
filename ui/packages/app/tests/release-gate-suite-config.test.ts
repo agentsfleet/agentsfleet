@@ -19,6 +19,7 @@ interface ProjectShape {
   dependencies?: string[];
   testMatch?: unknown;
   testIgnore?: unknown;
+  workers?: number | string;
 }
 
 /** The journeys project as the config builds it under one scope; the scope is read when the config loads. */
@@ -89,6 +90,17 @@ describe("acceptance scopes", () => {
     const journeys = await journeysUnder("full");
     expect(journeys.testMatch).toBeUndefined();
     for (const spec of DEPLOYED_ONLY_SPECS) expect(journeys.testIgnore).toContain(spec);
+  });
+
+  it("runs both measurements of the app-wide fetch counters in isolation", async () => {
+    const audit = projectByName("fetch-audit");
+    const journeys = await journeysUnder("full");
+    expect(audit.workers).toBe(1);
+    expect(audit.dependencies).toContain("frame-budget");
+    for (const spec of ["**/workspace-fetch-dedupe.spec.ts", "**/chat-single-fetch.spec.ts"]) {
+      expect(audit.testMatch).toContain(spec);
+      expect(journeys.testIgnore).toContain(spec);
+    }
   });
 
   it("should treat an unnamed scope as the full one", async () => {

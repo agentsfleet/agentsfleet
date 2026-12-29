@@ -22,6 +22,7 @@ use afd_vault::Vault;
 
 #[cfg(feature = "test-util")]
 mod assigned;
+mod effort;
 mod held;
 mod refuse;
 mod select;

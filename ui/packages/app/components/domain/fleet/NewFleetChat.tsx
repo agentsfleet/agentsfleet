@@ -3,7 +3,6 @@
 import { AiSetup } from "@/components/ai-apps/AiSetup";
 import type { ThreadMessage } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import {
   AssistantRuntimeProvider,
   ThreadPrimitive,
@@ -27,18 +26,18 @@ import { FleetModelContext, type FleetModelChoice } from "../models/FleetModelCo
 import { useNewFleetModels } from "./use-new-fleet-models";
 import { useFleetCreation } from "./useFleetCreation";
 import { FileAttachmentAdapter, messageFiles } from "@/lib/api/message-files";
-import { appsSettingsHref } from "@/lib/apps/completion";
+import { RepositorySetupLink } from "./RepositoryAccess";
 import { useCurrentUser } from "@/lib/auth/client";
 import { draftKey, EMPTY_DRAFT, newFleetDrafts, type DraftRepository } from "./new-fleet-drafts";
 import { DraftRepositoryBar } from "./DraftRepositoryBar";
 // NewFleetChat is itself lazy. Suspending a second time here replaces the whole
 // draft with the route spinner on the first click.
 import { ConfigureBranchesDialog } from "./ConfigureBranchesDialog";
-import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 
 const STARTERS: readonly { title: string; prompt: string }[] = starters;
 const NO_MESSAGES: readonly ThreadMessage[] = [];
 const WORKSPACE_DEFAULT = { ref: "@workspace-default", label: "Default model" };
+const MODEL_UNAVAILABLE = "The selected model is unavailable. Choose another model.";
 const ignore = (): void => undefined;
 
 const serverDraftSnapshot = () => EMPTY_DRAFT;
@@ -53,14 +52,13 @@ export function NewFleetChat({ account, workspace }: { account: string; workspac
 
 function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: string; workspace: string}) {
   const key = draftKey(account, viewer, workspace);
-  const { models, loading, error, open } = useNewFleetModels(workspace);
+  const { models, loading, error, open, refresh } = useNewFleetModels(workspace);
   const readDraft = useCallback(() => newFleetDrafts.read(key), [key]);
   const draft = useSyncExternalStore(
     useCallback((listener) => newFleetDrafts.subscribe(key, listener), [key]),
     readDraft,
     serverDraftSnapshot,
   );
-  const [repoDialogOpen, setRepoDialogOpen] = useState(false);
   const [branchDialogOpen, setBranchDialogOpen] = useState(false);
   const [githubStatus, setGithubStatus] = useState<{ workspace: string; connected: boolean } | null>(null);
   const githubConnected = githubStatus?.workspace === workspace ? githubStatus.connected : null;
@@ -69,18 +67,26 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     [workspace],
   );
   const [announcement, setAnnouncement] = useState("");
-  const defaultModel = models.find((model) => model.is_default && model.eligibility.runtime);
+  const defaultModel = models.find((model) => model.is_default);
+  const selectedModel = draft.model === null ? defaultModel : models.find(model => model.ref === draft.model);
+  // An effort belongs to the model it was chosen for. When the workspace
+  // default changes, a restored draft follows it without pinning the old model.
+  const resolvingPreference = loading && draft.model === null && draft.effort !== undefined;
+  const draftEffort = draft.effort?.modelRef === (draft.model ?? defaultModel?.ref) ? draft.effort : undefined;
+  const modelUnavailable = selectedModel?.eligibility.runtime === false;
   const handleCreated = useCallback((createdWorkspace: string) => {
     newFleetDrafts.clear(draftKey(account, viewer, createdWorkspace));
   }, [account, viewer]);
   useEffect(() => {
-    setRepoDialogOpen(false);
     setBranchDialogOpen(false);
   }, [workspace]);
-  const creation = useFleetCreation(workspace, draft.model, {
+  const creation = useFleetCreation(workspace, draftEffort?.modelRef ?? draft.model, {
+    effort: draftEffort?.level,
+    modelUnavailable: modelUnavailable || resolvingPreference,
     repositories: draft.repositories,
     githubDisconnected: githubConnected === false,
     onCreated: handleCreated,
+    onValidationRefused: refresh,
   });
   const { destination } = creation;
   const slowCreate = useSlowRequest(creation.creating && destination === null);
@@ -96,13 +102,17 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
         modelRef: defaultModel?.ref,
         label: defaultModel ? `${WORKSPACE_DEFAULT.label} · ${defaultModel.label}` : WORKSPACE_DEFAULT.label,
       },
-      changing: false,
+      changing: resolvingPreference,
       loading,
-      error,
+      error: error ?? (modelUnavailable ? MODEL_UNAVAILABLE : null),
       open,
       select: (ref) => newFleetDrafts.setModel(key, ref === WORKSPACE_DEFAULT.ref ? null : ref),
+      effort: {
+        override: draftEffort?.level,
+        select: level => newFleetDrafts.setEffort(key, level && selectedModel ? {level, modelRef: selectedModel.ref} : undefined),
+      },
     }),
-    [models, draft.model, defaultModel, loading, error, open, key],
+    [models, draft.model, draftEffort, defaultModel, selectedModel, resolvingPreference, loading, error, modelUnavailable, open, key],
   );
   const attachments = useMemo(() => new FileAttachmentAdapter(), []);
   const adapter = useMemo(
@@ -137,7 +147,10 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
   const repoBar = (
     <DraftRepositoryBar
       repositories={draft.repositories}
-      onChooseRepos={() => setRepoDialogOpen(true)}
+      key={key}
+      workspace={workspace}
+      onCommit={commitRepositories}
+      onConnectionStatus={handleConnectionStatus}
       onConfigureBranches={() => setBranchDialogOpen(true)}
     />
   );
@@ -171,9 +184,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
                   <Alert variant="destructive" className="mb-md flex flex-wrap items-center gap-sm">
                     <span>{creation.error}</span>
                     {githubConnected === false && draft.repositories.length > 0 ? (
-                      <Button asChild variant="link" size="sm" className="h-auto px-0 text-pulse">
-                        <Link href={appsSettingsHref(workspace, "app-github")}>Open Apps &amp; tools</Link>
-                      </Button>
+                      <RepositorySetupLink workspace={workspace} connected={false} />
                     ) : null}
                   </Alert>
                 ) : null}
@@ -221,15 +232,6 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
             <NewFleetIntro />
           </ChatThread>
         </div>
-        {repoDialogOpen && <RepositoryDirectoryDialog
-          open
-          onOpenChange={setRepoDialogOpen}
-          workspace={workspace}
-          selected={draft.repositories}
-          mode="draft"
-          onCommit={commitRepositories}
-          onConnectionStatus={handleConnectionStatus}
-        />}
         {branchDialogOpen && <ConfigureBranchesDialog
           open
           onOpenChange={setBranchDialogOpen}

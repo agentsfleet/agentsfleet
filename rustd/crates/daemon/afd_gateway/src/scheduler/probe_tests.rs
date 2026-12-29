@@ -299,3 +299,74 @@ async fn a_lost_assignment_answer_leaves_the_next_wake_scheduled() -> TestResult
     job.await?;
     Ok(())
 }
+
+// Value: protects=a wake when zero runners hold credits skips the waiting-work
+// database probe altogether, and resumes probing once a runner regains credit;
+// fails_when=ordinary_notifications calls pending() before checking for any
+// credited candidate; why_new=0-credited-runners guard before SELECT_WAITING_WORK;
+// seam=the injected probe and the connection snapshot credits.
+#[tokio::test(start_paused = true)]
+async fn a_wake_with_zero_credited_runners_skips_the_waiting_probe() -> TestResult {
+    let registry = Arc::new(Registry::default());
+    let wake = Wake::default();
+    let stop = CancellationToken::new();
+    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let job = tokio::spawn({
+        let registry = Arc::clone(&registry);
+        let wake = wake.clone();
+        let stop = stop.clone();
+        let probes = Arc::clone(&probes);
+        async move {
+            notifications(&registry, &wake, 8, stop, |_| {
+                probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { Ok(everyone()) }
+            })
+            .await;
+        }
+    });
+    tokio::task::yield_now().await;
+
+    // 0 connected runners: wake skips the waiting probe.
+    let fleet = Uuid7::parse("019f0000-0000-7000-8000-000000000099")?;
+    wake.ring(fleet.clone());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        probes.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "a wake with zero connected runners must not probe Postgres"
+    );
+
+    // 1 connected runner with 0 credits (all workers busy): wake still skips the probe.
+    let mut busy = ConnectionFixture::new(1)?;
+    busy.handle.snapshot.lock().credits = 0;
+    let _registration = busy.register(&registry)?;
+    wake.ring(fleet.clone());
+    let asked_while_busy = tokio::select! {
+        request = busy.requests.recv() => request.is_some(),
+        () = tokio::time::sleep(Duration::from_secs(1)) => false,
+    };
+    assert!(!asked_while_busy, "a runner with 0 credits is never asked");
+    assert_eq!(
+        probes.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "a wake with zero credited runners must not probe Postgres"
+    );
+
+    // Restoring 1 credit lets the next wake probe and dispatch normally.
+    busy.handle.snapshot.lock().credits = 1;
+    wake.ring(fleet);
+    busy.request()
+        .await?
+        .reply
+        .send(AssignOutcome::Empty)
+        .map_err(|unsent| format!("pass lost its answer {unsent:?}"))?;
+    assert_eq!(
+        probes.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "a wake with a credited runner still runs the waiting probe"
+    );
+
+    stop.cancel();
+    job.await?;
+    Ok(())
+}

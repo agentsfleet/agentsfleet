@@ -86,12 +86,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rendered_token_round_trips() {
-        let token = render(&sample());
-        assert_eq!(parse(&token), Ok(sample()));
-    }
-
-    #[test]
     fn the_wire_form_is_compact_json_in_field_order() {
         // Pinned bytes: THIS payload as compact JSON in declared field order,
         // base64url without padding. A client holding an issued cursor must

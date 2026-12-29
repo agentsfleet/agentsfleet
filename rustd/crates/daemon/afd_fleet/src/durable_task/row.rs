@@ -45,6 +45,7 @@ impl DurableTaskRow {
         let state = state(&self.state)?;
         let questions =
             serde_json::from_str(&self.questions).map_err(af_core::json::Unreadable::from)?;
+        let (target, bound_pr) = target(&self.target)?;
         Ok(DurableTaskSnapshot {
             publication: self
                 .publication
@@ -66,12 +67,13 @@ impl DurableTaskRow {
                 .dependency
                 .as_deref()
                 .map(|value| af_core::etag::sha256_hex(value.as_bytes())),
+            bound_pr: bound_pr.map(Box::new),
             resource_version: counter(self.resource_version, "resource_version")?,
             context: DurableTaskContext {
                 durable_task_id: Cow::Owned(self.id.into()),
                 title: Cow::Owned(self.title),
                 originating_item_id: Cow::Owned(self.originating_item_id.into()),
-                target: target(&self.target)?,
+                target,
                 generation: counter(self.generation, "generation")?,
                 stop_generation: counter(self.stop_generation, "stop_generation")?,
                 objective: Cow::Owned(self.objective),
@@ -106,24 +108,30 @@ impl DurableTaskRow {
     }
 }
 
-fn target(encoded: &str) -> Result<af_wire::durable_task::DurableTaskTarget> {
+fn target(
+    encoded: &str,
+) -> Result<(
+    af_wire::durable_task::DurableTaskTarget,
+    Option<super::github::BoundPr>,
+)> {
     match serde_json::from_str::<super::github::StoredTarget>(encoded)
         .map_err(af_core::json::Unreadable::from)?
     {
         super::github::StoredTarget::ApiOnly => {
-            Ok(af_wire::durable_task::DurableTaskTarget::ApiOnly)
+            Ok((af_wire::durable_task::DurableTaskTarget::ApiOnly, None))
         }
-        super::github::StoredTarget::ExistingPr(target) => {
-            Ok(af_wire::durable_task::DurableTaskTarget::ExistingPr {
-                repository: target.repository,
-                repository_id: target.repository_id,
-                number: target.number,
-                branch: target.branch,
-                base: target.base,
-                head: target.head,
-                tree: target.tree,
-                url: target.url,
-            })
+        super::github::StoredTarget::ExistingPr(pr) => {
+            let wire = af_wire::durable_task::DurableTaskTarget::ExistingPr {
+                repository: pr.repository.clone(),
+                repository_id: pr.repository_id,
+                number: pr.number,
+                branch: pr.branch.clone(),
+                base: pr.base.clone(),
+                head: pr.head.clone(),
+                tree: pr.tree.clone(),
+                url: pr.url.clone(),
+            };
+            Ok((wire, Some(pr)))
         }
     }
 }
@@ -232,11 +240,12 @@ mod tests {
     fn stored_target_decodes_api_only_and_existing_pr_in_one_pass_and_rejects_bad_shapes() {
         assert_eq!(
             target(r#"{"kind":"api_only"}"#).expect("api_only target"),
-            DurableTaskTarget::ApiOnly
+            (DurableTaskTarget::ApiOnly, None)
         );
         let pr = r#"{"repository":"org/repo","repository_id":7,"installation_id":9,"number":42,"branch":"feat","base":"main","head":"abc","tree":"def","url":"https://github.com/org/repo/pull/42"}"#;
+        let (wire, bound) = target(pr).expect("existing_pr target");
         assert_eq!(
-            target(pr).expect("existing_pr target"),
+            wire,
             DurableTaskTarget::ExistingPr {
                 repository: "org/repo".to_owned(),
                 repository_id: 7,
@@ -248,6 +257,11 @@ mod tests {
                 url: "https://github.com/org/repo/pull/42".to_owned(),
             }
         );
+        let bound = bound.expect("bound_pr retained for existing_pr target");
+        assert_eq!(bound.installation_id, 9);
+        assert_eq!(bound.repository_id, 7);
+        assert_eq!(bound.head, "abc");
+        assert_eq!(bound.tree, "def");
         for bad in [
             r#"{"kind":"unknown"}"#,
             r#"{"repository":"org/repo"}"#,

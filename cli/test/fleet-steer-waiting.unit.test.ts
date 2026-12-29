@@ -99,7 +99,7 @@ describe("steer — waiting, sleeping, event-driven continuation, and failure er
       { id: null, type: "turn_received", data: { turn_id: "unrelated-child", event_type: "continuation", actor: "continuation:unrelated-parent" } },
       { id: null, type: "turn_received", data: { turn_id: "ignored", event_type: "chat", actor: "steer:u" } },
       { id: null, type: "turn_received", data: { turn_id: "ignored", event_type: "continuation", actor: "bad" } },
-      { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING } },
+      { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING, effort_fallback: {requested: "medium"} } },
       { id: null, type: KIND_CHUNK, data: { turn_id: OTHER_TURN_ID, fencing_token: "2", text: "Checking PR..." } },
       { id: null, type: "turn_received", data: { turn_id: FOURTH_TURN_ID, event_type: "continuation", actor: `continuation:${OTHER_TURN_ID}` } },
       { id: null, type: KIND_CHUNK, data: { turn_id: FOURTH_TURN_ID, fencing_token: "3", text: "superseded child" } },
@@ -114,6 +114,7 @@ describe("steer — waiting, sleeping, event-driven continuation, and failure er
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     const out = rec.stdout.join("\n");
+    expect(out.match(/Medium is unavailable\. Used model default\./g)).toHaveLength(1);
     expect(out).not.toContain("Reply continued");
     expect(out.split("PR #99 opened.").length - 1).toBe(1);
     expect(out).toContain(`turn ${THIRD_TURN_ID} ${TURN_STATUS.PROCESSED}`);
@@ -179,6 +180,7 @@ describe("steer — waiting, sleeping, event-driven continuation, and failure er
           turn_id: OTHER_TURN_ID,
           status: TURN_STATUS.WAITING,
           continued_by_turn_id: THIRD_TURN_ID,
+          effort_fallback: {requested: "max"},
           tool_calls: { calls: [{ call_id: "c-2", name: "request_access", status: "succeeded", duration_ms: 9 }] },
         } as T;
       }
@@ -189,6 +191,7 @@ describe("steer — waiting, sleeping, event-driven continuation, and failure er
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     const out = rec.stdout.join("\n");
+    expect(out.match(/Max is unavailable\. Used model default\./g)).toHaveLength(1);
     expect(out).toContain("Recovered reply.");
     expect(out).toContain(`turn ${THIRD_TURN_ID} ${TURN_STATUS.PROCESSED}`);
   });

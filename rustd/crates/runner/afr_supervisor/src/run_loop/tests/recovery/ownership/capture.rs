@@ -243,7 +243,7 @@ impl Logs {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_storage_outage_skips_the_durable_task_checkpoint_and_the_run_goes_on() -> Result<()> {
     let outages: [fn(Verb) -> crate::Error; 2] = [
         |verb| {

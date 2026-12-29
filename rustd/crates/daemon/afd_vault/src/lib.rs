@@ -206,7 +206,18 @@ impl Vault {
     pub const fn directory(&self) -> &Directory {
         &self.directory
     }
+
+    /// Whether this vault reads and writes through `pool`, so a caller already
+    /// holding a connection from `pool` can fold non-secret metadata reads onto
+    /// that connection without checking out a second one.
+    #[must_use]
+    pub fn uses_pool(&self, pool: &Db) -> bool {
+        self.directory.database.same_pool(pool)
+    }
 }
+
+#[cfg(all(test, feature = "test-util"))]
+mod pool_tests;
 
 mod stored_envelope;
 pub use self::stored_envelope::StoredEnvelope;

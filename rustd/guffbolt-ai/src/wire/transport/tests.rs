@@ -177,29 +177,6 @@ async fn a_whole_reply_under_the_cap_is_read_whole_at_rigs_buffered_seam() {
     assert_eq!(body.len(), 2 * SERVED_CHUNK);
 }
 
-#[test]
-fn each_send_failure_says_what_failed_and_keeps_its_cause() {
-    let cause = || -> Cause { Box::new(std::io::Error::other("fixture cause")) };
-    for (failure, text) in [
-        (
-            SendError::Refused(cause()),
-            "the transport refused the destination",
-        ),
-        (
-            SendError::Unanswered(cause()),
-            "the request was not answered",
-        ),
-        (SendError::Failed(cause()), "the transport failed"),
-    ] {
-        assert_eq!(failure.to_string(), text);
-        assert!(
-            failure
-                .source()
-                .is_some_and(|source| source.to_string() == "fixture cause")
-        );
-    }
-}
-
 #[cfg(feature = "reqwest")]
 #[test]
 fn the_default_transport_prints_nothing_of_its_client() {

@@ -25,13 +25,25 @@ const SENTENCES: Sentences = Sentences::new(
     TEXT_TOO_LONG,
 );
 
-pub(super) fn stored_payload(message: &str, uploads: &[Uuid7]) -> Result<String, Refusal> {
-    let value = if uploads.is_empty() {
-        serde_json::json!({ "message": message })
-    } else {
-        serde_json::json!({ "message": message, "uploads": uploads })
-    };
-    serde_json::to_string(&value).map_err(|_unencodable| Refusal::malformed(DETAIL_MALFORMED_JSON))
+pub(super) fn stored_payload(
+    message: &str,
+    uploads: &[Uuid7],
+    reply_to_fleet_id: Option<&Uuid7>,
+) -> Result<String, Refusal> {
+    #[derive(serde::Serialize)]
+    struct Payload<'a> {
+        message: &'a str,
+        #[serde(skip_serializing_if = "<[Uuid7]>::is_empty")]
+        uploads: &'a [Uuid7],
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reply_to_fleet_id: Option<&'a Uuid7>,
+    }
+    serde_json::to_string(&Payload {
+        message,
+        uploads,
+        reply_to_fleet_id,
+    })
+    .map_err(|_unencodable| Refusal::malformed(DETAIL_MALFORMED_JSON))
 }
 
 fn validate_steer_fields(request: &SteerRequest<'_>) -> Result<(), Refusal> {
@@ -69,7 +81,9 @@ pub(super) fn read_steer(body: &Bytes) -> Result<(SteerRequest<'_>, Vec<Uuid7>),
     Ok((request, upload_ids))
 }
 
-pub(super) fn read_multipart_request(body: &[u8]) -> Result<(String, Uuid7), Refusal> {
+pub(super) fn read_multipart_request(
+    body: &[u8],
+) -> Result<(String, Uuid7, Option<String>), Refusal> {
     if body.is_empty() {
         return Err(Refusal::malformed(DETAIL_BODY_REQUIRED));
     }
@@ -84,5 +98,9 @@ pub(super) fn read_multipart_request(body: &[u8]) -> Result<(String, Uuid7), Ref
         .as_deref()
         .and_then(|raw| Uuid7::parse(raw).ok())
         .ok_or_else(|| Refusal::malformed(DETAIL_MULTIPART_OP_ID))?;
-    Ok((request.message.into_owned(), operation))
+    Ok((
+        request.message.into_owned(),
+        operation,
+        request.reply_to_fleet_id,
+    ))
 }

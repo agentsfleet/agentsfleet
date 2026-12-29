@@ -319,8 +319,8 @@
       "fleetName": "Release result handoff",
       "prompt": "Ask Release watch to share the current check result.",
       "label": "Sent fleet message",
-      "arguments": {"fleet_id": "019f0000-0000-7000-8000-000000000004", "text": "Share the current check result."},
-      "output": ["To Release watch"]
+      "arguments": {"fleet_id": "019f0000-0000-7000-8000-000000000004", "intent": "request", "text": "Share the current check result."},
+      "output": ["Delivered to fleet Release watch as event 1. It runs on its own."]
     },
     {
       "name": "spawn_agent",

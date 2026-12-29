@@ -27,14 +27,14 @@ use self::gc::{control_task, run_batch_gc};
 use self::repo::{FLEET, PrRepo, UPSTREAM_H2_CONTENT};
 use self::runner::{ObservingLoop, reader_model, start_runner, writer_model};
 use self::s3_server::S3Server;
-use self::seed::{
-    configure_runner, installation_id, register_replacement_runner, seed_ready_task_on,
-    seed_s3_custody, settle_initial_turn,
-};
+use self::seed::{installation_id, seed_s3_custody};
 use self::verify::{
     assert_format_v2_packed_and_encrypted, assert_zero_tar_spools, wait_for_blocked_generation,
 };
 use crate::e2e::{Scenario, unique_ids};
+use crate::e2e_runner_tasks::{
+    configure_runner, register_replacement_runner, seed_ready_task_on, settle_initial_turn,
+};
 use crate::fake_model::Asked;
 
 pub(super) const PROPOSE_CHANGE: &str = "propose_change";
@@ -73,7 +73,7 @@ async fn boot_scene(
         crate::definition_install::install_publishing(supervisor, FLEET, &knobs, client).await;
     seed_s3_custody(&scene, &admin).await;
     settle_initial_turn(&scene).await;
-    configure_runner(&scene, &scene.runner_id, 2).await;
+    configure_runner(&scene, &scene.runner_id, 2, None).await;
     (scene, admin)
 }
 
@@ -211,10 +211,17 @@ async fn test_integration_e2e_packed_cas_streaming_restore_and_moved_head() {
     let mut supervisor = Supervisor::new();
     let (scene, admin) = boot_scene(&mut supervisor, &github, &s3).await;
     let installation = installation_id(&scene).await;
-    let task = seed_ready_task_on(&scene, FLEET, &repo.target_json(installation)).await;
+    let task = seed_ready_task_on(
+        &scene,
+        FLEET,
+        &repo.target_json(installation),
+        "run packed cas task",
+    )
+    .await;
 
     run_cold_save(&scene, &task, &repo, &github, &s3).await;
-    let (_repl_id, repl_token) = register_replacement_runner(&scene).await;
+    let (_repl_id, repl_token) =
+        register_replacement_runner(&scene, "packed-cas-replacement").await;
     run_streaming_restore(&scene, &task, &admin, &repl_token, &repo, &github, &s3).await;
     run_moved_head_recovery(&scene, &task, &admin, &repl_token, &repo, &github, &s3).await;
 

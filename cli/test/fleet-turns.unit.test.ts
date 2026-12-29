@@ -108,6 +108,7 @@ describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
       cost_nanos: "12000",
       resumes_turn_id: "019febb0-272b-78aa-aa3a-03f92e543099",
       response_text: "All checks green.",
+      effort_fallback: { requested: "max" },
       tool_calls: { calls: [{ call_id: "c1", name: "run_command", status: "succeeded", duration_ms: 42 }] },
     };
     await authedScope(async () => {
@@ -120,6 +121,8 @@ describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
         const rendered = out.read();
         expect(rendered).toContain(TURN_ID);
         expect(rendered).toContain("All checks green.");
+        expect(rendered).toContain("Max is unavailable. Used model default.");
+        expect(rendered.indexOf("Max is unavailable.")).toBeLessThan(rendered.indexOf("All checks green."));
         expect(rendered).toContain("412ms");
         expect(rendered).toContain("180");
         expect(rendered).toContain("Tools");
@@ -129,14 +132,15 @@ describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
   });
 
   test("fleet turns show emits validated raw envelope in --json and fleet turns accepts --fleet", async () => {
-    const detail = { turn_id: TURN_ID, status: TURN_STATUS.PROCESSED, response_text: "All checks green." };
+    const detail = { turn_id: TURN_ID, status: TURN_STATUS.PROCESSED, response_text: "All checks green.",
+      effort_fallback: { requested: "medium", default_level: "high" } };
     await authedScope(async () => {
       await withMockApi(
         {
           [DETAIL_PATH]: () => jsonResponse(200, detail),
           [LIST_PATH]: () =>
             jsonResponse(200, {
-              items: [{ turn_id: TURN_ID, status: TURN_STATUS.WAITING, actor: "steer:user_1", created_at: "2026-12-21T08:00:00Z", response_text: "Approve?" }],
+              items: [{ ...detail, status: TURN_STATUS.WAITING, actor: "steer:user_1", created_at: "2026-12-21T08:00:00Z", response_text: "Approve?" }],
             }),
         },
         async (apiUrl) => {
@@ -145,7 +149,7 @@ describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
             stdout: jsonOut.stream, stderr: bufferStream().stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
           });
           expect(jsonCode).toBe(0);
-          expect(JSON.parse(jsonOut.read())).toMatchObject({ turn_id: TURN_ID, response_text: "All checks green." });
+          expect(JSON.parse(jsonOut.read())).toEqual(detail);
 
           const flagListOut = bufferStream();
           const flagListCode = await runCli(["fleet", "turns", "--fleet", FLEET_ID], {
@@ -153,6 +157,7 @@ describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
           });
           expect(flagListCode).toBe(0);
           expect(flagListOut.read()).toContain("waiting");
+          expect(flagListOut.read()).toContain("Medium is unavailable. Used model default (High).");
         },
       );
     });

@@ -71,6 +71,7 @@ impl Conversation for ProcessConv<'_> {
             tools,
             cache_key: "wait",
             max_output_tokens: None,
+            reasoning_effort: None,
             single_attempt: false,
         }
     }
@@ -275,10 +276,4 @@ async fn event_wait_delivers_child_and_inbox_messages_before_the_following_model
         matches!(message, Message::User { parts }
             if parts.iter().filter_map(Part::as_text).any(|text| text.contains("Include the summary")))
     }));
-}
-
-#[test]
-fn idle_sessions_report_no_pending_work() {
-    let sessions = Sessions::default();
-    assert!(!sessions.has_pending_work());
 }

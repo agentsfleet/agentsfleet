@@ -6,7 +6,6 @@ use af_wire::{
     run::{TurnCheckpointRef, TurnCheckpointResponse},
 };
 use jiff_sqlx::ToSqlx as _;
-use sqlx::types::Json;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
@@ -48,7 +47,7 @@ pub(super) async fn register(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    let items = match register_content(&mut custody, runs, storage, objects).await? {
+    let (items, checked_at) = match register_content(&mut custody, runs, storage, objects).await? {
         Ok(items) => items,
         Err(oversize) => {
             let told = save_ceilings::Saver {
@@ -65,7 +64,7 @@ pub(super) async fn register(
             return Err(TurnCheckpointRefusal::Limit.into());
         }
     };
-    custody.commit().await?;
+    custody.commit_checked(checked_at).await?;
     transaction::recycle(connection);
     Ok(TurnCheckpointResponse::Objects(items))
 }
@@ -75,7 +74,15 @@ async fn register_content(
     runs: &Runs,
     storage: &crate::durable_task::storage::R2CheckpointStore,
     objects: &[CheckpointPlaintext],
-) -> Result<std::result::Result<Vec<af_wire::durable_task::CheckpointObject>, Oversize>> {
+) -> Result<
+    std::result::Result<
+        (
+            Vec<af_wire::durable_task::CheckpointObject>,
+            jiff::Timestamp,
+        ),
+        Oversize,
+    >,
+> {
     let format = i32::try_from(custody.plan.format_version)
         .map_err(|_overflow| TurnCheckpointRefusal::Incompatible)?;
     let workspace = custody.owner.current.workspace_id.clone();
@@ -120,8 +127,9 @@ async fn register_content(
         Err(oversize) => return Ok(Err(oversize)),
     };
     registered.extend(inserted);
-    protect_registered(custody, &registered).await?;
-    ordered(custody, storage, registered, &content, &key).map(Ok)
+    let checked_at = protect_registered(custody, &registered).await?;
+    let items = ordered(custody, storage, registered, &content, &key)?;
+    Ok(Ok((items, checked_at)))
 }
 
 fn missing(
@@ -215,35 +223,21 @@ async fn reserve(
     if new.is_empty() {
         return Ok(Ok(Vec::new()));
     }
-    let inserted: Vec<StoredObject> = sqlx::query_as(checkpoint::OBJECTS_INSERT)
-        .bind(Json(new))
-        .bind(&custody.owner.current.workspace_id)
-        .bind(&custody.plan.id)
-        .bind(&custody.owner.current.id)
-        .bind(custody.owner.current.fence)
-        .bind(bucket)
-        .bind(custody.owner.limits.orphan_seconds())
-        .fetch_all(&mut *custody.owner.tx)
-        .await
-        .map_err(query("allocate encrypted turn chunks"))?;
-    sqlx::query(checkpoint::PLAN_BYTES)
-        .bind(&custody.plan.id)
-        .bind(bytes)
-        .execute(&mut *custody.owner.tx)
-        .await
-        .map_err(query("account turn upload budget"))?;
+    let inserted = checkpoint::allocate_objects(
+        &mut custody.owner.tx,
+        &custody.owner.current.workspace_id,
+        (
+            &custody.plan.id,
+            &custody.owner.current.id,
+            custody.owner.current.fence,
+        ),
+        bucket,
+        custody.owner.limits.orphan_seconds(),
+        new,
+        bytes,
+    )
+    .await?;
     Ok(Ok(inserted))
-}
-
-pub(super) async fn attach(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Result<()> {
-    sqlx::query(include_str!("sql/refs_insert.sql"))
-        .bind(&custody.plan.id)
-        .bind(&custody.owner.current.workspace_id)
-        .bind(ids)
-        .execute(&mut *custody.owner.tx)
-        .await
-        .map_err(query("protect scoped turn objects"))?;
-    Ok(())
 }
 
 pub(super) async fn scoped(
@@ -253,36 +247,48 @@ pub(super) async fn scoped(
     scoped_held(&mut custody.owner, &custody.plan, ids).await
 }
 
+#[derive(sqlx::FromRow)]
+struct LockedObject {
+    #[sqlx(flatten)]
+    object: StoredObject,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    checked_at: jiff::Timestamp,
+}
+
 pub(super) async fn scoped_held(
     owner: &mut guard::TurnRunGuard<'_>,
     plan: &super::row::Plan,
     ids: &[Uuid7],
 ) -> Result<Vec<StoredObject>> {
-    let objects: Vec<StoredObject> = sqlx::query_as(include_str!("sql/objects_scope.sql"))
-        .bind(ids)
-        .bind(&owner.current.workspace_id)
-        .bind(&plan.id)
-        .bind(&owner.current.turn_id)
-        .fetch_all(&mut *owner.tx)
-        .await
-        .map_err(query("hold exact event-owned object scope"))?;
-    if objects.len() != ids.len() {
+    let rows: Vec<LockedObject> = if ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(include_str!("sql/objects_scope.sql"))
+            .bind(ids)
+            .bind(&owner.current.workspace_id)
+            .bind(&plan.id)
+            .bind(&owner.current.turn_id)
+            .fetch_all(&mut *owner.tx)
+            .await
+            .map_err(query("hold exact event-owned object scope"))?
+    };
+    if rows.len() != ids.len() {
         return Err(TurnCheckpointRefusal::Conflict.into());
     }
-    Ok(objects)
+    if let Some(first) = rows.first() {
+        owner.check_live(first.checked_at)?;
+    }
+    Ok(rows.into_iter().map(|row| row.object).collect())
 }
 
-pub(super) async fn protect(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Result<()> {
-    sqlx::query(include_str!(
-        "../../durable_task/checkpoint/sql/objects_protect.sql"
-    ))
-    .bind(ids)
-    .bind(custody.owner.limits.orphan_seconds().saturating_add(60))
-    .bind(custody.pin.expires_at.to_sqlx())
-    .execute(&mut *custody.owner.tx)
+pub(super) async fn protect(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Result<jiff::Timestamp> {
+    checkpoint::protect_objects(
+        &mut custody.owner.tx,
+        ids,
+        custody.owner.limits.orphan_seconds(),
+        custody.pin.expires_at,
+    )
     .await
-    .map_err(query("retain turn objects beyond transfer custody"))?;
-    custody.fresh().await
 }
 
 pub(super) fn ids(ids: &[af_wire::run::CheckpointOperationId]) -> Result<Vec<Uuid7>> {
@@ -296,7 +302,7 @@ pub(super) fn ids(ids: &[af_wire::run::CheckpointOperationId]) -> Result<Vec<Uui
 async fn protect_registered(
     custody: &mut FileOwner<'_>,
     registered: &[StoredObject],
-) -> Result<()> {
+) -> Result<jiff::Timestamp> {
     let eligible: Vec<_> = registered
         .iter()
         .filter(|object| {
@@ -309,7 +315,15 @@ async fn protect_registered(
         })
         .map(|object| object.id.clone())
         .collect();
-    attach(custody, &eligible).await?;
-    protect(custody, &eligible).await?;
-    Ok(())
+    let checked_at: jiff_sqlx::Timestamp =
+        sqlx::query_scalar(include_str!("sql/refs_insert_and_protect.sql"))
+            .bind(&custody.plan.id)
+            .bind(&custody.owner.current.workspace_id)
+            .bind(&eligible)
+            .bind(custody.owner.limits.orphan_seconds().saturating_add(60))
+            .bind(custody.pin.expires_at.to_sqlx())
+            .fetch_one(&mut *custody.owner.tx)
+            .await
+            .map_err(query("protect scoped turn objects beyond transfer custody"))?;
+    Ok(checked_at.to_jiff())
 }

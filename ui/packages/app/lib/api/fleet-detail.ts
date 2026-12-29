@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EffortSchema } from "./workspace-models";
 import { MemoryAccessSchema } from "./memory-schemas";
 import { Instant } from "./decode";
 import { nanosSchema } from "./nanos";
@@ -63,6 +64,7 @@ export const FleetListSchema = z.object({
 });
 export const FleetDetailSchema = z.object({
   id: z.uuidv7(), name: z.string(), status: z.string(), etag: z.string(),
+  reasoning_effort: EffortSchema.optional(),
   model_ref: z.string().min(1), http_egress: z.enum([HTTP_EGRESS.restricted, HTTP_EGRESS.public]), package_domains: z.boolean(),
   schedules: SchedulePageSchema,
   triggers: z.array(TriggerSchema),

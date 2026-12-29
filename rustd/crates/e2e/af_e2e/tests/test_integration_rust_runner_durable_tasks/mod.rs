@@ -29,16 +29,13 @@ use agentsfleetd::supervisor::Supervisor;
 use tokio_util::sync::CancellationToken;
 
 use crate::e2e::scenario_with_provider;
-use crate::test_integration_tenant_registry::provider_granting;
-use harness::{
-    STATUS_ANSWER, TaskHarness, configure_runner, seed_ready_task, settle_initial_turn,
-    spawn_supervisor,
-};
 #[cfg(target_os = "linux")]
-use wait::{
-    POLL, register_replacement_runner, thread_fence, wait_for_replacement_active,
-    wait_for_replacement_report,
-};
+use crate::e2e_runner_tasks::register_replacement_runner;
+use crate::e2e_runner_tasks::{configure_runner, settle_initial_turn};
+use crate::test_integration_tenant_registry::provider_granting;
+use harness::{STATUS_ANSWER, TaskHarness, seed_ready_task, spawn_supervisor};
+#[cfg(target_os = "linux")]
+use wait::{POLL, thread_fence, wait_for_replacement_active, wait_for_replacement_report};
 use wait::{
     send_status_steer, wait_for_active_task_runs, wait_for_entered, wait_for_reported_tasks,
     wait_for_turn_processed,
@@ -130,7 +127,8 @@ async fn test_integration_rust_runner_lost_runner_task_row_fails_over() {
     let scene = crate::e2e_clock::scenario(&mut supervisor).await;
     settle_initial_turn(&scene).await;
     configure_runner(&scene, &scene.runner_id, 2, None).await;
-    let (replacement_id, replacement_token) = register_replacement_runner(&scene).await;
+    let (replacement_id, replacement_token) =
+        register_replacement_runner(&scene, "kvm-failover-replacement").await;
     let durable_task_id = seed_ready_task(&scene, "failover-task").await;
     let fleet_fence_before = thread_fence(&scene, &scene.fleet).await;
 

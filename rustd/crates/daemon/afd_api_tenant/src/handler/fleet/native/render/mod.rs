@@ -42,7 +42,16 @@ pub(super) async fn created<D: TenantPlane>(
     created: afd_fleet_lifecycle::types::CreatedFleet,
 ) -> Result<Response, Refusal> {
     let saved = &created.fleet;
-    let schedules = schedules(services, workspace, &saved.id).await?;
+    // Fleet creation never writes schedules inline, so only a replay can
+    // observe rows created since the first request.
+    let schedules = if created.replayed {
+        schedules(services, workspace, &saved.id).await?
+    } else {
+        Walked {
+            rows: Vec::new(),
+            next: None,
+        }
+    };
     let location = format!("/v1/workspaces/{workspace}/fleets/{}", saved.id);
     let status = if created.replayed {
         StatusCode::OK
@@ -94,6 +103,7 @@ fn payload<'s, D: TenantPlane>(
         status: saved.status.clone(),
         etag: saved.etag.clone(),
         model_ref: saved.model_ref.clone(),
+        reasoning_effort: saved.reasoning_effort,
         http_egress: saved.http_egress,
         package_domains: saved.package_domains,
         schedules: crate::handler::schedule::page(schedules, services.now()),

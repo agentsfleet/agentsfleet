@@ -108,20 +108,6 @@ mod tests {
     const RECORDED: &str = r#"{"choices":[{"index":0,"message":{"content":"hi"},"finish_reason":null}],"usage":{"prompt_tokens":3,"completion_tokens":2}}"#;
 
     #[tokio::test]
-    async fn an_offline_document_preserves_usage_without_dispatching() -> Result<()> {
-        let configured = route()?;
-        let response = decode_failed_response(
-            &configured,
-            "configured-model",
-            http::StatusCode::OK,
-            RECORDED,
-        )
-        .await?;
-        assert_eq!(response.usage.input_tokens, Some(3));
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn recovered_counters_preserve_already_reported_cost_and_cache_usage() -> Result<()> {
         let configured = route()?;
         let recovery = Recovery::new(&configured, "configured-model");

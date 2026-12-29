@@ -1,6 +1,6 @@
-//! The build beside the turn: the first model request never waits for the
-//! sandbox, a sandbox-side call does, and a failed build leaves the turn
-//! going. How a build ends is in `build_endings.rs`; the checks that refuse a
+//! The build beside the turn: ordinary turns start before the sandbox is
+//! ready, but a parent receiving a child patch needs its application result.
+//! How a build ends is in `build_endings.rs`; the checks that refuse a
 //! run before any model request are in `sandbox.rs`, `egress.rs` and
 //! `checkout_failures.rs`.
 
@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use af_core::test_util::trace::Capture;
 use af_wire::credentials::MintCredentialResponse;
-use af_wire::policy::{RepositoryAccess, RepositoryBinding};
+use af_wire::policy::{ExecutionPolicy, RepositoryAccess, RepositoryBinding};
 use af_wire::run::RunPayload;
+use af_wire::subagent_verb::ShareOverlay;
+use afr_agent::{AgentEngine, AgentRun, Needs, OverlayOutcome, RunOutput};
 use afr_guest_client::Unavailable;
 use afr_tools::catalog::GIT;
 use tokio::sync::mpsc;
@@ -45,7 +47,7 @@ pub(super) fn checking_out(workspace: &Path) -> FakeEngine {
 }
 
 /// A run offering `git`, bound to [`REPOSITORY`] at the fixture branch.
-pub(super) fn bound() -> RunPayload<'static> {
+pub(in crate::run_loop) fn bound() -> RunPayload<'static> {
     let mut payload = payload(RUN_ID, FLEET_ID);
     payload.event.workspace_id = WORKSPACE_ID.into();
     payload.policy.tools = vec![GIT.name().into()];
@@ -61,7 +63,7 @@ pub(super) fn bound() -> RunPayload<'static> {
 }
 
 /// The rig's origin for [`REPOSITORY`], made with one commit.
-pub(super) fn served(rig: &Rig) {
+pub(in crate::run_loop) fn served(rig: &Rig) {
     repository(&rig.origins().join(format!("{REPOSITORY}.git")));
 }
 
@@ -123,6 +125,52 @@ async fn test_first_model_call_starts_before_the_sandbox_is_ready() {
         line.fields
     );
     assert_eq!(reported(&rig.calls())[OUTCOME], PROCESSED);
+}
+
+#[derive(Debug)]
+struct Parent;
+
+#[async_trait::async_trait]
+impl AgentEngine for Parent {
+    fn admit(&self, _policy: &ExecutionPolicy<'_>) -> afr_agent::Result<Needs> {
+        Ok(Needs { sandbox: true })
+    }
+
+    async fn run(&self, run: AgentRun<'_>) -> afr_agent::Result<RunOutput> {
+        // The fake guest refuses to spawn git, so the patch must remain for recovery.
+        assert_eq!(
+            run.workspace.overlay_results,
+            &[vec![OverlayOutcome::ApplyFailed {
+                path: ".agentsfleet_overlay_lane-1.patch".into(),
+            }]]
+        );
+        Ok(crate::test_support::answer())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn test_a_parent_receives_the_overlay_result_before_its_first_agent_call() {
+    let (written, mut writes) = mpsc::unbounded_channel();
+    let engine = FakeEngine {
+        written: Some(written),
+        ..stalled()
+    };
+    let mut rig = Rig::running(daemon(healthy), engine, Parent);
+    let mut run = payload(RUN_ID, FLEET_ID);
+    let patch = "diff --git a/x b/x\n";
+    run.share_overlays.push(ShareOverlay {
+        child_lane_id: "lane-1".into(),
+        role: "worker".into(),
+        branch: "agentsfleet/subagent/lane-1".into(),
+        checkpoint_id: None,
+        diff_patch: Some(patch.into()),
+    });
+    rig.run(&run).await.unwrap();
+
+    assert_eq!(reported(&rig.calls())[OUTCOME], PROCESSED);
+    let (saved, contents) = writes.try_recv().unwrap();
+    assert_eq!(saved, ".agentsfleet_overlay_lane-1.patch");
+    assert_eq!(contents, patch.as_bytes());
 }
 
 /// A build that fails while the turn runs leaves it going: the model answers,

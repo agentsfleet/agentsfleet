@@ -27,4 +27,4 @@ SELECT $1, $2, $3, $4, $5,
        CASE WHEN $12::text IS NOT NULL THEN jsonb_build_object('provider', $12::text, 'address', $13::text) ELSE NULL END,
        instant.admitted_at, instant.admitted_at
 FROM instant
-RETURNING id
+RETURNING id, resource_version

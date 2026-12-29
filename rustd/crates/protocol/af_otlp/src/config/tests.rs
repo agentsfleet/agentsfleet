@@ -45,6 +45,11 @@ fn unset_knobs_resolve_to_the_documented_defaults() {
     assert_eq!(config.timeout(), DEFAULT_TIMEOUT);
     assert_eq!(config.headers(), []);
     assert_eq!(config.source(), OTEL_ENDPOINT_KNOB);
+    assert_eq!(crate::LOG_SEND_EVERY, Duration::from_secs(5));
+    assert_eq!(
+        config.pipeline().log_export_interval_seconds,
+        crate::LOG_SEND_EVERY.as_secs()
+    );
 }
 
 /// Both accepted spellings reach the exporter's own two encodings, and the
@@ -179,19 +184,6 @@ fn the_headers_knob_is_left_to_the_caller() {
     assert_eq!(config.headers(), []);
     let configured = config.with_headers(vec![("x-scope".to_owned(), "a".to_owned())]);
     assert_eq!(configured.headers().len(), 1);
-}
-
-/// The builders change one field and keep the rest.
-#[test]
-fn the_builders_change_one_field_each() {
-    let config = OtlpConfig::new(ENDPOINT, OTEL_ENDPOINT_KNOB)
-        .expect("an absolute URL")
-        .with_encoding(Encoding::HttpJson)
-        .with_timeout(Duration::from_secs(2));
-
-    assert_eq!(config.encoding(), Encoding::HttpJson);
-    assert_eq!(config.timeout(), Duration::from_secs(2));
-    assert_eq!(config.source(), OTEL_ENDPOINT_KNOB);
 }
 
 /// A user in the endpoint's authority is seen; one in its path is not.

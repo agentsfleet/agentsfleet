@@ -69,7 +69,8 @@ const REFUSAL = {
 
 // Mirrors the daemon's parser, which refuses unknown fields.
 const SteerBodySchema = z.object({
-  message: z.string(), operation_id: z.string(),
+  message: z.string(), operation_id: z.string(), reply_to_fleet_id: z.uuidv7().optional(),
+  upload_ids: z.array(z.uuidv7()).optional(),
   images: z.array(z.object({media_type: z.string(), data: z.string()}).strict()).optional(),
 }).strict();
 const FORWARDED_QUERY_KEYS = ["starting_after", "limit", "event_type"] as const;

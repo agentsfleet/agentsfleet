@@ -240,9 +240,18 @@ impl McpServers {
     /// # Errors
     /// Reports a failed read of the published apps.
     pub async fn apps(&self) -> Result<Vec<&'static App>> {
+        let mut conn = self.database.acquire().await?;
+        Self::apps_on(conn.as_mut()).await
+    }
+
+    /// As [`Self::apps`], on a caller-held connection.
+    ///
+    /// # Errors
+    /// Reports a failed read of the published apps.
+    pub(crate) async fn apps_on(conn: &mut PgConnection) -> Result<Vec<&'static App>> {
         let rows: Vec<Row> = sqlx::query_as(PUBLISHED_APPS)
             .bind(None::<&str>)
-            .fetch_all(self.database.acquire().await?.as_mut())
+            .fetch_all(conn)
             .await
             .map_err(query("list published apps"))?;
         Ok(rows

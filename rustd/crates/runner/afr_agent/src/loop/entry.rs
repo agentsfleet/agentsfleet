@@ -81,7 +81,12 @@ impl AgentEngine for Loop {
         let selection = self.catalog.select(&names)?;
         let scrub = Scrub::new(policy)?;
         let span = spans::invoke_agent(policy);
-        let mut prompt = Prompt::new(run.run, &run.memory, selection.needs_sandbox());
+        let mut prompt = Prompt::new(
+            run.run,
+            &run.memory,
+            selection.needs_sandbox(),
+            run.workspace.overlay_results,
+        );
         prompt.instructions = scrub.clean(prompt.instructions).into_inner();
         prompt.task_context = prompt
             .task_context
@@ -106,7 +111,7 @@ impl AgentEngine for Loop {
             &scrub,
             saved.as_mut(),
             &run.run.history,
-            run.uploads,
+            run.workspace.uploads,
             !names.is_empty(),
             run.run.event.question_answer().is_some(),
         )?;

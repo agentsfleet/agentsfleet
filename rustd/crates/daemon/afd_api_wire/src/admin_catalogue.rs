@@ -43,6 +43,10 @@ pub struct PlatformKeyPut<'a> {
     // only see one.
     #[garde(skip)]
     pub base_url: Option<Cow<'a, str>>,
+    /// Effort inherited by fleets using this shared model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[garde(skip)]
+    pub reasoning_effort: Option<af_wire::reasoning::Effort>,
 }
 
 /// Reveal-free platform-key list item.
@@ -59,6 +63,9 @@ pub struct PlatformKeyItem<'a> {
     /// Active priced model, absent after deactivation.
     #[serde(borrow)]
     pub model: Option<Cow<'a, str>>,
+    /// Explicit inherited effort for the shared route.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<af_wire::reasoning::Effort>,
     /// Whether this row is the platform default.
     pub active: bool,
     /// Last mutation instant.
@@ -93,6 +100,9 @@ pub struct PlatformKeySetResponse<'a> {
     /// Workspace holding the key.
     #[serde(borrow)]
     pub source_workspace_id: Cow<'a, str>,
+    /// Explicit inherited effort for the shared route.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<af_wire::reasoning::Effort>,
     /// Always true after activation.
     pub active: bool,
     /// Reference identifier to include when contacting support.

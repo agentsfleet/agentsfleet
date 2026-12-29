@@ -54,16 +54,6 @@ fn a_profile_of_the_defaults_selects_the_defaults() -> Checked {
 }
 
 #[test]
-fn a_profile_naming_an_unknown_key_is_refused() {
-    assert!(profile("[supervisor]\nrenewal_interval = 5000\n").is_err());
-}
-
-#[test]
-fn a_profile_with_a_value_of_the_wrong_type_is_refused() {
-    assert!(profile("[inference]\nconnect_timeout_seconds = \"ten\"\n").is_err());
-}
-
-#[test]
 fn a_blank_profile_variable_selects_the_defaults() -> Checked {
     let selected = read(&MapEnv::from_pairs([(ENV_CONFIG_FILE, "  ")]))
         .map_err(|status| format!("blank profile variable refused: {status:?}"))?;

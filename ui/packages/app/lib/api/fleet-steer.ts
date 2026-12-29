@@ -43,16 +43,23 @@ const AcceptedSchema = z.object({
 
 export async function postSteer(
   workspaceId: string,
-  fleetId: string,
+  target: string | {fleetId: string; replyToFleetId: string; openFleetId: string},
   message: string,
   operationId: string,
   signal: AbortSignal,
   files?: readonly File[],
   uploadIds?: readonly string[],
 ): Promise<SteerResult> {
+  const fleetId = typeof target === "string" ? target : target.fleetId;
+  const addressed = typeof target !== "string" && target.replyToFleetId !== fleetId;
+  // New files upload to the recipient. A saved upload is private to its original fleet.
+  if (typeof target !== "string" && target.openFleetId !== fleetId && uploadIds?.length) {
+    return {ok: false, status: 400, error: "Attach the files again to send them to another fleet."};
+  }
   const body: SteerRequest = {
     message,
     operation_id: operationId,
+    ...(addressed ? {reply_to_fleet_id: target.replyToFleetId} : {}),
     ...(!files?.length && uploadIds?.length ? { upload_ids: [...uploadIds] } : {}),
   };
   const init = { method: "POST", signal, cache: "no-store", redirect: "manual" } as const;

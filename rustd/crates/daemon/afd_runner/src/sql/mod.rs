@@ -1,11 +1,6 @@
 //! Every statement the runner plane runs, and the stored vocabulary it writes.
 //!
-//! `runner.runners` and `runner.history` are this crate's tables. The one
-//! writer OUTSIDE it is `afd_fleet::run::finalize`, which records a
-//! `run_released` runner-event when a run ends — it reads [`meta`] and
-//! [`event_type`] from here, because a key spelled inline at a second write
-//! site is how a consumer's `metadata->>'run_id'` silently stops matching.
-//!
+//! Runner history derives run acquisition and release from `loops.runs`.
 //! Each statement is a `.sql` file beside its module, loaded with
 //! `include_str!`, schema-qualified, and stamped by the database's clock.
 
@@ -67,12 +62,7 @@ pub mod meta {
     pub const KIND: &str = "kind";
 }
 
-/// `runner.history.event_type` values this crate writes.
-///
-/// `af_wire`'s [`RunnerEventType`](afd_api_wire::admin::RunnerEventType)
-/// carries these values as serde renames, so the strings come from there
-/// rather than being restated — a rename on either side then fails to compile
-/// instead of writing rows nothing queries.
+/// Event types returned by runner history, including derived run events.
 pub mod event_type {
     /// A runner was enrolled.
     pub const RUNNER_REGISTERED: &str = "runner_registered";
@@ -88,11 +78,6 @@ pub mod event_type {
     pub const RUNNER_OFFLINE: &str = "runner_offline";
     /// A draining runner finished its last run.
     pub const RUNNER_DRAINED: &str = "runner_drained";
-    /// A runner gave a run back, having reported on it.
-    ///
-    /// The closing bracket of [`RUN_ACQUIRED`]: the two are written by the
-    /// two ends of one run's life, and an operator reading a runner's history
-    /// pairs them. Only the REPORT path writes this — a run that lapsed is
-    /// expired by the expiry sweep and never released.
+    /// The run has a settlement timestamp.
     pub const RUN_RELEASED: &str = "run_released";
 }

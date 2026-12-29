@@ -5,6 +5,7 @@ use std::sync::Arc;
 use af_core::error_code;
 use af_core::id::{ENTROPY_LEN, Uuid7};
 use af_crypto::entropy::{Entropy, MockCtrl};
+use af_wire::reasoning::Effort;
 use afd_api_wire::fleet::CreateFleetRequest;
 use afd_db::test_util::statements::transactions_begun;
 use afd_fleet_lifecycle::Creations;
@@ -58,6 +59,23 @@ async fn a_first_message_creates_an_active_fleet_with_its_turn() {
     );
     assert_eq!(f.counts().await, (1, 1, 1));
     owner.close().await;
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_override_without_a_profile_preserves_the_preference_for_assignment() {
+    let f = Fixture::isolated().await;
+    let request = valid(CreateFleetRequest {
+        reasoning_effort: Some(Effort::High),
+        ..f.request(&mint())
+    });
+    let receipt = f
+        .creations
+        .create(f.access(), &request, super::fixture::now())
+        .await
+        .expect("the model can run with its default");
+    assert_eq!(receipt.fleet.reasoning_effort, Some(Effort::High));
+    assert_eq!(f.counts().await, (1, 1, 1));
     f.cleanup().await;
 }
 

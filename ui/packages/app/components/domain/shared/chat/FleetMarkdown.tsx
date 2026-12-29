@@ -189,7 +189,7 @@ function ReplyText({text, streaming}: {text: string; streaming: boolean}) {
   </Suspense>;
 }
 
-export function FleetReplyMarkdown({text, turnId, running, streaming}: {
+export const FleetReplyMarkdown = memo(function FleetReplyMarkdown({text, turnId, running, streaming}: {
   text: string;
   turnId: string;
   running: boolean;
@@ -212,7 +212,7 @@ export function FleetReplyMarkdown({text, turnId, running, streaming}: {
       </Streaming>
     </DocumentId>
   );
-}
+});
 
 export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false, external = false }: {
   children: string; expandable?: boolean; preserveBreaks?: boolean; external?: boolean;

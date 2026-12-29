@@ -27,6 +27,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use jiff::Timestamp;
 use serde_json::{Value, json};
+use tokio::sync::Barrier;
 
 use crate::workspace::Workspace;
 
@@ -44,13 +45,16 @@ pub(crate) struct Account {
     pub(crate) calls: AtomicUsize,
     /// Whether its provider is down, whatever the credit.
     pub(crate) is_down: AtomicBool,
-    /// The one change its model asks for; none adds [`LEARNED`].
+    /// The model's explicit answer, even when it contradicts a forget.
+    /// By default it adds [`LEARNED`] unless told it was forgotten.
     pub(crate) asks: Mutex<Option<Value>>,
     /// The fleet whose facts a newer turn writes while the model answers.
     pub(crate) newer: tokio::sync::Mutex<Option<(afd_db::Db, Uuid7)>>,
     /// The entry a person forgets while the model answers, once: its fleet,
     /// named with its workspace, and its key.
     pub(crate) forgets: tokio::sync::Mutex<Option<(Memories, [Uuid7; 2], &'static str)>>,
+    /// Pause the first reconciliation that knows about the deletion.
+    pub(crate) pause_retry: tokio::sync::Mutex<Option<Arc<Barrier>>>,
     /// How many numbers its embedding model answers for a text; none is right.
     pub(crate) vector: Mutex<Option<usize>>,
 }
@@ -64,16 +68,16 @@ impl Account {
         })
     }
 
-    /// The changes its model asks for: on every turn alike, except one that is
-    /// told [`LEARNED`] was forgotten, of which it keeps nothing.
-    fn asks_for(&self, prompt: &str) -> Value {
-        if prompt.contains(&format!("<forgotten>\n- {LEARNED}\n</forgotten>")) {
-            let held = prompt.contains(&format!("0: {LEARNED}\n"));
-            let delete = json!({"op": "DELETE", "id": 0});
-            return json!({ "actions": held.then_some(delete).as_slice() });
+    fn asks_for(&self, forgotten: bool) -> Value {
+        let change = self
+            .asks
+            .lock()
+            .expect("fixture mutex is unpoisoned")
+            .clone();
+        if forgotten && change.is_none() {
+            // A retry must not silently repair a write from a stale reply.
+            return json!({ "actions": [] });
         }
-        let asked = self.asks.lock().expect("fixture mutex is unpoisoned");
-        let change = asked.clone();
         json!({ "actions": [change.unwrap_or_else(|| json!({"op": "ADD", "text": LEARNED}))] })
     }
 }
@@ -111,6 +115,17 @@ impl HybridKeySource for Account {
 
 async fn answer(State(account): State<Arc<Account>>, Json(body): Json<Value>) -> Response {
     account.calls.fetch_add(1, Ordering::SeqCst);
+    let forgotten = body
+        .pointer("/messages/1/content")
+        .and_then(Value::as_str)
+        .is_some_and(|prompt| prompt.contains(&format!("<forgotten>\n- {LEARNED}\n</forgotten>")));
+    if forgotten {
+        let pause = account.pause_retry.lock().await.take();
+        if let Some(pause) = pause {
+            pause.wait().await;
+            pause.wait().await;
+        }
+    }
     if account.is_down.load(Ordering::SeqCst) {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
@@ -128,8 +143,7 @@ async fn answer(State(account): State<Arc<Account>>, Json(body): Json<Value>) ->
             let forgotten = memories.forget(&workspace, &fleet, key).await;
             forgotten.expect("the entry is forgotten");
         }
-        let prompt = body.pointer("/messages/1/content").and_then(Value::as_str);
-        let actions = account.asks_for(prompt.unwrap_or_default());
+        let actions = account.asks_for(forgotten);
         let message = json!({"message": {"content": actions.to_string()}});
         return Json(json!({ "choices": [message] })).into_response();
     };

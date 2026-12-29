@@ -1,17 +1,16 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
-# Datastores: Postgres facts and NATS signals
+# How Postgres and NATS handle queued work
+
+If a runner misses a notification, the accepted turn [stays in Postgres](#the-hot-active-turns-and-ready-lane-queue).
+The NATS message bus keeps no history.
 
 ## What it is
-
-If a runner misses a notification, [look up the accepted turn in Postgres](#the-hot-active-turns-and-ready-lane-queue).
-
-The NATS message bus carries notifications and keeps no history.
 
 `agentsfleetd` stores durable records in Postgres.
 When an update depends on the previous value, Postgres checks and changes it in one operation.
@@ -24,7 +23,7 @@ The daemon uses Core NATS with JetStream, its key-value store and its object sto
 | A message folded into a live run | `loops.active_turns.input_run_id`, `input_fence` | None |
 | A host-connection heartbeat deadline | `runner.connections.heartbeat_expires_at` | None |
 | Scheduled crons, agent sleep timers, and liveness sweeps | `loops.timers` | None; `af.timers.wake` only nudges `TimerDispatcher` early |
-| Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_daily`, `billing.wallets` | Settled synchronously by `billing.usage_events_settle()` trigger |
+| Charges | Append-only `billing.usage_events` | The [billing trigger](./billing.md#how-a-run-is-charged) updates `billing.usage_daily` and `billing.wallets` in the same transaction. |
 | An outbound reply owed | `loops.done_app_turns` | None; a NATS ping only wakes a worker |
 | An OAuth app nonce | `app.oauth_nonces` | None |
 | A question or access request awaiting a person | `fleet.approvals` | None |
@@ -32,7 +31,9 @@ The daemon uses Core NATS with JetStream, its key-value store and its object sto
 
 ## Why it exists
 
-A missing signal can delay work. Viewers recover turns from `loops.active_turns` and `loops.done_turns`. Workers claim outstanding replies from `loops.done_app_turns`.
+When a NATS node fails, workers can recover pending work from the database.
+A viewer reloads missing turns from `loops.active_turns` and `loops.done_turns`.
+A delivery worker claims outstanding replies from `loops.done_app_turns`.
 
 ## How it behaves
 
@@ -67,16 +68,19 @@ That build excludes the JetStream module.
 
 ### The hot active-turns and ready-lane queue
 
-Unsettled inputs live in `loops.active_turns`, keeping the working queue tiny while settled history appends into `loops.done_turns`.
-Intake writes via `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets` and refuses mismatched `payload_digest` replays with HTTP 409. That transaction cancels matching `loops.timers` and sets `loops.threads.ready_at` when idle.
+The daemon keeps pending turns in `loops.active_turns` and moves completed turns to `loops.done_turns`.
+The [intake statement](../../rustd/crates/daemon/afd_turns/src/sql/admit_one.sql) cancels matching timers and sets `loops.threads.ready_at` for an idle lane.
+It avoids locking `fleet.fleets`.
 
-The row commits before any wake is published, so a failed publish loses no accepted work.
-After commit, intake broadcasts `Subject::LaneReady` (`af.lane.ready`).
-On that wake, a replica hosting an active chat lane pushes `Down::InboxReady` to that runner.
+A retry with a different `payload_digest` returns HTTP 409.
 
-Every replica with idle runner capacity wakes on `Subject::LaneReady`, a bus gap, or free runner credits.
-Each replica claims disjoint rows from `idx_threads_ready_schedule` via `FOR NO KEY UPDATE SKIP LOCKED`, avoiding queue-group drop hazards when runner tags vary.
-No timer polls Postgres for waiting turns; a silently lost wake leaves the lane ready until the next wake or capacity update.
+After commit, the daemon broadcasts `Subject::LaneReady` (`af.lane.ready`).
+For an active chat, the replica hosting that run sends `Down::InboxReady` to the runner.
+Replicas with idle capacity [claim eligible lanes](./scaling.md#assignment-cost).
+
+The scheduler also wakes on a bus gap or a change in runner capacity.
+It never polls Postgres for waiting turns.
+If a notification disappears without a gap marker, the lane waits for the next signal.
 
 No per-fleet cap exists.
 A deployment ceiling, `[fleet.turns] max_queued_turns` in [the configuration reference](./config_reference.md), bounds the total.
@@ -93,10 +97,13 @@ Replicas can accept more than the limit between samples.
 `loops.timers` stores one-shot agent timers, native recurring crons and system sweeps inside Postgres, with no external scheduler service.
 The system sweeps are `wait_recheck`, `expiry_reaper` and `head_refresh_retry`.
 
-`TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) reads `MIN(fire_at)` over active rows and sleeps until that exact instant. When no timer is active, it sleeps indefinitely with zero idle SQL queries.
+[`TimerDispatcher`](../../rustd/crates/daemon/afd_cron/src/timer/dispatcher.rs) reads the earliest active deadline, `MIN(fire_at)`.
+It sleeps until that time or a notification arrives.
+With no timers, it waits for a notification without querying Postgres.
 
-Every writer that inserts or reschedules a timer publishes a best-effort `af.timers.wake` hint on NATS, debounced at 100 ms per replica.
-Sub-second timers wake promptly without polling, and NATS reconnect delivers `Received::Gap` so a dropped wake still drains immediately.
+Writers publish `af.timers.wake` after adding or rescheduling a timer.
+The dispatcher groups notifications that arrive within 100 milliseconds.
+A NATS reconnect also triggers a check through `Received::Gap`.
 
 ### Outbound replies
 
@@ -110,9 +117,9 @@ Up to eight deliveries run at once, and each lane holds at most 32 jobs (`afd_ou
 
 ### OAuth app nonces
 
-An OAuth app nonce is a `app.oauth_nonces` row that lives 600 s and is spent once by `DELETE … RETURNING`.
-Nothing sweeps expired rows; every read refuses them by `expires_at`.
-CLI logins use standard Clerk OAuth 2.0 (`PKCE` / `RFC 8628`) with zero Postgres session rows.
+Each single-use OAuth value in `app.oauth_nonces` expires after 600 seconds.
+The [callback query](../../rustd/crates/daemon/afd_app/src/sql/spend_oauth_nonce.sql) deletes the matching row and rejects expired values.
+Unused expired rows have no scheduled cleanup.
 
 ### When a signal is lost
 

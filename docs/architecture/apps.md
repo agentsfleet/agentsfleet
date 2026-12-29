@@ -1,19 +1,20 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
 # Apps
 
-A connected app authorizes provider requests across the account. A [trigger](user_flow.md#wakes-on) selects the fleets that receive an event.
+If GitHub shows a successful delivery but a fleet stays quiet, check the account connection and the fleet’s trigger separately.
+For other examples, see [how fleets request access](user_flow.md) and [how Slack routes mentions](slack_mentions.md).
 
 ## What it is
 
-`app.connections` records which account owns an installation. `vault.tenant_secrets` holds its credentials.
-
-**Connected** confirms saved authorization. The provider can still reject an expired token.
+An owner connects an app once for the account.
+Fleets across its workspaces can then use the connection, subject to the app’s permissions and each fleet’s restrictions.
+To receive GitHub events, a fleet also needs a matching trigger.
 
 | Question | Answer |
 |---|---|
@@ -23,12 +24,14 @@ A connected app authorizes provider requests across the account. A [trigger](use
 | How does an organization connect one? | An organization owner selects **Connect** once in `/settings/apps`. The callback saves a credential reference in `vault.tenant_secrets`. |
 | Where do the platform's app secrets live? | In the system workspace vault (`PLATFORM_ADMIN_WORKSPACE_ID`), one `app-<provider>` entry (`kind = platform_key`) per provider |
 | Which URL receives app events? | `POST /v1/apps/{provider}/events` for `github`, `slack`, `linear`, `jira`, and `zoho` ([Slack mentions](slack_mentions.md)). `GET /v1/apps/zoho/events` answers Zoho Desk URL validation probes with `200 OK`. |
-| What does a fleet need to call a provider? | Nothing more. It inherits every connection in its organization, unless someone [restricts](user_flow.md#access) it. |
 
 ## Why it exists
 
-The registry lets operators change sign-in details without rebuilding the daemon.
-Native providers also need code for events, replies or token renewal.
+The catalog stores sign-in settings, display text, URLs and requested permissions.
+You can change these fields or add a hosted MCP server without rebuilding the daemon.
+
+Slack, GitHub, Zoho Desk, Jira, Linear and Pushover also use provider-specific code.
+The [provider list](../../rustd/crates/daemon/afd_app/src/provider.rs) identifies the sign-in flow for each.
 
 For a static key such as a Grafana or Fly token, create a workspace `custom_secret` with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'`.
 You can also use `{username, password}` or `{headers}` shapes, with no browser sign-in or platform app secret needed.
@@ -36,7 +39,7 @@ The egress guard attaches those headers automatically when a fleet sends a plain
 
 ### Remote HTTPS MCP servers
 
-Fleets call remote tools through these servers. For the reverse direction, see [AI apps over MCP](../AUTH.md#ai-apps-over-mcp).
+A fleet can call tools on an external server. For the reverse direction, see [AI apps over MCP](../AUTH.md#ai-apps-over-mcp).
 
 `agentsfleet mcp add` uses `/v1/tenants/me/mcp-servers` to register a Streamable HTTP server in `app.mcp_servers`.
 For people in multiple accounts, `workspace_id` selects the account.
@@ -45,9 +48,9 @@ Choose a lowercase name (slug) unique in the organization and provide a public `
 The daemon validates the URL.
 Use `enabled` to turn the server on or off.
 
-A server has a [limited time](config_reference.md#tools-web-and-mcp-servers) to start and list its tools, when you test it and at the start of each run.
-A test reads every page of the tool list, up to the reply size that the same table gives.
-When a test fails, `last_probe_error` says what the daemon met.
+Both the connection test and run startup [limit how long discovery can take](config_reference.md#tools-web-and-mcp-servers).
+The test reads each page of tools up to the response size limit.
+If the test fails, check `last_probe_error`.
 
 Choose `none` for a public server or `bearer_secret` or `header_secret` for an authenticated one.
 Supply the credential inline on create or edit.
@@ -57,12 +60,14 @@ The server record never stores plaintext tokens, and workspace secrets never att
 
 Remote servers require **Public internet**. Enabling a server leaves that setting unchanged.
 
-1. The daemon includes enabled, unrestricted servers in `ExecutionPolicy.mcp_servers` and offers `tool_search`.
-2. At startup, the supervisor connects through the [egress guard](runner_execution.md#network-egress). An unreachable server logs `mcp_server_connect_failed` and the run continues.
-3. `guffbolt::Tools::hold` keeps discovered tools (`mcp__<slug>__<tool>`) out of the initial prompt. `tool_search` exposes matching definitions on the next step.
-4. The runner masks declared secrets and run tokens before returning results to the model.
+When you enable at least one server, the following steps apply.
 
-A child inherits the servers available to its parent.
+1. `afd_fleet::policy` adds enabled servers to `ExecutionPolicy.mcp_servers` and offers `tool_search`. The daemon opens no approval card for individual fleets.
+2. At run startup, `afr_tools` connects from the supervisor through `guffbolt::tools::mcp::Server::http` and `Egressed::connect`. The runner parses the referenced secret through `af_secrets::SignIn` (never guessing field names) and enforces connect-time host binding when the secret carries a `host`.
+3. `guffbolt::Tools::hold` keeps discovered tools (`mcp__<slug>__<tool>`) out of the initial prompt. When the model calls `tool_search`, it gets matching tool definitions on its next step.
+4. If a server is unreachable, the runner logs `mcp_server_connect_failed` and continues the run. The runner masks declared static secrets and run tokens in each tool result before the model sees it.
+
+A subagent can use the same MCP servers as the fleet that started it.
 
 ## How it behaves
 
@@ -108,7 +113,7 @@ Tests check that each provider has a separate domain for signed state and a sepa
 
 ### Connecting a provider
 
-1. An account owner selects **Connect**. The daemon signs a single-use `state` bound to the workspace and the person.
+1. A workspace administrator selects **Connect**. The daemon signs a single-use `state` bound to the workspace and the person.
 2. The provider redirects the browser to `/api/apps/{provider}/callback` on the web app.
 3. The web app posts the code to the API's `/v1/apps/{provider}/callback`, once, and never retries a spent code.
 4. The API checks the state, the person, `app:write` and workspace access, then exchanges the code.
@@ -127,6 +132,7 @@ Each entry also carries the sign-in type, the configuration and connection statu
 An app reached over an MCP server adds `mcp`, with the server's address and how people can use their own key.
 The route returns no token and makes no provider call.
 
+**Connected** confirms that the account saved the authorization. The token may have expired.
 
 **Disconnect** deletes the credential reference and routing records in one transaction.
 If a model still uses the credential, the daemon keeps it and returns 409 `UZ-VAULT-004`.
@@ -155,7 +161,7 @@ browser install callback               machine event ingress
 signed single-use state                GitHub App signature
 ```
 
-The `app-github` bag in the system workspace vault holds the App's identity.
+The `app-github` entry in the system workspace vault holds the App's identity.
 
 | Field | Role |
 |---|---|
@@ -181,7 +187,8 @@ A successful callback saves both records on one database connection.
 After a database rebuild, select **Connect** to restore the account link.
 
 GitHub sends an installation ID and repository name.
-The daemon [looks up the account](../../rustd/crates/daemon/afd_ingress/src/sql/select_install_workspace.sql), then [matches subscribers across its workspaces](../../rustd/crates/daemon/afd_ingress/src/sql/select_app_subscribers.sql).
+The installation identifies the account in `app.connections`.
+The daemon checks [active subscribers](../../rustd/crates/daemon/afd_ingress/src/sql/select_app_subscribers.sql) across that account’s workspaces and excludes fleets restricted from GitHub.
 
 ```text
 GitHub                              agentsfleetd                               Postgres
@@ -189,10 +196,10 @@ GitHub                              agentsfleetd                               P
   |                                  | check signature before reading fields     |
   |                                  | (a ping answers pong only after it)       |
   |                                  |-- installation.id -> app.connections ---->|
-  |                                  |<----------------------- account A --------|
-  |                                  |-- app_event rows in A, active fleets ---->|
-  |                                  |   repositories names the repository       |
-  |                                  |   events admits the event (none = all)    |
+  |                                  |<------------------------- tenant_id ------|
+  |                                  |-- active subscribers for tenant_id ------>|
+  |                                  |   match repository and event type         |
+  |                                  |   empty event list accepts all types      |
   |                                  |-- one queued turn per matching fleet ---->|
   |<-- 202 {matched, enqueued} ------|  then a best-effort wake per fleet        |
 ```
@@ -211,12 +218,13 @@ See [which messages can join a live run](data_flow.md#reports-and-folded-message
 | Layer | Owns |
 |---|---|
 | App installation on GitHub | The most repositories the App can see |
-| Account connection | Installation routing and the token handle |
+| Account connection | Installation-to-account routing and the credential reference |
 | Fleet trigger (`app_event` row) | The repositories and events one fleet wants |
 | Access restriction | Whether that fleet is kept from GitHub |
 | Queued turn (`loops.active_turns`) | One queued turn per matching fleet per delivery |
 
-When a fleet calls a connected GitHub host (such as `api.github.com`), the runner's egress guard matches the host. It asks the daemon to mint a token on first use.
+When a fleet calls a GitHub host such as `api.github.com`, the runner checks the host.
+On first use, it asks the daemon for a token.
 If no one restricted the fleet from GitHub, the daemon requests an [installation token](runner_execution.md#credentials).
 
 The token carries every permission the installation holds, on every repository it covers.
@@ -252,7 +260,7 @@ Slack deadlines for posting, reading threads and checking earlier answers are do
 
 ### Adding a provider
 
-An app reached over an MCP server needs no code: [add it to the list](../../playbooks/operations/apps/001_playbook.md#add-an-app).
+For a hosted MCP server, [add the app to the catalog](../../playbooks/operations/apps/001_playbook.md#add-an-app).
 A provider that sends events, needs an installation or takes replies needs the steps below and a deploy.
 
 1. Add one line to `natives!` in `afd_app/src/provider.rs`, with its ID and its archetype (`Oauth2`, `AppInstall` or `Subscription`).
@@ -297,13 +305,14 @@ The tenant handler checks workspace access. The daemon checks the signed state, 
 
 Then `redeem` exchanges the code and the Proof Key for Code Exchange (PKCE) verifier for tokens. A hosted server has a fixed resource and needs no installation lookup.
 
-A `retired` app accepts no new sign-in, and only connected accounts still list it. Their connections keep working, and their tokens keep renewing.
+Once an app retires, only accounts that already connected it can see it. Existing connections keep working and their tokens still renew. The app refuses new sign-ins.
 
 A replica locks the server row, reads the database clock and claims the expired grant for 60 seconds. Other replicas wait and reuse the saved token.
 
 The owner rereads the grant and limits the exchange to the first 30 seconds. No database connection stays open during the HTTP request. The vault compares digests of the original and stored grants before replacing the value.
 
-An abandoned claim expires automatically. If the provider rotated the token before a crash prevented saving it, choose **Manage → Sign in again**. **Disconnect** removes the local grant and hosted server together.
+If a replica crashes, another can claim the grant after the 60-second deadline.
+If the provider rotated the token before the crash and the new token was lost, choose **Manage → Sign in again**. **Disconnect** removes the local grant and hosted server together.
 
 ## Limits
 

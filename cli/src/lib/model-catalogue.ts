@@ -14,7 +14,7 @@
 // The catalogue is bearer-authed — it prices the platform's billing spine and
 // has no anonymous consumer — which is why every read here takes a token.
 
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { HttpClient } from "../services/http-client.ts";
 import { MODEL_LIBRARY_PATH, QUERY_PROVIDER, QUERY_STARTING_AFTER } from "./api-paths.ts";
 import { OPENAI_COMPATIBLE_PROVIDER } from "../constants/custom-endpoint.ts";
@@ -234,10 +234,21 @@ export const resolveCatalogueTarget = (
   Effect.gen(function* () {
     if (provider === OPENAI_COMPATIBLE_PROVIDER) return { provider, model };
 
-    const models = yield* fetchCatalogue(token, { advanced: true }).pipe(
-      Effect.orElseSucceed((): ReadonlyArray<LibraryModel> => []),
+    // Filter server-side first so a valid provider finishes without walking the
+    // full catalogue. Only when the filtered read returns empty do we read the
+    // full catalogue to distinguish an unknown provider (which needs the full
+    // priced list) from an unprovisioned empty catalogue (which fails open).
+    const filtered = yield* fetchCatalogue(token, { provider, advanced: true }).pipe(
+      Effect.option,
     );
-    if (models.length === 0) return { provider, model };
+    if (Option.isNone(filtered)) return { provider, model };
+
+    let models = filtered.value;
+    if (models.length === 0) {
+      const full = yield* fetchCatalogue(token, { advanced: true }).pipe(Effect.option);
+      if (Option.isNone(full) || full.value.length === 0) return { provider, model };
+      models = full.value;
+    }
 
     const accepted = acceptedProviders(models);
     const match = accepted.find((id) => id.toLowerCase() === provider.toLowerCase());

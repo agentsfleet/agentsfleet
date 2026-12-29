@@ -19,7 +19,6 @@ echo "== database-teardown Section 1: credential and approval check =="
 echo ""
 
 # Check required tools
-playbooks_require_tool op
 playbooks_require_tool docker
 
 # Check approval

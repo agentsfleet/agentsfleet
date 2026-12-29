@@ -13,6 +13,7 @@
 )]
 
 mod access;
+mod access_cost;
 mod artifacts;
 mod bucket;
 mod files;
@@ -20,6 +21,7 @@ mod files_limits;
 mod fixture;
 mod fleets;
 mod models;
+mod render_cost;
 mod seed;
 mod triggers;
 

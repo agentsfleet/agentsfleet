@@ -47,4 +47,5 @@ pub use self::harness::{Loop, RunLimits};
 pub use self::result::{Completed, ExecutionResult, Failure, ResultOutcome};
 
 pub use decision::PreparedDurableTask;
-pub use engine::DurableTaskRecovery;
+pub use engine::{DurableTaskRecovery, PreparedWorkspace};
+pub use prompt::OverlayOutcome;

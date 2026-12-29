@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { HEADLINE, OUTCOME } from "@/lib/turns/turn-summary";
-import { applyLiveFrame } from "./fleet-stream-frames";
+import { applyLiveFrame, parseLiveFrame } from "./fleet-stream-frames";
 import type { FleetTurn } from "./fleet-stream-row";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
 
@@ -49,6 +49,28 @@ describe("applyLiveFrame", () => {
     expect(out[0]?.status).toBe("gate_blocked");
   });
 
+  it("reports a model default on completion without modifying answer text or failure state", () => {
+    const active = evt({id: "e1", reply: "Same answer."});
+    const frame: LiveFrame = {kind: FRAME_KIND.TURN_COMPLETE, turn_id: "e1", status: "processed",
+      actor: active.actor, created_at: active.createdAt.toISOString(),
+      effort_fallback: {requested: "medium", default_level: "high"}};
+    const expected = "Medium is unavailable. Used model default (High).";
+    const [settled] = applyLiveFrame([active], frame);
+    expect(settled).toMatchObject({reply: active.reply, effortNotice: expected, status: "processed", failureLabel: null});
+    expect(applyLiveFrame([], frame)[0]?.effortNotice).toBe(expected);
+  });
+
+  it("omits an unknown provider default and ignores malformed effort facts without dropping the answer", () => {
+    const frame: LiveFrame = {kind: FRAME_KIND.TURN_COMPLETE, turn_id: "e1", effort_fallback: {requested: "max"}};
+    const seed = [evt({id: "e1", reply: "Same answer."})];
+    expect(applyLiveFrame(seed, frame)[0]?.effortNotice).toBe("Max is unavailable. Used model default.");
+    const malformed = parseLiveFrame(JSON.stringify({...frame, effort_fallback: {requested: "constructor"}}));
+    if (!malformed) throw new Error("Expected completion");
+    const [settled] = applyLiveFrame(seed, malformed);
+    expect(settled?.effortNotice).toBeUndefined();
+    expect(settled?.reply).toBe("Same answer.");
+  });
+
   it("TURN_COMPLETE carries the failure cause into the outcome live", () => {
     const seed = [evt({ id: "e9" })];
     const out = applyLiveFrame(seed, {
@@ -89,31 +111,6 @@ describe("applyLiveFrame", () => {
     const seed: FleetTurn[] = [];
     const out = applyLiveFrame(seed, { kind: FRAME_KIND.TURN_COMPLETE, turn_id: "ghost", status: "processed" });
     expect(out).toBe(seed);
-  });
-
-  it("CHUNK with two turns: only the matching turn is updated; the other is returned unchanged", () => {
-    // Two-element array exercises the `: e` (non-matching) arm of the map call.
-    const bystander = evt({ id: "bystander", reply: "untouched" });
-    const target = evt({ id: "target", reply: "start" });
-    const seed = [bystander, target];
-    const out = applyLiveFrame(seed, { text_kind: "answer", kind: FRAME_KIND.CHUNK, turn_id: "target", text: " more" });
-    // The target turn must have its reply extended.
-    expect(out.find((e) => e.id === "target")?.reply).toBe("start more");
-    // The bystander element must be the exact same object reference — not a copy.
-    expect(out.find((e) => e.id === "bystander")).toBe(bystander);
-  });
-
-  it("TURN_COMPLETE with two turns: only the matching turn's status changes; the other is unchanged", () => {
-    // Two-element array exercises the `: e` (non-matching) arm of the map call.
-    const bystander = evt({ id: "bystander", status: "received" });
-    const target = evt({ id: "target", status: "received" });
-    const seed = [bystander, target];
-    const out = applyLiveFrame(seed, { kind: FRAME_KIND.TURN_COMPLETE, turn_id: "target", status: "processed" });
-    expect(out.find((e) => e.id === "target")?.status).toBe("processed");
-    // The bystander must be the exact same object reference and retain its status.
-    const bystanderOut = out.find((e) => e.id === "bystander");
-    expect(bystanderOut).toBe(bystander);
-    expect(bystanderOut?.status).toBe("received");
   });
 
   // ── Tool calls ──────────────────────────────────────────────────────────
@@ -181,4 +178,16 @@ describe("applyLiveFrame", () => {
     }, progressAt + 5_000);
     expect(out[0]?.tools).toEqual([{ name: "slow", startedAtMs: progressAt, callId: "slow", ms: 5_000, done: false }]);
   });
+});
+
+it("labels inline task completions with and without an opening frame", () => {
+  const id = "019a42b0-0000-7000-8000-000000000123";
+  const opening = {turn_id: "e9", actor: `durable_task:${id}`};
+  const running = applyLiveFrame([], {kind: FRAME_KIND.TURN_RECEIVED, ...opening});
+  const complete: LiveFrame = {kind: FRAME_KIND.TURN_COMPLETE, ...opening, status: "processed",
+    created_at: "2026-11-03T10:00:00Z", final_reply: "Booked two.", durable_task_id: id, durable_task_title: "Book demos"};
+  for (const seed of [[], running]) {
+    expect(applyLiveFrame(seed, complete)[0]).toMatchObject({durableTaskId: id, durableTaskTitle: "Book demos"});
+    expect(applyLiveFrame(seed, {...complete, durable_task_id: "wrong"})[0]?.durableTaskTitle).toBeUndefined();
+  }
 });

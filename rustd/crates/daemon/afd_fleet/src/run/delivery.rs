@@ -60,6 +60,27 @@ pub struct Owing {
     pub delivery: Uuid7,
 }
 
+/// Parses one stored `(reply_provider, reply_address)` pair, logging once if
+/// the recorded app id names no known provider.
+pub(crate) fn parse_reply_destination(
+    fleet_id: &Uuid7,
+    turn_id: &Uuid7,
+    app: &str,
+    address: String,
+) -> Option<ReplyDestination> {
+    let parsed = Provider::parse(app).map(|provider| ReplyDestination { provider, address });
+    if parsed.is_none() {
+        let (fleet_id, agentsfleet_turn_id, event, message) = (
+            fleet_id.as_str(),
+            turn_id.as_str(),
+            EVENT_REPLY_PROVIDER_UNKNOWN,
+            format_args!("the recorded app names no app; the answer is owed nowhere"),
+        );
+        tracing::warn!(message, fleet_id, agentsfleet_turn_id, event);
+    }
+    parsed
+}
+
 impl Runs {
     /// The destination the settled event was admitted with, or `None`.
     ///
@@ -84,20 +105,8 @@ impl Runs {
                 .fetch_optional(&mut *connection)
                 .await
                 .map_err(query(CONTEXT_REPLY))?;
-        Ok(stored.and_then(|(app, address)| {
-            let parsed =
-                Provider::parse(&app).map(|provider| ReplyDestination { provider, address });
-            if parsed.is_none() {
-                let (fleet_id, agentsfleet_turn_id, event, message) = (
-                    fleet_id.as_str(),
-                    turn_id.as_str(),
-                    EVENT_REPLY_PROVIDER_UNKNOWN,
-                    format_args!("the recorded app names no app; the answer is owed nowhere"),
-                );
-                tracing::warn!(message, fleet_id, agentsfleet_turn_id, event);
-            }
-            parsed
-        }))
+        Ok(stored
+            .and_then(|(app, address)| parse_reply_destination(fleet_id, turn_id, &app, address)))
     }
 
     /// Record that this answer is owed to its destination.

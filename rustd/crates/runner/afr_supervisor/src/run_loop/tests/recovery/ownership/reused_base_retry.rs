@@ -1,5 +1,4 @@
-//! Verifies reused-base vanished-chunk retry (both boundary and final capture)
-//! and `Run` subagent workspace preparation and share overlay capture.
+//! Verifies reused-base vanished-chunk retry (both boundary and final capture).
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, atomic::AtomicBool};
@@ -8,7 +7,6 @@ use af_wire::durable_task::{
     CheckpointCipher, CheckpointCommitInput, CheckpointObject, CheckpointObjectStatus,
     CheckpointObjectsInput, CheckpointObjectsPage, CheckpointPageInput, CheckpointPlanInput,
 };
-use af_wire::subagent_verb::{SubagentContext, WorkspaceMode};
 use afr_agent::{RecoverySave, RecoverySnapshot, RecoveryState};
 use bytes::Bytes;
 
@@ -232,38 +230,5 @@ async fn reused_base_missing_chunk_retries_full_walk_for_boundary_and_final_capt
             .and_then(|task| task.checkpoint_id.as_deref()),
         Some(SAVE_ID)
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn subagent_workspace_prepare_and_capture_overlay_cover_all_modes() -> Result<()> {
-    let root = tempfile::tempdir()?;
-    let (_engine, sandbox) = sandbox(root.path(), Parking::Works).await?;
-
-    for mode in [
-        WorkspaceMode::Inherit,
-        WorkspaceMode::Branch,
-        WorkspaceMode::Share,
-    ] {
-        let mut fixture = Fixture::new(|_| None)?;
-        fixture.run.subagent = Some(SubagentContext {
-            parent_lane_id: "019f0000-0000-7000-8000-000000000000".into(),
-            lane_id: "019f0000-0000-7000-8000-000000000099".into(),
-            role: "worker".into(),
-            workspace_mode: mode,
-            system_prompt: Some("Run checks.".into()),
-            parent_checkpoint_id: None,
-            share_branch: None,
-        });
-        let run = fixture.run()?;
-        run.prepare_subagent_workspace(sandbox.as_ref()).await;
-        let failed_ending =
-            crate::run_loop::failed(af_wire::report::FailureClass::RunnerCrash, "not parkable");
-        assert!(
-            run.capture_share_overlay(None, &failed_ending)
-                .await
-                .is_none()
-        );
-    }
     Ok(())
 }

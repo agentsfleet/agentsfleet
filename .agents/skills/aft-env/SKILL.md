@@ -18,6 +18,9 @@ Never print, log, or pass any raw secret in argv.
 Export your row in the shell first, with `ENV` for the first column, because every command below reads those names.
 The outputs are what a terminal shows. In a shell without one, the `platform` commands print the same facts as JSON.
 
+When 1Password Desktop App → Settings → Developer → Integrate with 1Password CLI is enabled, run `unset OP_SERVICE_ACCOUNT_TOKEN` first.
+Local reads then use your desktop session instead of sharing the 1,000/day Service Account cap with GitHub Actions.
+
 ## Approvals required up front
 
 Stop and confirm with the owner before:
@@ -121,6 +124,10 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev".
    ```
 
 ### 2. Deploy and migrate
+
+If `<ENV>` points at a newly created PlanetScale database, check both connection strings first.
+Confirm `api-connection-string` (`:6432`) and `migrator-connection-string` (`:5432`) omit `sslrootcert=system` and keep `sslmode=verify-full`.
+Run `agentsfleetd migrate` once on `:5432`, then follow [step 2 of infrastructure priming](../../../playbooks/founding/03_priming_infra/001_playbook.md#2-create-datastores) before starting `$FLY_APP`.
 
 1. Deploy the latest candidate (`gh workflow run deploy-dev.yml --ref main` on `dev`, or start stopped Fly machines if the image is current).
    GitHub Actions stages boot-only Fly secrets from 1Password.
@@ -262,23 +269,26 @@ If [IP allowlisting](../../../playbooks/operations/ip_allowlisting/001_playbook.
    It covers every app in `apps.json`. An MCP app is named and skipped until it has a client. Any other missing field stops the run.
 
    Report each skipped app to the owner. To register one, follow [the apps playbook](../../../playbooks/operations/apps/001_playbook.md#where-to-register-our-client), then run the same command again.
-6. Select the platform default model (`blazeinfer` / `deepseek-ai/deepseek-v4.1-flash-1214`):
+6. Select the platform default model (`blazeinfer` / `deepseek-ai/deepseek-v4.1-flash-1214`).
+   Set Max for the shared development model. Fleets using this model inherit Max unless they specify an effort.
    ```bash
    agentsfleet platform models default use \
-     --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$WS_ID"
+     --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$WS_ID" --effort max
    ```
    ```text
    Provider  ·  blazeinfer
    Model     ·  deepseek-ai/deepseek-v4.1-flash-1214
    Status    ·  Default
+   Effort    ·  max
    ```
 7. Verify the active default model:
    ```bash
    agentsfleet platform models default list
    ```
    ```text
-   blazeinfer  deepseek-ai/deepseek-v4.1-flash-1214  <varies>  Default
+   blazeinfer  deepseek-ai/deepseek-v4.1-flash-1214  <varies>  Default  max
    ```
+   Verify that the active row reports `max`. Report any missing or different value to the owner.
 8. Seed the `typesafe` decision model per [the models playbook](../../../playbooks/operations/models/001_playbook.md#seed-the-decision-model) if missing from `agentsfleet platform models list --json`.
    Save the returned row `id` as `<DECISION_MODEL_ID>`.
 

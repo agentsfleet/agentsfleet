@@ -146,7 +146,7 @@ fn prefix_of(namespace: &str) -> Result<String> {
 mod tests {
     use af_core::{env::MapEnv, error_code};
 
-    use super::{Config, MAX_NAMESPACE_BYTES, NAMESPACE_ENV, Tuning, URL_ENV};
+    use super::{Config, MAX_NAMESPACE_BYTES, NAMESPACE_ENV, URL_ENV};
 
     type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
     const TWO_SEEDS: &str = "nats://agentsfleet:agentsfleet@127.0.0.1:7001, nats://agentsfleet:agentsfleet@127.0.0.1:7002";
@@ -258,19 +258,6 @@ mod tests {
                 .ok_or("an invalid namespace must be refused")?;
             assert_eq!(error.code(), error_code::STARTUP_ENV_CHECK);
         }
-        Ok(())
-    }
-
-    #[test]
-    fn tuning_replaces_the_defaults() -> TestResult {
-        let config = Config::from_env(&MapEnv::from_pairs([(URL_ENV, TWO_SEEDS)]))?;
-        assert_eq!(config.tuning(), &Tuning::default());
-        let small = Tuning {
-            subscription_capacity: 8,
-            ..Tuning::default()
-        };
-        let config = config.with_tuning(small);
-        assert_eq!(config.tuning(), &small);
         Ok(())
     }
 }

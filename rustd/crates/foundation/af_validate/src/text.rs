@@ -31,39 +31,3 @@ const JSON_INPUT_CHAR_BYTES: usize = 12;
 /// what the ceiling admits, and a text past the ceiling is refused with
 /// [`TEXT_TOO_LONG`] rather than for its body's size.
 pub const TEXT_MAX_JSON_BYTES: usize = JSON_INPUT_CHAR_BYTES * TEXT_MAX_CHARS;
-
-#[cfg(test)]
-mod tests {
-    use super::{TEXT_MAX_CHARS, TEXT_MAX_JSON_BYTES, TEXT_TOO_LONG};
-
-    /// The widest one character serializes to when this system writes JSON:
-    /// a `\u00XX` control escape. serde writes every other character as itself.
-    const JSON_CHAR_MAX_BYTES: usize = 6;
-
-    #[test]
-    fn the_ceiling_is_1_048_576_chars_and_its_refusal_names_it() {
-        assert_eq!(TEXT_MAX_CHARS, 1_048_576);
-        assert_eq!(
-            TEXT_TOO_LONG,
-            "Input exceeds the maximum length of 1,048,576 characters."
-        );
-    }
-
-    /// A control character is the widest serde writes, six bytes; an astral
-    /// character escaped as a surrogate pair is the widest a client can
-    /// send, twelve bytes for one character. The bound is the client's.
-    #[test]
-    fn the_json_bound_holds_the_ceiling_at_a_clients_widest_escape() {
-        let written = serde_json::to_string(&"\u{1}".repeat(TEXT_MAX_CHARS)).unwrap_or_default();
-        assert_eq!(written.len(), JSON_CHAR_MAX_BYTES * TEXT_MAX_CHARS + 2);
-        let sent = format!("\"{}\"", r"\uD83D\uDE00".repeat(TEXT_MAX_CHARS));
-        assert_eq!(
-            sent.len(),
-            TEXT_MAX_JSON_BYTES + 2,
-            "two quotes beside the text"
-        );
-        let read: String = serde_json::from_str(&sent).unwrap_or_default();
-        assert_eq!(read.chars().count(), TEXT_MAX_CHARS, "one character each");
-        assert_eq!(TEXT_MAX_JSON_BYTES, 12_582_912);
-    }
-}

@@ -141,17 +141,6 @@ mod tests {
     }
 
     #[test]
-    fn an_identifier_that_is_not_a_uuidv7_is_refused() {
-        // Every event id is a UUIDv7, so a cursor naming anything else was not
-        // minted here.
-        let raw = BASE64.encode(
-            "{\"v\":2,\"created_at\":\"2025-01-01T00:00:00.123Z\",\"turn_id\":\"cron:a|b\"}",
-        );
-        let refused = Cursor::decode(&raw).err();
-        assert!(refused.is_some());
-    }
-
-    #[test]
     fn refuses_what_this_daemon_did_not_mint() {
         for raw in [
             "",                                                // empty

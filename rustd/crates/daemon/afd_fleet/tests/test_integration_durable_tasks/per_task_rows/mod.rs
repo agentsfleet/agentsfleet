@@ -105,6 +105,7 @@ pub(super) fn plain_report<'a>(
     parked_until: Option<Timestamp>,
 ) -> ReportRequest<'a> {
     ReportRequest {
+        effort_fallback: None,
         artifacts: Vec::new(),
         run_id: Cow::Borrowed(run_id),
         turn_id: Cow::Borrowed(turn_id),
@@ -336,6 +337,10 @@ async fn test_integration_a_task_row_is_written_only_for_the_fleets_task() {
             .bind(af_core::lane::lane_type::CHAT)
             .bind(af_core::lane::lane_type::TASK)
             .bind(af_core::lane::status::RUNNING)
+            .bind(Producer::SlackMention.as_str())
+            .bind(afd_app::Provider::Slack.id())
+            .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
+            .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
             .fetch_optional(&mut *conn(&other).await)
             .await
             .expect("query succeeds");

@@ -3,7 +3,7 @@ import { platformDefaultDelete, platformDefaultList, platformDefaultUse } from "
 import { guardedHandler } from "./guarded-handler.ts";
 import { PLATFORM_SCOPE } from "./platform-flags.ts";
 import { grants, listedWhen, type Visibility } from "./visibility.ts";
-import { baseUrlFlag, opt, requiredIdFlag, requiredTextFlag } from "./flags.ts";
+import { baseUrlFlag, effortFlag, opt, requiredIdFlag, requiredTextFlag } from "./flags.ts";
 
 const list = Command.make("list").pipe(Command.withDescription("List the providers set up, and which is the default (platform-key:read)"), guardedHandler(() => platformDefaultList()));
 const use = Command.make("use", {
@@ -11,8 +11,9 @@ const use = Command.make("use", {
   workspace: requiredIdFlag("workspace", "Workspace where the provider key is saved"),
   model: requiredTextFlag("model", "Model ID from the catalogue"),
   baseUrl: baseUrlFlag,
+  effort: effortFlag,
 }).pipe(Command.withDescription("Make a model the default, using a key saved in a workspace (platform-key:admin)"),
-  guardedHandler(({provider, workspace, model, baseUrl}) => platformDefaultUse({provider, workspace, model, baseUrl: opt(baseUrl)})));
+  guardedHandler(({provider, workspace, model, baseUrl, effort}) => platformDefaultUse({provider, workspace, model, baseUrl: opt(baseUrl), effort: opt(effort)})));
 const remove = Command.make("delete", {provider: Argument.String("provider")}).pipe(Command.withDescription("Remove a provider's default setting (platform-key:admin)"),
   guardedHandler(({provider}) => platformDefaultDelete(provider)));
 

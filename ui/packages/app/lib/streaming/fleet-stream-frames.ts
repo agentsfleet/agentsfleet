@@ -7,6 +7,7 @@ import { readNanos } from "@/lib/api/nanos";
 import {
   ACTOR,
   TURN_STATUS,
+  effortNotice,
   outcomeForCompletion,
   outcomeForStatus,
   roleFor,
@@ -23,6 +24,7 @@ import {
   rowToTurn,
   sameTurn,
   text,
+  turnTask,
   withServedTrigger,
   type FleetTurn,
   type FleetTurnStatus,
@@ -184,21 +186,13 @@ function applyTurnComplete(
   frame: Extract<LiveFrame, { kind: typeof FRAME_KIND.TURN_COMPLETE }>,
   nowMs: number,
 ): FleetTurn[] {
-  // Locate once, copy once — same shape as `applyToolStep` and `applyChunk`.
   const index = prev.findIndex((e) => e.id === frame.turn_id);
   const existing = prev[index];
-  // A completion for a row the timeline never opened — a subscriber that
-  // connected after the opening, a continued run whose row the resolve wrote,
-  // an opening frame the queue dropped — opens it here: the frame carries the
-  // whole row, so the turn and the strip's figures land without a read. A
-  // frame too malformed to be a row is dropped, never rendered as a blank.
+  // Late subscribers can open the complete row directly from this frame.
   if (existing === undefined) return openFromCompletion(prev, frame);
   // SSE payloads are untrusted: a completion with no readable status still
   // marks the turn done rather than leaving it working forever.
   const status = terminalStatus(frame.status);
-  // The outcome follows the status — and carries the failure cause the frame
-  // ships, so a failed turn names its check live instead of a generic floor
-  // until reload. The class rides alongside so guidance renders live too.
   const label = text(frame.failure_label);
   const detail = text(frame.failure_detail);
   const createdAt = instantMs(frame.created_at);
@@ -206,10 +200,12 @@ function applyTurnComplete(
   // A call still open when its turn ends was cut off, so it reads interrupted.
   updated[index] = closeReasoningSpan(interruptOpenCalls({
     ...existing,
+    ...turnTask(frame, existing),
     status,
     outcome: outcomeForCompletion(status, label, detail),
     failureLabel: label.length > 0 ? label : null,
     failureDetail: detail.length > 0 ? detail : null,
+    effortNotice: effortNotice(frame.effort_fallback),
     // The row's own instant and figures ride the frame, so the strip orders
     // and moves without a read.
     createdAt: createdAt === null ? existing.createdAt : new Date(createdAt),
@@ -243,12 +239,15 @@ function openFromCompletion(
     workspace_id: "",
     turn_id: frame.turn_id,
     actor: frame.actor,
+    durable_task_id: frame.durable_task_id,
+    durable_task_title: frame.durable_task_title,
     event_type: text(frame.event_type),
     status: terminalStatus(frame.status),
     tokens: figure(frame.tokens),
     wall_ms: figure(frame.wall_ms),
     failure_label: text(frame.failure_label) || null,
     failure_detail: text(frame.failure_detail) || null,
+    effort_fallback: frame.effort_fallback,
     resumes_turn_id: typeof frame.resumes_turn_id === "string" ? frame.resumes_turn_id : null,
     created_at: frame.created_at,
     updated_at: isInstant(frame.updated_at) ? frame.updated_at : frame.created_at,

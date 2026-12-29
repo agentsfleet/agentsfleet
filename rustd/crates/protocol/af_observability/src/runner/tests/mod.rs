@@ -10,7 +10,6 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
 
-mod labels;
 mod readings;
 
 use std::sync::Arc;
@@ -69,24 +68,6 @@ fn past_the_capacity_everything_lands_in_one_series() {
         beyond as u64,
         "an overflowing record was dropped rather than counted"
     );
-}
-
-#[test]
-fn an_overflowed_runner_is_counted_without_taking_a_series() {
-    // What overflow costs is WHICH runner, and nothing else: the totals stay
-    // correct, because a deployment past the capacity has a problem that
-    // per-runner attribution would not help with.
-    let metrics = RunnerMetrics::new();
-    for index in 0..MAX_SERIES {
-        let _tracked = metrics.track(&runner(index));
-    }
-
-    let _tracked = metrics.track(&runner(MAX_SERIES + 1));
-    let _label = metrics.track(&runner(MAX_SERIES + 2));
-
-    // Two records, from two different overflowed runners, each admitted once.
-    assert_eq!(metrics.overflowed(), 2);
-    assert_eq!(metrics.series_count(), MAX_SERIES);
 }
 
 #[test]

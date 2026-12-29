@@ -34,6 +34,7 @@ fn encode_wire_with_tools(
         tools,
         cache_key: "",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     let built = request(&route, inputs, &turn).unwrap();
@@ -325,6 +326,7 @@ fn canonical_encoding_and_context_document_carry_media_parts() {
         tools: &[],
         cache_key: "",
         max_output_tokens: None,
+        reasoning_effort: None,
         single_attempt: false,
     };
     let built = canonical(&turn).unwrap();

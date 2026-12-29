@@ -2,6 +2,7 @@
 #![cfg(feature = "test-util")]
 #![expect(clippy::expect_used, reason = "scenario prerequisites fail loudly")]
 
+mod accept_cost;
 mod approval_and_settle_races;
 mod bindings;
 mod capacity;
@@ -26,6 +27,7 @@ mod report_notice;
 mod report_settlement;
 mod report_usage;
 mod settlement_edges;
+mod shared_reads;
 mod slack_access;
 mod stored_state;
 mod task_edits;

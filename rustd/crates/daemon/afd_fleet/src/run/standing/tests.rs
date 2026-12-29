@@ -54,3 +54,30 @@ fn a_negative_stored_token_never_holds() -> Checked {
     assert!(!payload(-1, -2)?.holds(0));
     Ok(())
 }
+
+/// Only an active fleet status passes [`super::Standing::fleet_is_active`].
+#[test]
+fn standing_fleet_is_active_checks_active_status() -> Checked {
+    let id = Uuid7::parse("01924f4e-0000-7000-8000-00000000fee7")?;
+    let active = super::Standing {
+        run_id: id.clone(),
+        lane_id: id.clone(),
+        fleet_id: id.clone(),
+        fleet_name: "triage".to_owned(),
+        fleet_status: "active".to_owned(),
+        workspace_id: id.clone(),
+        tenant_id: id.clone(),
+        model: "claude-opus-5".to_owned(),
+        turn_id: id,
+        exchange: Vec::new(),
+        actor: "steer:api".to_owned(),
+        reply: Some(("slack".to_owned(), "C01/123.456".to_owned())),
+    };
+    let archived = super::Standing {
+        fleet_status: "archived".to_owned(),
+        ..active.clone()
+    };
+    assert!(active.fleet_is_active());
+    assert!(!archived.fleet_is_active());
+    Ok(())
+}

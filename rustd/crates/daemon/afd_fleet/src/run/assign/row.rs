@@ -5,9 +5,32 @@ use afd_credential::provider::cache::PlatformKeyKey;
 use jiff::Timestamp;
 
 use crate::run::affinity::Fence;
-use crate::run::envelope::{Acquired, HeadKind, Kind, Opened};
+use crate::run::envelope::{Acquired, HeadKind, HeadOrigin, Kind, Opened};
 use crate::run::installed::FleetWithSession;
 use crate::run::turn::{Delivery, Received};
+
+/// Result row decoded from `claim_ready_lane.sql`: either a claimed head turn
+/// (`claimed = true`) or the empty-queue sentinel (`claimed = false`, proving
+/// `loops.active_turns` held zero rows in the same snapshot).
+pub(super) enum ClaimRow {
+    Claimed(Box<HeadTurn>),
+    EmptyQueue,
+}
+
+#[derive(sqlx::FromRow)]
+struct ClaimFlag {
+    claimed: bool,
+}
+
+impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for ClaimRow {
+    fn from_row(row: &'r sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
+        if ClaimFlag::from_row(row)?.claimed {
+            Ok(Self::Claimed(Box::new(HeadTurn::from_row(row)?)))
+        } else {
+            Ok(Self::EmptyQueue)
+        }
+    }
+}
 
 /// The turn row whose lane and fence the transaction just won.
 #[derive(Debug, sqlx::FromRow)]
@@ -26,9 +49,8 @@ pub(super) struct HeadTurn {
     turn_id: Uuid7,
     workspace_id: Uuid7,
     durable_task_id: Option<Uuid7>,
-    actor: String,
-    event_type: String,
-    request_json: String,
+    #[sqlx(flatten)]
+    payload: TurnPayload,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     turn_created_at: Timestamp,
     redelivered: bool,
@@ -49,6 +71,14 @@ pub(super) struct HeadTurn {
 }
 
 #[derive(Debug, sqlx::FromRow)]
+struct TurnPayload {
+    actor: String,
+    addressed: bool,
+    event_type: String,
+    request_json: String,
+}
+
+#[derive(Debug, sqlx::FromRow)]
 struct MemoryScope {
     memory_reads_workspace: bool,
     memory_publishes_workspace: bool,
@@ -66,6 +96,7 @@ struct OpenedRow {
     platform_secret_id: Option<Uuid7>,
     platform_secret_digest: Option<String>,
     inputs_waiting: bool,
+    host_run_version: i64,
     #[sqlx(flatten)]
     head: HeadRow,
 }
@@ -75,6 +106,8 @@ struct HeadRow {
     tasked: bool,
     may_resume_checkpoint: bool,
     judged: bool,
+    #[sqlx(flatten)]
+    origin: HeadOrigin,
 }
 
 impl HeadTurn {
@@ -95,11 +128,13 @@ impl HeadTurn {
             platform_secret_id,
             platform_secret_digest,
             inputs_waiting,
+            host_run_version,
             head:
                 HeadRow {
                     tasked,
                     may_resume_checkpoint,
                     judged,
+                    origin,
                 },
             ..
         } = self.opened;
@@ -130,6 +165,8 @@ impl HeadTurn {
             },
             may_resume_checkpoint,
             judged,
+            host_run_version,
+            origin,
             setup: self.setup,
         };
         Acquired {
@@ -147,9 +184,10 @@ impl HeadTurn {
             held_until: self.run_expires_at,
             kind,
             turn_id: self.turn_id,
-            actor: self.actor,
-            event_type: self.event_type,
-            request_json: self.request_json,
+            actor: self.payload.actor,
+            addressed: self.payload.addressed,
+            event_type: self.payload.event_type,
+            request_json: self.payload.request_json,
             workspace_id: self.workspace_id.clone(),
             turn_created_at: self.turn_created_at,
             resume_park: self.parked && self.keeper.as_ref() == Some(runner) && kind == Kind::Fresh,

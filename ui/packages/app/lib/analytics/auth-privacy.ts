@@ -48,22 +48,6 @@ const AUTH_ROUTE = /(?:^|\/)(?:oauth|sign-in|sign-up)(?:\/|[?&#]|$)/i;
 // not a limit: a link nested deeper is left out of usage events whole
 const MAX_DECODE_PASSES = 2;
 
-// Hardened SDK defaults: disable remote flags, session replay, external script
-// injection, referrer/campaign persistence, URL hash capture, cross-subdomain
-// cookies, and raw DOM text/attribute capture so browser telemetry cannot leak
-// chat text, credentials, or drop post-login events via `/sign-in` referrers.
-export const POSTHOG_PRIVACY_OPTIONS = Object.freeze({
-  advanced_disable_flags: true,
-  disable_session_recording: true,
-  disable_external_dependency_loading: true,
-  disable_capture_url_hashes: true,
-  persistence: "localStorage" as const,
-  save_referrer: false,
-  save_campaign_params: false,
-  mask_all_text: true,
-  mask_all_element_attributes: true,
-});
-
 export function sanitizeProps(properties: Partial<AnalyticsProps>): Record<string, AnalyticsValue> {
   const out: Record<string, AnalyticsValue> = {};
   for (const [key, value] of Object.entries(properties)) {
@@ -123,6 +107,10 @@ export function filterAuthenticationEvent<T>(event: T): T | null {
     pending.push(...Object.values(value));
   }
   return event;
+}
+
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function decodePercentSafe(value: string): string {

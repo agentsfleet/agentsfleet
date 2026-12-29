@@ -28,7 +28,7 @@ use std::sync::Arc;
 use af_core::id::Uuid7;
 use af_crypto::secret::{SecretBytes, SecretString};
 use afd_app::grant::BotIdentity;
-use afd_app::mcp::McpServers;
+use afd_app::mcp::{McpServerRecord, McpServers};
 use afd_app::slack::{Replies, Thread, Unavailable};
 use afd_app::{
     Catalogued, Connection, Finishing, Forgotten, InstallWebhookContext, JwksFetchError, Landed,
@@ -174,6 +174,17 @@ pub trait WorkspaceApps: Send + Sync + std::fmt::Debug + 'static {
         admin: Option<&Uuid7>,
         tenant: &Uuid7,
     ) -> impl Future<Output = AppResult<Vec<Catalogued>>> + Send;
+
+    /// Published apps with this organization's landed connections alongside its
+    /// configured MCP servers, read on one connection without checking platform
+    /// provisioning.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer.
+    fn access_inventory(
+        &self,
+        tenant: &Uuid7,
+    ) -> impl Future<Output = AppResult<(Vec<Catalogued>, Vec<McpServerRecord>)>> + Send;
 
     /// Forgets this organization's connection to `provider`.
     ///

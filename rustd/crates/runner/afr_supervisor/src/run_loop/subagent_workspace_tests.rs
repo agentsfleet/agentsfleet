@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use af_guest_wire::error::Result;
 use af_guest_wire::{Ending, Stream};
 use af_wire::subagent_verb::ShareOverlay;
+use afr_agent::OverlayOutcome;
 use afr_guest_client::{Events, GuestAgent, Process, ProcessId, Spawn};
 use bytes::Bytes;
 
@@ -238,7 +239,20 @@ async fn multi_repo_capture_and_apply_cover_every_bound_repository() {
         checkpoint_id: None,
         diff_patch: Some(Cow::Owned(combined)),
     };
-    apply_overlay(&apply_agent, &repos, &overlay).await;
+    assert_eq!(
+        apply_overlay(&apply_agent, &repos, &overlay).await,
+        vec![
+            OverlayOutcome::Applied("repo-a".into()),
+            OverlayOutcome::Applied("repo-b".into())
+        ]
+    );
+    assert_eq!(
+        apply_overlay(&apply_agent, &["other".into()], &overlay).await,
+        vec![
+            OverlayOutcome::UnknownRepository,
+            OverlayOutcome::UnknownRepository
+        ]
+    );
     assert_eq!(
         apply_agent.written_paths(),
         vec![
@@ -284,98 +298,18 @@ async fn multi_repo_overflow_stays_strictly_within_share_overlay_max_bytes() {
     )));
 }
 
-#[tokio::test]
-async fn apply_overlay_writes_notice_instead_of_git_apply_for_truncated_overlay() {
-    let repos = vec!["repo".to_owned()];
-    let notice = format!(
-        "{OVERLAY_TRUNCATED_HEADER}\n# Warning: too large\n big.bin | Bin 0 -> 5000000 bytes\n"
-    );
-    let agent = ScriptedAgent::new(vec![]);
-    let overlay = ShareOverlay {
-        child_lane_id: Cow::Borrowed("lane-big"),
-        role: Cow::Borrowed("worker"),
-        branch: Cow::Borrowed("agentsfleet/subagent/lane-big"),
-        checkpoint_id: None,
-        diff_patch: Some(Cow::Borrowed(&notice)),
-    };
-    apply_overlay(&agent, &repos, &overlay).await;
-    assert!(
-        agent.spawns.lock().unwrap().is_empty(),
-        "truncated notice must not be passed to git apply"
-    );
-    assert_eq!(
-        agent.written_paths(),
-        vec!["repo/.agentsfleet_overlay_lane-big_truncated.txt"]
-    );
-}
+#[path = "subagent_overlay_apply_tests.rs"]
+mod apply_tests;
 
 #[tokio::test]
-async fn apply_overlay_rejects_traversal_id_and_deletes_patch_via_agent_api() {
-    assert!(is_safe_lane_component("019f-abc_123"));
-    assert!(!is_safe_lane_component("../escape"));
-    assert!(!is_safe_lane_component(""));
-
-    let repo = vec!["repo".to_owned()];
-    let dot = vec![".".to_owned()];
-
-    let unsafe_agent = ScriptedAgent::new(vec![]);
-    let bad = ShareOverlay {
-        child_lane_id: Cow::Borrowed("../escape"),
-        role: Cow::Borrowed("worker"),
-        branch: Cow::Borrowed("b"),
-        checkpoint_id: None,
-        diff_patch: Some(Cow::Borrowed("diff --git a/x b/x\n")),
-    };
-    apply_overlay(&unsafe_agent, &repo, &bad).await;
-    assert!(unsafe_agent.written.lock().unwrap().is_empty());
-
-    let ok_agent = ScriptedAgent::new(vec![
+async fn non_utf8_diff_cannot_be_sent_as_a_corrupted_patch() {
+    let agent = ScriptedAgent::new(vec![
         (Ending::Exited(0), Vec::new()),
-        (Ending::Exited(0), Vec::new()),
+        (Ending::Exited(0), vec![0xff]),
+        (Ending::Exited(0), b"changed.bin".to_vec()),
     ]);
-    let good = ShareOverlay {
-        child_lane_id: Cow::Borrowed("lane-1"),
-        role: Cow::Borrowed("worker"),
-        branch: Cow::Borrowed("b"),
-        checkpoint_id: None,
-        diff_patch: Some(Cow::Borrowed("diff --git a/x b/x\n")),
-    };
-    apply_overlay(&ok_agent, &repo, &good).await;
-    assert_eq!(
-        ok_agent.written_paths(),
-        vec!["repo/.agentsfleet_overlay_lane-1.patch"]
-    );
-    assert_eq!(
-        *ok_agent.deleted.lock().unwrap(),
-        vec!["repo/.agentsfleet_overlay_lane-1.patch"]
-    );
-
-    // None diff_patch returns early without writing.
-    let none_patch = ShareOverlay {
-        diff_patch: None,
-        ..good.clone()
-    };
-    apply_overlay(&ok_agent, &dot, &none_patch).await;
-    assert_eq!(ok_agent.written.lock().unwrap().len(), 1);
-
-    // Failed write_file logs and returns without spawning git apply.
-    let _capture = af_core::test_util::trace::Capture::install();
-    let mut write_fail = ScriptedAgent::new(vec![]);
-    write_fail.fail_write = true;
-    apply_overlay(&write_fail, &dot, &good).await;
-    assert!(write_fail.spawns.lock().unwrap().is_empty());
-
-    // Conflicting git apply retains the patch file instead of deleting it.
-    let conflict_agent = ScriptedAgent::new(vec![(Ending::Exited(1), Vec::new())]);
-    apply_overlay(&conflict_agent, &dot, &good).await;
-    assert_eq!(
-        conflict_agent.written_paths(),
-        vec![".agentsfleet_overlay_lane-1.patch"]
-    );
-    assert!(conflict_agent.deleted.lock().unwrap().is_empty());
-
-    // Failed git checkout logs warning without panicking.
-    let failed_checkout = ScriptedAgent::new(vec![(Ending::Exited(1), Vec::new())]);
-    checkout_branch(&failed_checkout, ".", "agentsfleet/subagent/lane-1").await;
-    assert_eq!(failed_checkout.spawns.lock().unwrap().len(), 1);
+    let result = capture_git_diff(&agent, "repo", None).await.unwrap();
+    assert!(result.starts_with(OVERLAY_TRUNCATED_HEADER));
+    assert!(result.contains("changed.bin"));
+    assert!(!result.contains('\u{fffd}'));
 }

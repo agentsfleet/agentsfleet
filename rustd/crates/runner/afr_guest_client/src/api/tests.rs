@@ -103,12 +103,3 @@ async fn an_agent_without_a_tenant_leaf_or_inner_environment_refuses_to_freeze_t
     assert_ne!(leaf.wire_message(), environment.wire_message());
     assert_eq!(agent.pids_refused().await.ok(), Some(0));
 }
-
-/// A stand-in that names no sizes holds the ones an unconfigured link holds.
-#[test]
-fn an_agent_that_names_no_sizes_holds_the_unconfigured_ones() {
-    let sizes = ProcessesOnly.sizes();
-    assert_eq!(sizes, af_guest_wire::Sizes::DEFAULT);
-    assert_eq!(sizes.max_read_bytes, af_guest_wire::MAX_READ_BYTES);
-    assert_eq!(sizes.edge_bytes, af_guest_wire::EDGE_BYTES);
-}

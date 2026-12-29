@@ -47,9 +47,8 @@ fn fly_deployment_files_parse_and_resolve_all_keys() -> TestResult {
             config.api_pool.connect_timeout_ms,
             config.api_pool.idle_timeout_seconds,
             config.api_pool.max_lifetime_seconds,
-            config.api_pool.ping_after_idle_ms,
         ),
-        (100, 1, 5_000, 10_000, 600, 1_800, 1_000)
+        (100, 1, 5_000, 10_000, 600, 1_800)
     );
     assert_eq!(
         (
@@ -76,6 +75,14 @@ fn fly_deployment_files_parse_and_resolve_all_keys() -> TestResult {
     assert_eq!(
         config.runtime.operations.tuning.metrics.max_metric_series,
         4_096
+    );
+    assert_eq!(
+        config
+            .runtime
+            .operations
+            .telemetry
+            .log_export_interval_seconds,
+        5
     );
     assert_eq!(
         config.runtime.operations.telemetry.export_timeout_seconds,
@@ -112,7 +119,6 @@ acquire_timeout_ms = 5000
 connect_timeout_ms = 10000
 idle_timeout_seconds = 600
 max_lifetime_seconds = 1800
-ping_after_idle_ms = 1000
 
 [database.migration]
 max_connections = 1
@@ -121,7 +127,6 @@ acquire_timeout_ms = 5000
 connect_timeout_ms = 10000
 idle_timeout_seconds = 600
 max_lifetime_seconds = 1800
-ping_after_idle_ms = 1000
 lock_max_attempts = 30
 lock_retry_interval_ms = 1000
 
@@ -177,7 +182,7 @@ max_metric_series = 4_096
 otlp_endpoint = "http://otelcol-dev.internal:4318"
 metrics_export_interval_seconds = 60
 trace_export_interval_seconds = 5
-log_export_interval_seconds = 1
+log_export_interval_seconds = 5
 export_timeout_seconds = 10
 trace_queue_capacity = 2_048
 trace_batch_size = 512

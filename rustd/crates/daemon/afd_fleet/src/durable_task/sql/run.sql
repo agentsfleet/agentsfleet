@@ -35,6 +35,7 @@ WITH scope AS MATERIALIZED (
            (t.last_runner_id = l.runner_id) AS runner_matches,
            f.status AS fleet_status, f.name AS fleet_name,
            l.decision_snapshot,
+           l.durable_task_execution_deadline_at AS execution_deadline,
            COALESCE(r.capability_report @> jsonb_build_object($4::text, true), false) AS capable,
            CASE
              WHEN l.active_connection_id IS NULL THEN l.run_expires_at
@@ -70,6 +71,6 @@ SELECT held.run_id, held.fleet_id, held.workspace_id, held.tenant_id,
              OR fleet.durable_task_person_allowed(held.durable_task_id, $5, $6, $7, $8)))
            AS heartbeat_and_person_ok,
        held.fleet_status, held.fleet_name,
-       held.decision_snapshot, held.capable, instant.checked_at,
+       held.decision_snapshot, held.execution_deadline, held.capable, instant.checked_at,
        held.run_expires_at, held.thread_expires_at
 FROM held CROSS JOIN instant

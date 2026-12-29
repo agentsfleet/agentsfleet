@@ -1,22 +1,25 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
-# Capabilities: what a fleet is told, and what its run enforces
+# How the runner enforces fleet permissions
 
-The model chooses a tool from the prompt. The supervisor checks each call against the run’s policy, even when a pinned instruction requests it.
+A pinned instruction can ask a fleet to push a GitHub fix.
+The run still needs access to the repository and permission to write.
 
 ## What it is
 
-The daemon sends the instructions and the policy separately.
+The model reads the prompt, memories and conversation to decide which tools to call.
+The runner's supervisor checks each call against the access policy for that run.
+It can refuse a call even when the model follows the instructions exactly.
 
 | Part | What it carries | Who enforces it |
 |---|---|---|
-| Fixed prompt | `agentsfleet`'s own text, with the fleet's name filled in | The model only; it can drift |
-| Pinned memory | Every `core` entry the fleet stored ([memory](./memory.md#what-reaches-the-model)) | The model only; a pinned entry grants nothing |
+| Fixed prompt | `agentsfleet`'s own text, with the fleet's name filled in | The model interprets these instructions |
+| Pinned memory | The `core` entries that fit in the [memory budget](./memory.md#what-reaches-the-model) | The model reads these as instructions |
 | Conversation | The thread's turns and the run's own tool results | The model only |
 | The run's policy | Tools, approved credentials, the GitHub repository binding and the allowed network | The runner's supervisor, in code |
 
@@ -53,11 +56,13 @@ The fleet has no separate job description.
 
 ### The run's policy
 
-`afd_fleet::policy` builds an `ExecutionPolicy` from the fleet settings and [effective access](user_flow.md#access).
+`afd_fleet::policy` builds an `ExecutionPolicy` from the fleet record and its approved grants.
+The daemon sends the policy with the run.
 The runner's supervisor checks which tools, credentials and network destinations the run can use.
 
 The [tool catalog](./runner_execution.md#tool-catalog) lists the published tools and four subagent tools.
-The runner gates visual tools (`screenshot` and `image`) on whether the active model's `inputs` list accepts images rather than refusing messages at admission.
+The runner offers `screenshot` and `image` only when the active model lists images in `inputs`.
+A text-only model can still receive the message.
 
 The runner must support [durable tasks](./durable_tasks.md#how-a-task-starts) to offer `task_start`, `task_input` and `task_control`.
 The run also needs a decision profile, which selects the model for task decisions.
@@ -86,7 +91,7 @@ A trigger describes what can wake the fleet. The turn records what actually happ
 | Field | Where it lives | Values | What it tags |
 |---|---|---|---|
 | `kind` | `fleet.triggers.trigger_type`, one row per trigger | `webhook`, `app_event`, `mention` | How the fleet gets woken, as added with `trigger_add` |
-| `event_type` | `kind` in `loops.active_turns` or `loops.done_turns`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation`, `subagent_msg` | What one turn is |
+| `event_type` | `kind` in `loops.active_turns` or `loops.done_turns`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation`, `subagent_msg` | What started this turn |
 
 A fleet can receive a `chat` turn without a trigger.
 Schedules live separately from triggers and produce `cron` turns.
@@ -94,7 +99,8 @@ When a person answers a question or responds to an access card, the answer creat
 
 ### Guarantees around every tool call
 
-The [GitHub installation](apps.md#github-app-from-install-to-a-routed-event) limits accessible repositories. Adding a checkout cannot expand that set.
+A run inherits eligible workspace connections and static secrets unless someone revoked them for that fleet.
+GitHub also requires a repository grant.
 The runner sends a [stored secret](user_flow.md#access) only to its configured `host`.
 
 Two fleet settings control [outbound network access](runner_execution.md#network-egress).
@@ -117,17 +123,18 @@ The daemon and supervisor protect credentials throughout the run.
 - A [model provider key](models.md#where-the-provider-key-lives) travels from the vault through the policy to the supervisor.
   The supervisor uses it over HTTPS and keeps it out of the user interface.
 
-The daemon [checks the payer's funds](billing.md#how-a-run-is-charged) before a turn can run.
-It refuses the turn with `balance_exhausted` if the wallet is missing or the balance is empty.
+For platform keys, the daemon [checks the payer’s funds](billing.md#how-a-run-is-charged) before starting a run.
+A missing wallet or insufficient credit fails the turn with `balance_exhausted`.
 
-A new question or access restoration card [pauses the turn](data_flow.md#waiting-on-a-person). An available resource needs no card.
+When a run [asks a person](data_flow.md#waiting-on-a-person) a question or requests access, it ends in a waiting state.
+The answer starts a continuation turn.
 
 ## Limits
 
 - A hostile page could persuade a fleet to pin an instruction.
   The instruction remains eligible for [later prompts](memory.md#what-reaches-the-model) until someone removes it.
 - A fleet has no budget of its own.
-  The payer's balance limits spending, and a person can select **Stop** to end a runaway run.
+  Select **Stop** to end a run. The account still pays for work already started.
 - A fleet requests [schedules](data_flow.md#schedules) through a runner tool.
   The daemon tracks when each schedule fires in `loops.timers`.
 
@@ -137,4 +144,4 @@ A new question or access restoration card [pauses the turn](data_flow.md#waiting
 - [Available tools](./runner_execution.md#tool-catalog) and [outbound network access](./runner_execution.md#network-egress)
 - [Assignment and the checks that reject stale writes](data_flow.md#assignment-and-the-fence)
 - [Memory categories and loading limits](./memory.md) and [how the runner shortens long conversations](./context_lifecycle.md)
-- [Connections, triggers and credentials](./apps.md) and [how to verify webhook signatures](apps.md#webhook-signing-recipes)
+- [Grants, triggers and credentials](./apps.md) and [how to verify webhook signatures](apps.md#webhook-signing-recipes)

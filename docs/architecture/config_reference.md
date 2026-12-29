@@ -1,19 +1,19 @@
 ---
 type: reference
 audience: operator
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
-# Configuration reference: every setting and every limit
+# Daemon and runner configuration
 
-> If requests slow down or fail under load, start with [Tuning for performance](#tuning-for-performance).
-> For the rest of the architecture, see [`README.md`](./README.md).
+For slow requests or failures under load, start with [Tuning for performance](#tuning-for-performance).
+If a setting stops the service from starting, check [Boot checks](#boot-checks) and [Precedence](#precedence).
 
 ## What it is
 
-`agentsfleetd` and `agentsfleet-runner` each read one TOML file. Omitted keys use the defaults below.
-Both programs reject invalid settings at startup.
+`agentsfleetd` and `agentsfleet-runner` each accept an optional configuration file in Tom’s Obvious, Minimal Language (TOML).
+The tables give the default for each setting and show which limits come from code, a provider or a deployment.
 
 | Name on this page | File named by | Parser |
 |---|---|---|
@@ -33,11 +33,12 @@ max_connections = 10
 
 ## Why it exists
 
-The [limits review](../v2/reviews/limits-plan.md) records why each bound remains.
-A comment such as `// limit: DT01` ties a constant to its row.
+A limit can reject a request, cut a response short or end a run.
+Use the **What forces it** column to check whether you can change it safely.
 
-`make lint-source` checks for missing rows, unused rows and mismatched values.
-After changing a constant, run `bun scripts/checks/limits.ts --write` to refresh the source column. Then update the explanation.
+`make lint-source` checks the tables against comments such as `// limit: DT01` in the code.
+The check reports missing rows, unused rows and mismatched values.
+After changing a constant, run `bun scripts/checks/limits.ts --write` to refresh the **Source** column, then check the row’s explanation.
 
 ## How to read it
 
@@ -50,9 +51,9 @@ After changing a constant, run `bun scripts/checks/limits.ts --write` to refresh
 - **Row** names one limit. The check cannot read a row that starts with `EX` or `DP`. An outside company, the model library or a deployment file sets that limit.
 - **Value** is the default in code. Where a deployment sets another number, the cell says so.
 - **Set with** says "1 up" when a key accepts any whole number from 1.
-- **What forces it** names the outside cause, or Indy and the date of the decision. The word "nothing" opens every row that no cause forces, followed by why the limit is kept.
+- **What forces it** names an external constraint or records the decision behind the value. “Nothing” means the row explains a discretionary limit.
 - **When you meet it** says what happens and what you read.
-- **Source** gives each constant that decides the limit, its value and its file. The check writes it; edit the code instead. Each crate sits at `rustd/crates/<layer>/<crate>/`; `guffbolt` and `guffbolt-ai` sit in `rustd/`.
+- **Source** gives each constant that decides the limit, its value and its file. The check generates this column from code. Each crate sits at `rustd/crates/<layer>/<crate>/`; `guffbolt` and `guffbolt-ai` sit in `rustd/`.
 
 MCP is the Model Context Protocol, through which a server outside `agentsfleet` lends a fleet its tools.
 NATS is the message bus that wakes daemons and carries live activity.
@@ -323,7 +324,7 @@ A runner host starts one sandbox, a small virtual machine, for each run.
 | RN12 | Silence after which a runner is shown offline | 135 s, three times RN10 | ⚙️ daemon file, `[runner.health] offline_after_seconds`, RN10's value up | Indy, Nov 21, 2026 | The dashboard shows the runner offline | `RUNNER_OFFLINE_AFTER` = `RUN_TTL.saturating_mul(3)` in `afd_runner/src/timing/mod.rs` |
 | RN13 | Healthy time before a troubled runner gets work again | 30 s | ⚙️ daemon file, `[runner.health] healthy_before_uncordon_seconds`, above RN11 and below RN12 | nothing; it keeps a runner that comes and goes from taking runs | The runner is up but gets no work until then | `UNCORDON_AFTER` = `HEARTBEAT_INTERVAL.saturating_mul(2)` in `afd_runner/src/timing/mod.rs` |
 | RN14 | A runner's call to the daemon | 5 sends, 250 ms to 30,000 ms apart, 20 s each | ⚙️ runner file, `[supervisor] daemon_max_attempts`, 1 up, `daemon_initial_backoff_ms`, `daemon_max_backoff_ms`, 1 up and in that order; 🔒 for the 20 s | transport: it paces calls to a daemon that is busy or restarting | Idempotent calls retry across 408, 429, 5xx and transport errors honoring `Retry-After`; after the fifth send the call fails. Reconnecting and owed reports are tried for ever | `CALL_TIMEOUT` = `Duration::from_secs(20)` in `afr_supervisor/src/client/http.rs`<br>`daemon_max_attempts` = `5`, `daemon_initial_backoff_ms` = `250`, `daemon_max_backoff_ms` = `30_000` in `afr_supervisor/src/config/runtime.rs` |
-| RN15 | Live activity a runner holds while the daemon is busy | 4 batches of 64 KiB, sent every 250 ms; 16 queued progress frames; 5 s to send the last ones; 500 ms for a progress note | 🔒 | transport: the live view must not slow the run | A full batch or queued progress frame is dropped from the live view; the saved answer is whole | `MAX_BATCHES_HELD` = `4`, `MAX_BATCH_BYTES` = `64 * 1024`, `PROGRESS_SEND_TIMEOUT` = `Duration::from_millis(500)` in `afr_supervisor/src/activity/mod.rs`<br>`ACTIVITY_DRAIN_WAIT` = `Duration::from_secs(5)` in `afr_supervisor/src/run_loop/mod.rs`<br>`PROGRESS_QUEUE` = `16` in `afr_supervisor/src/uplink/queues.rs` |
+| RN15 | Live activity a runner holds while the daemon is busy | 4 batches of 64 KiB on a 250 ms timer, 16 queued progress frames, 5 s to send the last ones and 500 ms for a progress note. When the queue has room, the runner sends the first frame, first text and first answer immediately. | 🔒 | transport: the live view must not slow the run | A full batch or queued progress frame is dropped from the live view; the saved answer is whole | `MAX_BATCHES_HELD` = `4`, `MAX_BATCH_BYTES` = `64 * 1024`, `FLUSH_EVERY` = `Duration::from_millis(250)`, `PROGRESS_SEND_TIMEOUT` = `Duration::from_millis(500)` in `afr_supervisor/src/activity/mod.rs`<br>`ACTIVITY_DRAIN_WAIT` = `Duration::from_secs(5)` in `afr_supervisor/src/run_loop/mod.rs`<br>`PROGRESS_QUEUE` = `16` in `afr_supervisor/src/uplink/queues.rs` |
 | RN16 | One message between a runner and the daemon | 32 MiB for work and reports; 2 MiB for control | 🔒 | Indy, Nov 20 and 21, 2026 | Chat history loses its oldest turns to fit (CX05); any other larger message is refused. The daemon tells each runner both sizes when it connects | `MESSAGE_BYTES_MAX` = `32 * 1024 * 1024`, `CONTROL_MESSAGE_BYTES_MAX` = `2 * 1024 * 1024` in `af_wire/src/protocol/mod.rs` |
 | RN17 | Runner messages waiting in one daemon | 16 MiB of control and 64 MiB of work; 256 requests from one runner, of which 64 work requests, 8 reports and 16 progress notes | ⚙️ daemon file, `[runner.stream.control] max_buffered_bytes`, 12 MiB up, and `[runner.stream.data] max_buffered_bytes`, 64 MiB up, then `AGENTSFLEET_RUNNER_CONTROL_BUFFER_BYTES` and `AGENTSFLEET_RUNNER_DATA_BUFFER_BYTES`; 🔒 for the counts | Indy, Nov 21, 2026 | The sender waits; heartbeats queue behind each other under many runners | `WORK_REQUESTS` = `64`, `REPORT_REQUESTS` = `8`, `PROGRESS_REQUESTS` = `16` in `afd_gateway/src/connection/requests.rs`<br>`PENDING_MAX` = `256` in `af_wire/src/protocol/mod.rs` |
 | RN18 | Times and endpoints of the runner link | an answer 5 s; idle 30 s; connecting 2 s over HTTP/3 and 2 s over HTTP/2; opening 3 s; the whole recovery 7 s; the secure handshake 5 s; stream and proxy URLs up to 4,096 bytes | 🔒 | transport: each time must end inside RN10; URL length bounds boot parsing | The runner reconnects, from 100 ms up to 30 s apart, for ever | `STREAM_ANSWER_TIMEOUT` = `Duration::from_secs(5)`, `STREAM_IDLE_TIMEOUT` = `Duration::from_secs(30)`, `STREAM_HTTP3_CONNECT_TIMEOUT` = `Duration::from_secs(2)`, `STREAM_HTTP2_CONNECT_TIMEOUT` = `Duration::from_secs(2)`, `STREAM_OPEN_TIMEOUT` = `Duration::from_secs(3)`, `STREAM_RECOVERY_BUDGET` = `Duration::from_secs(7)` in `af_core/src/timing/mod.rs`<br>`text` = `length(bytes, min = 1, max = 4096)` in `af_stream/src/endpoint.rs`<br>`HANDSHAKE_TIMEOUT` = `std::time::Duration::from_secs(5)` in `af_stream/src/lib.rs`<br>`value` = `length(bytes, min = 1, max = 4096)` in `af_stream/src/proxy/mod.rs` |
@@ -404,7 +405,7 @@ See [Precedence](#precedence) for overrides from environment variables and role 
 | DB02 | Connections kept open when idle | 1 in 4 of DB01, and at least 1; both deployments set 1 for requests and 0 for migrations | ⚙️ daemon file, `[database.api] min_connections` or `[database.migration] min_connections`, 0 up; at most DB01 | Postgres: idle connections use its slots | The first requests after a quiet spell are slow | `WARM_FRACTION` = `4` in `afd_db/src/config/sizing.rs` |
 | DB03 | Wait for a free connection | 5 s | ⚙️ daemon file, `[database.api] acquire_timeout_ms` or `[database.migration] acquire_timeout_ms`, 1 up | nothing; a caller should hear of a full pool rather than hang | `UZ-INTERNAL-001`, seen when load spikes | `ACQUIRE_TIMEOUT_DEFAULT` = `Duration::from_secs(5)` in `afd_db/src/config/sizing.rs` |
 | DB04 | Time to connect to Postgres | 10 s | ⚙️ daemon file, `[database.api] connect_timeout_ms` or `[database.migration] connect_timeout_ms`, 1 up | transport: a dead address never answers | The daemon does not start when Postgres is slow or far away | `CONNECT_TIMEOUT_DEFAULT` = `Duration::from_secs(10)` in `afd_db/src/config/sizing.rs` |
-| DB05 | Life of a connection | closed after 10 minutes idle; replaced after 30 minutes; tested after 1,000 ms of idleness | ⚙️ daemon file, `[database.api]` or `[database.migration]` `idle_timeout_seconds`, `max_lifetime_seconds`, 1 up, and `ping_after_idle_ms`, below the idle time | Postgres: idle connections use its slots, and an old one still points at a failed server | Never in a request. Lower the 30 minutes if a Postgres failover is picked up late; lower the test if connections fail on first use | `IDLE_TIMEOUT` = `Duration::from_mins(10)`, `MAX_LIFETIME` = `Duration::from_mins(30)` in `afd_db/src/pool/mod.rs` |
+| DB05 | Life of a connection | closed after 10 minutes idle; replaced after 30 minutes | ⚙️ daemon file, `[database.api]` or `[database.migration]` `idle_timeout_seconds` and `max_lifetime_seconds`, 1 up | Postgres: idle connections use its slots, and an old one still points at a failed server | Never in a request. Lower the 30 minutes if a Postgres failover is picked up late | `IDLE_TIMEOUT` = `Duration::from_mins(10)`, `MAX_LIFETIME` = `Duration::from_mins(30)` in `afd_db/src/pool/mod.rs` |
 | DB06 | Wait for the migration lock | 30 tries, 1,000 ms apart | ⚙️ daemon file, `[database.migration] lock_max_attempts`, and `lock_retry_interval_ms`, 1 up | Postgres: a deploy must not hang behind another replica | The deploy fails because another replica holds the lock | `lock_max_attempts` = `30`, `lock_retry_interval_ms` = `1000` in `main/src/config/settings/database.rs` |
 | DB07 | One database statement, its wait for a row lock, and one read of a task list | 5 s; 2 s; 5 s with the wait for a connection | 🔒 | Indy, Nov 6, 2026; Postgres: a stalled statement holds its connection | The request answers `503` and may be tried again; the page shows an error | `LOCK_TIMEOUT` = `"2000ms"`, `STATEMENT_TIMEOUT` = `"5000ms"` in `afd_db/src/login.rs`<br>`READ_TIMEOUT` = `Duration::from_secs(5)` in `afd_fleet/src/durable_task/fetch.rs` |
 | DB08 | One message on the bus, and the times around it | 128 KiB: 64 KiB of text in a 64 KiB envelope; 250 ms to send; 5 s to connect; 2 s of messages counted as missed after a break, for 4,096 fleets | 🔒 | transport: the bus server's `max_payload`, checked at boot | A longer final reply is fetched instead of sent. A daemon that cannot reach the bus does not start (`UZ-STARTUP-004`) | `TAIL_BATCH_BYTES` = `64 * 1024` in `afd_bus/src/lib.rs`<br>`connect_timeout_ms` = `5_000`, `publish_deadline_ms` = `250`, `debt_subjects_max` = `4_096` in `afd_bus/src/nats/tuning.rs` |
@@ -503,7 +504,7 @@ Nothing here can stop a run.
 | Row | Limit | Value | Set with | What forces it | When you meet it | Source |
 |---|---|---|---|---|---|---|
 | TE01 | Runners that get their own metric series | 4,096 | ⚙️ daemon file, `[telemetry] max_metric_series`, 1 up | the provider: the metrics store bills by series | Runners past it share the label `_other` | `MAX_SERIES` = `4096` in `af_observability/src/runner/mod.rs` |
-| TE02 | How often telemetry is sent | metrics every 60 s; traces every 5 s; logs every 1 s | ⚙️ daemon file, `[telemetry] metrics_export_interval_seconds`, `trace_export_interval_seconds` and `log_export_interval_seconds`, 1 up | the provider for metrics: it bills by samples a minute; nothing for the rest, the library's own defaults | A dashboard, a trace or a log is that late; more frequent sending costs more | `SPAN_SEND_EVERY` = `Duration::from_secs(5)`, `COLLECT_INTERVAL` = `Duration::from_secs(60)` in `af_otlp/src/pipelines/mod.rs` |
+| TE02 | How often telemetry is sent | metrics every 60 s; traces every 5 s; logs every 5 s | ⚙️ daemon file, `[telemetry] metrics_export_interval_seconds`, `trace_export_interval_seconds` and `log_export_interval_seconds`, 1 up | the provider for metrics: it bills by samples a minute; traces use the library default and logs match traces at 5 s to cut export chatter | A dashboard, a trace or a log is that late; more frequent sending costs more | `SPAN_SEND_EVERY` = `Duration::from_secs(5)`, `LOG_SEND_EVERY` = `Duration::from_secs(5)`, `COLLECT_INTERVAL` = `Duration::from_secs(60)` in `af_otlp/src/pipelines/mod.rs` |
 | TE03 | Time for one send | 10 s | ⚙️ daemon file, `[telemetry] export_timeout_seconds`, 1 up, then `OTEL_EXPORTER_OTLP_TIMEOUT` in ms | nothing; the library's own default | That batch is lost when the collector is slow | `DEFAULT_TIMEOUT` = `Duration::from_secs(10)` in `af_otlp/src/config/mod.rs` |
 | TE04 | Traces and logs waiting to be sent | 2,048 of each, 512 in one send; one runner adds at most 128 trace entries a second | ⚙️ daemon file, `[telemetry] trace_queue_capacity` and `log_queue_capacity`, 1 up, `trace_batch_size` and `log_batch_size`, 1 to the queue; 🔒 for the 128 | the operating system: memory; the library's own defaults | Entries past the queue are dropped. Lower the batch if the collector refuses large ones | `log_queue_capacity` = `2048`, `log_batch_size` = `512` in `af_otlp/src/config/pipeline.rs`<br>`SPAN_QUEUE` = `2048`, `SPAN_BATCH` = `512` in `af_otlp/src/pipelines/mod.rs`<br>`RUNNER_SPANS_PER_SECOND` = `128` in `afr_telemetry/src/budget/mod.rs` |
 | TE05 | Usage events from the app and the command line | the app holds 20 and sends traces within 10 s; the command line gives a send 1 s, waits 250 ms to spot an AI tool, and keeps trace files 7 days | 🔒 | nothing; nobody's work depends on it | An event is lost without a word | `DETECT_TIMEOUT_MS` = `250` in `cli/src/services/telemetry/ai-tool.layer.ts`<br>`POSTHOG_REQUEST_TIMEOUT_MS` = `1_000` in `cli/src/services/telemetry/analytics.layer.ts`<br>`RETENTION_DAYS` = `7` in `cli/src/services/telemetry/exporters/ndjson.ts`<br>`MAX_PENDING_EVENTS` = `20` in `app: lib/analytics/posthog.ts`<br>`EXPORT_TIMEOUT_MS` = `10_000` in `app: lib/telemetry/otlp.ts` |
@@ -522,8 +523,8 @@ Other settings:
 ## App
 
 Paths in this section start at `ui/packages/app/`.
-The app keeps no clock on a request.
-A send, a read or an upload ends when the server or the host ends it.
+The workspace and fleet lookups at `/` share a 30-second deadline.
+For ordinary sends, reads and uploads, the server or host controls how long a request can take.
 
 | Row | Limit | Value | Set with | What forces it | When you meet it | Source |
 |---|---|---|---|---|---|---|
@@ -535,7 +536,8 @@ A send, a read or an upload ends when the server or the host ends it.
 | AP06 | Time a non-error notice stays on the page | 8 s for info and success notices, held while hovered or focused; destructive error notices stay until dismissed | 🔒 | Indy, Dec 25, 2026 | Info and success notices dismiss after 8 s; destructive error notices stay readable until clicked away | `NOTICE_MS` = `8_000` in `app: components/layout/use-notice-timer.ts` |
 | AP07 | What the browser remembers of a message you dismissed | 24 hours | 🔒 | the browser: its storage for a site is small | Never; unsent words stay until you send or dismiss them | `DISMISSAL_TTL_MS` = `HOURS_PER_DAY * MS_PER_HOUR` in `app: lib/streaming/pending-sends-storage.ts` |
 | AP08 | Your open sessions in one page | 50 | 🔒 | the provider: its page of sessions | "Load more sessions" shows the rest; signing out the others reaches every one | `pageSchema` = `.max(50)` in `app: lib/auth/account-provider.ts`<br>`accountSessionPageSchema` = `.max(50)` in `app: lib/auth/account-types.ts` |
-| AP09 | Wait for a new account to open after sign-up before showing slower-than-usual guidance | 90 s | 🔒 | the provider: the sign-up service sends its message again after 5 s and then after 5 minutes | The page says it is taking longer than usual, offers **Try again**, and keeps checking every 30 s in the background | `ACCOUNT_SETUP_GIVE_UP_MS` = `90_000` in `app: app/(entry)/AccountSetup.tsx` |
+| AP09 | Wait for a new account to open after sign-up before showing slower-than-usual guidance | 90 s | 🔒 | the provider: the sign-up service sends its message again after 5 s and then after 5 minutes | The page offers **Check again**, reports the delay and keeps checking every 30 s | `ACCOUNT_SETUP_SLOW_MS` = `90_000` in `app: app/(entry)/AccountSetup.tsx` |
+| AP10 | Time to find the first workspace and its first fleet at `/` | 30 s | 🔒 | AP04 gives each check one 30 s retry interval. The page keeps trying. | The page retries without offering to create a duplicate workspace | `ENTRY_READ_TIMEOUT_MS` = `30_000` in `app: app/(entry)/page.tsx` |
 | EX08 | One reply from the app's host, streamed or not | 300 s; 800 s for a file download, the most our plan allows | 🌐 | the provider: Vercel | A live stream renews itself first (AP02). A download that needs longer breaks off, and you start it again | `maxDuration`, the two `download/route.ts` files; [Vercel's function limits](https://vercel.com/docs/functions/limitations) |
 | EX09 | One request to the app's host | 4.5 MB | 🌐 | the provider: Vercel | `413` before AP01. Files, messages and fleet creation go straight to the API over CORS, so only fallback same-origin requests meet it | the same page |
 | EX10 | A sign-in cookie | about 1 minute | 🌐 | the provider: Clerk's session token | Never; the app renews it every 45 s | `SESSION_REFRESH_INTERVAL_MS`, `lib/auth/client.ts` |
@@ -544,7 +546,7 @@ The app shortens what it shows and says so each time.
 Tool output shows 3 lines, and 200 when opened; a call shows 120 characters; a table shows 25, 50 or 100 rows.
 A message over 1,000 characters shows its first 600, and a chat opens with its newest 20 turns; one click shows the rest.
 
-After 90 seconds, account setup offers **Try again** and continues polling every 30 seconds (AP09).
+Setup checks immediately, every 2 seconds for the first 10 seconds, then every 10 seconds until the [90-second notice](product_analytics.md#when-workspace-setup-stalls).
 
 ## Command line
 

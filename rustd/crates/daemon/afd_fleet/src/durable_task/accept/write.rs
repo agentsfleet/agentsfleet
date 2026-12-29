@@ -5,8 +5,10 @@
 //! continuation is assigned as the task's first run, prepared before its
 //! sandbox. The calling run stays an ordinary run.
 
+use std::collections::HashMap;
+
 use super::super::{
-    DurableTaskBinding, DurableTasks, PreparedItem, PreparedPlan, guard::RunRow, sql,
+    DurableTaskBinding, DurableTasks, PreparedItem, PreparedPlan, guard::RunRow, row, sql,
 };
 use super::{input, insert, prepare::Wake, source::Source};
 use crate::Result;
@@ -25,6 +27,7 @@ pub(super) struct Writer<'a> {
 pub(super) struct Written {
     pub bound: Option<Uuid7>,
     pub queued: Vec<usize>,
+    pub announced: Vec<(Uuid7, u64)>,
 }
 
 impl Writer<'_> {
@@ -36,6 +39,7 @@ impl Writer<'_> {
         prepared: Vec<Option<PreparedTurn<'_>>>,
     ) -> Result<Written> {
         let mut queued = Vec::new();
+        let mut versions: HashMap<Uuid7, u64> = HashMap::with_capacity(identities.len());
         for (ordinal, ((item, binding), continuation)) in self
             .plan
             .items
@@ -46,42 +50,26 @@ impl Writer<'_> {
         {
             let should_queue = match item {
                 PreparedItem::New { task } => {
-                    if let Some((existing_id, existing_gen)) =
-                        self.active_target_match(connection, task).await?
-                    {
-                        binding.durable_task_id = Some(existing_id.clone());
-                        binding.durable_task_generation =
-                            Some(u64::try_from(existing_gen).unwrap_or(1));
-                        binding.applies_here = false;
-                        insert::item(connection, self.current, self.plan, item, binding, ordinal)
-                            .await?;
-                        let (event, workspace_id, fleet_id, durable_task_id) = (
-                            &"durable_task_deduped_existing_target",
-                            self.current.workspace_id.as_str(),
-                            self.current.fleet_id.as_str(),
-                            existing_id.as_str(),
-                        );
-                        tracing::info!(event, workspace_id, fleet_id, durable_task_id);
-                        false
-                    } else {
-                        insert::item(connection, self.current, self.plan, item, binding, ordinal)
-                            .await?;
-                        self.new_durable_task(connection, task, binding).await?;
-                        self.log_event_start();
-                        true
-                    }
+                    self.apply_new(connection, task, item, binding, ordinal, &mut versions)
+                        .await?
                 }
-                PreparedItem::Steer { text, .. } => {
-                    input::accept(
+                PreparedItem::Steer {
+                    durable_task_id,
+                    text,
+                } => {
+                    let accepted = input::accept(
                         connection,
                         self.current,
                         self.plan,
                         ordinal,
+                        durable_task_id,
                         text,
                         binding,
                         continuations.get(ordinal).and_then(Option::as_ref),
                     )
-                    .await?
+                    .await?;
+                    versions.insert(durable_task_id.clone(), accepted.resource_version);
+                    accepted.queued
                 }
             };
             if should_queue {
@@ -102,10 +90,55 @@ impl Writer<'_> {
                 queued.push(ordinal);
             }
         }
+        let announced = identities
+            .iter()
+            .filter_map(|binding| {
+                let task = binding.durable_task_id.as_ref()?;
+                let version = versions.get(task).copied()?;
+                Some((task.clone(), version))
+            })
+            .collect();
         Ok(Written {
             bound: self.current.durable_task_id.clone(),
             queued,
+            announced,
         })
+    }
+
+    async fn apply_new(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        task: &super::super::PreparedDurableTask,
+        item: &PreparedItem,
+        binding: &mut DurableTaskBinding,
+        ordinal: usize,
+        versions: &mut HashMap<Uuid7, u64>,
+    ) -> Result<bool> {
+        if let Some((existing_id, existing_gen, existing_version)) =
+            self.active_target_match(connection, task).await?
+        {
+            binding.durable_task_id = Some(existing_id.clone());
+            binding.durable_task_generation = Some(u64::try_from(existing_gen).unwrap_or(1));
+            binding.applies_here = false;
+            insert::item(connection, self.current, self.plan, item, binding, ordinal).await?;
+            versions.insert(
+                existing_id.clone(),
+                row::counter(existing_version, "resource version")?,
+            );
+            let (event, workspace_id, fleet_id, durable_task_id) = (
+                &"durable_task_deduped_existing_target",
+                self.current.workspace_id.as_str(),
+                self.current.fleet_id.as_str(),
+                existing_id.as_str(),
+            );
+            tracing::info!(event, workspace_id, fleet_id, durable_task_id);
+            return Ok(false);
+        }
+        insert::item(connection, self.current, self.plan, item, binding, ordinal).await?;
+        let (task_id, version) = self.new_durable_task(connection, task, binding).await?;
+        versions.insert(task_id, version);
+        self.log_event_start();
+        Ok(true)
     }
 
     /// Writes a new task `ready`, its first run left to the staged
@@ -115,18 +148,18 @@ impl Writer<'_> {
         connection: &mut sqlx::PgConnection,
         task: &super::super::PreparedDurableTask,
         binding: &mut DurableTaskBinding,
-    ) -> Result<()> {
-        insert::task(connection, self.current, task, binding, self.source).await?;
+    ) -> Result<(Uuid7, u64)> {
+        let inserted = insert::task(connection, self.current, task, binding, self.source).await?;
         binding.applies_here = false;
         binding.durable_task_generation = Some(1);
-        Ok(())
+        Ok(inserted)
     }
 
     async fn active_target_match(
         &self,
         connection: &mut sqlx::PgConnection,
         task: &super::super::PreparedDurableTask,
-    ) -> Result<Option<(Uuid7, i64)>> {
+    ) -> Result<Option<(Uuid7, i64, i64)>> {
         if !super::source::is_event_source(&self.source.producer) {
             return Ok(None);
         }
@@ -139,7 +172,7 @@ impl Writer<'_> {
             DurableTaskState::Done.as_str(),
             DurableTaskState::Cancelled.as_str(),
         ];
-        sqlx::query_as::<_, (Uuid7, i64)>(sql::FIND_ACTIVE_BY_TARGET)
+        sqlx::query_as::<_, (Uuid7, i64, i64)>(sql::FIND_ACTIVE_BY_TARGET)
             .bind(&self.current.fleet_id)
             .bind(&self.current.workspace_id)
             .bind(&task.target_json)

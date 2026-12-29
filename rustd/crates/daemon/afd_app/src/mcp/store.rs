@@ -14,7 +14,7 @@ use super::model::{
     AuthKind, EnabledMcpServer, McpServerRecord, NewMcpServer, validate_create_auth,
 };
 use super::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe};
-use super::row::{EnabledRow, ServerRow};
+use super::row::{EnabledMcpRow, ServerRow};
 use crate::Provider;
 use crate::error::{Result, query, raise};
 
@@ -74,9 +74,20 @@ impl McpServers {
     /// Reports datastore unavailability or query failure.
     pub async fn list(&self, tenant: &Uuid7) -> Result<Vec<McpServerRecord>> {
         let mut conn = self.database.acquire().await?;
+        Self::list_on(conn.as_mut(), tenant).await
+    }
+
+    /// As [`Self::list`], on a caller-held connection.
+    ///
+    /// # Errors
+    /// Reports datastore unavailability or query failure.
+    pub(crate) async fn list_on(
+        conn: &mut sqlx::PgConnection,
+        tenant: &Uuid7,
+    ) -> Result<Vec<McpServerRecord>> {
         let rows: Vec<ServerRow> = sqlx::query_as(LIST_SERVERS)
             .bind(tenant)
-            .fetch_all(conn.as_mut())
+            .fetch_all(conn)
             .await
             .map_err(query("list organization mcp servers"))?;
         Ok(rows.into_iter().map(ServerRow::into_record).collect())
@@ -157,7 +168,7 @@ impl McpServers {
         conn: &mut sqlx::PgConnection,
         tenant: &Uuid7,
     ) -> std::result::Result<Vec<EnabledMcpServer>, sqlx::Error> {
-        let rows: Vec<EnabledRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
+        let rows: Vec<EnabledMcpRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
             .bind(tenant)
             .bind(afd_vault::Kind::McpToken.as_str())
             .bind(afd_vault::Kind::Connection.as_str())
@@ -165,7 +176,7 @@ impl McpServers {
             .await?;
         Ok(rows
             .into_iter()
-            .filter_map(EnabledRow::into_enabled)
+            .filter_map(EnabledMcpRow::into_enabled)
             .collect())
     }
 

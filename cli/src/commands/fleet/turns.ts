@@ -21,6 +21,7 @@ import { instantMs } from "../../lib/instant.ts";
 import { nextPageCommand } from "../../lib/next-page.ts";
 import { TURN_STATUS } from "../../constants/turn-status.ts";
 import { checkTurnPage, type TurnPage, type TurnRow } from "./read.ts";
+import { effortNotice } from "./effort.ts";
 import { ui, type UiTheme, EMPTY_CELL, instantCell } from "../../output/index.ts";
 import {
   ValidationError,
@@ -71,17 +72,23 @@ const renderStatus = (status: string | null | undefined, theme: UiTheme): string
 };
 
 /** A reply on one line, ending in "…" when it goes on. */
-export const previewText = (text: string | null | undefined): string => {
+const previewText = (text: string | null | undefined): string => {
   if (!isString(text) || text.length === 0) return "";
   const oneline = text.replace(/\s+/g, " ").trim();
   return oneline.length > PREVIEW_MAX ? `${oneline.slice(0, PREVIEW_MAX - 3)}…` : oneline;
+};
+
+export const turnPreview = (turn: TurnRow, empty = ""): string => {
+  const text = previewText(turn.response_text) || empty;
+  const notice = effortNotice(turn.effort_fallback);
+  return notice ? `${text}  ${notice}` : text;
 };
 
 const formatRow = (turn: TurnRow): string => {
   const ts = instantCell(turn.created_at);
   const status = renderStatus(turn.status, ui);
   const actor = turn.actor || "—";
-  const preview = previewText(turn.response_text);
+  const preview = turnPreview(turn);
   return `  ${ui.dim(ts)}  ${actor}  ${status}  ${preview}`;
 };
 

@@ -35,11 +35,26 @@ SELECT thread_id, fleet_id, workspace_id, tenant_id, model, turn_id, fence, live
   FROM run\n\
  WHERE run_expires_at > clock_timestamp()\n";
 
-/// [`RUN_READ`] and [`RUN_JUDGED`], unlocked.
-///
-/// The schedules verbs act on other tables and the messages verb writes
-/// nothing to the run, so neither holds a lock across the read.
-pub const SELECT_STANDING: &str = const_format::concatcp!(RUN_READ, RUN_JUDGED);
+/// Closes [`RUN_READ`] for [`SELECT_STANDING`], also projecting the unlocked
+/// fleet name and status plus the turn's recorded reply target.
+const STANDING_JUDGED: &str = "\n)\n\
+SELECT thread_id, fleet_id, workspace_id, tenant_id, model, turn_id, fence, live_seq, actor,\n\
+       fleet_name, fleet_status, reply_provider, reply_address, exchange\n\
+  FROM run\n\
+ WHERE run_expires_at > clock_timestamp()\n";
+
+/// Only a reply to the same peer needs the bounded exchange. Other
+/// verbs and acknowledgments bind a null $4. The locking reads omit the
+/// expression altogether. No read materializes the turn body in its CTE.
+const UNLOCKED: &str = const_format::str_replace!(
+    RUN_READ,
+    "/* peer exchange */",
+    "CASE WHEN e.actor = $4 THEN ARRAY(SELECT jsonb_array_elements_text(\n\
+      e.request_json -> 'exchange') LIMIT 3) END AS exchange,"
+);
+
+/// The unlocked proof for read-only verbs and for preparing a guarded write.
+pub const SELECT_STANDING: &str = const_format::concatcp!(UNLOCKED, STANDING_JUDGED);
 
 /// [`SELECT_STANDING`], holding the run row shared until the caller's
 /// transaction ends.

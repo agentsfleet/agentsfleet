@@ -120,10 +120,4 @@ mod tests {
             assert_eq!(told.is_none(), refused, "{told:?}");
         }
     }
-
-    #[test]
-    fn each_refusal_of_a_key_has_its_own_reason() {
-        let reasons = [Held::OutOfQuota, Held::KeyRefused].map(Held::as_str);
-        assert_eq!(reasons, ["out_of_quota", "key_refused"]);
-    }
 }

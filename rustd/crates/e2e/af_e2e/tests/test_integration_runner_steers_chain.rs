@@ -22,7 +22,7 @@ use serde_json::Value;
 use crate::assignments::{Assigned, assigned, next_assignment, settle, steered};
 use crate::e2e::Scenario;
 use crate::e2e_seed::FLEET_NAME;
-use crate::steers::Crew;
+use crate::steers::{Crew, TurnRow};
 
 /// The inputs a fold answer assigned, wherever the answer nests them: each
 /// input's event id and its place in the fleet's order.
@@ -217,5 +217,76 @@ async fn fleet_steer_chain_has_no_limit_and_the_receiver_answers() {
         settle(crew.run(), &assignment).await;
     }
     assert_eq!(ran.len(), 4, "every fleet ran: {ran:?}");
+    crew.finish(supervisor).await;
+}
+
+async fn assert_receipt_only(crew: &Crew, sender: (&str, u64), target: &Uuid7) {
+    for intent in ["unknown", "acknowledgment"] {
+        let (status, receipt) = crew.steer_as(sender, target, intent, "received").await;
+        if intent == "unknown" {
+            assert_eq!(status, 400, "{receipt}");
+        } else {
+            assert_eq!(status, 202, "{receipt}");
+            assert_eq!(receipt, serde_json::json!({"disposition":"acknowledged"}));
+        }
+    }
+    assert_eq!(crew.turns(target).await, Vec::<TurnRow>::new());
+}
+
+/// A receipt cannot enqueue work. A pair that repeats under new intent
+/// labels stops, but a new result on that same run can still wake the peer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fleet_steer_suppresses_receipts_and_only_the_unchanged_pair() {
+    let mut supervisor = Supervisor::new();
+    let crew = Crew::boot(&mut supervisor).await;
+    let a = &crew.run().fleet;
+    let b = crew.running_sibling("partner").await;
+    let c = crew.running_sibling("third").await;
+    let (run, fence) = crew.speaking.run_seeded().await;
+    let sender = (run.as_str(), fence);
+    assert_receipt_only(&crew, sender, &b).await;
+    let (status, start) = crew.steer_as(sender, &b, "question", "ready?").await;
+    assert_eq!(status, 202, "{start}");
+    let report = crate::wire::report_body(&run, &crew.run().turn_id, fence);
+    crate::wire::report(crew.run(), &report)
+        .await
+        .expect("the sender settles before the first reply");
+    let mut live = assigned(crew.run(), &steered(&start)).await;
+    for (target, intent, text) in [(a, "result", "yes"), (&b, "request", "ready?")] {
+        let (status, work) = crew
+            .steer_as((&live.run_id, live.fence), target, intent, text)
+            .await;
+        assert_eq!(status, 202, "{work}");
+        assert_eq!(work["disposition"], "admitted");
+        settle(crew.run(), &live).await;
+        live = assigned(crew.run(), &steered(&work)).await;
+    }
+    let count = crew.turns(a).await.len();
+    let held = (live.run_id.as_str(), live.fence);
+    let (status, receipt) = crew.steer_as(held, a, "blocker", "yes").await;
+    assert_eq!(status, 202, "{receipt}");
+    assert_eq!(receipt, serde_json::json!({"disposition":"unchanged"}));
+    assert_eq!(crew.turns(a).await.len(), count);
+
+    let (_, third) = crew.steer_as(held, &c, "result", "yes").await;
+    assert_eq!(third["disposition"], "admitted");
+    let (_, changed) = crew
+        .steer_as(held, a, "blocker", "new conflict in file B")
+        .await;
+    assert_eq!(changed["disposition"], "admitted");
+    assert_eq!(crew.turns(a).await.len(), count + 1);
+    settle(crew.run(), &live).await;
+    for _ in 0..2 {
+        let next = next_assignment(crew.run()).await;
+        if next.fleet_id == *a {
+            let (_, answer) = crew
+                .steer_as((&next.run_id, next.fence), &b, "question", "ready?")
+                .await;
+            assert_eq!(answer["disposition"], "admitted");
+        }
+        settle(crew.run(), &next).await;
+    }
+    let last = next_assignment(crew.run()).await;
+    settle(crew.run(), &last).await;
     crew.finish(supervisor).await;
 }

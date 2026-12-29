@@ -7,14 +7,17 @@
 import { Schema } from "effect";
 import { isString } from "./guards.ts";
 
-/** The shape alone. `isInstant` also asks the calendar, so `…-13-…` fails. */
 const INSTANT_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 
-export const isInstant = (value: unknown): value is string =>
-  isString(value) && INSTANT_SHAPE.test(value) && !Number.isNaN(Date.parse(value));
+export const isInstant = (value: unknown): value is string => {
+  if (!isString(value) || !INSTANT_SHAPE.test(value)) return false;
+  // Date.parse normalizes some impossible dates, including February 30.
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === value.slice(0, 19);
+};
 
 /** A wire field decoded as an instant. */
-export const instant = Schema.String.check(Schema.isPattern(INSTANT_SHAPE));
+export const instant = Schema.String.check(Schema.makeFilter(isInstant));
 
 /** The epoch millisecond an instant names, or null for anything that is not one. */
 export const instantMs = (value: unknown): number | null => (isInstant(value) ? Date.parse(value) : null);

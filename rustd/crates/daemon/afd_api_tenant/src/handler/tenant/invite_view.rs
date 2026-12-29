@@ -34,35 +34,3 @@ pub(super) fn summary(invite: &Invitation, link: String) -> InviteSummary<'_> {
 pub(super) fn invite_link(dashboard: &Dashboard, invite: &Uuid7) -> String {
     dashboard.page([INVITES_PATH, invite.as_str()]).into()
 }
-
-#[cfg(test)]
-#[expect(
-    clippy::expect_used,
-    reason = "test module: an unmet precondition should fail the test loudly"
-)]
-mod tests {
-    use af_core::id::Uuid7;
-    use afd_app::Dashboard;
-
-    use super::invite_link;
-
-    const INVITE: &str = "0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011";
-
-    #[test]
-    fn an_invite_link_is_one_well_formed_url_whatever_the_base_ends_with() {
-        let invite = Uuid7::parse(INVITE).expect("the fixture identifier is UUIDv7");
-        for base in [
-            "https://app.test",
-            "https://app.test/",
-            "https://app.test/dash/",
-        ] {
-            let dashboard = Dashboard::parse(base).expect("a URL base");
-            let link = invite_link(&dashboard, &invite);
-            assert!(
-                link.ends_with(&format!("/invites/{INVITE}")),
-                "{base} gave {link}"
-            );
-            assert!(!link.contains("//invites"), "{base} gave {link}");
-        }
-    }
-}

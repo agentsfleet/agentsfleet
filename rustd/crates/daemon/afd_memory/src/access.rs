@@ -28,8 +28,8 @@ const UPDATE_ACCESS: &str = include_str!("sql/update_access.sql");
 /// Workspace-scoped grant lock; fleet and workspace.
 const LOCK_ACCESS: &str = include_str!("sql/lock_access.sql");
 
-/// Every fleet's name in a workspace, for naming a shared entry's writer.
-/// `$1` workspace.
+/// Names for the requested fleets in a workspace, for naming shared writers.
+/// `$1` workspace, `$2` fleet ids.
 const SELECT_FLEET_NAMES: &str = include_str!("sql/select_fleet_names.sql");
 
 /// A fleet's two grants, as the statements return them.
@@ -69,6 +69,15 @@ pub struct Access {
     pub(crate) workspace: Uuid7,
     /// Its two grants.
     pub(crate) grants: MemoryAccess,
+}
+
+impl Access {
+    /// Constructs a fleet's access from a statement that already locked the
+    /// fleet row on the caller's transaction.
+    #[must_use]
+    pub const fn new(workspace: Uuid7, grants: MemoryAccess) -> Self {
+        Self { workspace, grants }
+    }
 }
 
 /// The grant reads and writes, over the api-role pool.
@@ -182,11 +191,20 @@ impl Directory {
         Ok(Some(access.into()))
     }
 
-    /// Every fleet's name in `workspace`, keyed by its identifier.
-    pub(crate) async fn names(&self, workspace: &Uuid7) -> Result<HashMap<Uuid7, String>> {
+    /// Names for the requested `fleet_ids` in `workspace`, keyed by identifier.
+    /// Skips Postgres when `fleet_ids` is empty.
+    pub(crate) async fn names(
+        &self,
+        workspace: &Uuid7,
+        fleet_ids: &[Uuid7],
+    ) -> Result<HashMap<Uuid7, String>> {
+        if fleet_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
         let mut connection = self.database.acquire().await?;
         Ok(sqlx::query_as::<_, (Uuid7, String)>(SELECT_FLEET_NAMES)
             .bind(workspace)
+            .bind(fleet_ids)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_NAMES))?

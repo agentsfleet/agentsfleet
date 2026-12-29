@@ -21,7 +21,10 @@ mod tier_bytes;
 mod transfer;
 
 pub(super) use commit::publish;
-pub(crate) use custody::{accept, supersede};
+pub(crate) use custody::{
+    CiphertextDescriptor, accept, allocate_objects, freeze_and_protect, protect_objects, supersede,
+    write_page,
+};
 pub use maintenance::CHECKPOINT_MAINTENANCE_PERIOD;
 pub(crate) use maintenance::wake_maintenance;
 pub(super) use maintenance::{maintain, next_due_delay};
@@ -32,12 +35,6 @@ pub(super) use pins::{release, renew};
 pub(super) use plan::create;
 pub(crate) use retire::{retire, rotate};
 pub(super) use transfer::{authorize, list, uploads};
-
-/// The statements a run's turn checkpoints share with task checkpoints,
-/// included once so the two custody paths cannot drift apart.
-pub(crate) const OBJECTS_INSERT: &str = include_str!("sql/objects_insert.sql");
-pub(crate) const DESCRIPTORS: &str = include_str!("sql/descriptors.sql");
-pub(crate) const PLAN_BYTES: &str = include_str!("sql/plan_bytes.sql");
 
 use crate::{Result, error::query};
 use af_core::id::Uuid7;

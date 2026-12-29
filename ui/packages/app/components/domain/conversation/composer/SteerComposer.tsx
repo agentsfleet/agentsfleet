@@ -13,6 +13,8 @@ import { ArrowUpIcon, ClockClockwiseIcon, WarningCircleIcon } from "@phosphor-ic
 import { PENDING_SEND_STATE, type PendingSend } from "../delivery/useFleetPendingSends";
 import { signInPath } from "@/lib/auth/sign-in-redirect";
 import { fleetComposerText } from "@/lib/chat-message-text";
+import { readTaskQuote, splitTaskReply, taskQuote } from "@/lib/task-quote";
+import { useCurrentTask } from "@/components/domain/tasks/TaskReply";
 import { parseChatAddress } from "@/lib/chat-address";
 import { ChatComposerFrame, ChatComposerHint } from "../../shared/chat/ChatComposerFrame";
 import { ChatStopButton } from "@/components/domain/shared/chat/ChatStopButton";
@@ -67,6 +69,7 @@ export type SteerComposerProps = {
 
 export function SteerComposer({ pending, onResend, heldFilesFor, onDismiss, onRestored, onDraft, turnStop, modelLabel = "Saved model", creating = false, beforeComposer, sendError, inputRef, answeringQuestion = false }: SteerComposerProps) {
   const modelChanging = useFleetModelChoice()?.changing ?? false;
+  const warning = useTaskReplyWarning(answeringQuestion);
   const unresolved = useMemo(
     () => pending.filter((entry) => !NOT_NOTICED.has(entry.state)),
     [pending],
@@ -86,9 +89,10 @@ export function SteerComposer({ pending, onResend, heldFilesFor, onDismiss, onRe
     <>
     {beforeComposer}
     <ChatComposerFrame id="fleet-steer-composer" label={creating ? NEW_FLEET_LABEL : COMPOSER_LABEL} inputRef={draftRef} disabled={modelChanging}
-      input={<FleetAddressInput inline={creating} answeringQuestion={answeringQuestion} inputRef={draftRef} disabled={modelChanging} placeholder={answeringQuestion ? "Reply to the fleet’s question…" : creating ? NEW_FLEET_PLACEHOLDER : PLACEHOLDER} />}
+      input={<FleetAddressInput blockSend={Boolean(warning)} inline={creating} answeringQuestion={answeringQuestion} inputRef={draftRef} disabled={modelChanging} placeholder={answeringQuestion ? "Reply to the fleet’s question…" : creating ? NEW_FLEET_PLACEHOLDER : PLACEHOLDER} />}
       toolbar={creating ? <><FleetModelSelect label={modelLabel} />{attachmentTools}</> : <>{attachmentTools}<FleetModelSelect label={modelLabel} /></>}
-      actions={<ComposerActions turnStop={turnStop} draftRef={draftRef} />}>
+      actions={<ComposerActions turnStop={turnStop} draftRef={draftRef} blocked={Boolean(warning)} />}>
+        {warning && <p role="alert" className="text-label text-muted-foreground">{warning}</p>}
         <SendingNotices entries={pending} heldFilesFor={heldFilesFor} draftRef={draftRef} />
         <PendingSendNotices entries={unresolved} onResend={onResend} onDismiss={onDismiss} draftRef={draftRef}
           retryLabel={creating ? "Resend" : RETRY_LABEL} sendError={sendError} heldFilesFor={heldFilesFor} />
@@ -102,14 +106,25 @@ export function SteerComposer({ pending, onResend, heldFilesFor, onDismiss, onRe
   );
 }
 
-function ComposerActions({turnStop, draftRef}: {
+function useTaskReplyWarning(answeringQuestion: boolean) {
+  const quote = readTaskQuote(useAuiState(state => state.composer.quote?.text));
+  const task = useCurrentTask(quote?.id);
+  const addressed = useAuiState(state => Boolean(quote && parseChatAddress(state.composer.text)));
+  if (!quote) return;
+  if (answeringQuestion) return "Cancel the task reply to answer the fleet’s question.";
+  if (addressed) return "Remove the @address to reply to this task, or cancel the task reply.";
+  if (!task) return "This task is unavailable. Cancel the task reply to send a regular message.";
+}
+
+function ComposerActions({turnStop, draftRef, blocked}: {
+  blocked: boolean;
   turnStop: TurnStop | undefined;
   draftRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const hasDraft = useAuiState(state => !state.composer.isEmpty || !!state.composer.quote);
   return turnStop?.visible && !hasDraft
     ? <ChatStopButton label={STOP_LABEL} disabled={turnStop.stopping} onClick={turnStop.stop} />
-    : <SendButton draftRef={draftRef} />;
+    : <SendButton draftRef={draftRef} blocked={blocked} />;
 }
 
 // A refusal while mounted needs nothing here: the handler rejects with
@@ -129,30 +144,17 @@ function useRestoreRefusedTextOnMount(
     if (restoredFor.current === onRestored) return;
     restoredFor.current = onRestored;
     const newest = unresolved.at(-1);
-    if (newest === undefined || newest.hasFiles || newest.uploadIds?.length) return;
+    if (newest === undefined || newest.retry || newest.hasFiles || newest.uploadIds?.length) return;
     const composer = aui.composer();
-    if (!composer.getState().isEmpty) return;
-    composer.setText(newest.text);
+    if (!composer.getState().isEmpty || composer.getState().quote) return;
+    const task = splitTaskReply(newest.text);
+    if (task) composer.setQuote(taskQuote(task));
+    composer.setText(task?.text ?? newest.text);
     onRestored(newest.operationId, newest.text);
   }, [aui, onRestored, unresolved]);
 }
 
-/*
- * Send is an icon, and the word moves to the accessible name.
- *
- * A labelled button took ~86px of a 720px composer to say what the arrow says
- * in 36 — and the submit path an operator actually uses is Enter, which
- * `submitMode="enter"` already binds. Both ChatGPT and Claude land on the same
- * shape: measured on chatgpt.com, a 36x36 round icon inset from the right edge
- * of the composer. The name is unchanged for anyone not looking at it: the
- * button still answers to "Send".
- *
- * While the model changes it is disabled. The prop is passed only then: the
- * primitive's slot lets a child's `disabled` override its own, and `false`
- * would enable Send on an empty draft. Length is the daemon's to refuse, and
- * a refused send comes back through the pending-send notice.
- */
-function SendButton({ draftRef }: { draftRef: RefObject<HTMLTextAreaElement | null> }) {
+function SendButton({draftRef, blocked}: {draftRef: RefObject<HTMLTextAreaElement | null>; blocked: boolean}) {
   const modelChanging = useFleetModelChoice()?.changing ?? false;
   return (
     <ComposerPrimitive.Send asChild>
@@ -163,7 +165,7 @@ function SendButton({ draftRef }: { draftRef: RefObject<HTMLTextAreaElement | nu
         aria-label={SEND_LABEL}
         className="shrink-0 self-end rounded-full disabled:border-transparent disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 pointer-coarse:min-h-11 pointer-coarse:min-w-11 [&_svg]:size-4.5"
         onClick={() => draftRef.current?.focus({preventScroll: true})}
-        {...(modelChanging ? { disabled: true } : {})}
+        {...(modelChanging || blocked ? {disabled: true} : {})}
       >
         <ArrowUpIcon size={18} aria-hidden="true" />
       </Button>
@@ -222,17 +224,18 @@ function PendingSendNotices({ entries, ...actions }: { entries: readonly Pending
 function PendingSendNotice({ entry, onResend, heldFilesFor, onDismiss, draftRef, retryLabel, sendError }: { entry: PendingSend } & NoticeProps) {
   const aui = useAui();
   const modelChanging = useFleetModelChoice()?.changing ?? false;
+  const task = splitTaskReply(entry.text);
+  const active = useCurrentTask(task?.id);
   const held = heldFilesFor?.(entry.operationId);
   const filesUnavailable = entry.hasFiles && !held?.length;
   const textId = useId();
-  // Sign-in returns to this fleet, where the notice's Resend is waiting.
   const pathname = usePathname();
   const resend = () => {
     const composer = aui.composer();
     const draft = composer.getState();
     const files = draft.attachments.flatMap(({file}) => file ? [file] : []);
     const matching = held?.length ? sameFiles(held, files) : !draft.attachments.length;
-    if (matching && fleetComposerText(draft) === entry.text) {
+    if (!entry.retry && matching && fleetComposerText(draft) === entry.text) {
       if (entry.hasFiles) void composer.clearAttachments();
       composer.setQuote(undefined);
       composer.setText("");
@@ -261,7 +264,7 @@ function PendingSendNotice({ entry, onResend, heldFilesFor, onDismiss, draftRef,
           </Button>
         ) : null}
         {filesUnavailable ? null : <Button type="button" variant="link" size="sm" className="min-h-8 px-sm text-primary pointer-coarse:min-h-11"
-          disabled={modelChanging} onClick={resend} aria-describedby={textId}>
+          disabled={modelChanging || Boolean(task && !active)} onClick={resend} aria-describedby={textId}>
           {conflict ? SEND_AS_NEW_LABEL : <><ClockClockwiseIcon size={16} aria-hidden="true" />{retryLabel}</>}
         </Button>}
       </div>
@@ -299,15 +302,15 @@ function sentenceFor(entry: PendingSend): string {
     case PENDING_SEND_STATE.CONFLICT:
       return SEND_CONFLICT;
     case PENDING_SEND_STATE.TARGET_MISSING:
-      return `${recipientLabel(entry.text)} was not found in this workspace. Check the name or choose a fleet with @, then send again.`;
+      return `${recipientLabel(entry)} was not found in this workspace. Check the name or choose a fleet with @, then send again.`;
     case PENDING_SEND_STATE.TARGET_INACTIVE:
-      return `${recipientLabel(entry.text)} is not active. Choose an active fleet with @, then send again.`;
+      return `${recipientLabel(entry)} is not active. Choose an active fleet with @, then send again.`;
     default:
       return SEND_FAILED;
   }
 }
 
-function recipientLabel(text: string): string {
-  const address = parseChatAddress(text);
+function recipientLabel(entry: PendingSend): string {
+  const address = !entry.retry && parseChatAddress(entry.text);
   return address ? `Fleet @${address.name}` : "This fleet";
 }

@@ -1,13 +1,15 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
-# Observability: where each signal goes, and what bounds it
+# How to trace a run and check its cost
 
-Check Grafana for failures and latency, [PostHog](./product_analytics.md) for feature use and Postgres for charges.
+For a stalled run, start with the [turn identifier](#the-chat-paths-signals).
+Use Grafana for timing, the runner host for local logs and Postgres for exact charges.
+[PostHog](./product_analytics.md) tracks feature use.
 
 ## What it is
 
@@ -44,7 +46,8 @@ FLY
 
 ## Why it exists
 
-A customer's network can prevent the daemon from connecting directly to a runner. The runner includes a small set of measurements in the requests it already sends. The daemon exports these measurements.
+A customer's network may block inbound connections to a runner.
+The daemon can still report health and capacity because the runner includes those measurements in outbound requests.
 
 Raw runner logs stay on the host. A noisy run therefore cannot flood the daemon with log traffic.
 
@@ -129,7 +132,8 @@ The runner starts a separate trace for each run. Its root span, `runner.run`, re
 
 Tool spans use published tool names. If a model invents a name, the runner exports `_other` to keep that name on the host.
 
-A run's trace leaves out the runner stream's own operations. Each frame a run sends waits for message memory, and those waits would use up the spans of that second.
+A trace omits runner stream operations.
+Recording every wait for space to send a frame could exhaust the runner's per-second span allowance.
 
 The runner logs its stream operations at debug level only. `agentsfleet_runner_stream_operation_seconds` holds the daemon's side of the stream.
 
@@ -143,23 +147,32 @@ To trace a test that stopped mid-run, start with the turn identifier.
 2. On the corresponding runner host, search for that `run_id`. Look for `run_completed`, `run_stopped` or `run_failed`.
 3. For `run_failed`, read `class` and `detail`. For the test command and its output, check the [turn's tool records](thread_model.md#loopsitems).
 
-If you find no assignment, check the daemon logs for `fleet_steer_failed` and `turn_wake_ring_failed`. For a delayed assignment, check `queue_wait_ms` when present. If the run received more input, compare `folds_assigned` with `folds_settled`.
+| Symptom | What to check |
+|---|---|
+| No assignment | Search for `fleet_steer_failed` and `turn_wake_ring_failed` in daemon logs. |
+| Late assignment | Check `queue_wait_ms` if present. |
+| A message arrived during a run | Compare `folds_assigned` with `folds_settled`. |
+| The runner finished but chat shows no answer | Look for `report_settled`, `completion_published` and `memory_capture_failed`. |
+| A runner stopped taking work | Check `runner_cordoned` and `runner_cordon_lifted`. |
 
-If the runner finished but chat shows no result, look for `report_settled`, `completion_published` and `memory_capture_failed`. For a runner that stopped taking work, check `runner_cordoned` and `runner_cordon_lifted`.
+Use `agentsfleet_fleet_delivery_stage_seconds` to measure latency.
+For the 95th and 99th percentiles, select `stage="event_to_complete"` and `lane="chat"`.
+That lane includes messages, webhooks and schedules on the fleet's own thread.
 
-See `census.tsv` for metrics and [Traces](#traces) for timing. The `delivery_stage` family exports `agentsfleet_fleet_delivery_stage_seconds`. Find its `stage` and `lane` labels in `af_observability`'s `metrics::label::fleet`.
+For durable tasks, select `lane="task"`.
+Compare the `model` and `tools` stages to see where the run spent its time.
+The [traces](#traces) show individual runs.
 
-For a chat's 95th and 99th percentiles (p95 and p99), read `event_to_complete` on `lane="chat"`. That lane holds every turn on the fleet's own thread: messages, webhooks and schedules.
+The daemon measures memory search, memory saves and Model Context Protocol (MCP) probes in milliseconds.
+See `agentsfleet.memory.search_ms`, `agentsfleet.memory.ingest_ms` and `agentsfleet.mcp.probe_ms`.
 
-Durable tasks run for minutes, so they report on `lane="task"`. The `model` and `tools` stages show how much of the run each took.
+`agentsfleet_memory_backend_degraded_total` counts memory operations that failed or used a fallback, grouped by operation, status class and provider reason.
+`agentsfleet_memory_unsaved_turns` counts settled turns still waiting after a failed save.
 
-Semantic memory and remote Model Context Protocol (`MCP`) latency export in milliseconds under closed labels. The daemon exports `agentsfleet.memory.search_ms`, `agentsfleet.memory.ingest_ms` and `agentsfleet.mcp.probe_ms`.
+The memory alert fires when turns are waiting and the latest failed save is newer than the latest successful save.
+Compare `agentsfleet_memory_last_failed_save_seconds` and `agentsfleet_memory_last_save_seconds` as Unix timestamps.
 
-`agentsfleet_memory_backend_degraded_total` counts each memory operation that fell back or failed, by operation, status class and provider reason. `agentsfleet_memory_unsaved_turns` is the number of settled turns still queued after a failed save.
-
-`agentsfleet_memory_last_save_seconds` is the Unix time of the newest save that worked. `agentsfleet_memory_last_failed_save_seconds` is that of the newest save that failed and will be tried again. The memory alert fires while turns wait and the failure is the newer.
-
-The provider can turn a key away, for no credit or a refused key. The daemon then holds back every call under that key for five minutes and sends one to ask again. Meanwhile, recall answers from Postgres text search and settled turns wait in `memory.ingest_jobs` without spending an attempt.
+For rejected keys or insufficient credit, see [how memory reads and retries work during the pause](memory.md#when-the-provider-rejects-a-key).
 
 Adding or removing a trigger logs `trigger_changed` with `fleet_id`, `kind` and `by`. Only the request span covers that change, and it has no dedicated metric.
 
@@ -167,11 +180,23 @@ For a slow model reply, compare `model_turn_started` and `model_turn_first_text`
 
 Follow a durable task through `dt_transition` events. Check `dt_decision_recorded` and `dt_decision_funding_refused` for decision calls. If you see `dt_effect_uncertain`, check whether the external write succeeded before retrying.
 
-For a slow browser response, check `Server-Timing: auth;dur=…, upstream;dur=…` on the steer request. Compare the browser marks `af:send`, `af:accepted`, `af:first-frame` and `af:complete`.
+For an existing chat, group browser performance marks by `detail.operationId`.
+Compare `af:send` with `af:accepted` to measure the wait for the submission receipt.
+
+The same-origin proxy also reports `auth` and `upstream` in `Server-Timing`. Direct API requests skip that proxy.
+
+`af:first-frame` can be a status update while the chat still says **Working**.
+`af:first-answer` marks the first nonempty answer chunk the browser dispatches. A reply recovered only at completion can have no such mark.
+
+`af:complete` marks the end of the turn.
+
+The separate `agentsfleet.chat.submit_to_first_visible` measure can include reasoning or a tool row before any answer text.
 
 ### Cost families
 
-The runner's final report includes usage the daemon has yet to acknowledge. After the billing transaction commits, `afd_fleet/src/run/report/observations/mod.rs` records four samples through `af_observability`'s `producers::cost::invocation`. An export failure cannot block a charge.
+The runner includes any unacknowledged usage in its final report.
+After the billing transaction commits, the [daemon](../../rustd/crates/daemon/afd_fleet/src/run/report/observations/mod.rs) records four samples for a new report and skips duplicates.
+An export failure cannot block a charge.
 
 - `gen_ai.invoke_agent.duration` measures elapsed runner time in seconds.
 - `agentsfleet.invoke_agent.token.usage` records input and output tokens separately using `gen_ai.token.type`.

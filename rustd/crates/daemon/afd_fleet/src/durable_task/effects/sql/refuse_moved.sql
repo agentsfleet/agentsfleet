@@ -14,3 +14,4 @@ SET target = CASE WHEN t.target->>'head' = r.expected_head
     updated_at = now()
 FROM refused r
 WHERE t.id = r.durable_task_id
+RETURNING t.resource_version

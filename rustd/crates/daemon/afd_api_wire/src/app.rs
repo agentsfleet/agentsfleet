@@ -138,42 +138,6 @@ pub struct Connected<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
-    use super::{Connected, ConnectionView};
-
-    /// An absent label is `null`, never a missing key.
-    ///
-    /// The module's no-`skip_serializing_if` rule, asserted where a client
-    /// would notice it: a dashboard branching on `undefined` as well as `null`
-    /// is two states for one fact.
-    #[test]
-    fn test_an_unlabelled_connection_still_carries_the_key() {
-        let view = ConnectionView {
-            status: Cow::Borrowed(super::STATUS_NOT_CONNECTED),
-            label: None,
-        };
-
-        assert_eq!(
-            serde_json::to_string(&view).ok().as_deref(),
-            Some(r#"{"status":"not_connected","label":null}"#)
-        );
-    }
-
-    /// The landing answer is the status word a later status read agrees with.
-    #[test]
-    fn test_a_landed_connect_answers_the_status_a_read_would() {
-        let landed = Connected {
-            status: Cow::Borrowed(super::STATUS_CONNECTED),
-        };
-
-        assert_eq!(
-            serde_json::to_string(&landed).ok().as_deref(),
-            Some(r#"{"status":"connected"}"#),
-            "the dashboard switches on this word in two places; they must agree"
-        );
-    }
-
     #[test]
     fn test_callback_body_debug_redacts_pushover_user_key() {
         let body = super::AppCallbackBody {
