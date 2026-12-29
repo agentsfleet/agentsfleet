@@ -12,7 +12,7 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
 ## Operating rules
 
 1. **`dev` first; never touch `prod` without per-step owner approval.** Never create, modify, or delete anything in the `system` workspace.
-2. **Zero credential leakage.** Never print, log, or pass raw secrets in command arguments or transcripts. Read 1Password only at runtime with `ALLOW_VAULT_READS=1` after owner approval. Otherwise let the owner authenticate in the web user interface (UI) or command-line interface (CLI).
+2. **Zero credential leakage.** Never print, log, or pass raw secrets in command arguments or transcripts. Read 1Password only at runtime. Otherwise let the owner authenticate in the web user interface (UI) or command-line interface (CLI).
 3. **Human-in-the-Loop (HITL) checkpoint discipline.** At the start of each track (E through J), state three items:
    - what you will automate,
    - what the owner must click, approve, or observe live, and
@@ -58,7 +58,7 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
    Read back `agentsfleet workspace show --json` before every mutating batch to confirm workspace targeting.
 2. **Single-tenant integration guard (`O-04`):** App connections and MCP servers are organization-scoped (`/settings/apps`, `/v1/tenants/me/apps*`, `/v1/tenants/me/mcp-servers*`) and shared by every workspace in the organization. Slack uses repointing installs and GitHub uses exclusive installs across `app.connections`. Before Track H or Track I, verify no parallel run binds Slack or GitHub elsewhere on `dev`.
 3. **Observability & baseline check:**
-   - Confirm Prometheus, Loki, and Tempo read access using `agentsfleet-fleets-investigation-service-token` under owner-approved `ALLOW_VAULT_READS=1`. Never print the token.
+   - Confirm Prometheus, Loki, and Tempo read access using `agentsfleet-fleets-investigation-service-token`. Never print the token.
    - Record commit SHA, build versions, default model, and start time (`MMM DD, YYYY: HH:MM AM/PM IST (HH:MM AM/PM UTC)`). Also record the starting Billing balance in the Notion ledger under `$NOTION_PARENT`.
 4. **Plant three random canaries** (never repeated outside their planted location):
    - `CANARY_VAULT`: throwaway host-bound `custom_secret` created via stdin (`agentsfleet secrets create aft-readiness-canary --host <test-host> --data=@-`).
@@ -112,7 +112,7 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
 
 ### F.1 Fleet-driven live PostHog analytics & privacy audit (dogfooding `agentsfleet` + host-bound `custom_secret`)
 - Never ask the owner to watch PostHog Live Events manually. Exercise core UI and CLI flows first (sign-in, workspace switch, New fleet picker, chat turn, secrets, org apps, inline MCP tokens, approvals, settings). Then dogfood `agentsfleet` directly:
-  1. Pipe a `dev`-project-scoped read-only (`query:read`) PostHog key via stdin into `posthog-api` (`us.posthog.com`) in an isolated audit workspace (`cli/src/program/tree/secrets.command.ts`). If reusing `$WORKSPACE`, run `agentsfleet fleet access restrict posthog-api --fleet <OTHER_FLEET_ID>` for each sibling fleet identifier (`cli/src/program/tree/access.command.ts`). Read from 1Password under `ALLOW_VAULT_READS=1` or owner stdin, and never print or log the key.
+  1. Pipe a `dev`-project-scoped read-only (`query:read`) PostHog key via stdin into `posthog-api` (`us.posthog.com`) in an isolated audit workspace (`cli/src/program/tree/secrets.command.ts`). If reusing `$WORKSPACE`, run `agentsfleet fleet access restrict posthog-api --fleet <OTHER_FLEET_ID>` for each sibling fleet identifier (`cli/src/program/tree/access.command.ts`). Read from 1Password at runtime or owner stdin, and never print or log the key.
   2. Create fleet `posthog-analyst` and record its `fleet_id` for cleanup. Ask it to query `https://us.posthog.com/api/projects/$POSTHOG_PROJECT/query/` via HogQL (`http_request`, auto-attaching `posthog-api` without `${secrets.…}` placeholders).
   3. Steer if needed and verify three concrete outputs from the live fleet:
      - **Live event coverage (24h + all-time):** Query exercised server/CLI events (`fleet_created`, `fleet_completed`, `workspace_created`, `workspace_used`, `cli_command_executed`, `fleet_access_changed`). Also check exercised browser dashboard events from `ui/packages/app/lib/analytics/events.ts` (`workspace_switched`, `fleet_viewed`, `approval_resolved`, `secret_added`, `api_key_minted`). Flag any exercised event with `0` rows all-time as an instrumentation defect.

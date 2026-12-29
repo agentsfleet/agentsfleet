@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: operator
-verified: 2026-12-24
+verified: 2026-12-29
 executable: false
 ---
 
@@ -28,7 +28,9 @@ The [operations index](../operations/README.md) also covers capabilities and sha
 
 - The Pipeline reads vaults through its GitHub environment without asking.
 - The Agent asks the Human before it reads a vault or changes a provider.
-- `check`, `diff` and `verify` actions are read-only. `apply` needs a Human-approved `ALLOW_*` variable.
+- `check`, `diff` and `verify` actions are read-only.
+- Every mutating run requires an explicit `ENV=dev` or `ENV=prod` target.
+- Interactive `prod` writes prompt for a typed confirmation word (`PRODUCTION` for teardown, `prod` for all other manual writes).
 - Each action names its verifier: a `00_gate.sh` or `verify.sh` for Agent work, a green job URL for Pipeline work.
 - A failed or skipped verification is not evidence, and it blocks the next action.
 - Secrets move through 1Password. Never paste a provider credential into chat or a command argument.
@@ -78,7 +80,7 @@ Every value comes from 1Password at runtime through `playbooks/lib/platform_secr
 4. [Publish the app list](../operations/apps/001_playbook.md#publish-the-list). The daemon refuses the credentials of a Model Context Protocol (MCP) app it does not list, so this comes before the sync.
    Proof: a second diff reads `0 added; 0 changed`.
 5. Sync every system workspace vault bag in one command:
-   `ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all`.
+   `ENV="$ENV" ./playbooks/lib/platform_secret_sync.sh all`.
    Proof: each bag prints `✓ <BAG> created` (or `replaced`), and an MCP app with no client yet is named as skipped.
 6. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$(op read "op://$VAULT/agentsfleet-admin/platform_admin_workspace_id")"`).
    Proof: `agentsfleet platform models default list` shows the selected model.

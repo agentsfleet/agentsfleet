@@ -80,7 +80,6 @@ run_script() {
     PATH="$stub_dir:$PATH" \
     CALLS="$calls" \
     CAPTURES="$captures" \
-    ALLOW_VAULT_READS=1 \
     "$@" 2>&1
 }
 
@@ -88,12 +87,32 @@ test_should_apply_complete_matrix_without_exposing_values() {
   local name="test_should_apply_complete_matrix_without_exposing_values"
   local output status=0
   output="$(
-    run_script ALLOW_VERCEL_WRITES=1 bash "$SCRIPT" --apply
+    run_script ENV=dev bash "$SCRIPT" --apply
   )" || status=$?
   if [ "$status" -ne 0 ]; then
-    bad "$name" "$output"
-  elif [ "$(find "$captures" -type f | wc -l | tr -d ' ')" -ne 16 ]; then
-    bad "$name" "expected sixteen target updates"
+    bad "$name" "dev apply failed: $output"
+    return
+  elif [ "$(find "$captures" -type f | wc -l | tr -d ' ')" -ne 8 ]; then
+    bad "$name" "expected eight preview target updates"
+    return
+  elif ! grep -ERq '"preview"' "$captures" || grep -ERq '"production"' "$captures"; then
+    bad "$name" "dev apply did not target preview exclusively"
+    return
+  elif grep -Eq 'vercel-secret|posthog-value|clerk-secret' "$calls"; then
+    bad "$name" "a credential appeared in process arguments"
+    return
+  fi
+
+  status=0
+  output="$(
+    run_script ENV=prod bash "$SCRIPT" --apply <<<"prod"
+  )" || status=$?
+  if [ "$status" -ne 0 ]; then
+    bad "$name" "prod apply failed: $output"
+  elif [ "$(find "$captures" -type f | wc -l | tr -d ' ')" -ne 8 ]; then
+    bad "$name" "expected eight production target updates"
+  elif ! grep -ERq '"production"' "$captures" || grep -ERq '"preview"' "$captures"; then
+    bad "$name" "prod apply did not target production exclusively"
   elif grep -Eq 'vercel-secret|posthog-value|clerk-secret' "$calls"; then
     bad "$name" "a credential appeared in process arguments"
   elif ! grep -ERq '"key": "NEXT_PUBLIC_API_URL"' "$captures"; then
@@ -109,14 +128,39 @@ test_should_apply_complete_matrix_without_exposing_values() {
   fi
 }
 
-test_should_require_write_approval() {
-  local name="test_should_require_write_approval"
+test_should_refuse_apply_without_explicit_dev_or_prod() {
+  local name="test_should_refuse_apply_without_explicit_dev_or_prod"
+  local env_value output status
+  for env_value in "" "all" "staging"; do
+    status=0
+    : >"$calls"
+    rm -f "$captures"/*
+    if [ -z "$env_value" ]; then
+      output="$(env -u ENV PATH="$stub_dir:$PATH" CALLS="$calls" CAPTURES="$captures" bash "$SCRIPT" --apply 2>&1)" || status=$?
+    else
+      output="$(env PATH="$stub_dir:$PATH" CALLS="$calls" CAPTURES="$captures" ENV="$env_value" bash "$SCRIPT" --apply 2>&1)" || status=$?
+    fi
+    if [ "$status" -ne 2 ] || [ -s "$calls" ] || find "$captures" -type f | grep -q .; then
+      bad "$name" "apply ENV='$env_value' exited $status: $output"
+      return
+    fi
+  done
+  ok "$name"
+}
+
+test_should_require_prod_confirmation_on_vercel_apply() {
+  local name="test_should_require_prod_confirmation_on_vercel_apply"
   local output status=0
-  output="$(run_script bash "$SCRIPT" --apply)" || status=$?
-  if [ "$status" -eq 0 ]; then
-    bad "$name" "Vercel writes ran without approval"
-  elif find "$captures" -type f | grep -q .; then
-    bad "$name" "the denied apply wrote Vercel values"
+  output="$(run_script ENV=prod bash "$SCRIPT" --apply <<<"dev")" || status=$?
+  if [ "$status" -eq 0 ] || [ -s "$calls" ] || find "$captures" -type f | grep -q .; then
+    bad "$name" "prod apply accepted wrong confirmation word: $output"
+    return
+  fi
+
+  status=0
+  output="$(run_script ENV=prod bash "$SCRIPT" --apply </dev/null)" || status=$?
+  if [ "$status" -eq 0 ] || [ -s "$calls" ] || find "$captures" -type f | grep -q .; then
+    bad "$name" "prod apply proceeded without confirmation: $output"
   else
     ok "$name"
   fi
@@ -135,19 +179,6 @@ test_should_report_drift_without_writes() {
   fi
 }
 
-test_should_require_vault_approval() {
-  local name="test_should_require_vault_approval"
-  local output status=0
-  output="$(
-    run_script ALLOW_VAULT_READS=0 bash "$SCRIPT" --check
-  )" || status=$?
-  if [ "$status" -eq 0 ]; then
-    bad "$name" "vault reads ran without approval"
-  else
-    ok "$name"
-  fi
-}
-
 test_should_ignore_ambient_api_endpoint_override() {
   local name="test_should_ignore_ambient_api_endpoint_override"
   local output status=0
@@ -161,7 +192,7 @@ test_should_ignore_ambient_api_endpoint_override() {
   fi
   status=0
   output="$(
-    run_script VERCEL_API=https://attacker.example ALLOW_VERCEL_WRITES=1 \
+    run_script ENV=dev VERCEL_API=https://attacker.example \
       bash "$SCRIPT" --apply
   )" || status=$?
   if [ "$status" -ne 0 ] || grep -Eq attacker.example "$calls" ||
@@ -173,9 +204,9 @@ test_should_ignore_ambient_api_endpoint_override() {
 }
 
 test_should_apply_complete_matrix_without_exposing_values
-test_should_require_write_approval
+test_should_refuse_apply_without_explicit_dev_or_prod
+test_should_require_prod_confirmation_on_vercel_apply
 test_should_report_drift_without_writes
-test_should_require_vault_approval
 test_should_ignore_ambient_api_endpoint_override
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"

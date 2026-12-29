@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-20
+verified: 2026-12-29
 executable: false
 ---
 
@@ -33,17 +33,18 @@ Work on one environment at a time.
 3. If a Vercel value changed, check the full environment matrix.
 
    ```bash
-   ALLOW_VAULT_READS=1 ./playbooks/founding/01_bootstrap/02_vercel_env.sh --check
+   ./playbooks/founding/01_bootstrap/02_vercel_env.sh --check
    ```
 
    ```text
    <varies>
    ```
 
-4. After approval, apply it.
+4. After approval, apply one environment at a time (`ENV=dev` writes `preview`, `ENV=prod` writes `production` and prompts for `prod`).
 
    ```bash
-   ALLOW_VAULT_READS=1 ALLOW_VERCEL_WRITES=1 ./playbooks/founding/01_bootstrap/02_vercel_env.sh --apply
+   ENV=dev ./playbooks/founding/01_bootstrap/02_vercel_env.sh --apply
+   ENV=prod ./playbooks/founding/01_bootstrap/02_vercel_env.sh --apply
    ```
 
    ```text
@@ -101,7 +102,7 @@ If `fly apps list` shows the app under your login but the pipeline cannot find i
 ## Verify it works
 
 ```bash
-ALLOW_VAULT_READS=1 ENV=dev ./playbooks/operations/credential_rotation/00_gate.sh
+ENV=dev ./playbooks/operations/credential_rotation/00_gate.sh
 ```
 
 ```text

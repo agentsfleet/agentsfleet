@@ -8,13 +8,11 @@
 # Required environment variables:
 #   ACTION=check|apply|verify    Which arm to run (default: check)
 #   ENV=dev|prod                 Target environment (explicit, no "all")
-#   ALLOW_VAULT_READS=1          Every arm reads the Grafana credential
-#   ALLOW_OBSERVABILITY_WRITES=1 ACTION=apply only
 #
 # Usage:
-#   ACTION=check  ENV=dev ALLOW_VAULT_READS=1 ./00_gate.sh
-#   ACTION=apply  ENV=dev ALLOW_VAULT_READS=1 ALLOW_OBSERVABILITY_WRITES=1 ./00_gate.sh
-#   ACTION=verify ENV=dev ALLOW_VAULT_READS=1 ./00_gate.sh
+#   ACTION=check  ENV=dev ./00_gate.sh
+#   ACTION=apply  ENV=dev ./00_gate.sh
+#   ACTION=verify ENV=dev ./00_gate.sh
 #
 # Exit: 0 success · 1 step failure · 2 invalid input (before any step runs)
 #
@@ -34,7 +32,7 @@ readonly ENV_PROD="prod"
 readonly INVALID_INPUT=2
 
 usage() {
-  echo "Usage: ACTION=$ACTION_CHECK|$ACTION_APPLY|$ACTION_VERIFY ENV=$ENV_DEV|$ENV_PROD ALLOW_VAULT_READS=1 ./00_gate.sh" >&2
+  echo "Usage: ACTION=$ACTION_CHECK|$ACTION_APPLY|$ACTION_VERIFY ENV=$ENV_DEV|$ENV_PROD ./00_gate.sh" >&2
 }
 
 # Validation runs to completion BEFORE any step is dispatched, so an invalid
@@ -53,12 +51,6 @@ env_mode="${ENV:-}"
 if [ "$env_mode" != "$ENV_DEV" ] && [ "$env_mode" != "$ENV_PROD" ]; then
   echo "❌ ERROR: ENV must be '$ENV_DEV' or '$ENV_PROD' (never 'all' — one environment per invocation)" >&2
   usage
-  exit "$INVALID_INPUT"
-fi
-
-if [ "$action" = "$ACTION_APPLY" ] && [ "${ALLOW_OBSERVABILITY_WRITES:-0}" != "1" ]; then
-  echo "❌ ERROR: ALLOW_OBSERVABILITY_WRITES=1 required for ACTION=$ACTION_APPLY" >&2
-  echo "Run ACTION=$ACTION_VERIFY first and read the drift it reports." >&2
   exit "$INVALID_INPUT"
 fi
 

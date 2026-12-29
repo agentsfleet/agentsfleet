@@ -149,7 +149,7 @@ test_should_target_the_production_api_and_vault_on_prod() {
   local name="should_target_the_production_api_and_vault_on_prod"
   local case_dir status
   case_dir="$(new_case "$name")"
-  status="$(run_replay "$case_dir" ENV=prod ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1)"
+  status="$(run_replay "$case_dir" ENV=prod <<<"prod")"
   if [ "$status" != "0" ]; then
     bad "$name" "expected exit 0, got ${status}: $(cat "$case_dir/stderr")"
   elif ! grep -qx 'POST https://api.agentsfleet.net/v1/auth/identity-events/clerk' "$case_dir/calls.log"; then

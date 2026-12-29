@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-24
+verified: 2026-12-29
 executable: false
 ---
 
@@ -30,7 +30,7 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
    After a database wipe, signing in creates no rows; the agent replays that Clerk user's signed `user.created` event instead, which also does step 2:
 
    ```bash
-   ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/admin_identity_replay.sh
+   ENV="$ENV" ./playbooks/lib/admin_identity_replay.sh
    ```
 
    ```text
@@ -39,6 +39,7 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
    workspace_id=<varies>
    ```
 
+   The script replays that Clerk user's signed `user.created` event, and on `ENV=prod` prompts to type `prod` before clearing `tenant_id`.
    The daemon replaces the scopes on every `user.created` it receives, so never resend the event from the Clerk dashboard; run the script again instead.
    With no Clerk user for the email yet, sign up first, then run the script to merge the platform scopes.
 
@@ -73,9 +74,9 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
 ## Sync a provider secret bag
 
 ```bash
-ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh <BAG>
+ENV="$ENV" ./playbooks/lib/platform_secret_sync.sh <BAG>
 # or sync all declared platform bags at once:
-ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all
+ENV="$ENV" ./playbooks/lib/platform_secret_sync.sh all
 ```
 
 ```text

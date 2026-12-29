@@ -47,7 +47,6 @@ obs_read_required() {
 
 obs_open_session() {
   obs_require_tools
-  playbooks_require_vault_read_approval
   playbooks_require_op_auth
 
   OBS_GRAFANA_URL="$(obs_read_required grafana-url)"
@@ -83,13 +82,6 @@ obs_close_session() {
     rm -f "$OBS_CURL_CONFIG"
   fi
   unset OBS_GRAFANA_TOKEN
-}
-
-obs_require_write_approval() {
-  if [ "${ALLOW_OBSERVABILITY_WRITES:-0}" != "1" ]; then
-    echo "ERROR: observability write approval required; set ALLOW_OBSERVABILITY_WRITES=1" >&2
-    exit 1
-  fi
 }
 
 obs_get_json() {

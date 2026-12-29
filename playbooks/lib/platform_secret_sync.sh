@@ -5,16 +5,9 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=playbooks/lib/common.sh
 source "$script_dir/common.sh"
 
-playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool curl
 playbooks_require_tool jq
-
-if [ "${ALLOW_PLATFORM_SECRET_WRITES:-0}" != "1" ]; then
-  echo "ERROR: platform-secret write approval required." >&2
-  echo "Set ALLOW_PLATFORM_SECRET_WRITES=1 after Indy approves the target." >&2
-  exit 1
-fi
 
 env_name="${ENV:-}"
 secret_name="${1:-}"

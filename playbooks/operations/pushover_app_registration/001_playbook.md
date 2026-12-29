@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-19
+verified: 2026-12-29
 executable: false
 ---
 
@@ -32,8 +32,7 @@ Creates one platform-owned Pushover application and subscription URL. Any worksp
 4. **Sync `app-pushover` into the system workspace.** Never pass secret values on the command line:
 
    ```bash
-   ENV=dev ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
-     ./playbooks/lib/platform_secret_sync.sh app-pushover
+   ENV=dev ./playbooks/lib/platform_secret_sync.sh app-pushover
    ```
 
    ```text

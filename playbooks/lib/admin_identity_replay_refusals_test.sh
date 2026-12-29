@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 #
 # Guards what the administrator identity replay refuses. Each case asserts
-# what did NOT happen after the refusal: no vault read before approval, no
-# event sent for an ambiguous or unproven user, no scope write for an account
-# whose tenant never reached Clerk.
+# what did NOT happen after the refusal: no vault read for an unknown
+# environment, no event sent for an ambiguous or unproven user, no scope write
+# for an account whose tenant never reached Clerk.
 
 set -uo pipefail
 
 # shellcheck source=playbooks/lib/admin_identity_replay_test_support.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/admin_identity_replay_test_support.sh"
 
-test_should_refuse_without_write_approval_before_any_vault_read() {
-  local name="should_refuse_without_write_approval_before_any_vault_read"
+test_should_require_prod_confirmation_before_clearing_tenant() {
+  local name="should_require_prod_confirmation_before_clearing_tenant"
   local case_dir status
   case_dir="$(new_case "$name")"
-  status="$(run_replay "$case_dir" ENV=dev ALLOW_VAULT_READS=1)"
-  if [ "$status" != "1" ]; then
-    bad "$name" "expected exit 1 without ALLOW_PLATFORM_SECRET_WRITES, got $status"
-  elif grep -q '^read ' "$case_dir/op.log"; then
-    bad "$name" "the vault was read before the write approval was checked"
+  status="$(run_replay "$case_dir" ENV=prod <<<"dev")"
+  if [ "$status" = "0" ]; then
+    bad "$name" "expected refusal for wrong prod confirmation word, got exit 0"
+  elif grep -q '^POST \|^PATCH ' "$case_dir/calls.log"; then
+    bad "$name" "the script mutated Clerk or replayed without prod confirmation: $(paste -sd '|' "$case_dir/calls.log")"
   else
     ok "$name"
   fi
@@ -28,7 +28,7 @@ test_should_refuse_an_unknown_environment_before_any_vault_read() {
   local name="should_refuse_an_unknown_environment_before_any_vault_read"
   local case_dir status
   case_dir="$(new_case "$name")"
-  status="$(run_replay "$case_dir" ENV=staging ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1)"
+  status="$(run_replay "$case_dir" ENV=staging)"
   if [ "$status" != "2" ]; then
     bad "$name" "expected exit 2 for ENV=staging, got $status"
   elif grep -q '^read ' "$case_dir/op.log"; then
@@ -278,8 +278,22 @@ test_should_refuse_when_clerk_drops_a_platform_scope() {
   fi
 }
 
-test_should_refuse_without_write_approval_before_any_vault_read
+test_should_require_prod_confirmation_before_clearing_tenant() {
+  local name="should_require_prod_confirmation_before_clearing_tenant"
+  local case_dir status
+  case_dir="$(new_case "$name")"
+  status="$(run_replay "$case_dir" ENV=prod <<<"dev")"
+  if [ "$status" = "0" ]; then
+    bad "$name" "expected refusal for wrong prod confirmation word, got exit 0"
+  elif grep -q '^POST \|^PATCH ' "$case_dir/calls.log"; then
+    bad "$name" "the script mutated Clerk or replayed without prod confirmation: $(paste -sd '|' "$case_dir/calls.log")"
+  else
+    ok "$name"
+  fi
+}
+
 test_should_refuse_an_unknown_environment_before_any_vault_read
+test_should_require_prod_confirmation_before_clearing_tenant
 test_should_stop_when_the_clerk_key_cannot_be_read
 test_should_refuse_an_empty_admin_email_before_calling_clerk
 test_should_send_a_person_with_no_clerk_user_to_sign_up_then_rerun

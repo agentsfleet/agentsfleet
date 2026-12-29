@@ -6,8 +6,8 @@
 # gate_env_test.sh proves the gate dispatches and stubs every step; this runs
 # the real step with stub `op`, `docker` and `sleep`, so "teardown ran" means
 # the step reached `docker run`, and nothing touches a database. Development
-# takes ALLOW_DATABASE_TEARDOWN=1 as its confirmation and reads no input;
-# production runs only when the operator types PRODUCTION.
+# needs no interactive prompt once ENV=dev is set; production runs only when
+# the operator types PRODUCTION.
 
 set -uo pipefail
 
@@ -53,8 +53,7 @@ run_step() {
   : >"$case_dir/op.log"
   : >"$case_dir/docker.log"
   env -i PATH="${stub_dir}:/usr/bin:/bin" HOME="$HOME" CASE_DIR="$case_dir" \
-    STUB_DATABASE_URL="$DATABASE_URL_SENTINEL" ALLOW_VAULT_READS=1 \
-    ALLOW_DATABASE_TEARDOWN=1 ENV="$2" \
+    STUB_DATABASE_URL="$DATABASE_URL_SENTINEL" ENV="$2" \
     bash "$STEP" >"$case_dir/out" 2>&1 || status=$?
   printf '%s' "$status" >"$case_dir/status"
   printf '%s' "$case_dir"

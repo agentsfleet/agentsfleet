@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-24
+verified: 2026-12-29
 executable: false
 ---
 
@@ -36,7 +36,7 @@ Every change to `apps.json` goes live this way.
 1. Read what would change.
 
    ```bash
-   ENV=dev ACTION=diff ALLOW_VAULT_READS=1 ./playbooks/operations/apps/00_gate.sh
+   ENV=dev ACTION=diff ./playbooks/operations/apps/00_gate.sh
    ```
    ```text
      + <APP_ID>
@@ -48,7 +48,7 @@ Every change to `apps.json` goes live this way.
 2. Publish it. The command prints the diff again, then writes.
 
    ```bash
-   ENV=dev ACTION=apply ALLOW_VAULT_READS=1 ALLOW_APP_WRITES=1 ./playbooks/operations/apps/00_gate.sh
+   ENV=dev ACTION=apply ./playbooks/operations/apps/00_gate.sh
    ```
    ```text
    <varies>
@@ -84,7 +84,7 @@ These steps add an MCP app.
 5. Sync the credentials. `<APP_ID>` is the entry's `id`.
 
    ```bash
-   ENV=dev ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh app-<APP_ID>
+   ENV=dev ./playbooks/lib/platform_secret_sync.sh app-<APP_ID>
    ```
    ```text
    ✓ app-<APP_ID> created in dev admin workspace

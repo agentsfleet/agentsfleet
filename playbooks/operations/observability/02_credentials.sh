@@ -9,7 +9,6 @@ source "$SCRIPT_DIR/lib.sh"
 
 obs_select_environment
 obs_require_tools
-playbooks_require_vault_read_approval
 playbooks_require_op_auth
 
 missing=0

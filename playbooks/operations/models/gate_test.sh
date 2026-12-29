@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The gate refuses before it reads the vault, and writes only what was approved. The apps gate runs
-# the same function, so it is checked once, for its own approval and its own command.
+# The gate validates environment and action before reading the vault, and prompts on prod.
+# The apps gate runs the same function, so it is checked once for its own command.
 # `op` and `bun` are stubs that record their calls, so no case reaches a vault or a database.
 set -uo pipefail
 
@@ -31,17 +31,15 @@ check() {
   failed=1
 }
 
-check "takes one environment per run" 2 "" "" ENV=all ACTION=diff ALLOW_VAULT_READS=1
-check "needs a known action" 2 "" "" ENV=dev ACTION=verify ALLOW_VAULT_READS=1 ALLOW_MODEL_WRITES=1
-check "needs approval to write" 2 "" "" ENV=dev ACTION=apply ALLOW_VAULT_READS=1
-check "needs approval to read the vault" 1 "" "" ENV=dev ACTION=diff
-check "diff writes nothing, even with approval" 0 "$dev" "" ENV=dev ACTION=diff ALLOW_VAULT_READS=1 ALLOW_MODEL_WRITES=1
-check "apply writes on dev with no prompt" 0 "${dev}models/seed.ts --apply " "" ENV=dev ACTION=apply ALLOW_VAULT_READS=1 ALLOW_MODEL_WRITES=1
-check "apply on prod writes nothing when nothing is typed" 1 "$prod" "" ENV=prod ACTION=apply ALLOW_VAULT_READS=1 ALLOW_MODEL_WRITES=1
-check "apply on prod writes nothing after the wrong word" 1 "$prod" dev ENV=prod ACTION=apply ALLOW_VAULT_READS=1 ALLOW_MODEL_WRITES=1
-check "apply on prod writes after the word prod" 0 "${prod}models/seed.ts --apply " prod ENV=prod ACTION=apply ALLOW_VAULT_READS=1 ALLOW_MODEL_WRITES=1
+check "takes one environment per run" 2 "" "" ENV=all ACTION=diff
+check "needs a known action" 2 "" "" ENV=dev ACTION=verify
+check "diff writes nothing" 0 "$dev" "" ENV=dev ACTION=diff
+check "apply writes on dev with no prompt" 0 "${dev}models/seed.ts --apply " "" ENV=dev ACTION=apply
+check "apply on prod writes nothing when nothing is typed" 1 "$prod" "" ENV=prod ACTION=apply
+check "apply on prod writes nothing after the wrong word" 1 "$prod" dev ENV=prod ACTION=apply
+check "apply on prod writes after the word prod" 0 "${prod}models/seed.ts --apply " prod ENV=prod ACTION=apply
 list=apps
-check "the apps gate takes its own approval and writes the apps" 0 "${dev//models/apps}apps/seed.ts --apply " "" ENV=dev ACTION=apply ALLOW_VAULT_READS=1 ALLOW_APP_WRITES=1
+check "the apps gate writes the apps on dev" 0 "${dev//models/apps}apps/seed.ts --apply " "" ENV=dev ACTION=apply
 
 # The real command, against a port nothing listens on and an address that is no database.
 for address in postgres://user:sentinel@127.0.0.1:1/db https://user:sentinel@example.com; do

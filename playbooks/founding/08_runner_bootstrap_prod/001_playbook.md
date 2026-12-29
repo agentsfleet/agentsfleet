@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-29
 executable: false
 ---
 
@@ -42,10 +42,10 @@ gh variable set PROD_RUNNER_HOSTS --body "$PROD_RUNNER_HOSTS" --repo agentsfleet
 After the Human approves changes to the fresh hosts, the Agent runs:
 
 ```bash
-ALLOW_VAULT_READS=1 ALLOW_RUNNER_HOST_PREPARE=1 \
-  ./playbooks/founding/08_runner_bootstrap_prod/prepare.sh
+./playbooks/founding/08_runner_bootstrap_prod/prepare.sh
 ```
 
+Each host prompts to type `prod` in a terminal before any remote write; never pipe the word in.
 Each host prints `PASS: <VAULT_KEY> host preparation completed`.
 Preparation matches [the development step](../05_runner_bootstrap_dev/001_playbook.md#2-agent-prepares-the-host), minus its OpenSSL and WireGuard tools: cgroup check, packages, IPv4 forwarding, directories, no binary or token.
 

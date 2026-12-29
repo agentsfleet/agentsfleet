@@ -52,7 +52,6 @@ run_verify() {
     PATH="$stub_dir:$PATH" \
     CALLS="$calls" \
     ENV=dev \
-    ALLOW_VAULT_READS=1 \
     "$@" \
     bash "$VERIFY" 2>&1
 }

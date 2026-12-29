@@ -91,7 +91,6 @@ verify_planetscale() {
 # store it verified: a self-hosted NATS cluster has no public endpoint, no
 # provider allowlist to attest, and no management API to read one back from. It
 # is reached over 6PN, which admits nothing from outside the private network.
-playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool curl
 playbooks_require_tool jq
