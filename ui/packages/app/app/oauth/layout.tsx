@@ -9,12 +9,6 @@ import {
 } from "@phosphor-icons/react/ssr";
 import { OAuthPermissions } from "./OAuthShell";
 
-// Render just the regular glyph on the server. Importing each icon in the
-// consent form ships all six weights to both OAuth routes.
-function permission(Icon: typeof UserIcon, text: string) {
-  return {icon: <Icon aria-hidden="true" size={18} className="mt-xs shrink-0 text-pulse" />, text};
-}
-
 const permissions = new Map([
   ["openid", permission(FingerprintIcon, "Confirm your identity")],
   ["profile", permission(UserIcon, "Read your basic profile, including your name")],
@@ -26,4 +20,10 @@ const permissions = new Map([
 
 export default function OAuthLayout({ children }: { readonly children: ReactNode }) {
   return <OAuthPermissions permissions={permissions}>{children}</OAuthPermissions>;
+}
+
+// Render just the regular glyph on the server. Importing each icon in the
+// consent form ships all six weights to both OAuth routes.
+function permission(Icon: typeof UserIcon, text: string) {
+  return {icon: <Icon aria-hidden="true" size={18} className="mt-xs shrink-0 text-pulse" />, text};
 }
