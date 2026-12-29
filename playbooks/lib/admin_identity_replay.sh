@@ -138,6 +138,10 @@ cp "$user_file" "$held_file"
 # The event Clerk sends carries the user object as `data`, unchanged.
 jq '{type: "user.created", object: "event", data: .}' "$user_file" >"$event_file"
 
+# Confirm before signing, so waiting at the prompt cannot expire the Svix
+# webhook timestamp before the daemon receives the replay.
+playbooks_confirm_target "$env_name" "$env_name"
+
 SVIX_SIGNER="$svix_signer" \
   SVIX_SECRET_FILE="$webhook_secret_file" \
   SVIX_SECRET_REF="op://$vault/$clerk_item/webhook-secret" \
@@ -161,7 +165,6 @@ rm -f -- "$webhook_secret_file"
 # Cleared first, so a tenant read back after the replay can only be the one the
 # daemon wrote: a refused write-back still answers 200 (identity_route.rs,
 # `write_back`), and a tenant left from before a wipe would otherwise pass.
-playbooks_confirm_target "$env_name" "$env_name"
 printf '{"public_metadata":{"tenant_id":null}}\n' >"$metadata_file"
 curl --config "$clerk_conf" \
   --request PATCH \

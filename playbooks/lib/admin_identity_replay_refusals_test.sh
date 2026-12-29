@@ -14,9 +14,11 @@ test_should_require_prod_confirmation_before_clearing_tenant() {
   local name="should_require_prod_confirmation_before_clearing_tenant"
   local case_dir status
   case_dir="$(new_case "$name")"
-  status="$(run_replay "$case_dir" ENV=prod <<<"dev")"
+  status="$(run_replay "$case_dir" ENV=prod STUB_WEBHOOK_SECRET=not-a-svix-secret <<<"dev")"
   if [ "$status" = "0" ]; then
     bad "$name" "expected refusal for wrong prod confirmation word, got exit 0"
+  elif ! grep -q "Expected 'prod', got 'dev'" "$case_dir/stderr"; then
+    bad "$name" "signing ran before prod confirmation prompt: $(cat "$case_dir/stderr")"
   elif grep -q '^POST \|^PATCH ' "$case_dir/calls.log"; then
     bad "$name" "the script mutated Clerk or replayed without prod confirmation: $(paste -sd '|' "$case_dir/calls.log")"
   else
