@@ -35,7 +35,7 @@ The dashboard uses `identify` to link browser actions to the same person.
 
 - Name each event in snake_case. Put the object first and use a past-tense verb, as in `api_key_minted`.
 - Send identifiers, fixed labels, counts and timings. Only `api_error` accepts a free-text error message. Keep private input, tokens, keys, conversation text, names, pinned memory, full URLs and secrets out of events.
-- In the dashboard, import `EVENTS` and call `captureProductEvent`. Its `EventName` type catches misspelled event names during type checking.
+- Use `EVENTS` and `captureProductEvent` in the dashboard. Only the [setup alert](#when-workspace-setup-stalls) needs a separate receipt.
 - The dashboard sends only properties listed in `EVENT_PROP_KEYS`, even if a caller passes extra fields.
 - Record a change only after it succeeds. A rejected or canceled change sends no success event.
 - Let the action finish even if PostHog fails to record it.
@@ -72,7 +72,7 @@ For a trigger change, look for `trigger_changed` in the [operator logs](./observ
 
 Check `EVENTS` in `events.ts` for the current list.
 It covers workspaces, API keys, models, provider keys, secrets, fleets, fleet memory, apps, approvals and dashboard errors (`dashboard_error_shown`).
-The browser adds the pathname and omits query strings and fragments.
+`captureProductEvent` adds the pathname and omits query strings and fragments. The setup alert skips this queue and sends no path.
 
 `AnalyticsBootstrap` passes the signed-in Clerk identity and current route to `lib/analytics/posthog.ts`.
 The dashboard waits for idle time before loading the PostHog software development kit (SDK).
@@ -85,6 +85,24 @@ After a full page load, the dashboard checks local storage for `uz_analytics_ide
 Signing out clears that marker.
 `ShellControls` calls `setAnalyticsContext` to group events by active workspace with `group("workspace", …)`.
 It also sets `workspace_count` and `workspace_plan`.
+
+### When workspace setup stalls
+
+Watch `workspace_setup_stalled` for signups that still lack a tenant claim after 90 seconds.
+The dashboard sends `wait_ms` and uses the Clerk user ID as PostHog’s `distinct_id`. The primary email, when available, belongs to the person profile.
+
+A slow page load can have other causes. For those, filter `dashboard_error_shown` by `surface` (`entry` or `dashboard`). The first failure has `attempt: 0`. After three quick retries, `attempt: 3` marks the first slow retry.
+
+The [setup alert](../../ui/packages/app/lib/analytics/setup-alert.ts) uses [PostHog Capture v1](https://posthog.com/docs/api/capture-v1) to check the receipt for this one event.
+Retries keep the same event and request IDs. An opt-out, a missing address or an unconfirmed report leaves the ordinary retry message in place.
+
+The email notice requires a successful receipt and a contact address for the current account.
+
+The support fleet handles the follow-up. Before enabling the notice in a deployment, check that the project token points to the project the fleet watches. PostHog can return `ok` for an unknown token.
+
+Verify the account in Clerk and check whether setup still needs repair. Browser events alone cannot authorize account changes.
+
+Group repeated reports by Clerk user ID. After confirming workspace access, email the verified address once.
 
 ### How many people opened Orbit?
 

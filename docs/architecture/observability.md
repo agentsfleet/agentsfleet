@@ -180,7 +180,17 @@ For a slow model reply, compare `model_turn_started` and `model_turn_first_text`
 
 Follow a durable task through `dt_transition` events. Check `dt_decision_recorded` and `dt_decision_funding_refused` for decision calls. If you see `dt_effect_uncertain`, check whether the external write succeeded before retrying.
 
-For a slow browser response, check `Server-Timing: auth;dur=…, upstream;dur=…` on the steer request. Compare the browser marks `af:send`, `af:accepted`, `af:first-frame` and `af:complete`.
+For an existing chat, group browser performance marks by `detail.operationId`.
+Compare `af:send` with `af:accepted` to measure the wait for the submission receipt.
+
+The same-origin proxy also reports `auth` and `upstream` in `Server-Timing`. Direct API requests skip that proxy.
+
+`af:first-frame` can be a status update while the chat still says **Working**.
+`af:first-answer` marks the first nonempty answer chunk the browser dispatches. A reply recovered only at completion can have no such mark.
+
+`af:complete` marks the end of the turn.
+
+The separate `agentsfleet.chat.submit_to_first_visible` measure can include reasoning or a tool row before any answer text.
 
 ### Cost families
 

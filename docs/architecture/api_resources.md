@@ -210,7 +210,7 @@ Omitting the key creates a new message on every request.
 `PATCH F/schedules/{id}` requires `If-Match` and returns `400` for an `override` body.
 After `DELETE F/triggers/{id}`, the trigger's webhook URL returns `404`.
 
-`POST F/access-restrictions` opts a fleet out of one workspace app, host-bound secret, or MCP server.
+`POST F/access-restrictions` blocks a fleet from using an account app, a workspace secret tied to a host or an MCP server.
 `DELETE F/access-restrictions/{id}` lifts the restriction and atomically approves any open `access_restore` card.
 
 A live run [keeps the access it already has](./user_flow.md#access).

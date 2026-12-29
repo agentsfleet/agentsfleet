@@ -117,7 +117,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 | `schedules` | Cron or one-shot runs, driven by `loops.timers` | `source` is `api` for a person's schedule, `fleet` for one added by `schedule` |
 | `uploads` | Uploaded conversation files pointing to `[checkpoint.storage]` objects | Composite `(fleet_id, workspace_id)` foreign key (`ON DELETE CASCADE`); delete trigger queues `runner.checkpoint_purges` |
 | `artifacts` | Files linked in a run’s final answer, including transfer progress and checksums | A retry uses the run fence and file slot. Deleting a stored file queues its object for removal. |
-| `access_restrictions` | Optional per-fleet opt-out from a workspace app, host-bound secret (`vault`), or MCP server (`mcp`) | Insert-and-delete only (`refuse-update` trigger); `UNIQUE (fleet_id, resource_namespace, resource_name)` |
+| `access_restrictions` | Blocks one fleet from using an account app, a workspace secret tied to a host (`vault`) or an MCP server (`mcp`) | Insert-and-delete only (`refuse-update` trigger); `UNIQUE (fleet_id, resource_namespace, resource_name)` |
 | `repositories` | Optional provider-agnostic checkout repositories attached to a fleet (`github`, `gitlab`) | Plain config (no permissions or cards); `UNIQUE (fleet_id, provider, lower(repository))` |
 | `approvals` | A card waiting for a person (`question` or `access_restore`, with `resource_namespace`/`resource_name` and `resolution` JSONB) | Append-only once resolved; partial unique index on open `(fleet_id, resource_namespace, resource_name)`; no `DELETE` grant |
 | `activity_counters` | Dashboard totals for event counts and budget spend | `loops.active_turns` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` synchronously |

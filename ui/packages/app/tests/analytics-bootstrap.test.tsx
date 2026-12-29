@@ -167,7 +167,8 @@ describe("identity before queued telemetry", () => {
     expect(delivered).toEqual([]);
     boundary.user = { ...boundary.user, emailAddress: "updated@example.test" };
     await act(async () => { view.rerender(<Bootstrap />); });
-    expect(delivered).toEqual([{ kind: "event", account: "first-person" }]);
+    expect(boundary.setPersonProperties).toHaveBeenCalledWith({email: "updated@example.test"});
+    expect(delivered).toEqual([{kind: "properties", account: "first-person"}, {kind: "event", account: "first-person"}]);
   });
 
   it("holds real instrumentation startup before Bootstrap supplies an identity", async () => {

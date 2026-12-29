@@ -26,6 +26,18 @@ describe("a send's marks through the live stream", () => {
     expect(markedSends()).toEqual(IN_ORDER.map((name) => [name, OPERATION_ID]));
   });
 
+  it("measures the first nonempty answer separately from reasoning and only once", () => {
+    sendMarks.mark(SEND_MARK.SEND, OPERATION_ID);
+    sendMarks.mark(SEND_MARK.ACCEPTED, OPERATION_ID, TURN_ID);
+    sendMarks.frame({kind: FRAME_KIND.CHUNK, turn_id: TURN_ID, text_kind: "reasoning", text: "checking"});
+    sendMarks.frame({kind: FRAME_KIND.CHUNK, turn_id: TURN_ID, text_kind: "answer", text: ""});
+    expect(markedSends().map(([name]) => name)).toEqual([SEND_MARK.SEND, SEND_MARK.ACCEPTED, SEND_MARK.FIRST_FRAME]);
+    sendMarks.frame(chunkOf(TURN_ID));
+    sendMarks.frame(chunkOf(TURN_ID));
+    sendMarks.frame(completionOf(TURN_ID));
+    expect(markedSends()).toEqual(IN_ORDER.map(name => [name, OPERATION_ID]));
+  });
+
   it("leaves no frame mark for a frame that names no turn, or a turn no send here was accepted under", () => {
     sendMarks.frame({ kind: FRAME_KIND.HELLO, fleet_ids: [] });
     sendMarks.frame({ kind: FRAME_KIND.GATE_RESOLVED, gate_id: "gate_1", turn_id: null, status: "approved", resolved_by: "someone", pending_approvals: 0 });
@@ -44,7 +56,7 @@ describe("a send's marks through the live stream", () => {
       refuse.mockRestore();
     }
     sendMarks.frame(chunkOf(TURN_ID));
-    expect(markedSends()).toEqual([[SEND_MARK.FIRST_FRAME, OPERATION_ID]]);
+    expect(markedSends()).toEqual([[SEND_MARK.FIRST_FRAME, OPERATION_ID], [SEND_MARK.FIRST_ANSWER, OPERATION_ID]]);
   });
 
   it("test_a_refused_frame_mark_never_skips_the_chunk_write: the dispatch goes on to hear and write the chunk", () => {

@@ -29,9 +29,13 @@ body:has(.entry-recovery, .entry-setup) { background: var(--surface-deep); }
 [data-theme="light"] .entry-recovery section {
   box-shadow: 0 12px 32px color-mix(in srgb, var(--text) 14%, transparent);
 }
-.entry-recovery a {
+.entry-links {
   grid-row: 3;
   align-self: start;
+  display: flex;
+  gap: 1rem;
+}
+.entry-recovery a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;

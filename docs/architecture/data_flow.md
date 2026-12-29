@@ -235,15 +235,16 @@ A message the run claimed but the model never read stays in the queue for a late
 
 ### Waiting on a person
 
-When a run asks a question or calls `request_access` for an unapproved credential, the daemon marks its turn `waiting`.
-A card links the question to that turn.
-The fleet can handle later turns while it waits.
+A question or a new [access request](user_flow.md#access) opens a card and leaves the turn in `waiting`.
+The fleet can handle other turns while it waits.
 
-If the workspace already has a connection for the app, that connection resolves the card during `request_access`.
-The run ends in `waiting` without a message or a fallback question card.
-The daemon wakes runners for the answer turn.
+An existing connection alone does not grant a fleet access. The runner handles `request_access` according to the fleet’s permissions.
 
-A person's answer or the connection's approval creates a new `question_answer` turn.
+- If the fleet already has access, the run continues without a card.
+- If an earlier request is pending, the run continues without the resource. The earlier card stays open.
+- If the resource is restricted and the daemon opens a new card, a person can approve or deny the request.
+
+A person’s answer or access decision creates a new `question_answer` turn.
 The actor is `continuation:<waiting_turn_id>`, and `resumes_turn_id` points back to the question.
 The original turn stays closed.
 

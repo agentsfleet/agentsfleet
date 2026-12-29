@@ -82,7 +82,13 @@ When the token already names a tenant, the dashboard signs out that Clerk sessio
 
 If you switched accounts in another tab, the dashboard reloads with the new session.
 Signing in again cannot recreate the deleted account.
+
 New users waiting for their tenant claim stay on the setup screen.
+The dashboard renews the session before reading the workspace list. Only one renewal runs at a time.
+
+After 90 seconds, **Check again** becomes available and the dashboard [reports the delay](product_analytics.md#when-workspace-setup-stalls).
+If the renewal stalls, background checks use the current session.
+An unanswered entry request reaches the retry screen after 30 seconds. Only a successful empty response leads to **Create workspace**.
 
 Losing all memberships returns [`403 UZ-AUTH-001`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-AUTH-001) and keeps you signed in.
 Ask an owner to invite you back.
@@ -157,7 +163,7 @@ In the routes below, `F` stands for the [fleet's API path](./api_resources.md#wh
 | List | Reads | A person's action |
 |---|---|---|
 | **Wakes on** | `GET F/schedules` and `GET F/triggers` | remove a schedule or trigger |
-| **Can access** | effective workspace apps, host-bound secrets, and MCP servers from `GET F/access` | **Restrict** sends `POST F/access-restrictions`; **Allow** sends `DELETE F/access-restrictions/{id}` |
+| **Can access** | account apps, workspace secrets tied to a host and MCP servers from `GET F/access` | **Restrict** sends `POST F/access-restrictions`; **Allow** sends `DELETE F/access-restrictions/{id}` |
 | **Sources** | Checkout repositories from `GET F/repositories` | [Choose repositories, edit branches or connect a provider](user_flow.md#access) |
 | **Remembers** | pinned entries from `GET F/memories?category=core` | remove sends `DELETE F/memories/{key}` |
 

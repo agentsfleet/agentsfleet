@@ -307,7 +307,7 @@ The tenant handler checks workspace access. The daemon checks the signed state, 
 
 Then `redeem` exchanges the code and the Proof Key for Code Exchange (PKCE) verifier for tokens. A hosted server has a fixed resource and needs no installation lookup.
 
-A `retired` app accepts no new sign-in, and only workspaces that are connected still list it. Their connections keep working, and their tokens keep renewing.
+Once an app retires, only accounts that already connected it can see it. Existing connections keep working and their tokens still renew. The app refuses new sign-ins.
 
 A replica locks the server row, reads the database clock and claims the expired grant for 60 seconds. Other replicas wait and reuse the saved token.
 

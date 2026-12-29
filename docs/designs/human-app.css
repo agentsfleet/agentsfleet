@@ -454,8 +454,9 @@ body.outage-preview { --review-height: 0px; background: var(--canvas); }
 .outage-preview .review-bar { display: none; }
 .outage-preview .workspace-opening { grid-template-rows: 1fr auto 1fr; }
 .outage-preview .workspace-opening-card { grid-row: 2; }
+.outage-links { grid-row: 3; align-self: start; display: flex; align-items: center; gap: 1rem; }
 .outage-orbit {
-  grid-row: 3; align-self: start; display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 6px;
   min-height: 44px; color: var(--brand-ray); font-size: 13px; font-weight: 650; text-decoration: none;
 }
 .outage-orbit i { width: 16px; height: 16px; }

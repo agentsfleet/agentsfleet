@@ -1,8 +1,9 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
 import { SCHEDULE_TURN } from "../helpers/schedule-activity";
 import { frames } from "./fixtures/turn-frames";
+import { NEW_FLEET } from "./fixtures/new-fleet-data";
 
 // Use --workers=1 for comparable timings. Keep raw frame/arrival samples in
 // the Playwright report so a change in p95 can be investigated afterwards.
@@ -13,17 +14,7 @@ test("420 messages preserve large Markdown history while a new reply streams", a
   const input = page.getByRole("textbox");
   const viewport = page.locator('[data-testid="fleet-thread-root"] [role="presentation"]');
   await expect(input).toBeVisible();
-  const idleFrames = await page.evaluate(async () => {
-    await document.fonts.ready;
-    const samples: number[] = [];
-    let last = await new Promise<number>(resolve => requestAnimationFrame(resolve));
-    for (let n = 0; n < 30; n++) {
-      const next = await new Promise<number>(resolve => requestAnimationFrame(resolve));
-      samples.push(next - last);
-      last = next;
-    }
-    return samples;
-  });
+  const idleFrames = await sampleIdleFrames(page);
   const firstRow = await history.first().elementHandle();
   const {initialCount, start} = await page.evaluate(() => {
     const initialCount = document.querySelectorAll('[role="log"] [data-role]').length;
@@ -50,7 +41,9 @@ test("420 messages preserve large Markdown history while a new reply streams", a
     return {appendMs, frames, scrollPx: end};
   }, start);
   const beforeSend = await page.locator('[data-role="assistant"]').count();
-  await expect(history.locator("table")).toHaveCount(beforeSend);
+  expect(beforeSend).toBe(400);
+  const tables = history.locator("table");
+  await expect(tables).toHaveCount(beforeSend);
   const historical = await history.evaluateAll(rows => rows.map(node => node.textContent?.length ?? 0).reduce((total, length) => total + length, 0));
   await input.fill("Send a fresh title regression status.");
   await input.press("Enter");
@@ -98,14 +91,16 @@ test("420 messages preserve large Markdown history while a new reply streams", a
   expect(stream.count).toBeGreaterThanOrEqual(60);
   expect(await firstRow!.evaluate(node => node.isConnected)).toBe(true);
   expect(scroll.scrollPx).toBeGreaterThan(0);
-  const p95 = (samples: number[]) => [...samples].sort((a, b) => a - b)[Math.ceil(samples.length * .95) - 1];
   // Catch sustained freezes while allowing for the runner's own refresh rate.
   // Attach samples before assertions so a budget failure retains its evidence.
-  const frameBudget = Math.max(100, 4 * p95(idleFrames)!);
+  const frameBudget = freezeBudget(idleFrames);
   const metrics = {rows: initialCount + 380, historicalMarkdownCharacters: historical, frameBudget, idleFrames, scrollP95Ms: p95(scroll.frames), streamP95Ms: p95(stream.frames),
     arrivalGapP95Ms: p95(stream.arrivals), firstChunkDomMs: stream.first, scroll, stream};
   await info.attach("conversation-timing", {body: JSON.stringify(metrics), contentType: "application/json"});
   expect(stream.historyMutations).toBe(0);
+  await expect(history).toHaveCount(422);
+  await expect(history.locator("table:visible")).toHaveCount(400);
+  await expect(tables.last()).toContainText("24 passed");
   expect(metrics.scrollP95Ms).toBeLessThan(frameBudget);
   expect(metrics.streamP95Ms).toBeLessThan(frameBudget);
 });
@@ -159,8 +154,8 @@ test("a streamed answer after reasoning keeps retry history settled", async ({pa
   await expect(notice).toBeVisible();
 });
 
-function markStreamArrivals({key, links}: {key: string; links: string}) {
-  sessionStorage.setItem(key, links);
+function markStreamArrivals(retry?: {key: string; links: string}) {
+  if (retry) sessionStorage.setItem(retry.key, retry.links);
   const NativeSource = window.EventSource;
   window.EventSource = class extends NativeSource {
     constructor(url: string | URL, options?: EventSourceInit) {
@@ -169,4 +164,163 @@ function markStreamArrivals({key, links}: {key: string; links: string}) {
       this.addEventListener("chunk", () => performance.mark("received-" + sequence++));
     }
   };
+}
+
+test("Send shows the message before acceptance and the first answer without a second chunk", async ({page, chatProbe}, info) => {
+  const acceptance = Promise.withResolvers<void>();
+  await page.route("**/fleets/*/messages", async route => {
+    await acceptance.promise;
+    await route.continue();
+  });
+  await page.addInitScript(markStreamArrivals);
+  await page.goto(chatProbe + "?restoreChat=1");
+  const send = await frames(page, chatProbe, NEW_FLEET.turnId);
+  const message = "Check the latest release.";
+  const first = "The build passed.";
+  const composer = page.getByRole("form", {name: "Chat composer"});
+  const log = page.getByRole("log", {name: "Chat"});
+  const reply = log.locator('[data-role="assistant"]');
+  await composer.getByRole("textbox").fill(message);
+  await markReplyUpdates(log, first);
+  const receipt = page.waitForResponse(res => res.request().method() === "POST" && res.url().endsWith("/messages"));
+  try {
+    await composer.getByRole("button", {name: "Send", exact: true}).click();
+    await expect(log.getByText(message, {exact: true})).toBeVisible();
+  } finally { acceptance.resolve(); }
+  expect((await receipt).status()).toBe(202);
+  await page.waitForFunction(() => performance.getEntriesByName("af:accepted").length > 0);
+  await send("turn_received", {actor: "steer:fixture-owner", event_type: "chat", message, created_at: new Date().toISOString()});
+  const working = reply.getByRole("status", {name: "Working", exact: true});
+  await expect(working).toBeVisible();
+  // Simulate a slow provider. No UI assertion depends on the timer firing on time.
+  const injectedDelayMs = 1000;
+  await new Promise(resolve => setTimeout(resolve, injectedDelayMs));
+  await expect(working).toBeVisible();
+  await send("chunk", {text_kind: "answer", text: first, stream_start: true, stream_contiguous: true, stream_seq: 0});
+  await expect(reply.getByText(first, {exact: true})).toBeVisible();
+  await expect(working).toHaveCount(0);
+  const elapsed = await page.evaluate(sendTimings);
+  await info.attach("send-to-answer", {body: JSON.stringify({injectedDelayMs, ...elapsed}), contentType: "application/json"});
+  const order = [0, ...Object.values(elapsed)];
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  await send("chunk", {text_kind: "answer", text: " Tests passed.", stream_contiguous: true, stream_seq: 1});
+  await expect(reply).toContainText(first + " Tests passed.");
+  await expect(log.locator('[data-role="user"]')).toHaveCount(1);
+});
+
+function sendTimings() {
+  function at(name: string) {
+    const mark = performance.getEntriesByName(name, "mark")[0];
+    if (!mark) throw new Error("Missing timing mark " + name);
+    return mark.startTime;
+  }
+  const start = at("af:send");
+  return {optimisticMs: at("optimistic") - start, acceptedMs: at("af:accepted") - start,
+    firstFrameMs: at("af:first-frame") - start, workingMs: at("working") - start,
+    firstAnswerFrameMs: at("received-0") - start, firstAnswerDispatchMs: at("af:first-answer") - start,
+    firstAnswerDomMs: at("first-answer") - start};
+}
+
+function markReplyUpdates(log: Locator, first: string) {
+  return log.evaluate((node, text) => {
+    const observer = new MutationObserver(() => {
+      const reply = node.querySelector('[data-role="assistant"]');
+      if (node.querySelector('[data-role="user"]') && !performance.getEntriesByName("optimistic").length) performance.mark("optimistic");
+      if (reply?.textContent?.includes("Working") && !performance.getEntriesByName("working").length) performance.mark("working");
+      if (reply?.textContent?.includes(text)) {
+        performance.mark("first-answer");
+        observer.disconnect();
+      }
+    });
+    observer.observe(node, {subtree: true, childList: true, characterData: true});
+  }, first);
+}
+
+// Synthetic launch review. Measure the renderer from each chunk to its visible
+// text, independently of network latency and the stream decoder's batching.
+for (const {calls, open, chunks} of [{calls: 19, open: true, chunks: 80}, {calls: 95, open: false, chunks: 70}]) {
+  test(`streaming leaves ${calls} ${open ? "expanded" : "collapsed"} tool calls and earlier messages untouched`, async ({page, chatProbe}, info) => {
+    await page.goto(chatProbe + "?scroll=1&tools=" + (open ? "single" : "many"));
+    const replies = page.getByRole("log", {name: "Chat"}).locator('[data-role="assistant"]');
+    await expect(replies).toHaveCount(20);
+    const idleFrames = await sampleIdleFrames(page);
+    const input = page.getByRole("textbox");
+    await input.fill("Review the launch page.");
+    await input.press("Enter");
+    await expect(replies).toHaveCount(21);
+    const answer = replies.last();
+    const group = answer.getByRole("button", {name: /^Tool activity:/});
+    await expect(group).toBeVisible();
+    if (open) await group.click();
+    const rows = answer.locator("li[data-tool]");
+    await expect(rows).toHaveCount(open ? calls : 0);
+    const results = Array.from({length: chunks}, (_, i) => `Check ${i + 1} passed on the launch page.`);
+    const evidence = await measureToolStream(answer, results);
+    const chunkP95Ms = p95(evidence.samples);
+    const budgetMs = freezeBudget(idleFrames);
+    await info.attach("tool-stream-timing", {body: JSON.stringify({calls, open, chunks, chunkP95Ms, budgetMs, idleFrames, ...evidence}),
+      contentType: "application/json"});
+    expect(evidence.mutations).toBe(0);
+    expect(evidence.detached).toBe(0);
+    await expect(answer.locator("p").filter({hasText: /^Check \d+ passed/})).toHaveText(results);
+    await expect(group).toHaveAttribute("aria-expanded", String(open));
+    if (!open) await group.click();
+    await expect(rows).toHaveCount(calls);
+    expect(chunkP95Ms).toBeLessThan(budgetMs);
+  });
+}
+
+function measureToolStream(answer: Locator, results: string[]) {
+  return answer.evaluate(async (node, chunks) => {
+    const history = [...document.querySelectorAll('[role="log"] [data-role]')].filter(row => row !== node);
+    const activity = node.querySelectorAll('[aria-label="Work activity"], [data-activity-group]');
+    if (activity.length !== 2) throw new Error("Expected the work trace and tool activity disclosure");
+    const settled = [...history, ...activity];
+    let mutations = 0;
+    const observer = new MutationObserver(records => {mutations += records.length;});
+    const options = {subtree: true, childList: true, characterData: true};
+    for (const row of settled) observer.observe(row, options);
+    const samples: number[] = [];
+    try {
+      for (const text of chunks) {
+        await new Promise(requestAnimationFrame);
+        const visible = Promise.withResolvers<number>();
+        const next = new MutationObserver(() => {
+          if (node.textContent?.includes(text)) visible.resolve(performance.now());
+        });
+        next.observe(node, options);
+        try {
+          const start = performance.now();
+          window.dispatchEvent(new CustomEvent("fixture:chunk", {detail: text + "\n\n"}));
+          samples.push((await visible.promise) - start);
+        } finally { next.disconnect(); }
+      }
+      mutations += observer.takeRecords().length;
+      return {samples, mutations, detached: settled.filter(row => !row.isConnected).length};
+    } finally { observer.disconnect(); }
+  }, results);
+}
+
+function sampleIdleFrames(page: Page) {
+  return page.evaluate(async () => {
+    await document.fonts.ready;
+    const samples: number[] = [];
+    let last = await new Promise<number>(resolve => requestAnimationFrame(resolve));
+    for (let n = 0; n < 30; n++) {
+      const next = await new Promise<number>(resolve => requestAnimationFrame(resolve));
+      samples.push(next - last);
+      last = next;
+    }
+    return samples;
+  });
+}
+
+function p95(samples: number[]) {
+  const value = [...samples].sort((a, b) => a - b)[Math.ceil(samples.length * .95) - 1];
+  if (value === undefined) throw new Error("Missing timing samples");
+  return value;
+}
+
+function freezeBudget(idleFrames: number[]) {
+  return Math.max(100, 4 * p95(idleFrames));
 }

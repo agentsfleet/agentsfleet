@@ -26,7 +26,7 @@ The release workflow builds `@agentsfleet/cli` and publishes new versions under 
 flowchart LR
   PR[Build the release files once]
   DEV[Rescan, sign, deploy and run every development gate]
-  PASS[Keep the files development passed]
+  PASS[Keep the build that passed every check]
   TAG[Rescan, attest and publish the same files]
   PR --> DEV --> PASS --> TAG
 ```
@@ -52,11 +52,11 @@ Shipping the same files lets you trace a production failure back to the exact bu
 | `test.yml` | `build-release` | Calls `build-release.yml`. The overall `test` job requires that build to pass. |
 | `build-release.yml` | `linux`, `linux-guest`, `toolbox`, `guest`, `assemble` | Builds the release files and uploads them as `release-<tree>`, with the commit the binaries report |
 | `deploy-dev-build.yml` | `promote`, `result` | Downloads `release-<tree>` from the newest successful `test.yml` run, rescans, signs, archives and publishes the image |
-| `deploy-dev.yml` | `qualify-release` and the deploy jobs | Deploys and runs acceptance; `qualify-release` runs only when every gate passed and uploads `release-dev-<tree>` |
-| `deploy-dev-fly.yml` | `deploy-fly` | Deploys the exact image by the digest the promotion published |
+| `deploy-dev.yml` | `qualify-release` and the deploy jobs | Deploys the build and runs acceptance tests. Once every check passes, `qualify-release` uploads `release-dev-<tree>`. |
+| `deploy-dev-fly.yml` | `deploy-fly` | Deploys the image by its recorded digest |
 | `deploy-dev-metal.yml` | `deploy-metal` | Installs the runner binary and toolbox, recording the original build revision |
 | `deploy-dev-verify.yml` | `verify` | Requires `/healthz` to report the release's version and build revision |
-| `release.yml` | `prepare-artifacts`, `push-ghcr`, `create-release` and the deploy jobs | Downloads `release-dev-<tree>`, rescans, tags the image development ran and publishes the same files |
+| `release.yml` | `prepare-artifacts`, `push-ghcr`, `create-release` and the deploy jobs | Downloads `release-dev-<tree>`, rescans, tags the tested image and publishes the same files |
 
 All native builds use the pinned musl builder with the `dist` profile.
 The build packages `agentsfleet-guest` inside `guest.cpio`.
