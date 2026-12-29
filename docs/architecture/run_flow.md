@@ -1,29 +1,27 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-26
+verified: 2026-12-29
 executable: false
 ---
 
-# Run flow: one pull request, end to end
+# How a GitHub pull request starts a run
 
-You open a pull request (PR). A fleet replies with its number.
-How did it know the number, and why didn’t its own comment start another run?
-
-Follow [`envoy`](../../tests/fixtures/fleets/envoy.json) from the first message to the next push.
+GitHub includes the pull request (PR) number in its webhook.
+The fleet can use that number in a reply without calling GitHub again.
+The daemon marks the outgoing comment so the fleet can ignore its own reply.
 
 ## What it is
 
-Here the workspace has connected GitHub and installed the [GitHub App](apps.md#github-app-from-install-to-a-routed-event) on `agentsfleet/linkwarden`.
-The fleet asks for read access and subscribes to events from that repository.
+The [`envoy` fixture](../../tests/fixtures/fleets/envoy.json) follows a pull request on `agentsfleet/linkwarden`.
+The account owner has connected GitHub and installed the [GitHub App](apps.md#github-app-from-install-to-a-routed-event) on that repository.
 
-| Part | Value in the fixture |
+| Setup | Value |
 |---|---|
-| First message | Subscribe to `pull_request` and `issue_comment` for the chosen repository. Reply on GitHub with the pull request number. |
-| Access | The existing workspace connection lets the fleet request read access to this repository. |
-| Trigger it adds | Kind `app_event`, source `github`, events `pull_request` and `issue_comment` |
-| What it pins | Reply where the request came from and avoid responding to the fleet’s own replies. |
-| What a run proves | Opening a PR wakes the fleet once. Its reply appears on the PR and names the number. |
+| First message | Subscribe to pull requests and issue comments. Reply on GitHub with the PR number. |
+| Access | The fleet inherits the account's GitHub connection unless someone restricts it. |
+| Trigger | Kind `app_event`, source `github`, events `pull_request` and `issue_comment` |
+| Expected result | Opening a PR wakes the fleet once. Its reply appears on the PR and names the number. |
 
 ## Why it exists
 
@@ -39,27 +37,13 @@ The acceptance suite checks this path with a real GitHub event.
 
 ### 1. The first message shapes the fleet
 
-```text
-Person            agentsfleetd                    Runner (model)
-  |-- first message -->|                                |
-  |                    | fleet + thread + turn 1        |
-  |                    |-- run 1 ---------------------->|
-  |                    |<-- request_access github ------| scope: linkwarden, read
-  |                    | card approved by connection:github
-  |                    | grant approved                 |
-  |                    |                                | run 1 ends waiting
-  |                    | answer turn (continuation)     |
-  |                    |-- run 2 ---------------------->|
-  |                    |<-- trigger_add app_event ------| PR + issue comments
-  |                    |<-- memory_store core ----------| "say its number"
-  |<-- answer ---------| turn settles processed         |
-```
+1. A person sends the first message on **New fleet**. [One transaction](data_flow.md#create-and-recovery) creates the fleet, its chat thread and the first turn.
+2. The daemon includes the account's GitHub connection in the run's [access policy](user_flow.md#access).
+3. The fleet calls `trigger_add` to subscribe to the repository's events.
 
-1. The person sends the first message on **New fleet**. One transaction writes the fleet, its thread and turn 1 ([create and recovery](data_flow.md#create-and-recovery)).
-2. The first run calls `request_access` for `github`. It names the repository and asks for read access.
-3. The daemon saves an [access card](user_flow.md#access) and marks the turn `waiting`.
-4. A person started the turn and nobody revoked the grant. The workspace connection approves the request.
-5. The daemon starts a new turn with the grant. The fleet adds an `app_event` trigger and saves its reply instructions in pinned memory.
+This example needs no approval.
+If someone restricted GitHub for this fleet, the fleet can [request access](../../rustd/crates/runner/afr_tools/src/verbs/access/mod.rs).
+A new request pauses the turn until a person answers.
 
 The [trigger](user_flow.md#wakes-on) names `repositories: ["agentsfleet/linkwarden"]` and `events: ["pull_request", "issue_comment"]`.
 Without a GitHub connection, `trigger_add` refuses the request.
@@ -69,9 +53,9 @@ Without a GitHub connection, `trigger_add` refuses the request.
 A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed event to `POST /v1/apps/github/events`.
 
 1. The daemon checks the body against `app-github.webhook_secret` before reading any field.
-2. It maps `installation.id` to the workspace through `app.connections`.
+2. It [maps `installation.id` to the account](../../rustd/crates/daemon/afd_ingress/src/sql/select_install_workspace.sql) through `app.connections`.
 3. It builds a [`PullRequestDigest`](../../rustd/crates/daemon/afd_api_wire/src/ingress/mod.rs). This summary includes the repository, PR number, action and commit.
-4. It finds the active fleets whose `app_event` row names the repository and admits the event. `envoy` matches.
+4. It checks [active subscribers](../../rustd/crates/daemon/afd_ingress/src/sql/select_app_subscribers.sql) across the account's workspaces, excluding fleets restricted from GitHub. The repository and event match `envoy`'s trigger.
 5. It writes one queued turn per matching fleet, keyed `{fleet}:github:{event_id}`, then answers 202 `{matched, enqueued}`.
 
 The daemon records `github-app` as the sender. For `pull_request` and `issue_comment`, it sets `reply_provider` to `github`.
@@ -89,14 +73,8 @@ GitHub                  agentsfleetd                          agentsfleet-runner
   | PR opened              |                                       |
   |-- signed POST -------->| check signature, route to envoy       |
   |<-- 202 ----------------| queued turn + wake                    |
-  |                        | assign: fence + 1, turn received,     |
-  |                        | balance, grants -> policy:            |
-  |                        |   repository read access for          |
-  |                        |   agentsfleet/linkwarden              |
+  |                        | check balance and access policy       |
   |                        |-- Down::Run {digest, policy} -------->|
-  |                        |                                       | sandbox; clone linkwarden
-  |                        |                                       | from the host side
-  |                        |<-- memory window ---------------------|
   |                        |                                       | prompt: identity and harness facts
   |                        |                                       |  + guidance for offered tools
   |                        |                                       |  + pinned memory
@@ -108,10 +86,10 @@ GitHub                  agentsfleetd                          agentsfleet-runner
   |                        | reply queued for GitHub               |
 ```
 
-The [daemon](data_flow.md#assignment-and-the-fence) reads the fleet’s grants and builds an `ExecutionPolicy`.
-Its `RepositoryBinding` tells the runner which repository the fleet can read.
+The [daemon](data_flow.md#assignment-and-the-fence) builds an `ExecutionPolicy` from the account's connections, workspace settings and fleet restrictions.
+A trigger selects events. Checkout settings independently control which repositories the runner copies into the sandbox.
 
-The runner clones the repository into the workspace from outside the sandbox. The clone token stays outside.
+For a configured checkout, the runner uses `RepositoryBinding` and keeps the clone token outside the sandbox.
 The fleet’s network settings still apply to requests from its tools.
 
 The prompt starts with the fleet’s identity and fixed instructions.
@@ -145,20 +123,26 @@ GitHub checks the [token’s permissions](apps.md#github-app-from-install-to-a-r
 Permission to read a pull request does not imply permission to submit a review.
 The daemon delivers the fleet’s final comment separately.
 
-When a run needs to wait for a delay or recurring schedule, the model calls the unified `schedule` tool (`POST /v1/runners/me/runs/{run_id}/timers`).
-For a one-shot wait, the tool returns `ToolOutput::yield_turn` and the loop settles with `Ending::Sleeping`.
-
-The daemon writes a `loops.timers` row and releases the runner slot immediately at zero token cost.
-When `fire_at` arrives (or a matching early-cancel message arrives first via `admit_one.sql`), `TimerDispatcher` either admits the follow-up `timer_fire` turn or cancels the armed row atomically.
-
 ### 5. What happens while a fleet waits
 
-When a parent calls `invoke_subagent`, the daemon opens an independent child row in `loops.threads` and returns `conversation_id` at once.
-The parent can then end its turn and sleep at zero tokens.
+For a delay or recurring schedule, the fleet calls `schedule`.
+The runner sends the request to `POST /v1/runners/me/runs/{run_id}/timers`.
+The daemon saves the timer in `loops.timers`.
 
-When the child settles, asks a question or fails to boot, the daemon inserts a `[Source: subagent]` `subagent_message` into the parent's `loops.active_turns`.
-That message carries any `share` diff overlay, and the same transaction cancels matching sleep timers.
-If parallel children exhaust the shared wallet, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
+A one-time wait yields the turn with `Ending::Sleeping` and frees the worker.
+The waiting fleet makes no model calls.
+When `fire_at` arrives, `TimerDispatcher` queues a `cron` turn unless an earlier [matching message](thread_model.md#loopstimers) cancelled the timer.
+
+A parent can also call `invoke_subagent` and wait for the child.
+The daemon creates a separate thread and returns `conversation_id` immediately.
+The child can run and spend tokens while the parent sleeps.
+
+If the child finishes, asks a question or fails to start, the daemon queues a `subagent_msg` turn for the parent.
+The message carries any `share` changes, and the same transaction cancels matching sleep timers.
+
+For a platform model, the daemon checks [available credit](billing.md#when-the-balance-runs-out) after a usage report.
+If the wallet cannot fund another step, the daemon sends `Down::Cancel` to the parent and all active descendants.
+Runs with a self-managed key skip this balance check.
 
 ### 6. The next push
 

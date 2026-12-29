@@ -1,23 +1,22 @@
 ---
 type: reference
 audience: contributor
-verified: 2026-12-24
+verified: 2026-12-29
 executable: false
 ---
 
 # Postgres schemas
 
-> A fleet has disappeared, but its charges still show up in a report. Did the purge fail?
-> Check the [deletion matrix](#deletion-matrix) or return to the [architecture index](./README.md).
+Deleting a fleet removes its transcript but keeps its charges.
+Use the [deletion matrix](#deletion-matrix) to check which records should remain.
 
 ## What it is
 
-This page says which Postgres schema each table lives in, what each table is for, and how tables link and delete.
-Each table's columns live only in its file under `rustd/crates/daemon/afd_db/schema/`. The interactive live-introspected Entity-Relationship diagram and audit report live at [`data_model.html`](./data_model.html) (63 tables across 9 schemas).
+The database has 63 application tables across nine schemas.
+Use the [schema files](../../rustd/crates/daemon/afd_db/schema/) for column definitions and the [data model](./data_model.html) to trace relationships.
 
 ## Why it exists
 
-A transcript belongs to a fleet, while its charges must survive a purge.
 Before adding a table, decide who owns its rows and when to delete them.
 Check the [layout](#layout) first to see whether another table already stores the same information.
 
@@ -51,8 +50,7 @@ Give each new table its own timestamped file with the full `CREATE TABLE` statem
 Register it in `afd_db/src/migration.rs` after the tables it references.
 See the [project instructions](../../.orly/LOCAL.md) for the exception when two tables need each other.
 
-Four foreign keys close a cycle, each in the later table's file.
-They run from `loops.threads` to `loops.runs`, `fleet.tasks` to `runner.checkpoints`, `fleet.task_items` to `fleet.tasks`, and `model.platform_models` to `model.decision_revisions`.
+Four foreign keys close cycles. Define each key in the later table’s file.
 
 - `loops.threads.active_run_id` points to `loops.runs`.
 - `fleet.tasks.checkpoint_id` points to `runner.checkpoints`.
@@ -76,7 +74,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 | Schema | Owns |
 |---|---|
 | `identity` | Accounts, people, workspaces, memberships, invites, and self-hosted Rauthy user API keys (`api_keys`; hosted keys live in Clerk) |
-| `fleet` | Fleets, their triggers, schedules, file uploads (`uploads`), approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
+| `fleet` | Fleets, their triggers, schedules, file uploads (`uploads`), generated files (`artifacts`), approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
 | `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound app replies (`done_app_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
 | `runner` | Enrolled hosts, host-connection heartbeats (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
 | `app` | The app catalogue, organization connections, channel bindings, person links, OAuth nonces, and organization Model Context Protocol (MCP) servers |
@@ -107,17 +105,18 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 
 ```
  identity.workspaces ◀── fleets
- fleet.fleets ◀── triggers, schedules, uploads, access_restrictions, repositories,
+ fleet.fleets ◀── triggers, schedules, uploads, artifacts, access_restrictions, repositories,
                   approvals, activity_counters (1:1), loops.threads,
                   tasks (1:1 with loops.threads via fk_tasks_thread) ◀── task_items, task_inputs, task_commits
 ```
 
 | Table | Purpose | Notes |
 |---|---|---|
-| `fleets` | The agent a workspace talks to: name, `tenant_model_id`, `http_egress`, `package_domains` | `UNIQUE (workspace_id, name)`; `status` is `active` or `archived`; no instructions column |
-| `triggers` | One webhook source, GitHub App subscription or Slack channel that wakes a fleet | `trigger_type` and `source` select the row; `UNIQUE (fleet_id, trigger_type, source)` |
+| `fleets` | Fleet name, model, optional `reasoning_effort`, network settings and memory sharing | `UNIQUE (workspace_id, name)`. `status` is `active` or `archived`. The row holds no instructions. |
+| `triggers` | A webhook, app event or Slack mention that wakes a fleet | `UNIQUE (fleet_id, trigger_type, source)` |
 | `schedules` | Cron or one-shot runs, driven by `loops.timers` | `source` is `api` for a person's schedule, `fleet` for one added by `schedule` |
 | `uploads` | Uploaded conversation files pointing to `[checkpoint.storage]` objects | Composite `(fleet_id, workspace_id)` foreign key (`ON DELETE CASCADE`); delete trigger queues `runner.checkpoint_purges` |
+| `artifacts` | Files linked in a run’s final answer, including transfer progress and checksums | A retry uses the run fence and file slot. Deleting a stored file queues its object for removal. |
 | `access_restrictions` | Optional per-fleet opt-out from a workspace app, host-bound secret (`vault`), or MCP server (`mcp`) | Insert-and-delete only (`refuse-update` trigger); `UNIQUE (fleet_id, resource_namespace, resource_name)` |
 | `repositories` | Optional provider-agnostic checkout repositories attached to a fleet (`github`, `gitlab`) | Plain config (no permissions or cards); `UNIQUE (fleet_id, provider, lower(repository))` |
 | `approvals` | A card waiting for a person (`question` or `access_restore`, with `resource_namespace`/`resource_name` and `resolution` JSONB) | Append-only once resolved; partial unique index on open `(fleet_id, resource_namespace, resource_name)`; no `DELETE` grant |
@@ -127,8 +126,9 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 | `task_inputs` | Accepted task input and its consumption order, with one apply receipt | Immutable; unique per task and item, and per task and sequence |
 | `task_commits` | A publication's authority, acknowledgement, confirmed commit and private target | Only the acknowledgement and target may change; a purge clears the target |
 
-`triggers` is a table, because a run adds and removes one row at a time and ingress finds rows by workspace, trigger type and source.
-A durable task's accepted plan is its source turn's `plan` column (`loops.active_turns` / `loops.done_turns`), and its retry keys live in `loops.replay_receipts`.
+Each trigger has its own row so a fleet can add or remove one subscription at a time.
+A durable task stores its objective, target and completion questions in `fleet.tasks`.
+The `originating_task_item_id` links the task to the tool call in `fleet.task_items`.
 
 ### loops
 
@@ -136,14 +136,21 @@ A durable task's accepted plan is its source turn's `plan` column (`loops.active
  fleet.fleets ◀── loops.threads (chat 1:1 id = fleet_id; task 1:1 with fleet.tasks; subagent via parent_thread_id)
  loops.threads ◀── loops.active_turns (hot queue, pruned on settle), loops.done_turns (append-only transcript),
                 loops.subagent_roles, runner.parks (1:1 sticky sandbox), loops.compactions (1:1)
- loops.threads.head_checkpoint_id ──▶ runner.checkpoints;  loops.threads.active_connection_id ──▶ runner.connections
+ loops.threads.active_connection_id ──▶ runner.connections
+ runner.checkpoint_heads ──▶ loops.threads, runner.checkpoints
  loops.runs ──▶ runner.runners, runner.connections;  loops.runs ··▶ fleets, threads, turns: no foreign key
- loops.items ──▶ fleet.fleets;  loops.done_app_turns ──▶ fleet.fleets;  loops.timers ──▶ fleet.schedules (optional)
+ loops.items ──▶ loops.threads, loops.runs (optional run)
+ loops.done_app_turns ──▶ fleet.fleets
+ loops.timers ──▶ fleet.schedules (optional)
  loops.replay_receipts: no foreign keys
 ```
 
-[Thread model](thread_model.md) owns every column and key of the `loops` tables; `loops.done_turns` and `loops.replay_receipts` are append-only.
-After a fleet create's retry window ([API resources](./api_resources.md#shared-wire-rules)), the next claim deletes the expired receipt and files its own (`afd_fleet_lifecycle`'s `replay/sql/expire.sql`).
+[Thread model](thread_model.md) describes the turn queue, transcript and retry receipts.
+For chat recovery, look up the turn in [`runner.checkpoint_heads`](checkpoints.md#where-the-records-live).
+`loops.threads.head_checkpoint_id` has no foreign key.
+
+Postgres rejects updates to `loops.replay_receipts`.
+After the [creation retry window](./api_resources.md#shared-wire-rules), a new claim can replace the expired receipt.
 
 ### runner
 
@@ -166,6 +173,7 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 | `decision_calls` | A decision call's identity, `snapshot` JSONB and `receipt` JSONB | Survives deletion of its attempt and turn |
 | `decision_payloads` | Private evidence and answers for a call | Fleet deletion removes them; accounting stays |
 | `checkpoints` | A lane's capture plan (`runtime_env`, `manifest`, `task_state` JSONB) and recoverable generation | Bound directly via `thread_id NOT NULL` to `loops.threads` (`chat`, `task`, or `subagent`) |
+| `checkpoint_heads` | Current recovery checkpoint and next generation for each root turn | Deleting a checkpoint clears the pointer. Deleting the thread removes the row. |
 | `checkpoint_pages` | Immutable manifest pages | Owned by a checkpoint or a base |
 | `checkpoint_bases` | A verified repository base kept on its own | Outlives its first task |
 | `checkpoint_objects` | Encryption details for each stored object, including the cipher and nonce | Keys stay outside this table. Deleting a row queues the remote object for removal. |
@@ -173,8 +181,8 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 | `checkpoint_pins` | A temporary hold that protects a checkpoint during capture or restore | `ck_checkpoint_pins_shape` |
 | `checkpoint_purges` | Remote objects awaiting deletion | No foreign key to the former owner |
 
-`idx_runs_runner_id_unbilled` lets a runner's retirement refuse a host that still owes an unbilled runtime tail (`delete_runner_if_in_state.sql`).
-Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table holds them.
+The daemon refuses to retire a runner with unbilled run time (`delete_runner_if_in_state.sql`, `idx_runs_runner_id_unbilled`).
+Use `agentsfleet_runner_runs_total` for run counts by runner.
 
 ### app
 
@@ -183,7 +191,7 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 | `catalog` | One row per app people can connect, published by the [apps playbook](../../playbooks/operations/apps/001_playbook.md); the API role can only read it. See [the registry](apps.md#the-registry). |
 | `connections` | An outside account (Slack team, GitHub installation, Jira site, Linear or Zoho org) bound to a tenant (`tenant_id`), plus public display and routing `metadata` JSONB; credentials stay in `vault.tenant_secrets` |
 | `person_links` | An OAuth-proved Slack person bound to a tenant member (`connection_id` referencing `app.connections(id)`); cascades with the connection |
-| `channels` | The Slack channel that owns a fleet's notices |
+| `channels` | The fleet that sends routing notices for a Slack channel |
 | `oauth_nonces` | A connect's single-use 256-bit state nonce, stored as a SHA-256 digest; spent by `DELETE … RETURNING` |
 | `mcp_servers` | Organization Model Context Protocol (MCP) server definitions (`tenant_id`) with `probe_status` JSONB |
 
@@ -195,7 +203,7 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 | `platform_model_prices` | Prices per prompt-size tier and date range, in integer nanos per million tokens |
 | `decision_revisions` | Immutable reviewed decision definitions |
 | `revision` | Singleton counter, bumped by every catalogue edit |
-| `platform_defaults` | Default model per provider, and the admin workspace holding its key |
+| `platform_defaults` | Default model and optional `reasoning_effort` per provider, plus the administrator workspace holding the key |
 | `tenant_models` | A tenant's models and their vault keys. Only one model can be `selected`. |
 
 Use the model's `id` for foreign keys.
@@ -210,9 +218,8 @@ See [models](models.md#routing-from-saved-settings) for how the daemon chooses a
 | `usage_events` | Strictly append-only priced request or runtime event | Immutable (no `UPDATE`/`DELETE`); `UNIQUE (run_id, kind, seq)` |
 | `usage_daily` | Usage and run counts per tenant, day, fleet and model | Upserted synchronously by `billing.usage_events_settle()`; rebuildable from `usage_events` |
 
-Money outlives every deletion.
-These tables hold tenant, workspace, fleet and attempt ids with no foreign key.
-[Billing](billing.md) owns the direct atomic settlement write path.
+Deleting an account removes its wallet through `billing.wallets.tenant_id`.
+[Usage events and daily totals](billing.md#the-usage-report) survive because neither table has a foreign key to the account.
 
 ### vault and memory
 
@@ -228,26 +235,27 @@ The API switches to that role inside the transaction.
 
 ### Deletion matrix
 
-- **User.** Goes: memberships and self-hosted `identity.api_keys` (cascade-deleted with `identity.users`). Hosted Clerk revokes OIDC refresh tokens and `ak_` keys at the provider. Stays: usage events.
-- **Fleet purge.** Removes lanes, turns, items, approvals, deliveries, schedules, triggers, uploads, access restrictions, repositories, channels, memory, active runs, tasks, and checkpoints.
-  It also queues bucket removal in `runner.checkpoint_purges`.
-  Keeps usage events, settled runs, retry receipts, decision and commit receipts, and repository bases.
-- **Workspace.** Goes: its fleets as above, workspace secrets, private bases, pages and checkpoint objects.
-  Stays: usage events, task and commit receipts, retry receipts, checkpoint purges.
-- **Tenant (account erasure).** Goes: workspaces as above, organization app connections (`app.connections`, cascading `app.person_links`), organization MCP servers (`app.mcp_servers`), organization vault entries (`vault.tenant_secrets`), users, wallet, tenant models, invites, and runners with their connections and history.
-  Stays: usage events and daily rows; runs, naming no runner.
-- **Runner retired after revoke.** Goes: its connections, parks and history. Stays: usage events and settled runs, with `runner_id` set NULL.
-- **OAuth nonce.** Deleted when spent; expired nonces are refused on read.
+| Action | Removed | Retained |
+|---|---|---|
+| Delete a user | Memberships and self-hosted `identity.api_keys`. Hosted Clerk revokes refresh tokens and `ak_` keys at the provider. | Usage events |
+| Purge a fleet | Threads, turns, items, approvals, deliveries, schedules, triggers, files, restrictions, repositories, channels, memory, active runs, tasks and checkpoints | Usage events, settled runs, retry receipts, decision and commit receipts, repository bases |
+| Delete a workspace | Its fleets as above, workspace secrets, private bases, pages and checkpoint objects | Usage events, commit receipts, retry receipts and pending object deletions |
+| Erase an account | Its workspaces, app connections, person links, MCP servers, vault entries, users, wallet, tenant models, invites and runners | Usage events, daily totals and settled runs without a runner ID |
+| Retire a revoked runner | Connections, parks and runner history | Usage events and settled runs with `runner_id` set to `NULL` |
+| Spend an OAuth nonce | The nonce row | Expired, unused rows remain until removed. The daemon refuses them. |
+
+Deleting a fleet queues remote objects for removal in `runner.checkpoint_purges`.
+The object may still exist while the worker processes that queue.
 
 ## Limits
 
 - `fleet.approvals.turn_id` and `loops.done_app_turns.turn_id` hold a turn id with no foreign key.
-- No retention policy exists; nothing deletes settled runs or runner history.
+- Age alone never removes settled runs or runner history.
 
 ## Related
 
-- [Interactive Data Model (`data_model.html`)](./data_model.html): live-introspected ER diagram, Rust `FromRow` mappings, and governance audit.
-- [Thread model](thread_model.md): the conversation tables column by column.
-- [Billing](billing.md): the money tables' write path.
-- [Checkpoints](checkpoints.md): the checkpoint system.
-- [SQL standard](../../.orly/standards/domains/sql.md): every schema rule.
+- [Table relationships and Rust mappings](./data_model.html)
+- [Conversation tables](thread_model.md)
+- [How a run is charged](billing.md)
+- [Checkpoint storage and recovery](checkpoints.md)
+- [SQL standard](../../.orly/standards/domains/sql.md)

@@ -1,21 +1,20 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-27
+verified: 2026-12-29
 executable: false
 ---
 
-# Rust ownership: which crate owns which mechanism
+# Which Rust crate to change
 
-A push times out. The retry library can tell you when to try again. Which part of the code can tell you whether GitHub already accepted the commit?
-
-This page separates what a library handles from decisions your code still needs to make.
-See the [Rust standard](../../.orly/standards/languages/rust.md) for the project rules.
+For a provider request, start with `guffbolt-ai`.
+For the conversation loop and tool calls, start with `guffbolt`.
+If you’re building an agent, start with the [Guffbolt guide](../../rustd/guffbolt/GUIDE.md).
 
 ## What it is
 
-If you’re building an agent, start with the [Guffbolt guide](../../rustd/guffbolt/GUIDE.md).
-To change how the runner uses a model or tool, find the owner of that step below.
+Use this table to find the code that owns a behavior and the decisions your caller needs to make.
+See the [Rust standard](../../.orly/standards/languages/rust.md) for the project rules.
 
 | Behavior | Crate or module | What the caller decides |
 |---|---|---|
@@ -25,7 +24,7 @@ To change how the runner uses a model or tool, find the owner of that step below
 | JSON Web Key (JWK) parsing | `jsonwebtoken::jwk::Jwk` | refusing keys other than RSA (`RS256`) and Ed25519 (`EdDSA`), mismatched `use`, `alg` or `key_ops`, and ambiguous key identifiers |
 | Key set freshness | `afd_identity::jwks::cache` | 6-hour freshness, 30-second refresh throttle, 15 minutes of outage grace |
 | Caches | `moka` | How long a cached value stays valid and when to discard it |
-| Retries | `backon` schedules the next attempt | Each caller decides whether another attempt is safe |
+| Retries | `backon` schedules the next attempt | Whether another attempt could duplicate a write |
 | Secret text | `af_crypto::secret::SecretString`, over `zeroize` | explicit exposure and redacted formatting |
 | Secret JSON | `af_crypto`'s `SecretObject` and `SecretBytes`; `serde` parses | guarding keys and string values, refresh tokens included |
 | Encrypted rows | `afd_vault::StoredEnvelope`, via SQLx `FromRow` | workspace additional authenticated data, always required |
@@ -60,19 +59,18 @@ Search the workspace and maintained crates before writing a limiter, retry, cach
 
 ## How it behaves
 
-Consider a timeout while a durable task sends a commit to GitHub. GitHub may already have updated the branch.
+If GitHub times out after a durable task sends a commit, the branch may already contain the change.
 [`afd_fleet` checks the branch history](../../rustd/crates/daemon/afd_fleet/src/durable_task/github/publish.rs) for a matching commit before allowing another write.
 
 If someone rewrote the branch history, the commit could be missing even after a successful write.
 The task keeps the outcome [unknown](durable_tasks.md#publishing-to-a-pull-request) until it can confirm what happened.
 
-When replacing a library, check that the replacement still rejects every input the current implementation refuses.
-The table records earlier decisions and the behavior a replacement must preserve.
+Before replacing a library or a local check, test the inputs that led to the original decision.
 
 | Proposed replacement | Why it was refused |
 |---|---|
 | `url::Url` for the app token pin, the vault projection guard and the runner allowlist | WHATWG URL parsing reads `\` as `/`, collapses `///`, accepts `scheme:host` and empty userinfo; each hand guard refuses these |
-| `backon` for regenerating a name on collision | not a retry: no transient fault and no wait, just a new draw inside one held connection |
+| `backon` for regenerating a name on collision | The caller needs a different name immediately and already holds a connection. |
 | `headers::IfMatch` for write preconditions | `*` and tag lists would pass where these routes answer 412, and a malformed member would be skipped instead of refused |
 | `garde` or `af_validate::Limit` for a raw body cap or a clamping `?limit` | a byte cap is checked before parsing, with its own code; `Limit` refuses where these routes clamp |
 | `oauth2` for `afd_app`'s exchange | the shared part is one five-field form; provider policy would still need its adapters |

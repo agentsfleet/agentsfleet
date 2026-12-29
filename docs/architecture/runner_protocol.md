@@ -1,17 +1,19 @@
 ---
 type: explanation
 audience: operator
-verified: 2026-12-20
+verified: 2026-12-29
 executable: false
 ---
 
 # Runner stream protocol
 
-> Read this when you change what the runner and `agentsfleetd` send on the stream, or debug a heartbeat, a reconnect or a refused run. Parent: [`README.md`](./README.md) · Runner side: [`runner_fleet.md`](./runner_fleet.md).
+**Upgrade the daemon and runners together.** Both must use [`agentsfleet.runner.v15`](../../rustd/crates/protocol/af_wire/src/protocol/mod.rs).
+A version mismatch stops the [handshake](#opening-and-protocol-version) before the runner receives any work.
 
 ## What it is
 
-Each runner opens one outbound connection to `agentsfleetd`. It carries work, cancellation, host heartbeats, progress and results for every run on that host.
+Each `agentsfleet-runner` opens one outbound connection to `agentsfleetd`.
+Four streams carry work, cancellation, host heartbeats, progress and results for every run on that host.
 
 The runner tries HTTP/3 first and can retry over HTTP/2 after a network failure. Only the runner opens connections, so it needs no inbound listener.
 
@@ -41,7 +43,7 @@ The runner authenticates with its runner token. Only the daemon needs datastore 
 | Runner | `AGENTSFLEET_RUNNER_STREAM_URL` | Required HTTPS origin with no credentials, path, query or fragment; no default |
 | Runner | `AGENTSFLEET_RUNNER_STREAM_TLS_CA_CERT_FILE` | Optional issuer bundle added to operating-system trust; default operating-system trust |
 | Runner | `AGENTSFLEET_RUNNER_TOKEN` | Required `agt_r` runner token; no default |
-| Runner | `AGENTSFLEET_API_URL` | Required base URL for the fenced HTTP run verbs; no default |
+| Runner | `AGENTSFLEET_API_URL` | Required base URL for HTTP requests that must prove the runner still owns the run. No default. |
 
 If the connection fails before authentication, check `AGENTSFLEET_RUNNER_STREAM_URL` first. In development, set it to `https://agentsfleetd-dev.internal:4443`. The client adds `/v1/runners/me/stream`.
 
@@ -90,21 +92,26 @@ For [`UZ-RUN-032`](../../rustd/crates/daemon/afd_gateway/src/connection/unframed
 
 The runner opens with `Hello`, optionally carrying its prior `connection_id` within the 7-second `STREAM_RECOVERY_BUDGET`. It lists the attempts it still holds and its idle worker count.
 
-The daemon proposes a connection identifier in `Prepared`, and the runner replies with `Confirm`. Once the daemon records ownership, `Welcome` carries the confirmed `connection_id`, initial `heartbeat_expires_at`, heartbeat interval, assigned policy and frame limits.
+The daemon proposes a connection identifier in `Prepared`, and the runner replies with `Confirm`.
+Once the daemon records ownership, `Welcome` carries the confirmed `connection_id`, initial `heartbeat_expires_at`, heartbeat interval and frame limits.
+The runner receives host policy in `Down::Policy` and heartbeat replies.
 
-For `UZ-RUN-023`, compare `af_wire::protocol::VERSION` on the runner and daemon. Both must use `agentsfleet.runner.v15`. Upgrade the daemon and runners together.
-
-The daemon rejects other versions when the runner connects, before assigning work.
+For `UZ-RUN-023`, compare `af_wire::protocol::VERSION` on the runner and daemon.
+The version in the `agentsfleet-runner-protocol` header identifies the application protocol.
+Switching between HTTP/3 and HTTP/2 cannot fix a mismatch.
 
 ### Host-connection heartbeat and streaming usage
 
-Liveness is tracked at the host-connection level (`runner.connections`), never per attempt.
-One periodic `Up::Heartbeat { connection_id, host_facts, active_attempts, parked, closing }` updates `runner.connections.heartbeat_expires_at` in one Postgres write.
+One `Up::Heartbeat` covers all active attempts on a host.
+The runner sends its connection ID, host facts, active attempts, parked sandboxes and shutdown status.
+The daemon extends `runner.connections.heartbeat_expires_at` once per connection, without updating individual runs or threads.
 
-That single write covers every active run on the host, with zero mid-run updates on `loops.runs` or `loops.threads`.
-The daemon replies with `Down::HeartbeatAck { heartbeat_expires_at, cancel_attempts }`, carrying any Stop, task-deadline, or balance-exhaustion cancellations.
+`Down::HeartbeatAck` returns the new deadline, current policy and attempts to cancel.
+Check `cancel_attempts` after a stop request, a task deadline or a depleted balance.
 
-Mid-run model usage is separate from heartbeats. After each model call, the runner sends `Up::UsageReport { attempt_id, fencing_token, seq, lines }`. The daemon confirms durability with `Down::UsageAck { attempt_id, recorded_through }`.
+The runner reports model usage separately.
+After each model call, `Up::UsageReport` identifies the attempt, fencing token and highest sequence number in the batch.
+The `recorded_through` field in the `Down::UsageAck` response tells the runner which requests the daemon has saved.
 
 When a new message arrives in `loops.active_turns` for an active thread, the daemon pushes `Down::InboxReady { lane_id }`. The runner folds that input at its next safe boundary.
 
@@ -114,7 +121,7 @@ When a task saves a repository base, the daemon pushes `Down::BaseReady` to runn
 |---|---|---|
 | Host heartbeat cadence | 15 seconds by default (`[runner.health] heartbeat_interval_seconds`) | Sends `Up::Heartbeat` renewing the single `runner.connections` heartbeat; each answer has a 5-second deadline |
 | Host heartbeat Time-to-Live (TTL) | 45 seconds by default (`[runner.run] ttl_seconds`) | Covers heartbeat cadence (15 s), answer (5 s), reconnect budget (7 s), and renewal slack (`15 s < 45 s - 9 s`) |
-| Self-fence margin | 9 seconds (`HEARTBEAT_SELF_FENCE_MARGIN`) | The runner stops all local sandboxes before `heartbeat_expires_at - 9 s`, ahead of daemon reap |
+| Self-fence margin | 9 seconds (`HEARTBEAT_SELF_FENCE_MARGIN`) | At `heartbeat_expires_at - 9 s`, the runner starts shutting down local sandboxes. |
 | Silence | Two heartbeat intervals (30 s) | Closes the connection |
 | Offline | 135 seconds (3 × `ttl_seconds`) | Three host-heartbeat TTL windows of silence; the host reads `offline` |
 | Reconnect budget | 7 seconds (`STREAM_RECOVERY_BUDGET`) | HTTP/3 setup 2 seconds, HTTP/2 setup 2 seconds, opening and rebuild 3 seconds |
@@ -122,21 +129,24 @@ When a task saves a repository base, the daemon pushes `Down::BaseReady` to runn
 
 [Runner timing](../../rustd/crates/daemon/afd_runner/src/timing/mod.rs) and [shared timing constants](../../rustd/crates/foundation/af_core/src/timing/mod.rs) check these relationships at compile time.
 
-Credit enforcement uses fail-closed `LedgerBiller` balance checks (`balance_nanos > 0`) at start and synchronous `billing.usage_events_settle()` debiting ([billing](./billing.md)). Mid-run exhaustion on `Up::UsageReport` triggers immediate `Down::Cancel`.
+For a platform key, the daemon [checks available credit](billing.md#how-a-run-is-charged) before starting the run.
+A self-managed key skips that check.
+If a usage report leaves too little credit for a platform run, the daemon sends `Down::Cancel`.
 
-A durable task's run is never permitted past its task deadline; `Down::HeartbeatAck.cancel_attempts` cancels expired tasks promptly.
+The self-fence margin leaves time for sandbox cleanup before another host can take over.
 
-The runner self-fences all local sandboxes nine seconds before its last confirmed `heartbeat_expires_at`. That leaves time to stop sandboxes and reap their processes before another host can claim the lane.
-
-If a host dies silently (for example, `SIGKILL`), `TimerDispatcher` bulk-reaps every active `loops.runs` row on that expired `active_connection_id`. It writes bounded runtime events stamped with `billed_at`, sets `ready_at` on affected `loops.threads`, and broadcasts wakes (`agentsfleet_connection_reaps_total`).
+If a host dies, `TimerDispatcher` expires the active runs on that connection.
+It records runtime charges, sets `ready_at` on the affected threads and wakes the scheduler.
+Check `agentsfleet_connection_reaps_total` for these recoveries.
 
 ### Reconnect, ownership and drain
 
-On a transient network blip within `STREAM_RECOVERY_BUDGET` (7 seconds), the runner reconnects presenting its existing `connection_id` in `Hello`.
-The daemon reuses that `runner.connections` row in place so live attempts retain their `active_connection_id` without false reap.
+After a short outage, the runner includes its existing `connection_id` in `Hello`.
+If it reconnects within the [recovery budget](#host-connection-heartbeat-and-streaming-usage), the daemon reuses the connection record.
+Active attempts keep their owner.
 
 A clean restart omits `connection_id`.
-When a new connection replaces the old one, the daemon expires the previous connection's attempts and closes its socket with `UZ-RUN-021`.
+The daemon expires the previous connection's attempts and closes its socket with `UZ-RUN-021`.
 
 Both [expiry](../../rustd/crates/daemon/afd_runner/src/connections/reap_expired.sql) and [restart](../../rustd/crates/daemon/afd_runner/src/connections/reap_superseded.sql) find threads through two links.
 A thread can still point to the old connection, or an active run on that connection can name the thread.
@@ -156,7 +166,8 @@ If a worker stays busy after a run ends, check whether the daemon acknowledged t
 
 Postgres stores results, acknowledgements and billing records. Retrying after a lost acknowledgement adds no second charge.
 
-At shutdown, the runner allows 35 seconds for accepted work and result delivery. Workers have five more seconds to clean up before the runner cancels them.
+On normal shutdown, the runner allows [255 seconds](../../rustd/crates/runner/afr_supervisor/src/shutdown.rs) to finish accepted work and deliver results.
+It then signals workers to stop and allows [five seconds](../../rustd/crates/runner/afr_tools/src/lib.rs) for cleanup before aborting any remaining workers.
 
 ### Run payload and fenced verbs
 
@@ -164,7 +175,11 @@ Every `Down::Run` carries one turn of a fleet's thread. Its payload holds the fl
 
 When `inputs_waiting` is true, the runner checks for later messages to include before its first model call. A false value lets it skip that request.
 
-Current-turn uploads arrive in `RunPayload.uploads`, and earlier-turn uploads arrive in each history turn's `Turn.uploads`. Each entry carries `id`, `name`, `media_type`, `size_bytes`, `sha256` and an optional signed HTTPS download `url` valid for the 15-minute restore transfer window (`FS11`) plus one hour (`FETCH_WINDOW`, `FS12`). When link signing fails, the daemon omits `url` rather than failing the assignment.
+The runner finds new files in `RunPayload.uploads` and earlier files in each history turn's `Turn.uploads`.
+Each entry includes `id`, `name`, `media_type`, `size_bytes` and `sha256`.
+The optional signed HTTPS download `url` lasts 75 minutes, covering the 15-minute restore window plus one hour (`FS11`, `FS12`).
+
+If signing fails, the daemon omits `url` and still sends the assignment.
 
 The runner downloads each missing file under the 20 MiB ceiling and checks its exact byte length and Secure Hash Algorithm 256-bit (SHA-256) digest.
 It skips files already present in the sandbox at matching size and writes missing files to `/workspace/.agentsfleet/uploads/<upload_id>/<name>`.
@@ -176,7 +191,22 @@ The runner makes every model call.
 
 A fencing token identifies the current assignment. The runner uses it to read and save [compacted chat context](context_lifecycle.md) on the work stream.
 
-Some [API operations](api_resources.md) still use HTTP under `/v1/runners/me/runs/{run_id}`. The daemon checks the run's token for access requests, trigger changes, task bindings and full tool records.
+For [HTTP calls](api_resources.md) under `/v1/runners/me/runs/{run_id}`, the daemon checks the run's fencing token.
+These calls include access requests, trigger changes, task bindings and tool records.
+
+To contact another fleet in the same workspace, the runner sends [`POST /steers`](../../rustd/crates/protocol/af_wire/src/steer_verb/mod.rs) under that run URL.
+The request requires `fencing_token`, `fleet_id`, `text` and `intent`.
+Valid intents are `request`, `question`, `result`, `blocker` and `acknowledgment`.
+
+Check `disposition` in the HTTP 202 response to see whether the recipient has work.
+
+| Disposition | Effect |
+|---|---|
+| `admitted` | `turn_id` identifies the recipient's turn. If `replayed` is true, the daemon returned an existing turn. |
+| `acknowledged` | The sender confirmed receipt. The daemon sent nothing to the recipient. |
+| `unchanged` | The daemon recognized a repeated exchange and skipped delivery. |
+
+Only `admitted` includes `turn_id` and `replayed`.
 
 A completed chat reports [generated files](../designs/workspace-file-delivery.md) by slot, producing call, reference, size and SHA-256.
 After settlement, the runner uses `POST /artifacts` under the same run URL to probe, append or interrupt a transfer.
@@ -187,7 +217,7 @@ A retry sends the original snapshot. A refusal leaves the text reply intact.
 
 A run sends one `POST /searches` or `POST /extracts` under that same run URL for each web tool call. Both carry `fencing_token` and `call_number`. Only a public fleet may use them.
 
-The daemon has a 12-second budget across all attempts. Each physical vendor dispatch first commits a reservation in `loops.run_web_calls`, for the run, call, vendor and operation. A search that falls back from Parallel to Exa reserves each call separately.
+The daemon has a 12-second budget across all attempts. Before each provider request, the daemon saves the run, call, provider and operation in `loops.run_web_calls`. A search that falls back from Parallel to Exa reserves each call separately.
 
 If the response goes missing, the runner cannot tell whether the call succeeded and skips the retry. A crash after reservation can count a call the daemon never sent. Reservations limit attempts and add no customer charge.
 

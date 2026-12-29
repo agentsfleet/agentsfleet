@@ -6,11 +6,9 @@
   <img src="branding/agentsfleet-light.svg" width="220" alt="agentsfleet" />
 </picture>
 
-# Give your fleet a recurring job
+# `agentsfleet`
 
 <img src="rustd/guffbolt/assets/guffy.webp" width="176" height="176" alt="Guffy, the ivory bird with mint wings and a headset." />
-
-Meet Guffy, your fleet coordinator. In the [release demo](https://agentsfleet.net/#how-it-works), Guffy asks one agent to fix a failed export and another to test it.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/agentsfleet/agentsfleet/test.yml?branch=main&label=CI&logo=github&logoColor=white)](https://github.com/agentsfleet/agentsfleet/actions/workflows/test.yml?query=branch%3Amain)
 [![Docs](https://img.shields.io/badge/Docs-agentsfleet.net-B8F0CE?labelColor=151716&logo=gitbook&logoColor=B8F0CE)](https://docs.agentsfleet.net)
@@ -18,24 +16,33 @@ Meet Guffy, your fleet coordinator. In the [release demo](https://agentsfleet.ne
 
 </div>
 
-**agentsfleet** is an open-source runtime for personal agents. Give a fleet an ongoing job in chat.
+`agentsfleet` is an open-source runtime for agents. A message, schedule or app event can start work.
+Each **fleet** is one agent with its own chat, instructions and permissions.
 
-A message, schedule, or connected app can start work. Follow the results in the same conversation, where the fleet keeps its history and instructions.
-You control its tools and can use the platform model or connect your own model provider.
+In the [release demo](https://agentsfleet.net/#how-it-works), Guffy asks one agent to fix a failed export and another to test the fix.
+You can close the dashboard while the work runs and return to the same chat for the results.
 
-## Quick start
+## Start a fleet
 
-[Try agentsfleet](https://accounts.agentsfleet.net/waitlist) · [Create a fleet in the dashboard](https://docs.agentsfleet.net/quickstart) · [Open the dashboard](https://app.agentsfleet.net)
+If you don’t have an account yet, [request access](https://accounts.agentsfleet.net/waitlist).
 
-[Read the docs as Markdown](https://docs.agentsfleet.net/llms.txt) · [Send work through the API](https://docs.agentsfleet.net/api-reference/introduction)
+1. [Open the dashboard](https://app.agentsfleet.net) and choose **New fleet** in your workspace.
+2. Keep the default model or [use your own provider](https://docs.agentsfleet.net/fleets/model-providers).
+3. Send “Maya will finish the welcome email tomorrow. Who owns the next step?” Your first message creates the fleet.
+4. Check that the reply names Maya.
+5. Ask “When is it due?” in the same chat.
 
-## Built with
+Try the [full example](https://docs.agentsfleet.net/quickstart).
+For recurring work, [set up a GitHub trigger](https://docs.agentsfleet.net/tutorials/github-pr-reviewer) so the fleet reviews new pull requests.
 
-The runner uses [`guffbolt`](rustd/guffbolt/README.md), our open-source Rust agent harness, for each fleet turn. It calls the model and sends back any tool results. Local tools run in a Firecracker microVM.
+## How a message becomes a reply
 
-[`guffbolt-ai`](rustd/guffbolt-ai/README.md) connects the harness to your model provider and streams the reply.
+`agentsfleetd` saves the message in Postgres and assigns the work to a runner.
+The runner uses [`guffbolt`](rustd/guffbolt/README.md) to call the model, run permitted tools and return their results to the model.
+Local commands run in a Firecracker microVM.
 
-[Runner architecture](docs/architecture/runner_execution.md)
+[`guffbolt-ai`](rustd/guffbolt-ai/README.md) speaks the model provider's API and streams the reply.
+[Trace a run](docs/architecture/run_flow.md) or [inspect the runner](docs/architecture/runner_execution.md).
 
 ## What's in this repo
 
@@ -48,9 +55,11 @@ The runner uses [`guffbolt`](rustd/guffbolt/README.md), our open-source Rust age
 
 [Start the dashboard locally](docs/development.md#run-the-dashboard-locally) · [Run the test suites](docs/development.md#test-lanes-what-the-names-mean) · [Coverage reports](https://codecov.io/gh/agentsfleet/agentsfleet)
 
-## CLI
+## Clients and API
 
 [Install the command-line client](https://docs.agentsfleet.net/cli/install) · [Command reference](https://docs.agentsfleet.net/cli/agentsfleet) · [Use a local daemon](docs/development.md#point-the-cli-at-your-worktree)
+
+[Send work through the API](https://docs.agentsfleet.net/api-reference/introduction) · [Read the docs as Markdown](https://docs.agentsfleet.net/llms.txt)
 
 ## Contributing
 

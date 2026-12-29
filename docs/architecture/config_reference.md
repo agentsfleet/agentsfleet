@@ -1,23 +1,19 @@
 ---
 type: reference
 audience: operator
-verified: 2026-12-28
+verified: 2026-12-29
 executable: false
 ---
 
-# Configuration reference: every setting and every limit
+# Daemon and runner configuration
 
-> If requests slow down or fail under load, start with [Tuning for performance](#tuning-for-performance).
-> For the rest of the architecture, see [`README.md`](./README.md).
+For slow requests or failures under load, start with [Tuning for performance](#tuning-for-performance).
+If a setting stops the service from starting, check [Boot checks](#boot-checks) and [Precedence](#precedence).
 
 ## What it is
 
-This page is the one place that states every limit in `agentsfleet` and every key of its two configuration files.
-A limit is a number that can refuse, cut, end, expire or drop something a person, a fleet or an app does.
-If a number does one of those and is not here, treat that as a defect.
-
-The daemon, `agentsfleetd`, and the runner, `agentsfleet-runner`, each read one TOML file.
-You can omit any key, and both programs then use the default this page states.
+`agentsfleetd` and `agentsfleet-runner` each accept an optional configuration file in Tom’s Obvious, Minimal Language (TOML).
+The tables give the default for each setting and show which limits come from code, a provider or a deployment.
 
 | Name on this page | File named by | Parser |
 |---|---|---|
@@ -37,21 +33,12 @@ max_connections = 10
 
 ## Why it exists
 
-A limit stays in the code when a provider, a transport, the operating system or Postgres forces it.
-It also stays when Indy, the owner, named its number.
-A row whose cause reads "nothing" is an exception to question, and it says why it is still here.
+A limit can reject a request, cut a response short or end a run.
+Use the **What forces it** column to check whether you can change it safely.
 
-[The limits plan](../v2/reviews/limits-plan.md) records what was removed on Dec 25, 2026, and why.
-
-A check keeps this page true.
-In the code, the comment above a limit names its row, as `// limit: DT01`.
-`bun scripts/checks/limits.ts`, which `make lint-source` runs, writes the last column of these tables from those comments.
-
-It fails when a limit has no row, when a row has no limit, or when a row says another number than the code holds.
-Run it with `--write` after you change a number, then correct the row's own words.
-
-Both programs use tested defaults when you omit the file, so change only what your deployment needs.
-They reject invalid values at startup, so a typo cannot silently change a limit.
+`make lint-source` checks the tables against comments such as `// limit: DT01` in the code.
+The check reports missing rows, unused rows and mismatched values.
+After changing a constant, run `bun scripts/checks/limits.ts --write` to refresh the **Source** column, then check the row’s explanation.
 
 ## How to read it
 
@@ -64,9 +51,9 @@ They reject invalid values at startup, so a typo cannot silently change a limit.
 - **Row** names one limit. The check cannot read a row that starts with `EX` or `DP`. An outside company, the model library or a deployment file sets that limit.
 - **Value** is the default in code. Where a deployment sets another number, the cell says so.
 - **Set with** says "1 up" when a key accepts any whole number from 1.
-- **What forces it** names the outside cause, or Indy and the date of the decision. The word "nothing" opens every row that no cause forces, followed by why the limit is kept.
+- **What forces it** names an external constraint or records the decision behind the value. “Nothing” means the row explains a discretionary limit.
 - **When you meet it** says what happens and what you read.
-- **Source** gives each constant that decides the limit, its value and its file. The check writes it; edit the code instead. Each crate sits at `rustd/crates/<layer>/<crate>/`; `guffbolt` and `guffbolt-ai` sit in `rustd/`.
+- **Source** gives each constant that decides the limit, its value and its file. The check generates this column from code. Each crate sits at `rustd/crates/<layer>/<crate>/`; `guffbolt` and `guffbolt-ai` sit in `rustd/`.
 
 MCP is the Model Context Protocol, through which a server outside `agentsfleet` lends a fleet its tools.
 NATS is the message bus that wakes daemons and carries live activity.

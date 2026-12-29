@@ -1,22 +1,22 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
-# Releases: build once, ship the same bytes
+# How a tested build reaches production
 
-A release tag points to a different commit than the one you tested. Can you still ship it?
-
-Yes, when both commits hold the same files. A release is keyed by the source tree, so it finds the build that was tested and ships those bytes. It never recompiles.
+A release tag can point to a different commit than the one you tested.
+The release workflow checks the Git tree ID. It needs a successful development build for that exact tree.
 
 ## What it is
 
-A pull request builds the release files once: the amd64 daemon, runner and guest agent. That same build produces the daemon runtime image, the toolbox and the guest boot files.
+The pull request builds the Linux amd64 daemon, runner and guest agent, plus the runtime image, toolbox and guest boot files.
+After merge, the development workflow deploys those files. Production reuses them after the development checks pass.
 
-After merge, development deploys those files and runs every gate.
-When you tag a release, the release workflow ships the files development passed, unchanged.
+> [!IMPORTANT]
+> Upgrade the daemon and runners together. They must agree on [the runner protocol](runner_protocol.md#opening-and-protocol-version) before a runner can accept work.
 
 The command-line package follows a separate path.
 The release workflow builds `@agentsfleet/cli` and publishes new versions under `next`.
@@ -59,10 +59,11 @@ Shipping the same files lets you trace a production failure back to the exact bu
 | `release.yml` | `prepare-artifacts`, `push-ghcr`, `create-release` and the deploy jobs | Downloads `release-dev-<tree>`, rescans, tags the image development ran and publishes the same files |
 
 All native builds use the pinned musl builder with the `dist` profile.
-The build packs `agentsfleet-guest` inside `guest.cpio`. It ships only inside that image.
+The build packages `agentsfleet-guest` inside `guest.cpio`.
 
 The build saves the `linux/amd64` runtime image. Development pushes it and records the digest in `images.json`.
-Production tags that same digest; the step fails if the tag resolves to any other.
+
+Production tags that digest. The step fails if the tag resolves to a different digest.
 
 The composite actions `build-toolbox`, `toolbox-tools`, `scan-toolbox` and `sign-toolbox` under `.github/actions/` build, scan and sign the toolbox.
 Scanning fails on a fixable critical vulnerability (`--only-fixed --fail-on critical`).
@@ -73,9 +74,9 @@ Signing loads credentials only in trusted development and checks the key matches
 Pull request jobs can read the repository. They cannot write to the registry or use signing credentials.
 
 A step finds its files by name, `release-<tree>` or `release-dev-<tree>`, where the tree is the checkout's own source tree.
-It takes them only from a successful run of `test.yml` or `deploy-dev.yml` in this repository, never from a fork
+It accepts files only from a successful run of `test.yml` or `deploy-dev.yml` in this repository
 ([`dawidd6/action-download-artifact`](https://github.com/dawidd6/action-download-artifact) with its default `allow_forks: false`).
-GitHub can give the test merge and the final merge different commit IDs; the same tree means the same files.
+The test merge and final merge can have different commit IDs even when their Git trees match.
 
 `release-dev-<tree>` exists only when `qualify-release` ran, and it runs only when every development gate passed.
 That upload is the qualification the release requires.
@@ -86,21 +87,25 @@ The health response and the runner report the commit the binaries were built at.
 ### What users can check
 
 The release attests every archive, toolbox file and guest boot file it publishes.
-To check a download, run `gh attestation verify <file> -R agentsfleet/agentsfleet`.
+Replace `<FILE>` with the path to your download and run `gh attestation verify <FILE> -R agentsfleet/agentsfleet`.
 
 ### When promotion stops
 
 Promotion stops if no successful run holds files for this tree, or they have expired.
-A skipped or failed development gate leaves no `release-dev-<tree>`, so the release stops.
-A new fixable critical vulnerability in the rescan blocks the release.
+A successful deployment alone does not qualify the build.
+
+For example, setting `DEV_RUNNER_READY=false` lets you deploy the control plane during setup but skips runner deployment.
+Skipping the runner alone prevents `qualify-release` from uploading `release-dev-<tree>`, even if the dashboard, verification and acceptance checks pass.
+
+The rescan also blocks release if it finds a critical vulnerability with a fix.
 
 1. Open the first failed job. If merging would change the tested files, update the pull request against `main` first.
 2. Run all of `test.yml` on the intended trusted branch or tag. Retrying only failed jobs can leave an old build in place.
-3. Run `deploy-dev.yml` on the same source tree. Wait for `qualify-release` to pass before tagging the release.
+3. Run `deploy-dev.yml` on the same source tree. Check that `qualify-release` passed and the entire workflow succeeded.
+4. Use the tag `v<VERSION>`, replacing `<VERSION>` with the value in the repository’s [`VERSION` file](../../VERSION). A mismatch stops the release.
 
 ## Limits
 
-- **Pull requests are slower.** Optimized builds for every shipped platform take longer than a single debug build.
 - **Release files expire.** After 90 days, build again and run the development checks again.
 - Unit, coverage and kernel tests compile their own copies. The build-once guarantee covers the release files.
 

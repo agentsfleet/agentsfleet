@@ -1,19 +1,18 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-26
+verified: 2026-12-29
 executable: false
 ---
 
 # Data flow
 
-You mentioned a fleet in Slack, but the thread has no reply.
-Did the fleet receive the message, finish the work or get stuck sending the answer?
-Follow the turn through three Postgres tables to find out.
+If a Slack thread has no reply, check intake, completion and delivery in that order.
+Each step leaves a separate record in Postgres.
 
 ## What it is
 
-Each input creates a **turn** in `loops.active_turns`.
+Each new input the daemon admits creates a **turn** in `loops.active_turns`.
 A **lane** queues turns for one chat, durable task or subagent.
 Each **attempt** is one run that tries to answer a turn.
 
@@ -23,11 +22,11 @@ For Slack, look for the matching `loops.done_app_turns` row to check delivery.
 
 | Question | Answer |
 |---|---|
-| Where does every input go? | One `loops.active_turns` row, written by one of eleven producers |
+| Where does every input go? | The producer writes a row in `loops.active_turns`. |
 | How is a retried input kept from running twice? | Each row is unique on `(producer, producer_key)`, and a repeat returns the first turn |
-| How many runs can a fleet have at once? | One chat run plus one active run per durable task, each fenced on its own `loops.threads` row |
+| How many runs can a fleet have at once? | One run per lane. A chat, a durable task and a subagent can run at the same time. |
 | What carries the wake-ups? | Core NATS, the message bus; a lost signal costs latency, never work |
-| What happens to a person's message sent while a run is live? | It folds into a live chat run, or starts a chat run while only task runs are live |
+| What happens to a person's message sent while a run is live? | Eligible text can join a live chat run. Attachments and messages addressed to another fleet need a separate run. |
 | What happens when a run asks a person something? | The turn settles `waiting`, and the person's answer writes a new turn |
 | How does an answer reach Slack? | The report writes a `loops.done_app_turns` row, and the outbound worker posts it |
 | Can the live view lose frames? | Yes; the client backfills from the turns list |
@@ -71,8 +70,10 @@ Scheduled crons, agent sleep timers, and on-demand liveness sweeps run through P
 ### Create and recovery
 
 Creating a fleet requires `fleet:write`.
-The request takes the form `POST /v1/workspaces/{workspace_id}/fleets {message, operation_id, model_ref?, name?}`.
-`afd_fleet_lifecycle` writes four rows in order within one transaction.
+Send `POST /v1/workspaces/{workspace_id}/fleets` with a new `operation_id` and a message, files or both.
+You can also set the name, model, [reasoning effort](models.md#choosing-reasoning-effort) and repositories.
+
+For a text request without repositories, `afd_fleet_lifecycle` writes four records in one transaction.
 
 1. The replay receipt, keyed by `operation_id` under `<workspace>:fleet:create:<person>`. It comes first, so two callers with one key create one fleet.
 2. The `fleet.fleets` row, `active`, with its name, its resolved `model_ref`, `http_egress` set to `public` and `package_domains` off.
@@ -85,15 +86,18 @@ The caller receives HTTP 201 with the fleet and `accepted: {turn_id, disposition
 | Call | Answer | Rows written |
 |---|---|---|
 | A first call | 201, `replayed: false` | The receipt, fleet, thread and turn 1 |
-| Same `operation_id` and text | 200, same fleet and turn, `replayed: true` | None |
-| Same `operation_id`, other text | 409 `UZ-FLEET-004` | None |
+| Same caller, `operation_id` and request | 200, same fleet and turn, `replayed: true` | None |
+| Same caller and `operation_id`, changed request | 409 `UZ-FLEET-004` | None |
 | Same `operation_id` after the fleet is deleted | 410 `UZ-FLEET-006` | None |
 | No usable model | 409 `UZ-FLEET-005` | None |
 | A name the workspace already holds | 409 `UZ-AGT-006` | None |
 
-The daemon first checks the wallet when it assigns a run.
-An empty wallet blocks the turn with `balance_exhausted` and leaves the fleet `active`.
-If the daemon stops after the commit, the next daemon finds the queued turn at startup.
+When retrying, keep the original files, model, effort and repository choices.
+If you change the request, use a new operation ID. Check for the original fleet first if you lost the receipt.
+
+For platform models, the daemon [checks the balance](billing.md#when-the-balance-runs-out) at assignment.
+Insufficient credit blocks the turn with `balance_exhausted` and leaves the fleet `active`.
+If the daemon stops after the commit, another daemon can still find the queued turn.
 
 To archive a fleet, use `PATCH` with `{status: "archived"}`, the current `If-Match` tag and `fleet:write`.
 A stale tag returns HTTP 412.
@@ -217,7 +221,8 @@ It can take a person's text, an eligible Slack mention or a task stop report.
 It skips task continuations.
 
 The run stops taking extra input at the first message that needs a separate run.
-That includes a chat message carrying uploaded files (`request_json ? 'uploads'`), a webhook, a scheduled event or an answer on a card.
+Messages with `uploads` or `reply_to_fleet_id` in `request_json` need a separate run.
+Webhooks, scheduled events and answers on cards do too.
 
 On multipart `POST …/fleets` or `POST …/fleets/{fleet_id}/messages`, the daemon verifies each file's media type and Secure Hash Algorithm 256-bit (SHA-256) digest.
 It writes raw bytes create-only over Transport Layer Security (TLS) into the private Cloudflare R2 bucket using Server-Side Encryption (SSE-S3) behind `fleet.uploads`.
@@ -253,7 +258,7 @@ That turn stays closed too.
 
 ### Outbound deliveries
 
-The report writes a `loops.done_app_turns` row only when the turn carries a reply destination.
+For an external reply, such as a Slack post, the report writes a `loops.done_app_turns` row.
 The row is unique on `(fleet_id, turn_id)`, so a replayed report owes one delivery.
 
 The outbound worker claims deliveries in order within each `(provider, workspace_id)` pair.

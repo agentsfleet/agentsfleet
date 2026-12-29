@@ -1,21 +1,21 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-23
+verified: 2026-12-29
 executable: false
 ---
 
-# Web app: how the dashboard is built
+# How the dashboard loads and updates a fleet
 
-> When you add a dashboard feature, decide where the server reads data and which parts need browser interaction.
-> Find related services in [`README.md`](./README.md) and dashboard routes in [API resources](./api_resources.md).
+Start with [the browser’s API routes](#how-the-browser-reaches-the-api) to trace a request.
+For a missing reply, check [the stream](#the-chat-stream-in-the-browser) and [how the browser reconnects](#sending-and-reconnecting).
 
 ## What it is
 
 The dashboard uses the Next.js App Router in `ui/packages/app`.
 Server Components and Server-Sent Events (SSE) handlers resolve tokens on the server.
 
-Canonical dashboard origins call eleven declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts`.
+On the configured dashboard origin, `lib/auth/browser-api.ts` sends selected requests directly to `agentsfleetd` using cross-origin resource sharing (CORS).
 These include `WorkspaceRoute::Fleets` for direct fleet creation and direct HTTP/3 SSE on `FleetRoute::TurnsStream`.
 
 All dashboard components stay free of bearer tokens, enforced by `app-client-credential.yml`.
@@ -29,8 +29,8 @@ Each fleet has one conversation, which starts when you send your first message o
 | Backend address | The app throws an error if `NEXT_PUBLIC_API_URL` is missing | `requireApiOrigin()` in `lib/api/client.ts` |
 | Live chat transport | direct `fetch` SSE over CORS on canonical origins (`FleetRoute::TurnsStream`); `/live/v1/workspaces/{workspaceId}/…` fallback elsewhere | `lib/streaming/chat-connection.ts`, `lib/auth/browser-api.ts`, `app/live/` |
 | Generic proxy | `/backend/:path*` rewrite to the API | `next.config.ts` |
-| Stream lifetime | Renew the stream after 240 seconds. No other clock ends it. | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
-| Chat library | `@assistant-ui/react`, pinned exactly and patched; `@assistant-ui/store`, pinned by an override | `package.json` and the root `package.json` |
+| Stream lifetime | The proxy rotates a stream after 240 seconds. The browser can reconnect earlier if the stream goes silent. | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
+| Chat library | The app pins `@assistant-ui/react`. A workspace override pins `@assistant-ui/store`. | `package.json` and the root `package.json` |
 
 ```text
 ┌────────────────────── SERVER ──────────────────────┐
@@ -46,14 +46,12 @@ Each fleet has one conversation, which starts when you send your first message o
 
 ## Why it exists
 
-Short-lived Clerk JSON Web Token (JWT) reads stay isolated inside `AuthSessionKeeper` and `lib/auth/browser-api.ts`.
-`agentsfleetd` enables strict single-origin CORS with no cookies on only eleven browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
+A direct request skips the Next.js server for frequent operations such as sending a message.
+The daemon allows these requests from the configured dashboard origin and checks the bearer token.
+`AuthSessionKeeper` and `lib/auth/browser-api.ts` keep that token out of components.
 
-This design removes the extra Next.js server hop for interactive mutations, steers and multipart file uploads up to 20 MiB per file.
-Client bundles stay small, and server-side rendering (SSR) frames appear while data loads.
-
-Non-canonical origins (`localhost`, preview deployments) fall back synchronously to same-origin Server Actions and `/live/v1/...` for text-only requests.
-Browser requests carrying files use only the direct API path and never fall back to the `/live` proxy.
+Local and preview builds use same-origin Server Actions and `/live/v1/…` for text requests.
+File uploads always go directly to the API, with a limit of 20 MiB per file.
 
 ## How it behaves
 
@@ -67,9 +65,11 @@ Browser requests carrying files use only the direct API path and never fall back
 | Show predictable changes immediately | Use a Server Action. Add `useOptimistic` when you know the result before the server confirms it. |
 | Reserve `useEffect` for subscriptions | Use effects for streams, timers and observers. Avoid fetching data on mount. |
 
-Each server fetch makes one attempt.
-Pass a signal if the caller needs a deadline.
-A failed send returns an error to the caller, who can [resend the message](#sending-and-reconnecting).
+For a rate-limit response (HTTP `429`), `lib/api/client.ts` can retry once after a delay of up to 60 seconds.
+Only `GET`, `HEAD` and requests with a JSON `operation_id` qualify.
+The caller can pass an abort signal to limit the wait.
+
+When a send fails, the user can [resend the message](#sending-and-reconnecting).
 
 Sections under `Suspense` handle read errors without rejecting the request.
 The dashboard offers a retry so you can tell a failed read from an empty list.
@@ -99,7 +99,8 @@ They attach the session token to each backend request, limit request bodies and 
 File sends bypass `/live` and post one multipart `FormData` request directly to `POST …/fleets` or `POST …/messages` over CORS.
 The separate `/backend` rewrite cannot bypass these checks.
 
-`app/oauth/consent/page.tsx` and `app/oauth/device/page.tsx` render Clerk's OAuth 2.0 consent and RFC 8628 device verification inside the `agentsfleet` facade. They use `@clerk/nextjs`'s `useOAuthConsent` and `useOAuthDeviceVerification` hooks with zero client-side bearer tokens or custom cryptography ([`../AUTH.md`](../AUTH.md)).
+Clerk handles [consent and device sign-in](../AUTH.md) through `app/oauth/consent/page.tsx` and `app/oauth/device/page.tsx`.
+These pages use `useOAuthConsent` and `useOAuthDeviceVerification` from `@clerk/nextjs`.
 
 The workspace owner's account supplies the models and billing details.
 Members can take only the actions their permissions allow.
@@ -109,10 +110,15 @@ Members can take only the actions their permissions allow.
 
 Opening **New fleet** (`/w/{workspaceId}/fleets/new`) shows a message box.
 Choose a suggestion from `public/fleet-starters.json` to fill the box, then edit the text before sending.
-Opening the model picker loads the workspace's model choices.
 
-When you sign in at `/`, the server selects your default workspace and looks up its first fleet.
-The server redirects you to that conversation or to **New fleet** if the workspace has no fleets.
+`useNewFleetModels` loads the workspace’s model choices when the composer mounts.
+The model and [effort pickers](models.md#choosing-reasoning-effort) reuse that list.
+
+When you sign in at `/`, `firstTenantWorkspace` looks for the first workspace you own.
+If you own none, it uses the first workspace you can access.
+
+If the lookup succeeds with an empty list, the dashboard offers **Create workspace**.
+For an existing workspace, the server opens its first fleet or **New fleet** if the workspace has no fleets.
 
 The destination page loads the workspace switcher, balance and invitations.
 The billing page also reads the global model catalog to display model names.
@@ -141,7 +147,10 @@ Schedules require `schedule:read`, triggers and repositories require `fleet:read
 The [fleet client](../../ui/packages/app/lib/api/fleet-client.ts) requests only core memories on each page.
 It shows a pin only when the current fleet wrote the entry.
 
+The **Summary** panel lists repositories under **Sources**.
+Expand **Environment** to see schedules, triggers, access, pinned memories and network settings.
 The lists can refresh after a turn finishes or someone approves a request.
+
 `components/domain/fleet/FleetListSections.tsx` shows each list beside the chat.
 In the routes below, `F` stands for the [fleet's API path](./api_resources.md#what-it-is).
 
@@ -149,10 +158,10 @@ In the routes below, `F` stands for the [fleet's API path](./api_resources.md#wh
 |---|---|---|
 | **Wakes on** | `GET F/schedules` and `GET F/triggers` | remove a schedule or trigger |
 | **Can access** | effective workspace apps, host-bound secrets, and MCP servers from `GET F/access` | **Restrict** sends `POST F/access-restrictions`; **Allow** sends `DELETE F/access-restrictions/{id}` |
-| **Repositories** | checkout repositories from `GET F/repositories` | remove sends `DELETE F/repositories/{id}` |
+| **Sources** | Checkout repositories from `GET F/repositories` | [Choose repositories, edit branches or connect a provider](user_flow.md#access) |
 | **Remembers** | pinned entries from `GET F/memories?category=core` | remove sends `DELETE F/memories/{key}` |
 
-The fleet inherits its workspace's connected apps, host-bound secrets, and enabled MCP servers automatically.
+The fleet inherits connected apps and enabled servers from the account. It inherits host-bound secrets from its workspace.
 If you restrict a resource on a fleet, `request_access` can ask to [restore it](user_flow.md#access).
 
 The chat then shows an access-restore card with **Approve** and **Deny**.
@@ -216,8 +225,11 @@ React creates stream objects during rendering without opening connections.
 Effects start the streams and close them when the identity changes or the component unmounts.
 `useSyncExternalStore` reads immutable snapshots so earlier rows keep their object identity.
 
-The browser groups streaming updates into one update per animation frame.
-Removing the component cancels any queued work.
+`ReplyStreamDecoder` emits the first text and the first answer chunk immediately.
+It flushes any pending reasoning before the answer. For later chunks it adjusts the delay using the time React took to commit the previous update.
+
+Only replies with a linked task subscribe to task updates. A task change can refresh its card without parsing unchanged Markdown in other replies.
+The [browser test](../../ui/packages/app/tests/e2e/fleet-tool-conversation-performance.spec.ts) checks that unrelated rows stay intact through task updates and a streamed follow-up.
 
 When a person's text joins a live chat run, `Sent to the active run` appears below their message until the run answers it.
 The label comes from `lib/streaming/fleet-stream-row.ts`.
@@ -247,7 +259,7 @@ Dismissing a message leaves a record so another tab cannot bring it back.
 
 | Timer | Value | Source |
 |---|---|---|
-| Silence before the browser treats an open or connecting stream as lost | 45 s, or three missed 15 s keep-alives | `stream-recovery-window.ts` |
+| Silence before the browser treats an open or connecting stream as lost | Initially 45 s, then three times the server’s keep-alive interval | `stream-recovery-window.ts` |
 | Delay before showing a lost connection | 25 s for a stable connection. A connection becomes stable after 30 s of frames. | `stream-recovery-window.ts` |
 | Fast reconnects | 5 attempts. The delay starts at 1 s and doubles up to 15 s, with some random variation. | `fleet-stream-reconnect.ts` |
 | Retry after the fast attempts | every 30 s, shown as not live | `fleet-stream-reconnect.ts` |
@@ -272,10 +284,9 @@ If the server returns 404, 409, 412 or 428, `lib/api/tasks.ts` reports that the 
 ## Limits
 
 - **Different routes use different checks.** Only chat uses the checks in `/live`. Other dashboard reads use Server Actions or the `/backend` rewrite.
-- **Some components still need changes.** Most components still carry `"use client"`, and only `SecretsList` uses `useOptimistic`.
 - **A compromised page can still ask Clerk for a token.** Keeping tokens out of app state cannot prevent this. Content security policy and subresource integrity offer separate protections.
 - **Browser timing stays local.** The app keeps `agentsfleet.chat.submit_to_first_visible` in the browser.
-- **Chat uses a patched library.** When upgrading `@assistant-ui`, keep the Bun patches and browser checks for folding, resizing and scrolling through history.
+- **Chat upgrades.** When upgrading `@assistant-ui/react`, test folded messages, task updates, resizing and scrolling through saved history.
 
 ## Related pages
 

@@ -1,25 +1,24 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-29
 executable: false
 ---
 
 # Runner fleet
 
-> Read this when a turn waits for a runner, a host stops reporting, or you need to change a runner's policy.
-> See [the index](./README.md), [runner stream](./runner_protocol.md) and [sandbox](./runner_execution.md).
+If a turn stays queued, check the runner's [health](#runner-state), [capacity](#capacity-and-parked-sandboxes) and [eligibility](#placement) for that fleet.
 
 ## What it is
 
-The daemon, `agentsfleetd`, assigns each turn to a host process called `agentsfleet-runner`. If a turn stays queued, check the runner's health, capacity and eligibility for that fleet.
+The daemon, `agentsfleetd`, assigns work to a host process called `agentsfleet-runner`.
 
 | Question | Answer |
 |---|---|
 | What a runner holds | A runner token (`agt_r`), its assigned policy and the runs it is working on |
 | What it never holds | A Postgres, NATS or vault credential |
-| How it gets work | The daemon pushes runs over one stream ([runner protocol](runner_protocol.md)) |
-| Where its policy comes from | The daemon's runner row, sent on every heartbeat reply |
+| How it gets work | The daemon sends runs over one connection ([runner protocol](runner_protocol.md)) |
+| Where its policy comes from | The daemon sends policy changes and includes the current policy in heartbeat replies |
 | What stops a stale runner | A fencing token that rises with every assignment |
 | What happens when it dies | Its heartbeat expires and another runner takes the turn |
 
@@ -41,13 +40,13 @@ A [lane](thread_model.md#loopsthreads-and-runnerparks) holds work that must run 
 
 Runners host code from different tenants. The platform keeps datastore credentials off those hosts, so a compromised runner cannot connect directly to Postgres, NATS or the vault.
 
-Runners are replaceable. Correctness never waits on one runner being alive; any eligible runner can take the next turn.
+When a runner stops reporting, another eligible host can take over after the assignment expires.
 
-Two independent layers guard the runner tables (`runner.runners`, `loops.runs`, `loops.threads`):
+Two checks govern changes to `runner.runners`, `loops.runs` and `loops.threads`.
 
 | Layer | Mechanism | Answers |
 |---|---|---|
-| Application authorization | Token scopes such as `runner:register` | Which caller may enrol or manage runners |
+| Application authorization | Token scopes such as `runner:register` | Which caller may enroll or manage runners |
 | Datastore identity | The `api_runtime` Postgres role | Which process writes the rows |
 
 The daemon writes every `runner.*` row for the runner. Postgres has no `runner_runtime` role because runners never connect to it.
@@ -91,7 +90,11 @@ Labels guide placement and grant no access. A platform administrator can cordon,
 
 ### Assigned policy and capability
 
-The daemon stores the sandbox tier, network policy, registry allowlist, worker count and durable-task switch on the runner row. An operator can change them with `agentsfleet platform runners update --policy`. The next heartbeat reply delivers the current policy.
+The daemon stores the sandbox tier, network policy, registry allowlist, worker count and durable-task switch on the runner row.
+An operator can change them with `agentsfleet platform runners update --policy`.
+
+The daemon sends the updated policy over the [runner connection](runner_protocol.md#opening-and-protocol-version).
+Heartbeat replies also include the current policy.
 
 At startup, the runner checks its Linux control groups (cgroups), `/dev/kvm`, the toolbox filesystem and outbound network controls. Every heartbeat sends a [capability report](../../rustd/crates/protocol/af_wire/src/runner/capability.rs) with `engine: firecracker` and `isolation: hardware_vm`. Until the first report, the daemon [sets `degraded_reason`](../../rustd/crates/daemon/afd_runner/src/reconcile.rs).
 
@@ -166,7 +169,7 @@ Memory or disk limits can stop new assignments even when workers are free.
 
 If `worker_count` falls below the number of live runs, the daemon stops new assignments until active runs finish. See [Concurrency](concurrency.md) for lock order.
 
-A successful chat run can leave a [parked sandbox](runner_execution.md#workspace-between-runs) for the fleet's next run.
+A chat run that completes or goes to sleep can leave a [parked sandbox](runner_execution.md#workspace-between-runs) for the fleet's next run.
 Once the daemon accepts the report, `[runner.sandboxes] max_idle_park_seconds` limits the wait to 600 seconds by default.
 Durable tasks restore their own workspaces from checkpoints.
 
@@ -190,7 +193,8 @@ During [recovery](#recovery-after-a-lost-wake), the daemon takes the oldest elig
 
 For a skipped fleet, check that the runner's labels include every `required_tags` entry. Under the host lock, the daemon rechecks tenant ownership, cordon state and capacity.
 
-The `loops.active_turns` queue owns the work; the wake hint only orders candidates ([datastore design](datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue)).
+A wake notification changes which lane the daemon checks first.
+The [Postgres queue](datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue) keeps the work even if the notification goes missing.
 
 ### Failure recovery model
 
@@ -201,13 +205,15 @@ Each assignment increases the lane's fencing token, a number that identifies the
 | Runner dies mid-run | A later assignment takes the unsettled turn after the 45-second heartbeat TTL expires | The turn's fence rises; the old runner cannot write |
 | A turn's runs keep lapsing | After three runs (`CH10`), the next assignment ends the turn as `fleet_error` with `run_expired` | The same transaction settles the turn, so the fleet's next turn can run |
 | Wake notification lost | [The turn waits for the next event](datastore_scaling.md#when-a-signal-is-lost) | The turn is already committed in Postgres |
-| The issue refuses an assigned run for a full host, a lapsed assignment or a moved placement choice | The release rings the fleet's wake, so the turn is the next pass's hint | `run_assignment_lost` names the guard as `reason`, with the host's census on a refused insert |
+| The host filled up, the assignment expired or placement changed before the run started | The daemon releases the assignment and asks the scheduler to check this fleet again | Check `reason` in `run_assignment_lost`. A failed insert also records host capacity. |
 | Report fails before commit | The runner retries the report | The daemon retains any model usage it already acknowledged |
 | Report answer lost | The runner retries and gets the stored outcome | A repeated report adds no usage |
 | Sandbox build fails | The turn keeps going; sandbox calls answer `sandbox_unavailable` | Nothing runs outside a sandbox |
 | Admission check fails | The run reports `fleet_error` as `startup_posture` before the turn runs | Egress and checkout plans are checked first |
 
-Every attempt counts toward the default three-run limit, regardless of how it ended. Durable tasks can retry while the payer has credit.
+Every chat attempt counts toward the default three-run limit, regardless of how it ended.
+[Durable tasks](durable_tasks.md#recovery-after-worker-loss) follow their own recovery rules.
+Runs that use a platform key also need [enough credit](billing.md#how-a-run-is-charged) to start.
 
 The replacement restores the turn's latest checkpoint when resume is on ([checkpoints](checkpoints.md)). The [runner protocol](runner_protocol.md#host-connection-heartbeat-and-streaming-usage) owns the heartbeat timing.
 
@@ -215,7 +221,9 @@ The replacement restores the turn's latest checkpoint when resume is on ([checkp
 
 The daemon [checks for missed work](datastore_scaling.md#when-a-signal-is-lost) in response to events. A message bus gap, lag or unreadable notification triggers a recovery pass. Opening or losing a wake subscription also triggers a pass.
 
-If a connection ends without a replacement, the gateway schedules one pass at the latest deadline among its live runs. At startup, the gateway schedules one pass at the latest outstanding deadline.
+When a connection ends with active runs, the [gateway](../../rustd/crates/daemon/afd_gateway/src/connection/departure/mod.rs) schedules recovery at the earliest run or connection deadline.
+At startup, it checks the [earliest future run deadline](../../rustd/crates/daemon/afd_gateway/src/scheduler/lapse/select_outstanding_run_expiry.sql).
+Opening the wake subscription covers runs that already expired.
 
 ```text
 recovery wake -> scheduler/recovery/drain.rs
@@ -231,7 +239,9 @@ The gateway can make eight recovery assignments at once by default (`[runner.sch
 
 ### Fleet configuration freshness
 
-For every run, the daemon [builds the policy](../../rustd/crates/daemon/afd_fleet/src/policy/build/mod.rs) from `fleet.fleets` and the fleet's approved grants. Every replica sees edits on the next run without a reload. A run in progress keeps its original policy.
+The daemon [builds each run's policy](../../rustd/crates/daemon/afd_fleet/src/policy/build/mod.rs) from fleet settings, workspace access and fleet restrictions.
+Changes apply to the next assignment on any replica.
+A run in progress keeps its original policy.
 
 ### Run history
 
@@ -243,7 +253,7 @@ In the dashboard, **Runs** shows one row per run. **Activity** shows lifecycle e
 
 ## Limits
 
-- The scheduler places one kind of work by label. It has no autoscaling, fairness rules, priority lanes or preemption.
+- Labels narrow the set of eligible hosts. The scheduler cannot add hosts or interrupt a live run to make room for another.
 - Before maintenance, let active runs finish and confirm that the daemon accepted their results. Both cordon and drain can interrupt work because they block authentication, host heartbeats and reports with `UZ-RUN-035`.
 - The runner stays alive and retries the connection at least every 30 seconds. It resumes work when the operator lifts the restriction. Revocation returns `UZ-RUN-009` and stops the runner.
 - A `draining` runner stays in that state until an operator intervenes. No automatic transition or operator action sets `drained`.

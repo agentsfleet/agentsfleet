@@ -1,18 +1,17 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-27
+verified: 2026-12-29
 executable: false
 ---
 
-# Testing: which lane proves which change
+# Choosing a test suite
 
-> Read this to choose a `make` target, investigate a failure or check that a new test actually runs.
-> See [the index](./README.md) and [test rules](../../.orly/standards/tests.md).
+Use the `make` target for the part of the change you need to verify.
+To find a test that never runs, check its [name and module](#test-tiers-by-name).
+If it fails only in a group, check [which rows it shares](#isolation-on-the-shared-datastore).
 
 ## What it is
-
-Choose the command that covers your change. The repository checks lint, unit tests, integration tests and version consistency separately.
 
 | Claim | Target | Needs live datastores | Continuous Integration (CI) workflow |
 |---|---|---|---|
@@ -21,8 +20,9 @@ Choose the command that covers your change. The repository checks lint, unit tes
 | integration | `make test-integration` | Postgres and NATS | `test-integration-rustd.yml`, which runs it as coverage shards |
 | version | `make check-version` | no | `lint.yml` |
 
-Use a package command such as `cargo nextest run -p af_wire` or `bun run test` to investigate a failure.
-Then run the corresponding repository target to check the rest of the change (TEST-LANE in the tests standard).
+To investigate one Rust package, run `cargo nextest run --profile unit --all-features -p af_wire` from `rustd/`.
+For TypeScript, run `bun run test` from the affected package.
+Then run the matching Make target from the repository root.
 
 ## Why it exists
 
@@ -48,13 +48,13 @@ A lane is a group of checks with the same setup. Unit tests build their dependen
 | `test-unit-rust-daemon` | `agentsfleetd`'s binary crate and the `e2e/` layer |
 | `test-unit-rust-daemon-libs` | the `foundation/` and `protocol/` layers and the daemon libraries |
 
-For a test that needs Postgres or NATS, run `make test-integration`.
-Docker Compose starts Postgres and three NATS nodes (`ant`, `bee` and `elk`). The target resets the schemas before each run (`make/test-infra.mk`).
+**Use a disposable test database.** `make test-integration` resets the test schemas before running tests ([setup](../../make/test-infra.mk)).
+Docker Compose starts Postgres and three NATS nodes (`ant`, `bee` and `elk`).
 
 Name the test binary or module `test_integration_*` so the unit suite skips it.
 Use `KEEP_TEST_STATE=1` only while investigating a failure. Rerun with a clean database before reporting the result.
 
-Check `CARGO_NEXTEST_VERSION` in the `Makefile` before installing `cargo nextest`. Use that value for `<version>` in `mise use -g cargo:cargo-nextest@<version>`.
+Use `CARGO_NEXTEST_VERSION` from the `Makefile` for `<VERSION>` in `mise use -g cargo:cargo-nextest@<VERSION>`.
 
 Each profile in `rustd/.config/nextest.toml` selects tests by name. Nextest skips documentation tests, so each unit shard runs `cargo test --doc` for its packages too.
 
@@ -131,11 +131,17 @@ Add those tests to the override with `threads-required = "num-test-threads"` in 
 
 Rust coverage combines unit and integration tests across nine shards. The shard names are `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon-main`, `daemon`, `e2e` and `guffbolt`.
 
-If a runner test seems missing from `e2e`, check the three purpose-named KVM jobs (`kvm-runner-stream`, `kvm-runner-workflows`, and `kvm-recovery-drills`; local full run: `make test-coverage-kernel-kvm`). The `e2e` shard uses test names to exclude `af_e2e` suites that start a runner, which need Firecracker and `/dev/kvm`.
+The `e2e` shard excludes suites that start a runner under Firecracker.
+Look for those results in `kvm-runner-stream`, `kvm-runner-workflows` and `kvm-recovery-drills`.
+To run all three on a Linux host with Kernel-based Virtual Machine (KVM) support, use `make test-coverage-kernel-kvm`.
 
 Linux guest crates and sandbox conformance run in `kernel-sandbox-conformance` (`make test-coverage-kernel`). The reproducible toolbox rebuild and systemd startup check run in `kernel-toolbox-and-startup` (`make test-coverage-kernel-toolbox`). All five kernel jobs need root access, `/dev/kvm`, the toolbox image, the guest kernel and its initial filesystem (`initramfs`).
 
-CI runs the nine shards in parallel with `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<SHARD>`. Each shard resets its test environment, runs `cargo llvm-cov` and writes `rustd/lcov-<SHARD>.info`. Rust's built-in runner, libtest, writes one profile per test binary.
+CI runs nine shards in parallel with `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<SHARD>`.
+Only shards that need live services reset the test database.
+
+Rust's built-in runner, libtest, writes one profile per test binary.
+Each shard runs `cargo llvm-cov` and writes `rustd/lcov-<SHARD>.info`.
 
 The `daemon` shard runs `test_integration_bus_exclusive` separately, one test at a time. To run all nine shards in sequence locally, use `make test-integration RUSTD_COVERAGE=1` without `RUSTD_SHARD`.
 
@@ -143,7 +149,9 @@ The `daemon` shard runs `test_integration_bus_exclusive` separately, one test at
 
 ### The wire
 
-For a runner protocol change, check the types in `af_wire`. Both `agentsfleetd` and `agentsfleet-runner` compile against these types, so incompatible uses fail at build time.
+For a runner protocol change, check the shared types in `af_wire` and test both sides of the [handshake](runner_protocol.md#opening-and-protocol-version).
+The daemon must accept the current version and reject older and newer versions.
+The [runner opening tests](../../rustd/crates/daemon/afd_api/tests/runner_plane/native_opening.rs) check that a version mismatch leaves the runner without work.
 
 For an HTTP change, check `public/openapi.json`. The tests in `afd_api/tests/` compare the daemon's OpenAPI document with its routes. Start with `openapi_contract.rs` and `openapi_coverage.rs`.
 

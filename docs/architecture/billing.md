@@ -1,71 +1,69 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-20
+verified: 2026-12-29
 executable: false
 ---
 
-# Billing: how an account pays for its fleets' runs
+# How the daemon charges a fleet run
 
-> A build can return `202 Accepted` and still fail for lack of credit.
-> [Check the turn's failure reason](#when-the-balance-runs-out) or [trace a charge](#the-usage-report).
-> See the [architecture index](./README.md) for related topics.
+The daemon can accept a message with `202 Accepted` and later refuse to start the run.
+[Check why the turn failed](#when-the-balance-runs-out) or [trace a charge](#the-usage-report).
 
 ## What it is
 
-Every account (a tenant) has one wallet (`billing.wallets`): a single signed `balance_nanos` column (1 United States Dollar (USD) = 1,000,000,000 nanos).
-A fleet's run streams model usage mid-run via `Up::UsageReport` and records final runtime on report or connection reap into strictly append-only `billing.usage_events`.
+The account that owns the workspace pays for its fleets from one wallet in `billing.wallets`.
+The signed 64-bit `balance_nanos` records credit or debt in billionths of a US dollar (nanos).
+One dollar equals 1,000,000,000 nanos.
 
-A statement-level Postgres `AFTER INSERT` trigger (`billing.usage_events_settle()`) atomically settles each batch into `billing.usage_daily`, `fleet.activity_counters`, and `billing.wallets`. This happens inside the same transaction with no reservation tables or background polling.
-
-| Question | Answer | Where in code |
+| Question | Answer | Source |
 |---|---|---|
-| What unit is money in? | Nanos, as a signed 64-bit integer; below zero is a debt | `billing.wallets.balance_nanos` |
-| Who pays? | The account that owns the fleet's workspace | `afd_billing` |
-| When is money checked and settled? | Fail-closed start gate reads `balance_nanos > 0`; `billing.usage_events_settle()` debits `billing.wallets` synchronously on every `billing.usage_events` insert | `LedgerBiller` (`afd_billing::biller`) and `20261108124610_billing_usage_daily.sql` |
-| When is a turn refused? | At assignment when `balance_nanos <= 0` or Postgres is unreachable (settling `balance_exhausted`), and mid-run on `Up::UsageReport` when the updated balance reaches `<= 0` via immediate `Down::Cancel` | `afd_billing::biller`, `afd_gateway` |
-| Can a balance go negative? | Yes; parallel starts or a single large model call can create a bounded soft overdraft (`debt`), which stamps `exhausted_at`, triggers `Down::Cancel`, and refuses new work until a grant repays it | `billing.usage_events_settle()` |
-| What does a new account get? | A one-time starter grant, 25 USD | `STARTER_CREDIT_NANOS` in `afd_tenant`'s signup module |
-| Is there a per-fleet budget? | No. All fleets in the account share its balance. | `WorkKey::FleetRun` |
-| Where do prices live? | In the model catalogue, as dated tiers per model | `model.platform_model_prices` |
+| What does a new account get? | A one-time credit of 25 US dollars | `STARTER_CREDIT_NANOS` in `afd_tenant` |
+| Who sets token prices? | The platform stores dated rates for each model. If you supply the key, your provider charges you for tokens. | `model.platform_model_prices`, `afd_billing::price` |
+| How much does run time cost? | 100,000 nanos per second with either key | `RUN_NANOS_PER_SEC` in `afd_billing` |
+| Can one fleet spend the balance? | Yes. All fleets in the account share it. | `afd_fleet/src/run/start_check/gates.rs` |
 
 ## Why it exists
 
-One signed integer that drains synchronously on every settled usage event is the simplest money model a person can predict and an operator can verify.
-There are no plan tiers, no reservation tables, and no background settlement lag.
-A refill is a grant that adds to `balance_nanos`; a future paid plan would be a larger grant, never a branch in pricing.
+Several fleets can spend from the same wallet at once.
+A start check reserves no credit, so two runs may both start against the same balance.
+Each new usage event updates the balance and report totals in the same database transaction.
 
 ## How it behaves
 
 ### How a run is charged
 
+For a platform key, the daemon checks whether the wallet covers 100 input tokens and 100 output tokens at the model's current rates.
+The minimum is one nano, even when the model has no price.
+See `afd_billing/src/rates.rs` and [the token counts](./config_reference.md) (`BL01`).
+
+Runs with a self-managed key skip this check at assignment and renewal.
+[Durable task decisions](./durable_tasks.md) have a separate credit check.
+
 ```text
-assign (LedgerBiller start gate) ──► Up::UsageReport (per model call) ──► report (or host reap)
-  │                                    │                                    │
-  │                                    ├─ INSERT billing.usage_events       ├─ INSERT final runtime event
-  │                                    │  (ON CONFLICT DO NOTHING)          │  (ON CONFLICT DO NOTHING)
-  │                                    ├─ trigger billing.usage_events_settle():
-  │                                    │    1. UPSERT billing.usage_daily
-  │                                    │    2. UPDATE-first fleet.activity_counters (no fleet.fleets lock)
-  │                                    │    3. UPDATE billing.wallets ORDER BY tenant_id (leaf lock)
-  │                                    └─ if balance_nanos <= 0: immediate Down::Cancel
-  └─ balance_nanos <= 0 or DB outage? fail closed (refuse start / `balance_exhausted`)
+Runner                    Daemon                        Postgres
+  |-- Up::UsageReport ----->|                              |
+  |                         |-- insert new usage lines --->|
+  |                         |<-- commit charges and totals-|
+  |                         |-- check remaining funds ---->|
+  |<-- Down::UsageAck ------|                              |
+  |<-- Down::Cancel --------|  if funds fall short         |
 ```
 
-The runner reports one line per provider request over the runner stream via `Up::UsageReport { attempt_id, fencing_token, seq, lines }` (`af_wire::usage::RequestUsage`) and receives `Down::UsageAck { attempt_id, recorded_through }`.
-The daemon measures run time itself on report or host-connection reap (bounded by the connection heartbeat deadline and stamped with `billed_at`).
+The runner sends one usage line per provider request.
+Each report identifies the attempt, its fencing token and the highest sequence number in the batch.
+A successful acknowledgment returns `recorded_through`, the last sequence number the daemon saved.
 
-Each event carries a kind (`af_wire::usage::LineKind`): `model`, `runtime` or `decision`.
-`UNIQUE (run_id, kind, seq)` with `ON CONFLICT DO NOTHING` and Postgres's `REFERENCING NEW TABLE AS inserted` guarantees idempotency. Replayed `Up::UsageReport` or report frames omit conflicting rows from `inserted` and never double-debit `billing.wallets` or double-count `billing.usage_daily`.
+The daemon measures run time when the runner reports completion or the daemon closes a lost host connection.
+The heartbeat deadline bounds the latter charge.
+The daemon records the billing time in `billed_at`.
 
-`billing.usage_events` is strictly append-only (no `UPDATE` or `DELETE`).
+Each event has a kind (`model`, `runtime` or `decision`).
+Postgres enforces `UNIQUE (run_id, kind, seq)` on the append-only `billing.usage_events` table.
+On replay, `ON CONFLICT DO NOTHING` excludes duplicate rows from the trigger's `inserted` set, so the account pays once.
 
-Message intake stays asynchronous (`202 Accepted`): receiving a turn checks no wallet.
-At assignment, `LedgerBiller` reads `billing.wallets.balance_nanos` and fails closed on zero/negative balance (`Funds::Short`) or database outage (`OnFault::Retry`).
-Mid-run exhaustion detected right after `Up::UsageReport` settlement immediately pushes `Down::Cancel` to the runner.
-
-A person's **Stop** marks the attempt and tells it to end.
-It does not undo provider work already started, and the usage already spent is still logged and debited.
+Selecting **Stop** requests cancellation.
+The account still pays for provider work that already started.
 
 ### How a line is priced
 
@@ -96,45 +94,52 @@ If the catalogue read fails, the daemon charges for run time and logs the tokens
 
 ### Direct atomic settlement and deadlock safety
 
-`afd_billing::biller::Biller` is the seam every spending check goes through, implemented by `LedgerBiller` and held as `Arc<dyn Biller>`.
-`billing.usage_events_settle()` updates locks strictly in Directed Acyclic Graph (DAG) order:
-1. `billing.usage_daily` upsert.
-2. `UPDATE`-first `fleet.activity_counters` (taking zero `fleet.fleets` lock on the hot path; inserts only if the counter row is missing).
-3. Leaf `billing.wallets` debit ordered by `tenant_id` (out-degree 0 — never acquires another table lock afterward).
+`LedgerBiller` implements `afd_billing::biller::Biller` for the daemon's spending checks.
+After each insert, the Postgres trigger `billing.usage_events_settle()` processes the new rows in this order.
 
-This lock order never deadlocks with concurrent `loops.threads`, `loops.runs`, or `fleet.fleets` deletes (verified by a 50-way concurrent single-tenant wallet stress test in Postgres 19).
+1. Add the charges and counts to `billing.usage_daily`.
+2. Update `fleet.activity_counters`. Only a missing counter needs an insert, so routine updates avoid locking `fleet.fleets`.
+3. Lock wallets in `tenant_id` order and subtract each account's charges. The trigger acquires no further table locks.
+
+This order reduces the risk of deadlocks with concurrent deletions.
+See the [concurrent billing test](../../rustd/crates/daemon/afd_billing/tests/test_integration_direct_billing/concurrency.rs).
 
 ### When the balance runs out
 
-| Moment | What happens |
-|---|---|
-| Assignment | `LedgerBiller::check` sees `balance_nanos <= 0` (`Funds::Short`); the turn settles into `loops.done_turns` with `status = 'failed', failure_reason = 'balance_exhausted'`; the fleet stays `active` |
-| Mid-run (`Up::UsageReport`) | Synchronous debit pushes `balance_nanos <= 0`, stamps `exhausted_at`, and the daemon immediately pushes `Down::Cancel` to the runner |
-| Later grant | The grant repays any negative debt first; blocked turns are not replayed |
+A missing wallet and an unreadable wallet have different outcomes for platform runs.
 
-After adding credit, send the message again or repeat the event that triggered the build.
-A turn that ran out of credit has no approval card to answer, so it cannot resume that way.
+| Check | Missing wallet or insufficient credit | Balance lookup fails |
+|---|---|---|
+| Assignment | The turn fails with `balance_exhausted`. The fleet stays active. | The daemon logs `run_balance_unavailable` and leaves the turn queued for the next assignment attempt. |
+| Renewal or check after a usage report | The daemon refuses renewal. After a usage report, it sends `Down::Cancel`. | The daemon logs `renew_gate_unreadable_admitted` and lets the run continue. |
 
-`agentsfleet usage show` prints `⚠ Out of credits`, a link to the billing page and the most recent charges.
-A missing wallet blocks assignments just like an empty wallet.
-The daemon still records usage and includes it in totals, but it has no wallet to debit.
+The daemon records completed requests before checking the remaining credit.
+A large request or concurrent runs can take the wallet below zero.
+The trigger sets `exhausted_at` when a debit leaves zero or less.
+
+A grant repays any debt first.
+Once the wallet covers the next run, send the message again or repeat the event.
+Adding credit never replays failed turns.
+
+Use `agentsfleet usage show` to see recent charges. At zero or below, the command prints `⚠ Out of credits` and the billing link.
+If the wallet row is missing, usage still counts toward totals, but the trigger has no wallet to debit.
 
 ### The usage report
 
 The dashboard's billing page (`/settings/billing`) reads one report covering the account across its workspaces.
-The report reads `billing.usage_daily`, maintained synchronously by `billing.usage_events_settle()` (counting runs via `run_opened` on `billing.usage_events`), never the raw ledger.
+The report reads `billing.usage_daily`.
+Each row groups charges, token counts, run time and run counts by account, fleet, model and day in Coordinated Universal Time (UTC).
 
-| Table | One row per |
-|---|---|
-| `billing.usage_daily` | Each tenant, day in Coordinated Universal Time (UTC), fleet and model. The row holds charges, token counts, run time, unpriced tokens and run count. |
+Each event counts toward the day the daemon recorded it.
+The `run_opened` flag counts the run once, even when it spans midnight.
+Each event retains the fleet name at the time of the charge.
 
-An event belongs to the UTC day it was created, and a run counts once on the UTC day of its first `run_opened` usage event.
-The rollup has no foreign keys, so an event for a deleted fleet or payer still lands, and `billing.usage_daily` can be rebuilt from `billing.usage_events`.
-Each event keeps the fleet's name at the time of the write.
+Daily rows have no foreign keys, so they survive deletion of a fleet or account.
+You can rebuild them from `billing.usage_events`.
 
 The four `billing:read` routes in `public/openapi.json` serve different purposes.
 
-- Read the wallet snapshot to check the account balance.
+- Use `GET /v1/tenants/me/billing` to check the account balance.
 - Use `GET /v1/tenants/me/billing/reports/current` for settled totals. The response uses `private, no-store`.
 - Use `GET /v1/tenants/me/billing/charges` for individual events from `billing.usage_events`. The newest entries come first, with pagination by `(created_at, id)`.
 - The retired route for an activity's charges returns `410 Gone` with `UZ-REQ-003`.
@@ -150,10 +155,8 @@ For runs on your own key, the report shows run time charges only.
 
 ## Limits
 
-- **Parallel soft overdraft.** Concurrent runs started while `balance_nanos > 0` can each complete one in-flight model step before `Up::UsageReport` observes `balance_nanos <= 0` and sends `Down::Cancel`. Debt is preserved as a negative `balance_nanos` and refuses subsequent work until repaid.
-- **One fleet can drain the account.** The balance bounds the tenant, not how its fleets share it. A fleet that schedules itself or loops on tools can spend the whole balance.
-- **Database outages fail closed at assignment.** `LedgerBiller::check` refuses new work while Postgres is unreachable instead of issuing unbounded credits.
-- **No purchase flow.** Credits arrive only as the starter grant or a manual grant; the schema has no purchase table.
+- The account has no per-fleet spending limit. A scheduled fleet can spend the entire balance.
+- Credits come from the starter grant or a manual grant. The service has no purchase flow.
 
 ## Related pages
 

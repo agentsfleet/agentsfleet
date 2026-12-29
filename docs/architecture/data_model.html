@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>agentsfleet — Postgres 19 Data Model (63 Tables)</title>
+<title>agentsfleet Postgres 19 schema</title>
 <style>
   :root {
     --background: #0f1117;
@@ -224,14 +224,14 @@
 <header class="header">
   <div class="header-row">
     <div class="title-group">
-      <h1>agentsfleet Postgres 19 Data Model</h1>
+      <h1>agentsfleet Postgres 19 schema</h1>
       <span id="hdr-counts" class="pill"></span>
       <span id="hdr-standards" class="pill pill-ok"></span>
       <span id="hdr-audit" class="pill pill-ok"></span>
     </div>
     <div class="controls">
-      <input id="search" type="text" placeholder="Filter table / col / index / Rust struct..." class="search-input" />
-      <button id="btn-audit" class="tab-btn">Audit Report</button>
+      <input id="search" type="text" aria-label="Filter by table, column, index or Rust struct" placeholder="Find a table, column, index or struct" class="search-input" />
+      <button id="btn-audit" class="tab-btn">Audit report</button>
       <button id="btn-zoom-out" class="tab-btn" title="Zoom out">−</button>
       <span id="zoom-lbl" class="zoom-lbl">72%</span>
       <button id="btn-zoom-in" class="tab-btn" title="Zoom in">+</button>
@@ -245,7 +245,7 @@
       <span><span class="legend-line" style="background:var(--chart-2)"></span>SET NULL</span>
       <span><span class="legend-line" style="background:var(--chart-4)"></span>RESTRICT/NO ACT</span>
       <span><span class="legend-dash"></span>PK→FK drift</span>
-      <label class="chk-lbl"><input id="chk-compact" type="checkbox" checked /> Keys + Audit cols first</label>
+      <label class="chk-lbl"><input id="chk-compact" type="checkbox" checked /> Collapse large tables</label>
     </div>
   </div>
 </header>
@@ -276,7 +276,7 @@
           <h2>Schema Governance &amp; Column Audit (Live Postgres 19)</h2>
           <div id="audit-subtitle" class="muted"></div>
         </div>
-        <button id="audit-close" class="tab-btn">Back to Diagram</button>
+        <button id="audit-close" class="tab-btn">Back to diagram</button>
       </div>
       <div id="audit-content"></div>
     </div>
@@ -804,43 +804,45 @@ function renderAudit() {
   });
 
   document.getElementById("audit-subtitle").innerHTML =
-    `Introspected live from Postgres 19 across all <code>${META.sql_slot_count}</code> SQL files in <code>rustd/crates/daemon/afd_db/schema/</code> (${META.table_count} tables, ${META.idx_count} indexes) and verified Rust <code>sqlx::FromRow</code> structs.`;
+    `This snapshot covers ${META.table_count} tables and ${META.idx_count} indexes from ${META.sql_slot_count} SQL files in <code>rustd/crates/daemon/afd_db/schema/</code>. Choose <b>Back to diagram</b>, then select a table to see its Rust <code>sqlx::FromRow</code> mappings.`;
 
   document.getElementById("audit-content").innerHTML = `
     <div class="audit-grid">
       <div class="audit-card">
         <div class="muted">UUID → Rust Uuid7</div>
-        <div class="audit-metric">100% (${META.uuid_col_count}/${META.uuid_col_count})</div>
-        <div class="audit-sub">Every internal UUID column maps to <code>Uuid7</code>. ${nonUuidIds.length} external/singleton non-UUID <code>*_id</code> columns listed below.</div>
+        <div class="audit-metric">${META.uuid_col_count} UUID columns</div>
+        <div class="audit-sub">Rust uses <code>Uuid7</code> for internal identifiers. The table below lists ${nonUuidIds.length} identifiers with other types.</div>
       </div>
       <div class="audit-card">
         <div class="muted">TIMESTAMPTZ(3) Standard</div>
-        <div class="audit-metric">100% (${META.tz3_col_count}/${META.tz3_col_count})</div>
-        <div class="audit-sub">0 bare TIMESTAMP columns; all ${META.table_count}/${META.table_count} tables carry <code>created_at TIMESTAMPTZ(3) NOT NULL</code>.</div>
+        <div class="audit-metric">${META.tz3_col_count} timestamp columns</div>
+        <div class="audit-sub">${META.bare_ts_count} columns use <code>TIMESTAMP</code> without a time zone. Each table has a <code>created_at</code> column.</div>
       </div>
       <div class="audit-card">
         <div class="muted">Dead / Audit Columns</div>
         <div class="audit-metric">${deadCols.length} Dead · ${auditCols.length} Audit/Diag</div>
-        <div class="audit-sub">${META.sql_slot_count} SQL files (2 schema/extension setup + ${META.table_count} table definitions). Clerk owns hosted API keys and CLI OAuth sessions; <code>identity.api_keys</code> backs self-hosted Rauthy keys.</div>
+        <div class="audit-sub">The audit separates unused columns from those kept for diagnostics. See the reasons below.</div>
       </div>
       <div class="audit-card">
         <div class="muted">PK → FK Naming Drifts</div>
         <div class="audit-metric">${drifts.length} / ${META.fk_count} FKs</div>
-        <div class="audit-sub">0 exemptions in <code>afd_db/tests/test_integration_migrate/names.rs</code>; every foreign key matches its referenced primary key.</div>
+        <div class="audit-sub"><code>afd_db/tests/test_integration_migrate/names.rs</code> checks foreign key names against the primary keys they reference.</div>
       </div>
     </div>
 
     <div class="audit-card">
-      <h3 style="margin:0 0 6px 0;font-size:13px">1. Schema Design Invariants</h3>
+      <h3 style="margin:0 0 6px 0;font-size:13px">1. How to read the schema</h3>
       <div class="audit-sub">
-        • <b>Single-source identity:</b> Clerk owns hosted user sessions, user API keys (<code>ak_…</code>), and CLI OAuth tokens (while <code>identity.api_keys</code> stores SHA-256 hashes for self-hosted Rauthy mode); Postgres stores tenant/workspace/membership mappings and active runner credentials.<br/>
-        • <b>Scoped domain schemas:</b> nine bounded schemas (<code>identity</code>, <code>vault</code>, <code>model</code>, <code>billing</code>, <code>fleet</code>, <code>loops</code>, <code>runner</code>, <code>app</code>, <code>memory</code>) separate hot queue rows (<code>loops.active_turns</code>) from settled history (<code>loops.done_turns</code>) and track runner liveness on <code>runner.connections.heartbeat_expires_at</code>.<br/>
-        • <b>Synchronous billing &amp; indexed sweeps:</b> strictly append-only <code>billing.usage_events</code> settles atomically into <code>billing.usage_daily</code>, <code>fleet.activity_counters</code>, and <code>billing.wallets</code> via Postgres trigger; partial indexes back approval expiry sweeps, fleet/schedule timer reads, purged-run tool lookups, and workspace-filtered runner pages.
+        <p>Clerk manages hosted sessions, API keys and command-line sign-in. Self-hosted Rauthy installations store key hashes in <code>identity.api_keys</code>.</p>
+        <p>Postgres records accounts, workspaces and memberships in <code>identity</code>. Look for pending work in <code>loops.active_turns</code> and completed turns in <code>loops.done_turns</code>.</p>
+        <p>Check <code>runner.connections.heartbeat_expires_at</code> to see when a runner’s heartbeat expires.</p>
+        <p>When a charge enters <code>billing.usage_events</code>, a trigger updates daily usage, fleet counters and the wallet in the same transaction.</p>
+
       </div>
     </div>
 
     <div class="audit-card">
-      <h3 style="margin:0 0 6px 0;font-size:13px">2. Intentional Audit / Diagnostic Columns (${auditCols.length}; ${deadCols.length} dead)</h3>
+      <h3 style="margin:0 0 6px 0;font-size:13px">2. Columns kept for audits and diagnostics (${auditCols.length})</h3>
       <table class="audit-table">
         <thead><tr><th>Table.Column</th><th>Type</th><th>Reason</th></tr></thead>
         <tbody>
@@ -851,7 +853,7 @@ function renderAudit() {
 
     <div class="audit-two">
       <div class="audit-card">
-        <h3 style="margin:0 0 6px 0;font-size:13px">3. Non-UUID <code>*_id</code> Columns (${nonUuidIds.length} — External / Singleton Only)</h3>
+        <h3 style="margin:0 0 6px 0;font-size:13px">3. Identifiers with other types (${nonUuidIds.length})</h3>
         <table class="audit-table">
           <thead><tr><th>Table.Column</th><th>Type</th><th>Purpose</th></tr></thead>
           <tbody>
@@ -864,7 +866,7 @@ function renderAudit() {
         <div class="chip-wrap">
           ${noUpdated.map(t => `<span class="chip">${esc(t.id)}</span>`).join("")}
         </div>
-        <div class="audit-sub" style="margin-top:10px">All ${META.table_count}/${META.table_count} tables carry <code>created_at TIMESTAMPTZ(3) NOT NULL</code>.</div>
+        <div class="audit-sub" style="margin-top:10px">All ${META.table_count} tables have <code>created_at TIMESTAMPTZ(3) NOT NULL</code>.</div>
       </div>
     </div>
   `;
@@ -889,7 +891,7 @@ function initUI() {
   document.getElementById("hdr-counts").textContent =
     `${META.schema_count} schemas · ${META.table_count} tables · ${META.col_count} cols · ${META.fk_count} FKs · ${META.idx_count} indexes`;
   document.getElementById("hdr-standards").textContent =
-    `TIMESTAMPTZ(3) 100% · UUID→Uuid7 ${META.uuid_col_count}/${META.uuid_col_count} · ${META.dead_col_count} dead cols`;
+    `${META.tz3_col_count} TIMESTAMPTZ(3) · ${META.uuid_col_count} UUIDs · ${META.dead_col_count} unused columns`;
   document.getElementById("hdr-audit").textContent =
     `${META.audit_col_count} audit/diag · ${META.drift_count} PK→FK drifts · ${META.sql_slot_count} SQL files`;
 
