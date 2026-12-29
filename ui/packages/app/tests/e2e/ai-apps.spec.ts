@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
 const resource = "https://mcp-dev.example.test/mcp";
@@ -25,9 +25,13 @@ for (const width of [320, 390, 1440]) {
     const panel = page.getByRole("dialog", {name: "AI app setup"});
     await expect(panel.getByText("Copied. Paste into your AI app.")).toBeVisible();
     await expect(panel.locator("code")).toBeHidden();
-    await panel.getByText("Show prompt").press("Enter");
+    const toggle = panel.locator("summary");
+    await expect(toggle.getByText("Show prompt")).toBeVisible();
+    await toggle.press("Enter");
+    await expect(panel.locator("code")).toBeVisible();
+    await expect(toggle.getByText("Hide prompt")).toBeVisible();
     await expect(panel.locator("code")).toHaveText(await page.evaluate(() => navigator.clipboard.readText()));
-    await panel.getByText("Hide prompt").press("Space");
+    await toggle.press("Space");
     await expect(panel.locator("code")).toBeHidden();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("https://agentsfleet.net/agents");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Use only this deployment’s MCP server: " + resource);
@@ -45,21 +49,25 @@ for (const width of [320, 390, 1440]) {
     await shortcut.press("Enter");
     await expect(panel.getByText("Copied. Paste into your AI app.")).toBeVisible();
     await panel.getByRole("button", {name: "Manual setup"}).press("Enter");
-    for (const [app, value] of [
-      ["Other app", resource], ["Claude", resource],
-      ["Claude Code", "claude mcp add --scope user --transport http agentsfleet " + resource],
-      ["Grok Build", '"agentsfleet": {"url": "' + resource + '"}'],
-      ["ChatGPT", resource], ["VS Code", resource],
-    ] as const) {
-      const choice = panel.getByRole("button", {name: app, exact: true});
-      await choice.press("Enter");
-      await expect(choice).toHaveAttribute("aria-pressed", "true");
-      await expect(panel.locator('[aria-pressed="true"]')).toHaveCount(1);
-      await expect(panel.locator("code")).toHaveText(value);
-      await panel.getByRole("button", {name: /^Copy /}).press("Enter");
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(value);
-      await expect(panel.getByText("Copied", {exact: true})).toBeVisible();
-      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
-    }
+    await checkManualSetup(page, panel);
   });
+}
+
+async function checkManualSetup(page: Page, panel: Locator) {
+  for (const [app, value] of [
+    ["Other app", resource], ["Claude", resource],
+    ["Claude Code", "claude mcp add --scope user --transport http agentsfleet " + resource],
+    ["Grok Build", '"agentsfleet": {"url": "' + resource + '"}'],
+    ["ChatGPT", resource], ["VS Code", resource],
+  ] as const) {
+    const choice = panel.getByRole("button", {name: app, exact: true});
+    await choice.press("Enter");
+    await expect(choice).toHaveAttribute("aria-pressed", "true");
+    await expect(panel.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await expect(panel.locator("code")).toHaveText(value);
+    await panel.getByRole("button", {name: /^Copy /}).press("Enter");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(value);
+    await expect(panel.getByText("Copied", {exact: true})).toBeVisible();
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  }
 }

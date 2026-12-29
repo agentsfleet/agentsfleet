@@ -9,6 +9,8 @@ it("keeps the setup prompt separate from the terminal installer", () => {
   expect(screen.getByText("curl -fsSL https://agentsfleet.dev | bash")).toBeVisible();
   expect(screen.getByText("Manual setup", { selector: "summary" })).toBeVisible();
   const firstReply = screen.getByRole("region", { name: "Check your first reply" });
+  const developer = screen.getByRole("region", { name: "Build with the workspace API" });
+  expect(firstReply.compareDocumentPosition(developer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(firstReply).toHaveTextContent("choose Deny");
   expect(firstReply).toHaveTextContent("same question and reply");
   expect(screen.getByRole("link", { name: "Setup guide" })).toHaveAttribute("href", "https://docs.agentsfleet.net/ai-apps");

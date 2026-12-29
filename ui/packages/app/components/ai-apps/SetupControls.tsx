@@ -68,7 +68,6 @@ function SetupAction({resource, inline = false}: {
   const value = details ? aiAppValue(app.id, resource) : prompt;
   const label = app.id === "grok_build" ? "Copy configuration" : app.id === "claude_code" ? "Copy command" : "Copy server URL";
 
-  const preview = <code className="block select-all rounded-lg border border-border bg-muted p-3 font-mono text-label leading-relaxed wrap-anywhere">{value}</code>;
   const trigger = <PopoverTrigger asChild>
     <Button type="button" variant={inline ? "link" : "outline"}
       aria-label={inline ? undefined : `Copy prompt — ${COPY_LABEL}`}
@@ -97,15 +96,7 @@ function SetupAction({resource, inline = false}: {
         <p className="leading-relaxed text-muted-foreground">{app.hint}</p>
       </>}
       <CopyStatus status={status} />
-      {details || status === COPY_FAILURE ? preview : (
-        <details className="group/prompt min-w-0">
-          <summary className="cursor-pointer rounded-md text-label font-medium text-muted-foreground hover:text-foreground">
-            <span className="group-open/prompt:hidden">Show prompt</span>
-            <span className="hidden group-open/prompt:inline">Hide prompt</span>
-          </summary>
-          <div className="mt-3">{preview}</div>
-        </details>
-      )}
+      <SetupPreview value={value} reveal={details || status === COPY_FAILURE} />
       {details ? <Button type="button" onClick={() => void copy(value, app.id, "Copied")}>
         <CopyIcon aria-hidden="true" />{label}
       </Button> : <Button type="button" variant="outline" onClick={() => {setDetails(true); clearStatus();}}>
@@ -113,6 +104,18 @@ function SetupAction({resource, inline = false}: {
       </Button>}
     </PopoverContent>
   </Popover>;
+}
+
+function SetupPreview({value, reveal}: {value: string; reveal: boolean}) {
+  const preview = <code className="block select-all rounded-lg border border-border bg-muted p-3 font-mono text-label leading-relaxed wrap-anywhere">{value}</code>;
+  if (reveal) return preview;
+  return <details className="group/prompt min-w-0">
+    <summary className="cursor-pointer rounded-md text-label font-medium text-muted-foreground hover:text-foreground">
+      <span className="group-open/prompt:hidden">Show prompt</span>
+      <span className="hidden group-open/prompt:inline">Hide prompt</span>
+    </summary>
+    <div className="mt-3">{preview}</div>
+  </details>;
 }
 
 function CopyStatus({status}: {status: string}) {
