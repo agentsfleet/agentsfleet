@@ -1,8 +1,8 @@
 import { threadElement, clientUser, ev, mockStream, renderThread, postSteerMock, SUBJECT, WS, ZID, FLEET_NAME } from "./harness";
 import { retryOutcomes, useRetryHistory } from "@/components/domain/conversation/thread/useRetryHistory";
-import * as markdown from "@/components/domain/shared/chat/FleetMarkdown";
+import {FleetReplyMarkdown} from "@/components/domain/shared/chat/FleetMarkdown";
 import {FleetThread} from "@/components/domain/conversation/thread/FleetThread";
-import {createElement} from "react";
+import {createElement, type ComponentProps} from "react";
 import { ACCEPTED, NOTICES_LABEL, OPERATION_ID, UNAVAILABLE, composerInput, heldRefusal, operationIdOf, send } from "./steer-helpers";
 import {createEntry} from "@/lib/streaming/fleet-stream-entry";
 import {applyReplyDelta} from "@/lib/streaming/fleet-stream-reply-frames";
@@ -12,6 +12,13 @@ import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { OUTCOME } from "@/lib/turns/turn-summary";
 import { MS_PER_SECOND } from "@/lib/utils";
+// Count the thread's requests to render each reply, even when memo would skip the parse.
+vi.mock("@/components/domain/shared/chat/FleetMarkdown", async original => {
+  const chat = await original<typeof import("@/components/domain/shared/chat/FleetMarkdown")>();
+  return {...chat, FleetReplyMarkdown: vi.fn((props: ComponentProps<typeof chat.FleetReplyMarkdown>) =>
+    createElement(chat.FleetReplyMarkdown, props))};
+});
+
 const RETRY = "Try again";
 const REQUEST = "Check the nightly build";
 const ACTOR = `steer:${SUBJECT}`;
@@ -275,7 +282,7 @@ it("streams a retry without rendering earlier answers again and retires the fail
   const entry = createEntry(WS, []);
   setTurns(entry, () => [...history, failed, retry]);
   const key = JSON.stringify(["fleet-retries", WS, ZID, SUBJECT]);
-  const paint = vi.spyOn(markdown, "FleetReplyMarkdown");
+  const paint = vi.mocked(FleetReplyMarkdown);
   try {
     sessionStorage.setItem(key, JSON.stringify([[failed.id, retry.id]]));
     mockStream(entry.snapshot.turns, entry.snapshot);
@@ -299,7 +306,7 @@ it("streams a retry without rendering earlier answers again and retires the fail
     expect(screen.queryByRole("alert")).toBeNull();
     expect(paint.mock.calls.some(([props]) => props.turnId.startsWith("saved-"))).toBe(false);
   } finally {
-    paint.mockRestore();
+    paint.mockClear();
     sessionStorage.removeItem(key);
   }
 });

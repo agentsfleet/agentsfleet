@@ -310,9 +310,15 @@ async fn fleet_steer_refuses_bad_bodies_with_the_route_sentences() {
         .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
         .router();
     let path = format!("/v1/runners/me/runs/{RUN_ID}/steers");
-    let request = |id: &str, text: &str| {
-        serde_json::json!({"fencing_token":1, "fleet_id":id, "intent":"request", "text":text})
-            .to_string()
+    let request = |id: &str, text: &str| serde_json::json!({"fencing_token":1, "fleet_id":id, "intent":"request", "text":text});
+    let mut extra = request(FLEET_ID, "hi");
+    extra["extra"] = 1.into();
+    let mut wrong = request(FLEET_ID, "hi");
+    wrong["intent"] = "other".into();
+    let missing = |field: &str| {
+        let mut body = request(FLEET_ID, "hi");
+        body.as_object_mut().expect("steer object").remove(field);
+        body
     };
     let bad_id = "fleet_id must be a valid UUIDv7";
     let bad_text = "text must be 1 to 1048576 characters with no NUL";
@@ -325,28 +331,13 @@ async fn fleet_steer_refuses_bad_bodies_with_the_route_sentences() {
         ),
         (request(FLEET_ID, ""), bad_text),
         (request(FLEET_ID, "a\0b"), bad_text),
-        (
-            format!(
-                r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","intent":"request","text":"hi","extra":1}}"#
-            ),
-            malformed,
-        ),
-        (
-            format!(r#"{{"fleet_id":"{FLEET_ID}","intent":"request","text":"hi"}}"#),
-            malformed,
-        ),
-        (
-            format!(r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","text":"hi"}}"#),
-            malformed,
-        ),
-        (
-            format!(
-                r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","intent":"other","text":"hi"}}"#
-            ),
-            malformed,
-        ),
+        (extra, malformed),
+        (missing("fencing_token"), malformed),
+        (missing("intent"), malformed),
+        (wrong, malformed),
     ];
     for (body, sentence) in cases {
+        let body = body.to_string();
         let refused = send(&router, Method::POST, &path, Some(RUNNER_TOKEN), &body).await;
         assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(detail_of(refused).await, sentence, "{body}");
