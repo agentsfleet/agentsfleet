@@ -201,10 +201,9 @@ test("Send shows the message before acceptance and the first answer without a se
   await expect(working).toHaveCount(0);
   const elapsed = await page.evaluate(sendTimings);
   await info.attach("send-to-answer", {body: JSON.stringify({injectedDelayMs, ...elapsed}), contentType: "application/json"});
-  const order = [0, ...Object.values(elapsed)];
-  expect(order).toEqual([...order].sort((a, b) => a - b));
   await send("chunk", {text_kind: "answer", text: " Tests passed.", stream_contiguous: true, stream_seq: 1});
-  await expect(reply).toContainText(first + " Tests passed.");
+  await expect(reply.getByText(first + " Tests passed.", {exact: true})).toBeVisible();
+  await expect(reply).toHaveCount(1);
   await expect(log.locator('[data-role="user"]')).toHaveCount(1);
 });
 

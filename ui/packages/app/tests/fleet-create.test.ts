@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { awaitFirstTurnSettled } from "./e2e/acceptance/fixtures/fleet-create";
-import { TURN_STATUS } from "./e2e/acceptance/fixtures/execution";
+import { readTerminalTurn, TURN_STATUS } from "./e2e/acceptance/fixtures/execution";
 import { FLEET_ID, TURN_ID, WORKSPACE } from "./helpers/fleet-fixtures";
+import { row } from "./helpers/turn-summary-fixtures";
 
 const read = vi.fn<typeof fetch>();
 const waitForTurn = () => awaitFirstTurnSettled({sessionJwt: crypto.randomUUID()}, WORKSPACE, FLEET_ID, TURN_ID);
@@ -29,6 +30,17 @@ it("waits for the runner to open the accepted turn and then for it to settle", a
   expect(read.mock.calls.map(([url]) => url)).toEqual([path, path, path]);
 });
 
+it.each([null, "task-report"])("waits for the accepted message to open (folded into %s)", async foldedInto => {
+  const receipt = {turn_id: TURN_ID, folded_into_turn_id: foldedInto};
+  const handle = {sessionJwt: crypto.randomUUID()};
+  const reply = row({turn_id: TURN_ID, fleet_id: FLEET_ID, workspace_id: WORKSPACE, response_text: "Done"});
+  read.mockResolvedValueOnce(missing()).mockResolvedValueOnce(Response.json(reply));
+  expect(await readTerminalTurn(handle, WORKSPACE, FLEET_ID, receipt)).toBeNull();
+  expect(await readTerminalTurn(handle, WORKSPACE, FLEET_ID, receipt)).toEqual(reply);
+  const path = `https://api.example.test/v1/workspaces/${WORKSPACE}/fleets/${FLEET_ID}/turns/${TURN_ID}`;
+  expect(read.mock.calls.map(([url]) => url)).toEqual([path, path]);
+});
+
 it("fails if a previously visible turn disappears", async () => {
   read.mockResolvedValueOnce(Response.json({status: TURN_STATUS.received})).mockResolvedValueOnce(missing());
   const done = expect(waitForTurn()).rejects.toMatchObject({name: "FixtureHttpError", status: 404, code: "UZ-AGT-015"});
@@ -37,9 +49,12 @@ it("fails if a previously visible turn disappears", async () => {
 });
 
 it.each([[404, "UZ-AGT-006"], [503, "UZ-AGT-015"]] as const)("surfaces HTTP %i with %s at the first read", async (status, code) => {
-  read.mockResolvedValueOnce(Response.json({error_code: code}, {status}));
-  await expect(waitForTurn()).rejects.toMatchObject({name: "FixtureHttpError", status, code});
-  expect(read).toHaveBeenCalledOnce();
+  read.mockImplementation(async () => Response.json({error_code: code}, {status}));
+  const failure = {name: "FixtureHttpError", status, code};
+  await expect(waitForTurn()).rejects.toMatchObject(failure);
+  const handle = {sessionJwt: crypto.randomUUID()};
+  await expect(readTerminalTurn(handle, WORKSPACE, FLEET_ID, {turn_id: TURN_ID})).rejects.toMatchObject(failure);
+  expect(read).toHaveBeenCalledTimes(2);
 });
 
 it("reports the last missing turn response if the runner never opens it", async () => {

@@ -18,6 +18,7 @@ import type { RunnerListItem, RunnerListResponse } from "@/tests/helpers/runner-
 import { RunnerLiveness } from "@/tests/helpers/runner-control-types";
 import type { TenantModelEntryList } from "@/lib/types";
 import { clientFor } from "./api-client";
+import { ClerkRequestError } from "./clerk-request";
 import { AGENTSFLEET_CLI_ENTRY, CLI_ARTIFACT_MISSING_DIAGNOSIS } from "./cli-runner";
 import { FIXTURE_KEY } from "./constants";
 import { getDefaultWorkspaceId } from "./seed";
@@ -160,6 +161,10 @@ export function assertCliArtifactPresent(): void {
  * itself is dropped (redaction boundary).
  */
 export function diagnoseApiError(error: unknown, probeName: string): ReleasePreflightError {
+  // A failed Clerk refresh can put the session ID in the request path.
+  if (error instanceof ClerkRequestError) {
+    return new ReleasePreflightError(`${probeName} failed: Clerk returned HTTP ${error.status}`);
+  }
   const message = error instanceof Error ? error.message : String(error);
   const body = parseErrorBody(message);
   const hint = body.error_code ? DIAGNOSIS_BY_ERROR_CODE[body.error_code] : undefined;

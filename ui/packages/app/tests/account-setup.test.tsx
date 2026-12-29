@@ -66,32 +66,15 @@ describe("AccountSetup", () => {
     expect(screen.queryByTestId("account-setup-retry")).toBeNull();
   });
 
-  it("re-reads only after the fresh token: the entry page must see the new cookie", async () => {
-    let settle: () => void = () => undefined;
-    reload.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          settle = resolve;
-        }),
-    );
-    render(<AccountSetup />);
-    await tick(0);
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(routerRefresh).not.toHaveBeenCalled();
-
-    await act(async () => settle());
-    expect(routerRefresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not queue page refreshes behind a slow Clerk renewal", async () => {
+  it("refreshes the page once a slow Clerk renewal finishes, even across several polls", async () => {
     const pending = Promise.withResolvers<void>();
     reload.mockReturnValueOnce(pending.promise);
     render(<AccountSetup />);
-    await tick(18_500);
-    expect(reload).toHaveBeenCalledTimes(1);
+    await tick(ACCOUNT_SETUP_POLL_MS * 3);
+    expect(reload).toHaveBeenCalledOnce();
     expect(routerRefresh).not.toHaveBeenCalled();
     await act(async () => pending.resolve());
-    expect(routerRefresh).toHaveBeenCalledTimes(1);
+    expect(routerRefresh).toHaveBeenCalledOnce();
     await tick(ACCOUNT_SETUP_POLL_MS);
     expect(routerRefresh).toHaveBeenCalledTimes(2);
   });
@@ -118,17 +101,18 @@ describe("AccountSetup", () => {
     const reply = Promise.withResolvers<"accepted">();
     sendAlert.mockReturnValueOnce(reply.promise);
     render(<AccountSetup />);
-    // Flush React after each completed transition, as a browser does.
-    await tick(0);
-    for (let second = 1; second < 90; second++) await tick(1000);
-    expect(reload).toHaveBeenCalledTimes(13);
+    // AP09 gives signup 90 seconds before reporting a delay.
+    await tick(89_999);
     expect(sendAlert).not.toHaveBeenCalled();
-    await tick(1000);
-    expect(screen.getByRole("link", {name: "Discord"}).getAttribute("href")).toBe("https://discord.gg/H9hH2nqQjh");
+    await tick(1);
+    expect(sendAlert).toHaveBeenCalledOnce();
     expect(screen.queryByText(/alerted support/)).toBeNull();
+    expect(screen.getByRole("link", {name: "Discord"}).getAttribute("href")).toBe("https://discord.gg/H9hH2nqQjh");
+    routerRefresh.mockClear();
     await tick(ACCOUNT_SETUP_STEADY_POLL_MS);
-    expect(sendAlert).toHaveBeenCalledTimes(1);
-    expect(routerRefresh).toHaveBeenCalledTimes(14);
+    expect(routerRefresh).toHaveBeenCalledOnce();
+    expect(sendAlert).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/alerted support/)).toBeNull();
     await act(async () => reply.resolve("accepted"));
     expect(screen.getByText("We’ve alerted support. We’ll email you when your workspace is ready.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", {name: "Check again"}));
@@ -212,17 +196,12 @@ describe("AccountSetup", () => {
   });
 
   it("does not re-read for a token that lands after the screen has gone", async () => {
-    let settle: () => void = () => undefined;
-    reload.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          settle = resolve;
-        }),
-    );
+    const pending = Promise.withResolvers<void>();
+    reload.mockReturnValueOnce(pending.promise);
     const { unmount } = render(<AccountSetup />);
     await tick(0);
     unmount();
-    await act(async () => settle());
+    await act(async () => pending.resolve());
     expect(routerRefresh).not.toHaveBeenCalled();
   });
 

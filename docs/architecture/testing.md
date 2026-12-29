@@ -81,6 +81,14 @@ See [the development notes](../development.md#runner-kernel-lane-on-debian-13) f
 Before running Cargo commands, use `cd` to enter `rustd/` so Cargo reads `rust-toolchain.toml`. Running from the repository root can select a different compiler.
 The pre-push hook runs `lint-rustd` when a pushed path matches `*.rs` or `rustd/*` (`.githooks/pre-push`).
 
+### Diagnose a hosted acceptance failure
+
+`make dry-app` uses fixtures. Hosted acceptance also needs the deployed API, Clerk sessions and connected apps.
+
+- If setup fails before the first test, look for `Fixture setup failed`. The message names the failed step and, when known, the fixture role. An HTTP status or network error code can narrow the cause without exposing credentials or response bodies.
+- After a database wipe, [restore the fixture connections](../../playbooks/hosted/README.md#restore-the-fixture-connections) for GitHub and Slack before running the connected app tests.
+- Poll the turn ID on the receipt, even if the message joined another run. Only a 404 with `UZ-AGT-015` means the turn might still open. Keep the original deadline so a missing reply fails the test.
+
 ### Test tiers by name
 
 | Name | Needs a live datastore | Lane |

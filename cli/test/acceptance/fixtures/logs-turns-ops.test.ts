@@ -18,6 +18,35 @@ test("a cursor walk reads distinct turns across pages", async () => {
   } finally { run.mockRestore(); }
 });
 
+test("the cursor on the last full page can lead to an empty final page", async () => {
+  const run = spyOn(cli, "runFleetctl")
+    .mockResolvedValueOnce(response({ items: [turn(second)], next_cursor: "next" }))
+    .mockResolvedValueOnce(response({ items: [turn(first)], next_cursor: "last" }))
+    .mockResolvedValueOnce(response({ items: [], next_cursor: null }));
+  try {
+    expect(await walkTurnsCursor({}, "fleet")).toEqual(new Set([second, first]));
+    expect(run.mock.calls[2]?.[0]).toEqual(["fleet", "turns", "fleet", "--limit", "1", "--cursor", "last", "--json"]);
+  } finally { run.mockRestore(); }
+});
+
+test("the first and all nonterminal pages must contain exactly one turn", async () => {
+  for (const [index, page] of [
+    [0, { items: [], next_cursor: null }],
+    [1, { items: [turn(first), turn(second)], next_cursor: null }],
+    [1, { items: [], next_cursor: "another" }],
+  ] as const) {
+    const run = spyOn(cli, "runFleetctl");
+    if (index === 1) run.mockResolvedValueOnce(response({ items: [turn(second)], next_cursor: "next" }));
+    run.mockResolvedValueOnce(response(page));
+    try {
+      await expect(walkTurnsCursor({}, "fleet")).rejects.toMatchObject({
+        name: "AssertionError", code: "ERR_ASSERTION", expected: 1, actual: page.items.length,
+        message: expect.stringContaining(`expected one turn on page ${index}`),
+      });
+    } finally { run.mockRestore(); }
+  }
+});
+
 test("invalid rows or cursors must fail the walk instead of ending it as an empty page", async () => {
   for (const page of [
     { items: {}, next_cursor: null }, { items: [{}], next_cursor: null },

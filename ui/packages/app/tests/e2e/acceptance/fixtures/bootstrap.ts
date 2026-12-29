@@ -65,6 +65,12 @@ interface BootstrapResponse {
   workspace_name?: string;
 }
 
+export class TenantBootstrapError extends Error {
+  constructor(readonly status: number) {
+    super(`Tenant bootstrap failed (HTTP ${status})`);
+  }
+}
+
 export async function bootstrapTenant(fixture: ProvisionedUser): Promise<BootstrapResponse> {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL;
   const secret = process.env.CLERK_WEBHOOK_SECRET;
@@ -82,10 +88,8 @@ export async function bootstrapTenant(fixture: ProvisionedUser): Promise<Bootstr
   });
 
   if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(
-      `Tenant bootstrap failed for ${fixture.email}: ${res.status} ${res.statusText}\n${detail}`,
-    );
+    await res.body?.cancel();
+    throw new TenantBootstrapError(res.status);
   }
   return (await res.json()) as BootstrapResponse;
 }
