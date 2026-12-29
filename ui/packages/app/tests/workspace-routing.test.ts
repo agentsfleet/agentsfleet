@@ -163,7 +163,7 @@ describe("dashboard entry page", () => {
     firstTenantWorkspace.mockResolvedValue(OWNED.items[0]);
     const Page = await importEntry();
     await expect(Page()).rejects.toThrow("redirect:/w/ws_first/fleets/new");
-    expect(defaultFleetPath).toHaveBeenCalledWith("ws_first", "tok_1");
+    expect(defaultFleetPath).toHaveBeenCalledWith("ws_first", "tok_1", expect.any(AbortSignal));
     expect(listTenantWorkspacesCached).not.toHaveBeenCalled();
   });
 

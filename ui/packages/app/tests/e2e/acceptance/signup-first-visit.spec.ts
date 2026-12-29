@@ -15,7 +15,7 @@
  */
 import * as crypto from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { ACCOUNT_SETUP_GIVE_UP_MS } from "@/app/(entry)/AccountSetup";
+import { ACCOUNT_SETUP_SLOW_MS } from "@/app/(entry)/AccountSetup";
 import { bootstrapTenant } from "./fixtures/bootstrap";
 import { deleteUser, findUserIdByEmail } from "./fixtures/clerk-admin";
 import { FIXTURE_KEY } from "./fixtures/constants";
@@ -25,8 +25,8 @@ const PASSWORD = "SignupFixture!2026-stable";
 /** `(entry)/AccountSetup.tsx`'s title. */
 const SETUP_PAGE = "Setting up your workspace";
 const WORKSPACE_PATH = /^\/w\/[0-9a-f-]{36}\//;
-/** Two thirds of `AccountSetup`'s own give-up, so a stall fails here before the page gives up. */
-const OPENED_TIMEOUT_MS = (ACCOUNT_SETUP_GIVE_UP_MS * 2) / 3;
+/** Fail before the setup screen switches to its slower pace. */
+const OPENED_TIMEOUT_MS = (ACCOUNT_SETUP_SLOW_MS * 2) / 3;
 /** Signup and the signed delivery get a minute on top of the wait for the workspace. */
 const TEST_TIMEOUT_MS = OPENED_TIMEOUT_MS + 60_000;
 const PROD_API_HOST = "api.agentsfleet.net";

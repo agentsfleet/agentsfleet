@@ -11,9 +11,11 @@ use std::borrow::Cow;
 use af_core::error_code;
 use af_core::id::Uuid7;
 use af_wire::message_verb::MessageRequest;
+use af_wire::steer_verb::FleetSteerIntent;
 use afd_app::Provider;
 use afd_db::config::DbRole;
 use afd_db::test_util::statements::{self, Window};
+use afd_fleet::run::message::SteerSender;
 use afd_fleet::run::{RunService, Standing};
 use afd_turns::{Producer, Reply};
 
@@ -61,6 +63,30 @@ fn message_req(
     }
 }
 
+// A receipt reuses the sender proof without loading scrubber metadata.
+async fn assert_receipt_cost(
+    stage: &Stage,
+    owner: &afd_db::Db,
+    plane: &RunService,
+    standing: &Standing,
+) {
+    let acq_before = stage.fixtures.database.acquires();
+    let window = Window::open(owner).await;
+    let receipt = plane
+        .sender(
+            standing,
+            &stage.workspace,
+            FleetSteerIntent::Acknowledgment,
+            "seen",
+        )
+        .await
+        .expect("receipt");
+    let ran = window.close().await;
+    assert_eq!(receipt, SteerSender::Acknowledged);
+    assert_eq!(stage.fixtures.database.acquires(), acq_before);
+    assert_eq!(ran.total(), 0, "{:?}", ran.statements());
+}
+
 async fn assert_sender_and_masked_cost(
     stage: &Stage,
     owner: &afd_db::Db,
@@ -71,18 +97,22 @@ async fn assert_sender_and_masked_cost(
     let acq_before = stage.fixtures.database.acquires();
     let window = Window::open(owner).await;
     let steer = plane
-        .sender(standing, "please check")
+        .sender(
+            standing,
+            &stage.workspace,
+            FleetSteerIntent::Request,
+            "please check",
+        )
         .await
         .expect("sender succeeds");
     let ran = window.close().await;
     assert_eq!(stage.fixtures.database.acquires() - acq_before, 1);
     assert_eq!(ran.total(), 1, "{:?}", ran.statements());
-    assert!(
-        steer.message.contains("Support Triage"),
-        "{}",
-        steer.message
-    );
-    assert_eq!(steer.text, "please check");
+    let expected = afd_turns::view::FleetSteer::fingerprint("please check");
+    assert!(matches!(steer, SteerSender::Work {message, fingerprint, ..}
+        if message.contains("Support Triage") && fingerprint == expected));
+
+    assert_receipt_cost(stage, owner, plane, standing).await;
 
     let acq_before = stage.fixtures.database.acquires();
     let window = Window::open(owner).await;
@@ -117,7 +147,12 @@ async fn assert_archived_refusals(stage: &Stage, plane: &RunService, run_id: Uui
     );
     assert_eq!(
         plane
-            .sender(&archived, "blocked")
+            .sender(
+                &archived,
+                &stage.workspace,
+                FleetSteerIntent::Acknowledgment,
+                "blocked"
+            )
             .await
             .expect_err("archived sender refuses")
             .code(),

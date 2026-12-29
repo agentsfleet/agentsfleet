@@ -83,7 +83,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
     let item_id = effect::item_id(&request.item_id)?;
     let standing = services
         .runs()
-        .standing(runner.id(), run(&run_id)?, request.fencing_token)
+        .standing(runner.id(), run(&run_id)?, request.fencing_token, None)
         .await
         .map_err(refused)?;
     let call = afd_fleet::run::effect::asked(&body, &[]);

@@ -16,6 +16,11 @@ import { FleetWorkspace } from "./FleetWorkspace";
 import { FleetNetworkSection } from "../network/FleetNetworkSection";
 import { FleetModelSelect } from "../models/FleetModelSelect";
 
+const DIRECTORY = `/live/v1/tenants/me/apps/github/repositories?workspace_id=${WORKSPACE}`;
+function serveDirectory() {
+  serve("GET", DIRECTORY, () => response({connected: false, items: [], next_cursor: null}));
+}
+
 function useSettledTurns(count: number) {
   const initial = Array.from({length: count}, (_, index) => row({turn_id: String(index)}));
   useFleetListRefresh(initial.map(rowToTurn), initial, vi.fn());
@@ -92,6 +97,7 @@ describe("the lists' owner", () => {
 
   it("reads the lists again only when another turn settles", async () => {
     lists({schedules: [], triggers: [], access: [], repositories: []});
+    serveDirectory();
     function Turns({settled}: {settled: number}) {useSettledTurns(settled); return null;}
     const tree = (settled: number) => <TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
       <Turns settled={settled} /><FleetListSections />
@@ -101,7 +107,7 @@ describe("the lists' owner", () => {
     await screen.findByText(PIN.content, rowLabel);
     view.rerender(tree(2));
     view.rerender(tree(1));
-    expect(calls).toHaveLength(1);
+    expect(calls.map(call => call.path).sort()).toEqual([PINNED_PATH, DIRECTORY].sort());
     serve("GET", `${BASE}/schedules`, () => response(pageOf([SCHEDULE])));
     serve("GET", `${BASE}/triggers`, () => response({items: [WEBHOOK]}));
     serve("GET", `${BASE}/access`, () => response({items: [SENTRY_ACCESS]}));
@@ -111,7 +117,8 @@ describe("the lists' owner", () => {
     expect(await screen.findByText("Webhook · sentry")).toBeTruthy();
     expect(await screen.findByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
     render(<Turns settled={1} />).rerender(<Turns settled={5} />);
-    expect(calls).toHaveLength(6);
+    expect(calls.filter(call => call.path === DIRECTORY)).toHaveLength(1);
+    expect(calls).toHaveLength(7);
   });
 
   it("skips list reads for hydration and earlier pages but refreshes for live and recovered completions", async () => {
@@ -168,12 +175,16 @@ describe("the lists' owner", () => {
     expect(screen.queryByText("Webhook · sentry")).toBeNull();
     expect(screen.queryByRole("button", {name: "Restrict access: GitHub"})).toBeNull();
     lists({schedules: [], triggers: [], access: [SENTRY_ACCESS], repositories: [], pinned: []});
+    serveDirectory();
     view.rerender(tree("another person"));
     expect(screen.getByText("another person's conversation")).toBeTruthy();
     expect(await screen.findByRole("button", {name: "Restrict access: sentry"})).toBeTruthy();
     await act(async () => oldMemory.resolve(response({items: [PIN], total: 1, next_cursor: null})));
     expect(screen.queryByText(PIN.content)).toBeNull();
-    expect(calls.map(call => call.path)).toEqual(Array.from({length: initialReads * 2}, () => PINNED_PATH));
+    expect(calls.slice(0, initialReads).map(call => call.path)).toEqual(Array.from({length: initialReads}, () => PINNED_PATH));
+    const next = calls.slice(initialReads).map(call => call.path);
+    expect(next.filter(path => path === DIRECTORY)).toHaveLength(initialReads);
+    expect(next.filter(path => path !== DIRECTORY)).toEqual(Array.from({length: initialReads}, () => PINNED_PATH));
   });
 
   it("checks each unseeded list on mount and shows the endpoint's refusal again after refresh", async () => {

@@ -91,7 +91,7 @@ export function FleetSteerRowFixture({report}: {report: boolean}) {
       turn_id: "0199a801-1000-7000-8000-0000000000cf", actor: `steer:${VIEWER}`, event_type: "chat",
       request_json: JSON.stringify({message: "Have runner-link-watch run its check and tell me the result."}),
       wall_ms: 3000, tool_calls: {calls: [{call_id: "1:1", name: "fleet_steer", status: "succeeded",
-        arguments: {fleet_id: FLEET_ID, text: STEER_TEXT}, duration_ms: 70, output_head: "Request accepted", output_line_count: 1}]},
+        arguments: {fleet_id: FLEET_ID, intent: "request", text: STEER_TEXT}, duration_ms: 70, output_head: "Delivered to fleet runner-link-watch as event 1. It runs on its own.", output_line_count: 1}]},
       response_text: "I asked @runner-link-watch to check the connection. It will report back here."});
     return [request, handoff];
   });

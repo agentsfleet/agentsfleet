@@ -1,29 +1,29 @@
 ---
 type: reference
 audience: contributor
-verified: 2026-12-12
+verified: 2026-12-29
 executable: false
 ---
 
 # Architecture index
 
-A release passes its checks. Five minutes later, customers can’t export a file.
-[Follow the fleet that investigates the timeout](high_level.md#a-software-factory-in-practice) from its first patch to the next production check.
+Start with [how the daemon, runner and stores fit together](high_level.md#the-pieces).
+Then follow one request through the code.
 
-Pick a path through the code.
+- [Trace a pull request review](run_flow.md) from GitHub's signed event to the comment on the pull request.
+- [Trace a missing reply](data_flow.md) through the turn, run and delivery records in Postgres.
+- [Recover a run](checkpoints.md#restore-on-a-replacement-runner) and check which actions the runner might repeat.
+- [Build a Rust agent](../../rustd/guffbolt/GUIDE.md#1-connect-a-model) with one read-only tool. See [how the runner uses Guffbolt](runner_execution.md#crates).
 
-- **Building a Rust agent?** [Try Guffbolt](../../rustd/guffbolt/GUIDE.md#1-connect-a-model) with one read-only tool. Then see [how the runner uses it](runner_execution.md#crates).
-- **Following a GitHub event?** [Trace a pull request](run_flow.md) from the signed message to the reply on GitHub.
-- **Recovering a run?** [Find the last checkpoint](checkpoints.md#restore-on-a-replacement-runner) and check what work might repeat.
-
-For sign-in, your first fleet and runner setup, see [the user guides](https://docs.agentsfleet.net).
-The [product thesis](../product/thesis.md) explains who the product serves. The reviews in `docs/reviews/` record past decisions.
+For sign-in, your first fleet or runner setup, use the [user guides](https://docs.agentsfleet.net).
 
 ## Question index
 
 | Question | Section |
 |---|---|
-| What keeps checking the release after deployment? | [Release checks and follow-up](./high_level.md#after-you-deploy) |
+| How can a fleet check a fix after deployment? | [Check the release](./high_level.md#after-you-deploy) |
+| What happens when a fleet asks another fleet for help? | [Requests and replies](./user_flow.md#fleet-to-fleet-messages) |
+| Which reasoning level does the runner use? | [Effort and fallback](./models.md#choosing-reasoning-effort) |
 | How do the pieces fit together? | [high_level.md#the-pieces](./high_level.md#the-pieces) |
 | What is a fleet made of? | [user_flow.md#what-a-fleet-is-made-of](./user_flow.md#what-a-fleet-is-made-of) |
 | How does a first message create a fleet? | [user_flow.md#starting-a-fleet](./user_flow.md#starting-a-fleet) |
@@ -64,7 +64,7 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | How does a run resume on a replacement runner? | [checkpoints.md#restore-on-a-replacement-runner](./checkpoints.md#restore-on-a-replacement-runner) |
 | What does each thread table hold? | [thread_model.md#how-it-behaves](./thread_model.md#how-it-behaves) |
 | Which schema holds which table? | [postgres_schemas.md#layout](./postgres_schemas.md#layout) |
-| Where is the live Entity-Relationship diagram and schema audit? | [data_model.html](./data_model.html) |
+| How do the tables relate, and which columns did the audit check? | [data_model.html](./data_model.html) |
 | What does deleting a fleet remove? | [postgres_schemas.md#deletion-matrix](./postgres_schemas.md#deletion-matrix) |
 | Where is the work queue? | [datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue](./datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue) |
 | What if a NATS signal is lost? | [datastore_scaling.md#when-a-signal-is-lost](./datastore_scaling.md#when-a-signal-is-lost) |
@@ -102,7 +102,7 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | [`checkpoints.md`](./checkpoints.md) | Saving and restoring a run |
 | [`thread_model.md`](./thread_model.md) | The thread tables |
 | [`postgres_schemas.md`](./postgres_schemas.md) | Schemas, rules and deletion |
-| [`data_model.html`](./data_model.html) | Live-introspected Entity-Relationship diagram, Rust `FromRow` mappings, and schema audit |
+| [`data_model.html`](./data_model.html) | Postgres schema snapshot, relationships and Rust `FromRow` mappings |
 | [`datastore_scaling.md`](./datastore_scaling.md) | Postgres facts and NATS signals |
 | [`concurrency.md`](./concurrency.md) | Tasks, channels, locks and shutdown |
 | [`scaling.md`](./scaling.md) | Limits, budgets, measurements and sizing |
@@ -111,7 +111,7 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | [`product_analytics.md`](./product_analytics.md) | PostHog events and what they may carry |
 | [`web_app.md`](./web_app.md) | How the dashboard is built |
 | [`testing.md`](./testing.md) | Which lane proves which change |
-| [`releases.md`](./releases.md) | Building once and promoting the same bytes |
+| [`releases.md`](./releases.md) | How a tested build reaches production |
 | [`rust-ownership.md`](./rust-ownership.md) | Which crate owns which mechanism |
 
 Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
@@ -124,24 +124,24 @@ Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
 | **`agentsfleet-runner`** | The program on the host that runs the agent loop and enforces tool permissions. [(more)](./runner_execution.md#process-model) |
 | **`agentsfleet-guest`** | The first process in each virtual machine. It handles requests from the runner to start processes and work with files. [(more)](./runner_execution.md#inside-a-microvm) |
 | **Tenant** (`identity.tenants`) | The account that pays for work. Its workspaces share one wallet. [(more)](../AUTH.md#signup-what-usercreated-writes) |
-| **Workspace** (`identity.workspaces`) | The space inside a tenant that fleets, secrets and app connections belong to. [(more)](../AUTH.md#who-opens-a-workspace) |
+| **Workspace** (`identity.workspaces`) | A group of fleets and secrets in one account. Workspaces in the account share connected apps. [(more)](../AUTH.md#who-opens-a-workspace) |
 | **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one thread. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
 | **Pinned memory** | A fleet's `core` memory entries, carried in every run's prompt. [(more)](./memory.md#categories-and-the-load-window) |
-| **Thread** (`loops.threads`) | One fleet's conversation, keyed by the fleet's ID; it holds the fence. [(more)](./thread_model.md#loopsthreads-and-runnerparks) |
+| **Thread** (`loops.threads`) | The record that orders work for a chat, task or subagent. The chat thread shares the fleet's ID. [(more)](./thread_model.md#loopsthreads-and-runnerparks) |
 | **Turn** (`loops.active_turns` / `loops.done_turns`) | One input on a thread and its answer, unique per producer and key. [(more)](./thread_model.md#loopsactive_turns-and-loopsdone_turns) |
-| **Fencing token** | The thread's counter an assignment raises; a report with an older one is refused. [(more)](./data_flow.md#assignment-and-the-fence) |
+| **Fencing token** | Each assignment increments this counter. The daemon rejects reports with an older value. [(more)](./data_flow.md#assignment-and-the-fence) |
 | **Run** (`loops.runs`) | One runner's time-limited right to run one turn. [(more)](./thread_model.md#loopsruns) |
 | **Item** (`loops.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#loopsitems) |
 | **Delivery** (`loops.done_app_turns`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
-| **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue) |
-| **Supervisor** (`afr_supervisor`) | The trusted half of the runner, outside every sandbox; it holds model keys. [(more)](./runner_execution.md#crates) |
-| **Sandbox** (`afr_engine`) | The confined environment where one run's tool calls run: a Firecracker microVM. [(more)](./runner_execution.md#sandbox-engines) |
-| **Engine** (`afr_engine_*`) | What builds a runner's sandboxes, `agentsfleet-runner run --engine` names it; Firecracker is the only one. [(more)](./runner_execution.md#sandbox-engines) |
-| **Egress guard** (`af_egress`) | The supervisor's outbound check, which also puts secrets in at send time. [(more)](./runner_execution.md#credentials) |
-| **Access restriction** (`fleet.access_restrictions`) | Optional per-fleet opt-out from a workspace app, host-bound secret, or MCP server. [(more)](./user_flow.md#access) |
-| **Repository** (`fleet.repositories`) | Optional provider-agnostic checkout repository (`github`, `gitlab`) and base branch attached to a fleet. [(more)](./user_flow.md#access) |
+| **Wake** | A Core NATS signal that tells the scheduler to check Postgres for work. [(more)](./datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue) |
+| **Supervisor** (`afr_supervisor`) | The part of the runner that holds model keys outside the sandbox. [(more)](./runner_execution.md#crates) |
+| **Sandbox** (`afr_engine`) | A Firecracker microVM that isolates local commands and files. [(more)](./runner_execution.md#sandbox-engines) |
+| **Engine** (`afr_engine_*`) | The runner uses Firecracker to create sandboxes. [(more)](./runner_execution.md#sandbox-engines) |
+| **Egress guard** (`af_egress`) | The supervisor checks the destination and attaches credentials to eligible requests before sending them. [(more)](./runner_execution.md#credentials) |
+| **Access restriction** (`fleet.access_restrictions`) | A rule that blocks one fleet from using an app, host-bound secret or Model Context Protocol (MCP) server. [(more)](./user_flow.md#access) |
+| **Repository** (`fleet.repositories`) | A GitHub or GitLab repository a fleet checks out, with an optional base branch. [(more)](./user_flow.md#access) |
 | **Trigger** (`fleet.triggers`) | A row that lets a webhook, a GitHub App event or a Slack mention wake a fleet. [(more)](./user_flow.md#wakes-on) |
 | **Schedule** (`fleet.schedules`) | A cron row the fleet or a person adds. [(more)](./data_flow.md#schedules) |
 | **Durable task** (`fleet.tasks`) | One bounded objective a fleet works on across runs. [(more)](./durable_tasks.md#what-it-is) |
-| **Steer** | A person's or another fleet's message to a fleet. [(more)](./user_flow.md#talking-to-it) |
+| **Steer** | A message that a person or another fleet sends to a fleet. [(more)](./user_flow.md#talking-to-it) |
 | **guffbolt** (`rustd/guffbolt`) | The [Rust library](../../rustd/guffbolt/README.md) that runs the model and tool loop inside the [runner](./runner_execution.md#crates). |

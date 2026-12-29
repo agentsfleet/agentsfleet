@@ -1,7 +1,7 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import { z } from "zod";
 
-import { activityTracePart, recordedActivityTrace } from "./fleet-activity-trace";
+import { recordedActivityPart } from "./fleet-activity-trace";
 import { isSteerBy } from "@/lib/turns/turn-summary";
 import { TOOL_NAME } from "../tools/presentation/tool-call-shape";
 import {
@@ -50,6 +50,13 @@ const TOOL_RESULT = z.object({
 });
 
 export type ToolResult = z.infer<typeof TOOL_RESULT>;
+
+// Only the result snapshots we validated while building a call are stable.
+// Other assistant-ui adapters can hand us unknown, mutable objects.
+const VALIDATED_RESULTS = new WeakSet<object>();
+function isValidatedResult(value: unknown): value is ToolResult {
+  return value !== null && typeof value === "object" && VALIDATED_RESULTS.has(value);
+}
 
 /** The status type assistant-ui gives a message or part that is still running. */
 export const STATUS_RUNNING = "running";
@@ -136,8 +143,8 @@ export function replyParts(turn: FleetTurn): ReplyPart[] {
     // starts, while the message keeps running until the turn ends.
     parts.push({ type: "reasoning", text: reasoning, status: turn.thinking === true ? RUNNING : PART_COMPLETE });
   }
-  const activity = recordedActivityTrace(turn);
-  if (activity.length) parts.push(activityTracePart(activity));
+  const activity = recordedActivityPart(turn);
+  if (activity) parts.push(activity);
   // Keep the recorded trace intact; internal memory bookkeeping has no chat row.
   (turn.tools ?? []).forEach((tool, index) => {
     if (!INTERNAL_MEMORY_TOOLS.has(tool.name)) parts.push(toolCallPart(turn.id, tool, index));
@@ -148,7 +155,7 @@ export function replyParts(turn: FleetTurn): ReplyPart[] {
 
 /** A tool-call part's result, or undefined while the call runs. */
 export function readToolResult(result: unknown): ToolResult | undefined {
-  if (result === undefined) return undefined;
+  if (result === undefined || isValidatedResult(result)) return result;
   const parsed = TOOL_RESULT.safeParse(result);
   return parsed.success ? parsed.data : {};
 }
@@ -193,5 +200,7 @@ function partFields(tool: FleetToolCall): PartFields {
 }
 
 function toolResult({ status, outputHead, outputTail, outputLineCount, exitCode, callId, changes, sources }: FleetToolCall): ToolResult {
-  return { status, outputHead, outputTail, outputLineCount, exitCode, callId, changes: changes === undefined ? undefined : [...changes], sources: sources && [...sources] };
+  const result = TOOL_RESULT.parse({ status, outputHead, outputTail, outputLineCount, exitCode, callId, changes, sources });
+  VALIDATED_RESULTS.add(result);
+  return Object.freeze(result);
 }

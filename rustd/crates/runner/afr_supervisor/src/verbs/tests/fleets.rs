@@ -8,6 +8,7 @@
 
 use af_core::error_code;
 use af_core::id::Uuid7;
+use af_wire::steer_verb::{FleetSteerAccepted, FleetSteerIntent};
 use afr_tools::{RunVerbs as _, Unanswered};
 
 use super::{FencedVerbs, Host};
@@ -15,27 +16,52 @@ use crate::client::Verb;
 use crate::error;
 use crate::test_support::{Answer, FENCING, RUN_ID, json, plane};
 
-/// A steer answers the event it became, owned past the reply it came in.
+/// Both delivered and quiet receipts outlive the daemon's reply buffer.
 #[tokio::test]
-async fn a_fleet_steer_answers_the_event_it_became() {
-    let (plane, _calls) = plane(|call| match call.verb {
-        Verb::FleetSteer => json(&serde_json::json!({"turn_id": "e-1", "replayed": true})),
-        _other => json(&serde_json::json!({})),
-    });
+async fn a_fleet_steer_keeps_the_daemon_disposition_and_intent() {
+    const EVENT: &str = "0190d5c2-7e1a-7000-8000-00000000e001";
     let run = Uuid7::parse(RUN_ID).unwrap();
-    let fleet = Uuid7::parse(RUN_ID).unwrap();
-    let host = Host::new();
-    let verbs = FencedVerbs::new(
-        &plane,
-        &run,
-        FENCING,
-        &host.halt,
-        &host.stop,
-        &host.decisions,
-    );
-    let accepted = verbs.fleet_steer(&fleet, "hello").await.unwrap();
-    assert_eq!(accepted.turn_id, "e-1");
-    assert!(accepted.replayed);
+    let fleet = Uuid7::parse("0190d5c2-7e1a-7000-8000-00000000f002").unwrap();
+    for (intent, spelling, expected) in [
+        (
+            FleetSteerIntent::Question,
+            "question",
+            FleetSteerAccepted::Admitted {
+                turn_id: EVENT.into(),
+                replayed: true,
+            },
+        ),
+        (
+            FleetSteerIntent::Acknowledgment,
+            "acknowledgment",
+            FleetSteerAccepted::Acknowledged,
+        ),
+        (
+            FleetSteerIntent::Result,
+            "result",
+            FleetSteerAccepted::Unchanged,
+        ),
+    ] {
+        let reply = serde_json::to_value(&expected).unwrap();
+        let (plane, _calls) = plane(move |call| {
+            assert_eq!(call.verb, Verb::FleetSteer);
+            let body: serde_json::Value =
+                serde_json::from_slice(call.body.as_ref().unwrap()).unwrap();
+            assert_eq!(body.get("intent"), Some(&serde_json::json!(spelling)));
+            json(&reply)
+        });
+        let host = Host::new();
+        let verbs = FencedVerbs::new(
+            &plane,
+            &run,
+            FENCING,
+            &host.halt,
+            &host.stop,
+            &host.decisions,
+        );
+        let outcome = verbs.fleet_steer(&fleet, intent, "hello").await;
+        assert_eq!(outcome, Ok(expected));
+    }
 }
 
 /// A fleets page reaches the tool as the daemon's own text.
@@ -116,7 +142,7 @@ async fn a_refused_or_unreadable_fleet_steer_is_no_accepted_event() {
                     Some(error_code::AGENTSFLEET_NOT_FOUND),
                 ))
             } else {
-                json(&serde_json::json!({"turn": "e-1"}))
+                json(&serde_json::json!({"disposition": "admitted", "replayed": false}))
             }
         });
         let run = Uuid7::parse(RUN_ID).unwrap();
@@ -129,12 +155,14 @@ async fn a_refused_or_unreadable_fleet_steer_is_no_accepted_event() {
             &host.stop,
             &host.decisions,
         );
-        let steered = verbs.fleet_steer(&fleet, "hello").await;
+        let steered = verbs
+            .fleet_steer(&fleet, FleetSteerIntent::Blocker, "access denied")
+            .await;
         let expected = if refused {
             Unanswered::Refused(Some(error_code::AGENTSFLEET_NOT_FOUND))
         } else {
             Unanswered::Unreachable
         };
-        assert_eq!(steered.map(|accepted| accepted.replayed), Err(expected));
+        assert_eq!(steered, Err(expected));
     }
 }

@@ -3,7 +3,7 @@ import { FRAME_KIND } from "@/lib/api/turns-types";
 import { SEND_MARK } from "@/lib/streaming/send-marks";
 
 /** A send's marks in the order its frames reach this tab. */
-export const IN_ORDER = [SEND_MARK.SEND, SEND_MARK.ACCEPTED, SEND_MARK.FIRST_FRAME, SEND_MARK.COMPLETE];
+export const IN_ORDER = [SEND_MARK.SEND, SEND_MARK.ACCEPTED, SEND_MARK.FIRST_FRAME, SEND_MARK.FIRST_ANSWER, SEND_MARK.COMPLETE];
 
 /** A piece of `turnId`'s streamed answer. */
 export function chunkOf(turnId: string): LiveFrame {

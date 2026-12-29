@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use af_wire::steer_verb::FleetSteerAccepted;
+use af_wire::steer_verb::{FleetSteerAccepted, FleetSteerIntent};
 use serde_json::json;
 
 use super::{DETAIL_FLEET_ID, FleetSteer};
@@ -27,7 +27,7 @@ async fn steered(
 }
 
 fn accepted(replayed: bool) -> FleetSteerAccepted<'static> {
-    FleetSteerAccepted {
+    FleetSteerAccepted::Admitted {
         turn_id: Cow::Borrowed(STEERED_EVENT),
         replayed,
     }
@@ -39,7 +39,7 @@ fn accepted(replayed: bool) -> FleetSteerAccepted<'static> {
 async fn fleet_steer_hands_the_words_to_the_named_fleet() {
     let (output, asked) = steered(
         Ok(accepted(false)),
-        json!({"fleet_id": TARGET, "text": "run the hourly check"}),
+        json!({"fleet_id": TARGET, "intent": "request", "text": "run the hourly check"}),
     )
     .await;
     assert_eq!(output.error_code, None);
@@ -49,6 +49,7 @@ async fn fleet_steer_hands_the_words_to_the_named_fleet() {
         asked,
         [Asked::Steer {
             fleet: TARGET.to_owned(),
+            intent: FleetSteerIntent::Request,
             text: "run the hourly check".to_owned(),
         }]
     );
@@ -59,10 +60,59 @@ async fn fleet_steer_hands_the_words_to_the_named_fleet() {
 async fn a_replayed_steer_reads_as_the_same_run() {
     let (output, _asked) = steered(
         Ok(accepted(true)),
-        json!({"fleet_id": TARGET, "text": "run the hourly check"}),
+        json!({"fleet_id": TARGET, "intent": "request", "text": "run the hourly check"}),
     )
     .await;
     assert!(output.text.contains("same run"), "{}", output.text);
+}
+
+/// A quiet receipt explains why the sender can stop with no retry.
+#[tokio::test]
+async fn a_quiet_steer_is_a_success_without_a_target_event() {
+    for (receipt, intent, text, reason) in [
+        (
+            FleetSteerAccepted::Acknowledged,
+            "acknowledgment",
+            "Thanks",
+            "Acknowledgment only.",
+        ),
+        (
+            FleetSteerAccepted::Unchanged,
+            "result",
+            "Tests passed",
+            "No new information.",
+        ),
+    ] {
+        let (output, _asked) = steered(
+            Ok(receipt),
+            json!({"fleet_id": TARGET, "intent": intent, "text": text}),
+        )
+        .await;
+        assert_eq!(output.error_code, None);
+        assert!(output.text.starts_with(reason), "{}", output.text);
+        assert!(
+            output.text.contains("No message sent or run started"),
+            "{}",
+            output.text
+        );
+        assert!(!output.text.contains("event"), "{}", output.text);
+    }
+}
+
+#[tokio::test]
+async fn an_absent_or_unknown_intent_never_leaves_the_runner() {
+    for arguments in [
+        json!({"fleet_id": TARGET, "text": "thanks"}),
+        json!({"fleet_id": TARGET, "intent": "ping", "text": "thanks"}),
+        json!({"fleet_id": TARGET, "intent": null, "text": "thanks"}),
+    ] {
+        let (output, asked) = steered(Ok(accepted(false)), arguments).await;
+        assert_eq!(
+            output.error_code,
+            Some(ToolErrorCode::InvalidArguments.into())
+        );
+        assert_eq!(asked, []);
+    }
 }
 
 /// An id that is not one never leaves the runner.
@@ -70,7 +120,7 @@ async fn a_replayed_steer_reads_as_the_same_run() {
 async fn a_fleet_id_that_is_not_one_is_refused_here() {
     let (output, asked) = steered(
         Ok(accepted(false)),
-        json!({"fleet_id": "docs-bot", "text": "hello"}),
+        json!({"fleet_id": "docs-bot", "intent": "question", "text": "Are you blocked?"}),
     )
     .await;
     assert_eq!(
@@ -88,7 +138,7 @@ async fn a_refused_steer_names_its_code() {
         Err(Unanswered::Refused(Some(
             af_core::error_code::FLEET_STEER_SELF,
         ))),
-        json!({"fleet_id": TARGET, "text": "hello"}),
+        json!({"fleet_id": TARGET, "intent": "blocker", "text": "Access denied"}),
     )
     .await;
     assert_eq!(
@@ -104,7 +154,7 @@ async fn a_refused_steer_names_its_code() {
 async fn an_argument_the_tool_does_not_take_refuses_before_any_verb() {
     let (output, asked) = steered(
         Ok(accepted(false)),
-        json!({"fleet_id": TARGET, "text": "run the hourly check", "priority": "now"}),
+        json!({"fleet_id": TARGET, "intent": "request", "text": "run the hourly check", "priority": "now"}),
     )
     .await;
     assert_eq!(

@@ -28,7 +28,6 @@ mod preflight;
 use af_core::id::Uuid7;
 use af_secrets::{RunCredentials, Scrub};
 use af_wire::message_verb::MessageRequest;
-use af_wire::turn::FleetSteerBody;
 use afd_app::slack::ChannelTarget;
 use afd_outbound::Interim;
 use afd_vault::Kind;
@@ -40,19 +39,8 @@ use crate::run::pull::RunService;
 use crate::run::refusal::FleetRefusal;
 use crate::run::standing::Standing;
 
-/// Who a fleet's steer is from, and the body it stores.
-///
-/// The body is composed and serialized here, once, from the masked words,
-/// so the stored request, the live frame and the key all read the same text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SteerSender {
-    /// The text, with the sender fleet's declared static secrets masked.
-    pub text: String,
-    /// The sender line, a newline, then `text`: what the target reads.
-    pub message: String,
-    /// The stored body, `af_wire::turn::FleetSteerBody`, serialized.
-    pub request_json: String,
-}
+mod steer;
+pub use steer::SteerSender;
 
 impl RunService {
     /// One line for `run_id`'s thread, fenced and scrubbed, numbered by its
@@ -189,31 +177,6 @@ impl RunService {
     pub async fn masked(&self, standing: &Standing, text: &str) -> Result<String> {
         require_active_fleet(standing)?;
         self.mask_with(standing, text).await
-    }
-
-    /// The sender of a fleet's steer, from the proved standing's fleet name,
-    /// `text` masked as [`RunService::masked`] masks it, and the body the
-    /// steer stores.
-    ///
-    /// # Errors
-    /// As [`RunService::masked`]: a fleet no longer active is refused as
-    /// a run that is not live.
-    pub async fn sender(&self, standing: &Standing, text: &str) -> Result<SteerSender> {
-        require_active_fleet(standing)?;
-        let text = self.mask_with(standing, text).await?;
-        let body = FleetSteerBody::new(
-            &text,
-            standing.fleet_id.as_str(),
-            &standing.fleet_name,
-            standing.turn_id.as_str(),
-        );
-        let request_json = serde_json::to_string(&body).map_err(af_core::json::Unreadable::from)?;
-        let message = body.message.into_owned();
-        Ok(SteerSender {
-            text,
-            message,
-            request_json,
-        })
     }
 
     /// `text` with all workspace `custom_secret` sign-ins and enabled organization

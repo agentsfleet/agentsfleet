@@ -36,7 +36,7 @@ it("opens Orbit separately while the entry page retries the server read automati
   act(() => { vi.advanceTimersByTime(1000); });
   expect(retry).toHaveBeenCalledOnce();
   expect(capture).toHaveBeenCalledOnce();
-  expect(capture.mock.calls[0]?.[1]).toMatchObject({error_name: "Error"});
+  expect(capture.mock.calls[0]?.[1]).toMatchObject({surface: "entry", error_name: "Error"});
   expect(JSON.stringify(capture.mock.calls)).not.toContain("private failure");
 });
 
@@ -52,7 +52,8 @@ it("shows continued recovery after the initial retries fail and keeps checking",
   for (let check = 0; check < 2; check++) {
     const view = render(<EntryError error={new Error("still unavailable")} retry={retry} />);
     expect(screen.getByRole("heading").textContent).toBe("We’re still reconnecting");
-    expect(screen.getByText(/We’ll keep checking in the background/)).toBeTruthy();
+    expect(screen.getByText(/We’ll keep trying while this page is open/)).toBeTruthy();
+    expect(screen.getByRole("link", {name: "Discord"}).getAttribute("href")).toBe("https://discord.gg/H9hH2nqQjh");
     expect(screen.getByRole("timer").textContent).toBe("Checking again in 30 seconds");
     expect(screen.queryByRole("button")).toBeNull();
     act(() => { vi.advanceTimersByTime(30000); });

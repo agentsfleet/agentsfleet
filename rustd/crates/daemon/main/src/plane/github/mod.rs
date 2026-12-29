@@ -244,31 +244,26 @@ impl GithubDirectory for LiveGithubDirectory {
     ) -> Result<GithubRepositoriesPage, GithubDiscoveryError> {
         let (cached, _, _) = self.load_repositories(tenant).await?;
         let needle = query.map(str::to_ascii_lowercase);
-        let filtered: Vec<GithubRepository> = needle.as_deref().map_or_else(
-            || cached.repos.clone(),
-            |q| {
-                cached
-                    .repos
-                    .iter()
-                    .filter(|repo| repo.full_name.to_ascii_lowercase().contains(q))
-                    .cloned()
-                    .collect()
-            },
-        );
         let offset = cursor
             .and_then(|raw| raw.parse::<usize>().ok())
             .unwrap_or(0);
-        let items: Vec<GithubRepository> = filtered
+        // Borrow the cache and read one extra match for the cursor. Clone
+        // only the page we return, including for an unfiltered directory.
+        let mut matches = cached
+            .repos
             .iter()
-            .skip(offset)
-            .take(REPOS_PER_PAGE)
-            .cloned()
-            .collect();
+            .filter(|repo| {
+                needle
+                    .as_deref()
+                    .is_none_or(|q| repo.full_name.to_ascii_lowercase().contains(q))
+            })
+            .skip(offset);
+        let items: Vec<GithubRepository> = matches.by_ref().take(REPOS_PER_PAGE).cloned().collect();
         let next_offset = offset.saturating_add(items.len());
         Ok(GithubRepositoriesPage {
             connected: true,
             items,
-            next_cursor: (next_offset < filtered.len()).then(|| next_offset.to_string()),
+            next_cursor: matches.next().map(|_| next_offset.to_string()),
         })
     }
 

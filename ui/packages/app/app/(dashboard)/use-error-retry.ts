@@ -28,6 +28,8 @@ type RetryTimers = {
   fire: ReturnType<typeof setTimeout> | null;
 };
 
+const ERROR_NAMES = new Set(["TypeError", "SyntaxError", "ReferenceError", "RangeError", "AbortError", "TimeoutError"]);
+
 /** Longest delay before each of the first automatic attempts. */
 export const RETRY_DELAYS_MS: readonly number[] = [3_000, 6_000, 12_000];
 
@@ -41,19 +43,20 @@ const TICK_MS = 1_000;
 const MS_PER_SECOND = 1_000;
 
 /** How long after a retry starts a failure still belongs to it. A page that breaks later is a new incident. */
-export const INCIDENT_WINDOW_MS = 30_000;
+// A retry can spend 30 seconds waiting for the entry route before it fails.
+export const INCIDENT_WINDOW_MS = 60_000;
 
 // Survive the boundary remount that a failed retry causes.
 let attemptsUsed = 0;
 let lastFailureAt = 0;
 let lastFailurePath: string | null = null;
 
-export function useErrorRetry(retry: () => void, error: unknown): ErrorRetry {
+export function useErrorRetry(retry: () => void, error: unknown, surface: "dashboard" | "entry"): ErrorRetry {
   const pathname = usePathname();
   // Read once per mount: this mount represents one failure, and the value must
   // not change under the countdown that is already scheduled against it.
   const [{ attemptIndex, delay }] = useState(() => selectAttempt(pathname));
-  useFailureReport(error, attemptIndex);
+  useFailureReport(error, attemptIndex, surface);
   const [remainingMs, setRemainingMs] = useState(delay);
   const retryRef = useRef(retry);
   retryRef.current = retry;
@@ -128,14 +131,16 @@ function clearRetryTimers(timers: RetryTimers): void {
   }
 }
 
-function useFailureReport(error: unknown, attemptIndex: number) {
+function useFailureReport(error: unknown, attemptIndex: number, surface: "dashboard" | "entry") {
   useEffect(() => {
     // Count the first steady retry once. Never send raw messages or thrown data.
     if (attemptIndex > RETRY_DELAYS_MS.length) return;
     captureProductEvent(EVENTS.dashboard_error_shown, {
-      error_name: error instanceof Error ? error.name : "Error",
-      digest: error instanceof Error && "digest" in error && typeof error.digest === "string" ? error.digest : undefined,
+      surface,
+      error_name: error instanceof Error && ERROR_NAMES.has(error.name) ? error.name : "Error",
+      digest: error instanceof Error && "digest" in error && typeof error.digest === "string"
+        && /^\d{1,10}$/.test(error.digest) ? error.digest : undefined,
       attempt: attemptIndex,
     });
-  }, [error, attemptIndex]);
+  }, [error, attemptIndex, surface]);
 }

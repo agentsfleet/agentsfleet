@@ -86,7 +86,7 @@ pub(crate) async fn list<D: RunnerPlane>(
     let limit = Limit::parse(parameter(&query, QUERY_LIMIT), ceiling)
         .map_err(|_break| afd_http::paging::refused(PagingRefusal::Limit, ceiling))?;
     let after = list_cursor(starting_after(&query)?.as_deref())?;
-    let run = proven(&*services, runner.id(), &run_id, token, EVENT_FAILED).await?;
+    let run = proven(&*services, runner.id(), &run_id, token, None, EVENT_FAILED).await?;
     let page = services
         .fleets()
         .page(&run.workspace_id, after.as_ref(), limit)
@@ -142,7 +142,7 @@ pub(crate) async fn events<D: RunnerPlane>(
         .map(Cursor::decode)
         .transpose()
         .map_err(|_unminted| Refusal::malformed(DETAIL_CURSOR))?;
-    let run = proven(&*services, runner.id(), &run_id, token, EVENT_FAILED).await?;
+    let run = proven(&*services, runner.id(), &run_id, token, None, EVENT_FAILED).await?;
     known(&*services, &run, &fleet).await?;
     let rows = i64::from(limit);
     // One row more than will be served, so has-more is a fact and not a guess.
@@ -161,11 +161,12 @@ pub(super) async fn proven<D: RunnerPlane>(
     runner: &Uuid7,
     run_id: &str,
     token: u64,
+    peer: Option<&Uuid7>,
     event: &'static str,
 ) -> Result<Standing, Refusal> {
     services
         .runs()
-        .standing(runner, run(run_id)?, token)
+        .standing(runner, run(run_id)?, token, peer)
         .await
         .map_err(Refusal::conflict_or_at(event, superseded))
 }

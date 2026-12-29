@@ -1,14 +1,14 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-28
+verified: 2026-12-29
 executable: false
 ---
 
-# Models: which model a fleet uses, and whose key pays for it
+# How a fleet selects a model
 
-> Read this when a fleet uses an unexpected model or you need to trace a token charge.
-> See [the index](./README.md), [billing](./billing.md) and the [provider setup guide](https://docs.agentsfleet.net/fleets/model-providers).
+Check `model_ref` to find out which provider key pays for a run.
+For an unexpected reasoning level, [check the deployment and the saved preference](#choosing-reasoning-effort).
 
 ## What it is
 
@@ -16,7 +16,7 @@ Each fleet has a model reference, `model_ref`, that determines who pays the prov
 The daemon stores the owner's model identifier in `fleet.fleets.tenant_model_id`.
 For the platform default, the database stores `NULL` and the API returns `platform-default`.
 
-| Posture | `model_ref` names | Key comes from | Tokens billed by |
+| Billing mode | `model_ref` names | Key comes from | Tokens billed by |
 |---|---|---|---|
 | `platform` | `platform-default` | the platform administrator's workspace vault | `agentsfleet`, at catalogue rates |
 | `self_managed` | an owner's registered model | the owner's workspace vault | your provider, directly |
@@ -27,12 +27,12 @@ Each catalogue entry matches one exact `(provider, model_name)` pair. See [Postg
 
 | Question | Answer | Where |
 |---|---|---|
-| What does a new fleet get? | The body's `model_ref`, else the workspace's selected model | the create in `afd_fleet_lifecycle` |
+| What does a new fleet get? | The requested `model_ref`, then the account default, then the platform default | `afd_fleet_lifecycle::creation` |
 | Where does the key go? | To the runner's supervisor, outside the sandbox | `ExecutionPolicy.api_key` |
 
 ## Why it exists
 
-A team can use the platform model for one fleet and its own provider account for another. The daemon looks up the fleet's model before each run. Changing a provider endpoint takes a catalogue edit without a new deployment.
+A team can use the platform model for one fleet and its own provider account for another. The daemon looks up the fleet's model before each run. An administrator can edit the provider endpoint without deploying new code.
 
 ## How it behaves
 
@@ -133,7 +133,8 @@ If the key specifies a `base_url`, the supervisor can send it only to that endpo
 
 ### The model catalogue
 
-Platform administrators edit the catalogue through `POST`, `PATCH` and `DELETE /v1/admin/models`. Every edit changes `version`.
+Platform administrators add a model with `POST /v1/admin/models`.
+To change or remove one, send `PATCH` or `DELETE` to `/v1/admin/models/{id}`.
 
 Signed-in accounts can read the catalogue with `GET /v1/models`. Pass `next_cursor` unchanged as `starting_after` to get the next page. Keep the same filters and page size.
 
@@ -141,7 +142,10 @@ A catalogue entry can be missing from the fleet's model picker. The picker lists
 
 The reviewed list is `rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json`. [The models playbook](../../playbooks/operations/models/001_playbook.md) shows the old and new rates, then writes the list in one transaction.
 
-The command refuses a price list with a gap, an overlap or an unpaid end, which would leave requests with no clear price. Each price links to the provider's own site. Each context window links to the provider's models API or OpenRouter's public listing.
+The import needs an active base price. In each prompt tier, price periods must follow one another without gaps or overlaps.
+The last period must charge a positive rate and have no end date.
+
+Each price links to the provider's own site. Each context window links to the provider's models API or OpenRouter's public listing.
 
 An entry states `inference.inputs` when the model reads anything but `text` and `image`. Each stated list pairs with a top-level `inputs_source_url` on the provider's own site, which stays out of Postgres. Every entry links its longest reply to the provider's own site, or to OpenRouter's listing with the reason.
 
@@ -149,7 +153,7 @@ If two entries show the same name, compare their API identifiers. Native Gemini 
 
 To check a price in `model.platform_model_prices`, look at `decision_revision_id`. A missing value means the price applies to coding turns. A value identifies the [decision profile](durable_tasks.md#decision-profiles) that uses the price.
 
-A foreign key ensures the profile belongs to the same model. Catalogue imports replace only coding prices, leaving decision prices intact (`afd_admin/src/sql/delete_platform_model_prices.sql`).
+A foreign key ensures the profile belongs to the same model. Catalog imports replace only coding prices, leaving decision prices intact (`afd_admin/src/sql/delete_platform_model_prices.sql`).
 
 ### Changing a fleet's model
 
@@ -163,31 +167,47 @@ If the model is ineligible, the daemon returns `409 UZ-FLEET-005` and leaves the
 
 ### Choosing reasoning effort
 
-Use **Reasoning effort** beside the model in New fleet or a fleet conversation. The picker shows choices from the existing workspace model list. The Fireworks and BlazeInfer DeepSeek V4.1 Flash deployments expose Low, High and Max.
+**Reasoning effort** uses the model list the dashboard already loaded.
+The daemon returns `reasoning.levels` and `reasoning.effective_default` for deployments that support a choice.
 
-A draft or CLI create without a selected effort inherits the model default. Both deployments document High as their default. The shared development platform model is set to Max by the development setup skill.
+[`af_wire::reasoning::options`](../../rustd/crates/protocol/af_wire/src/reasoning.rs) matches the provider, model ID, endpoint and request format.
+The Fireworks and BlazeInfer deployments of DeepSeek V4.1 Flash offer Low, High and Max. Both default to High.
 
-Use `agentsfleet fleet create "<MESSAGE>" --model <MODEL_REF> --effort max` to set the effort on creation. Use `agentsfleet fleet model use <FLEET_ID> <MODEL_REF> --effort default` to clear a saved override. Copy the model reference from the workspace model list.
+A workspace key on the same deployment gets the same choices. A custom endpoint without a matching profile has no picker.
+The development setup selects Max for its shared model.
 
-The fleet stores the requested level. Switching models clears that preference unless the same update sets another level. Before each interactive, scheduled or webhook turn, the daemon checks the preference against the selected deployment.
+#### Which value reaches the provider?
 
-The daemon uses a supported fleet preference first, then a supported shared platform setting. When neither applies, the request omits effort and the provider chooses its default. A subagent assigned a different model uses that model's settings.
+[The daemon](../../rustd/crates/daemon/afd_fleet/src/run/pull/effort.rs) checks the assigned model before each run, including scheduled and webhook runs.
 
-The assigned run carries the selected level in `ExecutionPolicy.reasoning_effort`. Conversation requests and tool follow-ups use that level. Context summaries and task evidence omit it.
+| First matching condition | What the daemon sends to the runner |
+|---|---|
+| The fleet's saved level is available | The saved level |
+| The platform model has a supported shared setting | The shared level |
+| Neither setting applies | No effort value. The provider chooses its default. |
 
-The runner checks the encoder before starting a sandbox. If only the effort is unsupported, the runner clears it and checks admission again locally.
+A subagent using a different model follows that model's settings.
+The runner checks the request format before starting a sandbox. If only the effort is unsupported, the runner clears it and checks again.
 
-If a requested level is unavailable, the conversation and CLI show a short note with the answer, such as “Medium is unavailable. Used model default (High).” The note omits the level when the provider default is unknown.
+`ExecutionPolicy.reasoning_effort` applies to conversation requests and tool follow-ups.
+Context summaries and task evidence omit the field.
+See [how Guffbolt encodes the provider request](../../rustd/guffbolt-ai/README.md#reasoning-effort).
 
-The fleet keeps your preference for future runs. The note appears only when a turn uses a fallback.
+#### What the user sees
 
-The runner returns `effort_fallback` with the requested level and an optional `default_level`. The turn completion, history and detail endpoints carry it separately from the answer text. Remote provider failures and invalid CLI spellings still surface as errors.
+When a run falls back, the dashboard and command-line client show a note beside the answer.
+For example, “Medium is unavailable. Used model default (High).”
+The note omits the level if the provider default is unknown.
 
-The profile must match the provider, model identifier and endpoint. A workspace key on the same reviewed deployment uses the same choices. Custom endpoints without a profile offer no selector.
+The turn’s `effort_fallback` records `requested` and, when known, `default_level` separately from the answer.
+The fleet keeps its preference. An invalid flag value or a failed provider request still produces an error.
 
-An operator must clear the active platform effort before saving an inference route that cannot use it.
+Use `--effort max` with `agentsfleet fleet create` to request Max.
+Use `agentsfleet fleet model use <FLEET_ID> <MODEL_REF> --effort default` to clear the preference.
+Get `<FLEET_ID>` from `agentsfleet fleet list` and `<MODEL_REF>` from `GET /v1/workspaces/{workspace_id}/models?purpose=runtime`.
 
-[Provider request encoding](../../rustd/guffbolt-ai/README.md#reasoning-effort) describes the wire fields.
+Switching models clears the preference unless the same update specifies a level.
+An operator must clear the active platform effort before saving an incompatible inference route.
 
 ## Limits
 

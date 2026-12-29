@@ -42,22 +42,6 @@ pub(super) const fn steer_turn<'a>(
     }
 }
 
-/// How much of the text's SHA-256 a fleet's operation id carries: the first
-/// 16 bytes, as 32 hexadecimal characters.
-const FLEET_KEY_DIGEST_HEX: usize = 32;
-
-/// The operation id a fleet's steer derives: the sender's event, then a
-/// digest of the masked words.
-///
-/// The same words from the same run are one operation, so a model that
-/// resends after a lost answer gets the first run back. Taken over the
-/// MASKED text, so the key holds nothing derived from a secret value.
-pub(super) fn fleet_operation_id(sender_event: &Uuid7, masked_text: &str) -> String {
-    let digest = af_core::etag::sha256_hex(masked_text.as_bytes());
-    let head = digest.get(..FLEET_KEY_DIGEST_HEX).unwrap_or(&digest);
-    [sender_event.as_str(), head].join(KEY_SEPARATOR)
-}
-
 /// The turn a fleet's steer asks for: a person's steer in every field but
 /// its actor, its body and its reply, and the same on every repeat.
 ///

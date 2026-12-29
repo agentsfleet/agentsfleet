@@ -83,6 +83,20 @@ test("Tool walkthrough presents a task run and themed code samples in both theme
   }
 });
 
+test("delayed setup promises email only in the reported preview", async ({page}) => {
+  for (const state of ["waiting", "reported"]) {
+    const url = new URL(prototype("workspace-setup"));
+    url.searchParams.set("setup", state);
+    await page.goto(url.href);
+    const card = page.getByRole("region", {name: "Setting up your workspace"});
+    await expect(card.getByRole("status")).toHaveText("This is taking longer than usual");
+    await expect(card.getByText(/We’ll email you/)).toHaveCount(state === "reported" ? 1 : 0);
+    await expect(card.getByRole("link", {name: "Discord"})).toHaveAttribute("href", "https://discord.gg/H9hH2nqQjh");
+    await card.getByRole("button", {name: "Check again"}).click();
+    await expect(page.locator("#message")).toBeFocused();
+  }
+});
+
 test("the setup demo enables Continue only after confirming readiness", async ({page}) => {
   await page.clock.install({time: CLOCK});
   await page.clock.pauseAt(new Date(CLOCK.valueOf() + 1_000));

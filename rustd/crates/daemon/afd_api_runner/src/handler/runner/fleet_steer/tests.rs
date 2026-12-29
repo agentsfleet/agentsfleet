@@ -37,6 +37,7 @@ fn standing() -> Standing {
         tenant_id: id(RUN),
         model: "claude-opus-5-5".to_owned(),
         turn_id: id(EVENT),
+        exchange: Vec::new(),
         actor: "fixture:operator".to_owned(),
         reply: None,
     }

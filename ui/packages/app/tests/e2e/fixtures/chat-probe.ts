@@ -127,6 +127,10 @@ function serveAsset(ctx: ProbeCtx, pathname: string, response: http.ServerRespon
 async function serveApi(
   ctx: ProbeCtx, request: http.IncomingMessage, url: URL, source: URL, response: http.ServerResponse, json: JsonReply,
 ): Promise<boolean> {
+  if (url.pathname === "/live/v1/tenants/me/apps/github/repositories" && request.method === "GET") {
+    json({connected: true, items: [{full_name: "agentsfleet/linkwarden", private: false, default_branch: "main"}], next_cursor: null});
+    return true;
+  }
   const child = FLEET_CHILD.exec(url.pathname);
   if (url.pathname === FLEET_LIST && request.method === "POST") {
     const sent = await readSend(request);

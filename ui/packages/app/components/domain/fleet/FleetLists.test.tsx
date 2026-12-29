@@ -149,12 +149,16 @@ describe("the fleet page's lists", () => {
 
   it("says what each empty list means including Sources", async () => {
     lists({schedules: [], triggers: [], access: [], repositories: [], pinned: []});
+    serve("GET", "/live/v1/tenants/me/apps/github/repositories?workspace_id=" + WORKSPACE, () =>
+      response({connected: false, items: [], next_cursor: null}));
     page();
     expect(await screen.findByText("Messages only")).toBeTruthy();
     expect(await screen.findByText("No workspace access configured")).toBeTruthy();
     const repos = within(section("Sources"));
     expect(repos.getByText("No sources configured.")).toBeTruthy();
-    expect(repos.getByRole("button", {name: "Add repositories"})).toBeTruthy();
+    const setup = await repos.findByRole("link", {name: "Connect a repository provider"});
+    expect(setup.getAttribute("href")).toBe("/settings/apps?workspace_id=" + WORKSPACE);
+    expect(repos.queryByRole("button", {name: "Add repositories"})).toBeNull();
     expect(await screen.findByText("No pinned memories")).toBeTruthy();
   });
 
@@ -464,7 +468,7 @@ it("manages repositories and branches in place and surfaces GitHub restriction o
   const GITLAB_REPO = {id: "01950000-0000-7000-8000-000000000099", provider: "gitlab", repository: "group/gl", base_branch: null, created_at: "2026-11-23T10:00:00Z"};
   lists({access: [SENTRY_ACCESS], repositories: [REPO, GITLAB_REPO]});
   const missingView = page(<FleetListSections />);
-  expect(within(section("Sources")).getByRole("link", {name: "Apps & tools"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#app-github`);
+  expect(within(section("Sources")).getByRole("link", {name: "Connect a repository provider"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}`);
   fireEvent.click(within(section("Sources")).getByRole("button", {name: "Manage repositories and branches"}));
   expect(await screen.findByRole("dialog")).toBeTruthy();
   missingView.unmount();

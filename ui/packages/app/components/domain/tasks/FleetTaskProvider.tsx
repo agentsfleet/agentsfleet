@@ -9,7 +9,7 @@ import type { DurableTaskResource } from "./use-task-read";
 import type { DurableTaskDetails } from "./use-task-details";
 import type { RecordedChangeRepository } from "../conversation/summary/recorded-changes";
 import type { DurableTaskReference } from "./task-references";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, use, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { readDurableTasks } from "@/lib/api/tasks";
 import { confirmed, useDurableTaskRead } from "./use-task-read";
 import { useDurableTaskDetails } from "./use-task-details";
@@ -63,7 +63,8 @@ export const useFleetLinkedWork = () => useContext(LinkedWorkContext);
 
 /** All surfaces prefer the newest confirmed task, even while an older list is refreshing. */
 export function useFleetTask(taskId: string | null | undefined) {
-  const read = useFleetLinkedWork()?.read;
+  // Ordinary replies have no task. Keep them off list and detail refreshes.
+  const read = taskId ? use(LinkedWorkContext)?.read : null;
   const page = read && confirmed(read.resource);
   const current = taskId ? page?.items.find(item => item.id === taskId) : undefined;
   const resource = (taskId && page ? read.details.get(taskId) : undefined) ?? {kind: "loading", previous: null} as const;

@@ -93,7 +93,8 @@ async fn a_runner_on_another_protocol_version_is_refused() {
         "agentsfleet.runner.v11",
         "agentsfleet.runner.v12",
         "agentsfleet.runner.v13",
-        "agentsfleet.runner.v15",
+        "agentsfleet.runner.v14",
+        "agentsfleet.runner.v16",
     ] {
         let response = Session::opening(&router, &enrolled.token, version).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{version}");

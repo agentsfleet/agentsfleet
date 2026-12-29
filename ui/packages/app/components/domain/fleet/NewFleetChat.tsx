@@ -2,7 +2,6 @@
 
 import type { ThreadMessage } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import {
   AssistantRuntimeProvider,
   ThreadPrimitive,
@@ -26,14 +25,13 @@ import { FleetModelContext, type FleetModelChoice } from "../models/FleetModelCo
 import { useNewFleetModels } from "./use-new-fleet-models";
 import { useFleetCreation } from "./useFleetCreation";
 import { FileAttachmentAdapter, messageFiles } from "@/lib/api/message-files";
-import { appsSettingsHref } from "@/lib/apps/completion";
+import { RepositorySetupLink } from "./RepositoryAccess";
 import { useCurrentUser } from "@/lib/auth/client";
 import { draftKey, EMPTY_DRAFT, newFleetDrafts, type DraftRepository } from "./new-fleet-drafts";
 import { DraftRepositoryBar } from "./DraftRepositoryBar";
 // NewFleetChat is itself lazy. Suspending a second time here replaces the whole
 // draft with the route spinner on the first click.
 import { ConfigureBranchesDialog } from "./ConfigureBranchesDialog";
-import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 
 const STARTERS: readonly { title: string; prompt: string }[] = starters;
 const NO_MESSAGES: readonly ThreadMessage[] = [];
@@ -60,7 +58,6 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     readDraft,
     serverDraftSnapshot,
   );
-  const [repoDialogOpen, setRepoDialogOpen] = useState(false);
   const [branchDialogOpen, setBranchDialogOpen] = useState(false);
   const [githubStatus, setGithubStatus] = useState<{ workspace: string; connected: boolean } | null>(null);
   const githubConnected = githubStatus?.workspace === workspace ? githubStatus.connected : null;
@@ -80,7 +77,6 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
     newFleetDrafts.clear(draftKey(account, viewer, createdWorkspace));
   }, [account, viewer]);
   useEffect(() => {
-    setRepoDialogOpen(false);
     setBranchDialogOpen(false);
   }, [workspace]);
   const creation = useFleetCreation(workspace, draftEffort?.modelRef ?? draft.model, {
@@ -150,7 +146,10 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
   const repoBar = (
     <DraftRepositoryBar
       repositories={draft.repositories}
-      onChooseRepos={() => setRepoDialogOpen(true)}
+      key={key}
+      workspace={workspace}
+      onCommit={commitRepositories}
+      onConnectionStatus={handleConnectionStatus}
       onConfigureBranches={() => setBranchDialogOpen(true)}
     />
   );
@@ -184,9 +183,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
                   <Alert variant="destructive" className="mb-md flex flex-wrap items-center gap-sm">
                     <span>{creation.error}</span>
                     {githubConnected === false && draft.repositories.length > 0 ? (
-                      <Button asChild variant="link" size="sm" className="h-auto px-0 text-pulse">
-                        <Link href={appsSettingsHref(workspace, "app-github")}>Open Apps &amp; tools</Link>
-                      </Button>
+                      <RepositorySetupLink workspace={workspace} connected={false} />
                     ) : null}
                   </Alert>
                 ) : null}
@@ -233,15 +230,6 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
             <NewFleetIntro />
           </ChatThread>
         </div>
-        {repoDialogOpen && <RepositoryDirectoryDialog
-          open
-          onOpenChange={setRepoDialogOpen}
-          workspace={workspace}
-          selected={draft.repositories}
-          mode="draft"
-          onCommit={commitRepositories}
-          onConnectionStatus={handleConnectionStatus}
-        />}
         {branchDialogOpen && <ConfigureBranchesDialog
           open
           onOpenChange={setBranchDialogOpen}

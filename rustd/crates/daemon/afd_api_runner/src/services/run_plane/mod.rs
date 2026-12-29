@@ -9,6 +9,7 @@ use af_wire::memory::{
 };
 use af_wire::message_verb::MessageRequest;
 use af_wire::notify::NotifyRequest;
+use af_wire::steer_verb::FleetSteerIntent;
 use af_wire::tool_detail::{ToolCallRecordsRequest, ToolCallRecordsStored};
 use af_wire::trigger_verb::TriggerAddRequest;
 use afd_credential::credential::Minted;
@@ -136,6 +137,7 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
         runner_id: &Uuid7,
         run_id: Uuid7,
         fencing_token: u64,
+        peer: Option<&Uuid7>,
     ) -> impl Future<Output = afd_fleet::Result<Standing>> + Send;
 
     /// One line for the run's thread, from a proved [`Standing`], scrubbed of
@@ -207,6 +209,8 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
     fn sender(
         &self,
         standing: &Standing,
+        target: &Uuid7,
+        intent: FleetSteerIntent,
         text: &str,
     ) -> impl Future<Output = afd_fleet::Result<SteerSender>> + Send;
 

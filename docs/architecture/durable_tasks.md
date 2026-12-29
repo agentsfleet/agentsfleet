@@ -1,20 +1,22 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-26
+verified: 2026-12-29
 executable: false
 ---
 
-# Durable tasks: one objective kept going across runs
+# How a durable task continues across runs
 
-A person asks the fleet to fix the null-cart error until the checks on pull request (PR) 88 pass.
-What keeps the repair moving while GitHub runs the tests, and who decides when to stop?
+Ask a fleet to fix the null-cart error until the checks on pull request (PR) 88 pass.
+The task can wait for GitHub, resume after a failed check and keep working while you use chat.
 
 ## What it is
 
 A durable task keeps one objective across runs.
-The fleet's model turns the request into completion statements, each a question that describes what success looks like.
-A separate decision model evaluates those questions as work progresses.
+The model turns the objective into questions.
+For example, “Did all checks pass?”
+
+A separate decision model evaluates the answers as work progresses.
 
 Each attempt starts with a continuation turn, a request to take the next step on the task.
 The fleet keeps its chat, memory, access grants and triggers.
@@ -105,8 +107,10 @@ A [refusal](capabilities.md#tools-that-change-the-fleet) goes back to the model,
 
 ### Completion statements
 
-The statements are the task's own `questions`, stored on `fleet.tasks` beside their `goal_digest`.
-The fleet's model writes them in its `task_start` call, from the outcome the person described.
+The daemon stores completion statements in `fleet.tasks.questions` and their digest in `goal_hash`.
+The [task query](../../rustd/crates/daemon/afd_fleet/src/durable_task/sql/read.sql) returns that hash as `goal_digest`.
+
+The fleet’s model writes these statements in `task_start` based on the outcome the person requested.
 Each holds a stable key, a yes/no question, and what counts as `true` and as `false`.
 
 Keys must be unique within the task.
@@ -117,7 +121,7 @@ The daemon rejects empty lists, duplicate keys and missing criteria.
 It never invents a missing criterion.
 
 When a person edits the statements, the task panel sends `PATCH F/durable_tasks/{id}` with `{questions, expected_generation}` and `If-Match`.
-The daemon updates `questions` and `goal_digest` and increases the generation by one.
+The daemon updates `questions` and `goal_hash` and increases the generation by one.
 Decisions prepared against the old generation can no longer finish the task.
 
 A stale tag returns HTTP 412 `UZ-DT-013` and a missing tag returns HTTP 428 `UZ-FLEET-003`.
@@ -126,9 +130,9 @@ A stale tag returns HTTP 412 `UZ-DT-013` and a missing tag returns HTTP 428 `UZ-
 
 The runner receives a `TurnKind::Continuation` turn from `DurableTaskContinuation` with actor `durable_task:<id>`.
 Each attempt gets the same time ([row DT05](./config_reference.md#durable-tasks-and-the-goal-check)), regardless of how long earlier attempts took.
-When its time for work ends, the runner stops starting new work.
+The runner reserves time at the end of each attempt to check the goal, save progress and report the result.
 
-It then checks the goal, saves progress and reports the result in the time kept for them.
+Once that interval starts, the runner accepts no new work for the attempt.
 The decision model evaluates the statements and picks a next action.
 The daemon uses those answers to update the task.
 
@@ -152,16 +156,12 @@ If a run reaches the time limit, it replies with the model's last answer followe
 If there is no answer yet, it replies with `"continuing"` alone.
 
 Each stop creates one `durable_task_report` turn with key `<task_id>:<generation>` so chat reports the outcome once.
-If the daemon needs a next action, an unknown choice or a missing or non-finite number leaves it without a usable goal report.
-It blocks the task as `completion_unverified`.
+The daemon blocks a task as `completion_unverified` if the run fails before reporting or supplies an unusable decision.
+When the daemon needs a next action, it rejects unknown choices and missing or non-finite numbers.
 
-A run that fails before it reports also blocks the task as `completion_unverified`.
-The task's message then repeats the runner's own reason and says the task can be resumed.
-One such reason is a goal check that could not run.
-
-The runner's reason is the report's `failure_detail`.
-The task loop writes most of these reasons, as the constants in `afr_agent`'s `loop/stopped.rs`.
-The supervisor and the model provider write their own.
+To diagnose a blocked task, read `failure_detail` in the report.
+The task message repeats the runner's reason and explains how to resume.
+See [the runner's stop reasons](../../rustd/crates/runner/afr_agent/src/loop/stopped.rs) for failures during the task loop.
 
 A run that a person stops blocks the task as `run_stopped`, and the message says someone stopped it.
 
@@ -171,9 +171,9 @@ In Summary, **Latest update** jumps to the most recent loaded reply for that tas
 
 If unread input arrives as a run finishes, the daemon returns the task to `ready` and queues another attempt instead of blocking it.
 
-Waiting frees the task's row; the fleet chat row stays free throughout so status questions run beside active tasks.
-A task holds one wait on its own row (`fleet.tasks.wait_state`), with the head and check runs read when it was armed.
-Those are every app's latest check runs on that head: Actions, Vercel or Greptile alike.
+While a task waits for GitHub, its lane has no active run.
+The fleet’s chat stays available.
+The task saves the commit and each app’s latest check runs in `fleet.tasks.wait_state`.
 
 A single failure wakes the task immediately.
 If a check passes, the task waits for the rest to finish.
@@ -217,7 +217,7 @@ If the summary is cut off, the runner asks for it once more.
 If the summary is cut off again, empty or still too large, no goal check runs.
 The task then blocks, and its message says the summary was cut off or that the work could not be summarized.
 
-If the workspace's wallet cannot cover the goal check, the daemon refuses it with `UZ-RUN-012`.
+If the account’s wallet cannot cover the goal check, the daemon refuses it with `UZ-RUN-012`.
 The task blocks, and its message says the workspace is out of credit.
 
 The summary cannot prove that GitHub accepted a change or that the branch still points to the expected commit.
@@ -275,7 +275,9 @@ The key stays out of the sandbox, conversation and checkpoints.
 
 ### Paying for a decision call
 
-Before a goal call, `Accounts::estimate_on` prices the headroom and `LedgerBiller::check` checks that `balance_nanos > 0`.
+Before a goal call, `Accounts::estimate_on` estimates the cost of the next coding step.
+`LedgerBiller::check` checks whether the account can cover that amount.
+
 Each provider call creates one `decision` usage line under the issuing run's work ID at the decision model's rates.
 A receipt can arrive directly or in the final report, and the daemon charges it only once.
 
@@ -438,9 +440,10 @@ The runner uses `L/durable_tasks/` for bindings, inputs, input receipts, decisio
 
 [Row DT05](./config_reference.md#durable-tasks-and-the-goal-check) limits the time of each attempt.
 A task has no deadline or limit on total running time, runs, publications or decision calls.
-The fleet has no separate budget, so the payer's balance is the only spending limit.
+Fleets share the [account wallet](./billing.md#how-a-run-is-charged).
 
-If mid-run usage drains the balance, `Up::UsageReport` fails with `UZ-RUN-012` and the daemon sends `Down::Cancel`.
+For a platform key, a usage report can leave too little credit for the next step.
+The daemon then returns `UZ-RUN-012` for `Up::UsageReport` and sends `Down::Cancel`.
 The daemon cancels the run and its subagents.
 
 For reporting, the task tracks model spending, running time, runs, publications and decision calls.

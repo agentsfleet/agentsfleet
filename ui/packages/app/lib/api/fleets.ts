@@ -26,19 +26,19 @@ function requireFleetEtag(etag: string | null | undefined): string {
 export async function listFleets(
   workspaceId: string,
   token: string,
-  opts?: { starting_after?: string; limit?: number },
+  opts?: { starting_after?: string; limit?: number; signal?: AbortSignal },
 ): Promise<FleetListResponse> {
   const params = new URLSearchParams();
   if (opts?.starting_after) params.set(QUERY_STARTING_AFTER, opts.starting_after);
   if (opts?.limit != null) params.set("limit", String(opts.limit));
   const qs = params.toString();
   const path = qs ? `${fleetsPath(workspaceId)}?${qs}` : fleetsPath(workspaceId);
-  return FleetListSchema.parse(await request<unknown>(path, { method: "GET" }, token));
+  return FleetListSchema.parse(await request<unknown>(path, { method: "GET", signal: opts?.signal }, token));
 }
 
 /** Both entry routes open the first fleet in the daemon's order, or the composer. */
-export async function defaultFleetPath(workspaceId: string, token: string): Promise<string> {
-  const { items } = await listFleets(workspaceId, token, { limit: 1 });
+export async function defaultFleetPath(workspaceId: string, token: string, signal?: AbortSignal): Promise<string> {
+  const { items } = await listFleets(workspaceId, token, { limit: 1, signal });
   return workspacePath(workspaceId, items[0] ? `fleets/${items[0].id}` : "fleets/new");
 }
 

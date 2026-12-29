@@ -77,7 +77,7 @@ export function useFleetCreation(
     const files = messageFiles(message);
     if (!text && !files.length) return;
     if (githubDisconnected && repositories.length > 0) {
-      setError("Reconnect GitHub to start a fleet with these repositories.");
+      setError("Reconnect the repository provider to start a fleet with these repositories.");
       throw new MessageNotSentError();
     }
     const operation = operationFor(latest.current, text, model, effort, repositories, files);
@@ -90,7 +90,7 @@ export function useFleetCreation(
     const entry = latest.current;
     if (entry?.operationId !== operationId) return;
     if (githubDisconnected && repositories.length > 0) {
-      setError("Reconnect GitHub to start a fleet with these repositories.");
+      setError("Reconnect the repository provider to start a fleet with these repositories.");
       return;
     }
     const sendAs = operationFor(entry, entry.text, model, effort, repositories, entry.files);

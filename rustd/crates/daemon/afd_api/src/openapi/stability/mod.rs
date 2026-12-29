@@ -104,7 +104,10 @@ pub(super) const BETA_FIELDS: &[(&str, &[&str])] = &[
             "status",
         ],
     ),
-    ("FleetSteerAccepted", &["turn_id", "replayed"]),
+    (
+        "FleetSteerAccepted",
+        &["disposition", "turn_id", "replayed"],
+    ),
     ("FleetsPage", &["items", "next_cursor", "total"]),
     ("FleetTurnsPage", &["items", "next_cursor", "total"]),
 ];
@@ -117,7 +120,7 @@ pub(super) fn declare_beta<'a>(
     let mut missing = Vec::new();
     for &(schema, properties) in fields {
         for &property in properties {
-            if !property_of(document, schema, property).is_some_and(publish_beta) {
+            if !publish_property(document, schema, property) {
                 missing.push((schema, property));
             }
         }
@@ -125,17 +128,31 @@ pub(super) fn declare_beta<'a>(
     missing
 }
 
-/// One property of one named object schema.
-fn property_of<'d>(
-    document: &'d mut OpenApi,
-    schema: &str,
-    property: &str,
-) -> Option<&'d mut RefOr<Schema>> {
-    let components = document.components.as_mut()?;
-    let RefOr::T(Schema::Object(object)) = components.schemas.get_mut(schema)? else {
-        return None;
+/// Mark the property on every response variant that carries it.
+fn publish_property(document: &mut OpenApi, schema: &str, property: &str) -> bool {
+    let Some(component) = document
+        .components
+        .as_mut()
+        .and_then(|all| all.schemas.get_mut(schema))
+    else {
+        return false;
     };
-    object.properties.get_mut(property)
+    let variants = match component {
+        RefOr::T(Schema::OneOf(union)) => union.items.as_mut_slice(),
+        single => std::slice::from_mut(single),
+    };
+    let mut found = false;
+    for variant in variants {
+        if let RefOr::T(Schema::Object(object)) = variant
+            && let Some(field) = object.properties.get_mut(property)
+        {
+            if !publish_beta(field) {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
 }
 
 /// A reference needs an inline wrapper to publish field metadata beside its target.

@@ -30,7 +30,7 @@ use af_core::error_code::{self, ErrorCode};
 use af_core::id::Uuid7;
 use af_core::problem::Problem;
 use af_wire::access_verb::AccessRequest;
-use af_wire::steer_verb::FleetSteerAccepted;
+use af_wire::steer_verb::{FleetSteerAccepted, FleetSteerIntent};
 use guffbolt::ToolOutput;
 
 use crate::runtime::ToolErrorCode;
@@ -223,11 +223,11 @@ pub trait RunVerbs: Send + Sync + fmt::Debug {
         Err(Unanswered::Refused(None))
     }
 
-    /// Puts `text` on another fleet in the workspace and answers the event it
-    /// became.
+    /// Returns the target event or the reason no message was sent.
     async fn fleet_steer(
         &self,
         _fleet: &Uuid7,
+        _intent: FleetSteerIntent,
         _text: &str,
     ) -> Result<FleetSteerAccepted<'static>, Unanswered> {
         Err(Unanswered::Refused(None))

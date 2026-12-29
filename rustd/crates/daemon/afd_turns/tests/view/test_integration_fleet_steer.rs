@@ -45,7 +45,7 @@ fn steer<'a>(lane: &'a TurnsLane, event: &'a af_core::id::Uuid7) -> FleetSteer<'
         workspace: &lane.workspace,
         sender_fleet: &lane.fleet,
         sender_event: event,
-        masked_text: "run the hourly check",
+        fingerprint: "89e5bedac13a72367dc642a316ce1d26",
         request_json: REQUEST_JSON,
     }
 }

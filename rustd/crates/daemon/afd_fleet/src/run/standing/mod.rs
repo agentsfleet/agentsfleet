@@ -45,6 +45,8 @@ pub struct Standing {
     /// Who woke the fleet for that event, as the ledger recorded it: a
     /// schedule's fire reads `cron:<schedule_id>`.
     pub actor: String,
+    /// Newest first, at most three masked message fingerprints from a fleet actor.
+    pub exchange: Vec<String>,
     /// The turn's recorded `(reply_provider, reply_address)`, when present.
     pub reply: Option<(String, String)>,
 }
@@ -67,6 +69,7 @@ struct StandingRow {
     fleet_status: String,
     reply_provider: Option<String>,
     reply_address: Option<String>,
+    exchange: Option<Vec<String>>,
 }
 
 /// A run row as the `live_run.sql` statements read it, before the fence
@@ -135,7 +138,23 @@ impl RunService {
         run_id: Uuid7,
         presented: u64,
     ) -> Result<Standing> {
-        let Some(read) = self.runs.standing_row(runner_id, &run_id).await? else {
+        self.standing_with_peer(runner_id, run_id, presented, None)
+            .await
+    }
+
+    /// As [`Self::standing`], with the last exchange only for a steer back
+    /// to the fleet that woke this run. Other callers pass no peer.
+    ///
+    /// # Errors
+    /// As for [`Self::standing`].
+    pub async fn standing_with_peer(
+        &self,
+        runner_id: &Uuid7,
+        run_id: Uuid7,
+        presented: u64,
+        peer: Option<&Uuid7>,
+    ) -> Result<Standing> {
+        let Some(read) = self.runs.standing_row(runner_id, &run_id, peer).await? else {
             return Err(run_not_found());
         };
         if !read.run.holds(presented) {
@@ -158,6 +177,7 @@ impl RunService {
             model: read.run.model,
             turn_id: read.run.turn_id,
             actor: read.run.actor,
+            exchange: read.exchange.unwrap_or_default(),
             reply: read.reply_provider.zip(read.reply_address),
         })
     }
@@ -165,12 +185,18 @@ impl RunService {
 
 impl Runs {
     /// The run `run_id`, if `runner_id` holds it live.
-    async fn standing_row(&self, runner_id: &Uuid7, run_id: &Uuid7) -> Result<Option<StandingRow>> {
+    async fn standing_row(
+        &self,
+        runner_id: &Uuid7,
+        run_id: &Uuid7,
+        peer: Option<&Uuid7>,
+    ) -> Result<Option<StandingRow>> {
         let mut connection = self.pool().acquire().await?;
         sqlx::query_as(SELECT_STANDING)
             .bind(run_id)
             .bind(runner_id)
             .bind(sql::RUN_STATUS_ACTIVE)
+            .bind(peer.map(afd_turns::view::fleet_actor))
             .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_STANDING))

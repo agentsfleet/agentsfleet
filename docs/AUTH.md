@@ -351,7 +351,9 @@ A browser that finished signing up can reach `/` with a token minted before the 
 
 When that refusal meets a token with no tenant, the entry page renders a setup screen. The daemon reads the tenant at the top level or under `metadata.tenant_id`.
 
-The screen mints a fresh token through `user.reload()` every 2 s and re-runs the page. The page redirects once the token carries the tenant. After 90 s, the screen shows slower-than-usual guidance with **Try again** and continues polling every 30 s (`ui/packages/app/app/(entry)/AccountSetup.tsx`).
+[`AccountSetup`](../ui/packages/app/app/(entry)/AccountSetup.tsx) calls `user.reload()` to renew the token. Only one renewal runs at a time. The dashboard opens when the token includes the tenant and the workspace request succeeds.
+
+After 90 seconds the screen offers **Check again**, [reports the delay](architecture/product_analytics.md#when-workspace-setup-stalls) and checks every 30 seconds. If the renewal stalls, these checks use the current session. A manual check reloads the page if a previous check is stuck.
 
 A token that carries a tenant and still lacks the scope gets the error screen. No wait brings back a scope an operator removed.
 

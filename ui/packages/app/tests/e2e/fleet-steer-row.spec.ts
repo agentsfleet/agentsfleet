@@ -37,7 +37,7 @@ test("the chief's conversation shows the requested check, the specialist's repor
   await expect(page.getByText(/fleet_steer to that id/)).toHaveCount(0);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(value => document.documentElement.setAttribute("data-theme", value), theme);
-    for (const [seconds, action, tool, output] of [[3, "Sent fleet message", "fleet_steer", "Request accepted"], [2, "Read fleet activity", "fleet_activity", "Check completed"]] as const) {
+    for (const [seconds, action, tool, output] of [[3, "Sent fleet message", "fleet_steer", "Delivered to fleet runner-link-watch as event 1. It runs on its own."], [2, "Read fleet activity", "fleet_activity", "Check completed"]] as const) {
       const group = page.getByRole("button", {name: `Tool activity: Worked for ${seconds}s · 1 tool`});
       await expect(group).toHaveAttribute("aria-expanded", "false");
       const work = group.locator("xpath=ancestor::*[@data-activity-group][1]/parent::*");

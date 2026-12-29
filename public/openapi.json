@@ -8945,7 +8945,7 @@
           "Runners"
         ],
         "summary": "Steer another fleet",
-        "description": "Puts work on another fleet in the running fleet's workspace, as a chat message that names the sender. The target answers in the sender's thread and runs under its own setup. The same words from the same event return the first `turn_id` with `replayed` true. A steer to the sender returns 409 `UZ-AGT-018`. A fleet outside the workspace returns 404 `UZ-AGT-009`.",
+        "description": "Puts work on another fleet in the running fleet's workspace, as a chat message that names the sender. Acknowledgments and unchanged two-way exchanges return a sender-only receipt without a target turn. New work has no hop limit. The same words from the same event return the first `turn_id` with `replayed` true. A steer to the sender returns 409 `UZ-AGT-018`. A fleet outside the workspace returns 404 `UZ-AGT-009`.",
         "operationId": "runner_steer_fleet",
         "parameters": [
           {
@@ -10725,7 +10725,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v14"
+            "example": "agentsfleet.runner.v15"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -28704,24 +28704,83 @@
         }
       },
       "FleetSteerAccepted": {
-        "type": "object",
-        "description": "What a fleet's steer was answered with.",
-        "required": [
-          "turn_id",
-          "replayed"
-        ],
-        "properties": {
-          "replayed": {
-            "type": "boolean",
-            "description": "Whether an earlier send of the same words from the same event already\nadmitted it. When `true`, `turn_id` is that send's event. Beta: this field may change shape before it is stable.",
-            "x-stability": "beta"
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The target has the work.",
+            "required": [
+              "turn_id",
+              "replayed",
+              "disposition"
+            ],
+            "properties": {
+              "disposition": {
+                "type": "string",
+                "description": "Beta: this field may change shape before it is stable.",
+                "enum": [
+                  "admitted"
+                ],
+                "x-stability": "beta"
+              },
+              "replayed": {
+                "type": "boolean",
+                "description": "Whether an earlier send already admitted this work. Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              },
+              "turn_id": {
+                "type": "string",
+                "description": "The target's event. The runner owns it past the reply buffer. Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              }
+            }
           },
-          "turn_id": {
-            "type": "string",
-            "description": "The event the steer became on the target fleet. Beta: this field may change shape before it is stable.",
-            "x-stability": "beta"
+          {
+            "type": "object",
+            "description": "The sender confirmed receipt. Nothing was sent to the target.",
+            "required": [
+              "disposition"
+            ],
+            "properties": {
+              "disposition": {
+                "type": "string",
+                "description": "Beta: this field may change shape before it is stable.",
+                "enum": [
+                  "acknowledged"
+                ],
+                "x-stability": "beta"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An unchanged exchange ended without another message or run.",
+            "required": [
+              "disposition"
+            ],
+            "properties": {
+              "disposition": {
+                "type": "string",
+                "description": "Beta: this field may change shape before it is stable.",
+                "enum": [
+                  "unchanged"
+                ],
+                "x-stability": "beta"
+              }
+            }
           }
-        }
+        ],
+        "description": "Only a steer delivered to the other fleet has a turn identifier."
+      },
+      "FleetSteerIntent": {
+        "type": "string",
+        "description": "Why a fleet is contacting another fleet.",
+        "enum": [
+          "request",
+          "question",
+          "result",
+          "blocker",
+          "acknowledgment"
+        ]
       },
       "FleetSteerRequest": {
         "type": "object",
@@ -28729,6 +28788,7 @@
         "required": [
           "fencing_token",
           "fleet_id",
+          "intent",
           "text"
         ],
         "properties": {
@@ -28744,9 +28804,13 @@
             "maxLength": 36,
             "minLength": 36
           },
+          "intent": {
+            "$ref": "#/components/schemas/FleetSteerIntent",
+            "description": "Why the sender is contacting the fleet."
+          },
           "text": {
             "type": "string",
-            "description": "What to ask it: 1 to 1,048,576 characters with no NUL character.",
+            "description": "The message contains 1 to 1,048,576 characters with no NUL character.",
             "maxLength": 1048576,
             "minLength": 1
           }

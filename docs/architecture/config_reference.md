@@ -1,23 +1,19 @@
 ---
 type: reference
 audience: operator
-verified: 2026-12-28
+verified: 2026-12-29
 executable: false
 ---
 
-# Configuration reference: every setting and every limit
+# Daemon and runner configuration
 
-> If requests slow down or fail under load, start with [Tuning for performance](#tuning-for-performance).
-> For the rest of the architecture, see [`README.md`](./README.md).
+For slow requests or failures under load, start with [Tuning for performance](#tuning-for-performance).
+If a setting stops the service from starting, check [Boot checks](#boot-checks) and [Precedence](#precedence).
 
 ## What it is
 
-This page is the one place that states every limit in `agentsfleet` and every key of its two configuration files.
-A limit is a number that can refuse, cut, end, expire or drop something a person, a fleet or an app does.
-If a number does one of those and is not here, treat that as a defect.
-
-The daemon, `agentsfleetd`, and the runner, `agentsfleet-runner`, each read one TOML file.
-You can omit any key, and both programs then use the default this page states.
+`agentsfleetd` and `agentsfleet-runner` each accept an optional configuration file in Tom’s Obvious, Minimal Language (TOML).
+The tables give the default for each setting and show which limits come from code, a provider or a deployment.
 
 | Name on this page | File named by | Parser |
 |---|---|---|
@@ -37,21 +33,12 @@ max_connections = 10
 
 ## Why it exists
 
-A limit stays in the code when a provider, a transport, the operating system or Postgres forces it.
-It also stays when Indy, the owner, named its number.
-A row whose cause reads "nothing" is an exception to question, and it says why it is still here.
+A limit can reject a request, cut a response short or end a run.
+Use the **What forces it** column to check whether you can change it safely.
 
-[The limits plan](../v2/reviews/limits-plan.md) records what was removed on Dec 25, 2026, and why.
-
-A check keeps this page true.
-In the code, the comment above a limit names its row, as `// limit: DT01`.
-`bun scripts/checks/limits.ts`, which `make lint-source` runs, writes the last column of these tables from those comments.
-
-It fails when a limit has no row, when a row has no limit, or when a row says another number than the code holds.
-Run it with `--write` after you change a number, then correct the row's own words.
-
-Both programs use tested defaults when you omit the file, so change only what your deployment needs.
-They reject invalid values at startup, so a typo cannot silently change a limit.
+`make lint-source` checks the tables against comments such as `// limit: DT01` in the code.
+The check reports missing rows, unused rows and mismatched values.
+After changing a constant, run `bun scripts/checks/limits.ts --write` to refresh the **Source** column, then check the row’s explanation.
 
 ## How to read it
 
@@ -64,9 +51,9 @@ They reject invalid values at startup, so a typo cannot silently change a limit.
 - **Row** names one limit. The check cannot read a row that starts with `EX` or `DP`. An outside company, the model library or a deployment file sets that limit.
 - **Value** is the default in code. Where a deployment sets another number, the cell says so.
 - **Set with** says "1 up" when a key accepts any whole number from 1.
-- **What forces it** names the outside cause, or Indy and the date of the decision. The word "nothing" opens every row that no cause forces, followed by why the limit is kept.
+- **What forces it** names an external constraint or records the decision behind the value. “Nothing” means the row explains a discretionary limit.
 - **When you meet it** says what happens and what you read.
-- **Source** gives each constant that decides the limit, its value and its file. The check writes it; edit the code instead. Each crate sits at `rustd/crates/<layer>/<crate>/`; `guffbolt` and `guffbolt-ai` sit in `rustd/`.
+- **Source** gives each constant that decides the limit, its value and its file. The check generates this column from code. Each crate sits at `rustd/crates/<layer>/<crate>/`; `guffbolt` and `guffbolt-ai` sit in `rustd/`.
 
 MCP is the Model Context Protocol, through which a server outside `agentsfleet` lends a fleet its tools.
 NATS is the message bus that wakes daemons and carries live activity.
@@ -536,8 +523,8 @@ Other settings:
 ## App
 
 Paths in this section start at `ui/packages/app/`.
-The app keeps no clock on a request.
-A send, a read or an upload ends when the server or the host ends it.
+The workspace and fleet lookups at `/` share a 30-second deadline.
+For ordinary sends, reads and uploads, the server or host controls how long a request can take.
 
 | Row | Limit | Value | Set with | What forces it | When you meet it | Source |
 |---|---|---|---|---|---|---|
@@ -549,7 +536,8 @@ A send, a read or an upload ends when the server or the host ends it.
 | AP06 | Time a non-error notice stays on the page | 8 s for info and success notices, held while hovered or focused; destructive error notices stay until dismissed | 🔒 | Indy, Dec 25, 2026 | Info and success notices dismiss after 8 s; destructive error notices stay readable until clicked away | `NOTICE_MS` = `8_000` in `app: components/layout/use-notice-timer.ts` |
 | AP07 | What the browser remembers of a message you dismissed | 24 hours | 🔒 | the browser: its storage for a site is small | Never; unsent words stay until you send or dismiss them | `DISMISSAL_TTL_MS` = `HOURS_PER_DAY * MS_PER_HOUR` in `app: lib/streaming/pending-sends-storage.ts` |
 | AP08 | Your open sessions in one page | 50 | 🔒 | the provider: its page of sessions | "Load more sessions" shows the rest; signing out the others reaches every one | `pageSchema` = `.max(50)` in `app: lib/auth/account-provider.ts`<br>`accountSessionPageSchema` = `.max(50)` in `app: lib/auth/account-types.ts` |
-| AP09 | Wait for a new account to open after sign-up before showing slower-than-usual guidance | 90 s | 🔒 | the provider: the sign-up service sends its message again after 5 s and then after 5 minutes | The page says it is taking longer than usual, offers **Try again**, and keeps checking every 30 s in the background | `ACCOUNT_SETUP_GIVE_UP_MS` = `90_000` in `app: app/(entry)/AccountSetup.tsx` |
+| AP09 | Wait for a new account to open after sign-up before showing slower-than-usual guidance | 90 s | 🔒 | the provider: the sign-up service sends its message again after 5 s and then after 5 minutes | The page offers **Check again**, reports the delay and keeps checking every 30 s | `ACCOUNT_SETUP_SLOW_MS` = `90_000` in `app: app/(entry)/AccountSetup.tsx` |
+| AP10 | Time to find the first workspace and its first fleet at `/` | 30 s | 🔒 | AP04 gives each check one 30 s retry interval. The page keeps trying. | The page retries without offering to create a duplicate workspace | `ENTRY_READ_TIMEOUT_MS` = `30_000` in `app: app/(entry)/page.tsx` |
 | EX08 | One reply from the app's host, streamed or not | 300 s; 800 s for a file download, the most our plan allows | 🌐 | the provider: Vercel | A live stream renews itself first (AP02). A download that needs longer breaks off, and you start it again | `maxDuration`, the two `download/route.ts` files; [Vercel's function limits](https://vercel.com/docs/functions/limitations) |
 | EX09 | One request to the app's host | 4.5 MB | 🌐 | the provider: Vercel | `413` before AP01. Files, messages and fleet creation go straight to the API over CORS, so only fallback same-origin requests meet it | the same page |
 | EX10 | A sign-in cookie | about 1 minute | 🌐 | the provider: Clerk's session token | Never; the app renews it every 45 s | `SESSION_REFRESH_INTERVAL_MS`, `lib/auth/client.ts` |
@@ -558,7 +546,7 @@ The app shortens what it shows and says so each time.
 Tool output shows 3 lines, and 200 when opened; a call shows 120 characters; a table shows 25, 50 or 100 rows.
 A message over 1,000 characters shows its first 600, and a chat opens with its newest 20 turns; one click shows the rest.
 
-An account that is still opening after 90 s says that it takes longer than usual, offers **Try again**, and keeps polling every 30 s in the background (AP09).
+Setup checks immediately, every 2 seconds for the first 10 seconds, then every 10 seconds until the [90-second notice](product_analytics.md#when-workspace-setup-stalls).
 
 ## Command line
 

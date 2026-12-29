@@ -1,32 +1,34 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-29
 executable: false
 ---
 
 # Thread model
 
-A fleet says a test failed. Which command did it run, and what did the test print?
-Find the turn in chat, then use its `turn_id` to [look up the tool call](#loopsitems).
+To see why a command failed, find the turn in chat.
+Use its `turn_id` to [look up the tool call](#loopsitems) and read its output.
 
 ## What it is
 
-A conversation or task runs on a **lane** (`loops.threads`). Each input is a **turn** staged in `loops.active_turns` and archived into append-only `loops.done_turns` on settlement.
+A fleet runs its chat, durable tasks and subagents on separate **lanes**.
+A lane handles one attempt at a time.
+A task can therefore keep working while the fleet answers a chat message.
 
-Each try at answering a turn is an **attempt** (`loops.runs`), and each tool call an attempt makes is an **item** (`loops.items`).
-Each answer owed to a chat destination is a **delivery** (`loops.done_app_turns`).
-
-Runtime loop tables (`threads`, `runs`, `active_turns`, `done_turns`, `items`, `done_app_turns`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) live in the `loops` schema. Runner liveness (`connections`, `parks`) lives in the `runner` schema.
-This page holds their vocabulary and their key design.
-
-Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
+| Record | What it tracks | Postgres table |
+|---|---|---|
+| Lane | A queue of work that must run in order | `loops.threads` |
+| Turn | A message or event, from arrival through completion | `loops.active_turns`, then `loops.done_turns` |
+| Attempt | One run that tries to answer the turn | `loops.runs` |
+| Item | A tool call during a run | `loops.items` |
+| Delivery | An answer due to an external app | `loops.done_app_turns` |
 
 ## Why it exists
 
-One fleet owns a chat lane (`thread_type = 'chat'`), optional task lanes (`thread_type = 'task'`) and subagent lanes (`thread_type = 'subagent'`), sharing one scheduler and fencing model.
-Each `loops.threads` row holds at most one active attempt (`active_run_id`) and advertises ready work via `ready_at`.
-Separating `loops.active_turns` (pruned on settlement) from append-only `loops.done_turns` keeps scheduling scans compact while preserving work across process or bus loss.
+The scheduler checks `ready_at` to find work and `active_run_id` to identify the current attempt.
+Moving finished turns out of the queue keeps scheduling scans small.
+Postgres keeps both queued work and history if a process stops or the message bus loses a signal.
 
 Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.
 
@@ -34,50 +36,82 @@ Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schem
 
 ### loops.threads and runner.parks
 
-One chat thread per fleet is written when the fleet is created (`20261108123200_loops_threads.sql`), with `id = fleet_id` and `thread_type = 'chat'`.
-Each durable task attaches 1:1 onto its own lane (`id = task_id`, `thread_type = 'task'`, `fk_tasks_thread`).
-Deleting the fleet cascades to every lane through `fleet_id`.
+The daemon creates one [chat thread](../../rustd/crates/daemon/afd_db/schema/20261108123200_loops_threads.sql) per fleet.
+Its `id` equals `fleet_id`.
+Each durable task gets a separate thread with `id = task_id` (`fk_tasks_thread`).
 
-Each lane carries `status`, `fencing_token`, `active_run_id`, `active_connection_id`, `head_checkpoint_id`, `ready_at`, `parent_thread_id`, `role_name`, `model_override`, and `workspace_mode`, running with `fillfactor = 70` for in-place Heap-Only Tuple (HOT) updates.
-`required_tags` stays solely on `fleet.fleets` and is joined at claim time so runner tag edits apply immediately.
+`thread_type` distinguishes `chat`, `task` and `subagent`.
+Deleting the fleet removes all its lanes through `fleet_id`.
+The scheduler reads `required_tags` from `fleet.fleets` when it claims a lane, so tag changes apply at the next claim.
+
+Postgres leaves room on each page for updates with `fillfactor = 70`.
+For the full set of columns, see the thread schema.
 
 `fencing_token` rises once per assignment, and every run mutation checks both `fencing_token` and `active_run_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
 The partial index `idx_threads_ready_schedule` tracks `loops.threads (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL`.
 Concurrent assigners claim disjoint rows with `FOR NO KEY UPDATE SKIP LOCKED`.
 
-Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`, keyed by `thread_id`, `fillfactor = 70`), keeping runner affinity decoupled from the hot lane row.
-When an eligible chat run finishes `processed` or `sleeping`, `agentsfleet-runner` syncs the guest filesystem and stops the Firecracker monitor.
-The host keeps the ext4 `/workspace` disk image locally until `expires_at` ([parking between runs](runner_execution.md#parking-between-runs)).
+The [`runner.parks` table](../../rustd/crates/daemon/afd_db/schema/20261108123700_runner_parks.sql) maps a chat thread to the host that kept its workspace disk.
+Each `thread_id` has at most one reservation, with an `expires_at` deadline.
+Updating that reservation leaves the thread row untouched.
 
-Durable tasks never park their local disk.
-The next chat turn routes back to that runner and mounts the warm disk without fetching a Cloudflare R2 checkpoint.
-Runs whose policy includes no sandbox tools (`needs_sandbox() == false`) skip Firecracker and run directly in `guffbolt`.
+For an eligible `processed` or `sleeping` turn, the runner [stops the guest](runner_execution.md#parking-between-runs) and keeps its ext4 disk.
+A matching turn on that host can reuse the disk without fetching a checkpoint.
+Durable tasks use their own checkpoints.
+
+When the policy needs no sandbox tools, `needs_sandbox()` returns false and the runner can skip Firecracker.
 
 ### loops.subagent_roles and cross-turn subagents
 
-Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_loops_subagent_roles.sql`), scoped by `root_thread_id` with unique `(root_thread_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). A role is a name and a prompt. `invoke_subagent` may name one in `type_name`; without it the child starts from its task prompt alone.
+A role gives a subagent a name and a prompt.
+`invoke_subagent` selects a role by `type_name`.
+If you omit it, the child starts with its task prompt alone.
 
-- **Tools and caps.** A child receives its parent's tools, MCP servers, and secrets, minus durable-task tools and nesting tools at depth `2`. A `model_override` outside the parent's policy is refused (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
-- **Workspace isolation.** `inherit` opens a disposable clone with read-only repository access, inherited by every descendant. `branch` keeps an independent branch and checkpoint lineage. `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the parent via runner-mediated patch merge.
-- **Transactional wakeup.** Child settlement, `Ending::Waiting` or boot failure inserts a fenced `subagent_message` into the parent's `loops.active_turns` and cancels matching `loops.timers`.
-- **Recursive cancellation and billing.** `manage_subagents(kill | kill_all)` walks descendants with a recursive Common Table Expression (CTE) and emits `Down::Cancel`. Child `billing.usage_events` debit `billing.wallets` via `billing.usage_events_settle()` and roll up into the task's `used_model_nanos`.
+The daemon stores roles in `loops.subagent_roles` (`20261207140000_loops_subagent_roles.sql`).
+Reusing a name within the same `root_thread_id` returns HTTP 409 (`UZ-SUBAGENT-002`).
+
+A child inherits the parent's tools, Model Context Protocol (MCP) servers and secrets, except for durable-task tools.
+At depth 2 it also loses the tools for spawning children.
+A `model_override` outside the parent's policy returns HTTP 403 (`UZ-SUBAGENT-003`).
+
+The [daemon](../../rustd/crates/daemon/afd_fleet/src/subagent/mod.rs) limits nesting to two levels and allows eight open subagents.
+Exceeding either limit returns HTTP 400 (`UZ-SUBAGENT-001`).
+
+| Workspace mode | Files and changes |
+|---|---|
+| `inherit` | The child gets a disposable clone. Its repository access stays read-only for all descendants. |
+| `branch` | The child keeps an independent branch and its own checkpoints. |
+| `share` | The runner uses `agentsfleet/subagent/<child_id>` and passes the child's changes to the parent as a patch. |
+
+When the child finishes, asks a question or fails to start, the daemon adds a `subagent_msg` turn to the parent’s queue.
+The `producer` field records `subagent_message`.
+The same transaction cancels matching timers.
+
+The `kill` and `kill_all` actions of `manage_subagents` follow the descendant tree and send `Down::Cancel`.
+The billing trigger debits the shared wallet for the child's usage.
+A durable task includes its children's model costs in `used_model_nanos`.
 
 ### loops.active_turns and loops.done_turns
 
-Incoming messages are admitted into the hot queue `loops.active_turns` (`20261108125100_loops_active_turns.sql`) without locking `fleet.fleets`.
-Intake sets `ready_at` on an idle thread (or emits `Down::InboxReady` to an already running attempt), cancels matching `loops.timers` in the same transaction, and broadcasts `Subject::LaneReady`.
+The daemon puts a person's chat message in `loops.active_turns` without locking `fleet.fleets`.
+It sets `ready_at` on an idle thread and cancels matching timers in the same transaction.
+A `Subject::LaneReady` notification wakes the scheduler, while `Down::InboxReady` alerts an active runner.
 
-On settlement, the commit deletes the row from `loops.active_turns` and appends the immutable record into `loops.done_turns` (`20261108125105_loops_done_turns.sql`). That preserves `id` (`turn_id`) and keyset pagination for `/turns` and `/turns/{turn_id}/items/{item_id}`.
+For messages between fleets, see the [lock order](concurrency.md#row-lock-and-advisory-lock-order).
+
+When a turn settles, the daemon moves its row to the append-only `loops.done_turns` table.
+The same `turn_id` still identifies the turn in `/turns` and `/turns/{turn_id}/items/{item_id}`.
 
 A history-only receipt, such as a model change, writes directly into `loops.done_turns` with no producer, so nothing runs it.
-The change writes it on its own transaction (`afd_turns::view::activity::record_on`).
-`afd_turns::view::activity::commit` commits that transaction, then tells open tails; a refused commit announces nothing.
+The daemon calls `afd_turns::view::activity::record_on` within the change's transaction.
+Only a successful commit notifies subscribers.
 
-Chat requests carrying files store `uploads` (stored `fleet.uploads.id` Universally Unique Identifiers (UUIDs), never file bytes) beside `message` in `request_json`.
-The retry digest covers both `message` and `uploads`.
-Admission (`admit_one.sql`) verifies inside the turn transaction that every named upload belongs to `(workspace_id, fleet_id)` and has `stored_at IS NOT NULL`.
+A message with attachments stores file identifiers in `request_json.uploads`.
+The retry digest covers the message and those identifiers.
+Before accepting the turn, `admit_one.sql` checks each upload's workspace, fleet and `stored_at` timestamp.
 
-A turn with `uploads` sent during a live run stays queued in `loops.active_turns` for its own turn, never folding into an active run.
+Messages with attachments and [dashboard messages addressed to another fleet](user_flow.md#fleet-to-fleet-messages) each need a separate run.
+The active run [stops reading new messages](data_flow.md#reports-and-folded-messages) when it encounters `uploads` or `reply_to_fleet_id` in `request_json`.
 
 To trace a retry or find the answer, follow these fields across both tables.
 
@@ -94,11 +128,8 @@ Durable-task continuations insert into `loops.active_turns` inside the flat sett
 Triggers on `loops.active_turns` and `loops.done_turns` count each opened turn once in `fleet.activity_counters.event_count`.
 On each `billing.usage_events` insert, `billing.usage_events_settle()` updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets` in that same transaction.
 
-Every wake-up source drops work into `loops.active_turns` under a daemon-minted Universally Unique Identifier version 7 (UUIDv7) `id`.
-Those sources include user chat, app webhooks, scheduled timers, subagent rollups, and approval decisions.
-Once the answer exists, the daemon deletes that row from `loops.active_turns` and inserts it into append-only `loops.done_turns` with the same `id`.
-
-Because both tables share that UUIDv7, `turn_id` on `loops.runs`, `loops.items`, `loops.done_app_turns`, and `billing.usage_events` stays stable forever.
+The daemon assigns a version 7 universally unique identifier (UUIDv7) to each turn.
+Runs, items, deliveries and usage records refer to that identifier across the move to history.
 
 `af_core::turn::status` defines the stored statuses.
 
@@ -149,8 +180,12 @@ It covers `(timer_type) WHERE workspace_id IS NULL AND cancelled_at IS NULL AND 
 One row per try at a thread's head turn (`20261108123210_loops_runs.sql`), with statuses `active`, `reported`, `expired` and `stopped`.
 An attempt copies its scope and its turn's intake time, so billing and history read without a join.
 
-`active_connection_id` links an active attempt to its host's `runner.connections` heartbeat, so steady-state heartbeats update only `runner.connections.heartbeat_expires_at` with zero mid-run updates on `loops.runs`.
-`cancel_requested_at` is the durable Stop mark, and `billed_at` records bounded runtime settlement when an attempt finishes or is bulk-reaped on connection expiry.
+The daemon renews all active attempts on a host by updating `runner.connections.heartbeat_expires_at`.
+Each attempt points to that row through `active_connection_id`.
+A heartbeat leaves individual `loops.runs` rows untouched.
+
+`cancel_requested_at` records a stop request.
+`billed_at` records when the daemon settled runtime charges after completion or connection expiry.
 
 `runner_id` and `active_connection_id` are the foreign keys (`ON DELETE SET NULL`).
 A settled attempt is history that outlives its fleet, turn and task, so those ids are held without a foreign key.
@@ -175,12 +210,14 @@ One row per outbound reply owed to an external app destination (`20261108122700_
 Web user interface (UI) and command-line interface (CLI) chat write zero rows here.
 App turns for Slack, GitHub, Linear, Jira, or Zoho queue one row per turn, ordered by `sequence` within each `(provider, workspace_id)` lane.
 
-Each time the zero-idle `afd_outbound` worker claims a [delivery](data_flow.md#outbound-deliveries), it writes a fresh `receipt`.
+Each time the `afd_outbound` worker claims a [delivery](data_flow.md#outbound-deliveries), it writes a fresh `receipt`.
 Every later write must match that receipt so a lapsed worker cannot overwrite the outcome.
 
 Deleting the fleet removes its deliveries through `fleet_id`.
-`UNIQUE (fleet_id, turn_id)` allows one delivery per turn so retries never double-post.
-`turn_id` has no foreign key because an app notice can need delivery without a corresponding turn.
+An app notice can need delivery without a corresponding turn, so `turn_id` has no foreign key.
+
+`UNIQUE (fleet_id, turn_id)` limits each turn to one delivery row.
+If the worker stops after the provider accepts a post but before recording success, a retry can post the answer twice.
 
 ### loops.compactions and loops.replay_receipts
 

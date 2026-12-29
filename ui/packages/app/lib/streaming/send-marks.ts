@@ -1,12 +1,13 @@
 import type { LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 
-/** The four `performance` marks one send leaves, each naming the send's
+/** The `performance` marks one send leaves, each naming the send's
  * operation id in its detail, so overlapping sends never share a mark. */
-export const SEND_MARK = {SEND: "af:send", ACCEPTED: "af:accepted", FIRST_FRAME: "af:first-frame", COMPLETE: "af:complete"} as const;
+export const SEND_MARK = {SEND: "af:send", ACCEPTED: "af:accepted", FIRST_FRAME: "af:first-frame",
+  FIRST_ANSWER: "af:first-answer", COMPLETE: "af:complete"} as const;
 
 type LeadMark = typeof SEND_MARK.SEND | typeof SEND_MARK.ACCEPTED;
-type AcceptedSend = {operationId: string; heard: boolean};
+type AcceptedSend = {operationId: string; heard: boolean; answered: boolean};
 
 /** This tab's accepted sends, by the turn each 202 named, until that turn's
  * completion leaves its last mark. */
@@ -16,7 +17,7 @@ export class SendMarks {
   /** Marks a send leaving, or its 202; an accepted send waits for `turnId`'s frames. */
   mark(name: LeadMark, operationId: string, turnId?: string): void {
     if (turnId !== undefined) {
-      this.#sends.set(turnId, {operationId, heard: false});
+      this.#sends.set(turnId, {operationId, heard: false, answered: false});
     }
     leaveMark(name, operationId);
   }
@@ -31,6 +32,11 @@ export class SendMarks {
     if (sent === undefined) return;
     if (!sent.heard) leaveMark(SEND_MARK.FIRST_FRAME, sent.operationId);
     sent.heard = true;
+    // An admission or reasoning frame can precede the first answer by seconds.
+    if (!sent.answered && frame.kind === FRAME_KIND.CHUNK && frame.text_kind === "answer" && frame.text) {
+      sent.answered = true;
+      leaveMark(SEND_MARK.FIRST_ANSWER, sent.operationId);
+    }
     if (frame.kind !== FRAME_KIND.TURN_COMPLETE) return;
     this.#sends.delete(turnId);
     leaveMark(SEND_MARK.COMPLETE, sent.operationId);

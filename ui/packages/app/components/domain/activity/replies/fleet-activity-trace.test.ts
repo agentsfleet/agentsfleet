@@ -24,6 +24,26 @@ it("uses only supported native work records in a saved conversation; preserves e
   expect(parts.at(-1)).toEqual({type: "text", text: turn.reply});
 });
 
+it("keeps activity while the answer grows and updates it for completed calls, edits and settlement", () => {
+  const read = tool("file_read", "page.tsx");
+  const pending = tool("file_read", "theme.css", {done: false, status: undefined});
+  const live = {...turn, status: "received" as const, tools: [read, pending]};
+  const trace = (row: typeof turn) => replyParts(row).find(part => part.type === "data");
+  expect(trace(live)).toBeUndefined();
+
+  const completed = {...live, tools: [read, tool("file_read", "theme.css")]};
+  const activity = trace(completed);
+  expect(readActivityTrace(activity?.data)[0]?.detail).toBe("page.tsx\ntheme.css");
+  expect(trace({...completed, reply: "More evidence."})).toBe(activity);
+  expect(trace({...completed, status: "processed"})).not.toBe(activity);
+  const settled = trace({...completed, status: "processed"});
+  expect(trace({...completed, status: "processed", id: "another-turn"})).not.toBe(settled);
+
+  const edited = {...completed, tools: [read, tool("file_read", "menu.tsx")]};
+  expect(readActivityTrace(trace(edited)?.data)[0]?.detail).toBe("page.tsx\nmenu.tsx");
+  expect(trace({...edited, tools: [read, tool("file_read", "menu.tsx", {status: "failed"})]})).toBeUndefined();
+});
+
 it("counts distinct consecutive read paths and never joins reads across failed or unknown records", () => {
   const read = tool("file_read", "/workspace/theme.css");
   expect(labels([read, read])).toEqual([]);
