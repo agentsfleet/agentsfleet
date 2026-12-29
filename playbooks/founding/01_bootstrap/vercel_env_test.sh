@@ -136,12 +136,12 @@ test_should_refuse_apply_without_explicit_dev_or_prod() {
     : >"$calls"
     rm -f "$captures"/*
     if [ -z "$env_value" ]; then
-      output="$(env -u ENV PATH="$stub_dir:$PATH" CALLS="$calls" CAPTURES="$captures" bash "$SCRIPT" --apply 2>&1)" || status=$?
+      output="$(env -u ENV PATH="${stub_dir}:$PATH" CALLS="$calls" CAPTURES="$captures" bash "$SCRIPT" --apply 2>&1)" || status=$?
     else
-      output="$(env PATH="$stub_dir:$PATH" CALLS="$calls" CAPTURES="$captures" ENV="$env_value" bash "$SCRIPT" --apply 2>&1)" || status=$?
+      output="$(env PATH="${stub_dir}:$PATH" CALLS="$calls" CAPTURES="$captures" ENV="$env_value" bash "$SCRIPT" --apply 2>&1)" || status=$?
     fi
     if [ "$status" -ne 2 ] || [ -s "$calls" ] || find "$captures" -type f | grep -q .; then
-      bad "$name" "apply ENV='$env_value' exited $status: $output"
+      bad "$name" "apply ENV='$env_value' exited ${status}: $output"
       return
     fi
   done
@@ -203,10 +203,36 @@ test_should_ignore_ambient_api_endpoint_override() {
   fi
 }
 
+test_should_scope_check_by_environment_and_refuse_invalid_env() {
+  local name="test_should_scope_check_by_environment_and_refuse_invalid_env"
+  local output status=0
+  output="$(run_script ENV=dev bash "$SCRIPT" --check)" || status=$?
+  if [ "$status" -eq 0 ] || ! grep -q '\[preview\]' <<<"$output" || grep -q '\[production\]' <<<"$output"; then
+    bad "$name" "ENV=dev --check did not scope to preview only: $output"
+    return
+  fi
+
+  status=0
+  output="$(run_script ENV=prod bash "$SCRIPT" --check)" || status=$?
+  if [ "$status" -eq 0 ] || ! grep -q '\[production\]' <<<"$output" || grep -q '\[preview\]' <<<"$output"; then
+    bad "$name" "ENV=prod --check did not scope to production only: $output"
+    return
+  fi
+
+  status=0
+  output="$(run_script ENV=staging bash "$SCRIPT" --check)" || status=$?
+  if [ "$status" -ne 2 ] || [ -s "$calls" ]; then
+    bad "$name" "ENV=staging --check did not exit 2 before calling API: $output"
+  else
+    ok "$name"
+  fi
+}
+
 test_should_apply_complete_matrix_without_exposing_values
 test_should_refuse_apply_without_explicit_dev_or_prod
 test_should_require_prod_confirmation_on_vercel_apply
 test_should_report_drift_without_writes
+test_should_scope_check_by_environment_and_refuse_invalid_env
 test_should_ignore_ambient_api_endpoint_override
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"

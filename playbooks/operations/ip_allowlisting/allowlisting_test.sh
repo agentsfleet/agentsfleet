@@ -204,9 +204,9 @@ test_should_refuse_apply_without_explicit_dev_or_prod() {
     status=0
     : >"$calls"
     if [ -z "$env_value" ]; then
-      output="$(env -u ENV PATH="$stub_dir:$PATH" CALLS="$calls" PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$APPLY" 2>&1)" || status=$?
+      output="$(env -u ENV PATH="${stub_dir}:$PATH" CALLS="$calls" PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$APPLY" 2>&1)" || status=$?
     else
-      output="$(env PATH="$stub_dir:$PATH" CALLS="$calls" ENV="$env_value" PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$APPLY" 2>&1)" || status=$?
+      output="$(env PATH="${stub_dir}:$PATH" CALLS="$calls" ENV="$env_value" PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$APPLY" 2>&1)" || status=$?
     fi
     if [ "$status" -ne 2 ] || [ -s "$calls" ]; then
       bad "$name" "apply ENV='$env_value' exited $status (calls: $(wc -l <"$calls" | tr -d ' ')): $output"
@@ -216,9 +216,9 @@ test_should_refuse_apply_without_explicit_dev_or_prod() {
     status=0
     : >"$calls"
     if [ -z "$env_value" ]; then
-      output="$(env -u ENV PATH="$stub_dir:$PATH" CALLS="$calls" ACTION=apply PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$GATE" 2>&1)" || status=$?
+      output="$(env -u ENV PATH="${stub_dir}:$PATH" CALLS="$calls" ACTION=apply PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$GATE" 2>&1)" || status=$?
     else
-      output="$(env PATH="$stub_dir:$PATH" CALLS="$calls" ACTION=apply ENV="$env_value" PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$GATE" 2>&1)" || status=$?
+      output="$(env PATH="${stub_dir}:$PATH" CALLS="$calls" ACTION=apply ENV="$env_value" PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$GATE" 2>&1)" || status=$?
     fi
     if [ "$status" -ne 2 ] || [ -s "$calls" ]; then
       bad "$name" "gate ACTION=apply ENV='$env_value' exited $status (calls: $(wc -l <"$calls" | tr -d ' ')): $output"

@@ -29,8 +29,8 @@ Invoking this skill authorizes priming for that target environment — playbook 
 Run step 1 (clean wipe) only when the owner asked for a wipe.
 When updating an existing catalogue, show model rate diffs (`ACTION=diff`) before writing prices (`ACTION=apply`).
 
-On `dev`, the teardown and both applies ask nothing, so the agent runs them directly once the target is confirmed.
-On `prod`, the owner runs the teardown and both applies in their own terminal and types the confirmation word (`PRODUCTION` or `prod`).
+On `dev`, the teardown, admin identity replay, and both applies ask nothing, so the agent runs them directly.
+On `prod`, the owner runs those four commands in their own terminal and types the confirmation word (`PRODUCTION` or `prod`).
 Never pipe the word in.
 
 ## Before you begin: rebuild the CLI from the pulled `main`
@@ -149,7 +149,8 @@ Run `agentsfleetd migrate` once on `:5432`, then follow [step 2 of infrastructur
 ### 3. Admin identity, `platform_admin_workspace_id`, and `platform-priming` API key
 
 1. Open the administrator's account and merge the platform scopes.
-   `admin_identity_replay.sh` replays the Clerk user's signed `user.created` event to the daemon without deleting the Clerk user:
+   `admin_identity_replay.sh` replays the Clerk user's signed `user.created` event to the daemon without deleting the Clerk user.
+   On `prod`, it prompts to type `prod` in a terminal before clearing `tenant_id`.
    ```bash
    ENV="$ENV" ./playbooks/lib/admin_identity_replay.sh
    ```

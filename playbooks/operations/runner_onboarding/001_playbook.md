@@ -42,6 +42,8 @@ Indy creates external state, the agent prepares the host, and the deployment pip
    ENV=prod RUNNER_ITEM=<PRODUCTION_RUNNER_ITEM> ./playbooks/lib/runner/prepare.sh
    ```
 
+   On `prod`, type `prod` at the prompt in a terminal before any remote write; never pipe the word in.
+
    ```text
    PASS: <PRODUCTION_RUNNER_ITEM> host preparation completed
    ```

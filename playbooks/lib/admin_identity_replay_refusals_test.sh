@@ -278,20 +278,6 @@ test_should_refuse_when_clerk_drops_a_platform_scope() {
   fi
 }
 
-test_should_require_prod_confirmation_before_clearing_tenant() {
-  local name="should_require_prod_confirmation_before_clearing_tenant"
-  local case_dir status
-  case_dir="$(new_case "$name")"
-  status="$(run_replay "$case_dir" ENV=prod <<<"dev")"
-  if [ "$status" = "0" ]; then
-    bad "$name" "expected refusal for wrong prod confirmation word, got exit 0"
-  elif grep -q '^POST \|^PATCH ' "$case_dir/calls.log"; then
-    bad "$name" "the script mutated Clerk or replayed without prod confirmation: $(paste -sd '|' "$case_dir/calls.log")"
-  else
-    ok "$name"
-  fi
-}
-
 test_should_refuse_an_unknown_environment_before_any_vault_read
 test_should_require_prod_confirmation_before_clearing_tenant
 test_should_stop_when_the_clerk_key_cannot_be_read

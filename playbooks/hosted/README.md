@@ -30,7 +30,7 @@ The [operations index](../operations/README.md) also covers capabilities and sha
 - The Agent asks the Human before it reads a vault or changes a provider.
 - `check`, `diff` and `verify` actions are read-only.
 - Every mutating run requires an explicit `ENV=dev` or `ENV=prod` target.
-- Interactive `prod` writes prompt for a typed confirmation word (`PRODUCTION` for teardown, `prod` for all other manual writes).
+- Interactive `prod` writes prompt for a typed confirmation word (`PRODUCTION` for teardown, `prod` for other interactive writes; `platform_secret_sync.sh` stays non-interactive for CI).
 - Each action names its verifier: a `00_gate.sh` or `verify.sh` for Agent work, a green job URL for Pipeline work.
 - A failed or skipped verification is not evidence, and it blocks the next action.
 - Secrets move through 1Password. Never paste a provider credential into chat or a command argument.

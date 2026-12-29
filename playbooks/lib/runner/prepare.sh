@@ -75,17 +75,18 @@ prepare_host_paths() {
 
 main() {
   runner_load_target
-  playbooks_confirm_target "$ENV" "$ENV"
-
   echo "Preparing $RUNNER_ITEM in ${ENV} via Tailscale SSH"
-  runner_verify_host_cgroup_capability
-  install_host_dependencies
-  load_host_modules
-  runner_require_native_tls
-  runner_enable_ipv4_forwarding
-  prepare_host_paths
-  runner_require_tailnet_online
-  runner_require_remote_tools
+  playbooks_confirm_target "$ENV" "$ENV"
+  {
+    runner_verify_host_cgroup_capability
+    install_host_dependencies
+    load_host_modules
+    runner_require_native_tls
+    runner_enable_ipv4_forwarding
+    prepare_host_paths
+    runner_require_tailnet_online
+    runner_require_remote_tools
+  } </dev/null
   echo "PASS: $RUNNER_ITEM host preparation completed"
 }
 
