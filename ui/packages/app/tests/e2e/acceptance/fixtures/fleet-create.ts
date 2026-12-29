@@ -10,11 +10,10 @@
 import type { NativeFleetDetail } from "@/lib/api/fleet-detail";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
-import { HTTP_STATUS_NOT_FOUND } from "@/lib/api/errors";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
 import { ModelsSchema } from "@/lib/api/workspace-models";
 import { clientFor, FixtureHttpError, type ClientHandle } from "./api-client";
-import { TURN_STATUS, turnHasSettled } from "./execution";
+import { isTurnNotFound, TURN_STATUS, turnHasSettled } from "./execution";
 import { pollFor } from "./observation";
 
 // The first message's run: the runner queue plus one provider round trip.
@@ -24,7 +23,6 @@ const MODEL_PAGE_MAX = 100;
 const PLATFORM_DEFAULT_REF = "platform-default";
 /** `UZ-AGT-006`: a fleet already holds the name (`af_core::error_code`). */
 const NAME_TAKEN = "UZ-AGT-006";
-const TURN_NOT_FOUND = "UZ-AGT-015";
 /** Parallel workers share a workspace and the daemon refuses a taken name, so a
  * purpose name is tried with a counter after it; the bound only ends a loop
  * that a daemon refusing every name would never end. */
@@ -69,8 +67,7 @@ export async function awaitFirstTurnSettled(handle: ClientHandle, workspace: str
       last = TurnStatusSchema.parse(await client.get<unknown>(turnPath)).status;
       return turnHasSettled(last) ? true : null;
     } catch (error) {
-      if (typeof last === "string" || !(error instanceof FixtureHttpError)
-        || error.status !== HTTP_STATUS_NOT_FOUND || error.code !== TURN_NOT_FOUND) throw error;
+      if (typeof last === "string" || !isTurnNotFound(error)) throw error;
       last = error;
       return null;
     }

@@ -37,7 +37,10 @@ export async function walkTurnsCursor(
     assertNoSecretLeak(result, token);
     assert.equal(result.code, 0, `turn page ${page} failed: ${result.stderr}`);
     const response = decodeTurns(JSON.parse(result.stdout));
-    assert.equal(response.items.length, PAGE_LIMIT, "expected one turn per nonempty page");
+    // next_cursor in rustd/crates/daemon/afd_turns/src/view/history/mod.rs
+    // returns a cursor for every full page, including the last.
+    if (cursor !== null && response.items.length === 0 && response.next_cursor === null) return ids;
+    assert.equal(response.items.length, PAGE_LIMIT, `expected one turn on page ${page}`);
     for (const row of response.items) {
       assert.ok(!ids.has(row.turn_id), `repeated turn on page ${page}`);
       ids.add(row.turn_id);

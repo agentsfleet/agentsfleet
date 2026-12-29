@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
 import { z } from "zod";
-import { SUMMARY_PREVIEW_MAX_ROWS } from "@/components/domain/shared/summary/SummaryPreview";
+import { expectWebSources } from "@/tests/e2e/fixtures/web-sources";
 import { Accepted } from "./chat-walk";
 import { refreshSessionToken } from "./clerk-admin";
 import { JWT_CACHE_PATH } from "./constants";
@@ -117,22 +117,7 @@ export async function expectAnswerAndSources(
       return null;
     }, { timeout: RENDER_TIMEOUT_MS })
     .not.toBeNull();
-  const sources = page.getByRole("region", { name: "Sources", exact: true });
-  const filesAndLinks = sources.locator("details", { has: page.locator("summary", { hasText: "Files and links" }) });
-  await expect(filesAndLinks).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
-  if ((await filesAndLinks.getAttribute("open")) === null) {
-    await filesAndLinks.locator(":scope > summary").click();
-  }
-  if (expected.size > SUMMARY_PREVIEW_MAX_ROWS) {
-    const preview = sources.getByRole("region", { name: "Web sources", exact: true });
-    await expect(preview.getByRole("listitem")).toHaveCount(SUMMARY_PREVIEW_MAX_ROWS, { timeout: RENDER_TIMEOUT_MS });
-    await sources.getByRole("button", { name: `View all ${expected.size} sources`, exact: true }).click();
-  }
-  await expect(sources.getByRole("link")).toHaveCount(expected.size, { timeout: RENDER_TIMEOUT_MS });
-  for (const [url, label] of expected) {
-    const link = sources.locator(`a[href=${JSON.stringify(url)}]`);
-    await expect(link).toHaveText(label, { timeout: RENDER_TIMEOUT_MS });
-  }
+  await expectWebSources(page, expected, RENDER_TIMEOUT_MS);
 }
 
 export async function renderLargePhoto(page: Page, answer: string): Promise<Buffer> {

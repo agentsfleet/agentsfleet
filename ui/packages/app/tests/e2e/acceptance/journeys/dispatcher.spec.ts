@@ -17,6 +17,7 @@ import { TRIGGER_KIND } from "@/lib/api/fleet-detail";
 import { SchedulePageSchema } from "@/lib/api/schedule-types";
 import { DURABLE_TASK_STATUS } from "@/lib/api/tasks";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
+import { TASK_REPORT_PREFIX } from "@/lib/turns/turn-payload";
 import { clientFor } from "../fixtures/api-client";
 import { fixtureSubject, signedInContext } from "../fixtures/auth";
 import { POST_DEPLOY_TAG } from "../fixtures/constants";
@@ -281,12 +282,16 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
     const finished = await pollFor(async () => {
       const current = await taskDetail(startedTaskId);
       if (!FINISHED_TASK_STATES.includes(current.state)) return null;
-      const turns = (await threadOf(workspaceId, primed().id)).filter((turn) => turn.actor === `durable_task:${startedTaskId}`);
+      expect(current.state).toBe(DURABLE_TASK_STATUS.done);
+      // The stop report runs in chat. Wait for it before testing a standalone message.
+      const thread = await threadOf(workspaceId, primed().id);
+      const report = thread.find((turn) => turn.actor === TASK_REPORT_PREFIX + startedTaskId);
+      if (!report || !turnHasSettled(report.status)) return null;
+      const turns = thread.filter((turn) => turn.actor === `durable_task:${startedTaskId}`);
       if (turns.length === 0 || turns.some((turn) => !turnHasSettled(turn.status))) return null;
       return { current, turns };
     }, TASK_TIMEOUT_MS);
     if (finished === null) throw new Error(`task ${startedTaskId} did not settle`);
-    expect(finished.current.state).toBe(DURABLE_TASK_STATUS.done);
     expect(finished.current.usage.decision_calls).toBeGreaterThan(0);
     expect(finished.turns.some((turn) => goalChecks(turn).length > 0)).toBe(true);
 
