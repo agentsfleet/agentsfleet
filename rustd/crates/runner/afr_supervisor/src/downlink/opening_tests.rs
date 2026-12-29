@@ -119,6 +119,13 @@ impl Drop for Daemon {
 }
 
 fn open(script: Script, request: Request<Incoming>, stop: CancellationToken) -> Response<Outgoing> {
+    let kind = request.headers()[af_wire::protocol::STREAM_KIND_HEADER]
+        .to_str()
+        .unwrap();
+    assert!(
+        StreamKind::parse(kind).is_some(),
+        "unknown stream kind {kind}"
+    );
     assert!(
         !request
             .headers()

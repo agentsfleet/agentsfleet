@@ -87,10 +87,11 @@ The health response and the runner report the commit the binaries were built at.
 
 ### Verify a paired rollout
 
-The workflow deploys the daemon first. If a change affects how a runner connects, let active runs finish before the rollout.
-Update every runner before resuming work. Compare the daemon and runner build revisions with `build-commit`.
-Use `agentsfleet platform runners list` to check that the expected hosts are online.
-Send a test turn to a fleet and confirm its reply. If the rollout fails, restore both binaries from the previous release.
+The workflow deploys the daemon first. For changes to the runner handshake, keep work paused until the pair is ready.
+
+1. Let active runs finish before the rollout. Deploy the daemon and every runner from the same release.
+2. Compare the daemon and runner build revisions with `build-commit`. Use `agentsfleet platform runners list` to check that the expected hosts are online.
+3. Send a test turn to a fleet and confirm its reply before resuming work. If the rollout fails, restore both binaries from the previous release.
 
 ### What users can check
 

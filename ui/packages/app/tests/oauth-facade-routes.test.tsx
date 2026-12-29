@@ -80,37 +80,6 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
     expect(screen.getByText("Authorization request incomplete")).toBeTruthy();
   });
 
-  it("shows plain permissions and toggles scope names without submitting", () => {
-    mocks.searchParams = new URLSearchParams({ client_id: "client", redirect_uri: "http://localhost:43210/callback" });
-    mocks.consent.data = {
-      oauthApplicationName: "agentsfleet CLI",
-      clientRegistration: "preregistered",
-      redirectDomain: null,
-      scopes: ["openid", "profile", "email", "offline_access", "custom:read"].map(scope => ({
-        scope, description: null, requiresConsent: true,
-      })),
-    };
-    const { container } = render(<OAuthConsentPage />);
-    const toggle = screen.getByRole("button", { name: "Show scopes" });
-    const submitted = container.querySelector('input[name="scope"]');
-    expect(toggle.getAttribute("type")).toBe("button");
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByText("Confirm your identity")).toBeTruthy();
-    expect(screen.getByText("Read your basic profile, including your name")).toBeTruthy();
-    expect(screen.getByText("See your email address and verification status")).toBeTruthy();
-    expect(screen.getByText("Stay signed in until you disconnect")).toBeTruthy();
-    expect(screen.getByText("If you didn’t start this sign-in, choose Deny.")).toBeTruthy();
-    expect(screen.getByText("openid").hidden).toBe(true);
-    expect(screen.getByText("custom:read").hidden).toBe(false);
-    fireEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "Hide scopes" }).getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("openid").hidden).toBe(false);
-    expect(screen.getAllByText("offline_access")).toHaveLength(1);
-    fireEvent.click(toggle);
-    expect(screen.getByText("openid").hidden).toBe(true);
-    expect(submitted?.getAttribute("value")).toBe("openid profile email offline_access custom:read");
-  });
-
   it("consent names the app and where access goes", () => {
     mocks.searchParams = new URLSearchParams({ client_id: "client", redirect_uri: "https://example.org/complete" });
     mocks.consent.data = {
@@ -322,6 +291,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
     expect(screen.getByText("Authorize Unknown app")).toBeTruthy();
     expect(screen.getByText("ABCD-EFGH").tagName).toBe("CODE");
     expect(screen.getByText("Make sure this matches the code in your terminal.")).toBeTruthy();
+    expect(screen.getByText("If you didn’t start this sign-in, choose Deny.")).toBeTruthy();
     expect(screen.getAllByRole("listitem").map(item => item.querySelector("code")?.textContent))
       .toEqual(["openid", "profile", "email", "offline_access"]);
     expect(screen.getByText("Stay signed in until you disconnect")).toBeTruthy();

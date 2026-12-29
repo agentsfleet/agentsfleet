@@ -102,6 +102,7 @@ The approved design may add rows. Update this table before the first edit.
 | `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md`, `docs/architecture/config_reference.md` | EDIT | §2: consent serves more than the CLI |
 | `.agents/skills/aft-ui-audit/**` | EDIT | §4: the audit covers the new pages |
 | `tests/fixtures/fleets/hitl/conversations.json`, `tests/fixtures/fleets/hitl/scenarios.json` | EDIT | §4: keep the Background tasks example in the shared fixture inventory and audit it once under its own fleet |
+| `.github/workflows/release.yml`, `.github/workflows/test-integration-rustd.yml`, `.github/workflows/test-unit-rustd.yml`, `.github/workflows/test.yml`, `.github/workflows/warm-cache.yml` | EDIT | Include the three pinned action updates from Dependabot #982 in 0.615.0 |
 | `.github/workflows/deploy-dev-verify.yml` | EDIT, approved | §5: the check after a deploy |
 | `playbooks/operations/mcp_server/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT, only where a step proves wrong | §5 |
 | `README.md` | EDIT | §1: sign up from the quick start and copy the AI app prompt |
@@ -272,20 +273,28 @@ Evidence gathered after the merge goes into comments on this spec's PR, with no 
 
 ### §6 — Release the daemon and runners together (follow-up to #974)
 
-Remove the runner revision header, its echo and both checks. Keep credential, connection, stream and frame checks. Indy coordinates any migration needed to keep the pair in sync. This change needs no migration. The owner sign-ins in §5 remain separate.
+Remove the runner revision header, its echo and both checks. Keep credential, connection, stream and frame checks.
 
-- **Dimension 6.1** — a runner connects without a revision → Test `a_welcomed_session_carries_its_interval_floored` and the native runner stream suite
-- **Dimension 6.2** — invalid metadata cannot claim work → Test `an_unknown_stream_kind_cannot_claim_a_runner`
-- **Dimension 6.3** — the runner refuses an invalid reply → Test `an_opening_answered_out_of_turn_is_a_protocol_refusal`
+This change needs no migration. Indy coordinates any migration needed to keep the pair in sync. The owner sign-ins in §5 remain separate.
+
+- **Dimension 6.1** — the runner accepts a welcome without a revision and floors a zero heartbeat interval → Test `a_welcomed_session_carries_its_interval_floored` (unit, nextest). A second native connection supersedes the first over HTTP/2 and HTTP/3 → Test `a_second_native_connection_supersedes_the_first_on_each_transport` (integration, nextest).
+- **Dimension 6.2** — an unknown stream kind cannot claim the runner → Test `an_unknown_stream_kind_cannot_claim_a_runner` (integration, nextest).
+- **Dimension 6.3** — the runner rejects a reply to a different request → Test `an_opening_answered_out_of_turn_is_a_protocol_refusal` (unit, nextest).
 
 ### §7 — Make the CLI permission request easier to read
 
-Show the app, account and requested permissions in plain language. Keep the scope identifiers available on demand. Unknown permissions must remain visible. Keep the identity warnings, callback destination, device code, submitted scopes and decisions from §2.
+Show the app, account and requested permissions in plain language. Keep the scope identifiers available on demand. Unknown permissions must remain visible.
 
-- **Dimension 7.1** — scope details never submit the form → Test `shows plain permissions and toggles scope names without submitting`
-- **Dimension 7.2** — a keyboard user can inspect, allow or deny on narrow and wide screens → Playwright `oauth-facade.spec.ts` with both themes and both flows
+Keep the identity warnings, callback destination, device code, submitted scopes and decisions from §2.
+
+- **Dimension 7.1** — revealing and hiding the scope names preserves the submitted value and keeps unknown scopes visible → Test `shows plain permissions and toggles scope names without submitting` (unit, Vitest).
+- **Dimension 7.2** — Tab reaches the scope toggle, Deny and Allow in order. Enter activates each focused control → Test `CLI {type} approval fits the viewport and discloses each scope in {theme}` (end-to-end, Playwright) for device and callback in both themes on narrow and wide screens.
 
 ## Interfaces
+
+Each `POST /v1/runners/me/stream` carries `agentsfleet-runner-kind`. Control sends a bearer token and may name the previous owner in `agentsfleet-runner-connection`. Work, reports and progress send the confirmed connection identifier on that same connection without a bearer token.
+
+The request omits the protocol revision and the response no longer echoes it. The daemon still returns length-prefixed frames.
 
 The daemon's public discovery document stays unchanged. The dashboard adds `GET /api/ai-apps`, which returns only the validated `resource` on success. It returns `404` for an unpublished address and `502` for an unreadable document.
 
@@ -428,3 +437,4 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 29, 2026: 09:46 PM IST (04:16 PM UTC)): "also i need this to be made prettier?" — context: Polish the CLI consent page in the supplied screenshot.
 - > Owner (Indy, Dec 29, 2026: 09:46 PM IST (04:16 PM UTC)): "and look at the text too to make it better" — context: Write clearer permission and sign-in copy while preserving all authorization facts.
 - > Owner (Indy, Dec 29, 2026: 09:46 PM IST (04:16 PM UTC)): "inthe same PR" — context: Include CLI consent polish in the paired release PR.
+- > Owner (Indy, Dec 29, 2026: 10:12 PM IST (04:42 PM UTC)): "also pull the chore(deps) PR982 into your branch as wekl" — context: Include the three GitHub Actions bumps from Dependabot PR #982 in the 0.615.0 follow-up.

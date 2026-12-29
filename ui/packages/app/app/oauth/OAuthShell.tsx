@@ -140,16 +140,16 @@ export function OAuthApproval({ applicationName, identity, userEmail, scopes, ve
           </div>
         )}
         <OAuthScopeList scopes={scopes} />
-        {verification.kind === "callback" && (
-          <div className="flex items-start gap-md rounded-sm bg-muted/60 p-lg text-body-sm text-muted-foreground">
-            <InfoIcon aria-hidden="true" className="mt-xs shrink-0" size={16} />
-            <div className="min-w-0 space-y-xs">
+        <div className="flex items-start gap-md rounded-sm bg-muted/60 p-lg text-body-sm text-muted-foreground">
+          <InfoIcon aria-hidden="true" className="mt-xs shrink-0" size={16} />
+          <div className="min-w-0 space-y-xs">
+            {verification.kind === "callback" && <>
               <p>{verification.address ? "Access goes to this address." : "Access goes to a program on this computer."}</p>
               {verification.address && <code className="block wrap-anywhere font-mono text-eyebrow text-foreground">{verification.address}</code>}
-              <p>If you didn’t start this sign-in, choose Deny.</p>
-            </div>
+            </>}
+            <p>If you didn’t start this sign-in, choose Deny.</p>
           </div>
-        )}
+        </div>
         {errorText && <Alert variant="destructive">
           <AlertTitle>Verification failed</AlertTitle>
           <AlertDescription>{errorText}</AlertDescription>

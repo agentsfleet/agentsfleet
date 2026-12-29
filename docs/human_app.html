@@ -7160,7 +7160,7 @@ function signInView() {
         <section class="cli-auth-scopes" aria-labelledby="cli-scopes-title"><h3 id="cli-scopes-title" class="cli-auth-label">Requested access</h3>
           <button type="button" aria-controls="cli-permissions" aria-expanded="false" data-action="cli-scope-names"><span>Show scopes</span>${icon('caret-down')}</button>
           <ul role="list" id="cli-permissions">${cliScopeDescriptions.map(([scope, glyph, description]) => `<li>${icon(glyph)}<div><p>${description}</p><code hidden>${scope}</code></div></li>`).join('')}</ul></section>
-        ${device ? '' : `<div class="cli-auth-callback cli-auth-help">${icon('info')}<div><p>Access goes to a program on this computer.</p><p>If you didn’t start this sign-in, choose Deny.</p></div></div>`}
+        <div class="cli-auth-callback cli-auth-help">${icon('info')}<div>${device ? '' : '<p>Access goes to a program on this computer.</p>'}<p>If you didn’t start this sign-in, choose Deny.</p></div></div>
         <div class="cli-auth-actions"><button type="button" class="cli-deny" data-action="cli-auth-result" data-destination="cli-authorization-denied">Deny</button>
           <button type="button" class="cli-allow" data-action="cli-auth-result" data-destination="${device ? 'cli-device-approved' : 'cli-sign-in'}">Allow</button></div>`;
     return `<div class="cli-auth-preview"><article class="cli-auth-card">
