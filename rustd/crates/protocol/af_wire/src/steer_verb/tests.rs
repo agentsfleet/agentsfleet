@@ -23,7 +23,7 @@ fn a_fleet_steer_body_leads_with_the_sender_line() {
     assert_eq!(message_of(&stored), body.message);
     let read: FleetSteerBody<'_> = serde_json::from_str(&stored).expect("the body reads back");
     assert_eq!(read, body);
-    assert!(read.exchange.is_empty());
+    assert_eq!(read.exchange, Vec::<String>::new());
     let fields = serde_json::to_value(&read).expect("the stored fields serialize");
     assert_eq!(fields.get("exchange"), None);
 }

@@ -22,7 +22,7 @@ use serde_json::Value;
 use crate::assignments::{Assigned, assigned, next_assignment, settle, steered};
 use crate::e2e::Scenario;
 use crate::e2e_seed::FLEET_NAME;
-use crate::steers::Crew;
+use crate::steers::{Crew, TurnRow};
 
 /// The inputs a fold answer assigned, wherever the answer nests them: each
 /// input's event id and its place in the fleet's order.
@@ -230,7 +230,7 @@ async fn assert_receipt_only(crew: &Crew, sender: (&str, u64), target: &Uuid7) {
             assert_eq!(receipt, serde_json::json!({"disposition":"acknowledged"}));
         }
     }
-    assert!(crew.turns(target).await.is_empty());
+    assert_eq!(crew.turns(target).await, Vec::<TurnRow>::new());
 }
 
 /// A receipt cannot enqueue work. A pair that repeats under new intent
@@ -248,7 +248,9 @@ async fn fleet_steer_suppresses_receipts_and_only_the_unchanged_pair() {
     let (status, start) = crew.steer_as(sender, &b, "question", "ready?").await;
     assert_eq!(status, 202, "{start}");
     let report = crate::wire::report_body(&run, &crew.run().turn_id, fence);
-    assert!(crate::wire::report(crew.run(), &report).await.is_ok());
+    crate::wire::report(crew.run(), &report)
+        .await
+        .expect("the sender settles before the first reply");
     let mut live = assigned(crew.run(), &steered(&start)).await;
     for (target, intent, text) in [(a, "result", "yes"), (&b, "request", "ready?")] {
         let (status, work) = crew
