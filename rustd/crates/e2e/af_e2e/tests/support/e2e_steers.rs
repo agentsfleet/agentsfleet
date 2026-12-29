@@ -154,8 +154,20 @@ impl Crew {
         target: &Uuid7,
         text: &str,
     ) -> (u16, Value) {
+        self.steer_as((run_id, fence), target, "request", text)
+            .await
+    }
+
+    /// Exercise the runner wire directly, including malformed intents.
+    pub(crate) async fn steer_as(
+        &self,
+        (run_id, fence): (&str, u64),
+        target: &Uuid7,
+        intent: &str,
+        text: &str,
+    ) -> (u16, Value) {
         let path = format!("/v1/runners/me/runs/{run_id}/steers");
-        let body = json!({"fencing_token": fence, "fleet_id": target.as_str(), "text": text});
+        let body = json!({"fencing_token": fence, "fleet_id": target.as_str(), "intent": intent, "text": text});
         self.post(&path, &body).await
     }
 

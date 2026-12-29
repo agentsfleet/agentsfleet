@@ -188,6 +188,7 @@ fn a_refused_create_answers_its_own_status() {
         tenant_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1024"),
         model: "fixture".to_owned(),
         turn_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1025"),
+        exchange: Vec::new(),
         actor: "fixture:operator".to_owned(),
         reply: None,
     };

@@ -18,25 +18,40 @@ fn published_class(document: &OpenApi, schema: &str, property: &str) -> Option<S
 
 #[test]
 fn every_beta_field_is_published_beta() {
-    let document = crate::openapi::document();
+    let value = serde_json::to_value(crate::openapi::document()).expect("the document serializes");
     for &(schema, properties) in BETA_FIELDS {
+        let component = value
+            .pointer(&format!("/components/schemas/{schema}"))
+            .expect("named schema");
         for &property in properties {
-            assert_eq!(
-                published_class(&document, schema, property).as_deref(),
-                Some(BETA),
-                "{schema}.{property}"
-            );
-            let value = serde_json::to_value(&document).expect("the document serializes");
-            let description = value
-                .pointer(&format!(
-                    "/components/schemas/{schema}/properties/{property}/description"
-                ))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default();
-            assert!(
-                description.ends_with(BETA_NOTE),
-                "{schema}.{property}: {description}"
-            );
+            let path = format!("/properties/{property}");
+            let variants = component
+                .get("oneOf")
+                .and_then(serde_json::Value::as_array)
+                .map_or_else(|| std::slice::from_ref(component), Vec::as_slice);
+            let fields = variants
+                .iter()
+                .filter_map(|variant| variant.pointer(&path))
+                .collect::<Vec<_>>();
+            assert!(!fields.is_empty(), "{schema}.{property}");
+            if property == "disposition" {
+                assert_eq!(fields.len(), variants.len());
+            }
+            for field in fields {
+                assert_eq!(
+                    field.get(STABILITY).and_then(serde_json::Value::as_str),
+                    Some(BETA),
+                    "{schema}.{property}"
+                );
+                let description = field
+                    .get("description")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                assert!(
+                    description.ends_with(BETA_NOTE),
+                    "{schema}.{property}: {description}"
+                );
+            }
         }
     }
 }

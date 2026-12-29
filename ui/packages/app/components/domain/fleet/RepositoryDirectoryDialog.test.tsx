@@ -5,8 +5,8 @@ import { fetcher } from "@/tests/helpers/repository-fetch";
 import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
 
 describe("RepositoryDirectoryDialog", () => {
-  it("requires a fresh review if a checkout arrives while confirming removal", async () => {
-    fetcher.mockResolvedValueOnce(response({connected: true, next_cursor: null, items: []}));
+  it.each([true, false])("requires a fresh review if a checkout arrives while confirming removal (connected=%s)", async connected => {
+    fetcher.mockResolvedValueOnce(response({connected, next_cursor: null, items: []}));
     const commit = vi.fn();
     const saved = [{provider: "github" as const, repository: "org/app", base_branch: "main"}];
     const props = {open: true, onOpenChange: vi.fn(), workspace: WORKSPACE, mode: "existing" as const, onCommit: commit};
@@ -165,48 +165,64 @@ describe("RepositoryDirectoryDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("shows disconnected GitHub CTA, retryable fetch failures, and empty installation copy", async () => {
-    fetcher
-      .mockResolvedValueOnce(response({ connected: false, items: [], next_cursor: null }))
-      .mockResolvedValueOnce(response({ user_message: "GitHub temporarily unavailable" }, 503))
-      .mockResolvedValueOnce(response({ connected: true, items: [], next_cursor: null }));
+  it.each([
+    [false, "Connect a repository provider"],
+    [true, "Manage repository access"],
+  ] as const)("offers direct setup for connected=%s without mounting an empty dialog", async (connected, label) => {
+    fetcher.mockResolvedValueOnce(response({connected, items: [], next_cursor: null}));
+    render(<RepositoryDirectoryDialog open onOpenChange={vi.fn()} workspace={WORKSPACE} selected={[]}
+      mode="draft" onCommit={vi.fn()} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const setup = await screen.findByRole("link", {name: label});
+    expect(setup.getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 
-    const view = render(
-      <RepositoryDirectoryDialog
-        open
-        onOpenChange={vi.fn()}
-        workspace={WORKSPACE}
-        selected={[]}
-        mode="draft"
-        onCommit={vi.fn()}
-      />,
-    );
-    expect(await screen.findByText("Connect GitHub to choose repositories.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Apps & tools" }).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#app-github`);
+  it("reuses the ready first page on focus and open", async () => {
+    fetcher.mockResolvedValueOnce(response({connected: true, next_cursor: null,
+      items: [{full_name: "acme/alpha", default_branch: "main", private: false}]}));
+    const dialog = (open: boolean) => <RepositoryDirectoryDialog open={open} onOpenChange={vi.fn()}
+      workspace={WORKSPACE} selected={[]} mode="draft" onCommit={vi.fn()}
+      trigger={loading => <button disabled={loading}>Choose</button>} />;
+    const {rerender} = render(dialog(false));
+    await waitFor(() => expect(screen.getByRole("button", {name: "Choose"}).hasAttribute("disabled")).toBe(false));
+    fireEvent.focus(window);
+    rerender(dialog(true));
+    await screen.findByRole("checkbox", {name: "acme/alpha"});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
 
-    view.rerender(
-      <RepositoryDirectoryDialog
-        open={false}
-        onOpenChange={vi.fn()}
-        workspace={WORKSPACE}
-        selected={[]}
-        mode="draft"
-        onCommit={vi.fn()}
-      />,
-    );
-    view.rerender(
-      <RepositoryDirectoryDialog
-        open
-        onOpenChange={vi.fn()}
-        workspace={WORKSPACE}
-        selected={[]}
-        mode="draft"
-        onCommit={vi.fn()}
-      />,
-    );
+  it.each(["search", "page"])("keeps pending choices through a disconnect during %s and a retry", async step => {
+    const items = [{full_name: "org/app", default_branch: "main", private: false}];
+    fetcher.mockResolvedValueOnce(response({connected: true, items, next_cursor: "more"}))
+      .mockResolvedValueOnce(response({connected: false, items: [], next_cursor: null}))
+      .mockResolvedValueOnce(response({connected: true, items, next_cursor: null}));
+    const status = vi.fn();
+    const commit = vi.fn();
+    render(<RepositoryDirectoryDialog open onOpenChange={vi.fn()} workspace={WORKSPACE} selected={[]}
+      mode="draft" onCommit={commit} onConnectionStatus={status} />);
+    fireEvent.click(await screen.findByLabelText("org/app"));
+    if (step === "search") fireEvent.change(screen.getByRole("searchbox"), {target: {value: "app"}});
+    else fireEvent.click(screen.getByRole("button", {name: "Load more repositories"}));
+    await screen.findByRole("link", {name: "Connect a repository provider"});
+    expect(status).toHaveBeenLastCalledWith(false);
+    expect(screen.getByLabelText("org/app").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("button", {name: "Done"}).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", {name: "Try again"}));
+    await waitFor(() => expect(status).toHaveBeenLastCalledWith(true));
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
+    expect(commit).toHaveBeenCalledWith([{provider: "github", repository: "org/app", base_branch: null}]);
+  });
+
+  it("retries a failed directory read without misreporting a missing connection", async () => {
+    fetcher.mockResolvedValueOnce(response({user_message: "GitHub temporarily unavailable"}, 503))
+      .mockResolvedValueOnce(response({connected: true, items: [], next_cursor: null}));
+    render(<RepositoryDirectoryDialog open onOpenChange={vi.fn()} workspace={WORKSPACE} selected={[]}
+      mode="draft" onCommit={vi.fn()} />);
     expect(await screen.findByText("GitHub temporarily unavailable")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("No repositories available for this GitHub installation.")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Try again"}));
+    expect(await screen.findByRole("link", {name: "Manage repository access"})).toBeTruthy();
   });
 
   it("requires confirmation before removing repositories on an existing fleet and surfaces commit errors", async () => {

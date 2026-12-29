@@ -69,6 +69,7 @@ fn standing_fleet_is_active_checks_active_status() -> Checked {
         tenant_id: id.clone(),
         model: "claude-opus-5".to_owned(),
         turn_id: id,
+        exchange: Vec::new(),
         actor: "steer:api".to_owned(),
         reply: Some(("slack".to_owned(), "C01/123.456".to_owned())),
     };

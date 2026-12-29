@@ -366,7 +366,7 @@
   },
   {
     "name": "fleet_steer",
-    "description": "Ask another fleet in this workspace to do something, by its fleet_id. Returns at once: that fleet runs on its own and can answer with fleet_steer. Read what it did with fleet_activity.",
+    "description": "Send work, questions, results or blockers to another fleet by fleet_id. Follow up whenever there is new work or information. Name the changed step or result when repeating work. The delivery receipt is enough. Never call just to acknowledge. Silence is fine. Read progress with fleet_activity.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -375,13 +375,44 @@
           "type": "string",
           "description": "The fleet to ask: its `fleet_id` from `fleet_activity`, or from the\nfirst line of a message another fleet sent this one."
         },
+        "intent": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "request",
+              "description": "Ask for work."
+            },
+            {
+              "type": "string",
+              "const": "question",
+              "description": "Ask for information."
+            },
+            {
+              "type": "string",
+              "const": "result",
+              "description": "Send an answer or new findings."
+            },
+            {
+              "type": "string",
+              "const": "blocker",
+              "description": "Report an obstacle that needs action."
+            },
+            {
+              "type": "string",
+              "const": "acknowledgment",
+              "description": "Confirm receipt without waking the other fleet."
+            }
+          ],
+          "description": "Why the recipient needs this message."
+        },
         "text": {
           "type": "string",
-          "description": "What to ask it, in plain words. At most 1,048,576 characters."
+          "description": "What changed or what you need. At most 1,048,576 characters."
         }
       },
       "required": [
         "fleet_id",
+        "intent",
         "text"
       ],
       "description": "`fleet_steer`'s arguments."

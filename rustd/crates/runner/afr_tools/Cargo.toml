@@ -23,7 +23,7 @@ af_observability.workspace = true
 # The charset and relative-step rules a repository binding's halves are held to.
 af_validate.workspace = true
 # A memory entry's shape and its default category, and the run verbs' bodies.
-af_wire.workspace = true
+af_wire = { workspace = true, features = ["tool-schema"] }
 # The run's memory, which the memory tools read and write.
 afr_memory.workspace = true
 # A sandbox-side handler reaches `/workspace` through the run's guest agent.

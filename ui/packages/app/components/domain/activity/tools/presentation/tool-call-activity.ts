@@ -59,6 +59,11 @@ export function receiptActivity(name: string, args: ToolArgs | undefined, state:
       : "Tried " + describe(name, args).running.toLowerCase();
     return {...activity, label, note};
   }
+  if (name === TOOL_NAME.FLEET_STEER && state === CELL_STATE.SUCCEEDED) {
+    if (args?.intent === "acknowledgment") return {...activity, label: "Acknowledged without waking fleet"};
+    if (outcome?.outputHead?.startsWith("No new information.")) return {...activity, label: "Skipped repeated exchange"};
+    if (outcome?.outputHead?.startsWith("Delivered to fleet ")) return {...activity, label: "Sent fleet message"};
+  }
   if (name === TOOL_NAME.REQUEST_ACCESS && outcome?.status === CELL_STATE.SUCCEEDED && typeof args?.name === "string"
     && outcome.outputHead === `${args.name} is already available to this fleet, and this run holds it.`) {
     return {...activity, kind: "approved-access", label: "Access already available"};
@@ -238,7 +243,8 @@ function describe(name: string, args: ToolArgs | undefined): Description {
     case TOOL_NAME.MEMORY_STORE: return {running: "Saving memory", done: "Saved memory", target: first(stringArg(args, "key")), kind: "tool"};
     case TOOL_NAME.MEMORY_FORGET: return {running: "Forgetting memory", done: "Forgot memory", target: first(stringArg(args, "key")), kind: "tool"};
     case TOOL_NAME.FLEET_ACTIVITY: return {running: "Reading fleet activity", done: "Read fleet activity", target: "", kind: "read"};
-    case TOOL_NAME.FLEET_STEER: return {running: "Sending fleet message", done: "Sent fleet message", target: "", kind: "tool"};
+    case TOOL_NAME.FLEET_STEER:
+      return {running: "Handling fleet message", done: "Handled fleet message", target: "", kind: "tool"};
     case TOOL_NAME.SCHEDULE: {
       // One tool sets, lists and cancels, so without its arguments nothing says which it did.
       if (args === undefined) return {running: "Using schedule", done: "Used schedule", target: ARGS_NOT_RECORDED, kind: "schedule"};

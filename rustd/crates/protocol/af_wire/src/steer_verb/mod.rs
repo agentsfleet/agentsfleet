@@ -18,6 +18,24 @@ use serde::{Deserialize, Serialize};
 /// so an oversized field is refused without being read.
 pub const FLEET_ID_BYTES: usize = 36;
 
+/// Why a fleet is contacting another fleet.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "tool-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FleetSteerIntent {
+    /// Ask for work.
+    Request,
+    /// Ask for information.
+    Question,
+    /// Send an answer or new findings.
+    Result,
+    /// Report an obstacle that needs action.
+    Blocker,
+    /// Confirm receipt without waking the other fleet.
+    Acknowledgment,
+}
+
 /// `POST /v1/runners/me/runs/{run_id}/steers` request.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
@@ -31,7 +49,10 @@ pub struct FleetSteerRequest<'a> {
     #[cfg_attr(feature = "openapi", schema(min_length = 36, max_length = 36))]
     #[garde(length(bytes, min = FLEET_ID_BYTES, max = FLEET_ID_BYTES))]
     pub fleet_id: Cow<'a, str>,
-    /// What to ask it: 1 to 1,048,576 characters with no NUL character.
+    /// Why the sender is contacting the fleet.
+    #[garde(skip)]
+    pub intent: FleetSteerIntent,
+    /// The message contains 1 to 1,048,576 characters with no NUL character.
     // utoipa reads only a literal here: 1_048_576 is `TEXT_MAX_CHARS`, which the
     // test beside this module pins against the published schema.
     #[serde(borrow)]
@@ -40,18 +61,22 @@ pub struct FleetSteerRequest<'a> {
     pub text: Cow<'a, str>,
 }
 
-/// What a fleet's steer was answered with.
-// Unknown fields are tolerated: this is a reply a runner reads, and a field a
-// newer daemon adds must not break an older runner.
+/// Only a steer delivered to the other fleet has a turn identifier.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FleetSteerAccepted<'a> {
-    /// The event the steer became on the target fleet.
-    #[serde(borrow)]
-    pub turn_id: Cow<'a, str>,
-    /// Whether an earlier send of the same words from the same event already
-    /// admitted it. When `true`, `turn_id` is that send's event.
-    pub replayed: bool,
+#[serde(tag = "disposition", rename_all = "snake_case")]
+pub enum FleetSteerAccepted<'a> {
+    /// The target has the work.
+    Admitted {
+        /// The target's event. The runner owns it past the reply buffer.
+        turn_id: Cow<'a, str>,
+        /// Whether an earlier send already admitted this work.
+        replayed: bool,
+    },
+    /// The sender confirmed receipt. Nothing was sent to the target.
+    Acknowledged,
+    /// An unchanged exchange ended without another message or run.
+    Unchanged,
 }
 
 #[cfg(test)]

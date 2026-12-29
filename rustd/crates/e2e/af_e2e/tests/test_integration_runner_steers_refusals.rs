@@ -43,14 +43,18 @@ async fn fleet_steer_refuses_self_other_workspace_and_inactive_targets() {
         (&archived, 409, "UZ-AGT-012", Some("archived")),
     ];
     for (target, status, code, state) in cases {
-        let (answered, refused) = crew.steer((&run, fence), target, "scene the check").await;
-        assert_eq!(
-            (answered, &refused["error_code"]),
-            (status, &json!(code)),
-            "{target}: {refused}"
-        );
-        if let Some(state) = state {
-            assert_eq!(refused["current_state"], state, "{refused}");
+        for intent in ["request", "acknowledgment"] {
+            let (answered, refused) = crew
+                .steer_as((&run, fence), target, intent, "scene the check")
+                .await;
+            assert_eq!(
+                (answered, &refused["error_code"]),
+                (status, &json!(code)),
+                "{target}: {refused}"
+            );
+            if let Some(state) = state {
+                assert_eq!(refused["current_state"], state, "{refused}");
+            }
         }
     }
     assert_eq!(crew.turns(&own).await.len(), own_rows);

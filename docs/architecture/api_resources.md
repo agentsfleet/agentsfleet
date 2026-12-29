@@ -225,7 +225,7 @@ If the daemon refuses the request, the model receives a tool result in the form 
 | `L/schedules`, `L/schedules/{id}` and `L/schedules/{id}/runs` | Managed schedules and their run history |
 | `POST L/timers`, `GET L/timers` and `DELETE L/timers/{timer_id}` | The `schedule` tool creates, lists and cancels the fleet's own timers. |
 | `POST L/messages` | `message` posts a line to the current turn's thread. |
-| `POST L/steers` | `fleet_steer` sends work to another fleet in the workspace. A retry returns the original turn. |
+| `POST L/steers` | `fleet_steer` requires an intent. Admitted work returns a turn ID that retries reuse. An acknowledgment or unchanged exchange returns only a receipt. |
 | `GET L/fleets`, `GET L/fleets/{fleet_id}/turns` | `fleet_activity` reads other fleets' activity. |
 | `POST L/items` | The runner records finished calls directly. |
 | `POST L/durable_tasks/bindings` | `task_start`, `task_input` |

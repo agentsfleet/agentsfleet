@@ -67,6 +67,12 @@ Secret values never appear in this list.
 GitHub runs mint short-lived tokens at the installation's authorized scope, narrowed internally to `read` for read-only subagents and read-only durable tasks.
 Optional checkout repositories live in `fleet.repositories` as plain configuration (`github` and `gitlab`) with no approval cards.
 
+In **New fleet** and **Summary → Sources**, **Connect a repository provider →** opens **Apps & tools** in the current workspace.
+If a provider is connected but exposes no repositories, **Manage repository access →** opens the same page.
+
+When repositories are available, the picker lets you choose them. Saved selections stay editable if a provider disconnects.
+A failed directory request offers **Try again**.
+
 A person can opt one fleet out of any workspace app, host-bound secret, or MCP server under **Can access**.
 Use **Restrict**, `POST F/access-restrictions`, or `agentsfleet fleet access restrict`.
 
@@ -160,21 +166,29 @@ In Slack, the first word after the bot names the fleet ([Slack mentions](slack_m
 A fleet can ask another fleet in the same workspace for help with `fleet_steer`.
 The sender gets a receipt immediately. The other fleet can send an answer back later.
 
+Use `request` for work, `question` for information, `result` for findings or `blocker` when another fleet needs to act.
+
+A receipt needs no reply. If a fleet calls the tool with `acknowledgment`, only the sender sees the receipt. The recipient gets no message, turn or model call.
+
+The daemon compares the last pair of messages with the next pair between the same two fleets. If both sides repeat their exact masked words, it returns `unchanged` to the sender and skips the fourth turn. Changing only the intent label cannot restart that exchange.
+
+Include the changed step or result when repeating work, such as “Shard 4 passed.” A new message, another peer or a fresh conversation proceeds without a hop limit. The check cannot recognize every paraphrase of a courtesy reply.
+
 The [`dispatcher` and `scout` test fleets](../../tests/fixtures/fleets/README.md) demonstrate the two messages with a simple question.
 
 ```text
 person in the dispatcher chat: "Ask scout for today's word and tell me what it said."
 
 dispatcher      fleet_activity()                              finds scout's ID
-                fleet_steer(<SCOUT_ID>, "what is today's word?")
+                fleet_steer(fleet_id=<SCOUT_ID>, intent="question", text="what is today's word?")
                 answers at once: "asked scout"                it does not wait
 scout           runs under its own restrictions; its message begins
                 [from fleet dispatcher, fleet_id <ID>; ...]
-                fleet_steer(<DISPATCHER_ID>, "today's word is ...")
+                fleet_steer(fleet_id=<DISPATCHER_ID>, intent="result", text="today's word is ...")
 dispatcher      wakes for a second run: "scout said ..."
 ```
 
-The daemon records `fleet:<fleet_id>` as the sender. The message starts a separate turn.
+For admitted work, the daemon records `fleet:<fleet_id>` as the sender and starts a separate turn.
 To check another fleet’s status without sending a message, call `fleet_activity()`.
 
 ## Limits

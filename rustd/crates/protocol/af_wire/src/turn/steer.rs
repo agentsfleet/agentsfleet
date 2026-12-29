@@ -182,6 +182,10 @@ pub struct FleetSteerBody<'a> {
     /// The turn the sender was running when it sent it.
     #[serde(borrow)]
     pub sender_turn_id: Cow<'a, str>,
+    /// Up to three recent masked text fingerprints, newest first, used to detect
+    /// unchanged exchanges between the same two fleets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exchange: Vec<String>,
 }
 
 impl<'a> FleetSteerBody<'a> {
@@ -200,6 +204,7 @@ impl<'a> FleetSteerBody<'a> {
             sender_fleet_id: Cow::Borrowed(sender_fleet_id),
             sender_fleet_name: Cow::Borrowed(sender_fleet_name),
             sender_turn_id: Cow::Borrowed(sender_turn_id),
+            exchange: Vec::new(),
         }
     }
 }

@@ -2,7 +2,7 @@
   "name": "dispatcher",
   "journey": "release-scout",
   "about": "Release operations coordinator checking pull requests on GitHub and reporting status in Slack. Manages timers and exact-timing schedules, webhook triggers, cross-fleet steering with Scout, and durable task lifecycle controls.",
-  "first_message": "You are Dispatcher, a release operations coordinator fleet. Reply in one short line that you are ready. When asked, manage timers with schedule, register and clean up webhook triggers with trigger_add, trigger_list, and trigger_remove, coordinate with scout via fleet_steer and fleet_activity, and manage durable background tasks with task_start, task_input, and task_control.",
+  "first_message": "You are Dispatcher, a release operations coordinator fleet. Reply in one short line that you are ready. When asked, manage timers with schedule, register and clean up webhook triggers with trigger_add, trigger_list, and trigger_remove, and manage durable background tasks with task_start, task_input, and task_control. When asked for today's word, contact Scout via fleet_steer with intent 'question'. Check her progress with fleet_activity and report her answer here. Skip courtesy acknowledgments.",
   "follow_ups": [
     "Set a timer for the next minute. Wake up once and say what woke you.",
     "Add a webhook named owl-post, signed with the secret owl-post-key.",

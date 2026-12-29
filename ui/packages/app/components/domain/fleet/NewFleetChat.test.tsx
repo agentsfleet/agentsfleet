@@ -477,7 +477,9 @@ describe("the creation owner", () => {
     );
 
     const view = mount();
-    fireEvent.click(screen.getByRole("button", {name: "Choose repositories"}));
+    const picker = screen.getByRole("button", {name: "Choose repositories"});
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(picker);
     fireEvent.click(await screen.findByLabelText("acme/alpha"));
     fireEvent.click(screen.getByLabelText("acme/beta"));
     fireEvent.click(screen.getByRole("button", {name: "Done"}));
@@ -508,7 +510,8 @@ describe("the creation owner", () => {
     expect(newFleetDrafts.read(owned(OTHER_WORKSPACE)).text).toBe("Existing target prompt");
     expect(newFleetDrafts.read(owned(WORKSPACE)).text).toBe("Deploy acme");
     await waitFor(() => expect(screen.queryByTitle("brief.txt")).toBeNull());
-    expect(screen.getByRole("button", {name: "Choose repositories"}).textContent).toContain("Choose repositories");
+    expect((await screen.findByRole("link", {name: "Manage repository access"})).getAttribute("href"))
+      .toBe("/settings/apps?workspace_id=" + OTHER_WORKSPACE);
 
     view.rerender(<TooltipProvider><NewFleetChat account="account" workspace={WORKSPACE} /></TooltipProvider>);
     await waitFor(() => expect(composer().value).toBe("Deploy acme"));
@@ -532,13 +535,14 @@ describe("the creation owner", () => {
     githubAnswers.push(() => response({connected: false, items: [], next_cursor: null}));
     mount();
     fireEvent.click(screen.getByRole("button", {name: /Choose repositories/}));
-    await screen.findByText("Connect GitHub to choose repositories.");
+    await screen.findByRole("link", {name: "Connect a repository provider"});
+    expect(screen.getByLabelText("acme/alpha").getAttribute("aria-checked")).toBe("true");
     fireEvent.keyDown(document.activeElement!, {key: "Escape"});
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     await send("Start with repos");
-    expect(await screen.findByText("Reconnect GitHub to start a fleet with these repositories.")).toBeTruthy();
-    expect(screen.getByRole("link", {name: "Open Apps & tools"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}#app-github`);
+    expect(await screen.findByText("Reconnect the repository provider to start a fleet with these repositories.")).toBeTruthy();
+    expect(screen.getByRole("link", {name: "Connect a repository provider"}).getAttribute("href")).toBe(`/settings/apps?workspace_id=${WORKSPACE}`);
     expect(posts).toEqual([]);
 
     // Also cover hook-level resend refusal when GitHub disconnects after an initial refusal
@@ -554,7 +558,7 @@ describe("the creation owner", () => {
     const opId = result.current.pending[0]?.operationId ?? "";
     rerender({disconnected: true, repos: repoA});
     act(() => {result.current.resend(opId);});
-    expect(result.current.error).toBe("Reconnect GitHub to start a fleet with these repositories.");
+    expect(result.current.error).toBe("Reconnect the repository provider to start a fleet with these repositories.");
     rerender({disconnected: false, repos: repoB});
     answers.push(CREATED);
     await act(async () => {result.current.resend(opId);});

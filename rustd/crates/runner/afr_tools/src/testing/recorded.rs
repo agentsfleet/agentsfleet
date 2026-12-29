@@ -10,7 +10,7 @@ use af_wire::durable_task::{
     DurableTaskBindingsInput, DurableTaskBindingsResponse, DurableTaskControlAction,
     DurableTaskControlResponse,
 };
-use af_wire::steer_verb::FleetSteerAccepted;
+use af_wire::steer_verb::{FleetSteerAccepted, FleetSteerIntent};
 use af_wire::trigger_verb::TriggerVerifier;
 use afr_memory::Loaded;
 
@@ -33,6 +33,8 @@ pub(crate) enum Asked {
     Steer {
         /// The fleet the work was put on.
         fleet: String,
+        /// Why the sender contacted the fleet.
+        intent: FleetSteerIntent,
         /// The text, as masked.
         text: String,
     },
@@ -206,7 +208,7 @@ impl RecordingVerbs {
         Self {
             answer,
             delivered,
-            steered: Ok(FleetSteerAccepted {
+            steered: Ok(FleetSteerAccepted::Admitted {
                 turn_id: Cow::Borrowed(STEERED_EVENT),
                 replayed: false,
             }),
@@ -278,10 +280,12 @@ impl RunVerbs for RecordingVerbs {
     async fn fleet_steer(
         &self,
         fleet: &Uuid7,
+        intent: FleetSteerIntent,
         text: &str,
     ) -> Result<FleetSteerAccepted<'static>, Unanswered> {
         self.record(Asked::Steer {
             fleet: fleet.as_str().to_owned(),
+            intent,
             text: text.to_owned(),
         });
         self.steered.clone()

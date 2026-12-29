@@ -1,6 +1,6 @@
 "use client";
 
-import { isValidElement, type ReactElement, type ReactNode, useMemo, useRef, useState } from "react";
+import { isValidElement, type ReactElement, type ReactNode, useRef, useState } from "react";
 import type { AccessToggle, ListResource, Removal } from "./FleetListsProvider";
 import type { Schedule } from "@/lib/api/schedule-types";
 import dynamic from "next/dynamic";
@@ -11,7 +11,6 @@ import {
   BrainIcon,
   CaretRightIcon,
   ClockIcon,
-  GitBranchIcon,
   KeyIcon,
   LightningIcon,
   PlugsConnectedIcon,
@@ -40,8 +39,7 @@ import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLab
 import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { AccessReview } from "../approvals/ApprovalActions";
 import { useFleetLists } from "./FleetListsProvider";
-import type { DraftRepository } from "./new-fleet-drafts";
-import { RepositoryDirectoryDialog } from "./RepositoryDirectoryDialog";
+import { FleetRepositoryAction } from "./FleetRepositoryAction";
 
 const RecordedWakeups = dynamic(
   () => import("../schedules/RecordedWakeups").then(module => module.RecordedWakeups),
@@ -73,26 +71,6 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
   const accessWrite = useRef(false);
   const [accessPending, setAccessPending] = useState<AccessToggle | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
-  const [repoDialogOpen, setRepoDialogOpen] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
-  const repositoriesResource = lists?.repositories;
-  const repoItems = useMemo(
-    () => (repositoriesResource?.kind === "ready" ? repositoriesResource.items : []),
-    [repositoriesResource],
-  );
-  const githubRepos = useMemo(
-    () => repoItems.filter(repo => repo.provider === "github"),
-    [repoItems],
-  );
-  const draftRepos = useMemo<DraftRepository[]>(
-    () =>
-      githubRepos.map(repo => ({
-        provider: "github",
-        repository: repo.repository,
-        base_branch: repo.base_branch,
-      })),
-    [githubRepos],
-  );
   if (!lists) return null;
   const confirm = async (action: Removal): Promise<void> => {
     const refusal = await lists.remove(action);
@@ -146,28 +124,9 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
     ? <Link className="flex w-fit min-h-9 items-center gap-1.5 text-eyebrow leading-eyebrow text-pulse hover:underline pointer-coarse:min-h-11"
         href={appsSettingsHref(lists.workspace)}>Manage in Apps &amp; tools<ArrowUpRightIcon size={14} aria-hidden="true" /></Link>
     : null;
-  const githubEntry = access.find(
-    entry => entry.resource_type === ACCESS_RESOURCE_TYPE.app && entry.name === "github",
-  );
-  const githubRestricted = githubEntry?.status === ACCESS_STATUS.restricted;
-  const githubMissing = lists.access.kind === "ready" && !githubEntry && githubRepos.length > 0;
   return <>
     <FleetSources>
-      {githubRestricted ? (
-        <p className="mt-xs text-eyebrow text-muted-foreground">GitHub is restricted for this fleet.</p>
-      ) : githubMissing ? (
-        <p className="mt-xs text-eyebrow text-muted-foreground">
-          Connect GitHub in <Link href={appsSettingsHref(lists.workspace, "app-github")} className="text-pulse hover:underline">Apps &amp; tools</Link> to use these repositories.
-        </p>
-      ) : null}
-      {lists.repositories.kind === "ready" && <button type="button" aria-haspopup="dialog" aria-label={githubRepos.length ? "Manage repositories and branches" : "Add repositories"} onClick={() => setRepoDialogOpen(true)}
-        className={cn(SUMMARY_ROW, "w-full cursor-pointer rounded-sm text-left font-medium text-pulse hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring")}>
-        <GitBranchIcon className="size-4 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 whitespace-nowrap">{githubRepos.length
-          ? <><span className="manage-prefix">Manage </span>repos<span className="manage-long">itories</span> and branches</>
-          : "Add repositories"}</span>
-        <CaretRightIcon className={SUMMARY_ICON} aria-hidden="true" />
-      </button>}
+      {lists.repositories.kind === "ready" && <FleetRepositoryAction key={lists.fleet} lists={lists} repositories={lists.repositories.items} />}
     </FleetSources>
     <details className="group/environment border-t border-[var(--horizon-line)] pt-sm">
       <summary className={`${SUMMARY_ROW} cursor-pointer list-none rounded-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden`}>
@@ -185,20 +144,6 @@ export function FleetListSections({workspace, children}: {workspace?: string; ch
           action: {kind: "memory", memory}, actionLabel: `Remove pinned memory: ${memory.key}`}])} />
       {children}
     </details>
-    <output className="sr-only" aria-live="polite">{announcement}</output>
-    {repoDialogOpen && <RepositoryDirectoryDialog
-      open
-      onOpenChange={setRepoDialogOpen}
-      workspace={lists.workspace}
-      selected={draftRepos}
-      otherRepositories={repoItems.filter(repo => repo.provider !== "github").map(repo => repo.repository)}
-      mode="existing"
-      onCommit={async next => {
-        const refusal = await lists.syncRepositories(next);
-        if (!refusal) setAnnouncement("Repository selection updated.");
-        return refusal;
-      }}
-    />}
     {review && <AccessReview key={review} workspace={lists.workspace} fleet={lists.fleet} gateId={review}
       close={() => setReview(null)} reload={lists.reloadAccess} />}
     {pending && dialog && <ConfirmDialog open onOpenChange={() => setPending(null)} title={dialog.title}
