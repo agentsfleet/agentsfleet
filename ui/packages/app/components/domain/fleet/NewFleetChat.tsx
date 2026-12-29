@@ -1,5 +1,6 @@
 "use client";
 
+import { AiSetup } from "@/components/ai-apps/AiSetup";
 import type { ThreadMessage } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -221,6 +222,7 @@ function OwnedNewFleet({account, viewer, workspace}: {account: string; viewer: s
                     </ThreadPrimitive.Suggestion>
                   ))}
                 </div>
+                <AiSetup inline />
                 <output className="sr-only" aria-live="polite">
                   {announcement}
                 </output>

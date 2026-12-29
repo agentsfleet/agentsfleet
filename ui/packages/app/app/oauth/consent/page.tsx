@@ -22,6 +22,7 @@ import {
 interface ConsentFormProps {
   readonly actionUrl: string;
   readonly applicationName: string;
+  readonly identity: string | null;
   readonly userEmail: string | undefined;
   readonly redirectTarget: string | null;
   readonly scopes: readonly OAuthScopeItem[];
@@ -73,7 +74,7 @@ function OAuthConsentContent() {
     return <OAuthNotice title="Sign in to continue" message="You need to be signed in to authorize this application." />;
   }
   if (!clientId || !redirectUri) {
-    return <OAuthNotice title="Authorization request incomplete" message="Missing OAuth client or redirect details — start over from your terminal." />;
+    return <OAuthNotice title="Authorization request incomplete" message="Missing OAuth client or redirect details — start again from the app you came from." />;
   }
   if (error) return <ConsentErrorView message={error.message || "Failed to load OAuth consent details."} />;
   if (isLoading || !data || !clerk.loaded) return <RouteLoading fullScreen />;
@@ -90,7 +91,11 @@ function OAuthConsentContent() {
   return (
     <ConsentFormView
       actionUrl={actionUrl}
-      applicationName={data.oauthApplicationName || "agentsfleet CLI"}
+      applicationName={data.oauthApplicationName.trim() || "Unknown app"}
+      identity={data.clientRegistration === "preregistered" ? null
+        : data.clientRegistration === "metadata_document" && data.clientMetadataHost?.trim()
+          ? `Identified by ${data.clientMetadataHost}`
+          : "This app chose its own name. We have not checked it."}
       userEmail={user?.primaryEmailAddress?.emailAddress}
       redirectTarget={redirectTarget}
       scopes={scopes}
@@ -100,7 +105,7 @@ function OAuthConsentContent() {
   );
 }
 
-function ConsentFormView({ actionUrl, applicationName, userEmail, redirectTarget, scopes, grantedScope, forwardedParams }: ConsentFormProps) {
+function ConsentFormView({ actionUrl, identity, applicationName, userEmail, redirectTarget, scopes, grantedScope, forwardedParams }: ConsentFormProps) {
   return (
     <OAuthShell>
       <form method="POST" action={actionUrl}>
@@ -108,7 +113,7 @@ function ConsentFormView({ actionUrl, applicationName, userEmail, redirectTarget
           <input key={key} type="hidden" name={key} value={value} />
         ))}
         <input type="hidden" name="scope" value={grantedScope} />
-        <OAuthApproval applicationName={applicationName} userEmail={userEmail} scopes={scopes}
+        <OAuthApproval identity={identity} applicationName={applicationName} userEmail={userEmail} scopes={scopes}
           verification={{kind: "callback", address: redirectTarget}}>
           <Button type="submit" name="consented" value="false" variant="outline">Deny</Button>
           <Button type="submit" name="consented" value="true">Allow</Button>

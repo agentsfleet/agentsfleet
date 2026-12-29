@@ -17,6 +17,15 @@ Then follow one request through the code.
 
 For sign-in, your first fleet or runner setup, use the [user guides](https://docs.agentsfleet.net).
 
+The [four fixture fleets](../../tests/fixtures/fleets/README.md) give each path a concrete example.
+
+| Fleet | Follow the example |
+|---|---|
+| [`scout`](../../tests/fixtures/fleets/scout.json) | [Subagents](thread_model.md#loopssubagent_roles-and-cross-turn-subagents), files and [memory](memory.md) |
+| [`smith`](../../tests/fixtures/fleets/smith.json) | [Restore access](user_flow.md#access) to a restricted secret and [run sandbox tools](runner_execution.md#tool-catalog) |
+| [`dispatcher`](../../tests/fixtures/fleets/dispatcher.json) | [Ask another fleet](user_flow.md#talking-to-it), schedule work or [start a task](durable_tasks.md) |
+| [`envoy`](../../tests/fixtures/fleets/envoy.json) | Reply on a [pull request](run_flow.md) or in a [Slack thread](slack_mentions.md) |
+
 ## Question index
 
 | Question | Section |
@@ -102,7 +111,7 @@ For sign-in, your first fleet or runner setup, use the [user guides](https://doc
 | [`checkpoints.md`](./checkpoints.md) | Saving and restoring a run |
 | [`thread_model.md`](./thread_model.md) | The thread tables |
 | [`postgres_schemas.md`](./postgres_schemas.md) | Schemas, rules and deletion |
-| [`data_model.html`](./data_model.html) | Postgres schema snapshot, relationships and Rust `FromRow` mappings |
+| [`data_model.html`](./data_model.html) | Postgres schema snapshot, delete actions and Rust query results |
 | [`datastore_scaling.md`](./datastore_scaling.md) | Postgres facts and NATS signals |
 | [`concurrency.md`](./concurrency.md) | Tasks, channels, locks and shutdown |
 | [`scaling.md`](./scaling.md) | Limits, budgets, measurements and sizing |
@@ -125,7 +134,7 @@ Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
 | **`agentsfleet-guest`** | The first process in each virtual machine. It handles requests from the runner to start processes and work with files. [(more)](./runner_execution.md#inside-a-microvm) |
 | **Tenant** (`identity.tenants`) | The account that pays for work. Its workspaces share one wallet. [(more)](../AUTH.md#signup-what-usercreated-writes) |
 | **Workspace** (`identity.workspaces`) | A group of fleets and secrets in one account. Workspaces in the account share connected apps. [(more)](../AUTH.md#who-opens-a-workspace) |
-| **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one thread. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
+| **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one chat thread. Tasks and subagents have their own threads. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
 | **Pinned memory** | A fleet's `core` memory entries, carried in every run's prompt. [(more)](./memory.md#categories-and-the-load-window) |
 | **Thread** (`loops.threads`) | The record that orders work for a chat, task or subagent. The chat thread shares the fleet's ID. [(more)](./thread_model.md#loopsthreads-and-runnerparks) |
 | **Turn** (`loops.active_turns` / `loops.done_turns`) | One input on a thread and its answer, unique per producer and key. [(more)](./thread_model.md#loopsactive_turns-and-loopsdone_turns) |
@@ -140,7 +149,7 @@ Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
 | **Egress guard** (`af_egress`) | The supervisor checks the destination and attaches credentials to eligible requests before sending them. [(more)](./runner_execution.md#credentials) |
 | **Access restriction** (`fleet.access_restrictions`) | A rule that blocks one fleet from using an app, host-bound secret or Model Context Protocol (MCP) server. [(more)](./user_flow.md#access) |
 | **Repository** (`fleet.repositories`) | A GitHub or GitLab repository a fleet checks out, with an optional base branch. [(more)](./user_flow.md#access) |
-| **Trigger** (`fleet.triggers`) | A row that lets a webhook, a GitHub App event or a Slack mention wake a fleet. [(more)](./user_flow.md#wakes-on) |
+| **Trigger** (`fleet.triggers`) | A row that lets a webhook, an app event or a Slack mention wake a fleet. [(more)](./user_flow.md#wakes-on) |
 | **Schedule** (`fleet.schedules`) | A cron row the fleet or a person adds. [(more)](./data_flow.md#schedules) |
 | **Durable task** (`fleet.tasks`) | One bounded objective a fleet works on across runs. [(more)](./durable_tasks.md#what-it-is) |
 | **Steer** | A message that a person or another fleet sends to a fleet. [(more)](./user_flow.md#talking-to-it) |

@@ -98,7 +98,7 @@ A fourth surface, **inbound webhooks**, does not use Bearer at all (HMAC-signed 
 
 A fifth surface, the **runner token** (`agt_r`), is the first *machine* principal: a host-resident `agentsfleet-runner` whose principal holds no tenant identity. Same Bearer wire shape and DB-hash lookup, but its own trust plane (`Plane::Runner`). The same guard layer therefore refuses it on every tenant route (see *Runner token* below).
 
-A sixth surface, an **AI app** such as Claude or Cursor, acts for a person who consented to it. See §AI apps over MCP.
+A sixth surface, an **AI app** such as Claude or Grok Build, acts for a person who consented to it. See §AI apps over MCP.
 
 A tenant can register a runner of its own. Its owner is a column on the runner's row, and the token carries no claim for it.
 
@@ -851,6 +851,17 @@ sequenceDiagram
 `POST /mcp` serves the Model Context Protocol (MCP) to AI apps. It is mounted only where `[mcp] resource_url` names its public address.
 
 **Sign-in.** A call with no usable token gets `401` and a `WWW-Authenticate` header. That header names `/.well-known/oauth-protected-resource/mcp`, which names the identity provider. The app signs the person in there and asks for a token for this server.
+
+**Who is asking.** Hosted apps identify themselves with Client ID Metadata Documents (CIMD).
+On `/oauth/consent` the person sees the app name and the host that supplied it.
+
+A missing name reads “Unknown app”. A self-chosen name or missing registration information gets an unchecked-name warning.
+A pre-registered client gets no identity line.
+
+The host identifies the source of the name and cannot prove a brand.
+The person reviews the destination and requested permissions before allowing or denying access.
+
+Sending a question requires `fleet:write`. The app also needs read access to show the reply.
 
 **One plane per token.** `JwksVerifier` (`rustd/crates/daemon/afd_identity/src/jwks/verifier.rs`) admits a token on `/mcp` only when its `aud` holds `resource_url`. It refuses that token on every other route, even when `aud` also names the API.
 

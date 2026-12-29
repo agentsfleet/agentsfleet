@@ -71,6 +71,7 @@ Choose **Restrict** or use `agentsfleet fleet access restrict`. Both send `POST 
 Restricting one fleet leaves other fleets unchanged.
 A live run keeps credentials it already received, and the restriction takes effect on the next mint and run.
 
+The [`smith` fixture](../../tests/fixtures/fleets/smith.json) exercises both inherited and restricted access to `sandbox-secret`.
 When a fleet calls `request_access({name})`, the daemon checks the named resource.
 
 | Resource | Result |

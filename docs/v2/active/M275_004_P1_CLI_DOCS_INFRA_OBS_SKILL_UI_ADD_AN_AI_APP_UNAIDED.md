@@ -15,7 +15,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 27, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P1, registration for AI apps cannot open safely until §2 ships
 
@@ -35,7 +35,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Goal (testable):** A first-time user connects their AI app and reads a fleet's reply, starting from the dashboard or the terminal, without asking anyone.
 
-**Problem:** `agentsfleet` runs AI agents called fleets, and people work with them in our dashboard or terminal. `M275_001` built a server that lets Claude, Cursor or another AI app reach those fleets too, over the Model Context Protocol (MCP). `M275_002` wrote how to open it, and §5 opens it. Even then, nobody could find out how:
+**Problem:** `agentsfleet` runs AI agents called fleets, and people work with them in our dashboard or terminal. `M275_001` built a server that lets Claude, Grok Build or another AI app reach those fleets too, over the Model Context Protocol (MCP). `M275_002` wrote how to open it, and §5 opens it. Even then, nobody could find out how:
 
 1. **Nothing says it is possible.** Neither the dashboard nor the command-line interface (CLI) shows the address or mentions it.
 2. **The words point the wrong way.** **MCP servers** in **Apps & tools**, and `agentsfleet mcp add`, both give a fleet someone else's tools. A person who wants their fleets inside Claude finds these first, and they do the opposite.
@@ -48,7 +48,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | Person | Starts | Needs |
 |---|---|---|
 | Uses Claude or ChatGPT, not a developer | the dashboard | to know what to paste, and where, in one look |
-| Uses Claude Code or Cursor | the terminal or the dashboard | one command or one setting that works the first time |
+| Uses Claude Code or Grok Build | the terminal or the dashboard | one command or one setting that works the first time |
 | Came to connect Notion to a fleet | **Apps & tools** | not to be misled by the new feature |
 | Did not start any of this | the approval page, from a link | to see that a stranger is asking, and say no |
 
@@ -88,16 +88,25 @@ The approved design may add rows. Update this table before the first edit.
 | `docs/v2/pending/M275_004_P1_CLI_DOCS_INFRA_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED.md` | MOVE to `active/`, then close into Notion | this spec |
 | `ui/packages/app/app/(dashboard)/settings/apps/**` | EDIT | §1: where the feature lives, unless the design moves it |
 | `ui/packages/website/**`, `public/llms.txt`, `ui/agentsfleet.dev/**` | EDIT, only what the approved findings ask for | §1: where people look first |
-| `ui/packages/app/lib/analytics/events.ts`, `docs/architecture/product_analytics.md` | EDIT | §1: one event |
+| `docs/v2/active/M275_004_P1_CLI_DOCS_INFRA_OBS_SKILL_UI_ADD_AN_AI_APP_UNAIDED.md` | EDIT | active brief and owner evidence |
+| `ui/packages/app/components/domain/fleet/NewFleetChat.tsx` | EDIT | discover setup alongside starter prompts |
+| `ui/packages/app/components/layout/**`, `ui/packages/app/components/ai-apps/**`, `ui/packages/app/app/api/ai-apps/**`, `ui/packages/app/lib/ai-apps/**`, `ui/packages/app/app/(dashboard)/layout.tsx` | EDIT | signed-in setup and isolated discovery |
+| `ui/packages/design-system/src/ai-setup.ts`, `ui/packages/design-system/src/ai-app-icon.tsx`, `ui/packages/design-system/package.json`, `ui/packages/design-system/src/ai-setup.test.ts` | EDIT | share the approved setup prompt and manual values |
+| `.agents/skills/aft-readiness/**`, `.agents/skills/aft-env/**` | EDIT | hosted identity and sign-in checks |
+| `./VERSION`, `rustd/Cargo.toml`, `rustd/Cargo.lock`, `cli/package.json`, `cli/bun.lock`, `cli/assets/**` | EDIT | release 0.605.0 |
+| `ui/packages/app/lib/analytics/events.ts`, `ui/packages/app/lib/analytics/auth-privacy.ts`, `ui/packages/app/lib/analytics/outgoing.ts`, `ui/packages/app/lib/analytics/analytics-client.ts`, `ui/packages/app/lib/analytics/posthog.ts`, `docs/architecture/product_analytics.md` | EDIT | §1: one event |
 | `ui/packages/app/app/oauth/OAuthShell.tsx`, `ui/packages/app/app/oauth/{consent,device}/page.tsx` | EDIT, with the owner's approval | §2: who is asking |
 | `ui/packages/app/tests/**` | EDIT | §1, §2: unit and browser proofs, with their probe pages |
 | `docs/human_app.html` | EDIT | §1, §2: the design reference that the browser suite compares with |
 | `cli/src/**`, `cli/test/**` | EDIT, with the owner's approval | §3: the command, and clearer help for `agentsfleet mcp` |
-| `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md` | EDIT | §2: consent serves more than the CLI |
+| `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md`, `docs/architecture/config_reference.md` | EDIT | §2: consent serves more than the CLI |
 | `.agents/skills/aft-ui-audit/**` | EDIT | §4: the audit covers the new pages |
+| `tests/fixtures/fleets/hitl/conversations.json`, `tests/fixtures/fleets/hitl/scenarios.json` | EDIT | §4: keep the Background tasks example in the shared fixture inventory and audit it once under its own fleet |
 | `.github/workflows/deploy-dev-verify.yml` | EDIT, approved | §5: the check after a deploy |
 | `playbooks/operations/mcp_server/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT, only where a step proves wrong | §5 |
-| The separate `agentsfleet/docs` repository | EDIT | §3: the CLI pages and the changelog; §5: the guide, landed before the first production deploy |
+| `README.md` | EDIT | §1: sign up from the quick start and copy the AI app prompt |
+| `docs/architecture/*.md`, `docs/architecture/data_model.html`, `tests/fixtures/fleets/README.md` | EDIT | Owner requested a full review of architecture prose, fleet behavior and fixture examples |
+| The separate `agentsfleet/docs` repository | EDIT | Review all current guides against the runtime and examples.  §1: welcome page and README, §3: CLI pages and changelog, §5: guide before production |
 
 ## Applicable Rules
 
@@ -145,7 +154,7 @@ Then say what each of our own places should do about it, and why. "Nothing" is a
 
 The owner reads the findings with the design. Both cover two questions: will people find it, and can they finish without help?
 
-**[?] The design is open, and the owner approves it first.** Bring one recommended design with its reasons, drawn at 1440 and 390 pixels wide, dark and light. Questions it must answer:
+**Approved design.** Copy one prompt above the avatar and on the website. Give manual setup a separate action. The public guide keeps terminal installation separate. Review questions:
 
 - Is this a section of **Apps & tools**, a page of its own, or a step people meet elsewhere?
 - How does someone tell the two directions apart in five seconds?
@@ -165,7 +174,7 @@ These facts hold whatever the design:
 |---|---|
 | Claude | Paste the address at `https://claude.ai/customize/connectors` |
 | Claude Code | `claude mcp add --scope user --transport http agentsfleet <address>`. Without `--scope user` it covers one folder |
-| Cursor | An `mcp.json` entry, `{"mcpServers": {"agentsfleet": {"url": "<address>"}}}`. Pasted over an existing file, it removes the person's other servers |
+| Grok Build (formerly Cursor) | An `mcp.json` entry, `{"mcpServers": {"agentsfleet": {"url": "<address>"}}}`. Pasted over an existing file, it removes the person's other servers |
 | ChatGPT, Visual Studio Code, any other app | The address, where the app asks for a remote MCP server |
 
 A named app stays only once someone has signed in from it. The public guide will be at `https://docs.agentsfleet.net/ai-apps`, one heading for each app, and §5 owns it.
@@ -207,7 +216,7 @@ Clerk gives every app `offline_access` and leaves it out of the list it sends th
 
 Today `agentsfleet mcp --help` reads "Connect and manage remote HTTPS MCP servers", which names neither direction. No command prints the address.
 
-**[?] The command is the owner's choice.** Bring two or three names with a sample session for each. The answer must serve a person reading and a script using `--json`. It must also state what happens on a server that publishes no address.
+**Approved command.** `agentsfleet ai-apps` prints the address, supports `--json` and explains how to proceed when the server has no address.
 
 - **Dimension 3.1** — the terminal shows the published address → Test `prints the published address` (unit): text and `--json` both hold the address from discovery, and no secret
 - **Dimension 3.2** — a server without one says so → Test `says when no address is published` (unit): a `404` and a malformed address each give one clear sentence, a next step and a non-zero exit, and never print the malformed value
@@ -231,7 +240,7 @@ Today `agentsfleet mcp --help` reads "Connect and manage remote HTTPS MCP server
 | 4 | Let any app ask for access | Owner | **The server is open to any app** |
 | 5 | Run the playbook's checks, then sign in from real apps | Agent, then owner | Nothing more |
 
-**Any app may ask, and the person decides.** An app names a web address its maker controls, a Client ID Metadata Document (CIMD). Or it registers itself, which is Dynamic Client Registration (DCR). Either way it holds no access until a person selects **Allow**, and its token never carries more than the two fleet scopes.
+**A hosted app identifies itself with a Client ID Metadata Document (CIMD).** The person must select **Allow**. The token can carry at most the two fleet scopes.
 
 > Owner (Indy, Dec 24, 2026): "I want to admin any app" — context: the first draft of `M275_002` admitted five listed apps and kept self-registration off.
 
@@ -241,14 +250,14 @@ Today `agentsfleet mcp --help` reads "Connect and manage remote HTTPS MCP server
 
 Evidence gathered after the merge goes into comments on this spec's PR, with no token in any screenshot.
 
-- **Dimension 5.1** — the provider is set up as written → Test `provider_settings_are_published` (manual, by the owner): after step 4, `clerk agents mcp check` passes its four checks. The issuer's metadata shows CIMD, `S256` and a `registration_endpoint`. A screenshot shows the scope, refresh and page settings. A signed-out request to `/oauth/authorize` leads to our own sign-in page, and `agentsfleet login` still completes
-- **Dimension 5.2** — an app nobody here approved can sign in → Test `an_unseen_app_signs_in` (manual, by the owner): the MCP Inspector registers itself and reaches our consent page. After **Allow** it sends a message with `post_fleet_message` and reads the reply with `get_fleet_turn`
-- **Dimension 5.3** — admission closes → Test `closed_admission_refuses_new_apps` (manual, by the owner): with **Publish DCR support** alone off, a self-registering app is refused and one that publishes its identity still signs in. With both settings changed, an app that signed in before is refused too. `agentsfleet login` completes each time, and the owner restores both
+- **Dimension 5.1** — the provider is set up as written → Test `provider_settings_are_published` (manual, by the owner): after step 4, `clerk agents mcp check` passes its four checks. The issuer's metadata shows CIMD and `S256`. A screenshot shows the scope, refresh and page settings. A signed-out request to `/oauth/authorize` leads to our own sign-in page, and `agentsfleet login` still completes
+- **Dimension 5.2** — an app nobody here approved can sign in → Test `an_unseen_app_signs_in` (manual, by the owner): a previously unseen client such as Amp publishes its identity and reaches our consent page. After **Allow** it sends a message with `post_fleet_message` and reads the reply with `get_fleet_turn`
+- **Dimension 5.3** — admission closes → Test `closed_admission_refuses_new_apps` (manual, by the owner): disabling CIMD blocks new app sign-in. Confirm the registered CLI still signs in and restore the prior setting
 - **Dimension 5.4** — the public surface is complete → Test `public_mcp_check` (the step in `deploy-dev-verify.yml`): `401` with a challenge, and a discovery document naming this host and issuer
 - **Dimension 5.5** — the hostname exposes nothing else → Test `mcp_host_serves_only_mcp` (the same step): `/v1/users/me`, `/v1/workspaces/x/mcp-servers`, `/mcp/x` and `/healthz` on the MCP hostname each return `404`
 - **Dimension 5.6** — the undo works → Test `hostname_removal_leaves_the_api` (manual, by the owner): with the hostname removed, it stops answering and `api-dev` `/readyz` stays green. The owner then restores it
 - **Dimension 5.7** — `aft-env` notices a closed server → Test `aft_env_stops_when_the_server_is_closed` (manual): run while Dimension 5.6 has the hostname removed, step 7 fails and names the hostname. It passes once the owner restores it
-- **Dimension 5.8** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual, by the owner): they paste the address into Claude and Cursor, send a message from each and read the reply
+- **Dimension 5.8** — the goal holds in two real apps → Test `connect_claude_and_cursor` (manual, by the owner): they paste the address into Claude and Grok Build, send a message from each and read the reply
 - **Dimension 5.9** — the other apps people use sign in → Test `known_apps_sign_in` (manual, by the owner): one attempt each from Claude Code, ChatGPT and Visual Studio Code. A screenshot shows the answered tool call, or Clerk's refusal. A refusal is fixed in a change of its own
 - **Dimension 5.10** — the guide states the disconnect limit → Test `disconnect_matches_the_guide` (manual): after disconnecting in Claude, the tools are gone there. The guide says an issued token can last up to one day
 - **Dimension 5.11** — Track J of `aft-readiness` holds → Test `track_j_passes_on_development` (manual): the comment carries the turn identifier of the reply, the read-only person's tool list without `post_fleet_message`, and the `UZ-AUTH-001` refusal
@@ -256,7 +265,11 @@ Evidence gathered after the merge goes into comments on this spec's PR, with no 
 
 ## Interfaces
 
-No HTTP interface changes. The discovery document is `M275_001`'s, and the dashboard and CLI only read it. §3 adds a public command once the owner names it.
+The daemon's public discovery document stays unchanged. The dashboard adds `GET /api/ai-apps`, which returns only the validated `resource` on success. It returns `404` for an unpublished address and `502` for an unreadable document.
+
+The website reads `GET /agents/discovery` through a rewrite to hosted discovery. The dashboard prompt names its own deployment, so an agent never substitutes the hosted server.
+
+`agentsfleet ai-apps [app] [--json]` accepts `claude`, `claude-code`, `grok-build`, `chatgpt`, `vscode` or `other` (default). JSON success returns only `{"resource":"https://mcp.agentsfleet.net/mcp"}`. Text includes the value to copy and the next step.
 
 ## Failure Modes
 
@@ -265,9 +278,9 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 | Misleading app | security | anyone can register a name | the approval page shows the publishing host, or says the name is unchecked | `a self-registered app is marked unchecked` |
 | Hostile address | security | a wrong or tampered document | neither surface shows it, so nothing unsafe is pasted into a terminal | `shows nothing without a published address`, `says when no address is published` |
 | No address, or an outage | failure | unset address, or the API is down | the dashboard shows nothing extra; the CLI says so and exits non-zero | `says when no address is published` |
-| Registration flood | security | anyone can register an app without signing in | the owner turns **Publish DCR support** off; apps that publish who they are, and the CLI, keep working | `closed_admission_refuses_new_apps` |
+| Closed admission | failure | CIMD is off | the registered CLI still signs in | `closed_admission_refuses_new_apps` |
 | Hostname exposes the API | security | a loose tunnel path | `404` outside the three MCP paths | `mcp_host_serves_only_mcp` |
-| CIMD or DCR switched off | failure | a changed provider setting | the playbook's check 4 fails, which `aft-env` reports | `provider_settings_are_published` |
+| CIMD switched off | failure | a changed provider setting | the playbook's check 4 fails, which `aft-env` reports | `provider_settings_are_published` |
 | A skill skips a closed server | failure | an environment prepared without the hostname | `aft-env` stops and names the hostname | `aft_env_stops_when_the_server_is_closed` |
 | The opening goes wrong | failure | any fault after §5 step 2 | the hostname is removed and the API is untouched | `hostname_removal_leaves_the_api` |
 | Clipboard refused | failure | browser permission | the value is on screen to copy by hand, and no event is sent | `the setup event carries only the app` |
@@ -282,7 +295,7 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 
 | Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
 |----------------|----------|------------|--------------------|---------------|------|
-| `ai_app_setup_used` | product | a copy succeeds, or a person opens an app's link | app (`claude`, `claude_code`, `cursor`, `chatgpt`, `vscode`, `other`) | no address, workspace or person | `the setup event carries only the app` |
+| `ai_app_setup_used` | product | a copy succeeds, or a person opens an app's link | app (`claude`, `claude_code`, `grok_build`, `chatgpt`, `vscode`, `other`) | no address, workspace or person | `the setup event carries only the app` |
 | `mcp_address_unreadable` (server log) | operator | the discovery read fails, or names a malformed address | reason (`unreachable`, `malformed`) | no address, workspace or person | `logs why the address could not be read` |
 
 ## Acceptance Rubric (single scoring surface)
@@ -298,8 +311,8 @@ No HTTP interface changes. The discovery document is `M275_001`'s, and the dashb
 | R5 | A first-time user finished it unaided (§1) | `gh pr view <SPEC_PR> --json comments --jq ".comments[].body"` | a comment says who tried, where they started and what they got stuck on | P0 | |
 | R6 | The audit reaches the new pages (§4) | `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts` | exit 0 | P0 | |
 | R7 | The hostname serves only MCP (§5) | `curl -s -o /dev/null -w "%{http_code}" https://mcp-dev.agentsfleet.net/v1/workspaces/x/mcp-servers` | `404` | P0 | |
-| R8 | Apps can say who they are, both ways (§5) | `bash -c 'mkdir -p .tmp && curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.registration_endpoint != null)" .tmp/issuer.json'` | `true` | P0 | |
-| R9 | The owner connected Claude, Cursor and an app Clerk had never seen (§5) | `gh pr view <SPEC_PR> --json comments --jq ".comments[].body"` | three screenshots, each with a fleet's reply | P0 | |
+| R8 | Apps publish their identity (§5) | `bash -c 'mkdir -p .tmp && curl -s https://winning-wombat-65.clerk.accounts.dev/.well-known/oauth-authorization-server > .tmp/issuer.json; jq "(.client_id_metadata_document_supported == true) and (.code_challenge_methods_supported \| index(\"S256\") != null)" .tmp/issuer.json'` | `true` | P0 | |
+| R9 | The owner connected Claude, Grok Build and an app Clerk had never seen (§5) | `gh pr view <SPEC_PR> --json comments --jq ".comments[].body"` | three screenshots, each with a fleet's reply | P0 | |
 | S1 | Declared lint green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration green | `make test-integration` | exit 0 | P0 | |
@@ -315,7 +328,7 @@ N/A: no files deleted.
 - **Rauthy.** `M275_003` proved the same sign-in there, by test.
 - **Production.** The founding playbook for the first production deploy opens it.
 - **`aft-readiness`'s other new cases.** They run in its next run, because they spend money and the owner names that budget.
-- **Listing in Claude's, Cursor's or ChatGPT's directories.** Each vendor reviews separately, after real use. The research may recommend one.
+- **Listing in Claude's, Grok Build's or ChatGPT's directories.** Each vendor reviews separately, after real use. The research may recommend one.
 - **A page listing connected apps with a disconnect button.** The provider interface it needs was not found documented.
 - **One-click install links,** until a vendor documents one again.
 
@@ -345,7 +358,7 @@ N/A: no files deleted.
 - **Consults** — Source revision `8801363786`.
 - **Evidence** — Dec 27, 2026: `mcp-dev.agentsfleet.net` had no address record, and the guide's URL answered `404`. `claude mcp add --help` gives `local` as its default scope. `agentsfleet mcp --help` was read from the CLI built at 0.460.0.
 - **Model reviews** — none yet. The reviews of the rejected section left four open points, all covered above: the merge order (R2), and in §1 a stalled read, a failed read that nothing logs, and the search box's label.
-- **Open blockers** — the owner's approval of §1's design, §3's command and §2's edits to the sign-in pages; the owner's steps in Clerk and Cloudflare. The owner was also asked on Dec 27, 2026 whether to drop DCR, which [the MCP standard has deprecated](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration.md). Until they answer, both ways stay.
+- **Open blockers** — Clerk and sign-ins follow the deployment of the new approval page. Development ingress is live. The owner approved the design and the command.
 - **Deferrals and transfers** — received from `M275_002`, which closed into Notion on Dec 27, 2026:
   - its §3, §4 and Dimension 6.5 are §1 to §4 here, and its R4 and R7 are R1 and R6;
   - its Dimensions 1.1, 1.2 and 1.3 are 5.1, 5.2 and 5.3; its 2.1, 2.2, 2.3 and 2.4 are 5.4, 5.5, 5.6 and 5.9;
@@ -357,3 +370,31 @@ N/A: no files deleted.
 - > Owner (Indy, Dec 27, 2026: 08:47 AM IST (03:17 AM UTC)): "Yes signed off, arent they all ready done, in fly.toml you added [mcp] or so?" [trigger: deploy/] — context: From `M275_002`. Asked to approve two deploy edits: the MCP hostname in both tunnels' config.yml, and a check after each deploy. The [mcp] resource_url was already set; the tunnel rule was not. The rule goes in now and the check follows once development answers
 - > Owner (Indy, Dec 27, 2026: 09:52 AM IST (04:22 AM UTC)): "Close M275_002 now" — context: Answers a question that named the change: move what M275_002 left open into M275_004 (the sign-ins with real apps, the Cloudflare and Clerk steps, the public guide and the check after a deploy) and close M275_002 in its pull request
 - > Owner (Indy, Dec 27, 2026: 10:21 AM IST (04:51 AM UTC)): "can you add in the spec for finding how to build this approach(discoverability - usability), as we have agentsfleet.dev too so we need to find how to add discoverability by looking at other players." — context: About where people learn that they can use agentsfleet inside their AI app. Section 1 starts with that research, before any design
+- > Owner (Indy, Dec 27, 2026: 02:23 PM IST (08:53 AM UTC)): "YOU WILL PUSH THIS AS 0.570" — context: Use 0.570.0 for this workstream when the owner approves the build. This replaces the earlier version calculation.
+- > Owner (Indy, Dec 27, 2026: 02:25 PM IST (08:55 AM UTC)): "Do not turn on app sign-in in Clerk, or ask me to, before the new approval page is live." — context: The owner handles provider changes and real sign-ins after merge.
+- > Owner (Indy, Dec 27, 2026: 02:25 PM IST (08:55 AM UTC)): "It says a listed hostname means the dashboard decides. Our tunnel is listed and still "locally managed", so config.yml decides. Make that banner the test, and correct the steps that depend on it." — context: Correct both opening and closing instructions in the server playbook at build time.
+- > Owner (Indy, Dec 27, 2026: 02:25 PM IST (08:55 AM UTC)): "STEP 1: PROPOSE, THEN STOP. Write no product code yet." — context: Keep the brief pending until the owner reviews the findings, design, sign-in edits and command name.
+- > Owner (Indy, Dec 27, 2026: 02:36 PM IST (09:06 AM UTC)): "icons and copy is fine" — context: Keep the signed-in action small. Placement, command name and implementation still await review.
+- > Owner (Indy, Dec 27, 2026: 03:02 PM IST (09:32 AM UTC)): "Approved. Build this as 0.570. Use agentsfleet ai-apps for the CLI. Keep CIMD only. Push the PR, babysit it until all checks are green and dont merge." [trigger: cli/src/**] — context: Approved the proposal including the sidebar action, website, command and consent edits. Keep the workstream active until post-merge sign-ins.
+- > Owner (Indy, Dec 27, 2026: 03:02 PM IST (09:32 AM UTC)): "Keep CIMD only." [trigger: ui/packages/app/app/oauth/**] — context: Hosted approval shows the identity source. Self-hosted tests retain both registration paths.
+- > Owner (Indy, Dec 27, 2026: 03:02 PM IST (09:32 AM UTC)): "Section 5: only the check after each development deploy." [trigger: .github/workflows/deploy-dev-verify.yml] — context: Owner handles Clerk and real sign-ins after merge.
+- > Owner (Indy, Dec 27, 2026: 03:02 PM IST (09:32 AM UTC)): "once you have the webiste page show a sample" — context: Show the rendered website, including installer placement.
+- > Owner (Indy, Dec 27, 2026: 03:21 PM IST (09:51 AM UTC)): "why not use icons? i think that is how everyone does?" — context: Manual setup should make the choices recognizable.
+- > Owner (Indy, Dec 27, 2026: 03:21 PM IST (09:51 AM UTC)): "avoid selection combo?" — context: Use visible icon choices and one selected copy value on the website and dashboard.
+- > Owner (Indy, Dec 27, 2026: 03:55 PM IST (10:25 AM UTC)): "make it like what clerk had done with icons of agent harnesses" — context: Group recognizable app marks next to the copy action.
+- > Owner (Indy, Dec 27, 2026: 03:55 PM IST (10:25 AM UTC)): "and the design needs to be polished well spaced and alinged, its not very good." — context: Refine spacing and alignment, including the manual setup panel.
+- > Owner (Indy, Dec 27, 2026: 03:55 PM IST (10:25 AM UTC)): "and the design you showed me above has mcp.example.com which is incorrect?" — context: Preview with the verified development address. Retain discovery as the only source in product code.
+- > Owner (Indy, Dec 27, 2026: 03:58 PM IST (10:28 AM UTC)): "also would the documentation (docs) repo will need an update too? use the inspiration from others to do so" — context: Prepare the companion guide, linked from the docs home and CLI, with one setup prompt, per-app alternatives and a first reply check. Publish only after real sign-ins.
+- > Owner (Indy, Dec 27, 2026: 04:06 PM IST (10:36 AM UTC)): "is everything polished, the mcp for production is mcp.agentsfleet.net/mcp" — context: Production samples and docs use the configured production endpoint. Product controls still read discovery. Check doubled text at narrow widths.
+- > Owner (Indy, Dec 27, 2026: 04:09 PM IST (10:39 AM UTC)): "is it cursor or grok build" — context: Naming question. The vendor renamed Cursor to Grok Build on 2026-11-30. Use Grok Build in setup with former-name guidance. Keep the vendor’s .cursor/mcp.json path. Use grok-build as the only CLI spelling.
+- > Owner (Indy, Dec 27, 2026: 04:35 PM IST (11:05 AM UTC)): "move your version to 0.585 and push in the PR" — context: Use 0.585.0 for PR #974. This supersedes the earlier 0.570.0 release choice. Indy retains the production handoff.
+- > Owner (Indy, Dec 27, 2026: 04:38 PM IST (11:08 AM UTC)): "Also in your  agentsfleet/README.md and the docs/README.md ensure we change the ..." — context: Put the setup entry point in both repository READMEs.
+- > Owner (Indy, Dec 27, 2026: 04:38 PM IST (11:08 AM UTC)): "Also in your PR i expect the README.md to change from the Get Early Access to create or signup or what ever pointing to app.agentsfleet.net (when this merges the production will be ready)" — context: Use Sign up with the dashboard URL for launch. Keep the PR unmerged for Indy.
+- > Owner (Indy, Dec 27, 2026: 04:46 PM IST (11:16 AM UTC)): "Ensure you do a full scale review of the docs/architechture, my friend looked at it and said they architechture md files could be shorted a bit, has slop (what is slop the documentation - i urge you to scour the internet to find what is slop in documentation) and avoid all those, and the fleets, agents fixtures must not have drifted be the truth. Update in the same PR." — context: Review architecture Markdown against runtime, schema, tests and the four fixture fleets. Keep this work on #974.
+- > Owner (Indy, Dec 27, 2026: 04:46 PM IST (11:16 AM UTC)): "Do the same in the docs repo as well and update in the same PR" — context: Review the companion docs on the branch linked to #974.
+- > Owner (Indy, Dec 27, 2026: 04:50 PM IST (11:20 AM UTC)): "also update the data_model.html by doing a thorough review" — context: Compare the HTML reference with the live schema definitions and row types. No schema changes.
+- > Owner (Indy, Dec 27, 2026: 05:01 PM IST (11:31 AM UTC)): "Keep the changelog - when you get to that." — context: Do not change changelog.mdx during this review.
+- > Owner (Indy, Dec 29, 2026: 07:28 PM IST (01:58 PM UTC)): "pull origin main into your PR 974" — context: Bring the latest product main into the open feature branch.
+- > Owner (Indy, Dec 29, 2026: 07:28 PM IST (01:58 PM UTC)): "prune merged" — context: Prune merged branches while preserving local changes.
+- > Owner (Indy, Dec 29, 2026: 07:28 PM IST (01:58 PM UTC)): "0.605" — context: Use 0.605.0 for #974 over main 0.593.0, replacing the earlier 0.585.0 release choice.
+- > Owner (Indy, Dec 29, 2026: 07:28 PM IST (01:58 PM UTC)): "push the changes, babysit main, and CI green, greptile green and merge the PR" — context: Resume CI and Greptile follow-up and merge #974 only when green. This supersedes the earlier pause and no-merge instruction for #974.

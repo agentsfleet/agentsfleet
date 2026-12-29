@@ -47,3 +47,13 @@ This page owns CLI login transport and threat boundaries. [Authentication](./AUT
 - `agentsfleetd.toml` declares public `[identity] issuer` and `[identity] client_id`.
 - Clerk Dashboard **Configure → API Keys** must be enabled on each Clerk instance (backs `ak_...` user API keys).
 - Clerk Dashboard **Configure → Paths** sets **Sign-in** (`<APP_URL>/sign-in`), **OAuth consent** (`<APP_URL>/oauth/consent`), and **Device verification** (`<APP_URL>/oauth/device`). Users stay on the `agentsfleet` facade.
+
+
+## What the approval screen shows
+
+Browser consent also serves AI apps. It shows the source of the app name as described in [authentication](AUTH.md).
+
+Device verification keeps the CLI title and code check. Clerk supplies no identity source for a device request.
+
+Both views use “Unknown app” for a missing name and show “Stay signed in until you disconnect” once.
+This disclosure leaves the submitted scope and the verification code unchanged.

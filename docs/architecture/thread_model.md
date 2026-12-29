@@ -63,7 +63,7 @@ When the policy needs no sandbox tools, `needs_sandbox()` returns false and the 
 
 ### loops.subagent_roles and cross-turn subagents
 
-A role gives a subagent a name and a prompt.
+In the [`scout` fixture](../../tests/fixtures/fleets/scout.json), a role gives a subagent a name and a prompt.
 `invoke_subagent` selects a role by `type_name`.
 If you omit it, the child starts with its task prompt alone.
 

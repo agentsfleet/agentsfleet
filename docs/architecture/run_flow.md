@@ -31,7 +31,7 @@ A webhook can reach the daemon without producing a comment. Trace the event thro
 2. Did the [runner](runner_execution.md) finish?
 3. Did the [reply](data_flow.md#outbound-deliveries) reach GitHub?
 
-The acceptance suite checks this path with a real GitHub event.
+The [acceptance suite](../../cli/test/acceptance/journeys/envoy-live.spec.ts) checks this path with a real GitHub event.
 
 ## How it behaves
 

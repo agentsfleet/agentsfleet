@@ -8,6 +8,12 @@
     ]
   },
   {
+    "name": "Background tasks",
+    "sections": [
+      {"name": "Task replies", "cases": ["task-replies"]}
+    ]
+  },
+  {
     "name": "Release watch",
     "sections": [
       {"name": "Review a release", "cases": ["conversation", "activity", "failure", "recorded-changes", "many-changed-files"]},

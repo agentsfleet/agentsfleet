@@ -64,7 +64,7 @@ test.describe("Public routes without JavaScript", () => {
     }
     await page.getByRole("link", { name: "Explore agents", exact: true }).click();
     await expect(page).toHaveURL(/\/agents$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Connect another AI agent to your fleet");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Talk to your fleet from your AI app");
   });
 });
 

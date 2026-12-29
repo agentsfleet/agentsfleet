@@ -50,7 +50,7 @@ Checkout repositories use `fleet:read` and `fleet:write`.
 
 ### Example: creating a fleet
 
-The example omits authorization headers. The body names no model, so the fleet takes the workspace's selected model.
+The example omits authorization headers. Without `model_ref`, the daemon uses the [account’s selected model](models.md) or the platform default.
 
 ```http
 POST /v1/workspaces/0199a801-1000-7000-8000-000000000001/fleets

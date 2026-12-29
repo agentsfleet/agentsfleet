@@ -64,11 +64,13 @@ export function coverage(shipped: string[], cases: Pick<Placement, "tool" | "pri
 }
 
 /** Every example in the order the page shows it: the fleet's own conversation, its sections, then its Summary links. */
-function placements(fleet: PageFleet, scenarios: Map<string, Scenario>) {
+function placements(fleet: PageFleet, scenarios: Map<string, Scenario>, homes: ReadonlySet<string>) {
   const home = scenarios.get(fleet.home);
   const own = home ? [{route: fleet.home, title: home.title}] : [];
   const shown = new Set([...own, ...fleet.sections.flatMap((section) => section.cases)].map((c) => c.route));
+  // A Summary link to another sidebar fleet opens its conversation there.
   const linked = fleet.links.flatMap(({route}) => {
+    if (homes.has(route)) return [];
     const scenario = scenarios.get(route);
     return scenario && !shown.has(route) ? [{route, title: scenario.title}] : [];
   });
@@ -88,7 +90,8 @@ export async function inventory(file: string): Promise<Manifest> {
   const issues: string[] = [];
   const cases: Placement[] = [];
   const reached = new Set<string>();
-  for (const placed of page.fleets.flatMap((fleet) => placements(fleet, scenarios))) {
+  const homes = new Set(page.fleets.map((fleet) => fleet.home));
+  for (const placed of page.fleets.flatMap((fleet) => placements(fleet, scenarios, homes))) {
     const item = scenarios.get(placed.route);
     if (!item) {
       issues.push(`#${placed.route} in ${placed.fleet} has no recorded example`);

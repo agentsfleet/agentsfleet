@@ -63,8 +63,8 @@ export function unboundTarget(ctx: DeploymentGuardCtx): string | null {
   return UNBOUND_FAIL_MESSAGE;
 }
 
-// Login mints a credential; the local pet preview makes no requests.
-const AUTH_EXEMPT: ReadonlySet<string> = new Set(["login", PET_COMMAND]);
+// AI app discovery reads public metadata without credentials. Login mints a credential; the local pet preview makes no requests.
+const AUTH_EXEMPT: ReadonlySet<string> = new Set(["login", "ai-apps", PET_COMMAND]);
 
 // Exempt from the deployment question only — both still require a credential.
 // `logout` must reach the deployment that minted the credential in order to

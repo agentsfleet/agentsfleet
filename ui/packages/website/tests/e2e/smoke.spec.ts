@@ -44,13 +44,20 @@ test("the brand, public API and both machine guides resolve", async ({ page }) =
     expect(text).toContain("Choose what each connected app can do. Revoke access for one agent without interrupting the others.");
     expect(text).toContain("[Try agentsfleet](https://accounts.agentsfleet.net/waitlist)");
     expect(text).toContain("https://www.agentsfleet.net/agents");
-    expect(text).not.toMatch(/\/examples|terminal/i);
-    if (route === "/llms-full.txt") expect(text).toContain("GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories");
+    expect(text).not.toMatch(/\/examples/i);
+    if (route === "/llms-full.txt") {
+      expect(text).toContain("GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories");
+      expect(text).toContain("curl -fsSL https://agentsfleet.dev | bash");
+      expect(text).toContain("list_tenant_workspaces");
+      expect(text).toContain("get_fleet_turn");
+    } else {
+      expect(text).not.toMatch(/terminal/i);
+    }
   }
 });
 
 test("both legacy legal routes and the guide remain accessible", async ({ page }) => {
-  for (const [url, title] of [["/agents","Connect another AI agent to your fleet"], ["/privacy","Privacy Policy"], ["/terms","Terms of Service"]]) {
+  for (const [url, title] of [["/agents","Talk to your fleet from your AI app"], ["/privacy","Privacy Policy"], ["/terms","Terms of Service"]]) {
     await page.goto(url);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
     await expect(page.getByRole("contentinfo")).toBeVisible();

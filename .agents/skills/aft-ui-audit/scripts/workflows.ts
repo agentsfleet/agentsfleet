@@ -4,8 +4,8 @@ import {resolve} from "node:path";
 const DEV_APP_ORIGIN = "https://app-dev.agentsfleet.net";
 const ROOT = resolve(import.meta.dirname, "../../../..");
 const APP = resolve(ROOT, "ui/packages/app");
-const SPECS =
-  "^((?!acceptance/).*/)?(chat-[^/]+|fleet-[^/]+|ux-[^/]+|usage-shortcut|conversation-state-parity|empty-fleet-design|human-app-mcp|launch-review-[^/]+|linkwarden-summary-narrow|mcp-chat-activity|tool-row-parity|turn-surfaces|web-research-chat)\\.spec\\.ts$";
+export const SPECS =
+  "^((?!.*acceptance/).*/)?(chat-[^/]+|fleet-[^/]+|ux-[^/]+|usage-shortcut|conversation-state-parity|empty-fleet-design|ai-apps|oauth-facade|human-app-mcp|launch-review-[^/]+|linkwarden-summary-narrow|mcp-chat-activity|tool-row-parity|turn-surfaces|web-research-chat)\\.spec\\.ts$";
 
 export async function workflows(output: string, baseUrl = DEV_APP_ORIGIN) {
   const dir = resolve(output, "workflow-evidence");

@@ -41,9 +41,8 @@ The egress guard attaches those headers automatically when a fleet sends a plain
 
 A fleet can call tools on an external server. For the reverse direction, see [AI apps over MCP](../AUTH.md#ai-apps-over-mcp).
 
-To make remote tools available across an organization, register an MCP server that supports Streamable HTTP.
-Use `agentsfleet mcp add` or the `/v1/tenants/me/mcp-servers*` routes (optional `?workspace_id=<uuidv7>` for multi-org users).
-The daemon saves the settings in `app.mcp_servers`.
+`agentsfleet mcp add` uses `/v1/tenants/me/mcp-servers` to register a Streamable HTTP server in `app.mcp_servers`.
+For people in multiple accounts, `workspace_id` selects the account.
 
 Choose a lowercase name (slug) unique in the organization and provide a public `https://` URL.
 The daemon validates the URL.
@@ -59,8 +58,7 @@ Supply the credential inline on create or edit.
 The daemon seals it in `vault.tenant_secrets` under `mcp:<server_id>` and returns only `has_token: true`.
 The server record never stores plaintext tokens, and workspace secrets never attach to MCP servers.
 
-Remote hosts follow the same three network settings as other destinations and require **Public internet**.
-Enabling a server does not turn on **Public internet** or **Packages**.
+Remote servers require **Public internet**. Enabling a server leaves that setting unchanged.
 
 When you enable at least one server, the following steps apply.
 

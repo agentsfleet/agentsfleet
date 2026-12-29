@@ -57,6 +57,7 @@ export interface ApiRequestOptions {
   headers?: Record<string, string>;
   body?: string | FormData;
   fetchImpl?: FetchImpl | undefined;
+  readText?: ((response: Response) => Promise<string>) | undefined;
   signal?: AbortSignal | undefined;
 }
 
@@ -76,7 +77,7 @@ export async function apiRequest(url: string, options: ApiRequestOptions = {}): 
     if (options.body !== undefined) init.body = options.body;
     const res = await fetchImpl(url, init);
 
-    const text = await res.text();
+    const text = await (options.readText ? options.readText(res) : res.text());
     options.signal?.throwIfAborted();
     let json: unknown = null;
     if (text.length > 0) {

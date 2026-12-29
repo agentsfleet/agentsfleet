@@ -24,9 +24,7 @@ You can close the dashboard while the work runs and return to the same chat for 
 
 ## Start a fleet
 
-If you don’t have an account yet, [request access](https://accounts.agentsfleet.net/waitlist).
-
-1. [Open the dashboard](https://app.agentsfleet.net) and choose **New fleet** in your workspace.
+1. [Sign up](https://app.agentsfleet.net) or open your dashboard and choose **New fleet** in your workspace.
 2. Keep the default model or [use your own provider](https://docs.agentsfleet.net/fleets/model-providers).
 3. Send “Maya will finish the welcome email tomorrow. Who owns the next step?” Your first message creates the fleet.
 4. Check that the reply names Maya.
@@ -34,6 +32,16 @@ If you don’t have an account yet, [request access](https://accounts.agentsflee
 
 Try the [full example](https://docs.agentsfleet.net/quickstart).
 For recurring work, [set up a GitHub trigger](https://docs.agentsfleet.net/tutorials/github-pr-reviewer) so the fleet reviews new pull requests.
+
+## Connect your AI app
+
+Copy this prompt into [Claude, ChatGPT or Grok Build](https://agentsfleet.net/agents).
+
+```text
+Connect me to agentsfleet in this app using https://agentsfleet.net/agents. Let me approve access and choose a fleet. Then ask it “What can you help me with?” and show me its reply.
+```
+
+[Manual setup](https://docs.agentsfleet.net/ai-apps#set-up-an-app-by-hand) · [Use the terminal](https://agentsfleet.net/agents#terminal) · [Read the docs as Markdown](https://docs.agentsfleet.net/llms.txt) · [Send work through the API](https://docs.agentsfleet.net/api-reference/introduction)
 
 ## How a message becomes a reply
 

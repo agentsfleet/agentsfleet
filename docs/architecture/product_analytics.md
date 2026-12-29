@@ -52,7 +52,7 @@ Log the event as `submitted`. A `delivered` label would imply that PostHog confi
 | Event | Fires when | Properties |
 |---|---|---|
 | `fleet_created` | The daemon saves a new fleet. Retrying the same creation sends no second event. | `fleet_id`, `origin` (`cli` for a terminal credential, `api` for an API key, `dashboard` for a browser session) |
-| `fleet_access_changed` | a grant is requested, approved, denied or revoked | `fleet_id`, `kind` (`secret` or `app`), `change` |
+| `fleet_access_changed` | A fleet requests restoration, a person restricts access or someone decides a request | `fleet_id`, `kind` (`secret`, `app` or `mcp`), `change` (`requested`, `approved`, `denied` or `revoked`) |
 | `fleet_completed` | The daemon settles a run's first report. Repeated reports send no event. | `workspace_id`, `fleet_id`, `turn_id`, `tokens`, `wall_ms`, `exit_status`, `time_to_first_token_ms`. The daemon computes `$insert_id` as the SHA-256 hash of `fleet_id`, a zero byte and `turn_id`. |
 | `server_started`, `worker_started` | the daemon or a worker starts | `port`, or `concurrency` |
 | `startup_failed` | boot fails | `command`, `reason`, `error_code` |
@@ -84,6 +84,16 @@ After a full page load, the dashboard checks local storage for `uz_analytics_ide
 Signing out clears that marker.
 `ShellControls` calls `setAnalyticsContext` to group events by active workspace with `group("workspace", …)`.
 It also sets `workspace_count` and `workspace_plan`.
+
+### When someone copies AI app setup instructions
+
+The dashboard sends `ai_app_setup_used` after a successful copy.
+Its only event field is `app`, one of `claude`, `claude_code`, `grok_build`, `chatgpt`, `vscode` or `other`.
+
+The general setup prompt uses `other`. A clipboard refusal sends nothing.
+
+The outgoing event drops SDK identity, workspace, session and URL fields and uses a new anonymous ID for each copy.
+The event measures setup attempts. It cannot establish that an app has access.
 
 ### When workspace setup stalls
 

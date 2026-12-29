@@ -48,6 +48,7 @@ async function visitFleet(page: Page, route: string, name: string) {
 async function openCase(page: Page, route: string, name: string) {
   const section = fleets.flatMap(fleet => fleet.sections).find(group => group.cases.includes(route));
   if (!section) throw new Error("No section for " + route);
+  if (route === "task-replies") return {content: await visitFleet(page, route, name), fleetName: name, embedded: false};
   const tool = receipts.some(receipt => receipt.route === route) || route === "linkwarden-tools";
   const states = section.name === "Chat states";
   const home = tool ? audit.route : states ? "chat-outcomes" : "linkwarden-restore";

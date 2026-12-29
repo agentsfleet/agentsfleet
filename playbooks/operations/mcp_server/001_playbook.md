@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-A person adds `agentsfleet` to an AI app, such as Claude or Cursor, by pasting one address.
+A person adds `agentsfleet` to an AI app, such as Claude or Grok Build (formerly Cursor), by pasting one address.
 The app then calls our Model Context Protocol (MCP) server, and the person decides on our consent page.
 
 This playbook opens that server in one environment, checks it and closes it again.
@@ -52,20 +52,16 @@ This comes first and is safe alone: the address answers `401`, and no new app ca
 
 > **Warning:** A route added in the wrong place takes the API off the internet. Finish step 1 before you change anything in Cloudflare.
 
-1. Open the tunnel's **Routes** page in Cloudflare and look for the environment's API hostname.
-2. Follow the one case that matches:
-   - [The API hostname is listed](#the-api-hostname-is-listed), so Cloudflare's dashboard decides.
-   - [The API hostname is not listed](#the-api-hostname-is-not-listed), so `config.yml` decides.
+1. Open the tunnel overview in Cloudflare. Read the management banner. A listed API hostname does not tell you which rules apply.
+2. If the banner says **locally managed**, follow [Locally managed](#locally-managed). If the tunnel is remotely managed, follow [Remotely managed](#remotely-managed). Stop if you cannot confirm its mode.
 
-#### The API hostname is listed
+#### Remotely managed
 
-1. Add the MCP hostname on the **Routes** page, with the service and the whole path from the rule above. Without the path, the hostname also serves every `/v1` route.
+Add the MCP hostname on the **Routes** page, with the service and the whole path from the rule above. Without the path, the hostname also serves every `/v1` route. Cloudflare creates the DNS record.
 
-Cloudflare creates the DNS record.
+#### Locally managed
 
-#### The API hostname is not listed
-
-Add nothing on the **Routes** page. A first route there replaces every rule in `config.yml`.
+The tunnel reads `config.yml`. Do not migrate the tunnel or add dashboard routes, even if the API hostname appears there.
 
 1. Deploy the tunnel app from `main`. The deploy workflows never redeploy a running tunnel, so merging the rule alone changes nothing:
 
@@ -84,7 +80,7 @@ Add nothing on the **Routes** page. A first route there replaces every rule in `
 
 > **Warning:** Never start this while the consent page still calls an unnamed app "agentsfleet CLI". A person could approve a stranger's app by mistake.
 
-Start once the deployed web app's consent page names an app's publisher and marks a self-chosen name as unchecked.
+Start once the deployed web app's consent page shows the host that identifies the app and marks a self-chosen name as unchecked.
 
 > **Warning:** Step 2 can turn on audience claims and Client ID Metadata Documents (CIMD). Both apply to every OAuth client of the Clerk instance, including our own command-line interface (CLI).
 
@@ -111,13 +107,11 @@ Start once the deployed web app's consent page names an app's publisher and mark
    The output names the issuer, and an audience equal to `$MCP_URL`.
 3. In Clerk, open **OAuth applications → Scopes** and confirm that `fleet:read` and `fleet:write` exist. Create any that is missing.
 4. Open **OAuth applications → Settings → Client onboarding** and confirm that **Client admission** is **Any compatible CIMD client**.
-5. Turn on **Publish DCR support** there. Dynamic Client Registration (DCR) lets an app that publishes no identity register itself.
-6. Set **Default scopes for dynamic clients** there to `fleet:read` and `fleet:write`. An app may name no scope, and its token could then do nothing.
-7. Under **OAuth applications → Settings → Refresh tokens**, set **Refresh token grace period** to 30 seconds. A lost reply then no longer signs the person out.
-8. In **Configure → Paths**, set sign-in to `<APP_URL>/sign-in` and OAuth consent to `<APP_URL>/oauth/consent`. `<APP_URL>` is the environment's web app, such as `https://app-dev.agentsfleet.net`.
+5. Set **Default scopes for dynamic clients** there to `fleet:read` and `fleet:write`. An app may name no scope, and its token could then do nothing.
+6. Under **OAuth applications → Settings → Refresh tokens**, set **Refresh token grace period** to 30 seconds. A lost reply then no longer signs the person out.
+7. In **Configure → Paths**, set sign-in to `<APP_URL>/sign-in` and OAuth consent to `<APP_URL>/oauth/consent`. `<APP_URL>` is the environment's web app, such as `https://app-dev.agentsfleet.net`.
 
-Clerk discourages open registration, because anyone can create a client without signing in.
-Indy chose it on 2026-12-24 so that every app can connect. A client holds no access until a person selects **Allow**.
+Hosted apps must publish their identity with CIMD. A client holds no access until a person selects **Allow**.
 
 ## Verify it works
 
@@ -158,12 +152,12 @@ Run checks 1, 2 and 3 once the hostname is open. Run 4 to 7 once any app can ask
    404 /healthz
    ```
 
-4. Apps can say who they are in both ways:
+4. The issuer supports CIMD and the S256 challenge method:
 
    ```bash
    ISSUER="$(curl -fsS "$API_URL/.well-known/oauth-protected-resource" | jq -r '.authorization_servers[0]')"
    curl -fsS "$ISSUER/.well-known/oauth-authorization-server" \
-     | jq '(.client_id_metadata_document_supported == true) and (.registration_endpoint != null)'
+     | jq '(.client_id_metadata_document_supported == true) and (.code_challenge_methods_supported | index("S256") != null)'
    ```
 
    ```text
@@ -181,14 +175,15 @@ Run checks 1, 2 and 3 once the hostname is open. Run 4 to 7 once any app can ask
    ```
 
 6. `agentsfleet login` still completes.
-7. Indy signs in from one app, sends a message to a fleet and reads its reply. This needs a running fleet.
+7. Check a previously unseen CIMD app, such as Amp.
+   1. Sign in and check its identity host on the consent page.
+   2. After approval, send a message to a chosen fleet with `post_fleet_message`.
+   3. Read its reply with `get_fleet_turn` and save the turn ID without tokens.
 
 ## Stop new sign-ins
 
 1. In **OAuth applications → Settings → Client onboarding**, set **Client admission** to **Pre-registered clients only**. This also blocks apps that signed in before by publishing an identity.
-2. Turn **Publish DCR support** off there. No new app can then register itself.
-
-Neither step ends a token that Clerk already issued, and an app that registered itself earlier may still renew.
+2. Confirm a new app cannot sign in and `agentsfleet login` still works. Tokens already issued remain valid until they expire.
 
 ## Cut off one app or one person
 
@@ -201,8 +196,8 @@ Neither step ends a token that Clerk already issued, and an app that registered 
 
 > **Warning:** Every connected AI app stops at once. The API, the web app and the CLI keep working.
 
-1. If the **Routes** page lists the MCP hostname, delete that route.
-2. Delete the hostname's DNS record.
+1. Check the tunnel management banner again. For a remotely managed tunnel, delete the MCP route on **Routes**. For a **locally managed** tunnel, leave **Routes** untouched.
+2. Delete the MCP hostname’s DNS record if it still exists.
 3. Confirm that `$API_URL/readyz` still answers `200`.
-4. To keep it closed, remove the MCP rule from `config.yml`, merge it and deploy the tunnel app again.
+4. For a locally managed tunnel, to keep it closed, remove the MCP rule from `config.yml`, merge it and deploy the tunnel app again.
 5. To stop the daemon publishing the address too, unset `resource_url` under `[mcp]` in its configuration file and deploy.

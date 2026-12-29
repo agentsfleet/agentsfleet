@@ -1,5 +1,6 @@
 {
   "routes": [
+    { "src": "/agents/discovery", "methods": ["GET"], "dest": "https://api.agentsfleet.net/.well-known/oauth-protected-resource" },
     { "src": "/examples/?", "status": 308, "headers": { "Location": "/#works-with" } },
     { "src": "/", "dest": "/index.html" },
     { "src": "/(agents|privacy|terms)/?", "dest": "/$1/index.html" },

@@ -14,7 +14,7 @@ import { fleetCommand } from "./fleet.command.ts";
 import { modelsCommand } from "./models.command.ts";
 import { secretsCommand } from "./secrets.command.ts";
 import { apiKeysCommand, appsCommand } from "./access.command.ts";
-import { mcpCommand } from "./mcp.command.ts";
+import { aiAppsCommand, mcpCommand } from "./mcp.command.ts";
 import { membersCommand } from "./members.command.ts";
 import { platformCommand } from "./platform.command.ts";
 import { removedCommands } from "./removed.command.ts";
@@ -38,6 +38,7 @@ export const buildCommandTree = (visibility: Visibility = UNKNOWN_VISIBILITY) =>
       secretsCommand(),
       appsCommand(),
       mcpCommand(),
+      aiAppsCommand(),
       apiKeysCommand(),
       membersCommand(),
       usageCommand(),

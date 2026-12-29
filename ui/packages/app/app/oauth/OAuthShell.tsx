@@ -29,7 +29,9 @@ const SCOPE_DESCRIPTIONS: ReadonlyMap<string, string> = new Map([
   ["openid", "Verify your identity"],
   ["profile", "Read your basic profile, including your display name"],
   ["email", "Read your email address and its verification status"],
-  ["offline_access", "Refresh the CLI session so you can stay signed in between commands"],
+  ["fleet:read", "See your fleets and their conversations"],
+  ["fleet:write", "Send messages to your fleets as you. A fleet can act with the apps and secrets it already has"],
+  ["offline_access", "Stay signed in until you disconnect"],
 ]);
 
 export function OAuthShell({ children }: { readonly children: ReactNode }) {
@@ -99,8 +101,9 @@ export function OAuthTerminalResult({ status }: {readonly status: "approved" | "
     : <OAuthNotice title="Authorization denied" message="You can close this tab and return to your terminal." focusTitle />;
 }
 
-export function OAuthApproval({ applicationName, userEmail, scopes, verification, errorText, children }: {
+export function OAuthApproval({ applicationName, identity, userEmail, scopes, verification, errorText, children }: {
   readonly applicationName: string;
+  readonly identity?: string | null;
   readonly userEmail: string | undefined;
   readonly scopes: readonly OAuthScopeItem[];
   readonly verification: OAuthVerification;
@@ -108,9 +111,11 @@ export function OAuthApproval({ applicationName, userEmail, scopes, verification
   readonly children: ReactNode;
 }) {
   return (
-    <OAuthCard title={`Authorize ${applicationName}`} connection description={userEmail
+    <OAuthCard title={`Authorize ${applicationName}`} connection description={<>
+      {identity && <span className="block font-medium text-foreground">{identity}</span>}
+      {userEmail
       ? <span className="text-description leading-label">Signed in as <strong className="font-medium text-foreground">{userEmail}</strong></span>
-      : "Continue only if you started this sign-in."}>
+      : "Continue only if you started this sign-in."}</>}>
       <CardContent className="space-y-lg">
         {verification.kind === "device" && (
           <div className="space-y-xs border-b border-border pb-lg">
@@ -123,7 +128,7 @@ export function OAuthApproval({ applicationName, userEmail, scopes, verification
         {verification.kind === "callback" && (
           <div className="space-y-xs text-body-sm text-muted-foreground">
             {userEmail && <p>Continue only if you started this sign-in.</p>}
-            <p>{verification.address ? "Your browser will return to this address." : "Your browser will return to the CLI on this computer."}</p>
+            <p>{verification.address ? "Access goes to this address." : "Access goes to a program on this computer."}</p>
             {verification.address && <code className="block wrap-anywhere font-mono text-foreground">{verification.address}</code>}
           </div>
         )}
@@ -139,12 +144,13 @@ export function OAuthApproval({ applicationName, userEmail, scopes, verification
 
 function OAuthScopeList({ scopes }: { readonly scopes: readonly OAuthScopeItem[] }) {
   const label = useId();
-  if (scopes.length === 0) return null;
+  // Clerk grants offline access even when the consent payload omits it.
+  const displayed = [...scopes.filter(item => item.scope !== "offline_access"), {scope: "offline_access", description: null}];
   return (
     <section aria-labelledby={label} className="rounded-md border border-border bg-muted/30 px-md pt-md">
       <h2 id={label} className="text-eyebrow font-medium leading-eyebrow text-muted-foreground">Requested access</h2>
       <ul className="list-disc divide-y divide-border text-body-sm marker:text-transparent">
-        {scopes.map(({scope, description}) => {
+        {displayed.map(({scope, description}) => {
           const summary = SCOPE_DESCRIPTIONS.get(scope) ?? description;
           return <li key={scope} className="space-y-xs py-sm">
             <code className="block wrap-anywhere font-mono font-medium text-foreground">{scope}</code>

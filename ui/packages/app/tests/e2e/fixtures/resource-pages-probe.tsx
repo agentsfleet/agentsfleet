@@ -1,3 +1,4 @@
+import { AiSetupProvider } from "@/components/ai-apps/AiSetup";
 import { appCatalogue, hostedCatalogue } from "@/tests/helpers/hosted-catalogue";
 import { visualSecretName } from "./visual-fixture-data";
 import type { ReactNode } from "react";
@@ -60,7 +61,7 @@ export function ResourcePagesFixture() {
       <span className="mr-auto text-eyebrow text-muted-foreground">Component review · Sample data · No live writes</span>
       {PAGES.map(page => <Button key={page.key} size="sm" variant="ghost" onClick={() => setSelected(page)}>{page.label}</Button>)}
     </div>
-    <ShellFrame workspaces={workspaces}>{new URLSearchParams(location.search).get("notice") === "deleted" ? <VisualLifecycleNotice outcome="deleted" /> : null}<ResourcePage kind={selected.key} /></ShellFrame>
+    <AiSetupProvider><ShellFrame workspaces={workspaces}>{new URLSearchParams(location.search).get("notice") === "deleted" ? <VisualLifecycleNotice outcome="deleted" /> : null}<ResourcePage kind={selected.key} /></ShellFrame></AiSetupProvider>
   </TooltipProvider></SearchParamsContext></PathnameContext></AppRouterContext>;
 }
 

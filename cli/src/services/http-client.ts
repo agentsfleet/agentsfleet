@@ -13,6 +13,7 @@ import {
   apiRequest,
   authHeaders,
   readProblemDetails,
+  type ApiRequestOptions,
   type FetchImpl,
 } from "../lib/http.ts";
 import { DROP_CODES, PRE_SEND_CODES, isTransientResponse, socketCode } from "../lib/http-failure.ts";
@@ -31,6 +32,7 @@ export interface HttpRequestInput {
   readonly body?: unknown;
   readonly token?: Redacted.Redacted<string> | undefined;
   readonly signal?: AbortSignal | undefined;
+  readonly readText?: ApiRequestOptions["readText"];
 }
 
 export interface HttpClientShape {
@@ -253,6 +255,7 @@ const makeLive = (
             const result = await apiRequest(url, {
               method,
               signal: combinedSignal,
+              readText: input.readText,
               headers,
               ...(body !== undefined ? { body } : {}),
               ...(fetchImpl !== undefined ? { fetchImpl } : {}),

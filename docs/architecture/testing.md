@@ -83,6 +83,8 @@ The pre-push hook runs `lint-rustd` when a pushed path matches `*.rs` or `rustd/
 
 ### Diagnose a hosted acceptance failure
 
+The [CLI journeys](../../cli/test/acceptance/journeys/) and [browser checks](../../ui/packages/app/tests/prime-fleets-fixture.test.ts) read the same [four fleet definitions](../../tests/fixtures/fleets/README.md).
+
 `make dry-app` uses fixtures. Hosted acceptance also needs the deployed API, Clerk sessions and connected apps.
 
 - If setup fails before the first test, look for `Fixture setup failed`. The message names the failed step and, when known, the fixture role. An HTTP status or network error code can narrow the cause without exposing credentials or response bodies.

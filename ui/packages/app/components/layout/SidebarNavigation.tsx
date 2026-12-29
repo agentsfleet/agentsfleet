@@ -1,5 +1,6 @@
 "use client";
 
+import { AiSetup } from "@/components/ai-apps/AiSetup";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { cn, Nav, TooltipProvider } from "@agentsfleet/design-system";
@@ -88,6 +89,7 @@ export function SidebarNavigation({ pathname, workspaceId, collapsed, onNavigate
       </div> : <div className="flex flex-1 flex-col">{collapsed && desktop && workspaceId ? <CollapsedFleetListTrigger /> : null}</div>}
       <div className="flex shrink-0 flex-col gap-[3px] border-t border-[var(--horizon-line)] px-sm pt-2.5 md:px-md">
         <MobileNavigation pathname={pathname} workspaceId={workspaceId} account={account} />
+        <AiSetup />
       </div>
     </FleetSelectionProvider>
     <div className="flex shrink-0 items-center gap-xs px-sm md:px-md">
