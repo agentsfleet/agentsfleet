@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { runCli } from "../src/cli.ts";
-import { asFetchOverride, makeHeaders } from "./helpers.ts";
+import { asFetchOverride } from "./helpers.ts";
 import { bufferStream, withFreshStateDir } from "./helpers-cli-state.ts";
 
 const resource = "https://mcp-dev.example.test/mcp";
@@ -17,7 +17,7 @@ async function invoke(args: string[], body: unknown = { resource }, status = 200
         requests.push(url);
         if (status === 0) throw new Error("secret");
         expect(new Headers(init?.headers).has("authorization")).toBe(false);
-        return { ok: status === 200, status, statusText: "", headers: makeHeaders([]), text: async () => JSON.stringify(body) };
+        return body instanceof Response ? body : Response.json(body, {status});
       }),
     });
     return { code, out: out.read(), err: err.read(), requests };
@@ -53,4 +53,28 @@ test("says when no address is published", async () => {
     expect(result.err).not.toContain("secret");
     expect(result.out).toBe("");
   }
+});
+
+test("cancels an oversized chunked discovery reply before accepting the address", async () => {
+  const first = new TextEncoder().encode(JSON.stringify({resource}).padEnd(1024 * 1024));
+  const atLimit = await invoke(["ai-apps"], new Response(first));
+  expect(atLimit.code).toBe(0);
+  expect(atLimit.out).toContain(resource);
+
+  let cancelled = false;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(first);
+      controller.enqueue(new Uint8Array([32]));
+      controller.enqueue(new Uint8Array([32]));
+      controller.close();
+    },
+    cancel() { cancelled = true; },
+  });
+  const result = await invoke(["ai-apps", "--json"], new Response(stream));
+  expect(cancelled).toBe(true);
+  expect(result.code).toBe(2);
+  expect(result.out).toBe("");
+  expect(result.err).toContain("could not read");
+  expect(result.err).not.toContain(resource);
 });

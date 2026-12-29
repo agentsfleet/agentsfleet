@@ -45,6 +45,24 @@ it("shows the copy result and only valid manual values", async () => {
     copy.parentElement?.previousElementSibling?.remove();
     fireEvent.click(copy);
     expect(writeText).toHaveBeenCalledTimes(2);
+
+    const manual = document.querySelector<HTMLButtonElement>("[data-options] button[data-copy]");
+    if (!manual) throw new Error("Missing manual copy action");
+    let complete!: () => void;
+    const delayed = new Promise<void>(resolve => { complete = resolve; });
+    writeText.mockReturnValueOnce(delayed);
+    fireEvent.click(manual);
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("claude mcp add"));
+    fireEvent.click(screen.getByRole("button", { name: "Grok Build" }));
+    complete();
+    await delayed;
+    expect(screen.queryByText("Copied")).toBeNull();
+
+    writeText.mockRejectedValueOnce(new Error("blocked"));
+    fireEvent.click(manual);
+    await waitFor(() => expect(manual).toHaveAttribute("data-copy-error"));
+    fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
+    expect(manual).not.toHaveAttribute("data-copy-error");
   } finally {
     vi.unstubAllGlobals();
     if (original) Object.defineProperty(navigator, "clipboard", original);

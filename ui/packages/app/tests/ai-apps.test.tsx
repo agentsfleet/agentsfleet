@@ -99,3 +99,29 @@ it("the setup event carries only the app", async () => {
     else Reflect.deleteProperty(navigator, "clipboard");
   }
 });
+
+it.each(["success", "failure"])("discards a delayed copy %s after switching apps", async result => {
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const write = vi.fn();
+  Object.defineProperty(navigator, "clipboard", {value: {writeText: write}, configurable: true});
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({resource})));
+  try {
+    view();
+    fireEvent.click(await screen.findByRole("button", {name: "Manual setup"}));
+    const delayed = Promise.withResolvers<void>();
+    write.mockReturnValueOnce(delayed.promise);
+    fireEvent.click(screen.getByRole("button", {name: "Claude Code"}));
+    fireEvent.click(screen.getByRole("button", {name: "Copy command"}));
+    expect(write).toHaveBeenLastCalledWith(expect.stringContaining("claude mcp add"));
+    fireEvent.click(screen.getByRole("button", {name: "Grok Build"}));
+    await act(async () => {
+      if (result === "success") delayed.resolve();
+      else delayed.reject(new Error("blocked"));
+    });
+    expect(screen.getByRole("button", {name: "Copy configuration"})).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("");
+  } finally {
+    if (original) Object.defineProperty(navigator, "clipboard", original);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});

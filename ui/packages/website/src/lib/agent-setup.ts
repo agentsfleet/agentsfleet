@@ -1,20 +1,27 @@
 import { AI_APPS, aiAppValue, readResource } from "@agentsfleet/design-system/ai-setup";
 
 export function bindSetup(root: Document) {
+  const copies = new WeakMap<Element, symbol>();
   for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-copy]")) {
     button.hidden = false;
     button.onclick = async () => {
       const text = button.parentElement?.previousElementSibling?.textContent;
       const status = button.nextElementSibling;
       if (!text || !status) return;
+      const attempt = Symbol();
+      copies.set(button, attempt);
+      button.removeAttribute("data-copy-error");
+      status.textContent = "";
+      let copied = false;
       try {
         await navigator.clipboard.writeText(text);
-        button.removeAttribute("data-copy-error");
-        status.textContent = button.getAttribute("data-copy");
+        copied = true;
       } catch {
-        button.setAttribute("data-copy-error", "");
-        status.textContent = "Couldn’t copy. Select the text and copy it yourself.";
+        // Clipboard access can be blocked or unavailable.
       }
+      if (copies.get(button) !== attempt) return;
+      button.toggleAttribute("data-copy-error", !copied);
+      status.textContent = copied ? button.getAttribute("data-copy") : "Couldn’t copy. Select the text and copy it yourself.";
     };
   }
   const manual = root.querySelector<HTMLDetailsElement>("#manual");
@@ -22,7 +29,8 @@ export function bindSetup(root: Document) {
   const choices = options?.querySelectorAll<HTMLButtonElement>("button[data-app]");
   const hint = options?.querySelector("[data-hint]");
   const code = options?.querySelector("code");
-  if (!manual || !options || !choices?.length || !hint || !code) return;
+  const manualCopy = options?.querySelector("button[data-copy]");
+  if (!manual || !options || !choices?.length || !hint || !code || !manualCopy) return;
   let pending: AbortController | undefined;
   root.defaultView?.addEventListener("pagehide", () => pending?.abort());
   manual.ontoggle = async () => {
@@ -39,7 +47,9 @@ export function bindSetup(root: Document) {
         choices.forEach((choice, i) => choice.setAttribute("aria-pressed", String(i === index)));
         hint.textContent = app.hint;
         code.textContent = aiAppValue(app.id, resource);
-        options.querySelector('output')?.replaceChildren();
+        copies.delete(manualCopy);
+        manualCopy.removeAttribute("data-copy-error");
+        options.querySelector("output")?.replaceChildren();
       };
       update(0);
       choices.forEach((choice, i) => { choice.onclick = () => update(i); });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Button, Popover, PopoverContent, PopoverTrigger,
   Tooltip, TooltipContent, TooltipTrigger,
@@ -42,18 +42,25 @@ function SidebarAction() {
 
 function useSetupCopy() {
   const [status, setStatus] = useState("");
+  const latest = useRef(0);
+  function clearStatus() {
+    latest.current++;
+    setStatus("");
+  }
   async function copy(text: string, target: AiApp, message: string) {
+    clearStatus();
+    const attempt = latest.current;
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      setStatus(COPY_FAILURE);
+      if (attempt === latest.current) setStatus(COPY_FAILURE);
       return;
     }
-    setStatus(message);
+    if (attempt === latest.current) setStatus(message);
     captureProductEvent(EVENTS.ai_app_setup_used, {app: target});
   }
 
-  return {status, setStatus, copy};
+  return {status, clearStatus, copy};
 }
 
 function SetupAction({resource, inline, manual = false}: {
@@ -61,7 +68,7 @@ function SetupAction({resource, inline, manual = false}: {
 }) {
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(manual);
-  const {status, setStatus, copy} = useSetupCopy();
+  const {status, clearStatus, copy} = useSetupCopy();
   const [app, setApp] = useState<typeof AI_APPS[number]>(AI_APPS[0]);
   const prompt = `${SETUP_PROMPT} Use only this deployment’s MCP server: ${resource}`;
   const value = details ? aiAppValue(app.id, resource) : prompt;
@@ -75,9 +82,9 @@ function SetupAction({resource, inline, manual = false}: {
       onClick={() => {
         if (open) return;
         setDetails(manual);
-        setStatus("");
         setApp(AI_APPS[0]);
-        if (!manual) void copy(prompt, "other", "Setup prompt copied — paste into your agent");
+        if (manual) clearStatus();
+        else void copy(prompt, "other", "Setup prompt copied — paste into your agent");
       }}>
       {inline ? (manual ? "Manual setup" : "Copy setup prompt") : <SidebarAction />}
     </Button>
@@ -91,14 +98,14 @@ function SetupAction({resource, inline, manual = false}: {
     <PopoverContent aria-label="AI app setup" align={inline ? "center" : "start"} sideOffset={10}
       className="ph-no-capture grid max-h-[var(--radix-popover-content-available-height)] w-92 gap-4 overflow-y-auto rounded-2xl p-4">
       {details && <>
-        <AppChoices selected={app.id} choose={item => {setApp(item); setStatus("");}} />
+        <AppChoices selected={app.id} choose={item => {setApp(item); clearStatus();}} />
         <p className="leading-relaxed text-muted-foreground">{app.hint}</p>
       </>}
       <CopyStatus status={status} />
       <code className="select-all rounded-lg border border-border bg-muted p-3 font-mono text-label leading-relaxed wrap-anywhere">{value}</code>
       {details ? <Button type="button" onClick={() => void copy(value, app.id, "Copied")}>
         <CopyIcon aria-hidden="true" />{label}
-      </Button> : <Button type="button" variant="outline" onClick={() => {setDetails(true); setStatus("");}}>
+      </Button> : <Button type="button" variant="outline" onClick={() => {setDetails(true); clearStatus();}}>
         Manual setup <ArrowRightIcon aria-hidden="true" />
       </Button>}
     </PopoverContent>

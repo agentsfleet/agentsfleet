@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { CLI_ERROR_TAG, NetworkError, ServerError, ValidationError } from "../../errors/index.ts";
 import { HttpClient } from "../../services/http-client.ts";
 import { Output, OUTPUT_FORMAT } from "../../services/output.ts";
+import { MAX_OAUTH_RESPONSE_BYTES, OAUTH_REQUEST_TIMEOUT_MS, readBoundedText } from "../auth/login-oauth.ts";
 
 const DISCOVERY_PATH = "/.well-known/oauth-protected-resource";
 const UNREADABLE = "The CLI could not read the AI app address.";
@@ -26,7 +27,11 @@ export const aiAppsEffect = (app = "other") => Effect.gen(function* () {
   }));
   const http = yield* HttpClient;
   const output = yield* Output;
-  const document = yield* http.request({ path: DISCOVERY_PATH }).pipe(
+  const document = yield* http.request({
+    path: DISCOVERY_PATH,
+    signal: AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS),
+    readText: response => readBoundedText(response, MAX_OAUTH_RESPONSE_BYTES),
+  }).pipe(
     Effect.mapError(error => error instanceof NetworkError
       ? new NetworkError({detail: UNREADABLE, suggestion: CHECK_API, url: DISCOVERY_PATH, transient: error.transient})
       : new ServerError({
