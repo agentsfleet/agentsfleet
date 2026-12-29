@@ -172,7 +172,7 @@ A receipt needs no reply. If a fleet calls the tool with `acknowledgment`, only 
 
 The daemon compares the last pair of messages with the next pair between the same two fleets. If both sides repeat their exact masked words, it returns `unchanged` to the sender and skips the fourth turn. Changing only the intent label cannot restart that exchange.
 
-Include the changed step or result when repeating work, such as “Shard 4 passed.” A new message, another peer or a fresh conversation proceeds without a hop limit. The check cannot recognize every paraphrase of a courtesy reply.
+Name the changed step or result, such as “Shard 4 passed”. New work can continue in either direction without a hop limit. The check cannot recognize every paraphrase of a courtesy reply.
 
 The [`dispatcher` and `scout` test fleets](../../tests/fixtures/fleets/README.md) demonstrate the two messages with a simple question.
 
