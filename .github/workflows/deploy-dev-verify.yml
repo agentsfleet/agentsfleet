@@ -152,8 +152,6 @@ jobs:
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           VAULT: ${{ vars.VAULT_DEV }}
-          ALLOW_VAULT_READS: "1"
-          ALLOW_PLATFORM_SECRET_WRITES: "1"
 
       - name: Verify public AI app discovery and tunnel isolation
         shell: bash

@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-30
+verified: 2026-12-29
 executable: false
 ---
 
@@ -29,7 +29,7 @@ Indy creates external state, the agent prepares the host, and the deployment pip
 1. After Indy approves, the agent prepares a development host.
 
    ```bash
-   ALLOW_VAULT_READS=1 ALLOW_RUNNER_HOST_PREPARE=1 ./playbooks/founding/05_runner_bootstrap_dev/prepare.sh
+   ./playbooks/founding/05_runner_bootstrap_dev/prepare.sh
    ```
 
    ```text
@@ -39,8 +39,10 @@ Indy creates external state, the agent prepares the host, and the deployment pip
    For production, `<PRODUCTION_RUNNER_ITEM>` is the host's `vault_key`:
 
    ```bash
-   ALLOW_VAULT_READS=1 ALLOW_RUNNER_HOST_PREPARE=1 ENV=prod RUNNER_ITEM=<PRODUCTION_RUNNER_ITEM> ./playbooks/lib/runner/prepare.sh
+   ENV=prod RUNNER_ITEM=<PRODUCTION_RUNNER_ITEM> ./playbooks/lib/runner/prepare.sh
    ```
+
+   On `prod`, type `prod` at the prompt in a terminal before any remote write; never pipe the word in.
 
    ```text
    PASS: <PRODUCTION_RUNNER_ITEM> host preparation completed

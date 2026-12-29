@@ -43,8 +43,8 @@ check-gh-actions-valid:  ## Validate .github/ — actionlint (YAML + run: shellc
 	if [ $$FAIL -eq 1 ]; then echo "✗ workflow target reference check failed"; exit 1; fi; \
 	echo "✓ [gh-actions] actionlint + make-target refs all green"
 
-check-vault-gate-parity:  ## Every playbooks/operations/ script that reads the vault calls both approval + auth gates
-	@echo "→ [playbooks] vault-gate parity — every operations script that reads the vault passes both gates..."
+check-vault-gate-parity:  ## Every playbooks/operations/ script that reads the vault calls the op-auth gate
+	@echo "→ [playbooks] vault-gate parity — every operations script that reads the vault checks op auth..."
 	@# A vault reader is found by its `op://` reference, the one thing every read
 	@# spelling shares; only whole-line comments are dropped. A scan that matched
 	@# nothing proved nothing, so it fails.
@@ -54,12 +54,12 @@ check-vault-gate-parity:  ## Every playbooks/operations/ script that reads the v
 	done); \
 	if [ -z "$$READERS" ]; then echo "✗ [playbooks] vault-gate parity scan matched no vault readers — the scan is broken, not the tree"; exit 1; fi; \
 	for f in $$READERS; do \
-	  for sym in 'lib/common.sh' 'playbooks_require_vault_read_approval' 'playbooks_require_op_auth'; do \
+	  for sym in 'lib/common.sh' 'playbooks_require_op_auth'; do \
 	    grep -q "$$sym" "$$f" || { echo "✗ $$f reads the vault but never calls: $$sym"; FAIL=1; }; \
 	  done; \
 	done; \
 	if [ $$FAIL -eq 1 ]; then echo "✗ [playbooks] vault-gate parity failed — add the common.sh preamble (see playbooks/operations/ip_allowlisting/01_egress_inventory.sh)"; exit 1; fi; \
-	echo "✓ [playbooks] every vault-reading operations script passes both gates"
+	echo "✓ [playbooks] every vault-reading operations script checks op auth"
 	@echo "→ [playbooks] vault-gate self-tests..."
 	@bash playbooks/operations/credential_rotation/vault_gate_test.sh
 

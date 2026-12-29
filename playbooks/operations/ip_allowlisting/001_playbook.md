@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-30
+verified: 2026-12-29
 executable: false
 ---
 
@@ -50,12 +50,13 @@ It adds no workstation address and tries no other route.
 
 ## Steps
 
-`ENV=dev` or `ENV=prod` scopes a run; unset checks both.
+`ENV=dev` or `ENV=prod` scopes read-only `check` and `verify`; unset checks both.
+`ACTION=apply` requires an explicit `ENV=dev` or `ENV=prod` target, never `all`.
+On `prod`, type `prod` at the prompt in a terminal; never pipe the word in.
 
 1. 🦉 The agent runs the read-only inventory and target check.
 
    ```bash
-   export ALLOW_VAULT_READS=1
    ACTION=check ./playbooks/operations/ip_allowlisting/00_gate.sh
    ```
 
@@ -65,12 +66,14 @@ It adds no workstation address and tries no other route.
    PASS: IP allowlisting check completed for all
    ```
 
-2. 🤠 Indy reviews the development and production targets and approves with `ALLOW_PROVIDER_WRITES=1`.
+2. 🤠 Indy reviews the development and production targets and approves the apply.
 3. 🦉 The agent applies the idempotent [restriction](https://planetscale.com/docs/api/reference/list_database_postgres_cidrs), which then verifies.
 
    ```bash
-   ALLOW_PROVIDER_WRITES=1 ACTION=apply ./playbooks/operations/ip_allowlisting/00_gate.sh
+   ACTION=apply ENV=dev ./playbooks/operations/ip_allowlisting/00_gate.sh
    ```
+
+   Repeat with `ENV=prod` for production.
 
    ```text
    PASS: PlanetScale IP restrictions applied

@@ -10,13 +10,6 @@ playbooks_require_tool() {
   }
 }
 
-playbooks_require_vault_read_approval() {
-  if [ "${ALLOW_VAULT_READS:-0}" != "1" ]; then
-    echo "ERROR: vault read approval required. Set ALLOW_VAULT_READS=1." >&2
-    exit 1
-  fi
-}
-
 playbooks_require_op_auth() {
   playbooks_require_tool op
   # Service accounts and `op signin` satisfy `op whoami`; 1Password Desktop App
@@ -42,10 +35,10 @@ playbooks_read_ref_or_empty() {
 #
 # Production asks the operator to type a word naming the target: an operator
 # who means dev and is pointed at prod types the wrong word and is refused.
-# Development takes the ALLOW_* approval its caller has already checked as the
-# confirmation, so an agent can run a dev step end to end with nothing piped
-# in (Indy, Dec 13, 2026). Only the exact value `dev` skips the prompt; any
-# other value is asked, so a mistyped ENV fails closed.
+# Development needs no interactive prompt once ENV=dev is set explicitly, so an
+# agent can run a dev step end to end with nothing piped in (Indy, Dec 13, 2026).
+# Only the exact value `dev` skips the prompt; any other value is asked, so a
+# mistyped ENV fails closed.
 #
 # Usage: playbooks_confirm_target <env> <word the operator types on prod>
 # Returns 0 to proceed and 1 when the typed word does not match.
@@ -54,7 +47,7 @@ playbooks_confirm_target() {
   local expected="$2"
   local confirmation=""
   if [ "$env_mode" = "dev" ]; then
-    echo "dev: the ALLOW_* approval is the confirmation; no prompt."
+    echo "dev: confirmed by ENV=dev; no prompt."
     return 0
   fi
   echo "To proceed, type: $expected"
@@ -65,18 +58,16 @@ playbooks_confirm_target() {
   fi
 }
 
-# Publish one list, `apps` or `models`, to one environment. Each list's own
-# 00_gate.sh calls this with the variable that approves a write.
+# Publish one list, `apps` or `models`, to one environment.
 #
 #   ENV=dev|prod         one environment per run
 #   ACTION=diff|apply    diff prints what would change; apply prints it, then writes it
-#   ALLOW_VAULT_READS=1  the database address comes from the vault
-#   <approval>=1         apply only; prod also asks for the typed word prod
+#                        prod apply also asks for the typed word prod
 #
-# Usage: playbooks_publish_list <list> <approval variable>
+# Usage: playbooks_publish_list <list>
 # Exits 1 on a failure and 2 on invalid input, refused before any vault read.
 playbooks_publish_list() {
-  local list="$1" approval="$2" item seed
+  local list="$1" item seed
   seed="$(dirname "${BASH_SOURCE[0]}")/../operations/$list/seed.ts"
   case "${ENV:-}" in
     dev) item="${VAULT_DEV:-ZMB_CD_DEV}/planetscale-dev" ;;
@@ -84,17 +75,10 @@ playbooks_publish_list() {
     *) echo "❌ ERROR: ENV must be dev or prod" >&2; exit 2 ;;
   esac
   case "${ACTION:-}" in
-    diff) ;;
-    apply)
-      if [ "${!approval:-0}" != 1 ]; then
-        echo "❌ ERROR: apply needs $approval=1. Run ACTION=diff first and read it" >&2
-        exit 2
-      fi
-      ;;
+    diff | apply) ;;
     *) echo "❌ ERROR: ACTION must be diff or apply" >&2; exit 2 ;;
   esac
 
-  playbooks_require_vault_read_approval
   playbooks_require_op_auth
   playbooks_require_tool bun
   DATABASE_URL="$(op read "op://$item/migrator-connection-string")"

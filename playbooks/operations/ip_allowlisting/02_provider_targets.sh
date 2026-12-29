@@ -53,7 +53,6 @@ check_distinct() {
   fi
 }
 
-playbooks_require_vault_read_approval
 playbooks_require_op_auth
 
 case "$env_mode" in

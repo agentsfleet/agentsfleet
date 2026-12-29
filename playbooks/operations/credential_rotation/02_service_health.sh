@@ -6,7 +6,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh
 source "$SCRIPT_DIR/../../lib/common.sh"
 
-playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool curl
 playbooks_require_tool jq

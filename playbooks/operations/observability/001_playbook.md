@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-20
+verified: 2026-12-29
 executable: false
 ---
 
@@ -41,7 +41,7 @@ Run each command for `dev`, then repeat with `prod`.
 1. 🦉 The agent checks assets, credentials and live data without writing.
 
    ```bash
-   ALLOW_VAULT_READS=1 ACTION=check ENV=dev ./playbooks/operations/observability/00_gate.sh
+   ACTION=check ENV=dev ./playbooks/operations/observability/00_gate.sh
    ```
 
    ```text
@@ -53,11 +53,10 @@ Run each command for `dev`, then repeat with `prod`.
    ```
 
 2. The operator authorizes the Grafana changes.
-3. 🦉 The agent applies them.
+3. 🦉 The agent applies them (`ENV=prod` prompts to type `prod` in a terminal).
 
    ```bash
-   ALLOW_VAULT_READS=1 ALLOW_OBSERVABILITY_WRITES=1 \
-     ACTION=apply ENV=dev ./playbooks/operations/observability/00_gate.sh
+   ACTION=apply ENV=dev ./playbooks/operations/observability/00_gate.sh
    ```
 
    ```text
@@ -68,7 +67,7 @@ Run each command for `dev`, then repeat with `prod`.
 4. 🦉 The agent runs the read-only drift check.
 
    ```bash
-   ALLOW_VAULT_READS=1 ACTION=verify ENV=dev ./playbooks/operations/observability/00_gate.sh
+   ACTION=verify ENV=dev ./playbooks/operations/observability/00_gate.sh
    ```
 
    ```text

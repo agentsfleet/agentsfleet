@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-29
 executable: false
 ---
 
@@ -59,13 +59,12 @@ After the first image push, make `ghcr.io/agentsfleet/agentsfleetd` public and g
 
 ### 4. Agent syncs Vercel
 
-After Human approval, write and then check the website and dashboard variables on both targets:
+After Human approval, write and then check one environment at a time (`ENV=dev` writes `preview`, `ENV=prod` writes `production` and prompts for `prod`):
 
 ```bash
-ALLOW_VAULT_READS=1 ALLOW_VERCEL_WRITES=1 \
-  ./playbooks/founding/01_bootstrap/02_vercel_env.sh --apply
-ALLOW_VAULT_READS=1 \
-  ./playbooks/founding/01_bootstrap/02_vercel_env.sh --check
+ENV=dev ./playbooks/founding/01_bootstrap/02_vercel_env.sh --apply
+ENV=prod ./playbooks/founding/01_bootstrap/02_vercel_env.sh --apply
+./playbooks/founding/01_bootstrap/02_vercel_env.sh --check
 ```
 
 `--apply` ends with `PASS: Vercel environment values applied (<N> update(s))`.

@@ -4,9 +4,9 @@
 #
 # Both 00_gate.sh files advertise `ENV=dev|prod` and present themselves as the
 # gate, but until this test they only checked that ENV was NON-EMPTY.
-# `ENV=staging` passed 00_gate.sh and was refused one or two steps later — by
-# 01_credential_check.sh's ALLOW_*_TEARDOWN check, or by 02_teardown.sh's own
-# `dev|prod` validation. Nothing destructive could run on an unvalidated ENV,
+# `ENV=staging` passed 00_gate.sh and was refused downstream by
+# 01_credential_check.sh or 02_teardown.sh's own `dev|prod` validation.
+# Nothing destructive could run on an unvalidated ENV,
 # because those steps validate before they act; what was wrong is that the
 # entry point did not mean what its own usage line said, so a reader or a
 # future dispatched step would have been entitled to trust a check that had
@@ -14,8 +14,7 @@
 #
 # Each case runs a COPY of the gate beside stub steps, so a pass proves the
 # gate dispatched and proves nothing about any real database or cache. No case
-# sets ALLOW_DATABASE_TEARDOWN, and no case executes
-# the real 02_teardown.sh.
+# executes the real 02_teardown.sh.
 #
 # The negatives assert BOTH a non-zero exit AND that no step ran. A non-zero
 # exit on its own is exactly what made the old, weaker gate look correct: the
@@ -143,7 +142,7 @@ done
 verify_result() {
   local name="$1" expected="$2" output="$3" code="$4" url="$5"
   local status=0
-  PATH="$work_dir/bin:$PATH" ALLOW_VAULT_READS=1 ENV=dev FAKE_URL="$url" \
+  PATH="$work_dir/bin:$PATH" ENV=dev FAKE_URL="$url" \
     RESULT="$output" DOCKER_STATUS="$code" \
     bash "$SCRIPT_DIR/database/03_verify.sh" >"$work_dir/out" 2>&1 || status=$?
   if [[ "$status" -eq "$expected" ]]; then

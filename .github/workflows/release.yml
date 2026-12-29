@@ -516,8 +516,6 @@ jobs:
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           VAULT: ${{ vars.VAULT_PROD }}
-          ALLOW_VAULT_READS: "1"
-          ALLOW_PLATFORM_SECRET_WRITES: "1"
 
   # ── 7. Deploy: canary runner (first host) ────────────────────────────────
   deploy-metal-canary-prod:
@@ -587,7 +585,6 @@ jobs:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           VAULT_PROD: ${{ vars.VAULT_PROD }}
           RUNNER_ITEM: ${{ steps.canary.outputs.vault_key }}
-          ALLOW_VAULT_READS: "1"
 
   # ── 8. Deploy: remaining fleet (with approval gate) ─────────────────────
   deploy-metal-fleet-prod:
@@ -634,7 +631,6 @@ jobs:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           PROD_RUNNER_HOSTS: ${{ vars.PROD_RUNNER_HOSTS }}
           VAULT_PROD: ${{ vars.VAULT_PROD }}
-          ALLOW_VAULT_READS: "1"
         run: |
           printf '%s' "$PROD_RUNNER_HOSTS" | jq -e '
             type == "array" and

@@ -16,16 +16,34 @@ case "${1:-}" in
     ;;
 esac
 
+env_mode="${ENV:-}"
+targets=()
+if [ "$mode" = "apply" ]; then
+  case "$env_mode" in
+    dev) targets=(preview) ;;
+    prod) targets=(production) ;;
+    *)
+      echo "ERROR: ENV must be dev or prod for --apply" >&2
+      exit 2
+      ;;
+  esac
+  playbooks_confirm_target "$env_mode" "$env_mode"
+else
+  case "$env_mode" in
+    "" | all) targets=(production preview) ;;
+    dev) targets=(preview) ;;
+    prod) targets=(production) ;;
+    *)
+      echo "ERROR: ENV must be all, dev, or prod" >&2
+      exit 2
+      ;;
+  esac
+fi
+
 playbooks_require_tool op
 playbooks_require_tool curl
 playbooks_require_tool jq
-playbooks_require_vault_read_approval
 playbooks_require_op_auth
-
-if [ "$mode" = "apply" ] && [ "${ALLOW_VERCEL_WRITES:-0}" != "1" ]; then
-  echo "ERROR: Vercel write approval required; set ALLOW_VERCEL_WRITES=1" >&2
-  exit 1
-fi
 
 vault_dev="${VAULT_DEV:-ZMB_CD_DEV}"
 vault_prod="${VAULT_PROD:-ZMB_CD_PROD}"
@@ -191,15 +209,13 @@ applied=0
 for row in "${rows[@]}"; do
   IFS='|' read -r project key production_source preview_source <<<"$row"
   project_id="$(project_id_of "$project")"
-  production_value="$(resolve_source "$production_source")"
-  preview_value="$(resolve_source "$preview_source")"
   current="$(fetch_envs "$project_id")"
 
-  for target in production preview; do
+  for target in "${targets[@]}"; do
     if [ "$target" = "production" ]; then
-      wanted="$production_value"
+      wanted="$(resolve_source "$production_source")"
     else
-      wanted="$preview_value"
+      wanted="$(resolve_source "$preview_source")"
     fi
     env_id="$(find_env_id "$current" "$key" "$target")"
     actual=""

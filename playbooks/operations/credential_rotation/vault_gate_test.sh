@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-tests for the vault approval + auth gates on the credential-rotation scripts.
+# Self-tests for the op-auth gate on the credential-rotation scripts.
 #
 #     bash playbooks/operations/credential_rotation/vault_gate_test.sh
 #
@@ -13,11 +13,10 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Both scripts read the vault and so must carry both gates.
+# Both scripts read the vault and so must check op authentication first.
 GATED_SCRIPTS=("$SCRIPT_DIR/01_vault_sync.sh" "$SCRIPT_DIR/02_service_health.sh")
 readonly GATED_SCRIPTS
 
-readonly APPROVAL_HINT="ALLOW_VAULT_READS"
 readonly OP_AUTH_HINT="not authenticated"
 
 passed=0
@@ -74,7 +73,7 @@ chmod +x "$STUB_DIR/op" "$STUB_DIR/curl"
 run_gated_script() {
   local script="$1"; shift
   : >"$OP_CALLS"
-  env -u ALLOW_VAULT_READS \
+  env \
     PATH="$STUB_DIR:$PATH" \
     OP_CALLS="$OP_CALLS" \
     ENV=dev \
@@ -86,33 +85,7 @@ run_gated_script() {
 # `op read …` and `op --account X read …` both match; `op whoami` does not.
 op_read_was_called() { grep -qE '(^| )read( |$)' "$OP_CALLS" 2>/dev/null; }
 
-# ── Dimension 3.1 — no approval, no vault ────────────────────────────────────
-
-test_credential_rotation_blocks_without_approval() {
-  local name="test_credential_rotation_blocks_without_approval"
-  local script output status
-
-  for script in "${GATED_SCRIPTS[@]}"; do
-    status=0
-    output="$(run_gated_script "$script")" || status=$?
-
-    if [[ "$status" -eq 0 ]]; then
-      bad "$name" "$(basename "$script") exited 0 with ALLOW_VAULT_READS unset"
-      return
-    fi
-    if [[ "$output" != *"$APPROVAL_HINT"* ]]; then
-      bad "$name" "$(basename "$script") failed without naming $APPROVAL_HINT: $output"
-      return
-    fi
-    if op_read_was_called; then
-      bad "$name" "$(basename "$script") reached the vault read before the approval gate"
-      return
-    fi
-  done
-  ok "$name"
-}
-
-# ── Dimension 3.2 — approval without an authenticated op ─────────────────────
+# ── Unauthenticated op must fail before reading the vault ────────────────────
 
 test_credential_rotation_requires_op_auth() {
   local name="test_credential_rotation_requires_op_auth"
@@ -120,7 +93,7 @@ test_credential_rotation_requires_op_auth() {
 
   for script in "${GATED_SCRIPTS[@]}"; do
     status=0
-    output="$(run_gated_script "$script" ALLOW_VAULT_READS=1 OP_WHOAMI_STATUS=1)" || status=$?
+    output="$(run_gated_script "$script" OP_WHOAMI_STATUS=1)" || status=$?
 
     if [[ "$status" -eq 0 ]]; then
       bad "$name" "$(basename "$script") exited 0 while op was unauthenticated"
@@ -138,19 +111,16 @@ test_credential_rotation_requires_op_auth() {
   ok "$name"
 }
 
-# ── Positive path — the gates permit, not just deny ──────────────────────────
+# ── Positive path — the gate permits, not just denies ────────────────────────
 
-# The two deny tests both pass against a script that ALWAYS blocks (e.g. an
-# inverted gate, or an unconditional exit after the preamble). This proves the
-# gates let an approved + authenticated run through to the vault read.
-test_credential_rotation_allows_when_approved_and_authed() {
-  local name="test_credential_rotation_allows_when_approved_and_authed"
+test_credential_rotation_allows_when_authed() {
+  local name="test_credential_rotation_allows_when_authed"
   local script
 
   for script in "${GATED_SCRIPTS[@]}"; do
-    run_gated_script "$script" ALLOW_VAULT_READS=1 OP_WHOAMI_STATUS=0 >/dev/null 2>&1 || true
+    run_gated_script "$script" OP_WHOAMI_STATUS=0 >/dev/null 2>&1 || true
     if ! op_read_was_called; then
-      bad "$name" "$(basename "$script") never reached the vault read with approval + auth present — a gate blocks the happy path"
+      bad "$name" "$(basename "$script") never reached the vault read with op authenticated"
       return
     fi
   done
@@ -162,7 +132,7 @@ test_credential_rotation_allows_desktop_cli_integration() {
   local script
 
   for script in "${GATED_SCRIPTS[@]}"; do
-    run_gated_script "$script" ALLOW_VAULT_READS=1 OP_WHOAMI_STATUS=1 OP_VAULT_STATUS=0 >/dev/null 2>&1 || true
+    run_gated_script "$script" OP_WHOAMI_STATUS=1 OP_VAULT_STATUS=0 >/dev/null 2>&1 || true
     if ! op_read_was_called; then
       bad "$name" "$(basename "$script") blocked desktop 1Password CLI integration when vault list succeeded"
       return
@@ -177,7 +147,7 @@ test_credential_rotation_rejects_nonzero_vault_list_with_stdout() {
 
   for script in "${GATED_SCRIPTS[@]}"; do
     status=0
-    output="$(run_gated_script "$script" ALLOW_VAULT_READS=1 OP_WHOAMI_STATUS=1 OP_VAULT_STATUS=1 OP_VAULT_STDOUT='{"error":"locked"}')" || status=$?
+    output="$(run_gated_script "$script" OP_WHOAMI_STATUS=1 OP_VAULT_STATUS=1 OP_VAULT_STDOUT='{"error":"locked"}')" || status=$?
     if [[ "$status" -eq 0 ]]; then
       bad "$name" "$(basename "$script") exited 0 when op vault list exited non-zero with stdout"
       return
@@ -194,9 +164,8 @@ test_credential_rotation_rejects_nonzero_vault_list_with_stdout() {
   ok "$name"
 }
 
-test_credential_rotation_blocks_without_approval
 test_credential_rotation_requires_op_auth
-test_credential_rotation_allows_when_approved_and_authed
+test_credential_rotation_allows_when_authed
 test_credential_rotation_allows_desktop_cli_integration
 test_credential_rotation_rejects_nonzero_vault_list_with_stdout
 

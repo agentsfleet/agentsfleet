@@ -14,7 +14,7 @@ if [ -z "$hosts" ]; then
 fi
 
 printf '%s' "$hosts" | jq -e 'type == "array" and length > 0' >/dev/null
-while IFS= read -r item; do
+while IFS= read -r item <&3; do
   ENV=prod RUNNER_ITEM="$item" \
     "$SCRIPT_DIR/../../lib/runner/prepare.sh"
-done < <(printf '%s' "$hosts" | jq -r '.[].vault_key')
+done 3< <(printf '%s' "$hosts" | jq -r '.[].vault_key')

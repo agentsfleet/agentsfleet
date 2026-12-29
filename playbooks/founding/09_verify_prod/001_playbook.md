@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-29
 executable: false
 ---
 
@@ -26,15 +26,12 @@ Steps [07](../07_deploy_prod/001_playbook.md) and [08](../08_runner_bootstrap_pr
    ```
 
 2. After `deploy-metal-canary-prod` is green, the Human approves the `production-fleet` environment.
-3. After Human approval, apply the production operational gates:
+3. After Human approval, apply the production operational gates (each prompts to type `prod` in a terminal):
 
    ```bash
-   ENV=prod ACTION=apply ALLOW_VAULT_READS=1 ALLOW_PROVIDER_WRITES=1 \
-     ./playbooks/operations/ip_allowlisting/00_gate.sh
-   ENV=prod ACTION=apply ALLOW_VAULT_READS=1 ALLOW_OBSERVABILITY_WRITES=1 \
-     ./playbooks/operations/observability/00_gate.sh
-   ENV=prod ACTION=verify ALLOW_VAULT_READS=1 \
-     ./playbooks/operations/observability/00_gate.sh
+   ENV=prod ACTION=apply ./playbooks/operations/ip_allowlisting/00_gate.sh
+   ENV=prod ACTION=apply ./playbooks/operations/observability/00_gate.sh
+   ENV=prod ACTION=verify ./playbooks/operations/observability/00_gate.sh
    ```
 
    They end with `PASS: IP allowlisting apply completed for prod`, `PASS: observability apply completed for prod` and `PASS: observability verify completed for prod`.

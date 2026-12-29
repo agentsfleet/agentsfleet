@@ -7,22 +7,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../../lib/common.sh
 source "${SCRIPT_DIR}/../../../lib/common.sh"
 
-# Reads the vault (op:// refs below), so it carries the same approval + auth
-# gates as every other script under playbooks/operations/ (enforced by
-# `make check-playbooks`). Teardown is destructive, so this is on top of the
-# ALLOW_*_TEARDOWN approval, not instead of it.
-playbooks_require_vault_read_approval
+# Reads the vault (op:// refs below), so it carries the op-auth gate enforced
+# by `make check-playbooks`.
 playbooks_require_op_auth
 
 echo ""
 echo "== database-teardown Section 2: database teardown execution =="
 echo ""
-
-# Require approval (double-check)
-if [ "${ALLOW_DATABASE_TEARDOWN:-0}" != "1" ]; then
-	echo "ERROR: ALLOW_DATABASE_TEARDOWN=1 required" >&2
-	exit 1
-fi
 
 vault_dev="${VAULT_DEV:-ZMB_CD_DEV}"
 vault_prod="${VAULT_PROD:-ZMB_CD_PROD}"
@@ -52,7 +43,7 @@ teardown_database() {
 	echo "⚠️  WARNING: This will PERMANENTLY DELETE all data!"
 	echo ""
 
-	# Prod asks for the typed word; dev takes ALLOW_DATABASE_TEARDOWN=1.
+	# Prod asks for the typed word; dev needs no interactive prompt once ENV=dev is set.
 	if ! playbooks_confirm_target "$env_mode" "$env_label"; then
 		echo "Skipping $env_label teardown."
 		return 1
