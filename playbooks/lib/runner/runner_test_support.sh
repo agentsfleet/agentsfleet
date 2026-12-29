@@ -227,6 +227,5 @@ run_script() {
     STUB_REQUIRED_CONTROLLERS="$required_controllers" \
     RUNNER_BINARY="$runner_binary" \
     RUNNER_VERSION=test-build \
-    ALLOW_VAULT_READS=1 \
     "$@" 2>&1
 }

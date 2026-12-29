@@ -38,7 +38,6 @@ check_env() {
   fi
 }
 
-playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool jq
 playbooks_require_tool python3

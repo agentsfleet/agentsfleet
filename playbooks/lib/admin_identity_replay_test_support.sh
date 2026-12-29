@@ -21,7 +21,7 @@ readonly OLD_TENANT="0190f5a2-0000-7000-8000-00000000aaaa"
 readonly NEW_TENANT="0190f5a2-0000-7000-8000-00000000bbbb"
 readonly WORKSPACE_ID="0190f5a2-4b2d-7c11-8d5e-2a5f31d98210"
 readonly PLATFORM="runner:register runner:write stream:read model:admin platform-key:admin workspace:any"
-approved=(ENV=dev ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1)
+approved=(ENV=dev)
 
 passed=0
 failed=0

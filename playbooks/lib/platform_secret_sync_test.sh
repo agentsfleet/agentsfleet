@@ -160,28 +160,11 @@ run_sync() {
   env \
     PATH="$stub_dir:$PATH" \
     ENV=dev \
-    ALLOW_VAULT_READS=1 \
-    ALLOW_PLATFORM_SECRET_WRITES=1 \
     SECRET_EXISTS="$exists" \
     EXPECTED_NAME="$name" \
     CALLS_FILE="$work_dir/calls" \
     "$@" \
     bash "$script_under_test" "$name" 2>&1
-}
-
-test_requires_explicit_write_approval() {
-  local name="requires explicit write approval"
-  local output status=0
-  output="$(
-    env PATH="$stub_dir:$PATH" ENV=dev ALLOW_VAULT_READS=1 \
-      bash "$script_under_test" app-github 2>&1
-  )" || status=$?
-
-  if [ "$status" -ne 1 ] || [[ "$output" != *"write approval required"* ]]; then
-    bad "$name" "write ran without approval"
-  else
-    ok "$name"
-  fi
 }
 
 test_creates_complete_github_bag_without_leaking() {
@@ -281,7 +264,7 @@ test_rejects_invalid_inputs_before_writes() {
 
 test_rejects_invalid_environment() {
   local name="rejects invalid environment" output status=0
-  output="$(env PATH="$stub_dir:$PATH" ENV=staging ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 bash "$script_under_test" app-github 2>&1)" || status=$?
+  output="$(env PATH="${stub_dir}:$PATH" ENV=staging bash "$script_under_test" app-github 2>&1)" || status=$?
   if [ "$status" -ne 2 ] || [[ "$output" != *"ENV must be dev or prod"* ]]; then bad "$name" "$output"; else ok "$name"; fi
 }
 
@@ -333,7 +316,6 @@ test_all_target_syncs_every_bag_and_fails_closed() {
 }
 
 echo "platform-secret sync regression tests"
-test_requires_explicit_write_approval
 test_creates_complete_github_bag_without_leaking
 test_replaces_existing_bag_in_one_put
 test_maps_every_provider_field_name

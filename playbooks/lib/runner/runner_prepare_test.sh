@@ -51,7 +51,7 @@ test_should_install_only_what_a_runner_host_runs() {
   local name="test_should_install_only_what_a_runner_host_runs"
   local output status=0 packages missing present package
 
-  output="$(run_script ENV=dev ALLOW_RUNNER_HOST_PREPARE=1 bash "$PREPARE")" || status=$?
+  output="$(run_script ENV=dev bash "$PREPARE")" || status=$?
   if [ "$status" -ne 0 ]; then
     bad "$name" "development host preparation failed: $output"
     return
@@ -67,7 +67,7 @@ test_should_install_only_what_a_runner_host_runs() {
   fi
 
   status=0
-  output="$(run_script ENV=prod RUNNER_ITEM=prod-runner ALLOW_RUNNER_HOST_PREPARE=1 bash "$PREPARE")" || status=$?
+  output="$(run_script ENV=prod RUNNER_ITEM=prod-runner bash "$PREPARE" <<<"prod")" || status=$?
   if [ "$status" -ne 0 ]; then
     bad "$name" "production host preparation failed: $output"
     return
@@ -97,7 +97,6 @@ test_should_admit_a_host_whose_cgroups_offer_only_cpu_and_memory() {
   output="$(
     run_script \
       ENV=dev \
-      ALLOW_RUNNER_HOST_PREPARE=1 \
       STUB_EXECUTE_CGROUP_GATE=1 \
       STUB_CGROUP_ROOT="$cgroup_fixture" \
       bash "$PREPARE"
@@ -135,7 +134,6 @@ test_should_still_refuse_a_host_missing_cpu_or_memory() {
     output="$(
       run_script \
         ENV=dev \
-        ALLOW_RUNNER_HOST_PREPARE=1 \
         STUB_EXECUTE_CGROUP_GATE=1 \
         STUB_CGROUP_ROOT="$cgroup_fixture" \
         bash "$PREPARE"
@@ -151,7 +149,45 @@ test_should_still_refuse_a_host_missing_cpu_or_memory() {
   ok "$name"
 }
 
+test_should_require_prod_confirmation_before_preparing_prod_host() {
+  local name="test_should_require_prod_confirmation_before_preparing_prod_host"
+  local output status=0
+  output="$(run_script ENV=prod RUNNER_ITEM=prod-runner bash "$PREPARE" <<<"dev")" || status=$?
+  if [ "$status" -eq 0 ] || grep -q '^tailscale ' "$calls"; then
+    bad "$name" "prod host preparation accepted wrong confirmation word: $output"
+    return
+  fi
+
+  status=0
+  output="$(run_script ENV=prod RUNNER_ITEM=prod-runner bash "$PREPARE" </dev/null)" || status=$?
+  if [ "$status" -eq 0 ] || grep -q '^tailscale ' "$calls"; then
+    bad "$name" "prod host preparation proceeded without confirmation: $output"
+  else
+    ok "$name"
+  fi
+}
+
+test_should_keep_stdin_for_each_prod_host_in_bootstrap_wrapper() {
+  local name="test_should_keep_stdin_for_each_prod_host_in_bootstrap_wrapper"
+  local wrapper="$SCRIPT_DIR/../../founding/08_runner_bootstrap_prod/prepare.sh"
+  local output status=0
+  output="$(
+    run_script \
+      PROD_RUNNER_HOSTS='[{"vault_key":"prod-runner"},{"vault_key":"prod-runner-2"}]' \
+      bash "$wrapper" <<<$'prod\nprod\n'
+  )" || status=$?
+  if [ "$status" -ne 0 ]; then
+    bad "$name" "multi-host prod wrapper failed: $output"
+  elif ! grep -q 'Preparing prod-runner in prod' <<<"$output" || ! grep -q 'Preparing prod-runner-2 in prod' <<<"$output"; then
+    bad "$name" "wrapper did not confirm and prepare both hosts: $output"
+  else
+    ok "$name"
+  fi
+}
+
 test_should_install_only_what_a_runner_host_runs
 test_should_admit_a_host_whose_cgroups_offer_only_cpu_and_memory
 test_should_still_refuse_a_host_missing_cpu_or_memory
+test_should_require_prod_confirmation_before_preparing_prod_host
+test_should_keep_stdin_for_each_prod_host_in_bootstrap_wrapper
 report_results

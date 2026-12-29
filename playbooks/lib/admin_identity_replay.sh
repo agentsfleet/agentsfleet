@@ -19,8 +19,6 @@
 #
 # Required:
 #   ENV=dev|prod
-#   ALLOW_VAULT_READS=1              reads agentsfleet-admin and clerk-<ENV>
-#   ALLOW_PLATFORM_SECRET_WRITES=1   opens the account and writes Clerk metadata
 # Optional:
 #   VAULT   the 1Password vault (default ZMB_CD_DEV on dev, ZMB_CD_PROD on prod)
 #
@@ -32,17 +30,10 @@ repo_root="$(cd "$script_dir/../.." && pwd)"
 # shellcheck source=playbooks/lib/common.sh
 source "$script_dir/common.sh"
 
-playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool curl
 playbooks_require_tool jq
 playbooks_require_tool bun
-
-if [ "${ALLOW_PLATFORM_SECRET_WRITES:-0}" != "1" ]; then
-  echo "ERROR: platform-secret write approval required." >&2
-  echo "Set ALLOW_PLATFORM_SECRET_WRITES=1 after Indy approves the target." >&2
-  exit 1
-fi
 
 env_name="${ENV:-}"
 case "$env_name" in
@@ -146,6 +137,10 @@ cp "$user_file" "$held_file"
 
 # The event Clerk sends carries the user object as `data`, unchanged.
 jq '{type: "user.created", object: "event", data: .}' "$user_file" >"$event_file"
+
+# Confirm before signing, so waiting at the prompt cannot expire the Svix
+# webhook timestamp before the daemon receives the replay.
+playbooks_confirm_target "$env_name" "$env_name"
 
 SVIX_SIGNER="$svix_signer" \
   SVIX_SECRET_FILE="$webhook_secret_file" \

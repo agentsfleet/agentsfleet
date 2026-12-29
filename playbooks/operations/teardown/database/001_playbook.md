@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-13
+verified: 2026-12-29
 executable: false
 ---
 
@@ -36,14 +36,13 @@ Never use a production teardown in a routine deployment.
 1. Run the gate; use `ENV=prod` for production.
 
    ```bash
-   ALLOW_VAULT_READS=1 ALLOW_DATABASE_TEARDOWN=1 ENV=dev \
-     ./playbooks/operations/teardown/database/00_gate.sh
+   ENV=dev ./playbooks/operations/teardown/database/00_gate.sh
    ```
 
    The gate checks the credential, runs `teardown.sql`, and verifies.
    It runs `psql` in `pgvector/pgvector:1.0.0-pg19` with `PGSSLROOTCERT=system` (mounting the host root CA bundle) and passes the URL by environment name, never in process arguments.
 
-   On `dev`, `ALLOW_DATABASE_TEARDOWN=1` is the confirmation, so there is no prompt and an agent can run it.
+   On `dev`, `ENV=dev` skips the interactive prompt so an agent can run it directly.
    On `prod`, 🤠 Indy types `PRODUCTION` at the gate's prompt in a terminal.
    The gate reads standard input, so never pipe the word in.
 

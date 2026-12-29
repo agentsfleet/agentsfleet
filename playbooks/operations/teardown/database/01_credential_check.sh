@@ -1,5 +1,5 @@
 #!/bin/bash
-# 01_credential_check.sh - Verify credentials and approvals before teardown
+# 01_credential_check.sh - Verify credentials before teardown
 
 set -euo pipefail
 
@@ -7,29 +7,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../../lib/common.sh
 source "${SCRIPT_DIR}/../../../lib/common.sh"
 
-# Reads the vault (op:// refs below), so it carries the same approval + auth
-# gates as every other script under playbooks/operations/ (enforced by
-# `make check-playbooks`). Teardown is destructive, so this is on top of the
-# ALLOW_*_TEARDOWN approval, not instead of it.
-playbooks_require_vault_read_approval
+# Reads the vault (op:// refs below), so it carries the op-auth gate enforced
+# by `make check-playbooks`.
 playbooks_require_op_auth
 
 echo ""
-echo "== database-teardown Section 1: credential and approval check =="
+echo "== database-teardown Section 1: credential check =="
 echo ""
 
 # Check required tools
 playbooks_require_tool docker
-
-# Check approval
-if [ "${ALLOW_DATABASE_TEARDOWN:-0}" != "1" ]; then
-	echo "❌ MISSING APPROVAL: ALLOW_DATABASE_TEARDOWN=1 required for destructive operation" >&2
-	echo "   WARNING: This will PERMANENTLY DELETE all data from the database(s)!" >&2
-	echo "   Set this environment variable to proceed with teardown" >&2
-	exit 1
-fi
-
-echo "✓ ALLOW_DATABASE_TEARDOWN=1 approved"
 
 # Verify vault items exist
 vault_dev="${VAULT_DEV:-ZMB_CD_DEV}"
@@ -81,4 +68,4 @@ if [ "$missing" -gt 0 ]; then
 fi
 
 echo ""
-echo "✅ section 1 passed - all credentials present and approvals granted"
+echo "✅ section 1 passed - all credentials present"

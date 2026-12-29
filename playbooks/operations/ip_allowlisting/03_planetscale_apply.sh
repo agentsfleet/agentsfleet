@@ -6,7 +6,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/common.sh
 source "$SCRIPT_DIR/../../lib/common.sh"
 
-env_mode="${ENV:-all}"
+env_mode="${ENV:-}"
+
+case "$env_mode" in
+  dev | prod) ;;
+  *)
+    echo "ERROR: ENV must be dev or prod (never all for apply)" >&2
+    exit 2
+    ;;
+esac
+
+playbooks_confirm_target "$env_mode" "$env_mode"
 api_base="https://api.planetscale.com/v1"
 tmp_dir="$(mktemp -d)"
 auth_file="$tmp_dir/authorization"
@@ -130,24 +140,15 @@ apply_env() {
   esac
 }
 
-[ "${ALLOW_PROVIDER_WRITES:-0}" = "1" ] || {
-  echo "ERROR: provider write approval required. Set ALLOW_PROVIDER_WRITES=1." >&2
-  exit 1
-}
-playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool curl
 playbooks_require_tool jq
 
 case "$env_mode" in
-  all)
-    apply_env development "${VAULT_DEV:-ZMB_CD_DEV}" planetscale-dev
-    apply_env production "${VAULT_PROD:-ZMB_CD_PROD}" planetscale-prod
-    ;;
   dev) apply_env development "${VAULT_DEV:-ZMB_CD_DEV}" planetscale-dev ;;
   prod) apply_env production "${VAULT_PROD:-ZMB_CD_PROD}" planetscale-prod ;;
   *)
-    echo "ERROR: ENV must be all, dev, or prod" >&2
+    echo "ERROR: ENV must be dev or prod (never all for apply)" >&2
     exit 2
     ;;
 esac

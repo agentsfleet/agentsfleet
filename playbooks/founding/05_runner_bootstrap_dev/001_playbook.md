@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-30
+verified: 2026-12-29
 executable: false
 ---
 
@@ -40,8 +40,7 @@ Tailscale Secure Shell (SSH) distributes and checks host keys; the automation ne
 After the Human approves the fresh-host change, run:
 
 ```bash
-ALLOW_VAULT_READS=1 ALLOW_RUNNER_HOST_PREPARE=1 \
-  ./playbooks/founding/05_runner_bootstrap_dev/prepare.sh
+./playbooks/founding/05_runner_bootstrap_dev/prepare.sh
 ```
 
 The last line is `PASS: agentsfleet-dev-runner-ant host preparation completed`.

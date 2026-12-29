@@ -55,7 +55,6 @@ run_health() {
     PATH="$stub_dir:$PATH" \
     CALLS="$calls" \
     ENV="$environment" \
-    ALLOW_VAULT_READS=1 \
     "$@" \
     bash "$SCRIPT_UNDER_TEST" 2>&1
 }

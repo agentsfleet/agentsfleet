@@ -176,7 +176,7 @@ The backend combines the two lists using reciprocal rank fusion.
 An entry gains more points for ranking near the top of either list.
 
 The backend reads `api_key` from `memory-openai` in the platform administrator's workspace vault.
-`playbooks/lib/platform_secret_sync.sh memory-openai` updates the key without a daemon restart.
+`ENV=dev playbooks/lib/platform_secret_sync.sh memory-openai` (or `ENV=prod`) updates the key without a daemon restart.
 `agentsfleetd.toml` holds optional settings under `[memory.hybrid]`.
 
 Without a configured key, the daemon uses full-text search and skips extraction for new turns.

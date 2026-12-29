@@ -9,14 +9,6 @@ source "$SCRIPT_DIR/common.sh"
 # shellcheck source=../../../deploy/baremetal/toolbox.sh
 source "$SCRIPT_DIR/../../../deploy/baremetal/toolbox.sh"
 
-require_approvals() {
-  playbooks_require_vault_read_approval
-  if [ "${ALLOW_RUNNER_HOST_PREPARE:-0}" != "1" ]; then
-    echo "ERROR: runner host preparation requires Human approval" >&2
-    exit 1
-  fi
-}
-
 # The runner starts none of these programs: it writes its egress tables and
 # links over netlink, fetches repositories with a native git library and
 # verifies TLS against the system's trust store. A host holds a package for
@@ -82,18 +74,19 @@ prepare_host_paths() {
 }
 
 main() {
-  require_approvals
   runner_load_target
-
   echo "Preparing $RUNNER_ITEM in ${ENV} via Tailscale SSH"
-  runner_verify_host_cgroup_capability
-  install_host_dependencies
-  load_host_modules
-  runner_require_native_tls
-  runner_enable_ipv4_forwarding
-  prepare_host_paths
-  runner_require_tailnet_online
-  runner_require_remote_tools
+  playbooks_confirm_target "$ENV" "$ENV"
+  {
+    runner_verify_host_cgroup_capability
+    install_host_dependencies
+    load_host_modules
+    runner_require_native_tls
+    runner_enable_ipv4_forwarding
+    prepare_host_paths
+    runner_require_tailnet_online
+    runner_require_remote_tools
+  } </dev/null
   echo "PASS: $RUNNER_ITEM host preparation completed"
 }
 

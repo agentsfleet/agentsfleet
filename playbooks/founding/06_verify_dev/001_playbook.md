@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-30
+verified: 2026-12-29
 executable: false
 ---
 
@@ -22,17 +22,14 @@ Start no new deployment here.
 2. After Human approval, apply allowlisting and observability:
 
    ```bash
-   ENV=dev ACTION=apply ALLOW_VAULT_READS=1 ALLOW_PROVIDER_WRITES=1 \
-     ./playbooks/operations/ip_allowlisting/00_gate.sh
-   ENV=dev ACTION=apply ALLOW_VAULT_READS=1 ALLOW_OBSERVABILITY_WRITES=1 \
-     ./playbooks/operations/observability/00_gate.sh
-   ENV=dev ACTION=verify ALLOW_VAULT_READS=1 \
-     ./playbooks/operations/observability/00_gate.sh
+   ENV=dev ACTION=apply ./playbooks/operations/ip_allowlisting/00_gate.sh
+   ENV=dev ACTION=apply ./playbooks/operations/observability/00_gate.sh
+   ENV=dev ACTION=verify ./playbooks/operations/observability/00_gate.sh
    ```
 
    The three commands end with `PASS: IP allowlisting apply completed for dev`, `PASS: observability apply completed for dev` and `PASS: observability verify completed for dev`.
    The allowlist apply needs no Human dashboard confirmation, because PlanetScale's API reports its own restrictions.
-   The observability apply is a separate provider write to Grafana, gated by `ALLOW_OBSERVABILITY_WRITES=1`.
+   The observability apply is a separate provider write to Grafana.
 3. Complete every live-acceptance section the provider registration playbooks left open.
 
 ## Verify it works

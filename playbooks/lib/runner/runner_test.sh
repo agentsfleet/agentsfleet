@@ -59,8 +59,6 @@ test_should_prepare_host_without_reading_runner_token() {
   output="$(
     run_script \
       ENV=dev \
-      ALLOW_VAULT_READS=1 \
-      ALLOW_RUNNER_HOST_PREPARE=1 \
       bash "$PREPARE"
   )" || status=$?
   if [ "$status" -ne 0 ]; then
@@ -77,22 +75,6 @@ test_should_prepare_host_without_reading_runner_token() {
     ok "$name"
   fi
 }
-test_should_require_host_prepare_approval() {
-  local name="test_should_require_host_prepare_approval"
-  local output status=0
-  output="$(
-    run_script \
-      ENV=dev \
-      ALLOW_VAULT_READS=1 \
-      ALLOW_RUNNER_HOST_PREPARE=0 \
-      bash "$PREPARE"
-  )" || status=$?
-  if [ "$status" -eq 0 ]; then
-    bad "$name" "host preparation ran without Human approval"
-  else
-    ok "$name"
-  fi
-}
 test_should_refuse_host_without_required_cgroup_support() {
   local name="test_should_refuse_host_without_required_cgroup_support"
   local output status=0
@@ -100,8 +82,6 @@ test_should_refuse_host_without_required_cgroup_support() {
   output="$(
     run_script \
       ENV=dev \
-      ALLOW_VAULT_READS=1 \
-      ALLOW_RUNNER_HOST_PREPARE=1 \
       STUB_EXECUTE_CGROUP_GATE=1 \
       STUB_CGROUP_ROOT="$cgroup_fixture" \
       bash "$PREPARE"
@@ -196,7 +176,7 @@ sbin_precedes_tool_probe() {
 test_should_include_sbin_when_checking_host_tools() {
   local name="test_should_include_sbin_when_checking_host_tools"
   local output status=0
-  output="$(run_script ENV=dev ALLOW_RUNNER_HOST_PREPARE=1 bash "$PREPARE")" || status=$?
+  output="$(run_script ENV=dev bash "$PREPARE")" || status=$?
   if [ "$status" -ne 0 ]; then
     bad "$name" "$output"
     return
@@ -239,20 +219,6 @@ test_should_reject_shell_unsafe_runner_inputs() {
   output="$(run_script ENV=dev AGENTSFLEET_API_URL='https://api.example.test;false' bash "$DEPLOY")" || status=$?
   if [ "$status" -eq 0 ]; then
     bad "$name" "shell-unsafe API URL passed"
-  else
-    ok "$name"
-  fi
-}
-test_should_require_vault_read_approval() {
-  local name="test_should_require_vault_read_approval"
-  local output status=0
-  output="$(run_script ENV=dev ALLOW_VAULT_READS=0 bash "$DEPLOY")" || status=$?
-  if [ "$status" -eq 0 ]; then
-    bad "$name" "runner deployment read the vault without approval"
-  elif [[ "$output" != *"vault read approval required"* ]]; then
-    bad "$name" "runner deployment omitted the approval error: $output"
-  elif grep -qE '^(read|ssh )' "$calls"; then
-    bad "$name" "runner deployment reached the vault or host without approval"
   else
     ok "$name"
   fi
@@ -377,8 +343,6 @@ test_should_load_what_a_microvm_needs_and_install_no_bubblewrap() {
   output="$(
     run_script \
       ENV=dev \
-      ALLOW_VAULT_READS=1 \
-      ALLOW_RUNNER_HOST_PREPARE=1 \
       bash "$PREPARE"
   )" || status=$?
   if [ "$status" -ne 0 ]; then
@@ -396,7 +360,6 @@ test_should_load_what_a_microvm_needs_and_install_no_bubblewrap() {
   fi
 }
 test_should_prepare_host_without_reading_runner_token
-test_should_require_host_prepare_approval
 test_should_refuse_host_without_required_cgroup_support
 test_should_deploy_development_without_secret_arguments
 test_should_select_production_runner
@@ -404,7 +367,6 @@ test_should_not_install_packages_during_deploy
 test_should_include_sbin_when_checking_host_tools
 test_should_reject_placeholder_token
 test_should_reject_shell_unsafe_runner_inputs
-test_should_require_vault_read_approval
 test_should_copy_the_toolbox_beside_the_binary
 test_should_clear_an_earlier_toolbox_before_staging
 test_should_refuse_a_deploy_without_its_toolbox

@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-24
+verified: 2026-12-29
 executable: false
 ---
 
@@ -32,7 +32,7 @@ One command writes the list to the database, and the running daemon reads it fro
 1. Read what would change, and show Indy the old and new rates.
 
    ```bash
-   ENV=dev ACTION=diff ALLOW_VAULT_READS=1 ./playbooks/operations/models/00_gate.sh
+   ENV=dev ACTION=diff ./playbooks/operations/models/00_gate.sh
    ```
    ```text
    Each price is old → new, in dollars per million tokens.
@@ -46,7 +46,7 @@ One command writes the list to the database, and the running daemon reads it fro
 2. Write it once Indy approves those rates. The command prints the diff again first.
 
    ```bash
-   ENV=dev ACTION=apply ALLOW_VAULT_READS=1 ALLOW_MODEL_WRITES=1 ./playbooks/operations/models/00_gate.sh
+   ENV=dev ACTION=apply ./playbooks/operations/models/00_gate.sh
    ```
    ```text
    <varies>
@@ -240,7 +240,7 @@ The command checks the list before it opens the database, and it never retries.
 
 | Symptom | Cause | Action |
 |---|---|---|
-| Exit code 2 before any step | `ACTION`, `ENV` or the write approval is missing or wrong | Name one environment and get its approval |
+| Exit code 2 before any step | `ACTION` or `ENV` is missing or wrong | Pass `ENV=dev` or `ENV=prod` and `ACTION=diff` or `ACTION=apply` |
 | `prices must start with a base price already in force, run with no gap or overlap, and end open and paid` | Some tokens would have no price | Correct the dates, or add the paid price that follows a free offer |
 | Another rule after a model's name | The entry breaks that rule | Correct the entry |
 | `NOT SEEDED` | The entry has no exact context limit | Read it from the provider's models API, never from marketing text |
@@ -252,7 +252,7 @@ A failed write keeps the earlier models and prices. No failure prints a credenti
 
 ## Remove or undo
 
-Put the earlier values back in the list, then write it again with a new approval.
+Put the earlier values back in the list, then run `ACTION=apply` again.
 
 ## Related pages
 

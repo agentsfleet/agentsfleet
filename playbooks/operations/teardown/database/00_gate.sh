@@ -5,12 +5,11 @@
 # This playbook permanently deletes all data from PlanetScale databases.
 #
 # Required environment variables:
-#   ALLOW_DATABASE_TEARDOWN=1 - Required to confirm destructive operation
 #   ENV=dev|prod             - Target environment (must be explicit, no "all")
 #
 # Usage:
-#   ALLOW_DATABASE_TEARDOWN=1 ENV=dev ./00_gate.sh
-#   ALLOW_DATABASE_TEARDOWN=1 ENV=prod ./00_gate.sh
+#   ENV=dev ./00_gate.sh
+#   ENV=prod ./00_gate.sh
 #
 # ENV accepts exactly "dev" or "prod". This gate validates the value before
 # dispatching any step, so passing it means ENV is one of those two.
@@ -25,7 +24,7 @@ readonly ENV_DEV="dev"
 readonly ENV_PROD="prod"
 
 usage() {
-	echo "Usage: ALLOW_DATABASE_TEARDOWN=1 ENV=$ENV_DEV|$ENV_PROD ./00_gate.sh" >&2
+	echo "Usage: ENV=$ENV_DEV|$ENV_PROD ./00_gate.sh" >&2
 	echo "ENV accepts exactly '$ENV_DEV' or '$ENV_PROD' - no \"all\"" >&2
 }
 
@@ -71,8 +70,8 @@ echo "✅ database-teardown complete (env: $ENV)"
 echo ""
 echo "NEXT: the database is empty, so no fleet has a model and nobody can connect"
 echo "an app. After migrating, load both lists; read each diff before you apply:"
-for list in models:MODEL apps:APP; do
-  gate="./playbooks/operations/${list%%:*}/00_gate.sh"
-  echo "  ACTION=diff  ENV=$ENV ALLOW_VAULT_READS=1 $gate"
-  echo "  ACTION=apply ENV=$ENV ALLOW_VAULT_READS=1 ALLOW_${list##*:}_WRITES=1 $gate"
+for list in models apps; do
+  gate="./playbooks/operations/$list/00_gate.sh"
+  echo "  ACTION=diff  ENV=$ENV $gate"
+  echo "  ACTION=apply ENV=$ENV $gate"
 done

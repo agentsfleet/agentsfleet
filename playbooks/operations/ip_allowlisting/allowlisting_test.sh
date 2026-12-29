@@ -3,6 +3,7 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly GATE="$SCRIPT_DIR/00_gate.sh"
 readonly APPLY="$SCRIPT_DIR/03_planetscale_apply.sh"
 readonly VERIFY="$SCRIPT_DIR/04_verify.sh"
 readonly INVENTORY="$SCRIPT_DIR/01_egress_inventory.sh"
@@ -85,8 +86,6 @@ run_script() {
     PATH="$stub_dir:$PATH" \
     CALLS="$calls" \
     ENV=dev \
-    ALLOW_VAULT_READS=1 \
-    ALLOW_PROVIDER_WRITES=1 \
     PLAYBOOKS_NOW=2026-07-31T12:00:00Z \
     "$@" 2>&1
 }
@@ -137,19 +136,6 @@ test_should_find_planetscale_entry_on_later_page() {
     bad "$name" "$output"
   elif ! grep -Eq 'page=2&per_page=100' "$calls"; then
     bad "$name" "verify did not request the second PlanetScale page"
-  else
-    ok "$name"
-  fi
-}
-
-test_should_require_provider_write_approval() {
-  local name="test_should_require_provider_write_approval"
-  local output status=0
-  output="$(run_script ALLOW_PROVIDER_WRITES=0 bash "$APPLY")" || status=$?
-  if [ "$status" -eq 0 ]; then
-    bad "$name" "PlanetScale writes ran without approval"
-  elif [ -s "$calls" ]; then
-    bad "$name" "the denied write reached 1Password or a provider"
   else
     ok "$name"
   fi
@@ -211,13 +197,72 @@ test_should_ignore_ambient_provider_endpoint_overrides() {
   fi
 }
 
+test_should_refuse_apply_without_explicit_dev_or_prod() {
+  local name="test_should_refuse_apply_without_explicit_dev_or_prod"
+  local env_value output status
+  for env_value in "" "all" "staging"; do
+    status=0
+    : >"$calls"
+    if [ -z "$env_value" ]; then
+      output="$(env -u ENV PATH="${stub_dir}:$PATH" CALLS="$calls" PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$APPLY" 2>&1)" || status=$?
+    else
+      output="$(env PATH="${stub_dir}:$PATH" CALLS="$calls" ENV="$env_value" PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$APPLY" 2>&1)" || status=$?
+    fi
+    if [ "$status" -ne 2 ] || [ -s "$calls" ]; then
+      bad "$name" "apply ENV='$env_value' exited $status (calls: $(wc -l <"$calls" | tr -d ' ')): $output"
+      return
+    fi
+
+    status=0
+    : >"$calls"
+    if [ -z "$env_value" ]; then
+      output="$(env -u ENV PATH="${stub_dir}:$PATH" CALLS="$calls" ACTION=apply PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$GATE" 2>&1)" || status=$?
+    else
+      output="$(env PATH="${stub_dir}:$PATH" CALLS="$calls" ACTION=apply ENV="$env_value" PLAYBOOKS_NOW=2026-07-31T12:00:00Z bash "$GATE" 2>&1)" || status=$?
+    fi
+    if [ "$status" -ne 2 ] || [ -s "$calls" ]; then
+      bad "$name" "gate ACTION=apply ENV='$env_value' exited $status (calls: $(wc -l <"$calls" | tr -d ' ')): $output"
+      return
+    fi
+  done
+  ok "$name"
+}
+
+test_should_require_prod_confirmation_on_planetscale_apply() {
+  local name="test_should_require_prod_confirmation_on_planetscale_apply"
+  local output status=0
+  output="$(run_script ENV=prod PLANETSCALE_LIST_MODE=empty bash "$APPLY" <<<"dev")" || status=$?
+  if [ "$status" -eq 0 ] || [ -s "$calls" ]; then
+    bad "$name" "prod apply accepted wrong confirmation word: $output"
+    return
+  fi
+
+  status=0
+  output="$(run_script ENV=prod PLANETSCALE_LIST_MODE=empty bash "$APPLY" </dev/null)" || status=$?
+  if [ "$status" -eq 0 ] || [ -s "$calls" ]; then
+    bad "$name" "prod apply proceeded without confirmation: $output"
+    return
+  fi
+
+  status=0
+  output="$(run_script ENV=prod PLANETSCALE_LIST_MODE=empty bash "$APPLY" <<<"prod")" || status=$?
+  if [ "$status" -ne 0 ]; then
+    bad "$name" "prod apply failed with confirmation: $output"
+  elif ! grep -q 'planetscale-prod' "$calls" || grep -q 'planetscale-dev' "$calls"; then
+    bad "$name" "prod apply did not target planetscale-prod exclusively"
+  else
+    ok "$name"
+  fi
+}
+
 test_should_create_missing_planetscale_entry
 test_should_update_drifted_planetscale_entry
 test_should_find_planetscale_entry_on_later_page
-test_should_require_provider_write_approval
 test_should_verify_the_planetscale_provider
 test_should_reject_stale_egress_inventory
 test_should_ignore_ambient_provider_endpoint_overrides
+test_should_refuse_apply_without_explicit_dev_or_prod
+test_should_require_prod_confirmation_on_planetscale_apply
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

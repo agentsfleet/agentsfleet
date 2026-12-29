@@ -21,18 +21,17 @@ The outputs are what a terminal shows. In a shell without one, the `platform` co
 When 1Password Desktop App → Settings → Developer → Integrate with 1Password CLI is enabled, run `unset OP_SERVICE_ACCOUNT_TOKEN` first.
 Local reads then use your desktop session instead of sharing the 1,000/day Service Account cap with GitHub Actions.
 
-## Approvals required up front
+## Target environment and safety
 
-Stop and confirm with the owner before:
-- reading 1Password (`ALLOW_VAULT_READS=1`),
-- writing admin workspace secrets (`ALLOW_PLATFORM_SECRET_WRITES=1`),
-- writing models and their prices (`ALLOW_MODEL_WRITES=1`), once they have read the old and new rates,
-- publishing the app list (`ALLOW_APP_WRITES=1`),
-- wiping a database (`ALLOW_DATABASE_TEARDOWN=1` — skip step 1 if the database is already rebuilt or empty),
-- cancelling an in-progress `deploy-dev.yml` run or restarting Fly machines on `$FLY_APP`.
+Confirm `<ENV>` (`dev` or `prod`) with the owner first if they did not explicitly name it; never guess or default to `prod`.
+Invoking this skill authorizes priming for that target environment — playbook scripts require explicit `ENV=dev` or `ENV=prod` and take no `ALLOW_*` environment variables.
 
-On `dev` the approval variable is the confirmation: the teardown and both applies ask nothing, so the agent runs them once the owner approves.
-On `prod` the owner runs each in their own terminal and types the word it asks for (`PRODUCTION`, `prod`); never pipe the word in.
+Run step 1 (clean wipe) only when the owner asked for a wipe.
+When updating an existing catalogue, show model rate diffs (`ACTION=diff`) before writing prices (`ACTION=apply`).
+
+On `dev`, the teardown, admin identity replay, and both applies ask nothing, so the agent runs them directly.
+On `prod`, the owner runs those four commands in their own terminal and types the confirmation word (`PRODUCTION` or `prod`).
+Never pipe the word in.
 
 ## Before you begin: rebuild the CLI from the pulled `main`
 
@@ -116,8 +115,7 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev".
    ```
 4. Wipe the database (uses `pgvector/pgvector:1.0.0-pg19`):
    ```bash
-   ALLOW_VAULT_READS=1 ALLOW_DATABASE_TEARDOWN=1 ENV="$ENV" \
-     ./playbooks/operations/teardown/database/00_gate.sh
+   ENV="$ENV" ./playbooks/operations/teardown/database/00_gate.sh
    ```
    ```text
    ✅ database-teardown complete (env: <ENV>)
@@ -151,10 +149,10 @@ Run `agentsfleetd migrate` once on `:5432`, then follow [step 2 of infrastructur
 ### 3. Admin identity, `platform_admin_workspace_id`, and `platform-priming` API key
 
 1. Open the administrator's account and merge the platform scopes.
-   `admin_identity_replay.sh` replays the Clerk user's signed `user.created` event to the daemon without deleting the Clerk user:
+   `admin_identity_replay.sh` replays the Clerk user's signed `user.created` event to the daemon without deleting the Clerk user.
+   On `prod`, it prompts to type `prod` in a terminal before clearing `tenant_id`.
    ```bash
-   ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
-     ./playbooks/lib/admin_identity_replay.sh
+   ENV="$ENV" ./playbooks/lib/admin_identity_replay.sh
    ```
    ```text
    ✓ <ENV> administrator account opened (new account: true)
@@ -229,7 +227,7 @@ If [IP allowlisting](../../../playbooks/operations/ip_allowlisting/001_playbook.
 
 1. Read what would change in the models, and show the owner the old and new rates:
    ```bash
-   ENV="$ENV" ACTION=diff ALLOW_VAULT_READS=1 ./playbooks/operations/models/00_gate.sh
+   ENV="$ENV" ACTION=diff ./playbooks/operations/models/00_gate.sh
    ```
    ```text
    <varies> added; <varies> changed; <varies> deleted
@@ -237,14 +235,14 @@ If [IP allowlisting](../../../playbooks/operations/ip_allowlisting/001_playbook.
    ```
 2. Write them once the owner approves those rates:
    ```bash
-   ENV="$ENV" ACTION=apply ALLOW_VAULT_READS=1 ALLOW_MODEL_WRITES=1 ./playbooks/operations/models/00_gate.sh
+   ENV="$ENV" ACTION=apply ./playbooks/operations/models/00_gate.sh
    ```
    ```text
    ✅ models apply complete (env: <ENV>)
    ```
 3. Read what would change in the app list:
    ```bash
-   ENV="$ENV" ACTION=diff ALLOW_VAULT_READS=1 ./playbooks/operations/apps/00_gate.sh
+   ENV="$ENV" ACTION=diff ./playbooks/operations/apps/00_gate.sh
    ```
    ```text
    <varies> added; <varies> changed
@@ -252,15 +250,14 @@ If [IP allowlisting](../../../playbooks/operations/ip_allowlisting/001_playbook.
    ```
 4. Publish it. The daemon refuses the credentials of a Model Context Protocol (MCP) app it does not list, so this comes before the sync:
    ```bash
-   ENV="$ENV" ACTION=apply ALLOW_VAULT_READS=1 ALLOW_APP_WRITES=1 ./playbooks/operations/apps/00_gate.sh
+   ENV="$ENV" ACTION=apply ./playbooks/operations/apps/00_gate.sh
    ```
    ```text
    ✅ apps apply complete (env: <ENV>)
    ```
 5. Sync every system workspace vault bag in one command:
    ```bash
-   ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
-     ./playbooks/lib/platform_secret_sync.sh all
+   ENV="$ENV" ./playbooks/lib/platform_secret_sync.sh all
    ```
    ```text
    ✓ <varies> created in <ENV> admin workspace

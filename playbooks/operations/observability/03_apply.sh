@@ -9,7 +9,7 @@ source "$SCRIPT_DIR/lib.sh"
 env -u OBS_ASSETS_DIR bash "$SCRIPT_DIR/01_assets_check.sh"
 
 obs_select_environment
-obs_require_write_approval
+playbooks_confirm_target "$OBS_ENV" "$OBS_ENV"
 obs_open_session
 
 work_dir="$(mktemp -d)"
@@ -119,7 +119,7 @@ echo "PASS: $OBS_ENVIRONMENT Grafana dashboard $dashboard_name is current"
 done
 
 # ---------------------------------------------------------------------------
-# Alert rules. Same session, same environment, same approval — a dashboard
+# Alert rules. Same session, same environment — a dashboard
 # applied without its rules is half a deploy, and the two were never
 # separately runnable in practice.
 # ---------------------------------------------------------------------------
