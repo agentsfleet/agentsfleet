@@ -6,15 +6,6 @@ mod up;
 pub use down::{Answer, Down, HeartbeatAckResponse, UsageAckResponse};
 pub use up::Up;
 
-/// The one revision this build speaks, negotiated before the server accepts
-/// a runner session; a runner sending any other is refused at hello.
-///
-/// Active runs renew via one host-connection heartbeat (`Heartbeat` / `HeartbeatAck`),
-/// model completions stream via `UsageReport` / `UsageAck`, inbox wakeups arrive
-/// via `InboxReady`, and a saved repository base wakes its waiters via `BaseReady`.
-pub const VERSION: &str = "agentsfleet.runner.v15";
-/// Application version; independent of the negotiated HTTP version.
-pub const VERSION_HEADER: &str = "agentsfleet-runner-protocol";
 /// Which independently flow-controlled request this stream serves.
 pub const STREAM_KIND_HEADER: &str = "agentsfleet-runner-kind";
 /// Previous owner on a reconnecting control stream; current owner on secondary streams.

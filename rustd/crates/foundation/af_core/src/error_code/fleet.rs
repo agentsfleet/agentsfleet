@@ -86,7 +86,7 @@ pub const RUN_STREAM_SUPERSEDED: ErrorCode = ErrorCode::declare("UZ-RUN-021");
 /// An operator durably cancelled this run.
 pub const RUN_CANCELLED: ErrorCode = ErrorCode::declare("UZ-RUN-022");
 
-/// Runner and daemon do not speak the same application protocol.
+/// The runner rejected a stream message or the transport refused the TLS key exchange.
 pub const RUN_PROTOCOL_UNSUPPORTED: ErrorCode = ErrorCode::declare("UZ-RUN-023");
 
 /// The runner's stream ended or stopped answering; the runner reconnects on its own.

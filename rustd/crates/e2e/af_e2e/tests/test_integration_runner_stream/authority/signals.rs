@@ -194,7 +194,6 @@ pub(super) async fn opening_refused(
 
 fn opening(endpoint: &Endpoint, token: &str) -> TestResult<http::Request<Outgoing>> {
     Ok(http::Request::post(endpoint.uri().clone())
-        .header(protocol::VERSION_HEADER, protocol::VERSION)
         .header(protocol::STREAM_KIND_HEADER, StreamKind::Control.as_str())
         .header(http::header::AUTHORIZATION, format!("Bearer {token}"))
         .body(Outgoing::new(axum::body::Body::empty()))?)

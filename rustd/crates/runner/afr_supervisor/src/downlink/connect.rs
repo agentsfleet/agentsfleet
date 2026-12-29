@@ -21,10 +21,6 @@ use crate::{
     error::{self, ErrorKind},
 };
 
-/// The protocol revision this runner speaks: every assignment is a fleet's
-/// turn, carrying the fleet's name and no installed instructions.
-const SPOKEN: &str = protocol::VERSION;
-
 /// Kept: a zero interval in a welcome would fire the runner's rounds back to back.
 pub(crate) const MIN_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -148,7 +144,6 @@ impl Opening<'_> {
         body: Outgoing,
     ) -> Result<Request<Outgoing>> {
         let mut request = Request::post(self.config.endpoint.uri().clone())
-            .header(protocol::VERSION_HEADER, SPOKEN)
             .header(protocol::STREAM_KIND_HEADER, kind.as_str());
         if let Some(owner) = owner {
             request = request.header(protocol::CONNECTION_HEADER, owner.as_str());
@@ -285,14 +280,6 @@ impl Opening<'_> {
     ) -> Result<Reader<IncomingReader>> {
         if !response.status().is_success() {
             match super::refusal::read_opening_refusal(response, kind, self.deadline).await? {}
-        }
-        if response
-            .headers()
-            .get(protocol::VERSION_HEADER)
-            .and_then(|value| value.to_str().ok())
-            != Some(SPOKEN)
-        {
-            return Err(ErrorKind::StreamProtocol.into());
         }
         Ok(Reader::new(
             response.into_body().reader(),

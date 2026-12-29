@@ -16,7 +16,6 @@ use request::StreamRequest;
 
 /// Initial requests authenticate once; secondary requests must prove their existing connection binding.
 pub(super) async fn open(gateway: &Gateway, runner: Runner, request: Request) -> Result<Response> {
-    crate::stream_headers::version(request.headers())?;
     match StreamRequest::try_from(request)? {
         StreamRequest::Control(request) => {
             // Track preparation too: drain must not finish while an opening can still acquire ownership.
@@ -36,14 +35,9 @@ pub(super) async fn open(gateway: &Gateway, runner: Runner, request: Request) ->
 }
 
 /// Framing supplies its own finite message bounds; HTTP must keep both body directions open.
-/// The answer names the one revision this daemon speaks, which the runner asked for.
 fn response(body: Body) -> Result<Response> {
     Ok(http::Response::builder()
         .header(http::header::CONTENT_TYPE, "application/octet-stream")
-        .header(
-            af_wire::protocol::VERSION_HEADER,
-            af_wire::protocol::VERSION,
-        )
         .body(body)?)
 }
 

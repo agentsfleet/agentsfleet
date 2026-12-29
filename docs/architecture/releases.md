@@ -16,7 +16,8 @@ The pull request builds the Linux amd64 daemon, runner and guest agent, plus the
 After merge, the development workflow deploys those files. Production reuses them after the development checks pass.
 
 > [!IMPORTANT]
-> Upgrade the daemon and runners together. They must agree on [the runner protocol](runner_protocol.md#opening-and-protocol-version) before a runner can accept work.
+> Deploy and roll back the daemon and all runners from the same release. Indy coordinates any migration the pair needs.
+> The [runner handshake](runner_protocol.md#opening-handshake) checks messages and ownership without comparing build versions.
 
 The command-line package follows a separate path.
 The release workflow builds `@agentsfleet/cli` and publishes new versions under `next`.
@@ -83,6 +84,13 @@ That upload is the qualification the release requires.
 
 The health response and the runner report the commit the binaries were built at.
 `assemble` writes it into the release files as `build-commit`.
+
+### Verify a paired rollout
+
+The workflow deploys the daemon first. If a change affects how a runner connects, let active runs finish before the rollout.
+Update every runner before resuming work. Compare the daemon and runner build revisions with `build-commit`.
+Use `agentsfleet platform runners list` to check that the expected hosts are online.
+Send a test turn to a fleet and confirm its reply. If the rollout fails, restore both binaries from the previous release.
 
 ### What users can check
 

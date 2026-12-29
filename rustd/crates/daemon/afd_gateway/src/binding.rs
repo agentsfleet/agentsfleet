@@ -144,10 +144,6 @@ mod tests {
     /// The headers a secondary `kind` opens with, naming `connection`.
     fn secondary(kind: &'static str, connection: &str) -> TestResult<HeaderMap> {
         let mut headers = HeaderMap::new();
-        headers.insert(
-            protocol::VERSION_HEADER,
-            HeaderValue::from_static(protocol::VERSION),
-        );
         headers.insert(protocol::STREAM_KIND_HEADER, HeaderValue::from_static(kind));
         headers.insert(
             protocol::CONNECTION_HEADER,

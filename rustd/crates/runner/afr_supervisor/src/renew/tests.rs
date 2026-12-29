@@ -21,7 +21,7 @@ use tokio::time::Instant;
 
 use super::{EXPIRY_MARGIN, Renewal, USAGE_RETRY_BACKOFF};
 use crate::client::Verb;
-use crate::error::{self, ErrorKind};
+use crate::error;
 use crate::test_support::{Answer, FENCING, GRANTED_UNTIL, RUN_ID, drain, json, plane};
 
 fn clock() -> FixedClock {
@@ -40,7 +40,7 @@ fn usage_ack(recorded_through: Option<u32>) -> Answer {
 }
 
 #[tokio::test(start_paused = true)]
-async fn test_runner_self_fences_and_rejects_protocol_mismatch() {
+async fn a_stalled_renewal_self_fences_before_heartbeat_expiry() {
     let (plane, _calls) = plane(|_call| Answer::Stall);
     let run = Uuid7::parse(RUN_ID).unwrap();
     let clock = clock();
@@ -69,18 +69,6 @@ async fn test_runner_self_fences_and_rejects_protocol_mismatch() {
         started.elapsed() < HOST_HEARTBEAT_TTL,
         "local self-fence must precede daemon heartbeat expiry"
     );
-
-    let mismatch_body = br#"{"error_code":"UZ-RUN-023","detail":"unsupported protocol version"}"#;
-    let mismatch = error::refused_with_body(Verb::Open, 426, mismatch_body);
-    assert_eq!(mismatch.code(), error_code::RUN_PROTOCOL_UNSUPPORTED);
-    assert!(
-        !mismatch.is_retryable(),
-        "protocol version mismatch must refuse without retry"
-    );
-    assert!(matches!(
-        mismatch.kind(),
-        ErrorKind::Refused { status: 426, .. }
-    ));
 }
 
 #[tokio::test(start_paused = true)]

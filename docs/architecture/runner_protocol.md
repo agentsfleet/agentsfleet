@@ -7,8 +7,8 @@ executable: false
 
 # Runner stream protocol
 
-**Upgrade the daemon and runners together.** Both must use [`agentsfleet.runner.v15`](../../rustd/crates/protocol/af_wire/src/protocol/mod.rs).
-A version mismatch stops the [handshake](#opening-and-protocol-version) before the runner receives any work.
+[Deploy the daemon and runners from the same release](releases.md#verify-a-paired-rollout).
+The [handshake](#opening-handshake) authenticates the runner and establishes which connection owns its work.
 
 ## What it is
 
@@ -88,17 +88,18 @@ Each stream kind draws on its own memory pool, split evenly between sending and 
 
 For [`UZ-RUN-032`](../../rustd/crates/daemon/afd_gateway/src/connection/unframed.rs), check the size of the assignment. If the run exceeds the frame limit, the daemon fails the turn with `frame_too_large` before sending it.
 
-### Opening and protocol version
+### Opening handshake
 
-The runner opens with `Hello`, optionally carrying its prior `connection_id` within the 7-second `STREAM_RECOVERY_BUDGET`. It lists the attempts it still holds and its idle worker count.
+The runner opens the control stream with its bearer token and `agentsfleet-runner-kind: control`.
+The `Hello` frame lists the attempts the runner still holds. It starts with zero credits.
 
 The daemon proposes a connection identifier in `Prepared`, and the runner replies with `Confirm`.
 Once the daemon records ownership, `Welcome` carries the confirmed `connection_id`, initial `heartbeat_expires_at`, heartbeat interval and frame limits.
 The runner receives host policy in `Down::Policy` and heartbeat replies.
 
-For `UZ-RUN-023`, compare `af_wire::protocol::VERSION` on the runner and daemon.
-The version in the `agentsfleet-runner-protocol` header identifies the application protocol.
-Switching between HTTP/3 and HTTP/2 cannot fix a mismatch.
+Work, reports and progress each open on that same connection. Each stream sends its kind and the confirmed connection ID without a bearer token.
+The [gateway](../../rustd/crates/daemon/afd_gateway/src/stream_headers.rs) rejects missing or repeated stream kinds before assigning work.
+The [runner](../../rustd/crates/runner/afr_supervisor/src/downlink/connect.rs) rejects a reply that arrives out of order or names the wrong connection.
 
 ### Host-connection heartbeat and streaming usage
 
@@ -141,8 +142,8 @@ Check `agentsfleet_connection_reaps_total` for these recoveries.
 
 ### Reconnect, ownership and drain
 
-After a short outage, the runner includes its existing `connection_id` in `Hello`.
-If it reconnects within the [recovery budget](#host-connection-heartbeat-and-streaming-usage), the daemon reuses the connection record.
+After a short outage, the runner sends its existing connection ID in both the `agentsfleet-runner-connection` header and the `Hello` frame.
+If it reconnects within the [7-second recovery budget](#host-connection-heartbeat-and-streaming-usage), the daemon reuses the connection record.
 Active attempts keep their owner.
 
 A clean restart omits `connection_id`.
@@ -233,7 +234,7 @@ After an HTTP `502` or `503` extraction failure, check for both `UZ-WEB-009` and
 | [UZ-RUN-009](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-009) | An operator revoked or deleted the runner | Register the host again to return it to service |
 | [UZ-RUN-021](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-021) | A newer connection owns the runner | Stop the duplicate process; run one process per token |
 | [UZ-RUN-022](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-022) | The fleet was archived or deleted | Stop the run and report its final result |
-| [UZ-RUN-023](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-023) | Runner and daemon speak different protocol versions | Deploy the runner and daemon from one release |
+| [UZ-RUN-023](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-023) | The runner rejected a stream message or the transport rejected the TLS key exchange | Check the failing frame or the negotiated key exchange, then confirm both binaries came from the same release |
 | [UZ-RUN-024](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-024) | The stream ended or stopped answering | None; the runner reconnects. If it repeats, check UDP and TCP reach to the stream URL |
 | [UZ-RUN-032](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-032) | A run's payload exceeds the frame | The daemon fails the turn at assignment without retrying |
 | [UZ-RUN-035](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-035) | An operator cordoned or drained the runner | The runner keeps reconnecting. An operator can [lift the cordon or drain](runner_fleet.md#runner-state). |

@@ -78,34 +78,24 @@ impl Routed {
     }
 }
 
-/// Refuse older revisions and an unknown future version at hello, before
-/// the runner can acquire a connection or receive a run.
 #[tokio::test]
-async fn a_runner_on_another_protocol_version_is_refused() {
+async fn an_unknown_stream_kind_cannot_claim_a_runner() {
     let enrolled = Routed::create().await;
     let router = enrolled.services().router();
-    for version in [
-        "agentsfleet.runner.v2",
-        "agentsfleet.runner.v3",
-        "agentsfleet.runner.v8",
-        "agentsfleet.runner.v9",
-        "agentsfleet.runner.v10",
-        "agentsfleet.runner.v11",
-        "agentsfleet.runner.v12",
-        "agentsfleet.runner.v13",
-        "agentsfleet.runner.v14",
-        "agentsfleet.runner.v16",
-    ] {
-        let response = Session::opening(&router, &enrolled.token, version).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{version}");
-        let document = harness::json_body(response).await;
-        assert_eq!(
-            document.get("error_code"),
-            Some(&json!(error_code::RUN_PROTOCOL_UNSUPPORTED.as_str())),
-            "{version}"
-        );
-    }
-    assert_eq!(error_code::RUN_PROTOCOL_UNSUPPORTED.as_str(), "UZ-RUN-023");
+    let response = Session::opening(&router, &enrolled.token, "unknown").await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let document = harness::json_body(response).await;
+    assert_eq!(
+        document.get("error_code"),
+        Some(&json!(error_code::INVALID_REQUEST.as_str())),
+    );
+    assert!(
+        document
+            .get("detail")
+            .and_then(|value| value.as_str())
+            .is_some_and(|detail| detail.contains("stream kind")),
+        "the refusal must identify the invalid stream kind"
+    );
     let mut connection = enrolled
         .fixture
         .database
@@ -120,7 +110,7 @@ async fn a_runner_on_another_protocol_version_is_refused() {
             .expect("the refused opening leaves the enrolled record readable");
     assert!(
         owner.is_none(),
-        "an unsupported protocol cannot acquire ownership"
+        "an unknown stream kind cannot acquire ownership"
     );
     let assigned: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE runner_id=$1")
         .bind(&enrolled.runner)
@@ -142,7 +132,12 @@ async fn a_stream_past_the_ceiling_is_refused_with_retry() {
         .with_stream_capacity(bus.clone(), 1)
         .router();
     let body = stream_fixture::open_stream(&router, &enrolled.fixture).await;
-    let response = Session::opening(&router, &enrolled.token, af_wire::protocol::VERSION).await;
+    let response = Session::opening(
+        &router,
+        &enrolled.token,
+        af_wire::protocol::StreamKind::Control.as_str(),
+    )
+    .await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let retry = response
         .headers()
