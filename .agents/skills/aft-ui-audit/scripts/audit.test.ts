@@ -33,6 +33,7 @@ test("every recorded example is reached once, and every shipped tool has one", (
     expect(select(current, fleet.name)).toEqual(current.cases.filter((c) => c.home === fleet.home));
     expect(() => select(current, fleet.name + " ")).toThrow("No exact");
   }
+  expect(select(current, "Background tasks", "#task-replies").map((c) => c.home)).toEqual(["task-replies"]);
   expect(select(current, undefined, "#tool-file_read")).toHaveLength(1);
   expect(() => select(current, undefined, "tool-FILE_READ")).toThrow("No exact");
 });

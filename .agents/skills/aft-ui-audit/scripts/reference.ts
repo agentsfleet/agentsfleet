@@ -253,6 +253,7 @@ export function sample(body: Locator, c: Placement) {
     return body.getByRole("region", {name: "Question for you"});
   }
   if (c.route === "linkwarden-restore") return body.locator("#test-call");
+  if (c.route === "task-replies") return body.locator("#outreach-update");
   if (c.route === "linkwarden-tools") return body.locator("#tool-reference");
   if (c.route === "scheduled") return body.page().locator(".wake-strip").first();
   if (c.route === "failure") return body.locator(".review-failure").first();

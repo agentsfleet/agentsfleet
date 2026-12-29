@@ -6,6 +6,12 @@
     "exercise": "Use a disposable checkpointed PR task. Compare the restored file digest list, resume the same task and inspect the recorded check and Summary."
   },
   {
+    "route": "task-replies",
+    "name": "Background tasks",
+    "expected": "I verified both bookings.",
+    "exercise": "Choose Reply to task on the booking update. Send one instruction and then an ordinary chat message. Only the instruction should carry the task name."
+  },
+  {
     "route": "linkwarden-question",
     "name": "Restore decision",
     "expected": "Should saved titles keep their punctuation",

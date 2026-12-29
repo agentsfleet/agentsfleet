@@ -101,6 +101,7 @@ The approved design may add rows. Update this table before the first edit.
 | `cli/src/**`, `cli/test/**` | EDIT, with the owner's approval | §3: the command, and clearer help for `agentsfleet mcp` |
 | `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, `docs/architecture/web_app.md`, `docs/architecture/config_reference.md` | EDIT | §2: consent serves more than the CLI |
 | `.agents/skills/aft-ui-audit/**` | EDIT | §4: the audit covers the new pages |
+| `tests/fixtures/fleets/hitl/conversations.json`, `tests/fixtures/fleets/hitl/scenarios.json` | EDIT | §4: keep the Background tasks example in the shared fixture inventory and audit it once under its own fleet |
 | `.github/workflows/deploy-dev-verify.yml` | EDIT, approved | §5: the check after a deploy |
 | `playbooks/operations/mcp_server/001_playbook.md`, `playbooks/founding/07_deploy_prod/001_playbook.md` | EDIT, only where a step proves wrong | §5 |
 | `README.md` | EDIT | §1: sign up from the quick start and copy the AI app prompt |
