@@ -9,9 +9,14 @@ pub(super) fn response_reader(
     stop: &CancellationToken,
 ) -> Reader<IncomingReader> {
     assert!(response.status().is_success());
+    assert!(
+        !response
+            .headers()
+            .contains_key("agentsfleet-runner-protocol")
+    );
     assert_eq!(
-        response.headers()[protocol::VERSION_HEADER],
-        protocol::VERSION
+        response.headers()[axum::http::header::CONTENT_TYPE],
+        "application/octet-stream"
     );
     Reader::new(
         response.into_body().reader(),
@@ -42,7 +47,6 @@ pub(super) async fn control_hello(
 ) -> Pipe {
     let (mut writer, body) = Outgoing::pipe();
     let mut builder = Request::post(endpoint.uri().clone())
-        .header(protocol::VERSION_HEADER, protocol::VERSION)
         .header(protocol::STREAM_KIND_HEADER, StreamKind::Control.as_str())
         .header("authorization", format!("Bearer {token}"));
     if let Some(prev) = previous_connection_id {
@@ -116,7 +120,6 @@ pub(super) async fn secondary(
     for kind in [StreamKind::Work, StreamKind::Reports, StreamKind::Progress] {
         let (writer, body) = Outgoing::pipe();
         let request = Request::post(endpoint.uri().clone())
-            .header(protocol::VERSION_HEADER, protocol::VERSION)
             .header(protocol::STREAM_KIND_HEADER, kind.as_str())
             .header(protocol::CONNECTION_HEADER, owner)
             .body(body)

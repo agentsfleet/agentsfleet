@@ -12,18 +12,12 @@ import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 
 const COPY_LABEL = "Connect your AI agent";
-const COPY_FAILURE = "Couldn’t copy. Select the text and copy it yourself.";
+const COPY_FAILURE = "Couldn’t copy. Select the text below.";
 
 export default function SetupControls({resource, inline}: {
   resource: string; inline?: boolean;
 }) {
-  if (inline) return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body-sm">
-    <span>Ask a fleet from your AI app</span>
-    <div className="flex flex-wrap items-center gap-x-4">
-      <SetupAction resource={resource} inline />
-      <SetupAction resource={resource} inline manual />
-    </div>
-  </div>;
+  if (inline) return <SetupAction resource={resource} inline />;
   return <div className="@container/setup">
     <SetupAction resource={resource} />
   </div>;
@@ -63,11 +57,11 @@ function useSetupCopy() {
   return {status, clearStatus, copy};
 }
 
-function SetupAction({resource, inline, manual = false}: {
-  resource: string; inline?: boolean; manual?: boolean;
+function SetupAction({resource, inline = false}: {
+  resource: string; inline?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [details, setDetails] = useState(manual);
+  const [details, setDetails] = useState(inline);
   const {status, clearStatus, copy} = useSetupCopy();
   const [app, setApp] = useState<typeof AI_APPS[number]>(AI_APPS[0]);
   const prompt = `${SETUP_PROMPT} Use only this deployment’s MCP server: ${resource}`;
@@ -76,17 +70,17 @@ function SetupAction({resource, inline, manual = false}: {
 
   const trigger = <PopoverTrigger asChild>
     <Button type="button" variant={inline ? "link" : "outline"}
-      aria-label={manual ? "Manual setup" : inline ? "Copy setup prompt" : `Copy prompt — ${COPY_LABEL}`}
+      aria-label={inline ? undefined : `Copy prompt — ${COPY_LABEL}`}
       className={inline ? "ph-no-capture px-0 text-label" :
         "ph-no-capture min-h-11 w-full gap-0 rounded-full border-transparent bg-transparent px-0 py-0 text-label @min-[176px]/setup:justify-between @min-[176px]/setup:border-border @min-[176px]/setup:bg-card @min-[176px]/setup:pr-3 @min-[176px]/setup:pl-1.5"}
       onClick={() => {
         if (open) return;
-        setDetails(manual);
+        setDetails(inline);
         setApp(AI_APPS[0]);
-        if (manual) clearStatus();
-        else void copy(prompt, "other", "Setup prompt copied — paste into your agent");
+        if (inline) clearStatus();
+        else void copy(prompt, "other", "Copied. Paste into your AI app.");
       }}>
-      {inline ? (manual ? "Manual setup" : "Copy setup prompt") : <SidebarAction />}
+      {inline ? "Connect your AI app" : <SidebarAction />}
     </Button>
   </PopoverTrigger>;
 
@@ -102,7 +96,7 @@ function SetupAction({resource, inline, manual = false}: {
         <p className="leading-relaxed text-muted-foreground">{app.hint}</p>
       </>}
       <CopyStatus status={status} />
-      <code className="select-all rounded-lg border border-border bg-muted p-3 font-mono text-label leading-relaxed wrap-anywhere">{value}</code>
+      <SetupPreview value={value} reveal={details || status === COPY_FAILURE} />
       {details ? <Button type="button" onClick={() => void copy(value, app.id, "Copied")}>
         <CopyIcon aria-hidden="true" />{label}
       </Button> : <Button type="button" variant="outline" onClick={() => {setDetails(true); clearStatus();}}>
@@ -110,6 +104,18 @@ function SetupAction({resource, inline, manual = false}: {
       </Button>}
     </PopoverContent>
   </Popover>;
+}
+
+function SetupPreview({value, reveal}: {value: string; reveal: boolean}) {
+  const preview = <code className="block select-all rounded-lg border border-border bg-muted p-3 font-mono text-label leading-relaxed wrap-anywhere">{value}</code>;
+  if (reveal) return preview;
+  return <details className="group/prompt min-w-0">
+    <summary className="cursor-pointer rounded-md text-label font-medium text-muted-foreground hover:text-foreground">
+      <span className="group-open/prompt:hidden">Show prompt</span>
+      <span className="hidden group-open/prompt:inline">Hide prompt</span>
+    </summary>
+    <div className="mt-3">{preview}</div>
+  </details>;
 }
 
 function CopyStatus({status}: {status: string}) {

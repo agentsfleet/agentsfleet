@@ -125,7 +125,7 @@ pub(super) const FLEET: &[Problem] = &[
         code: error_code::RUN_PROTOCOL_UNSUPPORTED,
         status: 400,
         title: "Runner protocol unsupported",
-        hint: "Upgrade the runner and daemon together so they use the same runner protocol.",
+        hint: "Check the runner logs for an invalid stream message or a refused TLS key exchange. Deploy the daemon and runners together.",
         user_message: None,
     },
     Problem {

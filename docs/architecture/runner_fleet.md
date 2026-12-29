@@ -93,7 +93,7 @@ Labels guide placement and grant no access. A platform administrator can cordon,
 The daemon stores the sandbox tier, network policy, registry allowlist, worker count and durable-task switch on the runner row.
 An operator can change them with `agentsfleet platform runners update --policy`.
 
-The daemon sends the updated policy over the [runner connection](runner_protocol.md#opening-and-protocol-version).
+The daemon sends the updated policy over the [runner connection](runner_protocol.md#opening-handshake).
 Heartbeat replies also include the current policy.
 
 At startup, the runner checks its Linux control groups (cgroups), `/dev/kvm`, the toolbox filesystem and outbound network controls. Every heartbeat sends a [capability report](../../rustd/crates/protocol/af_wire/src/runner/capability.rs) with `engine: firecracker` and `isolation: hardware_vm`. Until the first report, the daemon [sets `degraded_reason`](../../rustd/crates/daemon/afd_runner/src/reconcile.rs).

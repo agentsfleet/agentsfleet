@@ -68,12 +68,8 @@ async fn an_invalid_runner_credential_stops_after_one_native_opening() -> Proof 
 }
 
 #[tokio::test]
-async fn an_unsupported_protocol_stops_after_one_native_opening() -> Proof {
-    refused(
-        StatusCode::BAD_REQUEST,
-        error_code::RUN_PROTOCOL_UNSUPPORTED,
-    )
-    .await
+async fn an_invalid_stream_request_stops_after_one_native_opening() -> Proof {
+    refused(StatusCode::BAD_REQUEST, error_code::INVALID_REQUEST).await
 }
 
 async fn refused(status: StatusCode, code: ErrorCode) -> Proof {

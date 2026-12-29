@@ -59,16 +59,15 @@ impl Session {
     }
 
     /// Opening refusals must arrive even when the runner has sent no hello.
-    pub(crate) async fn opening(router: &Router, bearer: &str, version: &str) -> Response {
+    pub(crate) async fn opening(router: &Router, bearer: &str, kind: &str) -> Response {
         let session = Self::new();
         Self::open_stream(
             &session.context,
             router,
-            StreamKind::Control,
+            kind,
             Some(bearer),
             None,
             Body::empty(),
-            version,
         )
         .await
     }
@@ -91,11 +90,10 @@ impl Session {
         let response = Self::open_stream(
             &self.context,
             router,
-            StreamKind::Control,
+            StreamKind::Control.as_str(),
             bearer,
             None,
             Body::new(body),
-            protocol::VERSION,
         )
         .await;
         if response.status() != http::StatusCode::OK {
@@ -144,11 +142,10 @@ impl Session {
             let response = Self::open_stream(
                 &self.context,
                 router,
-                kind,
+                kind.as_str(),
                 None,
                 Some(owner),
                 Body::new(body),
-                protocol::VERSION,
             )
             .await;
             assert_eq!(
@@ -166,18 +163,16 @@ impl Session {
     async fn open_stream(
         context: &Arc<afd_gateway::ConnectionContext>,
         router: &Router,
-        kind: StreamKind,
+        kind: &str,
         bearer: Option<&str>,
         owner: Option<&str>,
         body: Body,
-        version: &str,
     ) -> Response {
         let mut request = http::Request::builder()
             .method(http::Method::POST)
             .version(http::Version::HTTP_2)
             .uri(af_wire::paths::RUNNER_STREAM)
-            .header(protocol::VERSION_HEADER, version)
-            .header(protocol::STREAM_KIND_HEADER, kind.as_str());
+            .header(protocol::STREAM_KIND_HEADER, kind);
         if let Some(token) = bearer {
             request = request.header(http::header::AUTHORIZATION, format!("Bearer {token}"));
         }

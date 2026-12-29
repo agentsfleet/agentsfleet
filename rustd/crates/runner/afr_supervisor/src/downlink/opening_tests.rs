@@ -1,6 +1,4 @@
-//! An opening the daemon answers out of turn, unversioned or unavailable never
-//! becomes a session: each refusal names why, and only a busy daemon is
-//! worth another attempt.
+//! Only a valid opening starts a session. A busy daemon can retry later.
 
 #![expect(clippy::unwrap_used, reason = "native test fixtures fail loudly")]
 
@@ -9,7 +7,7 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 use af_stream::{
     Budget, Connection, Incoming, Listener, Outgoing, Reader, Transport, test_util::IdentityFixture,
 };
-use af_wire::protocol::{self, StreamKind};
+use af_wire::protocol::StreamKind;
 use http::{Request, Response, StatusCode};
 use serde_json::{Value, json};
 use tokio::{io::DuplexStream, time::Instant};
@@ -37,8 +35,6 @@ enum Script {
     Status(u16),
     /// Answers the opening with this status and a body that never arrives.
     Stalls(u16),
-    /// Answers 200 without naming the protocol version it speaks.
-    Unversioned,
     /// Answers the hello with something other than a preparation.
     NotPrepared,
     /// Prepares under another request's identifier.
@@ -123,6 +119,18 @@ impl Drop for Daemon {
 }
 
 fn open(script: Script, request: Request<Incoming>, stop: CancellationToken) -> Response<Outgoing> {
+    let kind = request.headers()[af_wire::protocol::STREAM_KIND_HEADER]
+        .to_str()
+        .unwrap();
+    assert!(
+        StreamKind::parse(kind).is_some(),
+        "unknown stream kind {kind}"
+    );
+    assert!(
+        !request
+            .headers()
+            .contains_key("agentsfleet-runner-protocol")
+    );
     let (writer, body) = Outgoing::pipe();
     if let Script::Stalls(status) = script {
         // Held open until the daemon stops, so the body never ends.
@@ -146,14 +154,7 @@ fn open(script: Script, request: Request<Incoming>, stop: CancellationToken) -> 
         return response;
     }
     tokio::spawn(converse(script, request.into_body(), writer, stop));
-    let mut response = Response::new(body);
-    if !matches!(script, Script::Unversioned) {
-        response.headers_mut().insert(
-            protocol::VERSION_HEADER,
-            http::HeaderValue::from_static(protocol::VERSION),
-        );
-    }
-    response
+    Response::new(body)
 }
 
 /// Reads each control frame and answers it as `script` says.
@@ -277,12 +278,8 @@ async fn a_daemon_too_busy_to_open_a_stream_is_worth_another_attempt() -> Proof 
 }
 
 #[tokio::test]
-async fn an_opening_answered_out_of_turn_or_unversioned_is_a_protocol_refusal() -> Proof {
-    for script in [
-        Script::Unversioned,
-        Script::NotPrepared,
-        Script::PreparedOutOfTurn,
-    ] {
+async fn an_opening_answered_out_of_turn_is_a_protocol_refusal() -> Proof {
+    for script in [Script::NotPrepared, Script::PreparedOutOfTurn] {
         let (failure, resume) = refusal(script).await?;
 
         assert!(

@@ -70,12 +70,17 @@ it("the setup event carries only the app", async () => {
     const basic = view();
     fireEvent.click(await screen.findByRole("button", {name: "Copy prompt — Connect your AI agent"}));
     expect(await screen.findByText(/Couldn’t copy/)).toBeTruthy();
-    expect(screen.getByText(prompt)).toBeTruthy();
+    expect(screen.getByText(prompt).closest("details")).toBeNull();
     expect(captureProductEvent).not.toHaveBeenCalled();
     basic.unmount();
     view();
     fireEvent.click(await screen.findByRole("button", {name: "Copy prompt — Connect your AI agent"}));
-    expect(await screen.findByText(/Setup prompt copied/)).toBeTruthy();
+    expect(await screen.findByText("Copied. Paste into your AI app.")).toBeTruthy();
+    const summary = screen.getByText("Show prompt");
+    expect(summary.closest("details")?.open).toBe(false);
+    fireEvent.click(summary);
+    expect(summary.closest("details")?.open).toBe(true);
+    expect(screen.getByText(prompt)).toBeTruthy();
     expect(write).toHaveBeenLastCalledWith(prompt);
     expect(captureProductEvent).toHaveBeenCalledWith("ai_app_setup_used", {app: "other"});
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Manual setup"}));
@@ -92,7 +97,7 @@ it("the setup event carries only the app", async () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(write).toHaveBeenCalledTimes(4);
     expect(captureProductEvent).toHaveBeenCalledTimes(3);
-    fireEvent.click(screen.getByRole("button", {name: "Manual setup"}));
+    fireEvent.click(screen.getByRole("button", {name: "Connect your AI app"}));
     expect(screen.getByText(resource)).toBeTruthy();
   } finally {
     if (original) Object.defineProperty(navigator, "clipboard", original);
@@ -107,7 +112,7 @@ it.each(["success", "failure"])("discards a delayed copy %s after switching apps
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({resource})));
   try {
     view();
-    fireEvent.click(await screen.findByRole("button", {name: "Manual setup"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Connect your AI app"}));
     const delayed = Promise.withResolvers<void>();
     write.mockReturnValueOnce(delayed.promise);
     fireEvent.click(screen.getByRole("button", {name: "Claude Code"}));

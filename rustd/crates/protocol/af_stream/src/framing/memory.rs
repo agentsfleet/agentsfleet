@@ -1,4 +1,4 @@
-//! Validated deployment limits; wire frame limits remain fixed by the protocol version.
+//! Operators set buffer budgets. The shared wire types set the maximum frame sizes.
 
 use af_core::env::EnvSource;
 use af_wire::protocol::{CONTROL_MESSAGE_BYTES_MAX, MESSAGE_BYTES_MAX};

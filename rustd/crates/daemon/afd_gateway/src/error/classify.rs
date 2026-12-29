@@ -27,7 +27,6 @@ impl Error {
     pub fn code(&self) -> ErrorCode {
         match self.kind() {
             ErrorKind::Authority { refusal } => refusal.code(),
-            ErrorKind::UnsupportedVersion => error_code::RUN_PROTOCOL_UNSUPPORTED,
             ErrorKind::Identifier { .. } | ErrorKind::ConnectionIdentifier { .. } => {
                 error_code::UUIDV7_INVALID_ID_SHAPE
             }
@@ -64,7 +63,7 @@ impl Error {
     pub fn detail(&self) -> Cow<'static, str> {
         match self.kind() {
             ErrorKind::MissingHeader { .. } | ErrorKind::RepeatedHeader { .. }
-            | ErrorKind::HeaderEncoding { .. } | ErrorKind::UnsupportedVersion
+            | ErrorKind::HeaderEncoding { .. }
             | ErrorKind::UnknownStream | ErrorKind::ControlBearerMissing
             | ErrorKind::UnexpectedBearer | ErrorKind::ConnectionIdentifier { .. } => self.kind().to_string().into(),
             ErrorKind::Protocol | ErrorKind::Conversion { .. } => "The message is not valid for this stream or connection state.".into(),
@@ -98,7 +97,6 @@ impl Error {
             ErrorKind::Authority { refusal } => *refusal == Refusal::Paused,
             ErrorKind::Protocol
             | ErrorKind::Conversion { .. }
-            | ErrorKind::UnsupportedVersion
             | ErrorKind::MissingHeader { .. }
             | ErrorKind::RepeatedHeader { .. }
             | ErrorKind::HeaderEncoding { .. }
@@ -141,7 +139,6 @@ impl Error {
     #[must_use]
     pub fn reason(&self) -> &'static str {
         match self.kind() {
-            ErrorKind::UnsupportedVersion => "protocol_version",
             ErrorKind::MissingHeader { .. }
             | ErrorKind::RepeatedHeader { .. }
             | ErrorKind::HeaderEncoding { .. }

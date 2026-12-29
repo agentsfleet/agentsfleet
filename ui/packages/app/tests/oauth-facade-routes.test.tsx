@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { mocks } from "./oauth-facade-fixture";
+import OAuthLayout from "@/app/oauth/layout";
 import OAuthConsentPage from "@/app/oauth/consent/page";
 import OAuthDevicePage from "@/app/oauth/device/page";
 
@@ -32,12 +33,12 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
       ],
     };
 
-    const { container } = render(<OAuthConsentPage />);
+    const { container } = render(<OAuthConsentPage />, {wrapper: OAuthLayout});
     expect(screen.getByText("Authorize agentsfleet CLI")).toBeTruthy();
     expect(screen.getByText("indy@agentsfleet.net")).toBeTruthy();
     expect(screen.getByText("openid")).toBeTruthy();
     expect(screen.getByText("email", {exact: true})).toBeTruthy();
-    expect(screen.getByText("Verify your identity")).toBeTruthy();
+    expect(screen.getByText("Confirm your identity")).toBeTruthy();
     expect(screen.getByText("Access goes to a program on this computer.")).toBeTruthy();
     expect(screen.queryByText(/127\.0\.0\.1/)).toBeNull();
 
@@ -72,7 +73,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
 
   it("refuses incomplete /oauth/consent requests cleanly without redirecting", () => {
     mocks.searchParams = new URLSearchParams({ client_id: "Ky3rjdwV1MnwI7wU" });
-    const { rerender } = render(<OAuthConsentPage />);
+    const { rerender } = render(<OAuthConsentPage />, {wrapper: OAuthLayout});
     expect(screen.getByText("Authorization request incomplete")).toBeTruthy();
 
     mocks.searchParams = new URLSearchParams({ redirect_uri: "http://127.0.0.1:43210/callback" });
@@ -89,7 +90,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
       redirectDomain: "example.org",
       scopes: ["fleet:read", "fleet:write"].map(scope => ({scope, description: "Vendor text", requiresConsent: true})),
     };
-    const {rerender, container} = render(<OAuthConsentPage />);
+    const {rerender, container} = render(<OAuthConsentPage />, {wrapper: OAuthLayout});
     expect(screen.getByText("Identified by claude.ai")).toBeTruthy();
     expect(screen.getByText("Authorize Claude")).toBeTruthy();
     expect(screen.getByText("See your fleets and their conversations")).toBeTruthy();
@@ -123,7 +124,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
         { scope: "docs:index", description: null, requiresConsent: true },
       ],
     };
-    const {rerender} = render(<OAuthConsentPage />);
+    const {rerender} = render(<OAuthConsentPage />, {wrapper: OAuthLayout});
     expect(screen.getByText("Access goes to this address.")).toBeTruthy();
     expect(screen.getByText("docs.example.test")).toBeTruthy();
     expect(screen.getByText("docs:read")).toBeTruthy();
@@ -142,7 +143,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
 
   it("covers /oauth/consent loading, signed-out, error, and fallback branches", () => {
     mocks.auth = { isLoaded: false, isSignedIn: false };
-    const { rerender, container } = render(<OAuthConsentPage />);
+    const { rerender, container } = render(<OAuthConsentPage />, {wrapper: OAuthLayout});
     expect(container.querySelector("form")).toBeNull();
 
     mocks.auth = { isLoaded: true, isSignedIn: false };
@@ -176,7 +177,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
     };
     rerender(<OAuthConsentPage />);
     expect(screen.getByText("Authorize Unknown app")).toBeTruthy();
-    expect(screen.getByText("Continue only if you started this sign-in.")).toBeTruthy();
+    expect(screen.getByText("If you didn’t start this sign-in, choose Deny.")).toBeTruthy();
     expect(screen.queryByText("127.0.0.1")).toBeNull();
     expect(screen.getByText("openid")).toBeTruthy();
     expect(container.querySelector('input[name="scope"]')?.getAttribute("value")).toBe("openid");
@@ -211,7 +212,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
 
   it("handles /oauth/device loading, signed-out, empty submit, lookup errors, and consumed reset", async () => {
     mocks.auth = { isLoaded: false, isSignedIn: false };
-    const { rerender, container } = render(<OAuthDevicePage />);
+    const { rerender, container } = render(<OAuthDevicePage />, {wrapper: OAuthLayout});
     expect(container.querySelector("form")).toBeNull();
 
     mocks.auth = { isLoaded: true, isSignedIn: false };
@@ -284,13 +285,14 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
       scopes: ["openid", "profile", "email", "offline_access"].map(scope => ({scope, description: null, requiresConsent: true})),
     };
 
-    const { rerender } = render(<OAuthDevicePage />);
+    const { rerender } = render(<OAuthDevicePage />, {wrapper: OAuthLayout});
     await waitFor(() => {
       expect(mocks.device.lookup).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" });
     });
     expect(screen.getByText("Authorize Unknown app")).toBeTruthy();
     expect(screen.getByText("ABCD-EFGH").tagName).toBe("CODE");
     expect(screen.getByText("Make sure this matches the code in your terminal.")).toBeTruthy();
+    expect(screen.getByText("If you didn’t start this sign-in, choose Deny.")).toBeTruthy();
     expect(screen.getAllByRole("listitem").map(item => item.querySelector("code")?.textContent))
       .toEqual(["openid", "profile", "email", "offline_access"]);
     expect(screen.getByText("Stay signed in until you disconnect")).toBeTruthy();
@@ -334,7 +336,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
 
   it("ignores approval clicks when /oauth/device code is empty", () => {
     mocks.device.data = { oauthApplicationName: "agentsfleet CLI", status: "pending", scopes: [] };
-    render(<OAuthDevicePage />);
+    render(<OAuthDevicePage />, {wrapper: OAuthLayout});
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     expect(mocks.device.approve).not.toHaveBeenCalled();
   });

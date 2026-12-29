@@ -159,9 +159,11 @@ The `daemon` shard runs `test_integration_bus_exclusive` separately, one test at
 
 ### The wire
 
-For a runner protocol change, check the shared types in `af_wire` and test both sides of the [handshake](runner_protocol.md#opening-and-protocol-version).
-The daemon must accept the current version and reject older and newer versions.
-The [runner opening tests](../../rustd/crates/daemon/afd_api/tests/runner_plane/native_opening.rs) check that a version mismatch leaves the runner without work.
+For a runner protocol change, check the shared types in `af_wire` and test both sides of the [handshake](runner_protocol.md#opening-handshake).
+The [native stream tests](../../rustd/crates/e2e/af_e2e/tests/test_integration_runner_stream/raw/opening.rs) open all four streams with only the credential, kind and connection metadata.
+
+The [daemon tests](../../rustd/crates/daemon/afd_api/tests/runner_plane/native_opening.rs) verify that an unknown stream kind cannot claim ownership or receive work.
+The [runner tests](../../rustd/crates/runner/afr_supervisor/src/downlink/opening_tests.rs) reject replies that arrive out of order.
 
 For an HTTP change, check `public/openapi.json`. The tests in `afd_api/tests/` compare the daemon's OpenAPI document with its routes. Start with `openapi_contract.rs` and `openapi_coverage.rs`.
 

@@ -12,7 +12,7 @@ export default function Fleets({ signup = DEFAULT_WAITLIST_URL }: { signup?: str
       <header className="guide-intro">
         <img src="/illustrations/guffy.webp" width="100" height="100" alt="" />
         <DisplayXL>Talk to your fleet from your AI app</DisplayXL>
-        <p className="lead">Paste the prompt into your AI app. Sign in, choose a fleet and get its first reply.</p>
+        <p className="lead">Paste this prompt into Claude, ChatGPT or another AI app. Sign in and choose a fleet.</p>
         <div className="setup-prompt">
           <AiAppMarks />
           <p>{SETUP_PROMPT}</p>
@@ -21,38 +21,36 @@ export default function Fleets({ signup = DEFAULT_WAITLIST_URL }: { signup?: str
       </header>
       <div className="guide-body">
         <ManualSetup />
+        <section id="handoff" aria-labelledby="handoff-title">
+          <DisplayLG id="handoff-title">Check your first reply</DisplayLG>
+          <p>
+            Before you approve access, check the app name, the domain and the permissions.
+            If you didn’t start the request, choose Deny.
+          </p>
+          <p>
+            Choose a fleet in your app. Open that fleet in the dashboard and look for the same question and reply.
+            If the question is already there, wait for the answer before sending it again.{" "}
+            <a href="https://docs.agentsfleet.net/ai-apps">Setup guide</a>
+          </p>
+          <p>
+            Need a fleet?{" "}
+            <a href={signup} data-source="agent_guide_signup" target="_blank" rel="noopener noreferrer">{SIGNUP_LABEL}</a>{" "}
+            and <a href="https://docs.agentsfleet.net/quickstart">create your first fleet</a>.
+          </p>
+        </section>
         <TerminalSetup />
-        <WorkspaceGuide signup={signup} />
+        <WorkspaceGuide />
       </div>
     </>
   );
 }
 
-function WorkspaceGuide({signup}: {signup: string}) {
+function WorkspaceGuide() {
   return (
     <>
-      <section>
-        <DisplayLG>Building your own integration?</DisplayLG>
-        <p>The workspace API below uses separate credentials. Keep them out of chats and MCP settings.</p>
-        <p>
-          Need a workspace? Ask your teammate to open{" "}
-          <a href={signup} data-source="agent_guide_signup" target="_blank" rel="noopener noreferrer">{SIGNUP_LABEL}</a>{" "}
-          to request access. Once you have access, create a fleet and start with a task that needs no connected apps.
-        </p>
-      </section>
-      <section id="handoff" aria-labelledby="handoff-title">
-        <DisplayLG id="handoff-title">When to use a fleet</DisplayLG>
-        <p>
-          Choose a fleet that already has the instructions, tools, or history the job needs. The other agent can
-          read the reply when it is ready.
-        </p>
-        <p>
-          Your fleet reuses its approved access. If another fleet starts work that needs more access, a
-          person reviews the request in the fleet conversation. <a href="https://docs.agentsfleet.net/fleets/approvals">How approvals work</a>
-        </p>
-      </section>
       <section id="authorization" aria-labelledby="authorization-title">
-        <DisplayLG id="authorization-title">Connect to your workspace</DisplayLG>
+        <DisplayLG id="authorization-title">Build with the workspace API</DisplayLG>
+        <p>Use the API to send work from your own code. Keep your API key out of chats and MCP settings.</p>
         <p>
           Use your workspace ID and an API key authorized for that workspace. Set the <code>Authorization</code>{" "}
           header to <code>Bearer &lt;api_key&gt;</code> on requests to <code>https://api.agentsfleet.net</code>.
@@ -96,7 +94,6 @@ function ManualSetup() {
       </div>
       <p data-fallback="">Run <code>agentsfleet ai-apps</code> in the terminal to see the published address. If your server has no address, AI app access is unavailable.</p>
 
-      <p>Before you approve, check the app’s name, who identified it and where access goes. Deny unexpected requests.</p>
       <p>Ask your app to list your fleets. Choose one and ask it “What can you help me with?”</p>
       <details>
         <summary>Instructions for coding agents</summary>
@@ -122,7 +119,7 @@ function TerminalSetup() {
       <DisplayLG id="terminal-title"><TerminalWindowIcon aria-hidden="true" /> Use the terminal</DisplayLG>
       <p>Install the agentsfleet command-line tool in your shell.</p>
       <div className="command"><code>curl -fsSL https://agentsfleet.dev | bash</code><CopyAction label="Copy" success="Installer copied" /></div>
-      <p>Then run <code>agentsfleet ai-apps</code> for the server URL. Installation alone gives no app access.</p>
+      <p>Run <code>agentsfleet ai-apps</code> to see the server URL. Approve access in your browser when you connect an app.</p>
     </section>
   );
 }
@@ -132,7 +129,7 @@ function ConversationGuide() {
     <section id="conversation" aria-labelledby="conversation-title">
       <DisplayLG id="conversation-title">Send a job and read the reply</DisplayLG>
       <p>
-        Send a message using the fleet ID and save the <code>turn_id</code> the API returns.
+        Send a message to the fleet and save the returned <code>turn_id</code>.
         Messages are listed newest first. Match that ID and read <code>response_text</code> for the reply.
         If the reply is <code>null</code>, check the turn’s <code>status</code> and <code>failure_label</code>.
       </p>

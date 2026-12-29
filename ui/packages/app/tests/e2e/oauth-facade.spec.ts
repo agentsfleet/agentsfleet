@@ -3,8 +3,9 @@ import { test } from "./fixtures/chat-probe";
 
 function layout(card: Locator) {
   return card.evaluate(node => {
-    const title = node.querySelector("h1,h2")!;
-    const action = node.querySelector("button")!;
+    const title = node.querySelector("h1,h2");
+    const action = node.querySelector("button:last-child:not([aria-expanded])");
+    if (!title || !action) throw new Error("Missing approval heading or decision button");
     const cardStyle = getComputedStyle(node);
     const titleStyle = getComputedStyle(title);
     return {padding: cardStyle.paddingLeft, radius: cardStyle.borderRadius, titleSize: titleStyle.fontSize,
@@ -26,6 +27,13 @@ for (const theme of ["light", "dark"] as const) {
       await expect(card.getByText("release-verification@example.com")).toHaveCSS("font-size", "14px");
       await expect(card.getByRole("heading", {name: "Requested access"})).toHaveCSS("line-height", "16px");
       const requested = card.getByRole("region", {name: "Requested access"});
+      const toggle = requested.getByRole("button", {name: "Show scopes"});
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(requested.locator("code:visible")).toHaveCount(0);
+      await expect(requested.getByText("Confirm your identity")).toBeVisible();
+      await expect(requested.getByText("Read your basic profile, including your name")).toBeVisible();
+      await expect(requested.getByText("See your email address and verification status")).toBeVisible();
+      await expect(requested.locator('li > svg[aria-hidden="true"]')).toHaveCount(4);
       await expect(requested.locator("code")).toHaveText(["openid", "profile", "email", "offline_access"]);
       await expect(requested.getByText(/Stay signed in until you disconnect/)).toBeVisible();
       await expect(card.getByText("release-verification@example.com")).toBeVisible();
@@ -38,12 +46,15 @@ for (const theme of ["light", "dark"] as const) {
         await expect(card.getByText("Access goes to a program on this computer.")).toBeVisible();
         await expect(card).not.toContainText("127.0.0.1");
       }
+      await expect(card.getByText("If you didn’t start this sign-in, choose Deny.")).toBeVisible();
       const box = await card.boundingBox();
-      expect(box!.x).toBeGreaterThan(0);
-      expect(box!.x + box!.width).toBeLessThan(page.viewportSize()!.width);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
+      const viewport = page.viewportSize();
+      if (!box || !viewport) throw new Error("Missing approval card or viewport bounds");
+      expect(box.x).toBeGreaterThan(0);
+      expect(box.x + box.width).toBeLessThan(viewport.width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
       const reference = await page.context().newPage();
-      await reference.setViewportSize(page.viewportSize()!);
+      await reference.setViewportSize(viewport);
       const referenceView = type === "device" ? "cli-device-approval" : "cli-browser-approval";
       await reference.goto(new URL(`../../../../../docs/human_app.html#${referenceView}`, import.meta.url).href);
       await reference.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
@@ -71,8 +82,19 @@ for (const theme of ["light", "dark"] as const) {
       const allow = card.getByRole("button", {name: "Allow"});
       await expect(deny).toHaveCSS("font-weight", "600");
       await expect(allow).toHaveCSS("font-weight", "600");
-      expect((await deny.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      expect((await allow.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(await deny.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      expect(await allow.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      await page.keyboard.press("Tab");
+      await expect(toggle).toBeFocused();
+      await page.keyboard.press("Enter");
+      const hide = requested.getByRole("button", {name: "Hide scopes"});
+      await expect(hide).toHaveAttribute("aria-expanded", "true");
+      await expect(requested.locator("code:visible")).toHaveText(["openid", "profile", "email", "offline_access"]);
+      await example.getByRole("button", {name: "Show scopes"}).click();
+      await expect(example.getByRole("region", {name: "Requested access"})).toHaveText(await requested.innerText(), {useInnerText: true});
+      await expect(hide).toBeFocused();
+      await page.keyboard.press("Space");
+      await expect(requested.locator("code:visible")).toHaveCount(0);
       await page.keyboard.press("Tab");
       await expect(deny).toBeFocused();
       await page.keyboard.press("Tab");
@@ -85,10 +107,20 @@ for (const theme of ["light", "dark"] as const) {
       await expect(reference.getByRole("heading", {name: "Authorization granted"})).toBeFocused();
       await expect(reference.getByText(/Return to your terminal to continue/)).toBeVisible();
       const confirmation = await card.boundingBox();
-      if (!confirmation || !box) throw new Error("Missing CLI approval or confirmation card");
+      if (!confirmation) throw new Error("Missing CLI confirmation card");
       expect(confirmation.width).toBe(box.width);
       await page.screenshot({path: info.outputPath(`${type}-confirmation-${theme}.png`), fullPage: true, scale: "css", animations: "disabled"});
       await reference.close();
+
+      await page.reload();
+      await expect(title).toBeVisible();
+      await page.keyboard.press("Tab");
+      await expect(toggle).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(deny).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("heading", {name: "Authorization denied"})).toBeFocused();
+      await expect(card.getByText("You can close this tab and return to your terminal.")).toBeVisible();
     });
   }
 }

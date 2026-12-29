@@ -48,7 +48,7 @@ jobs:
 
       # make build-test-unit-rust compiles through cargo-nextest, at the
       # version CARGO_NEXTEST_VERSION in the Makefile names.
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-nextest@0.9.152
 
@@ -205,7 +205,7 @@ jobs:
           workspaces: rustd -> target
           shared-key: rustd-coverage-e2e-u24-v2
           save-if: true
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-llvm-cov
       - name: Compile e2e and daemon instrumented dependencies without running tests
@@ -239,7 +239,7 @@ jobs:
           workspaces: rustd -> target
           shared-key: rustd-coverage-runner-u24-v2
           save-if: true
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-llvm-cov
       - name: Compile runner, guest and guffbolt instrumented dependencies without running tests

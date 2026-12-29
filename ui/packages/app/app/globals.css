@@ -173,19 +173,17 @@ body {
 }
 
 .cli-connection-art > svg {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   padding: var(--sp-md);
   border-radius: var(--r-md);
   background: var(--glow);
-  color: var(--aurora);
 }
 
-.cli-connection-mascot {
-  width: 76px;
-  aspect-ratio: 1;
-  margin-inline: var(--sp-sm);
-  background: center / contain no-repeat url("/guffy.webp");
+.cli-connection-art > svg:last-child {
+  padding: var(--sp-lg);
+  background: var(--muted);
+  color: var(--foreground);
 }
 
 .cli-connection-link {
@@ -206,13 +204,8 @@ body {
   content: "";
 }
 
-@media (max-width: 50rem) {
-  .cli-connection-mascot { width: 54px; }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .cli-connection-link::after { animation: cli-pair-signal 1.2s ease-in-out 3; }
-  .cli-connection-link:nth-last-child(2)::after { animation-delay: .6s; }
   @keyframes cli-pair-signal {
     from { left: 0; opacity: 0; }
     50% { opacity: 1; }

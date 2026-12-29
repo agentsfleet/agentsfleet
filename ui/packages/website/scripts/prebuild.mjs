@@ -23,7 +23,7 @@ const env = loadEnv(process.argv[2] || "production", packageRoot, "VITE_");
 const waitlistUrl = env.VITE_WAITLIST_URL?.trim() || DEFAULT_WAITLIST_URL;
 const homepage = new JSDOM(renderToStaticMarkup(createElement(Home, { waitlistUrl }))).window.document;
 const template = readFileSync(resolve(packageRoot, "agents/index.html"), "utf8");
-const article = renderToStaticMarkup(createElement(Fleets));
+const article = renderToStaticMarkup(createElement(Fleets, { signup: waitlistUrl }));
 const guide = new JSDOM(template.replace("<!--connection-guide-->", () => article)
   .replace("<!--guide-footer-->", () => renderToStaticMarkup(createElement(GuideFooter)))).window.document;
 const productText = "# agentsfleet\n\n" + buildLlmsText(homepage, root).replace(/^# /, "> ") +

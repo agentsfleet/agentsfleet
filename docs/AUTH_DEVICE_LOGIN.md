@@ -53,7 +53,9 @@ This page owns CLI login transport and threat boundaries. [Authentication](./AUT
 
 Browser consent also serves AI apps. It shows the source of the app name as described in [authentication](AUTH.md).
 
-Device verification keeps the CLI title and code check. Clerk supplies no identity source for a device request.
+Check that the device code matches the one in your terminal. If you did not start the sign-in, choose **Deny**. Clerk supplies no identity source for a device request.
 
 Both views use “Unknown app” for a missing name and show “Stay signed in until you disconnect” once.
-This disclosure leaves the submitted scope and the verification code unchanged.
+
+Recognized permissions have plain-language descriptions. **Show scopes** reveals their OAuth names without changing the submitted scopes or verification code.
+An unfamiliar permission always shows its scope name and includes the provider’s description when available.

@@ -145,11 +145,12 @@ repository:
   depends on `guffbolt-ai`, never the reverse, so `guffbolt-ai` publishes
   first.
 - **Until the first production deploy, nothing is backward compatible.** The
-  daemon, runner, app and CLI ship from one commit, so the runner protocol has
-  one `VERSION` and a hello naming any other is refused; a wire, API, config or
-  schema change edits in place, with no alias, shim, second version or
-  migration path; and the dev database is torn down when a milestone merges,
-  never migrated forward (Indy, Nov 20, 2026).
+  daemon, runner, app and CLI ship from one commit. Deploy the daemon and
+  runners as a pair. The stream has no separate version check. Indy handles
+  any migration needed to keep the pair in sync (Dec 29, 2026).
+  Change a wire format, API, config or schema in place without aliases or
+  shims. Recreate the dev database when a milestone merges instead of
+  migrating it forward (Indy, Nov 20, 2026).
 - **SQL:** schema files are
   `rustd/crates/daemon/afd_db/schema/<UTC yyyymmddHHMMSS>_<schema>_<table>.sql`, one
   per table, holding its whole `CREATE` — every column, constraint, index, grant,
