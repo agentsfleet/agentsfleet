@@ -447,7 +447,7 @@ follows is the repo-workflow half that page does not carry.
   lifecycle). CI runs the same suite against the dev deployment on PR and prod
   post-deploy.
 
-- **UI audit (`aft-ui-audit`) = offline basic-app checks plus read-only dev smoke.**
+- **UI audit (`aft-ui-audit`)** runs offline basic-app checks and read-only dev smoke.
   [The UI audit skill](../.agents/skills/aft-ui-audit/SKILL.md) verifies `docs/human_app.html`, 69 offline Playwright specs, and the 8-cell AI app and OAuth consent matrix.
   It runs alongside [aft-readiness](../.agents/skills/aft-readiness/SKILL.md) without touching `AGENTSFLEET_STATE_DIR` or `O-04` organization connections.
 
