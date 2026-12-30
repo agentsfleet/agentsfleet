@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { verifyWorkspaceHandoff } from "@fleet-fixtures/workspace-handoff";
-import { listGatesForFleet } from "../fixtures/access";
-import { signedInContext } from "../fixtures/auth";
-import { awaitTerminalTurn } from "../fixtures/chat-walk";
-import { POST_DEPLOY_TAG } from "../fixtures/constants";
-import { assertPassed, classifyTerminalTurn } from "../fixtures/execution";
-import { createFixtureFleet } from "../fixtures/fleet-create";
-import { PRIME_PERSON, say } from "../fixtures/prime-walk";
-import { getDefaultWorkspaceId, listWorkspaces } from "../fixtures/seed";
-import { purgeFixtureFleet } from "../fixtures/teardown";
+import { listGatesForFleet } from "./fixtures/access";
+import { signedInContext } from "./fixtures/auth";
+import { awaitTerminalTurn } from "./fixtures/chat-walk";
+import { POST_DEPLOY_TAG } from "./fixtures/constants";
+import { assertPassed, classifyTerminalTurn } from "./fixtures/execution";
+import { createFixtureFleet } from "./fixtures/fleet-create";
+import { PRIME_PERSON, say } from "./fixtures/prime-walk";
+import { getDefaultWorkspaceId, listWorkspaces } from "./fixtures/seed";
+import { purgeFixtureFleet } from "./fixtures/teardown";
 
 // The same budget as the two-turn Smith journey, including browser sign-in.
 const JOURNEY_TIMEOUT_MS = 480_000;

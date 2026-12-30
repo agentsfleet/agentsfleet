@@ -66,7 +66,7 @@ const LIVE_ACCEPTANCE_FILES: ReadonlyArray<string> = [
   "test/acceptance/journeys/dispatcher-live.spec.ts",
   "test/acceptance/journeys/smith-live.spec.ts",
   "test/acceptance/journeys/scout-live.spec.ts",
-  "test/acceptance/journeys/workspace-handoff-live.spec.ts",
+  "test/acceptance/workspace-handoff-live.spec.ts",
   "test/acceptance/memory-search-live.spec.ts",
   "test/acceptance/usage-live.spec.ts",
   "test/acceptance/lifecycle-with-token.spec.ts",

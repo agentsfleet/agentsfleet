@@ -52,14 +52,14 @@ const REMOTE_ENV_EXPECT_TIMEOUT_MS = 10_000;
 
 // ── Scopes ───────────────────────────────────────────────────────────────────
 // `make acceptance-e2e ACCEPTANCE_SCOPE=…` names one. `full` is every group
-// below, on a stack this machine started. `post-deploy` is the prime journeys
-// alone: the fixture fleets of `tests/fixtures/fleets/`, run when an
-// environment is primed or deployed. The two soak scopes run the soak group.
+// below, on a stack this machine started. `post-deploy` covers the prime
+// journeys and the paired workspace handoff when an environment is
+// primed or deployed. The two soak scopes run the soak group.
 const SCOPE_POST_DEPLOY = "post-deploy";
 const SOAK_SCOPES = ["soak-mini", "ten-fleets"];
 const SCOPE = process.env.AGENTSFLEET_ACCEPTANCE_SCOPE ?? "full";
 const POST_DEPLOY = SCOPE === SCOPE_POST_DEPLOY;
-const JOURNEY_SPECS = "**/journeys/*.spec.ts";
+const JOURNEY_SPECS = ["**/journeys/*.spec.ts", "**/workspace-handoff.spec.ts"];
 // Woken by GitHub and Slack themselves, which deliver to a deployed stack and
 // never to one a machine started for itself: post-deploy only.
 const DEPLOYED_ONLY_SPECS = ["**/journeys/envoy.spec.ts"];

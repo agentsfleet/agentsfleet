@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { accessCards } from "../fixtures/access-ops.ts";
+import { accessCards } from "./fixtures/access-ops.ts";
 import { describe, it } from "bun:test";
 import { verifyWorkspaceHandoff } from "@fleet-fixtures/workspace-handoff";
-import { ACCEPTANCE_TARGET_ENV } from "../fixtures/constants.ts";
-import { createFleetFromCli } from "../fixtures/fleet-create.ts";
-import { isLive, ownWorkspace, primeSession, removeFleet } from "../fixtures/prime-session.ts";
-import { awaitTurn, processed, steer, turnDetail, STEER_TIMEOUT_MS, TURN_TIMEOUT_MS } from "../fixtures/prime-turns.ts";
+import { ACCEPTANCE_TARGET_ENV } from "./fixtures/constants.ts";
+import { createFleetFromCli } from "./fixtures/fleet-create.ts";
+import { isLive, ownWorkspace, primeSession, removeFleet } from "./fixtures/prime-session.ts";
+import { awaitTurn, processed, steer, turnDetail, STEER_TIMEOUT_MS, TURN_TIMEOUT_MS } from "./fixtures/prime-turns.ts";
 
 const WORKSPACE = "fixture-cli-handoff";
 const JOURNEY_TIMEOUT_MS = TURN_TIMEOUT_MS + STEER_TIMEOUT_MS;
