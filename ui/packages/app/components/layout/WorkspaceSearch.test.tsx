@@ -88,6 +88,31 @@ it("skips unchanged fleet links as pages arrive and picks the updated fleet when
   expect(pick).toHaveBeenCalledWith(expect.objectContaining({id: updated.id, name: updated.name}));
 });
 
+it("keeps the first page and retries the failed cursor when loading more without a query", async () => {
+  const fetcher = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(response(pageOf([FLEET_DETAIL], "next")))
+    .mockResolvedValueOnce(response({}, 503))
+    .mockResolvedValueOnce(response(pageOf([{...FLEET_DETAIL, id: "second", name: "release-watch"}])));
+  render(<WorkspaceSearch workspace={WORKSPACE} collapsed />);
+  fireEvent.keyDown(window, {key: "k", ctrlKey: true});
+  const field = await screen.findByRole("searchbox");
+  const first = await screen.findByRole("link", {name: FLEET_DETAIL.name});
+  fireEvent.click(screen.getByRole("button", {name: "Load more"}));
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn’t load more fleets.");
+  expect(screen.getByRole("link", {name: FLEET_DETAIL.name})).toBe(first);
+  const retry = screen.getByRole("button", {name: "Try again"});
+  retry.focus();
+  fireEvent.click(retry);
+  await screen.findByRole("link", {name: "release-watch"});
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  const [, failedPage, retryPage] = fetcher.mock.calls;
+  expect(failedPage?.[0]).toContain("starting_after=next");
+  expect(retryPage?.[0]).toBe(failedPage?.[0]);
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", {name: /Load more|Try again/})).toBeNull();
+});
+
 it("searches the fleets no page has shown yet, says so, and goes on after a failed page", async () => {
   const last = Promise.withResolvers<Response>();
   const fetcher = vi.spyOn(globalThis, "fetch")
