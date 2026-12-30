@@ -15,6 +15,19 @@ import {recordError} from "./model";
 import {verifyRecordedFiles} from "./files";
 import {checkQuestionNeutral, ink, load} from "./reference";
 
+export type ReadOnlyRoute = {
+  request: () => {url: () => string; method: () => string};
+  continue: () => unknown;
+  abort: (errorCode?: string) => unknown;
+};
+
+export type ReadOnlyPage = {
+  context: () => {
+    route: (pattern: string, handler: (route: ReadOnlyRoute) => unknown) => Promise<void>;
+    routeWebSocket: (pattern: string, handler: (socket: {close: () => unknown}) => unknown) => Promise<void>;
+  };
+};
+
 const ABORTED_CONSOLE_ERROR = "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector";
 const RECEIPTS = new Map(
   [...catalogToolCases, ...additionalToolCases, ...configuredToolCases].map((tool) => ["tool-" + tool.name, tool]),
@@ -148,7 +161,7 @@ export function consumeAbortedNetworkConsoleError(
   return true;
 }
 
-export async function readOnly(page: Page, target: string): Promise<Map<string, number>> {
+export async function readOnly(page: ReadOnlyPage, target: string): Promise<Map<string, number>> {
   const origin = new URL(target).origin;
   const aborted = new Map<string, number>();
   await page.context().route("**/*", (route) => {

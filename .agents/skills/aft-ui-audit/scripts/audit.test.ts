@@ -1,3 +1,4 @@
+import type {ReadOnlyRoute} from "./targets";
 import {SPECS} from "./workflows";
 import {afterAll, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
@@ -8,7 +9,6 @@ import {changes, coverage, inventory, parseGuffboltBuiltIns, select} from "./man
 import {differences, result} from "./model";
 import {report} from "./report";
 import {auditWidths, DEV_APP_ORIGIN, recordedCase, resolveMode} from "./run";
-import type {Page} from "@playwright/test";
 import {consumeAbortedNetworkConsoleError, readOnly} from "./targets";
 
 const root = resolve(import.meta.dirname, "../../../..");
@@ -159,17 +159,19 @@ test("ignores console errors caused by readOnly aborted requests", async () => {
   const crossOrigin = "https://clerk.example.test/v1/client";
   const sameOriginGet = "https://app-dev.agentsfleet.net/api/health";
   const sameOriginPost = "https://app-dev.agentsfleet.net/w/ws/fleets";
-  let handler!: (route: unknown) => unknown;
+  let handler!: (route: ReadOnlyRoute) => unknown;
   const actions: string[] = [];
-  const fakePage = {
-    context: () => ({
-      route: async (_pattern: string, fn: (route: unknown) => unknown) => {
-        handler = fn;
-      },
-      routeWebSocket: async () => {},
-    }),
-  } as unknown as Page;
-  const aborted = await readOnly(fakePage, "https://app-dev.agentsfleet.net/w/ws/fleets");
+  const aborted = await readOnly(
+    {
+      context: () => ({
+        route: async (_pattern, fn) => {
+          handler = fn;
+        },
+        routeWebSocket: async () => {},
+      }),
+    },
+    "https://app-dev.agentsfleet.net/w/ws/fleets",
+  );
   const dispatch = (url: string, method: string) =>
     handler({
       request: () => ({url: () => url, method: () => method}),
@@ -179,11 +181,14 @@ test("ignores console errors caused by readOnly aborted requests", async () => {
   dispatch(sameOriginGet, "GET");
   dispatch(sameOriginPost, "POST");
   dispatch(crossOrigin, "GET");
+  dispatch(crossOrigin, "GET");
   expect(actions).toEqual([
     `continue:GET:${sameOriginGet}`,
     `abort:blockedbyclient:POST:${sameOriginPost}`,
     `abort:blockedbyclient:GET:${crossOrigin}`,
+    `abort:blockedbyclient:GET:${crossOrigin}`,
   ]);
+  expect(consumeAbortedNetworkConsoleError(abortedMsg, crossOrigin, aborted)).toBe(true);
   expect(consumeAbortedNetworkConsoleError(abortedMsg, crossOrigin, aborted)).toBe(true);
   expect(consumeAbortedNetworkConsoleError(abortedMsg, crossOrigin, aborted)).toBe(false);
   expect(consumeAbortedNetworkConsoleError("Failed to load resource: net::ERR_FAILED", sameOriginPost, aborted)).toBe(false);
