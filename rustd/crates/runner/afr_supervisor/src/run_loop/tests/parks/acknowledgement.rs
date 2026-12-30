@@ -104,7 +104,7 @@ async fn a_replay_without_a_receipt_preserves_the_assigned_handoff() {
             assert_eq!(counted.read(), (1, 2, 1, 0));
         } else {
             parks.inactive(&listed, af_core::id::Uuid7::parse(FLEET_ID).unwrap());
-            assert!(parks.fleets().await.is_empty());
+            assert_eq!(parks.fleets().await, Vec::<af_core::id::Uuid7>::new());
         }
         settled(&rig).await;
         assert_eq!(counted.read().3, 1);
@@ -149,7 +149,10 @@ async fn an_unconfirmed_park_expires_at_the_reconciliation_deadline() {
     assert_eq!(rig.lessee.parks.fleets().await.len(), 1);
     assert_eq!(counted.read().3, 0);
     clock.advance(tick);
-    assert!(rig.lessee.parks.fleets().await.is_empty());
+    assert_eq!(
+        rig.lessee.parks.fleets().await,
+        Vec::<af_core::id::Uuid7>::new()
+    );
     settled(&rig).await;
     assert_eq!(counted.read().3, 1);
 }
