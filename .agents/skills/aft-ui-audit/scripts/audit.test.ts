@@ -8,6 +8,7 @@ import {changes, coverage, inventory, parseGuffboltBuiltIns, select} from "./man
 import {differences, result} from "./model";
 import {report} from "./report";
 import {auditWidths, DEV_APP_ORIGIN, recordedCase, resolveMode} from "./run";
+import {isAbortedNetworkConsoleError} from "./targets";
 
 const root = resolve(import.meta.dirname, "../../../..");
 const html = join(root, "docs/human_app.html");
@@ -150,4 +151,13 @@ test("the audit runs the ai app pages", () => {
   expect(auditWidths("375")).toEqual([375]);
   expect(auditWidths()).toEqual([1440, 390, 320]);
   expect(() => auditWidths("376")).toThrow(/invalid_value/);
+});
+
+test("ignores console errors caused by readOnly aborted requests", () => {
+  const abortedUrl = "https://clerk.example.test/v1/client";
+  const allowedUrl = "https://app-dev.agentsfleet.net/api/health";
+  const aborted = new Set([abortedUrl]);
+  expect(isAbortedNetworkConsoleError("Failed to load resource: net::ERR_FAILED", abortedUrl, aborted)).toBe(true);
+  expect(isAbortedNetworkConsoleError("Failed to load resource: net::ERR_FAILED", allowedUrl, aborted)).toBe(false);
+  expect(isAbortedNetworkConsoleError("TypeError: boom", abortedUrl, aborted)).toBe(false);
 });

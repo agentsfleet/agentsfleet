@@ -172,7 +172,7 @@ function OAuthScopeList({ scopes }: { readonly scopes: readonly OAuthScopeItem[]
           <CaretDownIcon aria-hidden="true" size={14} className={showScopes ? "rotate-180" : undefined} />
         </Button>
       </div>
-      <ul id={list} className="space-y-lg text-description leading-label">
+      <ul id={list} className="mt-md space-y-lg text-description leading-label">
         {displayed.map(({scope, description}) => {
           const permission = permissions.get(scope);
           const summary = permission?.text ?? description;

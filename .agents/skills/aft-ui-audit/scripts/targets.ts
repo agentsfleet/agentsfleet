@@ -188,15 +188,22 @@ async function replay(page: Page, probe: string, c: Placement, r: Result, theme:
   return cell;
 }
 
-export async function readOnly(page: Page, target: string) {
+export function isAbortedNetworkConsoleError(text: string, locationUrl: string, aborted: ReadonlySet<string>): boolean {
+  return text.startsWith("Failed to load resource: net::ERR_FAILED") && aborted.has(locationUrl);
+}
+
+export async function readOnly(page: Page, target: string): Promise<ReadonlySet<string>> {
   const origin = new URL(target).origin;
+  const aborted = new Set<string>();
   await page.context().route("**/*", (route) => {
     const request = route.request();
-    return new URL(request.url()).origin === origin && ["GET", "HEAD"].includes(request.method())
-      ? route.continue()
-      : route.abort();
+    const url = request.url();
+    if (new URL(url).origin === origin && ["GET", "HEAD"].includes(request.method())) return route.continue();
+    aborted.add(url);
+    return route.abort();
   });
   await page.context().routeWebSocket("**/*", (socket) => socket.close());
+  return aborted;
 }
 
 export async function workspace(page: Page, options: Options, c: Placement, r: Result) {

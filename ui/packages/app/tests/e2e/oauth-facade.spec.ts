@@ -93,6 +93,10 @@ for (const theme of ["light", "dark"] as const) {
       await example.getByRole("button", {name: "Show scopes"}).click();
       await expect(example.getByRole("region", {name: "Requested access"})).toHaveText(await requested.innerText(), {useInnerText: true});
       await expect(hide).toBeFocused();
+      const hideBox = await hide.boundingBox();
+      const firstScopeBox = await requested.locator("li").first().boundingBox();
+      if (!hideBox || !firstScopeBox) throw new Error("Missing scope toggle or first scope bounds");
+      expect(firstScopeBox.y).toBeGreaterThanOrEqual(hideBox.y + hideBox.height + 6);
       await page.keyboard.press("Space");
       await expect(requested.locator("code:visible")).toHaveCount(0);
       await page.keyboard.press("Tab");
