@@ -175,6 +175,13 @@ Durable tasks restore their own workspaces from checkpoints.
 
 Each heartbeat lists the fleets with parked sandboxes. Other runners skip those fleets while the host stays active, healthy and within the offline deadline.
 
+The [runner](../../rustd/crates/runner/afr_supervisor/src/downlink/policy/mod.rs) lists every parked sandbox and records which reports the daemon has already accepted.
+It releases a sandbox on request only if the same accepted run still owns it.
+This keeps a delayed reply from discarding files that the next run saved.
+
+When the daemon assigns a new chat turn to that runner, it removes the park record.
+During the [handoff](../../rustd/crates/daemon/afd_runner/src/sql/parked/reconcile_parks.sql), the daemon protects the sandbox while that runner holds the live assignment.
+
 The host can reuse an unexpired sandbox if it handled the fleet's last run and the turn is new. A retry after a lost assignment needs a fresh sandbox. If reuse fails, any eligible runner can start fresh.
 
 ### Placement

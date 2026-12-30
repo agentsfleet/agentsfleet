@@ -48,67 +48,25 @@ const SPREADS: [(i32, i32, i32); 2] = [(40, 250, 10), (80, 250, 10)];
 /// The instant every seeded row is stamped at.
 const SEEDED_AT: Timestamp = Timestamp::constant(1_700_000_000, 0);
 
-/// Runners, a fleet per thread, and the threads, dealt round the runners, every
-/// `$5`th parked: `$1` tenant, `$2` instant, `$3` runners, `$4` threads each, and
-/// each fleet using the network policy in `$6`.
-const SEED_SPREAD: &str = "
-WITH workspace AS (
-    INSERT INTO identity.workspaces (id, tenant_id, name, created_at)
-    VALUES (uuidv7(), $1, 'park-plan', $2)
-    RETURNING id
-), runners AS (
-    INSERT INTO runner.runners
-      (id, host_id, token_hash, sandbox_tier, status, labels, network_policy,
-       registry_allowlist, worker_count, last_seen_at, run_version, durable_tasks_enabled,
-       created_at, updated_at, platform_owned)
-    SELECT uuidv7(), 'park-plan-' || r, 'park-plan-' || r, 'firecracker', 'active',
-           '[]'::jsonb, 'deny_all_egress', '[]'::jsonb, 1, $2, 0, true, $2, $2, true
-      FROM generate_series(1, $3) r
-    RETURNING id
-), ranked AS (
-    SELECT id, row_number() OVER (ORDER BY id) - 1 AS rank FROM runners
-), fleets AS (
-    INSERT INTO fleet.fleets
-      (id, workspace_id, tenant_id, name, status, tenant_model_id, http_egress, package_domains,
-       required_tags, memory_reads_workspace, memory_publishes_workspace, resource_version,
-       created_at, updated_at)
-    SELECT uuidv7(), workspace.id, $1, 'park-plan-' || f, 'active', NULL, $6, false, '{}',
-           false, false, 1, $2, $2
-      FROM workspace, generate_series(1, $3 * $4) f
-    RETURNING id, workspace_id, tenant_id
-), threads AS (
-    SELECT id, workspace_id, tenant_id, row_number() OVER (ORDER BY id) - 1 AS n FROM fleets
-), inserted_threads AS (
-    INSERT INTO loops.threads
-      (id, workspace_id, fleet_id, tenant_id, thread_type, status, last_runner_id,
-       fencing_token, run_expires_at, created_at, updated_at)
-    SELECT threads.id, threads.workspace_id, threads.id, threads.tenant_id, 'chat', 'idle',
-           ranked.id, 1, $2, $2, $2
-      FROM threads JOIN ranked ON ranked.rank = threads.n % $3
-    RETURNING id, last_runner_id
-)
-INSERT INTO runner.parks
-  (thread_id, runner_id, expires_at, created_at, updated_at)
-SELECT t.id, t.last_runner_id, $2 + interval '1 millisecond', $2, $2
-  FROM inserted_threads t
-  JOIN threads th ON th.id = t.id
- WHERE th.n % $5 = 0";
+#[path = "seed_park_spread.rs"]
+mod seed_park_spread;
 
 /// Refreshes the statistics the plan is costed from.
-const ANALYZE_THREADS: &str = "ANALYZE runner.parks";
+const ANALYZE_THREADS: &str = "ANALYZE runner.parks, loops.threads, fleet.fleets, loops.runs";
 
 /// Plans every prepared statement once for all binds, as a cached plan does.
 const FORCE_GENERIC: &str = "SET LOCAL plan_cache_mode = force_generic_plan";
 
-/// The reconcile's text prepared with the types sqlx binds it with: the
-/// runner and the listed fleets as uuids, the beat interval as an interval,
-/// whether the beat is closing, and the active fleet status text.
+/// The types the heartbeat binds.
 const PREPARE_RECONCILE: &str =
-    "PREPARE reconcile_parks (uuid, uuid[], interval, boolean, text) AS ";
+    "PREPARE reconcile_parks (uuid, uuid[], interval, boolean, text, text) AS ";
 
-/// Its plan. The values are placeholders a generic plan never reads.
-const EXPLAIN_RECONCILE: &str = "EXPLAIN EXECUTE reconcile_parks \
-('01890a5d-ac96-774b-bcce-b302099a80a1', '{}', '10 seconds', false, 'active')";
+/// A runner with unparked threads first, then enough parks to omit one and keep others.
+const LIST_THREADS: &str =
+    "SELECT t.last_runner_id, array_agg(t.id ORDER BY p.thread_id NULLS FIRST)
+    FROM loops.threads t LEFT JOIN runner.parks p ON p.thread_id = t.id
+    GROUP BY t.last_runner_id HAVING count(p.thread_id) > 1 AND count(p.thread_id) < count(*)
+    ORDER BY t.last_runner_id LIMIT 1";
 
 /// Drops the prepared text, which outlives the transaction.
 const DEALLOCATE_RECONCILE: &str = "DEALLOCATE reconcile_parks";
@@ -148,7 +106,7 @@ async fn seed_spread(
     tenant: &Uuid7,
     (runners, each, parked_one_in): (i32, i32, i32),
 ) {
-    sqlx::query(SEED_SPREAD)
+    sqlx::query(seed_park_spread::SEED_SPREAD)
         .bind(tenant)
         .bind(SEEDED_AT.to_sqlx())
         .bind(runners)
@@ -166,20 +124,41 @@ async fn generic_plan(db: &Db, tenant: &Uuid7, spread: (i32, i32, i32)) -> Strin
     run(&mut connection, "BEGIN").await;
     seed_spread(&mut connection, tenant, spread).await;
     run(&mut connection, ANALYZE_THREADS).await;
+    run(&mut connection, "SET LOCAL ROLE api_runtime").await;
+    let (runner, mut listed): (Uuid7, Vec<Uuid7>) = sqlx::query_as(LIST_THREADS)
+        .fetch_one(&mut *connection)
+        .await
+        .expect("a runner with parked and unparked threads");
+    let dropped = listed.pop().expect("a park to omit");
+    let ids = listed
+        .iter()
+        .map(Uuid7::as_str)
+        .collect::<Vec<_>>()
+        .join(",");
     run(&mut connection, FORCE_GENERIC).await;
     run(
         &mut connection,
         &format!("{PREPARE_RECONCILE}{RECONCILE_PARKS}"),
     )
     .await;
-    let plan = sqlx::raw_sql(AssertSqlSafe(EXPLAIN_RECONCILE))
-        .fetch_all(&mut *connection)
-        .await
-        .expect("the reconcile must be explainable")
-        .iter()
-        .map(|row| row.try_get::<String, _>(0).expect("a plan line is text"))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let plan = sqlx::raw_sql(AssertSqlSafe(format!(
+        "EXPLAIN (ANALYZE, BUFFERS) EXECUTE reconcile_parks \
+        ('{runner}', '{{{ids}}}', '10 seconds', false, 'active', 'active')"
+    )))
+    .fetch_all(&mut *connection)
+    .await
+    .expect("the reconcile must be explainable")
+    .iter()
+    .map(|row| row.try_get::<String, _>(0).expect("a plan line is text"))
+    .collect::<Vec<_>>()
+    .join("\n");
+    let cleared: bool =
+        sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM runner.parks WHERE thread_id=$1)")
+            .bind(dropped)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("the omitted park");
+    assert!(cleared, "the plan executed the release");
     run(&mut connection, DEALLOCATE_RECONCILE).await;
     run(&mut connection, "ROLLBACK").await;
     plan

@@ -57,6 +57,7 @@ pub(super) async fn reconcile(
         .bind(heartbeat_interval)
         .bind(closing)
         .bind(sql::FLEET_STATUS_ACTIVE)
+        .bind(sql::RUN_STATUS_ACTIVE)
         .fetch_all(&mut *connection)
         .await;
     match released {
