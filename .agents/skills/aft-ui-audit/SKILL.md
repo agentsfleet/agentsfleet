@@ -53,7 +53,11 @@ bun "$audit" --local --workflows
 
 Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×844` (UTC, `en-US`, scale 1, reduced motion). Use `--width 375` for the narrow approval view. In `--local` mode, core checks natively cover AI app setup and OAuth consent (device and callback) across `{dark, light} × {1440, 390, 375, 320}` when both `--local` and `--local --width 375` run.
 
-Pass `--motion` for live animations while still screenshots keep animations disabled. Run `bun .agents/skills/aft-ui-audit/scripts/workflows.ts --local` to run all **69** offline basic-app Playwright specs (`ui/packages/app/tests/e2e/`). Seven top-level specs stay excluded from offline `SPECS`: the 6 Next.js-server smoke specs (`a11y`, `auth-theme`, `dashboard-smoke`, `mobile-dashboard`, `smoke`, `wake-pulse`, covered by Continuous Integration (CI) `dry-app` and `deploy-dev.yml` `qa`), and `models-team-parity.spec.ts` (covered by Linux CI `dry-app`, pinned to Linux FreeType glyph width). Acceptance specs live under `tests/e2e/acceptance/` and run separately.
+Pass `--motion` for live animations while still screenshots keep animations disabled. Run `bun .agents/skills/aft-ui-audit/scripts/workflows.ts --local` to run all **69** offline basic-app Playwright specs (`ui/packages/app/tests/e2e/`).
+
+Seven top-level specs stay excluded from offline `SPECS`. The 6 Next.js-server smoke specs (`a11y`, `auth-theme`, `dashboard-smoke`, `mobile-dashboard`, `smoke`, `wake-pulse`) run in Continuous Integration (CI) `dry-app` and `deploy-dev.yml` `qa`.
+
+Linux CI `dry-app` also runs `models-team-parity.spec.ts` because it checks Linux FreeType glyph width. Acceptance specs under `tests/e2e/acceptance/` run separately.
 
 ## Verification matrix across skills & CI
 
@@ -81,7 +85,9 @@ Pass `--motion` for live animations while still screenshots keep animations disa
    - Match the desktop usage ring to the 32 px avatar (`1.5 px` stroke, centered `7 px` diamond). Verify the mobile Usage menu and exhausted-credit failure cue.
 5. **AI app setup & OAuth consent (8-cell offline matrix):**
    - In `--local` mode (run at default widths and `--width 375`), `checks/surfaces.ts` checks AI app setup (`?resourcePages=1&resource=apps`) and OAuth consent (`?oauth=device`, `?oauth=callback`) across `{dark, light} × {1440, 390, 375, 320}`.
-   - Verify keyboard opening, prompt copy, manual setup viewport fit, `Escape` close, `ABCD-EFGH` single-line fit, no loopback IP in callback copy, `>= 44 px` decision buttons, collapsed-by-default scope disclosure, and `>= 6 px` gap between `Hide scopes` focus ring and the first scope row.
+   - For AI app setup, verify keyboard opening, prompt copy, manual setup fit, `Escape` close, and focus return.
+   - For OAuth consent, verify `ABCD-EFGH` single-line fit, no loopback host, and `>= 44 px` buttons.
+   - Also check collapsed-by-default scopes, retained focus, and `>= 6 px` clearance above the first scope row.
 
 ## Separate visual replay from live runs
 
@@ -122,14 +128,17 @@ AFT_UI_AUDIT_STORAGE_STATE="$private_dir/dev-storage-state.json" \
   --workspace "<WORKSPACE_ID>" --fleet 'Tool walkthrough' --case tool-web_search --theme dark --width 1440
 ```
 
-When a dev workspace has no recorded `--map` turns, mark live turn evidence `UNVERIFIED`. When no authorized session is available, mark live checks `BLOCKED` with the exact missing prerequisite. Never place credentials or private text in CLI arguments, `--map` selectors, screenshots, or a pull request. Remote mode restricts traffic to same-origin `GET`/`HEAD`, blocks WebSockets and service workers, and omits remote screenshots.
+When a dev workspace has no recorded `--map` turns, mark live turn evidence `UNVERIFIED`. When no authorized session is available, mark live checks `BLOCKED` with the exact missing prerequisite.
+
+Never place credentials or private text in CLI arguments, `--map` selectors, screenshots, or a pull request. Remote mode restricts traffic to same-origin `GET`/`HEAD`, blocks WebSockets and service workers, and omits remote screenshots.
 
 ## Pre-Readiness Gate (parallel handoff to `aft-readiness`)
 
 `aft-ui-audit` is safe to run alongside another agent running [aft-readiness](../aft-readiness/SKILL.md):
 
 - Offline mode drives only the local `chatProbe` fixture harness and never calls hosted services.
-- Live mode enforces same-origin `GET`/`HEAD` only, blocks WebSockets and service workers, never creates/modifies/deletes fleets, never shares `AGENTSFLEET_STATE_DIR`, and never touches single-tenant organization integrations (`O-04`, such as Slack or GitHub).
+- Live mode allows only same-origin `GET`/`HEAD` requests and blocks WebSockets and service workers.
+- It never changes fleets, shares `AGENTSFLEET_STATE_DIR`, or touches single-tenant `O-04` integrations (Slack or GitHub).
 
 Before starting `aft-readiness`, complete this Pre-Readiness Gate checklist:
 
