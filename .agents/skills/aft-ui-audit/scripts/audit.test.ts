@@ -8,7 +8,8 @@ import {changes, coverage, inventory, parseGuffboltBuiltIns, select} from "./man
 import {differences, result} from "./model";
 import {report} from "./report";
 import {auditWidths, DEV_APP_ORIGIN, recordedCase, resolveMode} from "./run";
-import {isAbortedNetworkConsoleError} from "./targets";
+import type {Page} from "@playwright/test";
+import {consumeAbortedNetworkConsoleError, readOnly} from "./targets";
 
 const root = resolve(import.meta.dirname, "../../../..");
 const html = join(root, "docs/human_app.html");
@@ -153,11 +154,41 @@ test("the audit runs the ai app pages", () => {
   expect(() => auditWidths("376")).toThrow(/invalid_value/);
 });
 
-test("ignores console errors caused by readOnly aborted requests", () => {
-  const abortedUrl = "https://clerk.example.test/v1/client";
-  const allowedUrl = "https://app-dev.agentsfleet.net/api/health";
-  const aborted = new Set([abortedUrl]);
-  expect(isAbortedNetworkConsoleError("Failed to load resource: net::ERR_FAILED", abortedUrl, aborted)).toBe(true);
-  expect(isAbortedNetworkConsoleError("Failed to load resource: net::ERR_FAILED", allowedUrl, aborted)).toBe(false);
-  expect(isAbortedNetworkConsoleError("TypeError: boom", abortedUrl, aborted)).toBe(false);
+test("ignores console errors caused by readOnly aborted requests", async () => {
+  const abortedMsg = "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector";
+  const crossOrigin = "https://clerk.example.test/v1/client";
+  const sameOriginGet = "https://app-dev.agentsfleet.net/api/health";
+  const sameOriginPost = "https://app-dev.agentsfleet.net/w/ws/fleets";
+  let handler!: (route: unknown) => unknown;
+  const actions: string[] = [];
+  const fakePage = {
+    context: () => ({
+      route: async (_pattern: string, fn: (route: unknown) => unknown) => {
+        handler = fn;
+      },
+      routeWebSocket: async () => {},
+    }),
+  } as unknown as Page;
+  const aborted = await readOnly(fakePage, "https://app-dev.agentsfleet.net/w/ws/fleets");
+  const dispatch = (url: string, method: string) =>
+    handler({
+      request: () => ({url: () => url, method: () => method}),
+      continue: () => actions.push(`continue:${method}:${url}`),
+      abort: (code?: string) => actions.push(`abort:${code}:${method}:${url}`),
+    });
+  dispatch(sameOriginGet, "GET");
+  dispatch(sameOriginPost, "POST");
+  dispatch(crossOrigin, "GET");
+  expect(actions).toEqual([
+    `continue:GET:${sameOriginGet}`,
+    `abort:blockedbyclient:POST:${sameOriginPost}`,
+    `abort:blockedbyclient:GET:${crossOrigin}`,
+  ]);
+  expect(consumeAbortedNetworkConsoleError(abortedMsg, crossOrigin, aborted)).toBe(true);
+  expect(consumeAbortedNetworkConsoleError(abortedMsg, crossOrigin, aborted)).toBe(false);
+  expect(consumeAbortedNetworkConsoleError("Failed to load resource: net::ERR_FAILED", sameOriginPost, aborted)).toBe(false);
+  expect(consumeAbortedNetworkConsoleError(abortedMsg, sameOriginGet, aborted)).toBe(false);
+  expect(consumeAbortedNetworkConsoleError("TypeError: boom", sameOriginPost, aborted)).toBe(false);
+  expect(consumeAbortedNetworkConsoleError(abortedMsg, sameOriginPost, aborted)).toBe(true);
+  expect(consumeAbortedNetworkConsoleError(abortedMsg, sameOriginPost, aborted)).toBe(false);
 });

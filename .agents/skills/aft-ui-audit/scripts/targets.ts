@@ -15,6 +15,7 @@ import {recordError} from "./model";
 import {verifyRecordedFiles} from "./files";
 import {checkQuestionNeutral, ink, load} from "./reference";
 
+const ABORTED_CONSOLE_ERROR = "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector";
 const RECEIPTS = new Map(
   [...catalogToolCases, ...additionalToolCases, ...configuredToolCases].map((tool) => ["tool-" + tool.name, tool]),
 );
@@ -134,6 +135,33 @@ export async function fixture(page: Page, probe: string, c: Placement, r: Result
   return undefined;
 }
 
+export function consumeAbortedNetworkConsoleError(
+  text: string,
+  locationUrl: string,
+  aborted: Map<string, number>,
+): boolean {
+  if (text !== ABORTED_CONSOLE_ERROR) return false;
+  const remaining = aborted.get(locationUrl) ?? 0;
+  if (remaining <= 0) return false;
+  if (remaining === 1) aborted.delete(locationUrl);
+  else aborted.set(locationUrl, remaining - 1);
+  return true;
+}
+
+export async function readOnly(page: Page, target: string): Promise<Map<string, number>> {
+  const origin = new URL(target).origin;
+  const aborted = new Map<string, number>();
+  await page.context().route("**/*", (route) => {
+    const request = route.request();
+    const url = request.url();
+    if (new URL(url).origin === origin && ["GET", "HEAD"].includes(request.method())) return route.continue();
+    aborted.set(url, (aborted.get(url) ?? 0) + 1);
+    return route.abort("blockedbyclient");
+  });
+  await page.context().routeWebSocket("**/*", (socket) => socket.close());
+  return aborted;
+}
+
 async function replay(page: Page, probe: string, c: Placement, r: Result, theme: string) {
   const restored = linkwardenToolCases.find((t) => t.caseId === c.route);
   const tool = restored ?? RECEIPTS.get(c.route);
@@ -186,24 +214,6 @@ async function replay(page: Page, probe: string, c: Placement, r: Result, theme:
   }
   r.observed = `Visual replay rendered ${c.tool} receipt (does not prove live tool execution)`;
   return cell;
-}
-
-export function isAbortedNetworkConsoleError(text: string, locationUrl: string, aborted: ReadonlySet<string>): boolean {
-  return text.startsWith("Failed to load resource: net::ERR_FAILED") && aborted.has(locationUrl);
-}
-
-export async function readOnly(page: Page, target: string): Promise<ReadonlySet<string>> {
-  const origin = new URL(target).origin;
-  const aborted = new Set<string>();
-  await page.context().route("**/*", (route) => {
-    const request = route.request();
-    const url = request.url();
-    if (new URL(url).origin === origin && ["GET", "HEAD"].includes(request.method())) return route.continue();
-    aborted.add(url);
-    return route.abort();
-  });
-  await page.context().routeWebSocket("**/*", (socket) => socket.close());
-  return aborted;
 }
 
 export async function workspace(page: Page, options: Options, c: Placement, r: Result) {
