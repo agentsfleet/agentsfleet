@@ -2776,4 +2776,4 @@ button, .primary, .secondary, .danger-button, .model-form .modal-actions button,
   --line: #2a4057;
   --soft-line: #22344a;
 }
-:root:not([data-theme="light"]) .conversation :is(h1, h2, h3, h4, h5, th, p strong, li strong) { color: var(--text); }
+:root:not([data-theme="light"]) .conversation :is(h1, h2, h3:not(.outcome-note), h4, h5, th, p strong, li strong) { color: var(--text); }

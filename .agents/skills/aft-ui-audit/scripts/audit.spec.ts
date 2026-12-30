@@ -9,7 +9,7 @@ import {context} from "./checks/harness";
 import {capture, compareImages} from "./evidence";
 import {FIXED_TIME, message, recordError, result} from "./model";
 import {audit, mount, openReference, sample, verifyReference} from "./reference";
-import {expand, fixture, readOnly, workspace} from "./targets";
+import {consumeAbortedNetworkConsoleError, expand, fixture, readOnly, workspace} from "./targets";
 
 const DIR = (process.env.AFT_UI_AUDIT_DIR ?? process.env.PRISM_DIR)!;
 const OPTIONS: Options = JSON.parse(readFileSync(join(DIR, "run.json"), "utf8"));
@@ -54,13 +54,15 @@ async function replay(browser: Browser, probe?: string) {
     ...context(OPTIONS),
     storageState: OPTIONS.target ? (process.env.AFT_UI_AUDIT_STORAGE_STATE ?? process.env.PRISM_STORAGE_STATE) : undefined,
   });
-  if (OPTIONS.target) await readOnly(app, OPTIONS.target);
+  const aborted = OPTIONS.target ? await readOnly(app, OPTIONS.target) : new Map<string, number>();
   for (const page of [ref, app]) {
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(20000);
     page.on("pageerror", (e) => errors.push(OPTIONS.target ? "Page exception" : e.message));
     page.on("console", (msg) => {
-      if (msg.type() === "error") errors.push(OPTIONS.target ? "Browser console error" : msg.text());
+      if (msg.type() !== "error") return;
+      if (page === app && OPTIONS.target && consumeAbortedNetworkConsoleError(msg.text(), msg.location().url, aborted)) return;
+      errors.push(OPTIONS.target ? "Browser console error" : msg.text());
     });
     if (!OPTIONS.target || page === ref) await page.clock.setFixedTime(new Date(FIXED_TIME));
   }
