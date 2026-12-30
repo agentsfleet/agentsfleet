@@ -7,8 +7,8 @@ const APP = resolve(ROOT, "ui/packages/app");
 // Offline basic-app Playwright specs (69 of 76 top-level specs).
 // Excludes acceptance/ (live Clerk/API), the 6 Next.js-server smoke specs
 // (a11y, auth-theme, dashboard-smoke, mobile-dashboard, smoke, wake-pulse —
-// covered by CI dry-app and deploy-dev qa), and models-team-parity (pinned
-// to Linux FreeType pixel width in CI dry-app).
+// all 6 run in CI dry-app; deploy-dev qa runs only smoke.spec.ts), and
+// models-team-parity (pinned to Linux FreeType pixel width in CI dry-app).
 export const SPECS =
   "^((?!.*acceptance/).*/)?(account-settings|account-setup|ai-apps|app-colors|appearance-toggle|approval-recovery|brand-colors|chat-[^/]+|conversation-state-parity|creation-dialogs|empty-fleet-design|fleet-[^/]+|human-app-mcp|human-app-navigation|launch-review-[^/]+|linkwarden-summary-narrow|mcp-chat-activity|mcp-servers-apps|new-fleet|oauth-facade|orbit-analytics|repo-picker-parity|resource-settings|summary-cases|tool-row-parity|turn-surfaces|usage-report|usage-scale|usage-shortcut|ux-[^/]+|web-research-chat)\\.spec\\.ts$";
 

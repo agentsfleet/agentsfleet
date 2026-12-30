@@ -55,7 +55,7 @@ Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×84
 
 Pass `--motion` for live animations while still screenshots keep animations disabled. Run `bun .agents/skills/aft-ui-audit/scripts/workflows.ts --local` to run all **69** offline basic-app Playwright specs (`ui/packages/app/tests/e2e/`).
 
-Seven top-level specs stay excluded from offline `SPECS`. The 6 Next.js-server smoke specs (`a11y`, `auth-theme`, `dashboard-smoke`, `mobile-dashboard`, `smoke`, `wake-pulse`) run in Continuous Integration (CI) `dry-app` and `deploy-dev.yml` `qa`.
+Seven top-level specs stay excluded from offline `SPECS`. The 6 Next.js-server smoke specs (`a11y`, `auth-theme`, `dashboard-smoke`, `mobile-dashboard`, `smoke`, `wake-pulse`) run in Continuous Integration (CI) `dry-app`. Deployed-dev `qa` calls `make dry-app-smoke` and runs only `smoke.spec.ts`.
 
 Linux CI `dry-app` also runs `models-team-parity.spec.ts` because it checks Linux FreeType glyph width. Acceptance specs under `tests/e2e/acceptance/` run separately.
 
@@ -64,7 +64,7 @@ Linux CI `dry-app` also runs `models-team-parity.spec.ts` because it checks Linu
 | Layer | Command / workflow | What it owns |
 | --- | --- | --- |
 | `aft-ui-audit` offline | `audit.test.ts`, `tsrs`, `--inventory`, `--local --workflows`, `--local --width 375` | Reference parity (`docs/human_app.html`), shipped-tool & private-memory coverage, 3-tier errors, `FleetMarkdown.tsx`, chrome/shortcuts/usage, AI app setup & OAuth consent across `{dark, light} × {1440, 390, 375, 320}`, 69 offline Playwright basic-app specs |
-| `deploy-dev.yml` → `deploy-dev-acceptance.yml` | `qa` (`make dry-app-smoke`), `acceptance-e2e` (`ACCEPTANCE_SCOPE=post-deploy`), `acceptance-cli` | Hosted dev smoke, Clerk authentication & post-deploy browser journeys, command-line interface (CLI) login handshake & lifecycle |
+| `deploy-dev.yml` → `deploy-dev-acceptance.yml` | `qa` (`make dry-app-smoke`), `acceptance-e2e` (`ACCEPTANCE_SCOPE=post-deploy`), `acceptance-cli` | Hosted dev smoke (`smoke.spec.ts` only), Clerk authentication & post-deploy browser journeys, command-line interface (CLI) login handshake & lifecycle |
 | `aft-ui-audit` live read-only | `--workspace <ID>` + `AFT_UI_AUDIT_STORAGE_STATE` (optional `--map`) | Read-only (`GET`/`HEAD` only, WebSockets blocked) verification of a real dev workspace: basic landing smoke and recorded turn checks |
 | `aft-readiness` | [aft-readiness](../aft-readiness/SKILL.md) (Tracks E–J) | Live production-readiness verification: durable goals, multi-hour soak, PostHog, 24-hour scheduler, subagents, live Slack/Notion/GitHub/Linear/Jira integrations, Chief-of-Staff PR, Track J Client ID Metadata Document (CIMD) AI apps |
 
