@@ -19,6 +19,8 @@ pub enum SubagentRefusal {
     ModelDenied,
     /// Invocation named a `type_name` that is not defined on this root lane.
     UnknownRole,
+    /// A delivery to the sender would create a new turn in the same lane.
+    SelfMessage,
     /// Target subagent or recipient lane was not found in this conversation tree / workspace.
     LaneNotFound,
     /// Target or parent lane has already been cancelled.
@@ -33,7 +35,7 @@ impl SubagentRefusal {
             Self::DepthCapReached | Self::OpenCapReached => error_code::SUBAGENT_CAP_REACHED,
             Self::RoleExists => error_code::SUBAGENT_ROLE_EXISTS,
             Self::ModelDenied => error_code::SUBAGENT_PRIVILEGE_DENIED,
-            Self::UnknownRole => error_code::INVALID_REQUEST,
+            Self::UnknownRole | Self::SelfMessage => error_code::INVALID_REQUEST,
             Self::LaneNotFound => error_code::RUN_NOT_FOUND,
             Self::LaneCancelled => error_code::RUN_CANCELLED,
         }
@@ -57,6 +59,9 @@ impl SubagentRefusal {
             }
             Self::UnknownRole => {
                 "Unknown subagent type_name; define the role first with define_subagent, or omit type_name"
+            }
+            Self::SelfMessage => {
+                "A message cannot target its own conversation. Choose a different conversation from manage_subagents(action: \"list\")."
             }
             Self::LaneNotFound => {
                 "No subagent or conversation lane matches that identifier in this conversation tree; call manage_subagents(action: \"list\")"

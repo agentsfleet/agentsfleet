@@ -87,7 +87,7 @@ pub(super) async fn with_parked(engine: &FakeEngine, workers: usize) -> Parks {
     let parks = Parks::start(Arc::new(FixedClock::at(jiff::Timestamp::UNIX_EPOCH)));
     parks.resize(workers);
     let until = park_until(&parks, engine).await.unwrap();
-    parks.accept(Uuid7::parse(RUN).unwrap(), until);
+    parks.settled(Uuid7::parse(RUN).unwrap(), until);
     parks
 }
 

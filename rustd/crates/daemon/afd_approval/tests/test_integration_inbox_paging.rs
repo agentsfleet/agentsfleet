@@ -19,7 +19,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_api_wire::approval::GateStatus;
+use afd_api_wire::approval::{GATE_TYPE_QUESTION, GateStatus};
 use std::time::Duration;
 
 use af_core::clock::before;
@@ -189,4 +189,34 @@ async fn the_cursor_walks_every_gate_raised_in_one_millisecond() {
         walked, seeded,
         "every sibling comes back exactly once across the walk"
     );
+}
+
+/// The CLI and browser poll questions by fleet while the workspace inbox
+/// reads every pending gate. Each page must retain its own filters.
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_approval_pages_keep_their_own_filters() {
+    let lane = Lane::isolated().await;
+    let question = lane.seed_question().await;
+    lane.seed_gate().await;
+    let pending = Filter {
+        status: Some(GateStatus::Pending),
+        ..Filter::default()
+    };
+    let questions = Filter {
+        fleet_id: Some(&lane.fleet),
+        gate_type: Some(GATE_TYPE_QUESTION),
+        ..Filter::default()
+    };
+    let (all, filtered) = tokio::join!(
+        lane.inbox.page(&lane.workspace, pending, None, WHOLE_PAGE),
+        lane.inbox
+            .page(&lane.workspace, questions, None, WHOLE_PAGE),
+    );
+    assert_eq!(all.expect("pending inbox").len(), 2);
+    let filtered = filtered.expect("fleet questions");
+    assert_eq!(filtered.len(), 1);
+    let item = filtered.first().expect("one question");
+    assert_eq!(item.action_id, question);
+    assert_eq!(item.fleet_id, lane.fleet);
+    assert_eq!(item.gate_type, GATE_TYPE_QUESTION);
 }

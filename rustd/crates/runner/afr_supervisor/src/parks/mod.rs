@@ -105,11 +105,11 @@ pub(crate) struct Taken {
 }
 
 /// One fleet listed on a heartbeat. The daemon may release only the run
-/// whose report had already been accepted when the list was taken.
+/// whose report had already settled when the list was taken.
 #[derive(Debug)]
 pub(crate) struct ListedPark {
     pub(crate) fleet: Uuid7,
-    accepted_run: Option<Uuid7>,
+    settled_run: Option<Uuid7>,
 }
 
 /// What a run asks the task that owns the parks.
@@ -133,7 +133,7 @@ enum Request {
     Supersede {
         run: Uuid7,
     },
-    Accepted {
+    Settled {
         run: Uuid7,
         until: Timestamp,
     },
@@ -238,12 +238,12 @@ impl Parks {
     }
 
     /// A beat may race both report acceptance and a later run of the same
-    /// fleet. Check acceptance at send time and ownership at release time.
+    /// fleet. Check settlement at send time and ownership at release time.
     pub(crate) fn inactive(&self, listed: &[ListedPark], fleet: Uuid7) {
         if let Some(run) = listed
             .iter()
             .find(|park| park.fleet == fleet)
-            .and_then(|park| park.accepted_run.clone())
+            .and_then(|park| park.settled_run.clone())
         {
             let _stopped = self.requests.send(Request::Release {
                 fleet,
@@ -260,9 +260,9 @@ impl Parks {
         let _stopped = self.requests.send(Request::Supersede { run });
     }
 
-    /// Narrows the exact parked attempt to the daemon's committed deadline.
-    pub(crate) fn accept(&self, run: Uuid7, until: Timestamp) {
-        let _stopped = self.requests.send(Request::Accepted { run, until });
+    /// Enables reconciliation and narrows this attempt to its grant or handoff deadline.
+    pub(crate) fn settled(&self, run: Uuid7, until: Timestamp) {
+        let _stopped = self.requests.send(Request::Settled { run, until });
     }
 
     /// Counts `fleet`'s park released for `reason` when its sandbox went some

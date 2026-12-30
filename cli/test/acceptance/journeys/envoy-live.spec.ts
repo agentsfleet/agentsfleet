@@ -2,6 +2,7 @@
 // connected GitHub PR wake + connected Slack mention wake and thread reply.
 // Reads `tests/fixtures/fleets/envoy.json`.
 
+import { githubSubscription } from "../../../../tests/fixtures/fleets/github-subscription.ts";
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
 import { Schema } from "effect";
@@ -114,7 +115,9 @@ if (!isLive) {
       ]);
       assert.deepEqual(cards.filter((c) => c.status === GATE_STATUS.pending), []);
       const triggers = Schema.decodeUnknownSync(TriggerPageSchema)(triggerPage).items;
-      const ghTrigger = entry(triggers.filter((r) => r.kind === githubWake.kind && r.source === githubWake.source), 0, "GitHub trigger");
+      const github = triggers.filter((r) => r.kind === githubWake.kind && r.source === githubWake.source);
+      assert.equal(github.length, 1, "one repository-scoped GitHub subscription");
+      const ghTrigger = entry(github, 0, "GitHub trigger");
       assert.deepEqual(ghTrigger.repositories, [repository]);
       assert.deepEqual([...(ghTrigger.events ?? [])].sort(), [...githubEvents].sort());
 
@@ -182,7 +185,7 @@ if (!isLive) {
       slackFleetName = sl.name;
 
       const gh = await primeFleetBeside(githubSession, fixture,
-        `The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"]. GitHub is already connected to this workspace; do not call request_access.`);
+        githubSubscription(repository, baseBranch));
       githubFleetId = gh.fleet_id;
 
       await Promise.all([

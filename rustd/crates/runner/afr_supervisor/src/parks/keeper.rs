@@ -26,8 +26,8 @@ struct Entry {
     key: ParkKey,
     /// The run that parked it, which alone may end it as superseded.
     run: Uuid7,
-    /// The daemon committed this run's report and granted its park.
-    accepted: bool,
+    /// The report settled, so a new heartbeat may release this park.
+    settled: bool,
     sandbox: Box<dyn Parked>,
     since: Timestamp,
     until: Timestamp,
@@ -97,7 +97,7 @@ impl Keeper {
                     self.release(&fleet, run.as_ref(), reason);
                 }
                 Request::Supersede { run } => self.supersede(&run),
-                Request::Accepted { run, until } => self.accept(&run, until),
+                Request::Settled { run, until } => self.settled(&run, until),
                 Request::Occupy { occupant } => {
                     self.busy.insert(occupant.run, occupant.fleet);
                     self.cap(self.room(), Release::Saturated);
@@ -113,7 +113,7 @@ impl Keeper {
                 Request::Snapshot { reply } => {
                     let listed = self.parked.iter().map(|entry| ListedPark {
                         fleet: entry.key.fleet.clone(),
-                        accepted_run: entry.accepted.then(|| entry.run.clone()),
+                        settled_run: entry.settled.then(|| entry.run.clone()),
                     });
                     let _unasked = reply.send(listed.collect());
                 }
@@ -183,7 +183,7 @@ impl Keeper {
         self.parked.push(Entry {
             key,
             run,
-            accepted: false,
+            settled: false,
             sandbox,
             since,
             until,
@@ -215,9 +215,9 @@ impl Keeper {
         }
     }
 
-    fn accept(&mut self, run: &Uuid7, until: Timestamp) {
+    fn settled(&mut self, run: &Uuid7, until: Timestamp) {
         if let Some(entry) = self.parked.iter_mut().find(|entry| entry.run == *run) {
-            entry.accepted = true;
+            entry.settled = true;
             entry.until = entry.until.min(until);
         }
         self.expire();
@@ -265,6 +265,25 @@ impl Keeper {
     }
 
     fn retire(&mut self, entry: Entry, reason: Release) {
+        let run_id = entry.run.as_str();
+        let fleet_id = entry.key.fleet.as_str();
+        let workers = self.workers;
+        let busy = self.busy.len();
+        let parked = self.parked.len();
+        let settled = entry.settled;
+        let outcome = reason.outcome();
+        let reason_name = outcome.as_str();
+        let event = "sandbox_park_retired";
+        tracing::info!(
+            run_id,
+            fleet_id,
+            workers,
+            busy,
+            parked,
+            settled,
+            reason = reason_name,
+            event
+        );
         self.destroy(&entry.key.fleet, entry.sandbox, reason);
     }
 

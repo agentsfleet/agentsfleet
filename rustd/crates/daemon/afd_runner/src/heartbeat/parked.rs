@@ -4,7 +4,7 @@
 //! threads still record that the list leaves out is cleared, so that fleet is
 //! assignable everywhere again, and the reply names the listed fleets the
 //! runner should let go of. A closing runner's list is final, so even a park
-//! reported inside the last beat interval is cleared at once. A list that is unreadable, out of bounds or empty
+//! reported inside the last reconciliation window is cleared at once. An unreadable or empty list
 //! parks nothing: a standing park keeps the fleet from every other runner,
 //! while a park cleared by mistake costs only a cold start.
 
@@ -41,7 +41,7 @@ pub fn fleets(parked: &Valid<ParkedFleets<'_>>) -> Vec<Uuid7> {
 /// answers which listed fleets the runner should release: any that is no
 /// longer active, or that another runner has run since. An empty slice parks
 /// nothing. A `closing` runner's list is final: a park written inside the last
-/// beat interval is cleared too, rather than left to a next beat.
+/// reconciliation window is cleared too.
 pub(super) async fn reconcile(
     connection: &mut PgConnection,
     runner: &Uuid7,
@@ -54,7 +54,9 @@ pub(super) async fn reconcile(
     let released = sqlx::query_scalar::<_, Uuid7>(sql::parked::RECONCILE_PARKS)
         .bind(runner)
         .bind(listed)
-        .bind(heartbeat_interval)
+        // Reports use an independent stream. Even the shortest supported
+        // cadence can have an older list in flight for a full answer timeout.
+        .bind(heartbeat_interval.max(af_core::timing::STREAM_ANSWER_TIMEOUT))
         .bind(closing)
         .bind(sql::FLEET_STATUS_ACTIVE)
         .bind(sql::RUN_STATUS_ACTIVE)

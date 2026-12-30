@@ -29,6 +29,15 @@ const TurnPageSchema = Schema.Struct({ items: Schema.Array(TurnSchema) });
 const TurnDetailSchema = Schema.Struct({
   turn_id: Schema.String,
   request_json: Schema.String,
+  tool_calls: Schema.optionalKey(Schema.NullOr(Schema.Struct({
+    calls: Schema.Array(Schema.Struct({
+      name: Schema.String,
+      status: Schema.String,
+      arguments: Schema.Record(Schema.String, Schema.Unknown),
+      output_head: Schema.optionalKey(Schema.String),
+      exit_code: Schema.optionalKey(Schema.Number),
+    })),
+  }))),
   response_text: Schema.NullOr(Schema.String),
 });
 const SteeredSchema = Schema.Struct({ turn_id: Schema.String, kind: Schema.String, status: Schema.String });

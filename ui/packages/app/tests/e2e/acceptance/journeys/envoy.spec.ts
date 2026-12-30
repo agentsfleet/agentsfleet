@@ -8,6 +8,7 @@
  * `@post-deploy`; Slack private/DM, Linear, Jira, Zoho Desk, and Pushover
  * `notify` carry `@live-apps-extended`.
  */
+import { githubSubscription } from "../../../../../../../tests/fixtures/fleets/github-subscription";
 import type { TurnDetail } from "@/lib/api/turns";
 import type { PrimedFleet } from "../fixtures/prime-fleets";
 import { expect, test } from "@playwright/test";
@@ -72,7 +73,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
         PRIME_PERSON,
         workspaceId,
         fixture,
-        `${fixture.first_message} The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"].`,
+        `${fixture.first_message}\n${githubSubscription(repository, baseBranch)}`,
       ));
     });
 
@@ -88,6 +89,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
         readTriggers(workspaceId, activeFleet.id),
       ]);
       expect(gates.filter((gate) => gate.status === "pending")).toEqual([]);
+      expect(triggers.filter(row => row.kind === TRIGGER_KIND.appEvent && row.source === githubWake.source)).toHaveLength(1);
       expect(triggers.map((row) => [row.kind, row.source, row.repositories, sortedEvents(row.events)]))
         .toContainEqual([TRIGGER_KIND.appEvent, githubWake.source, [repository], sortedEvents(githubWake.events)]);
     });
@@ -191,6 +193,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     let issueId: string | null = null;
     try {
       const triggers = await readTriggers(workspaceId, fleet.id);
+      expect(triggers.filter(row => row.kind === TRIGGER_KIND.appEvent && row.source === githubWake.source)).toHaveLength(1);
       expect(triggers.map((row) => [row.kind, row.source, sortedEvents(row.events)]))
         .toContainEqual([TRIGGER_KIND.appEvent, linearWake.source, sortedEvents(linearWake.events)]);
       const tag = uniqueTag();
@@ -227,6 +230,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     let issueKey: string | null = null;
     try {
       const triggers = await readTriggers(workspaceId, fleet.id);
+      expect(triggers.filter(row => row.kind === TRIGGER_KIND.appEvent && row.source === githubWake.source)).toHaveLength(1);
       expect(triggers.map((row) => [row.kind, row.source, sortedEvents(row.events)]))
         .toContainEqual([TRIGGER_KIND.appEvent, jiraWake.source, sortedEvents(jiraWake.events)]);
       const tag = uniqueTag();
@@ -267,6 +271,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     let ticketId: string | null = null;
     try {
       const triggers = await readTriggers(workspaceId, fleet.id);
+      expect(triggers.filter(row => row.kind === TRIGGER_KIND.appEvent && row.source === githubWake.source)).toHaveLength(1);
       expect(triggers.map((row) => [row.kind, row.source, sortedEvents(row.events)]))
         .toContainEqual([TRIGGER_KIND.appEvent, zohoWake.source, sortedEvents(zohoWake.events)]);
       const tag = uniqueTag();

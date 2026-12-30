@@ -143,7 +143,10 @@ async fn generic_plan(db: &Db, tenant: &Uuid7, spread: (i32, i32, i32)) -> Strin
     .await;
     let plan = sqlx::raw_sql(AssertSqlSafe(format!(
         "EXPLAIN (ANALYZE, BUFFERS) EXECUTE reconcile_parks \
-        ('{runner}', '{{{ids}}}', '10 seconds', false, 'active', 'active')"
+        ('{runner}', '{{{ids}}}', '{seconds} seconds', false, '{fleet}', '{run}')",
+        seconds = afd_runner::timing::HEARTBEAT_INTERVAL.as_secs(),
+        fleet = afd_state::sql::FLEET_STATUS_ACTIVE,
+        run = afd_state::sql::RUN_STATUS_ACTIVE,
     )))
     .fetch_all(&mut *connection)
     .await

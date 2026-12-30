@@ -70,3 +70,43 @@ async fn a_matching_receipt_cannot_extend_the_requested_park() {
     settled(&rig).await;
     assert_eq!(counted.read().3, 1);
 }
+
+/// The report landed before the acknowledgement was lost. Its retry sees
+/// no receipt once a same-runner claim changes the fence or consumes the row.
+#[tokio::test(start_paused = true)]
+async fn a_replay_without_a_receipt_preserves_the_assigned_handoff() {
+    use super::tests::{NEXT_RUN_ID, resumed};
+    use crate::test_support::Answer;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    for assigned in [false, true] {
+        let attempts = AtomicUsize::new(0);
+        let (rig, counted) = parking_rig(
+            move |call| {
+                if call.verb != Verb::Report {
+                    return None;
+                }
+                match attempts.fetch_add(1, Ordering::SeqCst) {
+                    0 => Some(Answer::Stall),
+                    1 => Some(json(&serde_json::json!({"ok":true}))),
+                    _ => None,
+                }
+            },
+            FakeEngine::default(),
+            Behaviour::Answer,
+        );
+        rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+        let parks = &rig.lessee.parks;
+        let listed = parks.snapshot().await;
+        assert_eq!(listed.len(), 1);
+        if assigned {
+            rig.run(&resumed(NEXT_RUN_ID, FLEET_ID)).await.unwrap();
+            assert_eq!(counted.read(), (1, 2, 1, 0));
+        } else {
+            parks.inactive(&listed, af_core::id::Uuid7::parse(FLEET_ID).unwrap());
+            assert!(parks.fleets().await.is_empty());
+        }
+        settled(&rig).await;
+        assert_eq!(counted.read().3, 1);
+    }
+}

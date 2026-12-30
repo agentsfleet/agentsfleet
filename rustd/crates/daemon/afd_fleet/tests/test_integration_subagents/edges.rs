@@ -144,6 +144,14 @@ async fn verify_messages_and_failed_report(
     b: &(Uuid7, Uuid7, u64, Standing),
 ) {
     let guard_a = WriteFence::new(tree.runner_id.clone(), a.1.clone(), a.3);
+    super::edges_kills::reject_self_message(
+        fixtures,
+        tree,
+        &a.4,
+        &guard_a,
+        error_code::INVALID_REQUEST,
+    )
+    .await;
     let to_parent = fixtures
         .runs()
         .send_subagent_message(

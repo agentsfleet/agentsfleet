@@ -1,6 +1,6 @@
 -- Clears dropped parks owned by $1 outside $2 (unless written inside $3 and not closing $4),
 -- and returns every listed fleet with neither a park nor a live handoff on $1.
--- $1 runner_id · $2 listed_fleet_ids · $3 heartbeat_interval · $4 closing · $5 fleet_status_active
+-- $1 runner_id · $2 listed_fleet_ids · $3 omission_grace · $4 closing · $5 fleet_status_active
 -- $6 run_status_active
 WITH cleared AS (
     DELETE FROM runner.parks

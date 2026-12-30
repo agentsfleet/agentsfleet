@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMoreFleets } from "@/components/shared/LoadMoreFleets";
+
 import { type ReactNode, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -77,11 +79,12 @@ function FleetItems({collection, workspace, onNavigate}: {collection: RecentColl
                 setPicked({id: fleet.id, revision: (selection?.revision ?? 0) + 1});
             }}
             onPulseEnd={() => setPicked(null)} deleting={selected !== null} onDelete={() => setSelected(fleet)} />)}
-          {page.loading && !rows.length ? <Spinner size="sm" label="Loading fleets…" className="px-lg py-md text-eyebrow leading-eyebrow" /> : null}
+          {page.loading && !page.more && !rows.length ? <Spinner size="sm" label="Loading fleets…" className="px-lg py-md text-eyebrow leading-eyebrow" /> : null}
           {!page.loading && !page.error && !page.more && !rows.length ? <p className="px-lg py-md text-eyebrow leading-eyebrow text-muted-foreground">
             {showArchived ? "No archived fleets." : page.items.length ? "No active fleets." : "Your fleets will appear here."}
           </p> : null}
-          {page.more ? <Button variant="ghost" size="sm" disabled={page.loading} onClick={() => {void collection.load(true);}}>Load more fleets</Button> : null}
+          {page.more ? <LoadMoreFleets loading={page.loading} retry={page.error ? "Try again" : undefined}
+            onClick={() => {void collection.load(true);}} /> : null}
         </>;
       }}
     </FleetSection>

@@ -112,21 +112,38 @@ async fn a_beat_preserves_the_park_during_transfer_to_its_next_run() {
     fixtures.cleanup().await;
 }
 
-/// Both a superseding fence and an expired run end an unconnected handoff.
+/// A handoff requires the current active run, fence and unexpired lease.
 #[tokio::test]
 async fn a_beat_releases_an_expired_or_superseded_handoff() {
-    for change in [
-        "UPDATE loops.runs SET run_expires_at = statement_timestamp() WHERE thread_id = $1",
-        "UPDATE loops.threads SET fencing_token = fencing_token + 1 WHERE id = $1",
+    for (change, status) in [
+        (
+            "UPDATE loops.runs SET run_expires_at = statement_timestamp() WHERE thread_id = $1",
+            None,
+        ),
+        (
+            "UPDATE loops.threads SET fencing_token = fencing_token + 1 WHERE id = $1",
+            None,
+        ),
+        (
+            "UPDATE loops.threads SET active_run_id = NULL WHERE id = $1",
+            None,
+        ),
+        (
+            "UPDATE loops.runs SET status = $2 WHERE thread_id = $1",
+            Some(afd_state::sql::RUN_STATUS_EXPIRED),
+        ),
     ] {
-        let fixtures = Fixtures::create().await;
+        let fixtures = Fixtures::create_isolated().await;
         let seeded = parked(&fixtures).await;
         let [keeper] = &seeded.runners;
         let now = fixtures.enrolled_at();
         let fresh = runs_at(&fixtures.runs(), &seeded, now).await;
         assert!(fresh.resume_park);
-        let changed = sqlx::query(change)
-            .bind(&seeded.fleet)
+        let mut update = sqlx::query(change).bind(&seeded.fleet);
+        if let Some(status) = status {
+            update = update.bind(status);
+        }
+        let changed = update
             .execute(
                 &mut *fixtures
                     .database
@@ -141,6 +158,22 @@ async fn a_beat_releases_an_expired_or_superseded_handoff() {
         assert_eq!(reply.release_parked, [seeded.fleet.as_str()]);
         fixtures.cleanup().await;
     }
+}
+
+async fn age_connected_run(fixtures: &Fixtures, fleet: &Uuid7) {
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("fixture connection");
+    let aged = sqlx::query(
+        "UPDATE loops.runs SET run_expires_at = statement_timestamp() WHERE thread_id = $1",
+    )
+    .bind(fleet)
+    .execute(&mut *connection)
+    .await
+    .expect("age connected run");
+    assert_eq!(aged.rows_affected(), 1);
 }
 
 /// The stream's own deadline controls a connected handoff.
@@ -173,6 +206,9 @@ async fn a_connected_handoff_ends_on_close_or_heartbeat_expiry() {
         let now = fixtures.enrolled_at();
         let fresh = runs_at(&runs, &seeded, now).await;
         assert!(fresh.resume_park);
+        // Only the connection renews after issue. An elapsed run deadline
+        // must not end a connected handoff while the connection stays live.
+        age_connected_run(&fixtures, &seeded.fleet).await;
         let listed = [seeded.fleet.as_str()];
         let held = beats_at(&fixtures, keeper, &beat(&listed), now).await;
         assert!(held.release_parked.is_empty(), "{held:?}");

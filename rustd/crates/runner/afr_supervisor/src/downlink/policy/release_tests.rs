@@ -78,7 +78,7 @@ async fn a_heartbeat_sent_before_report_acceptance_preserves_the_park() {
     let until = park_until(&parks, &engine).await.unwrap();
     let reports = parks.clone();
     let (plane, mut calls) = plane(move |_call| {
-        reports.accept(Uuid7::parse(RUN).unwrap(), until);
+        reports.settled(Uuid7::parse(RUN).unwrap(), until);
         releasing(KEEP_GOING, &[FLEET])
     });
     let probe = probe();

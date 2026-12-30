@@ -307,7 +307,10 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   expect(fleetReads).toBe(1);
   // A fleet's row is the fleet: no draft or setup link rides beside it.
   await expect(nav.getByRole("link", {name: /^Edit /})).toHaveCount(0);
-  await nav.getByRole("button", {name: "Load more fleets"}).click();
+  const more = nav.getByRole("button", {name: "Load more", exact: true});
+  await expect(more).toBeEnabled();
+  await more.click();
+  await expect(fleet).toBeVisible();
   await expect(nav.getByRole("link", {name: "Support triage", exact: true})).toBeVisible();
   const disclosure = nav.locator("summary").filter({hasText: "Your Fleets"});
   await expect(disclosure.locator("svg")).toHaveCount(1);
@@ -324,7 +327,7 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   await expect(nav.getByRole("link", {name: "Support triage", exact: true})).toBeHidden();
   await page.keyboard.press("Enter");
   await expect(nav.getByRole("link", {name: "Support triage", exact: true})).toBeVisible();
-  await expect(nav.getByRole("button", {name: "Load more fleets"})).toHaveCount(0);
+  await expect(nav.getByRole("button", {name: "Load more"})).toHaveCount(0);
   for (const theme of ["light", "dark"]) {
     await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
     await expect(disclosure).toHaveCSS("color", theme === "dark" ? "rgb(182, 190, 203)" : "rgb(82, 95, 112)");
