@@ -5,6 +5,7 @@ import {errorTiers} from "./checks/errors";
 import type {Surface} from "./checks/harness";
 import {markdownAndProgress} from "./checks/markdown";
 import {searchWalkthrough} from "./checks/search";
+import {setupAndConsent} from "./checks/surfaces";
 import {checkFiles} from "./files";
 import {coreResult, recordError} from "./model";
 
@@ -16,7 +17,10 @@ export async function runCoreChecks(browser: Browser, options: Options, emit: (r
     await searchWalkthrough(surface);
     await errorTiers(surface);
     if (probe) await markdownAndProgress(surface, probe);
-    for (const width of options.widths) await (width < 680 ? mobileChrome(surface, width) : desktopChrome(surface));
+    for (const width of options.widths) {
+      await (width < 680 ? mobileChrome(surface, width) : desktopChrome(surface));
+      if (probe) await setupAndConsent(surface, probe, width);
+    }
   }
   emit(liveBoundary(options));
 }
