@@ -65,13 +65,23 @@ it("requests only the sandbox repository when subscribing to GitHub", () => {
 it("requires the same worker for input and shutdown and reads the patched file", () => {
   const line = "worker fixture";
   const prompt = sandboxWorkflowPrompt(FILE, line);
-  const calls = ["update_plan", "file_write", "file_edit", "apply_patch", "git", "file_read", "run_command"]
+  const tools = ["update_plan", "file_write", "file_edit", "apply_patch", "file_read", "run_command"]
     .map(name => ({name, status: "succeeded", arguments: {}, output_head: line + "\nStatus: verified", exit_code: 0}));
+  const git = {name: "git", status: "succeeded", arguments: {args: ["commit", "-m", "record restore receipt"]}, exit_code: 0};
+  const worker = {name: "run_command", status: "succeeded", arguments: {command_line: "sh worker.sh"},
+    output_head: "Process running in background with process_id 0."};
+  const calls = [...tools, git, worker];
   const actions = ["list", "status", "send_input", "kill"].map(action => ({
     name: "manage_process", status: "succeeded", arguments: {action, process_id: 0},
   }));
   for (const call of [...calls, ...actions]) expect(prompt).toContain(call.name);
   verifySandboxWorkflow([...calls, ...actions], line);
+  const init = {...git, arguments: {args: ["init"]}};
+  expect(() => verifySandboxWorkflow([...tools, init, worker, ...actions], line)).toThrow("missing successful git commit");
+  expect(() => verifySandboxWorkflow([...tools, {...git, exit_code: 1}, worker, ...actions], line)).toThrow("missing successful git commit");
+  expect(() => verifySandboxWorkflow([...tools, git, ...actions], line)).toThrow("missing background worker launch");
+  const other = {...worker, output_head: "Process running in background with process_id 1."};
+  expect(() => verifySandboxWorkflow([...tools, git, other, ...actions], line)).toThrow("missing worker status");
   const mismatched = actions.map(call => call.arguments.action === "kill"
     ? {...call, arguments: {action: "kill", process_id: 1}} : call);
   expect(() => verifySandboxWorkflow([...calls, ...mismatched], line)).toThrow("missing worker kill");

@@ -184,7 +184,10 @@ When the daemon assigns a new chat turn to that runner, it removes the park reco
 A heartbeat can omit a newly parked sandbox while the report travels on a separate stream. The daemon allows at least the stream answer timeout before clearing an omitted entry. A closing heartbeat clears it immediately.
 
 During the [handoff](../../rustd/crates/daemon/afd_runner/src/sql/parked/reconcile_parks.sql), the daemon protects the sandbox while that runner holds the live assignment.
-If a report acknowledgement went missing and the retry finds no park receipt, the runner waits for reconciliation for up to 45 seconds, the default host heartbeat lifetime. Only a fresh assignment with permission to resume can take that sandbox.
+A retry after a lost acknowledgement can find no park receipt.
+The runner then waits up to 45 seconds for reconciliation, the default host heartbeat lifetime.
+
+Only a fresh assignment with permission to resume can take that sandbox.
 
 The host can reuse an unexpired sandbox if it handled the fleet's last run and the turn is new. A retry after a lost assignment needs a fresh sandbox. If reuse fails, any eligible runner can start fresh.
 

@@ -9,8 +9,8 @@
  * `notify` carry `@live-apps-extended`.
  */
 import type { TurnDetail } from "@/lib/api/turns";
-import { githubSubscription } from "@fleet-fixtures/github-subscription";
 import type { PrimedFleet } from "../fixtures/prime-fleets";
+import { githubSubscription } from "@fleet-fixtures/github-subscription";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import { TRIGGER_KIND } from "@/lib/api/fleet-detail";

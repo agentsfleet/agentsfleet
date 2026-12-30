@@ -31,13 +31,17 @@ export function verifySandboxWorkflow(calls: readonly Call[], line: string): voi
   for (const tool of WORKFLOW_TOOLS) {
     assert.ok(successful.some(call => call.name === tool), "missing successful " + tool);
   }
-  const actions = successful.filter(call => call.name === "manage_process").map(call => call.arguments);
+  const commit = successful.find(call => call.name === "git" && Array.isArray(call.arguments.args)
+    && call.arguments.args[0] === "commit");
+  assert.ok(commit?.exit_code === 0, "missing successful git commit");
+  const worker = successful.find(call => call.name === "run_command" && call.arguments.command_line === "sh worker.sh");
+  const id = worker?.output_head?.match(/Process running in background with process_id (\d+)\./u)?.[1];
+  assert.ok(worker && id, "missing background worker launch");
+  const actions = successful.slice(successful.indexOf(worker) + 1)
+    .filter(call => call.name === "manage_process").map(call => call.arguments);
   assert.ok(actions.some(args => args.action === "list"), "missing worker list");
-  const status = actions.find(args => args.action === "status");
-  const id = status?.process_id;
-  assert.ok(typeof id === "number" && Number.isSafeInteger(id) && id >= 0, "missing worker ID");
-  for (const action of ["send_input", "kill"]) {
-    assert.ok(actions.some(args => args.action === action && args.process_id === id), "missing worker " + action);
+  for (const action of ["status", "send_input", "kill"]) {
+    assert.ok(actions.some(args => args.action === action && args.process_id === Number(id)), "missing worker " + action);
   }
   assert.ok(successful.some(call => call.name === "file_read" && call.output_head?.includes(line)
     && call.output_head.includes("Status: verified")), "missing edited receipt");
