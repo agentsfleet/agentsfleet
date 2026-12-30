@@ -1,5 +1,6 @@
-import type {Locator, Page} from "@playwright/test";
+import type {Locator} from "@playwright/test";
 import type {Surface} from "./harness";
+import {expect} from "@playwright/test";
 import {deepStrictEqual, equal, ok} from "node:assert/strict";
 import {capture} from "../evidence";
 import {load} from "../reference";
@@ -8,9 +9,11 @@ import {check} from "./harness";
 type OAuthKind = "device" | "callback";
 
 const AI_APP_RESOURCE = "https://mcp-dev.example.test/mcp";
+const AI_APP_PROMPT_LINE = `Use only this deployment’s MCP server: ${AI_APP_RESOURCE}`;
 const OAUTH_SCOPES = ["openid", "profile", "email", "offline_access"];
 const MIN_BUTTON_PX = 44;
 const MIN_FOCUS_GAP_PX = 6;
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 
 /** AI app setup and OAuth consent checks across the requested theme and width. */
 export async function setupAndConsent(surface: Surface, probe: string, width: number) {
@@ -26,7 +29,7 @@ function aiAppSetup(surface: Surface, probe: string, width: number) {
     id: "ai-app-setup",
     width,
     title: `AI app setup (${width}px): copy prompt, manual setup, keyboard Escape, zero overflow`,
-    expected: "Apps & tools shortcut opens AI app setup dialog, copies setup prompt, fits Manual setup inside viewport with zero overflow, and closes on Escape.",
+    expected: "Apps & tools shortcut opens AI app setup dialog, copies setup prompt, fits Manual setup inside viewport with zero overflow, closes on Escape, and returns focus.",
   }, async (page, r) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.emulateMedia({colorScheme: theme, reducedMotion: options.motion ? "no-preference" : "reduce"});
@@ -35,21 +38,33 @@ function aiAppSetup(surface: Surface, probe: string, width: number) {
     await page.getByRole("heading", {name: "Apps & tools", exact: true}).waitFor();
     const shortcut = page.getByRole("button", {name: "Connect your AI agent"});
     await shortcut.waitFor();
-    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-    ok(fits, `AI app setup page overflows horizontally at ${width}px (${theme})`);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `AI app setup page overflows at ${width}px (${theme})`);
     ok(await shortcut.evaluate((el) => el.scrollWidth <= el.clientWidth), `AI app setup shortcut overflows at ${width}px (${theme})`);
     await shortcut.press("Enter");
     const panel = page.getByRole("dialog", {name: "AI app setup"});
     await panel.getByText("Copied. Paste into your AI app.").waitFor();
-    await panel.getByRole("button", {name: "Manual setup"}).press("Enter");
-    const dialogFits = await panel.evaluate((el) =>
-      el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= window.innerWidth);
-    ok(dialogFits, `AI app setup dialog overflows at ${width}px (${theme})`);
+    await page.waitForFunction(async (expected) => (await navigator.clipboard.readText()).includes(expected), AI_APP_PROMPT_LINE);
+    await verifyManualSetup(panel, width, theme);
     r.actual = await capture(panel, options.output, r.key, "target");
     await page.keyboard.press("Escape");
-    equal(await panel.count(), 0, "AI app setup dialog did not close on Escape");
-    return `AI app setup (${theme} ${width}px): prompt copied, manual setup fits, Escape closes dialog`;
+    await panel.waitFor({state: "detached"});
+    await expect(shortcut).toBeFocused();
+    return `AI app setup (${theme} ${width}px): prompt copied, manual setup fits, Escape closes dialog and restores focus`;
   });
+}
+
+async function verifyManualSetup(panel: Locator, width: number, theme: string) {
+  await panel.getByRole("button", {name: "Manual setup"}).press("Enter");
+  await panel.getByRole("button", {name: "Other app", exact: true}).waitFor();
+  await panel.locator("code").waitFor();
+  const fits = await panel.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return el.scrollWidth <= el.clientWidth &&
+      rect.left >= 0 &&
+      rect.right <= window.innerWidth &&
+      document.documentElement.scrollWidth <= window.innerWidth;
+  });
+  ok(fits, `AI app setup dialog overflows at ${width}px (${theme})`);
 }
 
 function oauthConsent(surface: Surface, probe: string, width: number, kind: OAuthKind) {
@@ -88,7 +103,10 @@ async function verifyDeviceOrCallback(card: Locator, kind: OAuthKind) {
     return;
   }
   await card.getByText("Access goes to a program on this computer.").waitFor();
-  ok(!((await card.textContent()) ?? "").includes("127.0.0.1"), "Callback consent must not expose loopback IP");
+  const copy = (await card.textContent()) ?? "";
+  for (const host of LOOPBACK_HOSTS) {
+    ok(!copy.includes(host), `Callback consent must not expose loopback host ${host}`);
+  }
 }
 
 async function verifyDecisionButtons(card: Locator, kind: OAuthKind) {
@@ -102,9 +120,12 @@ async function verifyScopesDisclosure(card: Locator, kind: OAuthKind) {
   const requested = card.getByRole("region", {name: "Requested access"});
   const toggle = requested.getByRole("button", {name: "Show scopes"});
   equal(await toggle.getAttribute("aria-expanded"), "false", `OAuth ${kind} scopes must start collapsed`);
+  equal(await requested.locator("code:visible").count(), 0, `OAuth ${kind} scopes leaked while collapsed`);
   await toggle.press("Enter");
   const hide = requested.getByRole("button", {name: "Hide scopes"});
   equal(await hide.getAttribute("aria-expanded"), "true", `OAuth ${kind} scopes did not expand`);
+  await expect(hide).toBeFocused();
+  await requested.locator("code:visible").first().waitFor();
   deepStrictEqual(await requested.locator("code:visible").allTextContents(), OAUTH_SCOPES);
   const hideBox = await hide.boundingBox();
   const firstScopeBox = await requested.locator("li").first().boundingBox();
