@@ -113,6 +113,10 @@ async fn seed_spread(
         .bind(each)
         .bind(parked_one_in)
         .bind(FIXTURE_HTTP_EGRESS)
+        .bind(afd_state::sql::RUNNER_STATUS_ACTIVE)
+        .bind(afd_state::sql::FLEET_STATUS_ACTIVE)
+        .bind(af_core::lane::lane_type::CHAT)
+        .bind(af_core::lane::status::IDLE)
         .execute(connection)
         .await
         .expect("the spread must insert");

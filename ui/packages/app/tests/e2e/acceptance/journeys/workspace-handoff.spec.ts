@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { verifyWorkspaceHandoff } from "../../../../../../../tests/fixtures/fleets/workspace-handoff";
+import { verifyWorkspaceHandoff } from "@fleet-fixtures/workspace-handoff";
 import { listGatesForFleet } from "../fixtures/access";
 import { signedInContext } from "../fixtures/auth";
 import { awaitTerminalTurn } from "../fixtures/chat-walk";

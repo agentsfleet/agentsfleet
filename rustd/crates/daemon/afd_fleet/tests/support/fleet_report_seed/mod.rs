@@ -142,7 +142,7 @@ pub(crate) async fn hold_another(held: &Held) -> (Uuid7, Uuid7) {
     (issued.run_id, fleet)
 }
 
-async fn issue_received(
+pub(crate) async fn issue_received(
     runs: &Runs,
     runner: &Uuid7,
     acquired: &afd_fleet::run::Acquired,

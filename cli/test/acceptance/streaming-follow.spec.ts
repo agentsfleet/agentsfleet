@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 
 import { composeEnv, runFleetctl, spawnFleetctl } from "./fixtures/cli.js";
 import { makeStubbedStateDir } from "./fixtures/state-dir.ts";
-import { additionalToolCases, catalogToolCases, configuredToolCases, linkwardenToolCases, savedToolTrace } from "../../../tests/fixtures/fleet-tool-cases.ts";
+import offeredTools from "../../../rustd/crates/runner/afr_agent/tests/golden/offered_tools.json" with { type: "json" };
+import { privateToolNames, additionalToolCases, catalogToolCases, configuredToolCases, linkwardenToolCases, savedToolTrace } from "../../../tests/fixtures/fleet-tool-cases.ts";
 
 const WORKSPACE_ID = "01910000-0000-7000-8000-000000a6e711";
 const FLEET_ID = "01910000-0000-7000-8000-000000a67e57";
@@ -261,6 +262,11 @@ describe("steer transport reaches a truthful terminal result", () => {
     expect(result.code).toBe(0);
     expect(counts.readbacks).toBe(1);
     const toolLines = result.stdout.split("\n").filter(line => line.startsWith("[tool] "));
+    const visible = new Set(trace.calls.map(call => call.name));
+    const hidden = new Set<string>(privateToolNames);
+    for (const tool of offeredTools) {
+      expect(visible.has(tool.name)).toBe(!hidden.has(tool.name));
+    }
     expect(toolLines).toEqual(trace.calls.map(call => `[tool] ${call.name} ${call.status} ${call.duration_ms}ms`));
     expect(result.stdout).toContain("[tool] shell succeeded 264ms\n1.5.0\nExit 0");
     expect(result.stdout).not.toContain('"command": "bun --version"');

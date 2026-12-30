@@ -136,10 +136,9 @@ async fn verify_roles_and_spawn_children(
     )
 }
 
-async fn verify_messages_and_failed_report(
+async fn verify_messages(
     fixtures: &Fixtures,
     tree: &SeededTree,
-    stale_guard: &WriteFence,
     a: &(Uuid7, Uuid7, Uuid7, u64, Standing),
     b: &(Uuid7, Uuid7, u64, Standing),
 ) {
@@ -181,7 +180,14 @@ async fn verify_messages_and_failed_report(
         .await
         .expect("peer message");
     assert_eq!(to_peer.direction, SubagentMessageDirection::Peer);
+}
 
+async fn verify_failed_report(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    stale_guard: &WriteFence,
+    a: &(Uuid7, Uuid7, Uuid7, u64, Standing),
+) {
     let stale_msg = fixtures
         .runs()
         .send_subagent_message(
@@ -265,7 +271,8 @@ async fn test_integration_subagent_fleet_list_messages_roles_failed_rollup_and_k
     let (a, b) = verify_roles_and_spawn_children(&fixtures, &tree, &guard, &stale_guard).await;
     verify_lists_newest_first_by_page(&fixtures, &tree, [&b.0, &a.0]).await;
     verify_missing_parent_and_self_message(&fixtures, &tree, &guard, &stale_guard).await;
-    verify_messages_and_failed_report(&fixtures, &tree, &stale_guard, &a, &b).await;
+    verify_messages(&fixtures, &tree, &a, &b).await;
+    verify_failed_report(&fixtures, &tree, &stale_guard, &a).await;
     verify_kills_orphan_gc_and_cancelled_refusals(&fixtures, &tree, &guard, &stale_guard, &b.0)
         .await;
     verify_ghost_rollup_and_reads(&fixtures, &tree).await;

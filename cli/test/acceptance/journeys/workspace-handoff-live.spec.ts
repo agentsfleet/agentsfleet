@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { accessCards } from "../fixtures/access-ops.ts";
 import { describe, it } from "bun:test";
-import { verifyWorkspaceHandoff } from "../../../../tests/fixtures/fleets/workspace-handoff.ts";
+import { verifyWorkspaceHandoff } from "@fleet-fixtures/workspace-handoff";
 import { ACCEPTANCE_TARGET_ENV } from "../fixtures/constants.ts";
 import { createFleetFromCli } from "../fixtures/fleet-create.ts";
 import { isLive, ownWorkspace, primeSession, removeFleet } from "../fixtures/prime-session.ts";

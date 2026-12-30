@@ -1,8 +1,7 @@
 "use client";
 
-import { LoadMoreFleets } from "@/components/shared/LoadMoreFleets";
-
 import type { RecentCollection } from "@/lib/api/recent-collection";
+import { LoadMoreFleets } from "@/components/shared/LoadMoreFleets";
 import { memo, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, Input } from "@agentsfleet/design-system";
@@ -116,7 +115,8 @@ function Matches({collection, workspace, query, close, hasPages}: {
   const matches = page.items.filter(item => ("@" + item.name).toLowerCase().includes(query) || (item.status === AGENTSFLEET_STATUS.ARCHIVED && query === "archived"));
   return <>
     {matches.map(item => <FleetMatch key={item.id} item={item} workspace={workspace} close={close} />)}
-    {page.error ? <p role="alert">{page.more && searching ? "Some fleets could not be searched." : "Couldn’t load fleets. Reopen search to retry."}</p> :
+    {page.error ? <p role="alert">{!page.more ? "Couldn’t load fleets. Reopen search to retry." :
+      searching ? "Some fleets could not be searched." : "Couldn’t load more fleets."}</p> :
       searching && page.more ? <output>Searching more fleets…</output> :
       page.loading && !page.more ? <output>Loading fleets…</output> :
       !hasPages && !matches.length ? <output>No matches.</output> : null}

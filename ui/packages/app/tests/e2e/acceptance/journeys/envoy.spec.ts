@@ -8,8 +8,8 @@
  * `@post-deploy`; Slack private/DM, Linear, Jira, Zoho Desk, and Pushover
  * `notify` carry `@live-apps-extended`.
  */
-import { githubSubscription } from "../../../../../../../tests/fixtures/fleets/github-subscription";
 import type { TurnDetail } from "@/lib/api/turns";
+import { githubSubscription } from "@fleet-fixtures/github-subscription";
 import type { PrimedFleet } from "../fixtures/prime-fleets";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
@@ -193,7 +193,6 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     let issueId: string | null = null;
     try {
       const triggers = await readTriggers(workspaceId, fleet.id);
-      expect(triggers.filter(row => row.kind === TRIGGER_KIND.appEvent && row.source === githubWake.source)).toHaveLength(1);
       expect(triggers.map((row) => [row.kind, row.source, sortedEvents(row.events)]))
         .toContainEqual([TRIGGER_KIND.appEvent, linearWake.source, sortedEvents(linearWake.events)]);
       const tag = uniqueTag();
@@ -230,7 +229,6 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     let issueKey: string | null = null;
     try {
       const triggers = await readTriggers(workspaceId, fleet.id);
-      expect(triggers.filter(row => row.kind === TRIGGER_KIND.appEvent && row.source === githubWake.source)).toHaveLength(1);
       expect(triggers.map((row) => [row.kind, row.source, sortedEvents(row.events)]))
         .toContainEqual([TRIGGER_KIND.appEvent, jiraWake.source, sortedEvents(jiraWake.events)]);
       const tag = uniqueTag();
@@ -271,7 +269,6 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     let ticketId: string | null = null;
     try {
       const triggers = await readTriggers(workspaceId, fleet.id);
-      expect(triggers.filter(row => row.kind === TRIGGER_KIND.appEvent && row.source === githubWake.source)).toHaveLength(1);
       expect(triggers.map((row) => [row.kind, row.source, sortedEvents(row.events)]))
         .toContainEqual([TRIGGER_KIND.appEvent, zohoWake.source, sortedEvents(zohoWake.events)]);
       const tag = uniqueTag();

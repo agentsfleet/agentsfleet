@@ -134,8 +134,7 @@ async fn test_a_park_reported_inside_the_beat_interval_survives_that_beat() {
 /// A report may arrive on the reports stream after a heartbeat took its
 /// snapshot. Model the delay by aging the row beyond a short cadence.
 #[tokio::test]
-async fn a_delayed_omission_waits_for_the_stream_answer_window()
--> Result<(), Box<dyn std::error::Error>> {
+async fn a_delayed_omission_waits_for_the_stream_answer_window() {
     use crate::rows::Row;
     use afd_runner::timing::{MIN_HEARTBEAT_SECONDS, RunClock, RunSettings};
 
@@ -154,7 +153,8 @@ async fn a_delayed_omission_waits_for_the_stream_answer_window()
         heartbeat_interval_seconds: MIN_HEARTBEAT_SECONDS,
         ..RunSettings::default()
     })
-    .validate()?;
+    .validate()
+    .expect("a supported heartbeat interval");
     let clock = RunClock::new(&settings);
     let runners = fixtures.runners().clone().with_clock(clock);
     fixtures
@@ -164,7 +164,8 @@ async fn a_delayed_omission_waits_for_the_stream_answer_window()
     let proved = super::prove(request.parked.clone());
     runners
         .heartbeat(&keeper, &request, proved.as_ref(), fixtures.enrolled_at())
-        .await?;
+        .await
+        .expect("the keeper heartbeat succeeds");
     assert_eq!(thread(&fixtures, &fleet).await.0, Some(until(&fixtures)));
     fixtures
         .age(
@@ -175,10 +176,10 @@ async fn a_delayed_omission_waits_for_the_stream_answer_window()
         .await;
     runners
         .heartbeat(&keeper, &request, proved.as_ref(), fixtures.enrolled_at())
-        .await?;
+        .await
+        .expect("the keeper heartbeat succeeds");
     assert_eq!(thread(&fixtures, &fleet).await.0, None);
     fixtures.cleanup().await;
-    Ok(())
 }
 
 /// A closing runner has ended every park and parks no more, so its list is

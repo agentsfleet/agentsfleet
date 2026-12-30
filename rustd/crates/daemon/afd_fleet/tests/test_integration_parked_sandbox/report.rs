@@ -138,6 +138,60 @@ async fn test_a_report_carrying_parked_until_records_the_park() {
     held.fixtures.cleanup().await;
 }
 
+/// Drop a committed response, let the next turn consume its park, then
+/// redeliver the exact request. The old report may neither charge again nor
+/// attach the consumed park to the new assignment.
+#[tokio::test]
+async fn replay_after_a_fresh_issue_settles_once_without_recreating_the_park() {
+    use crate::{queue, seed};
+
+    let held = held().await;
+    let plane = held.fixtures.plane();
+    super::live(&held.fixtures, &held.runner).await;
+    let at = af_core::clock::after(held.now, SLICE);
+    let request = processed(&held, Some(af_core::clock::after(at, SANDBOX_PARK_IDLE)));
+    let deliver = async || {
+        plane
+            .report_with(
+                &held.runner,
+                &request,
+                at,
+                None,
+                &mut af_observability::verb_span::VerbClock::untimed(),
+            )
+            .await
+            .expect("deliver the same report")
+    };
+    let first = deliver().await;
+    assert!(!first.repeated && first.park.is_some());
+    let charged = held.fixtures.ledger_rows(&held.turn_id).await;
+    assert!(charged > 0);
+    let next = queue::enqueue(
+        &held.fixtures.database,
+        &held.fleet,
+        &held.acquired.workspace_id,
+        seed::ACTOR,
+        seed::EVENT_TYPE,
+        seed::REQUEST_JSON,
+        held.now,
+    )
+    .await;
+    let fresh = seed::select_fleet(&held.runs, &held.runner, &held.fleet)
+        .await
+        .expect("the keeper claims the new turn");
+    assert_eq!(fresh.turn_id, next);
+    assert!(fresh.resume_park);
+    crate::report_seed::issue_received(&held.runs, &held.runner, &fresh, &held.tenant, held.now)
+        .await;
+    assert!(thread(&held.fixtures, &held.fleet).await.0.is_none());
+    let replay = deliver().await;
+    assert!(replay.repeated && replay.park.is_none());
+    assert_eq!(held.fixtures.ledger_rows(&held.turn_id).await, charged);
+    assert!(!held.fixtures.turn_settled(&next).await);
+    assert!(thread(&held.fixtures, &held.fleet).await.0.is_none());
+    held.fixtures.cleanup().await;
+}
+
 /// What the release stores for each park a runner may ask: an ask inside the
 /// window is kept as asked, one past it is cut to the window's end, and one
 /// already behind the database clock, or none at all, parks nothing.

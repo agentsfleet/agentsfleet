@@ -115,7 +115,7 @@ impl Lane {
     }
 
     /// Opens the lane over `workspace` and `fleet`, seeding both.
-    async fn open_in(database: TestDatabase, workspace: Uuid7, fleet: Uuid7) -> Self {
+    pub(crate) async fn open_in(database: TestDatabase, workspace: Uuid7, fleet: Uuid7) -> Self {
         let pool = database.open(DbRole::Api, &[]).await;
         let bus = afd_bus::test_util::lane()
             .await

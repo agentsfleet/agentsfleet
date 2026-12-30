@@ -195,7 +195,10 @@ async fn the_cursor_walks_every_gate_raised_in_one_millisecond() {
 /// reads every pending gate. Each page must retain its own filters.
 #[tokio::test(flavor = "multi_thread")]
 async fn concurrent_approval_pages_keep_their_own_filters() {
-    let lane = Lane::isolated().await;
+    use afd_db::test_util::statements::{counted_database, transactions_begun};
+
+    let (database, owner) = counted_database().await;
+    let lane = Lane::open_in(database, crate::lane::mint(), crate::lane::mint()).await;
     let question = lane.seed_question().await;
     lane.seed_gate().await;
     let pending = Filter {
@@ -207,6 +210,7 @@ async fn concurrent_approval_pages_keep_their_own_filters() {
         gate_type: Some(GATE_TYPE_QUESTION),
         ..Filter::default()
     };
+    let before_reads = transactions_begun(&owner).await;
     let (all, filtered) = tokio::join!(
         lane.inbox.page(&lane.workspace, pending, None, WHOLE_PAGE),
         lane.inbox
@@ -219,4 +223,11 @@ async fn concurrent_approval_pages_keep_their_own_filters() {
     assert_eq!(item.action_id, question);
     assert_eq!(item.fleet_id, lane.fleet);
     assert_eq!(item.gate_type, GATE_TYPE_QUESTION);
+    assert_eq!(
+        transactions_begun(&owner).await - before_reads,
+        2,
+        "one pinned transaction per page"
+    );
+    owner.close().await;
+    lane.cleanup().await;
 }

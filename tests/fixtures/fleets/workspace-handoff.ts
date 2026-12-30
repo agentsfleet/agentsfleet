@@ -3,9 +3,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
-const FILE = "handoff.txt";
-const COMMAND = "sha256sum " + FILE;
-
 type Call = {
   readonly name: string;
   readonly status: string;
@@ -20,6 +17,32 @@ type Receipt = {
 type Started = {id: string; first: Receipt; resume: (message: string) => Promise<Receipt>};
 type Start = (name: string, message: string) => Promise<Started>;
 
+const FILE = "handoff.txt";
+const COMMAND = "sha256sum " + FILE;
+
+const READ_REQUEST = [
+  "Check the existing handoff without modifying or recreating anything.",
+  "First call file_read on " + FILE + ". If missing, report missing and stop.",
+  'Then use run_command to execute exactly "' + COMMAND + '". Reply with the line you read.',
+].join("\n");
+
+export async function verifyWorkspaceHandoff(start: Start): Promise<void> {
+  const clients = await both(["east", "west"].map(async region => {
+    const marker = randomUUID();
+    const client = await start("handoff-" + region + "-" + marker.slice(0, 8), writeRequest(marker));
+    verify(client.first, marker, true);
+    return {...client, marker};
+  }));
+  assert.equal(new Set(clients.map(client => client.id)).size, clients.length, "distinct fleet IDs");
+  const reads = await both(clients.map(async client => {
+    const result = await client.resume(READ_REQUEST);
+    verify(result, client.marker, false);
+    return result.turn_id;
+  }));
+  const turns = [...clients.map(client => client.first.turn_id), ...reads];
+  assert.equal(new Set(turns).size, turns.length, "one new turn per message");
+}
+
 function writeRequest(marker: string): string {
   return [
     "Prepare a local handoff. Use only the tools below, in order, in the current directory.",
@@ -28,12 +51,6 @@ function writeRequest(marker: string): string {
     '3. Use run_command to execute exactly "' + COMMAND + '". Finish without asking a question.',
   ].join("\n");
 }
-
-const READ_REQUEST = [
-  "Check the existing handoff without modifying or recreating anything.",
-  "First call file_read on " + FILE + ". If missing, report missing and stop.",
-  'Then use run_command to execute exactly "' + COMMAND + '". Reply with the line you read.',
-].join("\n");
 
 function verify(turn: Receipt, marker: string, writing: boolean): void {
   const calls = turn.tool_calls?.calls ?? [];
@@ -65,21 +82,4 @@ async function both<T>(work: Promise<T>[]): Promise<T[]> {
   const errors = results.flatMap(result => result.status === "rejected" ? [result.reason] : []);
   if (errors.length) throw new AggregateError(errors, "parallel fleet handoff failed");
   return results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
-}
-
-export async function verifyWorkspaceHandoff(start: Start): Promise<void> {
-  const clients = await both(["east", "west"].map(async region => {
-    const marker = randomUUID();
-    const client = await start("handoff-" + region + "-" + marker.slice(0, 8), writeRequest(marker));
-    verify(client.first, marker, true);
-    return {...client, marker};
-  }));
-  assert.equal(new Set(clients.map(client => client.id)).size, clients.length, "distinct fleet IDs");
-  const reads = await both(clients.map(async client => {
-    const result = await client.resume(READ_REQUEST);
-    verify(result, client.marker, false);
-    return result.turn_id;
-  }));
-  const turns = [...clients.map(client => client.first.turn_id), ...reads];
-  assert.equal(new Set(turns).size, turns.length, "one new turn per message");
 }

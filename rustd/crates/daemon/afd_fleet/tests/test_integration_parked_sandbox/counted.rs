@@ -183,8 +183,7 @@ async fn a_connected_handoff_ends_on_close_or_heartbeat_expiry() {
         "UPDATE runner.connections SET closed_at = statement_timestamp() WHERE id = $1",
         "UPDATE runner.connections SET heartbeat_expires_at = statement_timestamp() WHERE id = $1",
     ] {
-        // A global host sweep would otherwise reap this deliberately expired
-        // connection and count our active run alongside its own attempts.
+        // Isolate deliberately expired connections from the global host sweep.
         let fixtures = Fixtures::create_isolated().await;
         let seeded = parked(&fixtures).await;
         let [keeper] = &seeded.runners;

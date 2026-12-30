@@ -166,3 +166,27 @@ test("a later refusal preserves the previous addressed receipt", async ({page, c
   await expect(page.getByText("Sent to @agentbob", {exact: true})).toBeVisible();
   await expect(input).toHaveValue("@carol Check status");
 });
+
+test("retrying a bare @ keeps the first page and retries the failed cursor", async ({page, chatProbe}) => {
+  const cursors: (string | null)[] = [];
+  await page.route(url => url.pathname === `/live/v1/workspaces/${WORKSPACE}/fleets` && !url.searchParams.has("name"), route => {
+    const cursor = new URL(route.request().url()).searchParams.get("starting_after");
+    cursors.push(cursor);
+    if (cursors.length === 2) return route.fulfill({status: 500, json: {}});
+    return route.fulfill({json: {
+      items: cursor ? fleets.slice(2) : fleets.slice(0, 1), next_cursor: cursor ? null : "bob-page", total: null,
+    }});
+  });
+  await page.goto(chatProbe + "?address=1");
+  await page.getByRole("textbox", {name: COMPOSER_NAME}).fill("@");
+  const picker = page.getByRole("listbox", {name: "Workspace fleets"});
+  const first = picker.getByRole("option", {name: "@bob", exact: true});
+  await expect(first).toBeVisible();
+  const panel = picker.locator("..");
+  await panel.getByRole("button", {name: "Load more", exact: true}).click();
+  await expect(page.getByRole("textbox", {name: COMPOSER_NAME})).toBeFocused();
+  await panel.getByRole("button", {name: "Retry", exact: true}).click();
+  await expect(picker.getByRole("option", {name: "@chief-of-staff", exact: true})).toBeVisible();
+  await expect(first).toBeVisible();
+  expect(cursors).toEqual([null, "bob-page", "bob-page"]);
+});

@@ -110,3 +110,46 @@ async fn a_replay_without_a_receipt_preserves_the_assigned_handoff() {
         assert_eq!(counted.read().3, 1);
     }
 }
+
+/// Without either a handoff or a policy release, a missing receipt only
+/// buys the default host lifetime, even if the local park requested a day.
+#[tokio::test(start_paused = true)]
+async fn an_unconfirmed_park_expires_at_the_reconciliation_deadline() {
+    use crate::parks::Parks;
+    use crate::test_support::{Answer, FakeAgent, Rig, daemon};
+    use af_core::clock::FixedClock;
+    use af_core::timing::HOST_HEARTBEAT_TTL;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    let clock = FixedClock::at(jiff::Timestamp::UNIX_EPOCH);
+    let parks = Parks::start(Arc::new(clock.clone()));
+    parks.resize(2);
+    let engine = FakeEngine::default();
+    let counted = super::tests::Counted::of(&engine);
+    let first = AtomicBool::new(true);
+    let rig = Rig::with_parks(
+        daemon(move |call| {
+            (call.verb == Verb::Report).then(|| {
+                if first.swap(false, Ordering::SeqCst) {
+                    Answer::Stall
+                } else {
+                    json(&serde_json::json!({"ok":true}))
+                }
+            })
+        }),
+        engine,
+        FakeAgent::new(Behaviour::Answer),
+        parks,
+    );
+    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
+    let tick = Duration::from_millis(1);
+    clock.advance(HOST_HEARTBEAT_TTL.saturating_sub(tick));
+    assert_eq!(rig.lessee.parks.fleets().await.len(), 1);
+    assert_eq!(counted.read().3, 0);
+    clock.advance(tick);
+    assert!(rig.lessee.parks.fleets().await.is_empty());
+    settled(&rig).await;
+    assert_eq!(counted.read().3, 1);
+}

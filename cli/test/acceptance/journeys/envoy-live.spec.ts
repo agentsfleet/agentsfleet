@@ -2,7 +2,7 @@
 // connected GitHub PR wake + connected Slack mention wake and thread reply.
 // Reads `tests/fixtures/fleets/envoy.json`.
 
-import { githubSubscription } from "../../../../tests/fixtures/fleets/github-subscription.ts";
+import { githubSubscription } from "@fleet-fixtures/github-subscription";
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
 import { Schema } from "effect";
