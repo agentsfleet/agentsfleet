@@ -23,8 +23,8 @@ export type ReadOnlyRoute = {
 
 export type ReadOnlyPage = {
   context: () => {
-    route: (pattern: string, handler: (route: ReadOnlyRoute) => unknown) => Promise<void>;
-    routeWebSocket: (pattern: string, handler: (socket: {close: () => unknown}) => unknown) => Promise<void>;
+    route: (pattern: string, handler: (route: ReadOnlyRoute) => unknown) => Promise<unknown>;
+    routeWebSocket: (pattern: string, handler: (socket: {close: () => unknown}) => unknown) => Promise<unknown>;
   };
 };
 
