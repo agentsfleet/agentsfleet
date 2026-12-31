@@ -184,6 +184,7 @@ async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> cra
 // seam=summarised_evidence retry path through the durable-task loop.
 #[tokio::test]
 async fn empty_first_summary_retries_once_and_succeeds() -> crate::Result<()> {
+    let capture = af_core::test_util::trace::Capture::install();
     let tool = &afr_tools::catalog::UPDATE_PLAN;
     let script = Script::new([
         vec![
@@ -222,6 +223,11 @@ async fn empty_first_summary_retries_once_and_succeeds() -> crate::Result<()> {
             .len(),
         2
     );
+    assert!(capture.events().iter().any(|ev| {
+        ev.field("event") == Some("task_summary_retried")
+            && ev.field("reason") == Some("empty")
+            && ev.field("attempt") == Some("2")
+    }));
     Ok(())
 }
 

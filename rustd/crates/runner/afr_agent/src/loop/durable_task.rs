@@ -380,5 +380,7 @@ mod unmet_streak_tests {
         assert!(msg.contains("Checked again."));
         assert!(msg.contains(GOAL_NO_PROGRESS));
         assert!(msg.contains("Unmet statements: file_created"));
+
+        assert_eq!(no_progress_reply("", &[]), GOAL_NO_PROGRESS);
     }
 }

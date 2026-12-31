@@ -968,3 +968,103 @@ async fn rate_limit_streak_doubles_stays_capped_past_max_expiry_and_resets_on_su
         std::time::Duration::from_millis(20)
     );
 }
+
+#[derive(Debug)]
+struct PartialFailConnector;
+
+impl McpTransport for PartialFailConnector {
+    fn connect<'a>(
+        &'a self,
+        server: &'a McpServerPolicy<'_>,
+        _outbound: &'a dyn Outbound,
+    ) -> McpConnectFuture<'a> {
+        let slug = server.slug.as_ref().to_owned();
+        Box::pin(async move {
+            if slug == "fail-srv" {
+                return Err(crate::error::mcp_connect_timeout(
+                    &slug,
+                    std::time::Duration::from_secs(1),
+                ));
+            }
+            Ok(vec![Box::new(StaticTool {
+                name: format!("mcp__{slug}__ping"),
+                params: json!({"type": "object"}),
+                output: ToolOutput::succeeded("ok"),
+            }) as Box<ContextTool<'static>>])
+        })
+    }
+}
+
+#[tokio::test]
+async fn lazy_mcp_debug_default_empty_search_and_partial_failure_paths() {
+    let cache = super::McpDiscoveryCache::default();
+    assert!(format!("{cache:?}").contains("McpDiscoveryCache"));
+
+    let fixture = RunFixture::new();
+    let slot = AgentSlot::unavailable(Unavailable::NoSandbox);
+
+    // No MCP servers configured: ensure_mcp_connected is a no-op.
+    let plain_run = fixture.run();
+    let plain_backends = Backends::new(&plain_run, &slot, None);
+    let plain_built = plain_backends.tools_with_mcp::<&str>(&[]).unwrap();
+    plain_built.ensure_mcp_connected().await;
+    assert!(plain_built.lazy_mcp().is_none());
+
+    let servers = [
+        McpServerPolicy {
+            slug: Cow::Borrowed("ok-srv"),
+            endpoint_url: Cow::Borrowed("https://ok.example/mcp"),
+            auth_kind: Cow::Borrowed("none"),
+            secret_name: None,
+            auth_header: None,
+        },
+        McpServerPolicy {
+            slug: Cow::Borrowed("fail-srv"),
+            endpoint_url: Cow::Borrowed("https://fail.example/mcp"),
+            auth_kind: Cow::Borrowed("none"),
+            secret_name: None,
+            auth_header: None,
+        },
+    ];
+    let connector = PartialFailConnector;
+    let run = fixture
+        .run()
+        .with_mcp_servers(&servers)
+        .with_mcp_transport(&connector);
+    let backends = Backends::new(&run, &slot, None);
+    let built = backends.tools_with_mcp(&[TOOL_SEARCH]).unwrap();
+    let lazy = built.lazy_mcp().unwrap();
+    let debug = format!("{lazy:?}");
+    assert!(debug.contains("LazyMcp") && debug.contains("LazyServer"));
+
+    assert!(
+        lazy.ensure_server_for_tool("mcp__fail-srv__ping")
+            .await
+            .is_none()
+    );
+
+    let call_ref = CallRef {
+        step: 1,
+        index: 0,
+        call_id: "call-miss".to_owned(),
+    };
+    let miss = built
+        .tool(TOOL_SEARCH)
+        .unwrap()
+        .call(
+            &json!({"query": "zzznomatch"}),
+            ToolContext {
+                agent: None,
+                run: &run,
+                call_ref: &call_ref,
+            },
+        )
+        .await;
+    assert!(miss.text.contains("no deferred tool matches zzznomatch"));
+
+    let found = lazy.search("ok-srv", 8).await;
+    assert_eq!(found.len(), 1);
+    let specs = lazy.loaded_specs();
+    assert_eq!(specs.len(), 1);
+    assert_eq!(specs.first().map(|s| s.name), Some("mcp__ok-srv__ping"));
+}
