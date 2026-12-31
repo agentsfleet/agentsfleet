@@ -66,6 +66,11 @@ async fn spawn_share_pair_and_timer(
     assert_eq!(child_a.workspace_mode, WorkspaceMode::Share);
     assert_ne!(child_a.conversation_id, child_b.conversation_id);
 
+    let timer_id = arm_parent_timer(fixtures, tree, &child_a.conversation_id).await;
+    (child_a, child_b, timer_id)
+}
+
+async fn arm_parent_timer(fixtures: &Fixtures, tree: &SeededTree, sender: &Uuid7) -> Uuid7 {
     let timers = TimerStore::new(
         fixtures.database.clone(),
         fixtures.bus().clone(),
@@ -84,7 +89,7 @@ async fn spawn_share_pair_and_timer(
             prompt: "Fallback timer if child A stalls",
             fire_at: clock::after(tree.now, Duration::from_secs(300)),
             cancel_condition: CancelCondition::Sender,
-            cancel_sender_id: Some(&child_a.conversation_id),
+            cancel_sender_id: Some(sender),
             cron_expression: None,
             timezone: None,
             exact_timing: false,
@@ -94,7 +99,7 @@ async fn spawn_share_pair_and_timer(
         })
         .await
         .expect("arm parent timer");
-    (child_a, child_b, timer_id)
+    timer_id
 }
 
 async fn select_and_issue_pair(

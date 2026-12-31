@@ -17,6 +17,7 @@ import type { PrimedFleet } from "../fixtures/prime-fleets";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import { REPLY_ID_SUFFIX } from "@/components/domain/conversation/thread/useFleetThreadEntries";
+import { sandboxWorkflowPrompt, verifySandboxWorkflow } from "@fleet-fixtures/sandbox-workflow";
 import { restoreProofFile, restoreProofLine } from "../../../../../../../tests/fixtures/linkwarden-restore-probe";
 import { captureFleetReceipt } from "../../fixtures/fleet-receipt-screenshot";
 import {
@@ -72,19 +73,6 @@ function askForSecret(token: string): string {
   return `${entry(fixture, fixture.follow_ups, 0, "secret follow-up")} The secret is named ${wanted.name}. ` +
     `Check it with ${REQUEST_ACCESS} and call no other tool. Never send or print secret values. ` +
     `If available, end your reply with ${HELD_WORD} ${token}. If denied, end your reply with ${REFUSED_WORD} ${token}.`;
-}
-
-function sandboxWorkflowPrompt(): string {
-  return `Complete this disposable sandbox workflow in order using every named tool explicitly (do not open URLs or connect to any app):\n` +
-    `1) Call update_plan with two steps: "Write and patch receipt" (in_progress) and "Commit with git and verify worker" (pending).\n` +
-    `2) Call file_write to create ${restoreProofFile} with content "${restoreProofLine}\\nStatus: draft\\n" and worker.sh with content "read line\\necho \\"RAW:$line\\"\\nsleep 30\\n".\n` +
-    `3) Call file_edit on ${restoreProofFile} replacing "Status: draft" with "Status: verified".\n` +
-    `4) Call apply_patch to update worker.sh so it echoes "PATCHED:$line" instead of "RAW:$line".\n` +
-    `5) Call file_read on ${restoreProofFile}.\n` +
-    `6) Call git to run ["init"], ["add", "${restoreProofFile}", "worker.sh"], and ["commit", "-m", "record restore receipt"].\n` +
-    `7) Call run_command with command_line "cat ${restoreProofFile}", then call run_command with command_line "sh worker.sh" and wait_ms_before_async 1000 so it runs in the background.\n` +
-    `8) Call manage_process with action "list", then with the background process_id call action "status", action "send_input" (input "ping\\n"), and action "kill".\n` +
-    `9) Call update_plan marking both steps completed, then reply concisely.`;
 }
 
 test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, () => {
@@ -222,20 +210,9 @@ test.describe.serial(`prime fleet ${fixture.name}`, { tag: POST_DEPLOY_TAG }, ()
   test(proof(2), async () => {
     const info = test.info();
     const page = activePage();
-    const turn = await say(page, workspaceId, primed().id, sandboxWorkflowPrompt());
+    const turn = await say(page, workspaceId, primed().id, sandboxWorkflowPrompt(restoreProofFile, restoreProofLine));
     assertPassed(classifyTerminalTurn(turn));
-    expect(succeededTools(turn)).toEqual(
-      expect.arrayContaining([
-        "update_plan",
-        "file_write",
-        "file_edit",
-        "apply_patch",
-        "file_read",
-        "git",
-        "run_command",
-        "manage_process",
-      ]),
-    );
+    verifySandboxWorkflow(turn.tool_calls?.calls ?? [], restoreProofLine);
     expect(turn.tool_calls?.calls ?? []).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "file_write", status: "succeeded", changes: expect.arrayContaining([expect.objectContaining({ path: restoreProofFile })]) }),
       expect.objectContaining({ name: "file_read", status: "succeeded", output_head: expect.stringContaining(restoreProofLine) }),

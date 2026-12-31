@@ -140,14 +140,14 @@ async fn accepted_park_deadlines_only_shorten_the_exact_parked_attempt() {
     let (parks, clock) = parks(2);
     let until = park_until(&parks, &engine, FLEET_A).await.unwrap();
     let shorter = af_core::clock::after(af_core::clock::Clock::now(&clock), Duration::from_secs(5));
-    parks.accept(id(FLEET_B), shorter);
+    parks.settled(id(FLEET_B), shorter);
     assert_eq!(
         fleets(&parks).await,
         [FLEET_A],
         "another attempt cannot shorten this park"
     );
-    parks.accept(id(RUN), shorter);
-    parks.accept(id(RUN), until);
+    parks.settled(id(RUN), shorter);
+    parks.settled(id(RUN), until);
     clock.advance(Duration::from_secs(5));
     assert_eq!(
         fleets(&parks).await,

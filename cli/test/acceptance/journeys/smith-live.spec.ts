@@ -7,6 +7,7 @@ import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 
+import { sandboxWorkflowPrompt, verifySandboxWorkflow } from "@fleet-fixtures/sandbox-workflow";
 import { restoreProofFile, restoreProofLine } from "../../../../tests/fixtures/linkwarden-restore-probe.ts";
 import { ACCEPTANCE_TARGET_ENV, AGENTSFLEET_STATUS } from "../fixtures/constants.ts";
 import {
@@ -26,7 +27,7 @@ import { getStatus } from "../fixtures/lifecycle.ts";
 import { refusalCode } from "../fixtures/negatives.ts";
 import { entry, primeFleet as primeFixture, said } from "../fixtures/prime-fleets.ts";
 import { isLive, ownWorkspace, primeFleet, primeSession, storeSecret } from "../fixtures/prime-session.ts";
-import { TURN_WAITING, awaitTurn, processed, steerTurn } from "../fixtures/prime-turns.ts";
+import { TURN_WAITING, awaitTurn, processed, steer, steerTurn, turnDetail } from "../fixtures/prime-turns.ts";
 import { randomUuidv7 } from "../helpers-lifecycle-with-token.ts";
 import { GATE_STATUS } from "../../../src/constants/approvals.ts";
 import { EXIT_CODE } from "../../../src/errors/index.ts";
@@ -109,6 +110,14 @@ if (!isLive) {
         "missing restored line in the file read");
       assert.ok(receipts.some((block) => block.startsWith("[tool] run_command succeeded") && block.includes(restoreProofLine) && block.includes("Exit 0")),
         "missing restored line and exit code in the run_command receipt");
+    }, 420_000);
+
+    it("edits a receipt, commits with git and drives the same background worker through shutdown", async () => {
+      assert.ok(fleetId, "the fleet was not created");
+      const message = sandboxWorkflowPrompt("CLI-" + restoreProofFile, restoreProofLine);
+      const id = await steer(session, fleetId, message, 360_000);
+      const receipt = await turnDetail(session, fleetId, id);
+      verifySandboxWorkflow(receipt.tool_calls?.calls ?? [], restoreProofLine);
     }, 420_000);
   });
 }

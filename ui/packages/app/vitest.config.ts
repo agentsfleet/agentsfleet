@@ -17,6 +17,7 @@ export default defineConfig({
   cacheDir: '.tmp/vite',
   resolve: {
     alias: {
+      '@fleet-fixtures': fileURLToPath(new URL('../../../tests/fixtures/fleets/', import.meta.url)),
       '@': fileURLToPath(new URL('./', import.meta.url)),
     },
   },

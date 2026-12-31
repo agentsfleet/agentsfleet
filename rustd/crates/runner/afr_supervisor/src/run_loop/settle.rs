@@ -2,6 +2,7 @@
 
 use std::mem;
 
+use af_wire::report::ReportResponse;
 use af_wire::subagent_verb::ShareOverlay;
 use af_wire::tool_detail::ToolCallRecord;
 use zeroize::Zeroizing;
@@ -59,14 +60,22 @@ impl Run<'_> {
         request.telemetry.segments = Some(self.timeline.reported(settling.elapsed()));
         request.artifacts = mem::take(&mut *self.artifacts.lock());
         let bytes = crate::report::sources::encode(&mut request)?;
-        let response =
-            until_acknowledged(&self.lessee.halt, self.lessee.plane.runtime, async || {
-                self.lessee.plane.report(&bytes).await.map(Some)
+        let mut attempted = false;
+        let (response, retried) =
+            until_acknowledged(&self.lessee.halt, self.lessee.plane.runtime, || {
+                let retried = mem::replace(&mut attempted, true);
+                let posting = self.lessee.plane.report(&bytes);
+                async move { Ok(Some((posting.await?, retried))) }
             })
             .await?;
         if !request.artifacts.is_empty() {
             self.lessee.deliveries.notify_one();
         }
+        self.reconcile_report_park(response, retried, fate);
+        Ok(())
+    }
+
+    fn reconcile_report_park(&self, response: ReportResponse, retried: bool, fate: &Fate) {
         let accepted = response.park.as_ref().is_some_and(|park| {
             park.run_id == self.ids.run.as_str()
                 && park.fencing_token == self.payload.fencing_token
@@ -75,14 +84,20 @@ impl Run<'_> {
                     .parked_until()
                     .is_some_and(|requested| park.expires_at <= requested)
         });
-        if let Some(park) = response.park.filter(|_| accepted) {
+        if retried && response.ok && response.park.is_none() && fate.parked_until().is_some() {
+            // A lost acknowledgement can be replayed after a fresh assignment
+            // has already consumed the park. Let the next heartbeat decide
+            // whether to discard it. Only a matching resume_park may take it.
+            let deadline =
+                af_core::clock::after(self.lessee.clock.now(), af_core::timing::HOST_HEARTBEAT_TTL);
+            self.lessee.parks.settled(self.ids.run.clone(), deadline);
+        } else if let Some(park) = response.park.filter(|_| accepted) {
             self.lessee
                 .parks
-                .accept(self.ids.run.clone(), park.expires_at);
+                .settled(self.ids.run.clone(), park.expires_at);
         } else {
             self.lessee.parks.supersede(self.ids.run.clone());
         }
-        Ok(())
     }
 
     /// Posts each finished call's full record before the report, so "show

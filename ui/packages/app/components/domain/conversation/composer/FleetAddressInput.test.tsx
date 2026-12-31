@@ -132,7 +132,7 @@ it("handles dismissal, empty results and retry inside the popup, and searches th
   fireEvent.keyDown(retry, {key: "Enter"});
   fireEvent.click(retry);
   await screen.findByText("Searching more fleets…");
-  expect(screen.queryByRole("button", {name: "Load more fleets"})).toBeNull();
+  expect(screen.queryByRole("button", {name: "Load more"})).toBeNull();
   act(() => input.focus());
   fireEvent.keyDown(input, {key: "ArrowDown"});
   expect(input.value).toBe("@bo");
@@ -158,7 +158,7 @@ it("lists the first page for a bare @ and leaves the rest to the person", async 
   enter("@");
   await screen.findByText("No active fleets on this page.");
   expect(read).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", {name: "Load more fleets"}));
+  fireEvent.click(screen.getByRole("button", {name: "Load more"}));
   await screen.findByRole("option", {name: "@bob"});
 });
 

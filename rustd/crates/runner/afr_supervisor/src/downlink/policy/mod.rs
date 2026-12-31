@@ -20,7 +20,7 @@ use crate::{
     egress::Egress,
     error::{ErrorKind, Result},
     halt::Halt,
-    parks::{Parks, Release},
+    parks::Parks,
 };
 
 const EVENT_LAST_FAILED: &str = "heartbeat_last_failed";
@@ -99,8 +99,10 @@ impl<'a> Heartbeat<'a> {
             .label
             .filter(|_| self.selftest_due)
             .map(|(tier, network)| selftest(self.probe, tier, network));
-        let parked = self.parks.fleets().await;
         let host = self.host.facts(self.sandboxes).await;
+        // Collect slow host facts first so a park committed during that
+        // read is present when this beat reconciles the runner's list.
+        let parked = self.parks.snapshot().await;
         let request = HeartbeatRequest {
             capability_report: Some(capability_report(
                 self.probe,
@@ -111,7 +113,7 @@ impl<'a> Heartbeat<'a> {
             parked: ParkedFleets(
                 parked
                     .iter()
-                    .map(|fleet| Cow::Borrowed(fleet.as_str()))
+                    .map(|park| Cow::Borrowed(park.fleet.as_str()))
                     .collect(),
             ),
             closing: self.closed,
@@ -129,14 +131,16 @@ impl<'a> Heartbeat<'a> {
                 .renewing
                 .refuse(attempt_id, af_core::error_code::RUN_CANCELLED);
         }
-        self.apply(&ack.policy.decode::<HeartbeatResponse<'_>>()?)
+        // Only the reply to this beat reconciles its parks. A pushed policy
+        // has no matching list of sandbox owners.
+        let reply = ack.policy.decode::<HeartbeatResponse<'_>>()?;
+        for inactive in &reply.release_parked {
+            self.parks.inactive(&parked, Uuid7::parse(inactive)?);
+        }
+        Ok(self.apply(&reply))
     }
 
-    fn apply(&mut self, reply: &HeartbeatResponse<'_>) -> Result<Assignment> {
-        for inactive in &reply.release_parked {
-            self.parks
-                .release(Uuid7::parse(inactive)?, Release::Inactive);
-        }
+    fn apply(&mut self, reply: &HeartbeatResponse<'_>) -> Assignment {
         let policy = &reply.assigned_policy;
         self.selftest_due = reply.selftest_requested;
         self.label = Some((policy.sandbox_tier, policy.network_policy));
@@ -149,7 +153,7 @@ impl<'a> Heartbeat<'a> {
             },
             egress: Egress::assigned(policy),
         };
-        Ok(self.last.clone())
+        self.last.clone()
     }
 
     #[cfg(test)]
@@ -182,7 +186,7 @@ impl<'a> Heartbeat<'a> {
                     if changed.is_err() { halt.stop(); return; }
                     let frame = updates.borrow_and_update().clone();
                     if let Some(frame) = frame {
-                        match pushed(&frame).and_then(|response| self.apply(&response)) {
+                        match pushed(&frame).map(|response| self.apply(&response)) {
                             Ok(policy) => { publish(assignment, policy, halt); }
                             Err(error) => return refused(&error, halt),
                         }

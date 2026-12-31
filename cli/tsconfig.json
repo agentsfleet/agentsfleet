@@ -2,6 +2,9 @@
   "compilerOptions": {
     "target": "ES2024",
     "paths": {
+      "@fixtures/*": ["../tests/fixtures/*.ts"],
+      "@runner-golden/*": ["../rustd/crates/runner/afr_agent/tests/golden/*"],
+      "@fleet-fixtures/*": ["../tests/fixtures/fleets/*.ts"],
       "@src/*": ["./src/*.ts"],
       "@tests/*": ["./test/*.ts"]
     },

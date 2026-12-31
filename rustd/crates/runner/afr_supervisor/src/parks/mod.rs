@@ -104,6 +104,14 @@ pub(crate) struct Taken {
     pub(crate) parked: Duration,
 }
 
+/// One fleet listed on a heartbeat. The daemon may release only the run
+/// whose report had already settled when the list was taken.
+#[derive(Debug)]
+pub(crate) struct ListedPark {
+    pub(crate) fleet: Uuid7,
+    settled_run: Option<Uuid7>,
+}
+
 /// What a run asks the task that owns the parks.
 #[derive(Debug)]
 enum Request {
@@ -119,12 +127,13 @@ enum Request {
     },
     Release {
         fleet: Uuid7,
+        run: Option<Uuid7>,
         reason: Release,
     },
     Supersede {
         run: Uuid7,
     },
-    Accepted {
+    Settled {
         run: Uuid7,
         until: Timestamp,
     },
@@ -137,8 +146,8 @@ enum Request {
     Resize {
         workers: usize,
     },
-    Fleets {
-        reply: oneshot::Sender<Vec<Uuid7>>,
+    Snapshot {
+        reply: oneshot::Sender<Vec<ListedPark>>,
     },
     Close,
     Shutdown {
@@ -176,39 +185,6 @@ impl Parks {
         Self {
             requests,
             saturated,
-        }
-    }
-
-    /// [`Parks::start`], counting into `recorder` what the task counts: it is
-    /// spawned, so a test's own recording scope never reaches it.
-    #[cfg(test)]
-    pub(crate) fn recording(
-        clock: Arc<dyn Clock>,
-        recorder: Arc<dyn afr_telemetry::Recorder>,
-    ) -> Self {
-        let (requests, received) = mpsc::unbounded_channel();
-        let saturated = Arc::new(Notify::new());
-        let keeper = Keeper::new(clock, Arc::clone(&saturated)).run(received);
-        tokio::spawn(afr_telemetry::testing::scoped(recorder, keeper));
-        Self {
-            requests,
-            saturated,
-        }
-    }
-
-    /// A registry whose keeper stops with each request in hand and answers
-    /// none, as one that stopped between taking a park and answering it does.
-    #[cfg(test)]
-    pub(crate) fn unanswering() -> Self {
-        let (requests, mut received) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            while let Some(request) = received.recv().await {
-                drop(request);
-            }
-        });
-        Self {
-            requests,
-            saturated: Arc::default(),
         }
     }
 
@@ -254,7 +230,27 @@ impl Parks {
 
     /// Ends `fleet`'s park, if the runner has one, for `reason`.
     pub(crate) fn release(&self, fleet: Uuid7, reason: Release) {
-        let _stopped = self.requests.send(Request::Release { fleet, reason });
+        let _stopped = self.requests.send(Request::Release {
+            fleet,
+            run: None,
+            reason,
+        });
+    }
+
+    /// A beat may race both report acceptance and a later run of the same
+    /// fleet. Check settlement at send time and ownership at release time.
+    pub(crate) fn inactive(&self, listed: &[ListedPark], fleet: Uuid7) {
+        if let Some(run) = listed
+            .iter()
+            .find(|park| park.fleet == fleet)
+            .and_then(|park| park.settled_run.clone())
+        {
+            let _stopped = self.requests.send(Request::Release {
+                fleet,
+                run: Some(run),
+                reason: Release::Inactive,
+            });
+        }
     }
 
     /// Ends the park `run` parked, if it is still parked, because the daemon
@@ -264,9 +260,9 @@ impl Parks {
         let _stopped = self.requests.send(Request::Supersede { run });
     }
 
-    /// Narrows the exact parked attempt to the daemon's committed deadline.
-    pub(crate) fn accept(&self, run: Uuid7, until: Timestamp) {
-        let _stopped = self.requests.send(Request::Accepted { run, until });
+    /// Enables reconciliation and narrows this attempt to its grant or handoff deadline.
+    pub(crate) fn settled(&self, run: Uuid7, until: Timestamp) {
+        let _stopped = self.requests.send(Request::Settled { run, until });
     }
 
     /// Counts `fleet`'s park released for `reason` when its sandbox went some
@@ -281,10 +277,11 @@ impl Parks {
         let _stopped = self.requests.send(Request::Resize { workers });
     }
 
-    /// Every fleet the runner parks a sandbox for, after expiring the lapsed.
-    pub(crate) async fn fleets(&self) -> Vec<Uuid7> {
+    /// Include pending parks so a committed park whose acknowledgement is
+    /// still in flight is never reported missing.
+    pub(crate) async fn snapshot(&self) -> Vec<ListedPark> {
         let (reply, answer) = oneshot::channel();
-        if self.requests.send(Request::Fleets { reply }).is_err() {
+        if self.requests.send(Request::Snapshot { reply }).is_err() {
             return Vec::new();
         }
         answer.await.unwrap_or_default()
@@ -305,6 +302,8 @@ impl Parks {
     }
 }
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;
 

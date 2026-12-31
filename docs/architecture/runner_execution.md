@@ -138,7 +138,7 @@ If the model calls a tool outside the policy, the call fails and the run continu
 | `fleet_steer` | Supervisor | Send work to a fleet in this workspace. Check the [receipt](runner_protocol.md#run-payload-and-fenced-verbs) before assuming another fleet received a message. |
 | `schedule` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
 | `update_plan` | Supervisor | Updates the current plan without starting a sandbox. |
-| `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Cross-turn subagents on `loops.threads`; depth cap 2, open cap 8. A child is offered its parent's tools, less the durable-task tools |
+| `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Messages require a different conversation in the same tree. Self-delivery fails before queuing a turn or cancelling a timer. Cross-turn subagents on `loops.threads`; depth cap 2, open cap 8. A child is offered its parent's tools, less the durable-task tools |
 | `run_command`, `manage_process` | Sandbox | Per-process sub-cgroups `/sys/fs/cgroup/tenant/proc-<id>` with `cgroup.kill`; fast commands return inline, slow commands auto-background and push `ProcessEvent` |
 | `git` | Sandbox, on a clone the supervisor made | Remote subcommands (`push`, `fetch`, `pull`, `remote`, `clone`) are refused |
 | `file_read`, `file_write`, `file_edit`, `apply_patch` | Sandbox | Confined to `/workspace`; `file_edit` writes nothing when one edit fails |

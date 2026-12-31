@@ -178,21 +178,7 @@ pub(super) async fn verify_missing_parent_and_self_message(
             .code(),
         error_code::RUN_STALE_FENCING_TOKEN
     );
-    let self_msg = fixtures
-        .runs()
-        .send_subagent_message(
-            &tree.parent_standing,
-            SendSubagentMessage {
-                recipient_lane_id: &tree.fleet,
-                message: "self note",
-            },
-            guard,
-            tree.now,
-        )
-        .await
-        .expect("self-directed subagent message locks single lane");
-    assert_eq!(self_msg.recipient_lane_id, tree.fleet);
-
+    verify_self_message_timer(fixtures, tree, guard, stale_guard).await;
     assert_missing_lane_refusals(
         fixtures,
         tree,
@@ -203,6 +189,74 @@ pub(super) async fn verify_missing_parent_and_self_message(
     .await;
     assert_missing_lane_refusals(fixtures, tree, invoke_req, guard, error_code::RUN_NOT_FOUND)
         .await;
+}
+
+async fn verify_self_message_timer(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    guard: &WriteFence,
+    stale_guard: &WriteFence,
+) {
+    let matching = super::arm_parent_timer(fixtures, tree, &tree.fleet).await;
+    reject_self_message(
+        fixtures,
+        tree,
+        &tree.parent_standing,
+        guard,
+        error_code::INVALID_REQUEST,
+    )
+    .await;
+    reject_self_message(
+        fixtures,
+        tree,
+        &tree.parent_standing,
+        stale_guard,
+        error_code::RUN_STALE_FENCING_TOKEN,
+    )
+    .await;
+
+    let armed: bool =
+        sqlx::query_scalar("SELECT cancelled_at IS NULL FROM loops.timers WHERE id = $1")
+            .bind(&matching)
+            .fetch_one(&mut *fixtures.database.acquire().await.expect("test connection"))
+            .await
+            .expect("read matching timer");
+    assert!(
+        armed,
+        "rejected self-messages must leave the matching timer armed"
+    );
+}
+
+pub(super) async fn reject_self_message(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    standing: &Standing,
+    guard: &WriteFence,
+    code: error_code::ErrorCode,
+) {
+    let refusal = fixtures
+        .runs()
+        .send_subagent_message(
+            standing,
+            SendSubagentMessage {
+                recipient_lane_id: &standing.lane_id,
+                message: "self note",
+            },
+            guard,
+            tree.now,
+        )
+        .await
+        .expect_err("self-delivery cannot create a paid follow-up turn");
+    assert_eq!(refusal.code(), code);
+    let enqueued: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM loops.active_turns WHERE thread_id = $1 AND actor = $2)",
+    )
+    .bind(&standing.lane_id)
+    .bind(format!("subagent:{}", standing.lane_id))
+    .fetch_one(&mut *fixtures.database.acquire().await.expect("test connection"))
+    .await
+    .expect("read the sender's queue");
+    assert!(!enqueued, "no self-addressed turn may reach the queue");
 }
 
 async fn assert_missing_lane_refusals(
