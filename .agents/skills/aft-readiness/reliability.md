@@ -130,6 +130,25 @@ Build a matrix from the deployed tool catalog, including Guffbolt tools and enab
 For each offered tool, record CLI and web entry points, eligible actor, real call ID, observed effect, isolation check and cleanup.
 Classify unavailable tools and unapproved external actions explicitly. A catalog listing, mock response or unit test cannot establish a live pass.
 
+Start with the [runner's tool list](../../../rustd/crates/runner/afr_agent/tests/golden/offered_tools.json) at the reviewed revision.
+Compare it with the live catalog for each fleet. Add rows for new tools, dynamic app calls and Model Context Protocol (MCP) servers.
+
+For private activity, check the authorized backend receipt without expecting the client to display private data.
+
+| Tools | Real exercise and independent check |
+| --- | --- |
+| `file_write`, `file_read`, `file_edit`, `apply_patch` | Write distinct bytes to the same path in two fleets. Edit and patch one copy. Verify both hashes after a handoff. |
+| `git`, `update_plan` | Inspect the sandbox checkout and complete a planned change. Compare the branch, diff and recorded plan with the actual working tree. |
+| `run_command`, `manage_process` | Launch a loopback server. Inspect the process, request a marker and verify its exit and cleanup. |
+| `define_subagent`, `invoke_subagent`, `manage_subagents`, `send_message` | Run the saved-role and prompt-only children. Check sender identity, self-delivery, parent synthesis, counts and costs. |
+| `task_start`, `task_input`, `task_control`, `ask_user` | Trace the eligible source, task and answer IDs, checkpoint and next run. Verify the approved pause and resume. |
+| `memory_store`, `memory_list`, `memory_recall`, `memory_forget` | Store a synthetic marker, find and recall it on another turn, then forget it. Verify its absence and the control fleet’s isolation. |
+| `fleet_steer`, `fleet_activity` | Address another recorded fleet and read its activity. Match the intended recipient and one answer. |
+| `schedule`, `trigger_add`, `trigger_list`, `trigger_remove` | Use an approved sandbox source. Correlate a single controlled event with its trigger, verify removal and check the scheduler cases separately. |
+| `web_search`, `web_fetch`, `http_request` | Resolve a known test page, verify its content and check a masked echo against an approved host. Record no secret values. |
+| `browser_open`, `browser`, `screenshot`, `image` | Follow a link in the guest. Compare a captured second page with an independent page marker and check the image readback. |
+| `request_access`, `message`, `notify` | Check the access decision, authorized destination and exact receipt count. Respect the optional Pushover setting in H.6. |
+
 Separate branch checks, hosted acceptance, live readiness and disruptive tests in the report.
 
 ## Reporting
