@@ -84,13 +84,14 @@ impl Session {
     /// # Errors
     /// Returns a disconnected owner or a malformed protocol assignment.
     pub async fn assign(&self) -> Result<OwnedFrame> {
-        let assigned = self
-            .assignments
-            .lock()
-            .await
-            .recv()
-            .await
-            .ok_or(ErrorKind::Disconnected)?;
+        let mut assignments = self.assignments.lock().await;
+        let assigned = loop {
+            let next = assignments.recv().await.ok_or(ErrorKind::Disconnected)?;
+            if next.begin() {
+                break next;
+            }
+        };
+        drop(assignments);
         self.held
             .lock()
             .insert(assigned.registration.run.clone(), assigned.registration);

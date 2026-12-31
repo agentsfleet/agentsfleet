@@ -1,4 +1,4 @@
-//! Opening reconciles durable runs without replaying an omitted run before it lapses.
+//! A confirmed reconnect must settle an omitted attempt before it can reassign the turn.
 
 use super::{isolation, population, raw::Native};
 use crate::{e2e::Scenario, wire};
@@ -107,8 +107,7 @@ async fn assigned(session: &Session) -> Proof<Run> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn opening_reconciles_retained_missing_and_cancelled_work_without_reassigning_omitted_work()
--> Proof {
+async fn opening_keeps_listed_runs_and_settles_omitted_attempts_before_reassignment() -> Proof {
     for transport in [Transport::H2, Transport::H3] {
         Box::pin(reconcile(transport)).await?;
     }
@@ -141,16 +140,8 @@ async fn reconcile(transport: Transport) -> Proof {
     .await;
     assert_cancelled(&current, &missing, &marked.id);
     assert_retained_renews(&mut current, &listed.id, listed.fence).await;
+    assert_released(&case.scene, omitted_fleet, omitted).await?;
     current.ready().await;
-    if tokio::time::timeout(Duration::from_millis(250), current.next(StreamKind::Work))
-        .await
-        .is_ok()
-    {
-        return Err("an omitted live run cannot be assigned before its expiry".into());
-    }
-    expire(&case.scene, omitted_fleet, &omitted.id).await?;
-    let bus = case.scene.booted.bus.clone();
-    afd_bus::wake::publish(&bus, omitted_fleet.clone()).await;
     let assigned = current.expect(StreamKind::Work, "run").await;
     assert_eq!(
         wire::pointer(&assigned, "/run/event/turn_id"),
@@ -203,11 +194,24 @@ async fn assert_retained_renews(native: &mut Native, run: &Uuid7, fence: u64) {
     assert_eq!(wire::pointer(&reply, "/answer/status"), "ok");
 }
 
-async fn expire(scene: &Scenario, fleet: &Uuid7, run: &Uuid7) -> Proof {
-    let mut connection = scene.booted.database.acquire().await?;
-    sqlx::query("UPDATE loops.runs SET active_connection_id=NULL, run_expires_at=statement_timestamp()-interval '1 second' WHERE id=$1")
-        .bind(run).execute(&mut *connection).await?;
-    sqlx::query("UPDATE loops.threads SET active_connection_id=NULL, run_expires_at=statement_timestamp()-interval '1 second' WHERE fleet_id=$1")
-        .bind(fleet).execute(&mut *connection).await?;
+async fn assert_released(scene: &Scenario, fleet: &Uuid7, run: &Run) -> Proof {
+    let settled: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM loops.runs r JOIN loops.threads t ON t.id = r.thread_id
+            WHERE r.id = $1 AND r.fleet_id = $2 AND r.turn_id = $3 AND r.status = $4
+              AND r.settled_at IS NOT NULL AND r.billed_at IS NOT NULL
+              AND t.active_connection_id IS NULL AND t.active_run_id IS NULL
+              AND t.ready_at IS NOT NULL)",
+    )
+    .bind(&run.id)
+    .bind(fleet)
+    .bind(&run.event)
+    .bind(afd_state::sql::RUN_STATUS_EXPIRED)
+    .fetch_one(&mut *scene.booted.database.acquire().await?)
+    .await?;
+    assert!(
+        settled,
+        "old attempt settled before advertising free capacity"
+    );
     Ok(())
 }

@@ -47,10 +47,10 @@ fn head_moved() -> Value {
 async fn test_integration_publish_head_mismatch_refuses_and_timeout_stays_unknown() {
     exercise(moved).await;
     let timeout = json!({"fixture_http_status":504,"fixture_http_body":{"message":"timeout"}});
-    exercise(async |case: &Case| uncertain(case, timeout).await).await;
+    exercise(async |case: &Case| Box::pin(uncertain(case, timeout)).await).await;
     let other = json!({"data":{"createCommitOnBranch":null},"errors":[{"path":["createCommitOnBranch"],
         "message":"Something went wrong while executing your query."}]});
-    exercise(async |case: &Case| uncertain(case, other).await).await;
+    exercise(async |case: &Case| Box::pin(uncertain(case, other)).await).await;
 }
 
 const WORKFLOW: &str = ".github/workflows/check.yml";

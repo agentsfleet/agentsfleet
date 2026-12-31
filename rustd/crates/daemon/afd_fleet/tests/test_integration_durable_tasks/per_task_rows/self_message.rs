@@ -23,7 +23,7 @@ use super::{
 #[tokio::test]
 async fn test_integration_task_self_message_reaches_the_next_assignment() {
     exercise(async |case| {
-        let (task, note) = settle_note(case, DurableTaskDisposition::Continue).await;
+        let (task, note) = Box::pin(settle_note(case, DurableTaskDisposition::Continue)).await;
         let held = &case.held;
         let next = assign(case, &held.runs, &held.runner).await;
         assert_eq!(next.turn_id, note);
@@ -39,7 +39,7 @@ async fn test_integration_task_self_message_reaches_the_next_assignment() {
 #[tokio::test]
 async fn test_integration_issued_self_note_retains_sender_and_task() {
     exercise(async |case| {
-        let (task, note) = settle_note(case, DurableTaskDisposition::Continue).await;
+        let (task, note) = Box::pin(settle_note(case, DurableTaskDisposition::Continue)).await;
         let held = &case.held;
         let (assigned, issued) = assign_and_issue(case, &held.runs, &held.runner).await;
         let standing = held
@@ -68,7 +68,7 @@ async fn test_integration_issued_self_note_retains_sender_and_task() {
 #[tokio::test]
 async fn test_integration_blocked_task_archives_the_pending_note() {
     exercise(async |case| {
-        let (task, note) = settle_note(case, DurableTaskDisposition::Blocked).await;
+        let (task, note) = Box::pin(settle_note(case, DurableTaskDisposition::Blocked)).await;
         let (active, archived, status): (bool, bool, String) = sqlx::query_as(
             "SELECT EXISTS(SELECT 1 FROM loops.active_turns WHERE id = $1),
                     EXISTS(SELECT 1 FROM loops.done_turns WHERE id = $1 AND thread_id = $2),
@@ -95,7 +95,7 @@ async fn test_integration_blocked_task_archives_the_pending_note() {
 #[tokio::test]
 async fn test_integration_task_pause_retires_an_obsolete_note_before_resume() {
     exercise(async |case| {
-        let (task, note) = settle_note(case, DurableTaskDisposition::Continue).await;
+        let (task, note) = Box::pin(settle_note(case, DurableTaskDisposition::Continue)).await;
         let mut snapshot = case.tasks.read(&case.scope, &task).await.expect("task");
         for action in [DurableTaskControl::Pause, DurableTaskControl::Resume] {
             snapshot = case

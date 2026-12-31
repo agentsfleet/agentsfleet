@@ -31,7 +31,7 @@ impl Handler for SendMessage<'_> {
         (your own, parent, child, or peer). Each message queues a turn and wakes an idle lane.";
     const GUIDANCE: &'static str = "The current lane ID addresses yourself. A child has a \
         separate parent_lane_id. Recipient IDs also appear in invoke_subagent results, \
-        manage_subagents listings and incoming messages.";
+        manage_subagents listings and incoming messages. Never guess or fabricate a conversation_id.";
     const EXAMPLES: &'static [&'static str] = &[
         r#"{"recipient":"0199f3c2-7a1b-7c3d-8e4f-0123456789ab","message":"Also cover empty input edge cases."}"#,
     ];

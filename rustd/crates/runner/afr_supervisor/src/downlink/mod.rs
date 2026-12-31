@@ -44,6 +44,13 @@ pub(crate) struct Assigned {
     pub(crate) session: CancellationToken,
 }
 
+impl Assigned {
+    /// Claim the queued frame for a worker before the next reconnect lists live runs.
+    pub(crate) fn begin(&self) -> bool {
+        self.registration.begin(&self.session)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Downlink {
     runtime: crate::config::RuntimePolicy,
