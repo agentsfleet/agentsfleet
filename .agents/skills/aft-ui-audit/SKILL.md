@@ -51,9 +51,22 @@ bun "$audit" --local --fleet 'Restore and verify' --case linkwarden-restore --ba
 bun "$audit" --local --workflows
 ```
 
-Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×844` (UTC, `en-US`, scale 1, reduced motion). Use `--width 375` for the narrow approval view. The workflows also cover AI app setup and OAuth consent.
+Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×844` (UTC, `en-US`, scale 1, reduced motion). Use `--width 375` for the narrow approval view. In `--local` mode, core checks natively cover AI app setup and OAuth consent (device and callback) across `{dark, light} × {1440, 390, 375, 320}` when both `--local` and `--local --width 375` run.
 
-Pass `--motion` for live animations while still screenshots keep animations disabled. Run `bun .agents/skills/aft-ui-audit/scripts/workflows.ts [--local]` for the app's Playwright suites, and `make test-unit-app` for unit tests.
+Pass `--motion` for live animations while still screenshots keep animations disabled. Run `bun .agents/skills/aft-ui-audit/scripts/workflows.ts --local` to run all **70** offline basic-app Playwright specs (`ui/packages/app/tests/e2e/`).
+
+Seven top-level specs stay excluded from offline `SPECS`. The 6 Next.js-server smoke specs (`a11y`, `auth-theme`, `dashboard-smoke`, `mobile-dashboard`, `smoke`, `wake-pulse`) run in Continuous Integration (CI) `dry-app`. Deployed-dev `qa` calls `make dry-app-smoke` and runs only `smoke.spec.ts`.
+
+Linux CI `dry-app` also runs `models-team-parity.spec.ts` because it checks Linux FreeType glyph width. Acceptance specs under `tests/e2e/acceptance/` run separately.
+
+## Verification matrix across skills & CI
+
+| Layer | Command / workflow | What it owns |
+| --- | --- | --- |
+| `aft-ui-audit` offline | `audit.test.ts`, `tsrs`, `--inventory`, `--local --workflows`, `--local --width 375` | Reference parity (`docs/human_app.html`), shipped-tool & private-memory coverage, 3-tier errors, `FleetMarkdown.tsx`, chrome/shortcuts/usage, AI app setup & OAuth consent across `{dark, light} × {1440, 390, 375, 320}`, 70 offline Playwright basic-app specs |
+| `deploy-dev.yml` → `deploy-dev-acceptance.yml` | `qa` (`make dry-app-smoke`), `acceptance-e2e` (`ACCEPTANCE_SCOPE=post-deploy`), `acceptance-cli` | Hosted dev smoke (`smoke.spec.ts` only), Clerk authentication & post-deploy browser journeys, command-line interface (CLI) login handshake & lifecycle |
+| `aft-ui-audit` live read-only | `--workspace <ID>` + `AFT_UI_AUDIT_STORAGE_STATE` (optional `--map`) | Read-only (`GET`/`HEAD` only, WebSockets blocked) verification of a real dev workspace: basic landing smoke and recorded turn checks |
+| `aft-readiness` | [aft-readiness](../aft-readiness/SKILL.md) (Tracks E–J) | Live production-readiness verification: durable goals, multi-hour soak, PostHog, 24-hour scheduler, subagents, live Slack/Notion/GitHub/Linear/Jira integrations, Chief-of-Staff PR, Track J Client ID Metadata Document (CIMD) AI apps |
 
 ## What every audit verifies
 
@@ -70,6 +83,11 @@ Pass `--motion` for live animations while still screenshots keep animations disa
 4. **Chrome, shortcuts & responsive themes:**
    - Test light and dark themes at `1440×900`, `390×844`, and `320×844` for wrapping, contrast, keyboard navigation, and zero overflow. Verify `⌘K` on macOS and `Ctrl K` elsewhere.
    - Match the desktop usage ring to the 32 px avatar (`1.5 px` stroke, centered `7 px` diamond). Verify the mobile Usage menu and exhausted-credit failure cue.
+5. **AI app setup & OAuth consent (8-cell offline matrix):**
+   - In `--local` mode (run at default widths and `--width 375`), `checks/surfaces.ts` checks AI app setup (`?resourcePages=1&resource=apps`) and OAuth consent (`?oauth=device`, `?oauth=callback`) across `{dark, light} × {1440, 390, 375, 320}`.
+   - For AI app setup, verify keyboard opening, prompt copy, manual setup fit, `Escape` close, and focus return.
+   - For OAuth consent, verify `ABCD-EFGH` single-line fit, no loopback host, and `>= 44 px` buttons.
+   - Also check collapsed-by-default scopes, retained focus, and `>= 6 px` clearance above the first scope row.
 
 ## Separate visual replay from live runs
 
@@ -87,11 +105,60 @@ Open `index.html` inside the timestamped folder under `.tmp/aft-ui-audit` (or `-
 - **Exit 1:** Failed assertion, an example or a shipped tool missing from the page, a difference from the `--baseline` run, or a runner error.
 - **Exit 2:** Incomplete live/visual review (`UNVERIFIED`, `BLOCKED`, or `MANUAL`). Offline runs legitimately return `2` because live checks remain `UNVERIFIED`.
 
-## Live workspace safety
+## Live workspace safety & interactive sign-in flow
 
 Use only a workspace, session state, and recorded turns specifically authorized for review. Keep `AFT_UI_AUDIT_STORAGE_STATE` outside the checkout and reports.
 
+To capture a temporary dev session interactively without storing credentials in the repo:
+
+> **Warning:** `trap 'rm -rf "$private_dir"' EXIT` permanently deletes the temporary storage-state directory and saved dev session file when the shell exits, including on `FAIL` (`1`), `UNVERIFIED` (`2`), or interrupt.
+
+```sh
+private_dir="$(umask 077 && mktemp -d)"
+trap 'rm -rf "$private_dir"' EXIT
+(cd ui/packages/app && bunx --bun playwright codegen \
+  --save-storage="$private_dir/dev-storage-state.json" https://app-dev.agentsfleet.net)
+```
+
+Sign in inside the browser window, close the recorder, then run read-only smoke or scoped turn checks against an authorized workspace:
+
+```sh
+AFT_UI_AUDIT_STORAGE_STATE="$private_dir/dev-storage-state.json" \
+  bun .agents/skills/aft-ui-audit/scripts/run.ts \
+  --workspace "<WORKSPACE_ID>" --fleet 'Tool walkthrough' --case tool-web_search --theme dark --width 1440
+```
+
+When a dev workspace has no recorded `--map` turns, mark live turn evidence `UNVERIFIED`. When no authorized session is available, mark live checks `BLOCKED` with the exact missing prerequisite.
+
 Never place credentials or private text in CLI arguments, `--map` selectors, screenshots, or a pull request. Remote mode restricts traffic to same-origin `GET`/`HEAD`, blocks WebSockets and service workers, and omits remote screenshots.
+
+## Pre-Readiness Gate (parallel handoff to `aft-readiness`)
+
+`aft-ui-audit` is safe to run alongside another agent running [aft-readiness](../aft-readiness/SKILL.md):
+
+- Offline mode drives only the local `chatProbe` fixture harness and never calls hosted services.
+- Live mode allows only same-origin `GET`/`HEAD` requests and blocks WebSockets and service workers.
+- It never changes fleets, shares `AGENTSFLEET_STATE_DIR`, or touches single-tenant `O-04` integrations (Slack or GitHub).
+
+Before starting `aft-readiness`, complete this Pre-Readiness Gate checklist:
+
+1. `deploy-dev.yml` is `success` on the exact `origin/main` SHA through `qa`, `acceptance-e2e`, and `acceptance-cli`.
+2. `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts`, `bun run --bun tsrs --project .agents/skills/aft-ui-audit/tsconfig.json --noEmit`, and `--inventory` all exit `0` with `issues: []`.
+3. `--local --workflows` (70 offline basic-app specs) and `--local --width 375` both report `FAIL: 0`, `issues: []`, and `24/24` passing core checks across `ai-app-setup`, `oauth-consent-device`, and `oauth-consent-callback`.
+4. Read-only live dev smoke completes with `FAIL: 0` (or is explicitly recorded as `BLOCKED` awaiting owner sign-in, which holds `Verdict` at `HOLD`).
+
+Emit this handoff block when handing off to an agent running `aft-readiness`, filling values from `git rev-parse origin/main`, `gh run view`, `summary.json`, and `workflow-evidence/tests.json`:
+
+```text
+PRE-READINESS GATE HANDOFF (aft-ui-audit → aft-readiness)
+Verdict: READY FOR AFT-READINESS | HOLD (<BLOCKING_ITEM>)
+Commit SHA: <ORIGIN_MAIN_SHA>
+deploy-dev.yml: <RUN_URL> (qa: <STATUS>, acceptance-e2e: <STATUS>, acceptance-cli: <STATUS>)
+Skill checks: audit.test.ts exit <EXIT_CODE> | tsrs exit <EXIT_CODE> | --inventory exit <EXIT_CODE>
+Offline suite: --local --workflows exit <EXIT_CODE> (FAIL <COUNT>, workflows <PASSED>/<TOTAL>) | --local --width 375 exit <EXIT_CODE> (FAIL <COUNT>)
+Live dev read-only: PASS | BLOCKED (<REASON>) | UNVERIFIED (<REASON>)
+Parallel safety: confirmed (no AGENTSFLEET_STATE_DIR, no O-04 integration mutations, GET/HEAD only)
+```
 
 ## Test the skill
 

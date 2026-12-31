@@ -154,6 +154,48 @@ test("the audit runs the ai app pages", () => {
   expect(() => auditWidths("376")).toThrow(/invalid_value/);
 });
 
+test("includes offline basic-app workflows while excluding acceptance and server-only smoke specs", () => {
+  const includes = new RegExp(SPECS);
+  const offlineSpecs = [
+    "account-settings",
+    "account-setup",
+    "ai-apps",
+    "app-colors",
+    "appearance-toggle",
+    "approval-recovery",
+    "brand-colors",
+    "creation-dialogs",
+    "fleet-pagination",
+    "human-app-navigation",
+    "mcp-servers-apps",
+    "new-fleet",
+    "oauth-facade",
+    "orbit-analytics",
+    "repo-picker-parity",
+    "resource-settings",
+    "summary-cases",
+    "usage-report",
+    "usage-scale",
+  ];
+  const excludedSpecs = [
+    "a11y",
+    "auth-theme",
+    "dashboard-smoke",
+    "mobile-dashboard",
+    "models-team-parity",
+    "smoke",
+    "wake-pulse",
+  ];
+  for (const spec of offlineSpecs) {
+    expect(includes.test(`tests/e2e/${spec}.spec.ts`)).toBe(true);
+    expect(includes.test(`/app/tests/e2e/acceptance/${spec}.spec.ts`)).toBe(false);
+  }
+  for (const spec of excludedSpecs) {
+    expect(includes.test(`tests/e2e/${spec}.spec.ts`)).toBe(false);
+    expect(includes.test(`/app/tests/e2e/acceptance/${spec}.spec.ts`)).toBe(false);
+  }
+});
+
 test("ignores console errors caused by readOnly aborted requests", async () => {
   const abortedMsg = "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector";
   const crossOrigin = "https://clerk.example.test/v1/client";
