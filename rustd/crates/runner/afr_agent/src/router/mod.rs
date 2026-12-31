@@ -9,14 +9,13 @@
 
 use std::sync::Arc;
 
-use guffbolt::tools::search::Deferred;
 use guffbolt::{CallRef, Describe, Tool, ToolFuture, ToolOutput, ToolSpec, Tools};
 use tokio::time::Instant;
 
 use afr_guest_client::{AgentSource, Outcome};
 use afr_telemetry::labels::SandboxWait;
 use afr_telemetry::record;
-use afr_tools::{Run, RunTool, Runtime, ToolContext, ToolErrorCode};
+use afr_tools::{LazyMcp, Run, RunTool, Runtime, ToolContext, ToolErrorCode};
 
 use crate::harness::Harness;
 
@@ -36,7 +35,7 @@ pub(crate) type LoopTool<'s, 'run> = dyn for<'call> Tool<Lent<'call, 's, 'run>> 
 /// Routes one loop's tool calls.
 pub(crate) struct Router<'s, 'run> {
     tools: Tools<LoopTool<'s, 'run>>,
-    deferred: Option<Arc<Deferred>>,
+    lazy_mcp: Option<Arc<LazyMcp<'run>>>,
 }
 
 impl<'s, 'run> Router<'s, 'run> {
@@ -44,14 +43,15 @@ impl<'s, 'run> Router<'s, 'run> {
     pub(crate) const fn new(tools: Tools<LoopTool<'s, 'run>>) -> Self {
         Self {
             tools,
-            deferred: None,
+            lazy_mcp: None,
         }
     }
 
-    /// Attaches the run's deferred-tool registry so tools loaded by `tool_search`
-    /// are offered on subsequent model steps.
-    pub(crate) fn with_deferred(mut self, deferred: Option<Arc<Deferred>>) -> Self {
-        self.deferred = deferred;
+    /// Attaches the run's lazy MCP registry so tools loaded by `tool_search`
+    /// are offered on subsequent model steps and direct `mcp__<slug>__*` calls
+    /// connect only the addressed server on demand.
+    pub(crate) fn with_lazy_mcp(mut self, lazy_mcp: Option<Arc<LazyMcp<'run>>>) -> Self {
+        self.lazy_mcp = lazy_mcp;
         self
     }
 
@@ -71,15 +71,11 @@ impl<'s, 'run> Router<'s, 'run> {
     }
 
     /// The functions the model is offered, in order, followed by any deferred
-    /// tools loaded through `tool_search`.
+    /// MCP tools loaded through `tool_search`.
     pub(crate) fn specs(&self) -> Vec<ToolSpec<'_>> {
         let mut specs: Vec<ToolSpec<'_>> = self.tools.specs().collect();
-        if let Some(deferred) = &self.deferred {
-            specs.extend(
-                self.tools
-                    .held_specs()
-                    .filter(|spec| deferred.is_loaded(spec.name)),
-            );
+        if let Some(lazy_mcp) = &self.lazy_mcp {
+            specs.extend(lazy_mcp.loaded_specs());
         }
         specs
     }
@@ -91,6 +87,27 @@ impl<'s, 'run> Router<'s, 'run> {
         arguments: &'a serde_json::Value,
         lent: Lent<'a, 's, 'run>,
     ) -> ToolFuture<'a> {
+        if let Some(lazy_mcp) = self.lazy_mcp.as_ref()
+            && lazy_mcp.handles(name)
+        {
+            let lazy_mcp = Arc::clone(lazy_mcp);
+            return Box::pin(async move {
+                match lazy_mcp.ensure_server_for_tool(name).await {
+                    Some(tool) => {
+                        tool.call(
+                            arguments,
+                            ToolContext {
+                                agent: None,
+                                run: lent.harness.shared.run,
+                                call_ref: lent.call_ref,
+                            },
+                        )
+                        .await
+                    }
+                    None => self.tools.dispatch(name, arguments, lent).await,
+                }
+            });
+        }
         self.tools.dispatch(name, arguments, lent)
     }
 }

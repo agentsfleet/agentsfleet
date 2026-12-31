@@ -22,10 +22,12 @@ use af_wire::{
 use afr_tools::RunVerbs;
 use afr_tools::verbs::DecisionEvaluation;
 
-/// A goal check's report, and what the check asked of the task.
+/// A goal check's report, what the check asked of the task, and which
+/// completion statements did not hold.
 pub(crate) struct Judged {
     pub report: DurableTaskReport,
     pub next: GoalNext,
+    pub unmet: Vec<String>,
 }
 
 pub(crate) async fn assess(
@@ -56,6 +58,7 @@ pub(crate) async fn assess(
         .map_err(crate::decision::native)?;
     let answers = answers(&evaluated)?;
     let next = goal_next(&task.questions, answers, &assignment.goal);
+    let unmet = unmet_statements(&task.questions, answers, assignment.goal.statement_min_bps);
     if next != Some(GoalNext::Complete) {
         log_unmet(
             answers,
@@ -74,6 +77,7 @@ pub(crate) async fn assess(
             effect_watermark: task.confirmed_effect_watermark,
         },
         next,
+        unmet,
     })
 }
 
@@ -86,6 +90,24 @@ const fn disposition(next: GoalNext) -> DurableTaskDisposition {
         GoalNext::Continue => DurableTaskDisposition::Continue,
         GoalNext::Stopped(_) => DurableTaskDisposition::Blocked,
     }
+}
+
+/// Sorted names of completion statements that did not meet `min_bps`.
+fn unmet_statements(
+    questions: &[af_wire::decision::NamedQuestion],
+    answers: &BTreeMap<String, DecisionAnswer>,
+    min_bps: u16,
+) -> Vec<String> {
+    let mut unmet: Vec<String> = questions
+        .iter()
+        .filter(|question| {
+            !matches!(answers.get(&question.name), Some(DecisionAnswer::Noul { noul })
+                if noul.is_finite() && *noul >= f64::from(min_bps) / 10_000.0)
+        })
+        .map(|question| question.name.clone())
+        .collect();
+    unmet.sort();
+    unmet
 }
 
 /// Records why a check left statements unmet, even when its answer

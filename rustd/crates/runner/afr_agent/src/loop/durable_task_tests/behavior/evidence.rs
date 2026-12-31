@@ -127,25 +127,31 @@ async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> cra
     // The whole group is refused as too large first; an oversize summary is
     // sent and refused too, and every other summary never leaves the runner.
     let unusable = "the task's goal check could not run, because this run's work could not be summarised for it";
-    for (summary, requests) in [
-        (vec![say("  "), ended(false)], 1),
-        (vec![say(&"x".repeat(9000)), ended(false)], 2),
+    for (summary_steps, requests, expected_sent) in [
         (
-            vec![
+            vec![vec![say("  "), ended(false)], vec![say("  "), ended(false)]],
+            1,
+            4,
+        ),
+        (vec![vec![say(&"x".repeat(9000)), ended(false)]], 2, 3),
+        (
+            vec![vec![
                 call("not-allowed", tool.name(), serde_json::json!({})),
                 ended(false),
-            ],
+            ]],
             1,
+            3,
         ),
     ] {
-        let script = Script::new([
+        let mut steps = vec![
             vec![
                 call("plan", tool.name(), serde_json::json!({})),
                 ended(false),
             ],
             vec![ended(false)],
-            summary,
-        ]);
+        ];
+        steps.extend(summary_steps);
+        let script = Script::new(steps);
         let engine = super::super::super::tests::engine(
             vec![Canned::boxed(tool, &"evidence ".repeat(1400))],
             &script,
@@ -168,8 +174,60 @@ async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> cra
         assert_eq!(output.result.outcome, crate::ResultOutcome::Failed(failed));
         let asked = native.requests.lock().expect("fixture mutex is unpoisoned");
         assert_eq!(asked.len(), requests);
-        assert_eq!(script.sent().len(), 3);
+        assert_eq!(script.sent().len(), expected_sent);
     }
+    Ok(())
+}
+
+// Value: protects=transient empty summary replies (`text_bytes=0`) on large
+// contexts; fails_when=one blank reply kills the goal check without retrying;
+// seam=summarised_evidence retry path through the durable-task loop.
+#[tokio::test]
+async fn empty_first_summary_retries_once_and_succeeds() -> crate::Result<()> {
+    let capture = af_core::test_util::trace::Capture::install();
+    let tool = &afr_tools::catalog::UPDATE_PLAN;
+    let script = Script::new([
+        vec![
+            call("plan", tool.name(), serde_json::json!({})),
+            ended(false),
+        ],
+        vec![ended(false)],
+        vec![say("   "), ended(false)],
+        vec![say(SUMMARY), ended(false)],
+    ]);
+    let engine = super::super::super::tests::engine(
+        vec![Canned::boxed(tool, &"evidence ".repeat(1400))],
+        &script,
+    );
+    let mut this_run = assigned_run(&[tool.name()], 65_536);
+    let mut native = goals([evaluation("WAIT", Some(1.0), 0.0)]);
+    reading(8192, &mut native, &mut this_run);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    assert_eq!(
+        output
+            .task
+            .ok_or_else(crate::decision::unavailable)?
+            .disposition,
+        DurableTaskDisposition::Waiting
+    );
+    assert_eq!(script.sent().len(), 4);
+    assert_eq!(
+        native
+            .requests
+            .lock()
+            .expect("fixture mutex is unpoisoned")
+            .len(),
+        2
+    );
+    assert!(capture.events().iter().any(|ev| {
+        ev.field("event") == Some("task_summary_retried")
+            && ev.field("reason") == Some("empty")
+            && ev.field("attempt") == Some("2")
+    }));
     Ok(())
 }
 

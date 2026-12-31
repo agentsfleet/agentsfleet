@@ -61,7 +61,19 @@ async fn statements_that_hold_complete_the_task_whatever_the_next_action_says() 
     let cleared = judged("CONTINUE", [0.0, 0.0, 1.0], 1.0, 0.97);
     for checks in [dev, vec![cleared]] {
         let groups = checks.len();
-        let script = Script::new((0..groups).map(|_| vec![say("Recalled three."), ended(false)]));
+        let script = Script::new((0..groups).flat_map(|i| {
+            [
+                vec![
+                    call(
+                        &format!("c{i}"),
+                        "check_step",
+                        serde_json::json!({ "group": i }),
+                    ),
+                    ended(false),
+                ],
+                vec![say("Recalled three."), ended(false)],
+            ]
+        }));
         let engine = super::super::super::tests::engine(vec![], &script);
         let this_run = assigned_run(&[], 16_384);
         let native = goals(checks);
@@ -73,7 +85,11 @@ async fn statements_that_hold_complete_the_task_whatever_the_next_action_says() 
         let report = output.task.ok_or_else(crate::decision::unavailable)?;
         assert_eq!(report.disposition, DurableTaskDisposition::Complete);
         assert_eq!(output.result.content, "Recalled three.");
-        assert_eq!(script.sent().len(), groups, "each earlier check continued");
+        assert_eq!(
+            script.sent().len(),
+            groups * 2,
+            "each earlier check continued"
+        );
         let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
         assert_eq!(requests.len(), groups);
         assert_eq!(
@@ -81,6 +97,39 @@ async fn statements_that_hold_complete_the_task_whatever_the_next_action_says() 
             requests.last().map(|request| request.operation_id.as_str())
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn repeated_identical_unmet_checks_escalate_to_blocked_without_decision_receipt()
+-> crate::Result<()> {
+    let capture = af_core::test_util::trace::Capture::install();
+    let checks = vec![
+        judged("CONTINUE", [0.02, 0.02, 0.96], 0.95, 0.03),
+        judged("CONTINUE", [0.02, 0.02, 0.96], 0.95, 0.03),
+        judged("DONE", [0.9, 0.05, 0.05], 0.95, 0.99),
+    ];
+    let script = Script::new((0..checks.len()).map(|_| vec![say("Same output."), ended(false)]));
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let this_run = assigned_run(&[], 16_384);
+    let native = goals(checks);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Blocked);
+    assert_eq!(report.decision_call_id, None);
+    assert!(output.result.content.contains("Unmet statements: verified"));
+    assert_eq!(script.sent().len(), 2);
+    let events = capture.events();
+    assert!(
+        events
+            .iter()
+            .any(|ev| ev.field("event") == Some("task_goal_no_progress_escalated")),
+        "expected task_goal_no_progress_escalated in {events:?}"
+    );
     Ok(())
 }
 

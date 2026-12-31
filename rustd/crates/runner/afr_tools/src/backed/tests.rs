@@ -136,8 +136,8 @@ async fn tools_with_mcp_offers_tool_search_when_requested() {
     let backends = Backends::new(&run, &slot, None);
     let built = backends
         .tools_with_mcp(&["memory_recall", "tool_search"])
-        .await
         .expect("builds tool_search");
     assert!(built.tool("tool_search").is_some());
-    assert!(built.deferred().is_some());
+    assert!(built.lazy_mcp().is_some());
+    assert!(built.connected_mcp_tools().is_empty());
 }

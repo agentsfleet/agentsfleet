@@ -97,6 +97,7 @@ fn assert_failure_diagnostics(
     );
     assert!(failed.fields.contains_key("error_code"));
     assert!(failed.fields.contains_key("elapsed_seconds"));
+    assert!(failed.fields.contains_key("http_status"));
     let text = format!("{rows:?} {error:?}");
     for private in [
         "private-evidence-never-log",
@@ -152,4 +153,36 @@ async fn assert_cancelled(
         0,
         "cancellation cannot buy another call"
     );
+}
+
+#[tokio::test]
+async fn rate_limited_failure_logs_http_status_and_retry_after_ms() {
+    let mut server = Server::start(vec![Reply::Status(429, Some("7"))]).await;
+    let profile = fixture::profile(&server, DecisionApi::Typesafe);
+    let request = fixture::request();
+    let credential = fixture::credential();
+    let client = DecisionClient::with_client(server.client.clone(), profile, credential);
+    let (subscriber, logs) = trace_fixture::subscriber();
+    let (tally, _measured) = Tally::new();
+    let _error = scoped(tally, client.evaluate(&request))
+        .with_subscriber(subscriber)
+        .await
+        .expect_err("429 failure");
+    server.next().await;
+    let rows: Vec<_> = logs.try_iter().collect();
+    let failed = rows
+        .iter()
+        .find(|row| {
+            row.fields.get("event").map(String::as_str) == Some("dt_decision_transport_failed")
+        })
+        .expect("failure record");
+    assert_eq!(
+        failed.fields.get("http_status").map(String::as_str),
+        Some("429")
+    );
+    assert_eq!(
+        failed.fields.get("retry_after_ms").map(String::as_str),
+        Some("7000")
+    );
+    server.shutdown().await;
 }

@@ -153,6 +153,7 @@ async fn next_runtime_event_returns_none_without_active_background_work() {
         provider.as_ref(),
         super::RunLimits::default(),
         &afr_tools::HTTP_MCP_TRANSPORT,
+        afr_tools::McpDiscoveryCache::new(),
     );
     let backends = afr_tools::Backends::new(&tools_run, run.agent, catalog.transport());
     let backed = backends.tools(&[RUN_COMMAND.name()]).unwrap();

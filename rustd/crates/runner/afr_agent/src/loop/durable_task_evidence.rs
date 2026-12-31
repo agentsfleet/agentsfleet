@@ -80,15 +80,23 @@ impl Harness<'_, '_> {
         judged
     }
 
-    fn durable_task_evidence(&self, answer: &str) -> serde_json::Value {
-        let group = match self.assessed_mark {
+    pub(super) fn action_group_digest(&self) -> String {
+        group_digest(self.current_group())
+    }
+
+    fn current_group(&self) -> &[Message] {
+        match self.assessed_mark {
             super::durable_task::AssessedMark::At(since) => self
                 .transcript
                 .messages()
                 .get(since.min(self.transcript.messages().len())..)
                 .unwrap_or_default(),
             super::durable_task::AssessedMark::ResetOnNextStep => self.transcript.group(),
-        };
+        }
+    }
+
+    fn durable_task_evidence(&self, answer: &str) -> serde_json::Value {
+        let group = self.current_group();
         let answer = self.shared.mask(answer);
         let completed = self
             .shared
@@ -134,7 +142,22 @@ impl Harness<'_, '_> {
         let summary = match self.summary(request).await {
             Err(failure) if is_cut(&failure) => {
                 let run_id = self.shared.run_id;
-                tracing::info!(event = "task_summary_retried", run_id, attempt = 2);
+                tracing::info!(
+                    event = "task_summary_retried",
+                    run_id,
+                    attempt = 2,
+                    reason = "cut"
+                );
+                self.summary(request).await?
+            }
+            Ok(text) if text.trim().is_empty() => {
+                let run_id = self.shared.run_id;
+                tracing::info!(
+                    event = "task_summary_retried",
+                    run_id,
+                    attempt = 2,
+                    reason = "empty"
+                );
                 self.summary(request).await?
             }
             answered => answered?,
@@ -157,6 +180,45 @@ impl Harness<'_, '_> {
             answered = collect(self.shared.provider, request, self.shared.meter) => answered,
         }
     }
+}
+
+/// Canonical SHA-256 digest of a completed action group, preserving user text
+/// so distinct human steers reset the no-progress unmet-goal streak.
+fn group_digest(group: &[Message]) -> String {
+    let canonical = completed_group(group)
+        .into_iter()
+        .map(
+            |entry| match entry.get("role").and_then(serde_json::Value::as_str) {
+                Some("assistant") => {
+                    let calls: Vec<_> = entry
+                        .get("calls")
+                        .and_then(serde_json::Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .map(|call| {
+                            serde_json::json!({
+                                "name": call.get("name"),
+                                "arguments": call.get("arguments"),
+                            })
+                        })
+                        .collect();
+                    serde_json::json!({ "role": "assistant", "calls": calls })
+                }
+                Some("tool") => serde_json::json!({
+                    "role": "tool",
+                    "name": entry.get("name"),
+                    "output": entry.get("output"),
+                }),
+                Some("user") => serde_json::json!({
+                    "role": "user",
+                    "text": entry.get("text"),
+                }),
+                _ => serde_json::json!({ "role": entry.get("role") }),
+            },
+        )
+        .collect::<Vec<_>>();
+    let encoded = serde_json::to_vec(&canonical).unwrap_or_default();
+    af_core::etag::sha256_hex(&encoded)
 }
 
 /// Credit a result to the unique issuing call in its assistant step. A restored
@@ -213,7 +275,7 @@ fn joined_text(parts: &[Part]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Message, completed_group};
+    use super::{Message, completed_group, group_digest};
     use guffbolt::{Call, Replay};
     use serde_json::{Value, json};
 
@@ -279,5 +341,14 @@ mod tests {
                 (Some("next_step"), Some("new result")),
             ]
         );
+    }
+
+    #[test]
+    fn group_digest_includes_user_text_so_distinct_steers_differ() {
+        let first = group_digest(&[Message::user("try path A")]);
+        let second = group_digest(&[Message::user("try path B")]);
+        let same = group_digest(&[Message::user("try path A")]);
+        assert_eq!(first, same);
+        assert_ne!(first, second);
     }
 }

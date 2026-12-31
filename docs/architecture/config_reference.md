@@ -175,6 +175,10 @@ A question waits for its answer, and an access request waits for its decision, w
 | TL24 | Longest `sleep` | 12 hours | 🔒 | Indy, Nov 21, 2026 | A longer sleep ends after 12 hours; a new message ends any sleep early | `max_sleep` = `Duration::from_hours(12)` in `guffbolt/src/tools/limits.rs` |
 | TL25 | Browser screenshot | 8 MiB | 🔒 | Indy, Nov 21, 2026: a screenshot is a file read (TL10); it also has to fit what a tool may answer with | The browser call fails | `MAX_BYTES` = `8 * 1024 * 1024` in `af_wire/src/artifact.rs` |
 | TL26 | Short record of a tool call on a chat row | arguments 2,048 bytes and each text in them 256; output 5 lines or 1,024 bytes from each end | 🔒 | Indy, Nov 21, 2026 | The row ends in an ellipsis; opening it shows the whole output | `ARGS_MAX_BYTES` = `2048`, `ARGS_LEAF_MAX_BYTES` = `256`, `OUTPUT_EDGE_MAX_LINES` = `5`, `OUTPUT_EDGE_MAX_BYTES` = `1024` in `af_wire/src/tool_trace/mod.rs` |
+| TL27 | Shared MCP tool-discovery cache lifetime | 5 min | 🔒 | Indy, Dec 31, 2026 | After 5 min the next new run that lazily searches or calls the server refreshes its tool list; connections already opened in an active run stay pinned for that run | `MCP_DISCOVERY_CACHE_TTL` = `Duration::from_secs(300)` in `afr_tools/src/backed/mcp.rs` |
+| TL28 | Shared MCP tool-discovery cache capacity | 256 entries | 🔒 | Indy, Dec 31, 2026 | Least-recently-used server entries evict past 256 workspace-scoped keys | `MCP_DISCOVERY_CACHE_MAX_ENTRIES` = `256` in `afr_tools/src/backed/mcp.rs` |
+| TL29 | Initial cooldown after an MCP connect HTTP 429 or 529 | 15 s | 🔒 | Indy, Dec 31, 2026 | Subsequent lazy connect attempts for the same workspace server skip outbound calls until the cooldown expires | `MCP_RATE_LIMIT_BASE_COOLDOWN` = `Duration::from_secs(15)` in `afr_tools/src/backed/mcp.rs` |
+| TL30 | Maximum cooldown backoff after repeated MCP connect HTTP 429 or 529 | 5 min | 🔒 | Indy, Dec 31, 2026 | Repeated rate limits double the cooldown up to 5 min before resetting on the next successful connect | `MCP_RATE_LIMIT_MAX_COOLDOWN` = `Duration::from_secs(300)` in `afr_tools/src/backed/mcp.rs` |
 
 Read-only tool calls of one step all start at once.
 An edit may touch any number of files.
@@ -223,6 +227,7 @@ A task works in slices, and a separate model checks the goal at the end of each 
 | DT10 | Content one publication carries, and its validation command | 32 MiB of changed files; the command may use all the time its run has left | 🔒 | transport: one runner message (RN16) | Refused, and the fleet reads the reason. Failed validation shows the end of its log | `MESSAGE_BYTES_MAX` = `32 * 1024 * 1024` in `af_wire/src/protocol/mod.rs` |
 | DT11 | Text of a task | title: CH01; objective and each later message: 32 MiB; 1 task action in each call | 🔒 | transport: one runner message (RN16) | Refused when a text passes CH01 or RN16, or when a call carries more than 1 task action | `items` = `length(min = 1, max = 1), dive` in `af_wire/src/durable_task/binding.rs` |
 | EX04 | Evidence the checking model reads | 32,000 tokens, counted as 128,000 bytes | 🌐 | the provider: TypeSafe's documented window | The evidence is summarized to fit | `deploy/local/bootstrap-decision.ts` |
+| DT12 | Consecutive identical unmet goal checks with unchanged group evidence before escalating to the user | 2 | 🔒 | Indy, Dec 31, 2026 | The task pauses as `blocked` without a decision receipt, naming the unmet statements so the user can steer or edit the goal | `UNMET_GOAL_REPEAT_LIMIT` = `2` in `afr_agent/src/loop/durable_task.rs` |
 
 By default a task has no limit on its lifetime, active time, runs, publications or goal checks.
 Only the payer's wallet stops spending (BL01; Indy, Dec 10, 2026).

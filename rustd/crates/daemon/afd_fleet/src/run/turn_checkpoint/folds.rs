@@ -42,6 +42,8 @@ pub(super) async fn validate(
         .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
         .bind(afd_turns::Producer::DurableTaskReport.as_str())
+        .bind(afd_turns::Producer::QuestionAnswer.as_str())
+        .bind(&owner.current.run_turn_id)
         .fetch_all(&mut *owner.tx)
         .await
         .map_err(query("lock and validate exact checkpoint-covered inputs"))?;

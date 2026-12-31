@@ -39,6 +39,7 @@ pub(crate) struct Harness<'s, 'run> {
     off_head: bool,
     durable_task_report: Option<af_wire::durable_task::DurableTaskReport>,
     assessed_mark: durable_task::AssessedMark,
+    unmet_streak: durable_task::UnmetStreak,
     /// Why this run ends, should its time end now: its work, or the goal check
     /// it waits for.
     out_of_time: &'static str,

@@ -128,6 +128,7 @@ pub(super) async fn retire(connection: &mut sqlx::PgConnection, task: &Uuid7) ->
             Producer::QuestionAnswer.as_str(),
             Producer::SubagentMessage.as_str(),
         ])
+        .bind(af_core::turn::status::CANCELLED)
         .execute(connection)
         .await
         .map_err(query("retire never-issued obsolete task continuations"))?;

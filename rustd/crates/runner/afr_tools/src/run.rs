@@ -21,7 +21,7 @@ use tokio::sync::Mutex;
 use guffbolt::tools::browser::Browser;
 use guffbolt::tools::{Limits, Sessions};
 
-use crate::backed::{HTTP_MCP_TRANSPORT, McpTransport};
+use crate::backed::{HTTP_MCP_TRANSPORT, McpDiscoveryCache, McpTransport};
 use crate::generic::RunMemory;
 use crate::sandbox::Checkout;
 use crate::verbs::RunVerbs;
@@ -31,6 +31,8 @@ use crate::verbs::RunVerbs;
 pub struct Run<'run> {
     /// The run's id, as its guard was built for it.
     pub run_id: &'run str,
+    /// The owning workspace id, isolating shared MCP discovery caches.
+    pub workspace_id: &'run str,
     /// The fleet's memory, which the memory tools are built over.
     pub memory: RunMemory<'run>,
     /// The outbound guard every egress tool sends through: the run's policy,
@@ -67,6 +69,9 @@ pub struct Run<'run> {
     pub mcp_servers: &'run [McpServerPolicy<'run>],
     /// Connector used to initialize remote HTTPS MCP servers for this run.
     pub mcp_transport: &'run dyn McpTransport,
+    /// Optional process-wide discovery cache coalescing concurrent MCP connects
+    /// and enforcing per-server rate-limit cooldowns within each workspace.
+    pub mcp_cache: Option<McpDiscoveryCache>,
 }
 
 /// Each open call's number in its run, by the provider's id for the call.
@@ -106,6 +111,7 @@ impl<'run> Run<'run> {
         let text_mask = egress.text_mask();
         Self {
             run_id: egress.run_id(),
+            workspace_id: "",
             memory: RunMemory::new(memory).with_mask(text_mask.clone()),
             minted_mask: egress.minted_mask(),
             text_mask,
@@ -121,6 +127,7 @@ impl<'run> Run<'run> {
             task_source: Mutex::new(None),
             mcp_servers: &[],
             mcp_transport: &HTTP_MCP_TRANSPORT,
+            mcp_cache: None,
         }
     }
 
@@ -185,6 +192,21 @@ impl<'run> Run<'run> {
     #[must_use]
     pub const fn with_mcp_transport(mut self, mcp_transport: &'run dyn McpTransport) -> Self {
         self.mcp_transport = mcp_transport;
+        self
+    }
+
+    /// The same run, scoped to `workspace_id` for cross-run MCP cache isolation.
+    #[must_use]
+    pub const fn with_workspace_id(mut self, workspace_id: &'run str) -> Self {
+        self.workspace_id = workspace_id;
+        self
+    }
+
+    /// The same run, sharing `mcp_cache` across concurrent runs for MCP discovery
+    /// coalescing and per-server rate-limit cooldowns.
+    #[must_use]
+    pub fn with_mcp_cache(mut self, mcp_cache: McpDiscoveryCache) -> Self {
+        self.mcp_cache = Some(mcp_cache);
         self
     }
 }

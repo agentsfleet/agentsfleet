@@ -107,6 +107,7 @@ pub(super) async fn accept(
             ])
             .bind(text)
             .bind(NO_INTERPRETATION)
+            .bind(af_core::turn::status::CANCELLED)
             .fetch_one(&mut *connection)
             .await
             .map_err(query("accept steered input and write binding receipt"))?;

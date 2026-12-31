@@ -38,6 +38,10 @@ impl Observation<'_> {
             }
             Err(error) => {
                 let error_code = error.code().as_str();
+                let http_status = error.decision_status();
+                let retry_after_ms = error
+                    .decision_retry_after()
+                    .and_then(|delay| u64::try_from(delay.as_millis()).ok());
                 {
                     let event = &"dt_decision_transport_failed";
                     tracing::warn!(
@@ -45,7 +49,9 @@ impl Observation<'_> {
                         decision_call_id,
                         outcome,
                         elapsed_seconds,
-                        error_code
+                        error_code,
+                        http_status,
+                        retry_after_ms,
                     );
                 };
             }

@@ -28,12 +28,14 @@ use std::sync::Arc;
 
 use af_egress::Transport;
 use afr_guest_client::AgentSource;
-use guffbolt::tools::search::{Deferred, ToolSearch};
 use guffbolt::tools::{ToolsConfig, Typed};
 use guffbolt::{Describe as _, Tools};
 
 pub use self::mcp::{
-    HTTP_MCP_TRANSPORT, HttpMcpTransport, MCP_CONNECT_TIMEOUT, McpConnectFuture, McpTransport,
+    HTTP_MCP_TRANSPORT, HttpMcpTransport, LazyMcp, MCP_CONNECT_TIMEOUT,
+    MCP_DISCOVERY_CACHE_MAX_ENTRIES, MCP_DISCOVERY_CACHE_TTL, MCP_RATE_LIMIT_BASE_COOLDOWN,
+    MCP_RATE_LIMIT_MAX_COOLDOWN, McpConnectFuture, McpDiscoveryCache, McpTransport,
+    is_mcp_tool_name, mcp_tool_slug,
 };
 use crate::catalog::{TOOL_SEARCH, builds};
 use crate::egress::Egressed;
@@ -119,30 +121,30 @@ impl<'b, 'run> Backends<'b, 'run> {
                 .map(Generic::built)
                 .collect(),
             held: Vec::new(),
-            deferred: None,
+            lazy_mcp: None,
         })
     }
 
-    /// Builds the run's backed tools and lazily connects any enabled workspace
-    /// MCP servers, holding their discovered tools behind `tool_search`.
+    /// Builds the run's backed tools and registers enabled workspace MCP servers
+    /// lazily behind `tool_search` and direct `mcp__<slug>__*` dispatch, making
+    /// zero outbound MCP connections at run start.
     ///
     /// # Errors
     /// Propagates any unhosted tool error from [`Self::tools`].
-    pub async fn tools_with_mcp<S: AsRef<str> + Sync>(&self, names: &[S]) -> Result<RunTools<'_>> {
+    pub fn tools_with_mcp<S: AsRef<str>>(&self, names: &[S]) -> Result<RunTools<'_>> {
         let mut run_tools = self.tools(names)?;
         let offers_search = names.iter().any(|name| name.as_ref() == TOOL_SEARCH);
         if self.run.mcp_servers.is_empty() && !offers_search {
             return Ok(run_tools);
         }
-        let held = mcp::connect_servers(self.run, &self.outbound).await;
-        let deferred = Arc::new(Deferred::new(held.iter().map(|tool| tool.spec())));
+        let lazy_mcp = Arc::new(LazyMcp::new(self.run, self.outbound));
         if offers_search {
-            let search =
-                Generic::built(Box::new(Typed::new(ToolSearch::new(Arc::clone(&deferred)))));
+            let search = Generic::built(Box::new(Typed::new(mcp::LazyToolSearch::new(
+                Arc::clone(&lazy_mcp),
+            ))));
             run_tools.tools.push(search);
         }
-        run_tools.held = held;
-        run_tools.deferred = Some(deferred);
+        run_tools.lazy_mcp = Some(lazy_mcp);
         Ok(run_tools)
     }
 }
@@ -151,7 +153,7 @@ impl<'b, 'run> Backends<'b, 'run> {
 pub struct RunTools<'b> {
     tools: Vec<Box<RunTool<'b>>>,
     held: Vec<Box<RunTool<'b>>>,
-    deferred: Option<Arc<Deferred>>,
+    lazy_mcp: Option<Arc<LazyMcp<'b>>>,
 }
 
 impl<'b> RunTools<'b> {
@@ -171,11 +173,27 @@ impl<'b> RunTools<'b> {
         &self.held
     }
 
-    /// Deferred-tool registry shared with `tool_search`, if MCP servers or
-    /// `tool_search` were enabled for this run.
+    /// Lazy MCP registry shared with `tool_search` and direct `mcp__<slug>__*`
+    /// dispatch, if MCP servers or `tool_search` were enabled for this run.
     #[must_use]
-    pub fn deferred(&self) -> Option<Arc<Deferred>> {
-        self.deferred.clone()
+    pub fn lazy_mcp(&self) -> Option<Arc<LazyMcp<'b>>> {
+        self.lazy_mcp.clone()
+    }
+
+    /// Returns MCP tools already connected during this run (empty until
+    /// `tool_search` or a direct `mcp__<slug>__*` call triggers connection).
+    #[must_use]
+    pub fn connected_mcp_tools(&self) -> Vec<&RunTool<'_>> {
+        self.lazy_mcp
+            .as_ref()
+            .map_or_else(Vec::new, |mcp| mcp.connected_tools())
+    }
+
+    /// Explicitly connects all configured MCP servers for this run.
+    pub async fn ensure_mcp_connected(&self) {
+        if let Some(mcp) = &self.lazy_mcp {
+            mcp.ensure_all_connected().await;
+        }
     }
 }
 
