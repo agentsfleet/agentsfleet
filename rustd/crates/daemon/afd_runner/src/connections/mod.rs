@@ -10,6 +10,9 @@ use af_observability::{
 };
 use afd_state::sql::{RUN_STATUS_ACTIVE, RUN_STATUS_EXPIRED};
 use jiff::Timestamp;
+use jiff_sqlx::ToSqlx as _;
+
+use crate::capacity::authority::Confirmed;
 
 use crate::{Result, error::query, store::Runners};
 
@@ -128,11 +131,12 @@ impl Runners {
             .bind(af_wire::usage::LineKind::Runtime.as_str())
             .bind(i64::from(u32::MAX))
             .bind(af_core::lane::status::IDLE)
+            .bind(af_core::lane::status::ASSIGNING)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_REAP_EXPIRED))?;
         drop(connection);
-        Ok(observe_reap(rows, ConnectionReapOutcome::Expired))
+        Ok(observe_reap(rows, Some(ConnectionReapOutcome::Expired)))
     }
 
     /// Bulk-reaps active attempts owned by `superseded_connections` immediately after a
@@ -145,8 +149,51 @@ impl Runners {
         superseded_connections: &[Uuid7],
         run_nanos_per_sec: i64,
     ) -> Result<ConnectionReapSummary> {
+        let rows = self
+            .opening_rows(superseded_connections, run_nanos_per_sec, None)
+            .await?;
+        Ok(observe_reap(rows, Some(ConnectionReapOutcome::Superseded)))
+    }
+
+    /// Reconcile the complete registration snapshot received on the control
+    /// stream before the new session can receive assignments. A missing
+    /// attempt expires at confirmation and its original turn remains queued.
+    /// A newer heartbeat invalidates the snapshot. Return `None` so the
+    /// gateway asks the host to reconnect with its latest registrations.
+    ///
+    /// # Errors
+    /// Reports a database failure before issuing any work on the session.
+    pub async fn reconcile_opening(
+        &self,
+        confirmed: &Confirmed,
+        running: &[Uuid7],
+        run_nanos_per_sec: i64,
+    ) -> Result<Option<ConnectionReapSummary>> {
+        if !confirmed.reused {
+            return self
+                .reap_superseded_connections(&confirmed.superseded_connections, run_nanos_per_sec)
+                .await
+                .map(Some);
+        }
+        let rows = self
+            .opening_rows(
+                std::slice::from_ref(confirmed.authority.connection()),
+                run_nanos_per_sec,
+                Some((confirmed, running)),
+            )
+            .await?;
+        // Even with no lost work, the owner contributes one row.
+        Ok((!rows.is_empty()).then(|| observe_reap(rows, None)))
+    }
+
+    async fn opening_rows(
+        &self,
+        superseded_connections: &[Uuid7],
+        run_nanos_per_sec: i64,
+        resume: Option<(&Confirmed, &[Uuid7])>,
+    ) -> Result<Vec<ReapRow>> {
         if superseded_connections.is_empty() {
-            return Ok(ConnectionReapSummary::default());
+            return Ok(Vec::new());
         }
         let mut connection = self.pool().acquire().await?;
         let rows: Vec<ReapRow> = sqlx::query_as(REAP_SUPERSEDED)
@@ -158,11 +205,16 @@ impl Runners {
             .bind(i64::from(u32::MAX))
             .bind(superseded_connections)
             .bind(af_core::lane::status::IDLE)
+            .bind(resume.map(|(_, running)| running))
+            .bind(resume.map(|(owner, _)| owner.heartbeat_expires_at.to_sqlx()))
+            .bind(resume.map(|(owner, _)| owner.authority.runner()))
+            .bind(resume.map(|(owner, _)| owner.authority.initial_revision()))
+            .bind(af_core::lane::status::ASSIGNING)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_REAP_SUPERSEDED))?;
         drop(connection);
-        Ok(observe_reap(rows, ConnectionReapOutcome::Superseded))
+        Ok(rows)
     }
 
     /// Earliest `heartbeat_expires_at` across open host connections alongside the
@@ -183,15 +235,19 @@ impl Runners {
     }
 }
 
-fn observe_reap(rows: Vec<ReapRow>, outcome: ConnectionReapOutcome) -> ConnectionReapSummary {
+fn observe_reap(
+    rows: Vec<ReapRow>,
+    outcome: Option<ConnectionReapOutcome>,
+) -> ConnectionReapSummary {
     let mut attempts_by_conn: BTreeMap<Uuid7, usize> = BTreeMap::new();
     let mut fleets: BTreeSet<Uuid7> = BTreeSet::new();
     let mut attempts_reaped: usize = 0;
 
     for row in rows {
-        let count = attempts_by_conn.entry(row.conn_id).or_insert(0);
+        if outcome.is_some() {
+            *attempts_by_conn.entry(row.conn_id).or_insert(0) += usize::from(row.run_id.is_some());
+        }
         if row.run_id.is_some() {
-            *count += 1;
             attempts_reaped += 1;
             runner::runs(row.runner_id.as_str(), RunnerRun::Expired, 1);
         }
@@ -200,8 +256,10 @@ fn observe_reap(rows: Vec<ReapRow>, outcome: ConnectionReapOutcome) -> Connectio
         }
     }
 
-    for &count in attempts_by_conn.values() {
-        fleet::connection_reaped(outcome, count);
+    if let Some(outcome) = outcome {
+        for &count in attempts_by_conn.values() {
+            fleet::connection_reaped(outcome, count);
+        }
     }
 
     ConnectionReapSummary {

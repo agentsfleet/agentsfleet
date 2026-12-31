@@ -42,6 +42,8 @@ pub(crate) struct Running {
 #[derive(Debug)]
 struct State {
     runs: HashMap<Uuid7, CancellationToken>,
+    /// Registered work still in the old stream's worker queue.
+    queued: HashSet<Uuid7>,
     /// Lane (`fleet_id` or task lane) owned by each registered run.
     lanes: HashMap<Uuid7, Uuid7>,
     /// The registered runs the daemon stopped; each leaves with its registration.
@@ -60,6 +62,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             runs: HashMap::new(),
+            queued: HashSet::new(),
             lanes: HashMap::new(),
             stopped: HashSet::new(),
             fold_waits: HashSet::new(),
@@ -120,6 +123,25 @@ impl Running {
         self.state.lock().runs.keys().cloned().collect()
     }
 
+    /// A new stream follows shutdown of the previous one. A worker either
+    /// claimed its frame before this snapshot or will discard that frame.
+    /// Ordinary heartbeats still report queued frames on their live stream.
+    pub(crate) fn reconnecting(&self) -> Vec<Uuid7> {
+        let state = self.state.lock();
+        state
+            .runs
+            .iter()
+            .filter_map(|(id, stop)| {
+                if state.queued.contains(id) {
+                    stop.cancel();
+                    None
+                } else {
+                    Some(id.clone())
+                }
+            })
+            .collect()
+    }
+
     #[cfg(test)]
     pub(crate) fn assign(self: &Arc<Self>, run: Uuid7, cancelled: bool) -> Result<RunRegistration> {
         self.assign_lane(run, None, cancelled)
@@ -143,6 +165,7 @@ impl Running {
         if cancelled {
             stop.cancel();
         }
+        state.queued.insert(run.clone());
         state.runs.insert(run.clone(), stop.clone());
         let mut woke = state.early_fold_waits.remove(&run);
         if let Some(lane_id) = lane {
@@ -266,9 +289,19 @@ pub(crate) struct RunRegistration {
     pub(crate) stop: CancellationToken,
 }
 
+impl RunRegistration {
+    /// Linearize taking the frame with the reconnect census. A queued frame
+    /// from a closed stream will be recovered by the daemon.
+    pub(crate) fn begin(&self, session: &CancellationToken) -> bool {
+        let mut state = self.running.state.lock();
+        !session.is_cancelled() && !self.stop.is_cancelled() && state.queued.remove(&self.run)
+    }
+}
+
 impl Drop for RunRegistration {
     fn drop(&mut self) {
         let mut state = self.running.state.lock();
+        state.queued.remove(&self.run);
         state.runs.remove(&self.run);
         state.lanes.remove(&self.run);
         state.stopped.remove(&self.run);

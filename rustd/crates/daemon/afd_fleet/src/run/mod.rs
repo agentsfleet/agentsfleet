@@ -41,6 +41,7 @@ pub mod mint;
 pub mod notify;
 mod origin;
 mod placement;
+pub use placement::AssignmentPass;
 pub mod pull;
 pub mod refusal;
 pub mod renew;

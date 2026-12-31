@@ -149,7 +149,7 @@ pub enum SubagentCall<'a> {
         /// Workspace isolation mode (`inherit`, `share`, or `branch`).
         workspace: WorkspaceMode,
     },
-    /// Deliver a message to a parent, child, or peer lane in the same tree.
+    /// Deliver a message to a lane in the same tree, including the sender.
     SendMessage {
         /// The call's number in its run, which keys its idempotent operation.
         call_number: u64,

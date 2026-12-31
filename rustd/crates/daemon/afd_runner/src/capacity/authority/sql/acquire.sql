@@ -48,17 +48,21 @@ WITH locked AS MATERIALIZED (
     RETURNING c.id
 ), acquired AS (
     UPDATE runner.runners r
+    -- A claim selected on the previous stream must recheck placement
+    -- before issuing after the new stream's registration snapshot.
     SET connection_id = $3,
+        run_version = r.run_version + CASE WHEN $6::boolean THEN 1 ELSE 0 END,
         updated_at = e.checked_at
     FROM eligible e
     WHERE r.id = e.id
       AND (EXISTS (SELECT 1 FROM reused_conn) OR EXISTS (SELECT 1 FROM inserted_conn))
-    RETURNING r.id
+    RETURNING r.id, r.run_version
 )
 SELECT l.credential_matches,
        l.active,
        l.status,
        EXISTS (SELECT 1 FROM acquired) AS owned,
+       (SELECT run_version FROM acquired) AS run_version,
        COALESCE(
            (SELECT heartbeat_expires_at FROM reused_conn),
            (SELECT heartbeat_expires_at FROM inserted_conn)

@@ -77,9 +77,12 @@ impl Runs {
         if !host.can_assign() {
             return Err(Refused::HostClosed);
         }
-        if !self
-            .ticket()
-            .is_none_or(|ticket| ticket.permits_revision(host.run_version()))
+        if self
+            .stream_revision()
+            .is_some_and(|revision| revision != host.run_version())
+            || !self
+                .ticket()
+                .is_none_or(|ticket| ticket.permits_revision(host.run_version()))
         {
             return Err(Refused::ChoiceStale);
         }

@@ -132,13 +132,15 @@ async fn verify_a_child_role_takes_no_capability_flag(
     seed: &SubagentSeed,
     child_id: &Uuid7,
 ) {
-    let acq = seed
-        .runs
+    let (runs, connection) = seed::connected_runs(database, seed).await;
+    let acq = runs
         .select(&seed.runner_id, &[])
         .await
         .expect("sel")
         .expect("child");
     assert_eq!(&acq.lane_id, child_id);
+    verify_assigning_child_stays_assigned(router, seed, child_id).await;
+    seed::assert_claim(database, child_id, &connection, acq.fence.as_i64()).await;
     let tenant: Uuid7 = sqlx::query_scalar("SELECT tenant_id FROM fleet.fleets WHERE id = $1")
         .bind(&seed.fleet)
         .fetch_one(&mut *database.acquire().await.expect("conn"))
@@ -150,8 +152,7 @@ async fn verify_a_child_role_takes_no_capability_flag(
         provider: "openai",
         model: "gpt-4o-mini",
     };
-    let child_run = seed
-        .runs
+    let child_run = runs
         .issue(&seed.runner_id, &acq, billed, seed.now)
         .await
         .expect("iss")
@@ -170,11 +171,27 @@ async fn verify_a_child_role_takes_no_capability_flag(
     // A role is a name and a prompt: the body takes no capability flag.
     let refused = send(router, Method::POST, &path, Some(&seed.token), &escalate).await;
     assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
-    sqlx::query("UPDATE loops.threads SET status = 'idle', active_run_id = NULL, ready_at = NULL WHERE id = $1")
-        .bind(child_id)
-        .execute(&mut *database.acquire().await.expect("conn"))
-        .await
-        .expect("park child idle");
+    seed::park_child(database, child_id, &child_run.run_id).await;
+}
+
+async fn verify_assigning_child_stays_assigned(
+    router: &axum::Router,
+    seed: &SubagentSeed,
+    child_id: &Uuid7,
+) {
+    let path = format!("/v1/runners/me/runs/{}/subagents/messages", seed.run_id);
+    let body = json!({
+        "fencing_token": seed.fence,
+        "operation_id": mint_id().as_str(),
+        "call_number": 8,
+        "recipient_lane_id": child_id.as_str(),
+        "message": "Queue this while the child is being assigned"
+    })
+    .to_string();
+    let sent = send(router, Method::POST, &path, Some(&seed.token), &body).await;
+    assert_eq!(sent.status(), StatusCode::ACCEPTED);
+    let receipt = json_body(sent).await;
+    assert_eq!(receipt.get("woke").and_then(Value::as_bool), Some(false));
 }
 
 async fn verify_stale_fence_and_foreign_recipient(

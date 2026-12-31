@@ -8,23 +8,29 @@
 -- $8 request_json · $9 cancelled_lane_status ('cancelled') ·
 -- $10 cancel_cond_any ('any') · $11 cancel_cond_sender ('sender') ·
 -- $12 sender_lane_id · $13 idle_lane_status ('idle') · $14 producer ('subagent_message')
-WITH locked_target AS (
-    SELECT l.id, l.fleet_id, l.workspace_id, l.status, l.active_run_id
+-- $15 task_lane_type ('task'). Task inbox selection matches the target's current generation.
+WITH locked_target AS MATERIALIZED (
+    SELECT l.id, l.fleet_id, l.workspace_id, l.thread_type, l.status, l.active_run_id, l.active_connection_id, l.run_expires_at
       FROM loops.threads l
      WHERE l.id = $1::uuid
        AND l.fleet_id = $2::uuid
        AND l.workspace_id = $3::uuid
        FOR NO KEY UPDATE
-), live_target AS (
-    SELECT * FROM locked_target WHERE status <> $9::text
+), live_target AS MATERIALIZED (
+    SELECT id, fleet_id, workspace_id, thread_type, active_run_id, active_connection_id, run_expires_at,
+           clock_timestamp() AS checked_at
+      FROM locked_target WHERE status <> $9::text
 ), inserted_msg AS (
     INSERT INTO loops.active_turns
         (id, thread_id, fleet_id, workspace_id, kind, actor, status,
-         producer, payload_digest, request_json, created_at, updated_at)
+         producer, payload_digest, request_json, created_at, updated_at,
+         durable_task_id, durable_task_generation)
     SELECT $4::uuid, lt.id, lt.fleet_id, lt.workspace_id, $5::text, $6::text,
            $7::text, $14::text, encode(sha256(convert_to($8::jsonb::text, 'UTF8')), 'hex'),
-           $8::jsonb, now(), now()
+           $8::jsonb, now(), now(), task.id, task.generation
       FROM live_target lt
+      LEFT JOIN fleet.tasks task ON lt.thread_type = $15::text
+       AND task.id = lt.id AND task.fleet_id = lt.fleet_id AND task.workspace_id = lt.workspace_id
     RETURNING id
 ), cancelled_timers AS (
     UPDATE loops.timers t
@@ -47,6 +53,8 @@ WITH locked_target AS (
       FROM live_target lt
      WHERE l.id = lt.id
        AND lt.active_run_id IS NULL
+       AND lt.active_connection_id IS NULL
+       AND lt.run_expires_at <= lt.checked_at
        AND EXISTS (SELECT 1 FROM inserted_msg)
     RETURNING l.id
 )

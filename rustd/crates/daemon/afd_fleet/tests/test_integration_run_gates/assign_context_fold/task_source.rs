@@ -234,8 +234,10 @@ async fn test_assignment_context_fresh_vs_resumed_task_source_and_slack_allowlis
 
     let turns = ledger(&chat.fixtures);
     let plane = chat.fixtures.plane();
-    let (steer_id, steer_bytes) =
-        verify_fresh_steer_task_source(&chat, &owner, &plane, &turns).await;
+    let (steer_id, steer_bytes) = Box::pin(verify_fresh_steer_task_source(
+        &chat, &owner, &plane, &turns,
+    ))
+    .await;
 
     let mention_body = json!({
         "message": "[Slack #ops] <@U0001>: run migrations",

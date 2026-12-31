@@ -90,6 +90,14 @@ impl ConnectionServices {
             .output
             .reserve(StreamKind::Work, &self.handle.stop, deadline)
             .await?;
+        if !self
+            .runs
+            .runs
+            .hand_off(&self.handle.runner, &assigned.run_id)
+            .await?
+        {
+            return Err(crate::error::ErrorKind::Closed.into());
+        }
         self.cache.insert(assigned);
         self.handle.snapshot.lock().issued()?;
         Ok(StreamWriters::send_reserved(permit, frame))
@@ -115,7 +123,7 @@ impl ConnectionServices {
             scan.begin_attempt();
         }
         let assigned = self
-            .issue_assignment(state, encoder, clock, scan.as_mut())
+            .issue_assignment(state, encoder, clock, scan.as_mut(), encode_assignment)
             .await;
         let deferred = scan.is_some_and(|scan| {
             let deferred = scan.deferred();
@@ -132,6 +140,21 @@ impl ConnectionServices {
         Ok((assigned, deferred))
     }
 
+    #[cfg(feature = "test-util")]
+    pub(crate) async fn fail_assignment_encoding(&self) -> Result<()> {
+        let state = self.assign_state().ok_or(crate::error::ErrorKind::Closed)?;
+        let mut encoder = Encoder::new(&self.gateway.inner.output_budget, StreamKind::Work);
+        self.issue_assignment(
+            &state,
+            &mut encoder,
+            &mut VerbClock::untimed(),
+            None,
+            |_encoder, _run, _assigned| Err(crate::error::ErrorKind::Closed.into()),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// The renderer borrows its encoder. No optional writer or ownership extraction is necessary.
     async fn issue_assignment(
         &self,
@@ -139,6 +162,7 @@ impl ConnectionServices {
         encoder: &mut Encoder,
         clock: &mut VerbClock<AssignStage>,
         recovery: Option<&mut RecoveryScan>,
+        encode: fn(&mut Encoder, TaggedRun<'_>, AssignedRun) -> Result<Encoded>,
     ) -> Result<Option<Encoded>> {
         let request = AssignRequest {
             runner: &self.handle.runner,
@@ -148,17 +172,29 @@ impl ConnectionServices {
             now: self.gateway.inner.dependencies.wall_clock.now(),
             recovery,
         };
+        let mut pass = afd_fleet::run::AssignmentPass::new(clock);
         let issued = self
             .operation(Operation::Assign, async {
                 Ok(self
                     .runs
-                    .assign_with(request, clock, |run, metadata| {
-                        encode_assignment(encoder, run, metadata)
+                    .assign_with(request, &mut pass, |run, metadata| {
+                        encode(encoder, run, metadata)
                     })
                     .await?)
             })
-            .await?;
-        issued.transpose()
+            .await
+            .and_then(Option::transpose);
+        // The operation can time out while loading history, or the encoder
+        // can fail. Neither path can have reached the writer.
+        if issued.is_err()
+            && let Some(attempt) = pass.attempt()
+            && let Err(release) = self
+                .not_sent(&Unsent::pending(attempt), Cause::Undelivered)
+                .await
+        {
+            crate::Gateway::observe(&release, Operation::Assign);
+        }
+        issued
     }
 }
 
@@ -182,3 +218,7 @@ fn encode_assignment(
         unsent,
     })
 }
+
+#[cfg(all(test, feature = "test-util"))]
+#[path = "test_integration_handoff.rs"]
+mod test_integration_handoff;

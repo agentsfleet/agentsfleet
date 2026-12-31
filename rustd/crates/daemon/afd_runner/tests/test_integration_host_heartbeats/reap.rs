@@ -180,3 +180,49 @@ async fn verify_clean_restart_supersedes(fixture: &HeartbeatFixture) {
         superseded_attempts.len()
     );
 }
+
+// Value: protects=a reconnect on another replica can win the race with
+// rendering without billing a frame that never reached a writer;
+// fails_when=an undelivered attempt remains billable or consumes a retry;
+// seam=an issued, still assigning lane and a new confirmed opening.
+#[tokio::test]
+async fn reconnect_before_writer_handoff_releases_without_charging_or_consuming_a_retry() {
+    let _guard = super::EXPIRY.lock().await;
+    let fixture = HeartbeatFixture::create(1).await;
+    let first = open_connection(&fixture, None).await;
+    let connection = first.authority.connection();
+    let attempts = fixture.seed_attempts(connection, 1, 5).await;
+    let [(fleet, run)] = attempts.as_slice() else {
+        panic!("one attempt")
+    };
+    sqlx::query("UPDATE loops.threads SET status = $1 WHERE id = $2 AND active_run_id = $3")
+        .bind(af_core::lane::status::ASSIGNING)
+        .bind(fleet)
+        .bind(run)
+        .execute(&mut *fixture.db.acquire().await.expect("pool"))
+        .await
+        .expect("assignment still rendering");
+    let resumed = open_connection(&fixture, Some(connection)).await;
+    for count in [1, 0] {
+        let outcome = fixture
+            .runners
+            .reconcile_opening(&resumed, &[], TEST_RUN_NANOS_PER_SEC)
+            .await
+            .expect("reconcile")
+            .expect("confirmed stream");
+        assert_eq!(outcome.attempts_reaped, count);
+    }
+    let state: (bool, bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM loops.threads WHERE id = $1 AND active_run_id IS NULL
+                       AND active_connection_id IS NULL),
+                EXISTS (SELECT 1 FROM loops.runs WHERE id = $2),
+                EXISTS (SELECT 1 FROM billing.usage_events WHERE run_id = $2)",
+    )
+    .bind(fleet)
+    .bind(run)
+    .fetch_one(&mut *fixture.db.acquire().await.expect("pool"))
+    .await
+    .expect("read ownership, retry and billing");
+    assert_eq!(state, (true, false, false));
+    fixture.cleanup().await;
+}

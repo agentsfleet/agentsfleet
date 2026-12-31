@@ -145,7 +145,22 @@ Check `agentsfleet_connection_reaps_total` for these recoveries.
 
 After a short outage, the runner sends its existing connection ID in both the `agentsfleet-runner-connection` header and the `Hello` frame.
 If it reconnects within the [7-second recovery budget](#host-connection-heartbeat-and-streaming-usage), the daemon reuses the connection record.
-Active attempts keep their owner.
+
+The runner lists attempts claimed by workers in `Hello.running` and discards queued frames from the closed stream.
+The daemon preserves listed attempts and releases older assignments missing from that list before sending new work.
+
+A streamed lane starts in `assigning`. The gateway changes it to `running` after reserving a writer slot and just before handing over the frame.
+If rendering fails or a daemon recovers an `assigning` lane, it requeues the turn without charging runtime or consuming a retry.
+
+After handoff the runner may have started work.
+Reconciliation settles missing attempts at the earlier of the confirmed reconnect time and the durable task’s deadline.
+The next assignment takes a new fence.
+
+Reusing a connection advances the host placement revision. A clean restart changes the connection ID.
+Each stream tracks its own committed assignments so a superseded stream cannot claim work under its replacement’s revision.
+
+The [reconciliation query](../../rustd/crates/daemon/afd_runner/src/connections/reap_superseded.sql) matches the confirmed connection, runner and heartbeat deadline.
+A repeated handshake cannot settle the same attempt twice. Ordinary heartbeats do not expire an attempt because it was absent from a snapshot.
 
 A clean restart omits `connection_id`.
 The daemon expires the previous connection's attempts and closes its socket with `UZ-RUN-021`.

@@ -123,7 +123,7 @@ impl Worker {
         let Some(assigned) = assigned else {
             return Ok(false);
         };
-        if assigned.session.is_cancelled() || assigned.registration.stop.is_cancelled() {
+        if !assigned.begin() {
             return Ok(true);
         }
         let egress = self.assignment.borrow().egress.clone();

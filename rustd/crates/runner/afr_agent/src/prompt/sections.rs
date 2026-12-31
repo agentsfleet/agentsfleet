@@ -58,7 +58,10 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, fresh_sandbox: 
     if sandbox {
         block.push_str("\nThe working directory is ");
         block.push_str(af_guest_wire::WORKSPACE_ROOT);
-        block.push_str(". Shell commands run through sh -c.");
+        block.push_str(
+            ". Shell commands run through sh -c. Command sessions end with this run. \
+             Chat workspaces may reset between turns.",
+        );
         block.push_str(
             "\nAttached files are placed under .agentsfleet/uploads/. \
              Convert PDFs with `pdftotext` or render pages with `pdftoppm`, \

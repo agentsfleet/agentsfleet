@@ -8,9 +8,10 @@ use af_wire::runner::{
     AssignedPolicy, CapabilityReport, HeartbeatRequest, NetworkPolicy, RegisterRequest, SandboxTier,
 };
 use af_wire::turn::TurnKind;
+use afd_auth::digest::Digest;
 use afd_db::test_util::{FleetSeed, OwnedRows, TenantSeed, WorkspaceSeed, mint_id};
 use afd_fleet::run::{Billed, Runs};
-use afd_runner::Runners;
+use afd_runner::{Runners, capacity::authority::Decision};
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 
 use crate::harness;
@@ -166,4 +167,59 @@ pub(super) async fn count_child_lanes(database: &afd_db::Db, fleet: &Uuid7) -> i
     .fetch_one(&mut *database.acquire().await.expect("conn"))
     .await
     .expect("count child lanes")
+}
+
+/// Match the released thread in `commit_report.sql`, with no scheduled wake.
+pub(super) async fn park_child(database: &afd_db::Db, child: &Uuid7, run: &Uuid7) {
+    let released = sqlx::query(
+        "UPDATE loops.threads SET status = 'idle', active_run_id = NULL,
+            active_connection_id = NULL, run_expires_at = clock_timestamp() - interval '1 millisecond',
+            ready_at = NULL WHERE id = $1 AND active_run_id = $2",
+    )
+    .bind(child)
+    .bind(run)
+    .execute(&mut *database.acquire().await.expect("conn"))
+    .await
+    .expect("park child idle");
+    assert_eq!(released.rows_affected(), 1);
+}
+
+/// A live stream claims a lane before it issues the run.
+pub(super) async fn connected_runs(database: &afd_db::Db, seed: &SubagentSeed) -> (Runs, Uuid7) {
+    let runners = Runners::new(database.clone(), Entropy::new());
+    let digest = Digest::of_minted(&seed.token);
+    let owner = match runners
+        .acquire_connection(&seed.runner_id, digest, None, af_core::clock::now())
+        .await
+        .expect("acquire child connection")
+    {
+        Decision::Allowed(owner) => Some(owner),
+        Decision::Refused(_) => None,
+    }
+    .expect("the enrolled runner must own the stream");
+    let connection = owner.connection().clone();
+    (seed.runs.clone().for_connection(owner), connection)
+}
+
+/// A queued message must preserve the pending claim through issue.
+pub(super) async fn assert_claim(
+    database: &afd_db::Db,
+    child: &Uuid7,
+    connection: &Uuid7,
+    fence: i64,
+) {
+    let intact: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM loops.threads
+         WHERE id = $1 AND active_connection_id = $2 AND fencing_token = $3
+           AND status = $4 AND active_run_id IS NULL AND ready_at IS NULL
+           AND run_expires_at > clock_timestamp())",
+    )
+    .bind(child)
+    .bind(connection)
+    .bind(fence)
+    .bind(af_core::lane::status::ASSIGNING)
+    .fetch_one(&mut *database.acquire().await.expect("conn"))
+    .await
+    .expect("read assignment after message");
+    assert!(intact);
 }

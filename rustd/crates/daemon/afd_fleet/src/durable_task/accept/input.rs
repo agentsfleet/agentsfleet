@@ -35,7 +35,8 @@ pub(super) async fn wake(
         sqlx::query_as(include_str!("sql/input_origin.sql"))
             .bind(id)
             .bind(&scope.fleet_id)
-            .bind(&scope.workspace_id),
+            .bind(&scope.workspace_id)
+            .bind(afd_turns::Producer::SubagentMessage.as_str()),
         "prepare human-input continuation",
     )
     .await?
@@ -102,6 +103,7 @@ pub(super) async fn accept(
             .bind([
                 afd_turns::Producer::DurableTaskContinuation.as_str(),
                 afd_turns::Producer::QuestionAnswer.as_str(),
+                afd_turns::Producer::SubagentMessage.as_str(),
             ])
             .bind(text)
             .bind(NO_INTERPRETATION)
@@ -160,6 +162,7 @@ async fn has_queued_continuation(
     sqlx::query_scalar(include_str!("sql/queued_continuation.sql"))
         .bind(durable_task_id)
         .bind(generation)
+        .bind(afd_turns::Producer::SubagentMessage.as_str())
         .fetch_one(connection)
         .await
         .map_err(query("check queued continuation before unwaking steer"))

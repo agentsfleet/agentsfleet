@@ -98,7 +98,7 @@ impl Lane {
                     recovery: None,
                 },
                 ticket,
-                &mut VerbClock::untimed(),
+                &mut afd_fleet::run::AssignmentPass::new(&mut VerbClock::untimed()),
                 |_run, _metadata| (),
             )
             .await

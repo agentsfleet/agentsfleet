@@ -23,7 +23,9 @@ async fn should_answer_a_degraded_runner_without_touching_a_datastore() {
                 recovery: None,
             },
             None,
-            &mut af_observability::verb_span::VerbClock::untimed(),
+            &mut crate::run::AssignmentPass::new(
+                &mut af_observability::verb_span::VerbClock::untimed(),
+            ),
             |_run, _metadata| {
                 issued += 1;
             },

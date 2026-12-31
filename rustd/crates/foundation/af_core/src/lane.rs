@@ -17,6 +17,8 @@ pub mod lane_type {
 pub mod status {
     /// No attempt is active; ready for scheduling when `ready_at IS NOT NULL`.
     pub const IDLE: &str = "idle";
+    /// The daemon owns the assignment and has not handed its frame to a writer.
+    pub const ASSIGNING: &str = "assigning";
     /// An active runner attempt holds this lane's `fencing_token`.
     pub const RUNNING: &str = "running";
     /// Terminal completed state (used by subagent and finished task lanes).

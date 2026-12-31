@@ -231,41 +231,30 @@ async fn open_connection(gateway: &Gateway, enrolled: &afd_runner::Enrolled) -> 
     .expect("open runner connection")
 }
 
+#[path = "test_integration_assign_undelivered/opening.rs"]
+mod opening;
+
 #[tokio::test]
 async fn test_integration_undelivered_assignment_releases_run_back_to_queue() {
-    // A runner takes any work its labels allow, and a fleet with no required
-    // tag allows every runner, so on the shared database this one could be
-    // handed another test's.
-    let lane = TestDatabase::create().await;
-    let migrator = lane.open(DbRole::Migrator, &[]).await;
-    afd_db::Migrator::new()
-        .run(&migrator)
-        .await
-        .expect("a schema of its own");
-    migrator.close().await;
-    let database = lane.open(DbRole::Api, &[]).await;
+    let (lane, database) = isolated_database().await;
     let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
     let mut cleanup = OwnedRows::new(&lane);
     let key = Arc::new(Kek::from_bytes([0x34; 32]));
     let tag = format!("undelivered-{}", mint_id());
     cleanup.record_text("DELETE FROM runner.runners WHERE labels ? $1::text", &tag);
 
-    let _fleet = seed_ready_fleet(&database, &key, &mut cleanup, &tag).await;
+    let fleet = seed_ready_fleet(&database, &key, &mut cleanup, &tag).await;
     let enrolled = register_active_runner(&database, &tag).await;
+    opening::check_reused_connection(&database, &bus, &enrolled).await;
     let gateway = build_gateway(database.clone(), bus, &key);
     let mut conn1 = open_connection(&gateway, &enrolled).await;
     let metrics = af_observability::test_util::Capture::install();
+    let (turn, fence) = fail_encoder(&conn1, &database, &fleet).await;
     let capture = Capture::install();
-    let err = conn1
-        .assign_without_writers()
-        .await
-        .expect_err("stopped writers cannot deliver");
-    assert_eq!(err.code(), error_code::INTERNAL_OPERATION_FAILED);
-    assert_eq!(err.reason(), "closed");
+    fail_writer(&mut conn1).await;
     let released = capture.only("run_frame_undelivered_released");
     assert_eq!(released.field("released"), Some("true"));
     drop(capture);
-
     let runner_label = [("runner_id", enrolled.runner_id.as_str())];
     assert_eq!(
         metrics.gauge("agentsfleet_runner_active_runs", &runner_label),
@@ -278,7 +267,71 @@ async fn test_integration_undelivered_assignment_releases_run_back_to_queue() {
         metrics.gauge("agentsfleet_runner_active_runs", &runner_label),
         Some(1)
     );
+    let (again, next): (Uuid7, i64) =
+        sqlx::query_as("SELECT turn_id, fencing_token FROM loops.runs WHERE fleet_id = $1")
+            .bind(&fleet)
+            .fetch_one(&mut *database.acquire().await.expect("pool"))
+            .await
+            .expect("retry");
+    assert_eq!(again, turn);
+    assert!(next > fence);
+    opening::check_empty_pass(&mut conn2, &database, &turn, next).await;
     conn2.close().await;
     cleanup.finish().await.expect("cleanup rows");
     lane.cleanup().await;
+}
+
+// Value: protects=render errors do not charge or consume a retry;
+// fails_when=the gateway drops the attempt when its encoder fails;
+// seam=the live issue path with an injected encoding error and real ledger.
+async fn fail_encoder(
+    conn: &RunnerConnection,
+    database: &afd_db::Db,
+    fleet: &Uuid7,
+) -> (Uuid7, i64) {
+    let failed = conn
+        .fail_assignment_encoding()
+        .await
+        .expect_err("encoding failure");
+    assert_eq!(failed.code(), error_code::INTERNAL_OPERATION_FAILED);
+    assert_eq!(failed.reason(), "closed");
+    let (turn, fence, free, billed): (Uuid7, i64, bool, bool) = sqlx::query_as(
+        "SELECT a.id, s.fencing_token,
+                s.active_run_id IS NULL AND s.ready_at IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM loops.runs WHERE fleet_id = $1),
+                EXISTS (SELECT 1 FROM billing.usage_events WHERE fleet_id = $1)
+         FROM loops.threads s JOIN loops.active_turns a ON a.thread_id = s.id
+         WHERE s.id = $1",
+    )
+    .bind(fleet)
+    .fetch_one(&mut *database.acquire().await.expect("pool"))
+    .await
+    .expect("read released turn");
+    assert!(free);
+    assert!(!billed);
+    (turn, fence)
+}
+
+async fn fail_writer(conn1: &mut RunnerConnection) {
+    let err = conn1
+        .assign_without_writers()
+        .await
+        .expect_err("stopped writers cannot deliver");
+    assert_eq!(err.code(), error_code::INTERNAL_OPERATION_FAILED);
+    assert_eq!(err.reason(), "closed");
+}
+
+async fn isolated_database() -> (TestDatabase, afd_db::Db) {
+    // A runner takes any work its labels allow, and a fleet with no required
+    // tag allows every runner, so on the shared database this one could be
+    // handed another test's.
+    let lane = TestDatabase::create().await;
+    let migrator = lane.open(DbRole::Migrator, &[]).await;
+    afd_db::Migrator::new()
+        .run(&migrator)
+        .await
+        .expect("a schema of its own");
+    migrator.close().await;
+    let database = lane.open(DbRole::Api, &[]).await;
+    (lane, database)
 }

@@ -11,9 +11,9 @@
 -- $12 checkpoint resume enabled · $13 question_answer producer ·
 -- $14 ms_per_sec · $15 run_nanos_per_sec · $16 runtime line kind · $17 max_runtime_ms ·
 -- $18 runtime line id · $19 active_connection_id · $20 parked fleet ids · $21 wake hint lane id ·
--- $22 thread_type 'chat' · $23 thread_type 'task' · $24 lane status 'running' ·
+-- $22 thread_type 'chat' · $23 thread_type 'task' · $24 initial lane status ·
 -- $25 lane status 'cancelled' · $26 slack_mention producer · $27 slack provider ·
--- $28 slack actor pattern · $29 slack actor separator
+-- $28 slack actor pattern · $29 slack actor separator · $30 stream revision
 WITH has_ready AS MATERIALIZED (
   SELECT 1 FROM loops.threads WHERE ready_at IS NOT NULL LIMIT 1
 ), host AS MATERIALIZED (
@@ -27,6 +27,7 @@ WITH has_ready AS MATERIALIZED (
   FROM runner.runners
   WHERE EXISTS (SELECT 1 FROM has_ready)
     AND id = $1 AND cordon IS NULL
+    AND ($30::bigint IS NULL OR (run_version = $30 AND connection_id = $19))
   -- Before any lane, the order a starting run takes them in. A lane another claim just won
   -- stays locked here though it is passed over, so waiting for the host after it could deadlock.
   FOR KEY SHARE

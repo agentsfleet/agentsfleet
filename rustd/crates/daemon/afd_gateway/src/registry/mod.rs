@@ -25,10 +25,12 @@ impl Registry {
         database: &afd_db::Db,
     ) -> Result<Registration> {
         let mut tx = sqlx::Transaction::begin(database.acquire().await?, None).await?;
-        if afd_runner::capacity::lock_host(&mut tx, (&connection.runner, authority), None)
-            .await?
-            .is_none()
-        {
+        let held =
+            afd_runner::capacity::lock_host(&mut tx, (&connection.runner, authority), None).await?;
+        if held.is_some_and(|host| host.run_version() != authority.initial_revision()) {
+            return Err(ErrorKind::Closed.into());
+        }
+        if held.is_none() {
             return Err(ErrorKind::Authority {
                 refusal: afd_runner::capacity::authority::Refusal::Superseded,
             }

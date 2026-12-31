@@ -54,6 +54,7 @@ pub enum Decision<T> {
 /// The database-issued owner; credential digests never appear in its debug output.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Authority {
+    run_version: i64,
     runner: Uuid7,
     connection: Uuid7,
     digest: Digest,
@@ -137,6 +138,12 @@ impl fmt::Debug for Authority {
 }
 
 impl Authority {
+    /// Placement revision owned by this stream when the host lock was released.
+    #[must_use]
+    pub const fn initial_revision(&self) -> i64 {
+        self.run_version
+    }
+
     pub(crate) const fn digest(&self) -> &Digest {
         &self.digest
     }

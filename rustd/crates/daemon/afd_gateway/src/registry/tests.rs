@@ -2,9 +2,9 @@
 
 use super::Registry;
 use crate::connection::ConnectionHandle;
+use crate::fixture::registration;
 use af_core::{clock, id::Uuid7};
 use af_crypto::entropy::Entropy;
-use af_wire::runner::{AssignedPolicy, NetworkPolicy, RegisterRequest, SandboxTier};
 use afd_db::{config::DbRole, test_util::TestDatabase};
 use afd_runner::{
     Runners,
@@ -87,18 +87,9 @@ mod test_integration_registry {
             refused.is_err_and(|error| error.code() == af_core::error_code::RUN_STREAM_SUPERSEDED)
         );
         assert!(!current.is_superseded());
-        let candidates = registry.candidates(
-            &std::collections::HashSet::new(),
-            &std::collections::HashSet::new(),
-        );
-        assert_eq!(candidates.len(), 1);
-        assert_eq!(
-            candidates
-                .first()
-                .ok_or("the current owner is a candidate")?
-                .connection_id,
-            *b.connection()
-        );
+        assert_only_candidate(&registry, &b)?;
+        check_reused_revision(&runners, &database, &registry, &enrolled, &b).await?;
+        assert!(current.is_superseded());
         drop(registration);
         sqlx::query("DELETE FROM runner.runners WHERE id = $1")
             .bind(runner)
@@ -109,25 +100,55 @@ mod test_integration_registry {
         lane.cleanup().await;
         Ok(())
     }
-}
 
-fn registration() -> RegisterRequest<'static> {
-    RegisterRequest {
-        // A host of its own: the platform registers each host once.
-        host_id: format!(
-            "registry-registration-{}.test",
-            afd_db::test_util::mint_id()
-        )
-        .into(),
-        labels: Vec::new(),
-        assigned_policy: AssignedPolicy {
-            durable_tasks_enabled: true,
-            decision_model_id: None,
-            sandbox_tier: SandboxTier::Firecracker,
-            network_policy: NetworkPolicy::AllowAll,
-            registry_allowlist: Vec::new(),
-            worker_count: 1,
-        },
+    fn assert_only_candidate(registry: &Registry, expected: &Authority) -> TestResult {
+        let candidates = registry.candidates(
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
+        );
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(
+            candidates
+                .first()
+                .ok_or("the current owner is a candidate")?
+                .connection_id,
+            *expected.connection()
+        );
+        Ok(())
+    }
+
+    // Value: protects=a reconnect that resumes the same connection ID;
+    // fails_when=a delayed registration can displace its newer revision;
+    // seam=the durable host lock and the replica registry.
+    async fn check_reused_revision(
+        runners: &Runners,
+        database: &afd_db::Db,
+        registry: &Arc<Registry>,
+        enrolled: &afd_runner::Enrolled,
+        previous: &Authority,
+    ) -> TestResult {
+        let runner = &enrolled.runner_id;
+        let resumed = allowed(
+            runners
+                .acquire_connection(
+                    runner,
+                    enrolled.token.digest().clone(),
+                    Some(previous.connection()),
+                    clock::now(),
+                )
+                .await?,
+        )?;
+        assert_eq!(resumed.connection(), previous.connection());
+        assert_ne!(resumed.initial_revision(), previous.initial_revision());
+        let next = ConnectionHandle::fixture(runner.clone(), resumed.connection().clone());
+        let _registration = registry.register_current(&next, &resumed, database).await?;
+        let late = ConnectionHandle::fixture(runner.clone(), previous.connection().clone());
+        let refused = registry.register_current(&late, previous, database).await;
+        assert!(refused.is_err_and(|error| error.code()
+            == af_core::error_code::INTERNAL_OPERATION_FAILED
+            && matches!(error.kind(), crate::error::ErrorKind::Closed)));
+        assert!(!next.is_superseded());
+        Ok(())
     }
 }
 

@@ -15,4 +15,4 @@ SET run_expires_at = clock_timestamp() - interval '1 millisecond',
             WHERE pk.thread_id = s.id AND pk.expires_at > clock_timestamp()
         ) THEN s.last_runner_id
     END
-WHERE s.id = $1 AND s.fencing_token = $2
+WHERE s.id = $1 AND s.fencing_token = $2 AND s.active_run_id IS NULL

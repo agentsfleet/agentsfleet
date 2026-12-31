@@ -84,17 +84,25 @@ impl Session {
     /// # Errors
     /// Returns a disconnected owner or a malformed protocol assignment.
     pub async fn assign(&self) -> Result<OwnedFrame> {
-        let assigned = self
-            .assignments
-            .lock()
-            .await
-            .recv()
-            .await
-            .ok_or(ErrorKind::Disconnected)?;
+        let mut assignments = self.assignments.lock().await;
+        let assigned = Self::receive(&mut assignments).await?;
+        drop(assignments);
         self.held
             .lock()
             .insert(assigned.registration.run.clone(), assigned.registration);
         Ok(assigned.frame)
+    }
+
+    /// Drop frames whose stream closed before the worker could take them.
+    pub(crate) async fn receive(
+        assignments: &mut mpsc::UnboundedReceiver<Assigned>,
+    ) -> Result<Assigned> {
+        while let Some(next) = assignments.recv().await {
+            if next.begin() {
+                return Ok(next);
+            }
+        }
+        Err(ErrorKind::Disconnected.into())
     }
 
     /// Deliver the current report and release its registration only after acknowledgement.

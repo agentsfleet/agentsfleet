@@ -7,6 +7,7 @@ WITH fleet AS MATERIALIZED (
   FROM fleet.fleets f
   JOIN runner.runners placed ON placed.id = $2
   WHERE f.id = $1 AND f.status = $11
+    AND ($29::bigint IS NULL OR (placed.run_version = $29 AND placed.connection_id = $21))
     AND (placed.platform_owned OR placed.tenant_id = f.tenant_id)
     AND f.required_tags <@ (
       CASE WHEN jsonb_typeof(placed.labels) = 'array'
@@ -14,9 +15,9 @@ WITH fleet AS MATERIALIZED (
            ELSE '{}'::text[]
       END
     )
-  FOR KEY SHARE OF f
+  FOR KEY SHARE OF f, placed
 ), locked_lane AS MATERIALIZED (
-  SELECT s.id, s.thread_type, s.status
+  SELECT s.id, s.thread_type, s.status, s.active_run_id
   FROM fleet f
   JOIN loops.threads s ON s.id = COALESCE($15::uuid, $1) AND s.fleet_id = f.id
   FOR NO KEY UPDATE OF s SKIP LOCKED
@@ -146,6 +147,13 @@ WITH fleet AS MATERIALIZED (
              OR COALESCE(a.producer = $14, false)) AS may_resume_checkpoint,
             prior.run_fence IS NOT NULL AS redelivered,
             prior.opened_at IS NULL AS inserted
+), unsent_runs AS (
+  -- A fallback claim can beat the connection reaper after a restart.
+  -- Discard the unsent attempt under the same lane lock as the new claim.
+  DELETE FROM loops.runs l USING locked_lane ll
+  WHERE ll.status = $30 AND l.id = ll.active_run_id AND l.status = $6
+    AND l.thread_id = ll.id AND EXISTS (SELECT 1 FROM stamped)
+  RETURNING l.id, l.runner_id
 ), prior_run AS MATERIALIZED (
   SELECT l.id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
          l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
@@ -170,6 +178,7 @@ WITH fleet AS MATERIALIZED (
   FROM loops.runs l
   JOIN stamped a ON a.id = l.turn_id AND l.thread_id = a.thread_id
   LEFT JOIN runner.connections c ON c.id = l.active_connection_id
+  WHERE NOT EXISTS (SELECT 1 FROM unsent_runs u WHERE u.id = l.id)
   ORDER BY l.fencing_token DESC LIMIT 1
   FOR NO KEY UPDATE OF l
 ), bumped AS (
@@ -235,9 +244,10 @@ SELECT won_lane.id AS thread_id, won_lane.thread_type, won_lane.parent_thread_id
        COALESCE((SELECT parked FROM prior_park), false) AS parked,
        (SELECT keeper FROM prior_park) AS keeper,
        b.id AS predecessor_run_id, b.id IS NOT NULL AS reassigned,
-       (SELECT runner_id FROM bumped) AS expired_runner_id,
+       COALESCE((SELECT runner_id FROM bumped), (SELECT runner_id FROM unsent_runs)) AS expired_runner_id,
        (SELECT count(*) FROM loops.runs x
-         WHERE x.turn_id = a.id AND x.fleet_id = $1) AS earlier_runs,
+         WHERE x.turn_id = a.id AND x.fleet_id = $1
+           AND NOT EXISTS (SELECT 1 FROM unsent_runs u WHERE u.id = x.id)) AS earlier_runs,
        f.tenant_id, f.name, f.status, f.tenant_model_id, f.reasoning_effort, f.http_egress, f.package_domains,
        f.memory_reads_workspace, f.memory_publishes_workspace,
        a.inserted, a.created_at AS opened_at, a.status AS event_status,

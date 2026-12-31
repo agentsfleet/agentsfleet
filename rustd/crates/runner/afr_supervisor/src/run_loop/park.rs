@@ -107,7 +107,13 @@ impl Run<'_> {
             parks.release(key.fleet.clone(), Release::Superseded);
             return None;
         }
-        let Taken { sandbox, parked } = parks.take(key).await?;
+        let Some(Taken { sandbox, parked }) = parks.take(key).await else {
+            let event = "sandbox_park_miss";
+            let run_id = self.ids.run.as_str();
+            let fleet_id = key.fleet.as_str();
+            tracing::info!(run_id, fleet_id, event);
+            return None;
+        };
         let parked_ms = saturating_millis(parked);
         let run_id = self.ids.run.as_str();
         let (

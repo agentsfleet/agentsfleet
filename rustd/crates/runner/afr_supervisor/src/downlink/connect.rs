@@ -159,7 +159,7 @@ impl Opening<'_> {
     async fn hello(&self, connection: &mut Connection, resume: &mut Resume) -> Result<Pipe> {
         let (mut writer, body) = Outgoing::pipe();
         let request = self.request(StreamKind::Control, resume.previous(), body)?;
-        let running = self.running.snapshot();
+        let running = self.running.reconnecting();
         let hello: Up<'_> = Up::Hello {
             request_id: NonZeroU64::MIN,
             connection_id: resume.previous().map(|id| id.as_str().into()),

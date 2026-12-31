@@ -91,7 +91,7 @@ pub struct InvokeSubagentRequest<'a> {
     pub workspace: SubagentWorkspaceMode,
 }
 
-/// Request to send an asynchronous message to a parent, child, or peer subagent lane.
+/// Request to send an asynchronous message to a lane in this conversation tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SendMessageRequest<'a> {
     /// Recipient conversation identifier previously returned by `invoke_subagent`,
@@ -121,7 +121,7 @@ pub trait SubagentBackend: Send + Sync + fmt::Debug {
         request: InvokeSubagentRequest<'a>,
     ) -> SubagentFuture<'a>;
 
-    /// Sends a message to a parent, child, or peer subagent lane, waking it if idle.
+    /// Sends a message to a lane in this conversation tree, waking it if idle.
     fn send_message<'a>(
         &'a self,
         call: &'a CallRef,

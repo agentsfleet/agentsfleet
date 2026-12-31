@@ -2,6 +2,8 @@
 //! Wait for the database lock before committing the handoff so the sweep has
 //! already found the old owner when the replacement becomes visible.
 
+mod reconnect;
+
 use std::sync::Arc;
 
 use af_core::id::Uuid7;

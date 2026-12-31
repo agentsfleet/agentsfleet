@@ -11,6 +11,7 @@ use afr_tools::catalog::{FILE_READ, GIT, HTTP_REQUEST, published};
 use super::{Prompt, with_browser_line};
 use crate::fixture::{payload, unbounded};
 
+mod delivery;
 mod overlays;
 mod pinned;
 mod sign_in;
@@ -159,24 +160,6 @@ fn screenshot_delivery_guidance_only_applies_to_sandbox_chat_runs() {
         share_branch: None,
     });
     assert!(!prompt(&subagent_run).instructions.contains(marker));
-}
-
-// Value: protects=scheduled or idle-resumed turns running in a fresh unparked
-// sandbox are explicitly told /workspace starts empty; fails_when=fresh_sandbox
-// notice is omitted on cold cron/history turns or leaked onto warm parked turns;
-// why_new=prior environment tests only covered empty-history first chat turns;
-// seam=Prompt::new on Cron and resumed-park sandbox payloads.
-#[test]
-fn fresh_sandbox_notice_appears_on_cold_cron_and_not_when_park_resumed() {
-    let marker = "A fresh sandbox was mounted for this turn; /workspace starts empty";
-    let mut cold_cron = offering(GIT.name());
-    cold_cron.event.event_type = af_wire::turn::TurnKind::Cron;
-    cold_cron.resume_park = false;
-    assert!(prompt(&cold_cron).instructions.contains(marker));
-
-    let mut warm_cron = cold_cron;
-    warm_cron.resume_park = true;
-    assert!(!prompt(&warm_cron).instructions.contains(marker));
 }
 
 #[test]

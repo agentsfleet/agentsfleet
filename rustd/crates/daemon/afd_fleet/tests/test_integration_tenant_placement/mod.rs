@@ -235,6 +235,8 @@ async fn assign_head(fixtures: &Fixtures, fleet: &Uuid7, runner: &Uuid7) -> bool
         .bind(afd_app::Provider::Slack.id())
         .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(None::<i64>)
+        .bind(af_core::lane::status::ASSIGNING)
         .fetch_optional(&mut *transaction)
         .await
         .expect("the assignment answers")

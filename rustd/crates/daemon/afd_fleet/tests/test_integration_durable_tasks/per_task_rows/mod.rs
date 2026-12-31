@@ -2,6 +2,8 @@
 //! and foreign task rejection (`M265_001` §4 Dimensions 4.1 through 4.3).
 
 mod concurrency;
+mod foreign;
+mod self_message;
 
 use std::borrow::Cow;
 use std::time::Duration;
@@ -10,9 +12,8 @@ use af_core::{error_code, id::Uuid7};
 use af_wire::report::{Outcome, ReportCheckpoint, ReportRequest, ReportTelemetry};
 use afd_fleet::{
     durable_task::DurableTaskLifecycle as _,
-    run::{Acquired, Billed, Issued, Runs, sql::queue},
+    run::{Acquired, Billed, Issued, Runs},
 };
-use afd_turns::Producer;
 use jiff::Timestamp;
 
 use super::fixture::{Case, exercise};
@@ -312,39 +313,7 @@ async fn test_integration_a_task_row_is_written_only_for_the_fleets_task() {
         assert!(err.to_string().contains("fk_active_turns_durable_task_id_scope"), "{err}");
 
         let bogus = afd_db::test_util::mint_id();
-        let row: Option<(Uuid7,)> = sqlx::query_as(queue::ASSIGN_HEAD)
-            .bind(&other.scope.fleet_id)
-            .bind(&other.held.runner)
-            .bind(Duration::from_secs(38))
-            .bind(Duration::from_secs(114))
-            .bind(afd_state::sql::RUNNER_STATUS_ACTIVE)
-            .bind(afd_state::sql::RUN_STATUS_ACTIVE)
-            .bind(afd_state::sql::RUN_STATUS_EXPIRED)
-            .bind(af_wire::durable_task::CAPABILITY)
-            .bind(af_wire::durable_task::DurableTaskState::Ready.as_str())
-            .bind(af_wire::durable_task::DurableTaskState::Running.as_str())
-            .bind(afd_state::sql::FLEET_STATUS_ACTIVE)
-            .bind(af_core::turn::status::RECEIVED)
-            .bind(false)
-            .bind(Producer::QuestionAnswer.as_str())
-            .bind(Some(&bogus))
-            .bind(afd_billing::nanos::MS_PER_SEC)
-            .bind(afd_billing::RUN_NANOS_PER_SEC)
-            .bind(af_wire::usage::LineKind::Runtime.as_str())
-            .bind(i64::from(u32::MAX))
-            .bind(afd_db::test_util::mint_id())
-            .bind(None::<&Uuid7>)
-            .bind(af_core::lane::lane_type::CHAT)
-            .bind(af_core::lane::lane_type::TASK)
-            .bind(af_core::lane::status::RUNNING)
-            .bind(Producer::SlackMention.as_str())
-            .bind(afd_app::Provider::Slack.id())
-            .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
-            .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
-            .fetch_optional(&mut *conn(&other).await)
-            .await
-            .expect("query succeeds");
-        assert!(row.is_none());
+        foreign::verify_unclaimed(&other, &bogus).await;
         assert!(thread_row(&other, &bogus).await.is_none());
         other.held.fixtures.cleanup().await;
     })

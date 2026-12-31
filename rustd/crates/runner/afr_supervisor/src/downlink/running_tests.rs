@@ -117,3 +117,30 @@ async fn wait_inbox_ready_wakes_on_mark_inbox_ready() {
         .unwrap();
     assert!(running.take_fold_waits(&run));
 }
+
+// Value: protects=only worker-owned frames resume after transport loss;
+// fails_when=Hello keeps a lost queued run alive or discards a claimed run;
+// seam=registration, worker pickup and reconnect all use the same state.
+#[test]
+fn reconnect_lists_claimed_work_and_leaves_old_queued_frames_behind() {
+    let running = Arc::new(Running::default());
+    let session = tokio_util::sync::CancellationToken::new();
+    let run = Uuid7::parse(RUN_ID).unwrap();
+    let active = running.assign(run.clone(), false).unwrap();
+    assert!(active.begin(&session));
+    let queued = running
+        .assign(
+            Uuid7::parse("019f0000-0000-7000-8000-000000000002").unwrap(),
+            false,
+        )
+        .unwrap();
+    assert_eq!(running.snapshot().len(), 2);
+    assert_eq!(running.reconnecting(), vec![run.clone()]);
+    assert!(!queued.begin(&session));
+    session.cancel();
+    assert_eq!(running.reconnecting(), vec![run]);
+    assert!(!queued.begin(&session));
+    drop(queued);
+    drop(active);
+    assert_eq!(running.reconnecting(), Vec::<Uuid7>::new());
+}

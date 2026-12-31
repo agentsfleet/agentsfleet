@@ -148,6 +148,8 @@ async fn assignment_on_archived_fleet_takes_nothing() {
         .bind(afd_app::Provider::Slack.id())
         .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
+        .bind(None::<i64>)
+        .bind(af_core::lane::status::ASSIGNING)
         .fetch_optional(&mut *fixtures.database.acquire().await.expect("contender"))
         .await
         .expect("the assignment statement runs");

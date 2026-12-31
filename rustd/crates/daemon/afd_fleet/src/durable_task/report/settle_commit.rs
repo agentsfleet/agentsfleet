@@ -23,6 +23,8 @@ pub(super) async fn transition(
             afd_turns::Producer::DurableTaskContinuation.as_str(),
             afd_turns::Producer::QuestionAnswer.as_str(),
         ])
+        .bind(afd_turns::Producer::SubagentMessage.as_str())
+        .bind(state == DurableTaskState::Ready)
         .execute(&mut *connection)
         .await
         .map_err(query("commit task state before releasing ordinary run"))?;

@@ -5,12 +5,10 @@
     reason = "test: a step indexes the JSON frame it just received"
 )]
 
+use crate::fixture::registration;
 use af_core::{clock, error_code, id::Uuid7};
 use af_crypto::entropy::Entropy;
-use af_wire::{
-    protocol::Up,
-    runner::{AssignedPolicy, NetworkPolicy, RegisterRequest, SandboxTier},
-};
+use af_wire::protocol::Up;
 use afd_db::{
     Db,
     config::DbRole,
@@ -86,21 +84,6 @@ impl Live {
         self.owner.close().await;
         self.lane.cleanup().await;
         Ok(())
-    }
-}
-
-fn registration() -> RegisterRequest<'static> {
-    RegisterRequest {
-        host_id: format!("dispatch-{}.test", mint_id()).into(),
-        labels: Vec::new(),
-        assigned_policy: AssignedPolicy {
-            durable_tasks_enabled: true,
-            decision_model_id: None,
-            sandbox_tier: SandboxTier::Firecracker,
-            network_policy: NetworkPolicy::AllowAll,
-            registry_allowlist: Vec::new(),
-            worker_count: 1,
-        },
     }
 }
 

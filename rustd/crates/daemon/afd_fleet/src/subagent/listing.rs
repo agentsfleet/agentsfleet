@@ -24,7 +24,7 @@ pub struct SubagentRow {
     pub role: String,
     /// Workspace isolation mode.
     pub workspace_mode: WorkspaceMode,
-    /// Current lane status (`idle`, `running`, `completed`, `failed`, `cancelled`).
+    /// Current lane status (`idle`, `assigning`, `running`, `completed`, `failed`, `cancelled`).
     pub status: String,
     /// Optional model override.
     pub model_override: Option<String>,

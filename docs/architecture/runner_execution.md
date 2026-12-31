@@ -138,7 +138,7 @@ If the model calls a tool outside the policy, the call fails and the run continu
 | `fleet_steer` | Supervisor | Send work to a fleet in this workspace. Check the [receipt](runner_protocol.md#run-payload-and-fenced-verbs) before assuming another fleet received a message. |
 | `schedule` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
 | `update_plan` | Supervisor | Updates the current plan without starting a sandbox. |
-| `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Messages require a different conversation in the same tree. Self-delivery fails before queuing a turn or cancelling a timer. Cross-turn subagents on `loops.threads`; depth cap 2, open cap 8. A child is offered its parent's tools, less the durable-task tools |
+| `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Messages can target the sender’s own lane. Each delivery queues a turn and can cancel matching timers. Cross-turn subagents on `loops.threads`; depth cap 2, open cap 8. A child is offered its parent's tools, less the durable-task tools |
 | `run_command`, `manage_process` | Sandbox | Per-process sub-cgroups `/sys/fs/cgroup/tenant/proc-<id>` with `cgroup.kill`; fast commands return inline, slow commands auto-background and push `ProcessEvent` |
 | `git` | Sandbox, on a clone the supervisor made | Remote subcommands (`push`, `fetch`, `pull`, `remote`, `clone`) are refused |
 | `file_read`, `file_write`, `file_edit`, `apply_patch` | Sandbox | Confined to `/workspace`; `file_edit` writes nothing when one edit fails |
@@ -221,7 +221,9 @@ A rejected path, escaping symlink, short file, altered bundle or `Abort` causes 
 The runner owns a [temporary directory](../../rustd/crates/runner/afr_supervisor/src/staging/mod.rs) for each transfer at `<storage home>/staging/<sandbox id>-<random>/`, with mode `0700`. It removes the directory after each step and empties `staging/` at startup.
 
 - Checkout uses the run's token to fetch into the host mirror. The supervisor checks out the files into the temporary directory and imports them into the guest.
-- Uploaded conversation files are fetched over HTTPS from signed links under the 20 MiB per-file limit. The runner verifies exact size and SHA-256 digest before touching disk, then places each file under `/workspace/.agentsfleet/uploads/<id>/<name>`. Guest tree walks, checkpoint scans and checkpoint inventories exclude `.agentsfleet/uploads/`.
+- Uploaded conversation files are fetched over HTTPS from signed links under the 20 MiB per-file limit. The runner verifies exact size and SHA-256 digest before touching disk, then places each file under `/workspace/.agentsfleet/uploads/<id>/<name>`.
+- On later turns the runner checks the digest again before reusing a sandbox copy. If the guest cannot return the whole file for verification, the runner fetches the signed original again. Only current-turn uploads contribute media bytes to the new model request.
+- Guest tree walks, checkpoint scans and checkpoint inventories exclude `.agentsfleet/uploads/`.
 - Current-turn files whose media kind appears in the model's `inputs` list also travel directly as media parts, with pictures downscaled when needed. Every other file is read from disk using sandbox tools or converters (`pdftotext`, `pdftoppm`, `pdfinfo`, `pandoc`).
 - [Checkpoint capture](checkpoints.md#when-the-runner-saves) exports the workspace into a temporary directory and reads the files there.
 - Restore unpacks the checkpoint into a temporary directory and imports the files into an empty workspace.
