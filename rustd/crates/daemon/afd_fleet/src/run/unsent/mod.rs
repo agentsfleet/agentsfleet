@@ -22,7 +22,29 @@ const RELEASE_UNSENT: &str = include_str!("release.sql");
 /// Statement name, for the context a query failure carries.
 const CONTEXT_RELEASE_UNSENT: &str = "release an unsent run";
 
+const HAND_OFF: &str = include_str!("hand_off.sql");
+
 impl Runs {
+    /// Mark the point beyond which a disconnect may have delivered the frame.
+    /// The registered stream, lane and attempt must still be the ones selected.
+    ///
+    /// # Errors
+    /// Returns a storage error if the writer cannot establish ownership.
+    pub async fn hand_off(&self, runner_id: &Uuid7, run_id: &Uuid7) -> Result<bool> {
+        let result = sqlx::query(HAND_OFF)
+            .bind(runner_id)
+            .bind(self.active_connection())
+            .bind(self.stream_revision())
+            .bind(run_id)
+            .bind(af_core::lane::status::ASSIGNING)
+            .bind(af_core::lane::status::RUNNING)
+            .bind(sql::RUN_STATUS_ACTIVE)
+            .execute(&mut *self.pool().acquire().await?)
+            .await
+            .map_err(query("hand off a run to the stream writer"))?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Releases `run_id`, which `runner_id` was assigned at `fencing_token`
     /// and never sent, then wakes its thread so the work is assigned again.
     ///

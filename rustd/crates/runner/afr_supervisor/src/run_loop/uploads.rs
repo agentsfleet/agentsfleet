@@ -83,19 +83,14 @@ async fn try_reuse_placed(
     if !already_placed {
         return None;
     }
-    if !is_current {
-        return Some(PreparedUpload {
-            id: upload.id.clone(),
-            placement: UploadPlacement::Placed,
-            verified_bytes: None,
-        });
-    }
+    // The guest could have overwritten a previous turn's attachment with
+    // different bytes of the same size. Verify before advertising its path.
     read_existing_verified(agent, file_rel, upload)
         .await
         .map(|bytes| PreparedUpload {
             id: upload.id.clone(),
             placement: UploadPlacement::Placed,
-            verified_bytes: Some(bytes),
+            verified_bytes: is_current.then_some(bytes),
         })
 }
 

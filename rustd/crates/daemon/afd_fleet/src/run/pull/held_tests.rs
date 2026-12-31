@@ -26,7 +26,9 @@ async fn should_raise_the_fault_and_log_a_release_the_datastore_refuses() {
             &test_dead::id(9),
             test_dead::AT,
             std::time::Instant::now(),
-            &mut af_observability::verb_span::VerbClock::untimed(),
+            &mut crate::run::AssignmentPass::new(
+                &mut af_observability::verb_span::VerbClock::untimed(),
+            ),
             &mut |_run, _metadata| (),
         )
         .await

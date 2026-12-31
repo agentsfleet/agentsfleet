@@ -3,7 +3,7 @@
 -- releases owning `loops.threads`, and restores `ready_at` when `loops.active_turns` holds waiting work.
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
 -- $5 runtime line kind · $6 max runtime ms · $7 batch limit · $8 lane status 'idle' ·
--- $9 one run to reap, or NULL for every overdue attempt
+-- $9 one run to reap, or NULL for every overdue attempt · $10 lane status before handoff
 WITH instant AS MATERIALIZED (
     SELECT statement_timestamp() AS checked_at
 ), candidates AS MATERIALIZED (
@@ -33,13 +33,14 @@ WITH instant AS MATERIALIZED (
     ORDER BY l.run_expires_at ASC, l.id ASC
     LIMIT $7
 ), locked_lanes AS MATERIALIZED (
-    SELECT s.id
+    SELECT s.id, s.status, s.active_run_id
     FROM loops.threads s
     WHERE s.id IN (SELECT thread_id FROM candidates)
     ORDER BY s.id ASC
     FOR NO KEY UPDATE OF s SKIP LOCKED
 ), due AS MATERIALIZED (
-    SELECT l.id, l.thread_id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
+    SELECT (ll.status = $10 AND ll.active_run_id IS NOT DISTINCT FROM l.id) AS unsent,
+           l.id, l.thread_id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
            l.fencing_token, l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
            GREATEST(l.last_metered_at, LEAST(i.checked_at, c.effective_expires_at)) AS metered_until
     FROM loops.runs l
@@ -49,6 +50,11 @@ WITH instant AS MATERIALIZED (
     WHERE l.status = $1
     ORDER BY l.id ASC
     FOR NO KEY UPDATE OF l SKIP LOCKED
+), unsent_runs AS (
+    DELETE FROM loops.runs l
+    USING due d
+    WHERE l.id = d.id AND d.unsent AND l.status = $1
+    RETURNING d.id, d.thread_id, d.fencing_token, d.runner_id, d.fleet_id
 ), reaped AS (
     UPDATE loops.runs l
     SET status = $2,
@@ -57,9 +63,13 @@ WITH instant AS MATERIALIZED (
         billed_at = COALESCE(l.billed_at, (SELECT checked_at FROM instant)),
         updated_at = now()
     FROM due d
-    WHERE l.id = d.id AND l.status = $1
+    WHERE l.id = d.id AND NOT d.unsent AND l.status = $1
     RETURNING d.id, d.thread_id, d.fencing_token, d.runner_id, d.tenant_id, d.workspace_id, d.fleet_id, d.turn_id,
               d.posture, d.provider, d.model, d.created_at, d.last_metered_at, d.metered_until
+), freed AS (
+    SELECT thread_id, fencing_token, fleet_id, runner_id FROM reaped
+    UNION ALL
+    SELECT thread_id, fencing_token, fleet_id, runner_id FROM unsent_runs
 ), released_lanes AS (
     UPDATE loops.threads s
     SET active_run_id = NULL,
@@ -68,7 +78,7 @@ WITH instant AS MATERIALIZED (
         run_expires_at = (SELECT checked_at FROM instant) - interval '1 millisecond',
         ready_at = (SELECT MIN(i.created_at) FROM loops.active_turns i WHERE i.thread_id = s.id),
         updated_at = now()
-    FROM reaped r
+    FROM freed r
     WHERE s.id = r.thread_id AND s.fencing_token = r.fencing_token
 ), measured AS MATERIALIZED (
     SELECT r.*,
@@ -96,4 +106,4 @@ WITH instant AS MATERIALIZED (
     ON CONFLICT (run_id, kind, seq) DO NOTHING
 )
 SELECT r.fleet_id, r.runner_id
-FROM reaped r
+FROM freed r

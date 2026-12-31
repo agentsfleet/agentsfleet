@@ -1,5 +1,6 @@
 //! One native assignment: a fleet's turn, tagged for the runner.
 
+use af_core::id::Uuid7;
 use af_observability::verb_span::{AssignStage, VerbClock};
 use af_wire::run::TaggedRun;
 
@@ -7,10 +8,35 @@ use super::RunService;
 use super::{AssignRequest, AssignedRun};
 use crate::Result;
 
+/// State the gateway keeps outside its cancellable assignment future.
+/// Only a failure before writer handoff proves a frame was never sent.
+#[derive(Debug)]
+pub struct AssignmentPass<'a> {
+    pub(super) clock: &'a mut VerbClock<AssignStage>,
+    pub(super) attempt: Option<(Uuid7, Uuid7, u64)>,
+}
+
+impl<'a> AssignmentPass<'a> {
+    /// Starts a single selection with no attempt to release.
+    pub const fn new(clock: &'a mut VerbClock<AssignStage>) -> Self {
+        Self {
+            clock,
+            attempt: None,
+        }
+    }
+
+    /// The proposed run, turn and fence. The database decides whether this
+    /// attempt actually committed and is still held at that fence.
+    #[must_use]
+    pub const fn attempt(&self) -> Option<&(Uuid7, Uuid7, u64)> {
+        self.attempt.as_ref()
+    }
+}
+
 impl RunService {
     /// Serialize the assignment inside the values that own its borrowed fields.
     /// The returned metadata carries its target without another database lookup.
-    /// Marks each assignment stage it reaches on `clock`; a pass that selects
+    /// Marks each assignment stage it reaches on the pass clock; a pass that selects
     /// nothing marks none.
     ///
     /// # Errors
@@ -18,17 +44,18 @@ impl RunService {
     pub async fn assign_with<T, F>(
         &self,
         mut request: AssignRequest<'_>,
-        clock: &mut VerbClock<AssignStage>,
+        pass: &mut AssignmentPass<'_>,
         mut emit: F,
     ) -> Result<Option<T>>
     where
         T: Send,
         F: for<'a> FnMut(TaggedRun<'a>, AssignedRun) -> T + Send,
     {
+        pass.attempt = None;
         if request.degraded {
             return Ok(None);
         }
-        self.assign_fleet_with(&mut request, None, clock, |run, metadata| {
+        self.assign_fleet_with(&mut request, None, pass, |run, metadata| {
             emit(TaggedRun::Fleet(Box::new(run)), metadata)
         })
         .await
@@ -57,7 +84,9 @@ mod tests {
                     now: test_dead::AT,
                     recovery: None,
                 },
-                &mut af_observability::verb_span::VerbClock::untimed(),
+                &mut crate::run::AssignmentPass::new(
+                    &mut af_observability::verb_span::VerbClock::untimed(),
+                ),
                 |_run, _metadata| emitted += 1,
             )
             .await;

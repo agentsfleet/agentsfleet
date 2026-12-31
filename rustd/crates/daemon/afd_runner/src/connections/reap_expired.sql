@@ -22,7 +22,7 @@ WITH instant AS MATERIALIZED (
     WHERE c.id = e.id AND c.closed_at IS NULL
     RETURNING c.id, c.runner_id, e.heartbeat_expires_at
 ), locked_lanes AS MATERIALIZED (
-    SELECT s.id
+    SELECT s.id, s.status, s.active_run_id
     FROM loops.threads s
     -- A run can outlive the lane's connection pointer. Form both key sets once
     -- so Postgres can combine the lane connection and primary key indexes.
@@ -36,7 +36,8 @@ WITH instant AS MATERIALIZED (
     ORDER BY s.id ASC
     FOR NO KEY UPDATE OF s
 ), due_runs AS MATERIALIZED (
-    SELECT l.id, l.thread_id, l.runner_id, l.active_connection_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
+    SELECT (ll.status = $8 AND ll.active_run_id IS NOT DISTINCT FROM l.id) AS unsent,
+           l.id, l.thread_id, l.runner_id, l.active_connection_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
            l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
            GREATEST(l.last_metered_at, LEAST((SELECT checked_at FROM instant), c.heartbeat_expires_at)) AS metered_until
     FROM loops.runs l
@@ -45,6 +46,13 @@ WITH instant AS MATERIALIZED (
     WHERE l.status = $1 AND l.settled_at IS NULL
     ORDER BY l.id ASC
     FOR NO KEY UPDATE OF l
+), unsent_runs AS (
+    -- The writer never owned this attempt. As in release_unsent, remove its
+    -- row so the queued turn incurs no runtime charge or retry debit.
+    DELETE FROM loops.runs l
+    USING due_runs d
+    WHERE l.id = d.id AND d.unsent AND l.status = $1
+    RETURNING d.id, d.active_connection_id, d.runner_id, d.fleet_id
 ), reaped_runs AS (
     UPDATE loops.runs l
     SET status = $2,
@@ -53,7 +61,7 @@ WITH instant AS MATERIALIZED (
         billed_at = COALESCE(l.billed_at, (SELECT checked_at FROM instant)),
         updated_at = (SELECT checked_at FROM instant)
     FROM due_runs d
-    WHERE l.id = d.id AND l.status = $1
+    WHERE l.id = d.id AND NOT d.unsent AND l.status = $1
     RETURNING d.id, d.runner_id, d.active_connection_id, d.tenant_id, d.workspace_id, d.fleet_id,
               d.turn_id, d.posture, d.provider, d.model, d.created_at, d.last_metered_at,
               d.metered_until
@@ -96,6 +104,7 @@ WITH instant AS MATERIALIZED (
       AND s.active_connection_id = c.id
       AND (
           s.active_run_id IS NULL
+          OR EXISTS (SELECT 1 FROM unsent_runs u WHERE u.id = s.active_run_id)
           OR EXISTS (SELECT 1 FROM reaped_runs r WHERE r.id = s.active_run_id)
           OR NOT EXISTS (
               SELECT 1 FROM loops.runs a
@@ -111,6 +120,8 @@ SELECT c.id AS conn_id,
 FROM closed_conns c
 LEFT JOIN reaped_runs r ON r.active_connection_id = c.id
 LEFT JOIN billed_lines bl ON bl.run_id = r.id
+UNION ALL
+SELECT u.active_connection_id, u.runner_id, u.id, u.fleet_id FROM unsent_runs u
 UNION ALL
 SELECT rl.conn_id,
        rl.runner_id,

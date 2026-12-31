@@ -232,6 +232,14 @@ async fn reap_plan(
     statement: &str,
     superseded: Option<&Uuid7>,
 ) -> Value {
+    let (resume_types, resume_args) = if superseded.is_some() {
+        (
+            ", uuid[], timestamptz, uuid, bigint",
+            ", NULL, NULL, NULL, NULL",
+        )
+    } else {
+        ("", "")
+    };
     let (ids_type, ids) = superseded.map_or_else(
         || ("", String::new()),
         |id| ("uuid[], ", format!("ARRAY['{}'::uuid], ", id.as_str())),
@@ -239,19 +247,20 @@ async fn reap_plan(
     run(
         connection,
         &format!(
-            "PREPARE reap (text, text, bigint, bigint, text, bigint, {ids_type}text) AS {statement}"
+            "PREPARE reap (text, text, bigint, bigint, text, bigint, {ids_type}text{resume_types}, text) AS {statement}"
         ),
     )
     .await;
     let plan = sqlx::query_scalar(AssertSqlSafe(format!(
         "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON)
-         EXECUTE reap('{active}', '{expired}', {millis}, 10000, '{kind}', {max}, {ids}'{idle}')",
+         EXECUTE reap('{active}', '{expired}', {millis}, 10000, '{kind}', {max}, {ids}'{idle}'{resume_args}, '{assigning}')",
         active = afd_state::sql::RUN_STATUS_ACTIVE,
         expired = afd_state::sql::RUN_STATUS_EXPIRED,
         millis = MS_PER_SEC,
         kind = af_wire::usage::LineKind::Runtime.as_str(),
         max = u32::MAX,
         idle = af_core::lane::status::IDLE,
+        assigning = af_core::lane::status::ASSIGNING,
     )))
     .fetch_one(&mut *connection)
     .await

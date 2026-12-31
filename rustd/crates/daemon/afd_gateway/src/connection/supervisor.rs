@@ -103,7 +103,10 @@ impl ConnectionSupervisor {
     fn assign(&mut self, trigger: AssignTrigger) {
         self.assign_running = true;
         let services = Arc::clone(&self.services);
-        self.jobs.spawn(
+        // Like provider receipts, an unsent assignment must finish releasing
+        // its run even when the stream drops its local waiters.
+        let owner = services.gateway.inner.tasks.clone();
+        let assignment = owner.spawn(
             async move {
                 let mode = match &trigger {
                     AssignTrigger::Ready => AssignMode::Ordinary,
@@ -134,6 +137,7 @@ impl ConnectionSupervisor {
             }
             .instrument(self.span.clone()),
         );
+        self.jobs.spawn(async move { assignment.await? });
     }
 
     fn command(&mut self, command: Command) {

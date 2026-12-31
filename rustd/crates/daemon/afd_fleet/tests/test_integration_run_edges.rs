@@ -238,7 +238,9 @@ async fn test_a_runner_with_no_run_or_no_host_row_gets_no_work() {
                 now: held.now,
                 recovery: None,
             },
-            &mut af_observability::verb_span::VerbClock::untimed(),
+            &mut afd_fleet::run::AssignmentPass::new(
+                &mut af_observability::verb_span::VerbClock::untimed(),
+            ),
             |_run, _metadata| (),
         )
         .await

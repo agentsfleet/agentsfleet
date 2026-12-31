@@ -89,6 +89,15 @@ impl Unsent {
         }
     }
 
+    /// The attempt remains known even if the frame was never built.
+    pub(super) fn pending((run, turn, fence): &(Uuid7, Uuid7, u64)) -> Self {
+        Self {
+            run_id: run.as_str().to_owned(),
+            turn_id: turn.as_str().to_owned(),
+            fencing_token: *fence,
+        }
+    }
+
     /// Whether `message` fits one frame, measured without allocating it.
     pub(super) fn fits(message: &Message<'_>) -> bool {
         af_validate::serialized_within(message, MESSAGE_BYTES_MAX)

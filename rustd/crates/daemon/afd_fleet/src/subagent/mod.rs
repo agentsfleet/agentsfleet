@@ -32,7 +32,7 @@ pub use self::tail::SettleTail;
 // limit: SA02
 pub const MAX_SUBAGENT_DEPTH: u8 = 2;
 
-/// Maximum concurrent open (`idle` or `running`) subagents per root conversation lane
+/// Maximum concurrent open (`idle`, `assigning` or `running`) subagents per root conversation lane
 /// across all nesting depths combined.
 // limit: SA01
 pub const MAX_OPEN_SUBAGENTS: usize = 8;

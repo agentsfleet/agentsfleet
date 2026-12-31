@@ -87,6 +87,9 @@ When the child finishes, asks a question or fails to start, the daemon adds a `s
 The `producer` field records `subagent_message`.
 The same transaction cancels matching timers.
 
+The runner identifies the sender from the turn actor in both live and historical messages.
+A child sees its own lane and its parent's lane. The parent can match each result with its source even when replies arrive out of order.
+
 The `kill` and `kill_all` actions of `manage_subagents` follow the descendant tree and send `Down::Cancel`.
 The billing trigger debits the shared wallet for the child's usage.
 A durable task includes its children's model costs in `used_model_nanos`.
@@ -161,6 +164,9 @@ The turn's retry key prevents the second worker from creating a duplicate.
 After queuing the turn, the dispatcher checks that it still holds the claim.
 It sets `fired_at` for one-shot timers and schedules that have reached their final occurrence.
 Otherwise, it advances `fire_at` to the next future occurrence, including any timing offset.
+
+The runner distinguishes a timer firing from a scheduled or manual run.
+Both can create follow-up timers and schedules. Each has its own ID and can incur additional usage.
 
 A new turn can cancel a timer before it fires.
 In `afd_turns`, `admit_one.sql` and `Turns::stage` set `cancelled_at` in the same transaction that accepts the turn.

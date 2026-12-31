@@ -211,7 +211,7 @@ async fn test_assign_with_ready_turn_skips_ticket_query() {
                 now: chat.fixtures.after(SLICE * 2),
                 recovery: None,
             },
-            &mut VerbClock::untimed(),
+            &mut afd_fleet::run::AssignmentPass::new(&mut VerbClock::untimed()),
             |run, _metadata| serde_json::to_value(run).expect("serialize tagged run"),
         )
         .await
@@ -224,5 +224,45 @@ async fn test_assign_with_ready_turn_skips_ticket_query() {
     assert_ready_assign_budget(acquires, &ran);
 
     owner.close().await;
+    chat.fixtures.cleanup().await;
+}
+
+// Value: protects=the gateway can release the exact run when encoding fails;
+// fails_when=the attempt is lost with the future, stale or no longer fenced;
+// seam=the real issue path, failed encoder and unsent-run release over Postgres.
+#[tokio::test]
+async fn failed_encoding_leaves_the_issued_attempt_available_for_release() {
+    let chat = Chat::open_in(Fixtures::create_isolated().await).await;
+    let turn = seed_ready_follow_up_message(&chat).await;
+    let plane = chat.fixtures.plane();
+    let mut clock = VerbClock::untimed();
+    let mut pass = afd_fleet::run::AssignmentPass::new(&mut clock);
+    let encoded = plane
+        .assign_with(
+            AssignRequest {
+                runner: &chat.runner,
+                parked: &[],
+                degraded: false,
+                credits: 1,
+                now: chat.fixtures.after(SLICE * 2),
+                recovery: None,
+            },
+            &mut pass,
+            |_payload, metadata| Err::<(), _>(metadata.run_id),
+        )
+        .await
+        .expect("issue before encoding")
+        .expect("selected turn");
+    let (run_id, turn_id, fence) = pass.attempt().expect("the caller retains the attempt");
+    assert_eq!(encoded, Err(run_id.clone()));
+    assert_eq!(turn_id, &turn);
+    for expected in [true, false] {
+        let released = plane
+            .runs
+            .release_unsent(run_id, &chat.runner, *fence)
+            .await
+            .expect("release");
+        assert_eq!(released, expected);
+    }
     chat.fixtures.cleanup().await;
 }

@@ -234,20 +234,29 @@ pub(super) async fn reject_self_message(
     guard: &WriteFence,
     code: error_code::ErrorCode,
 ) {
-    let refusal = fixtures
-        .runs()
-        .send_subagent_message(
-            standing,
-            SendSubagentMessage {
-                recipient_lane_id: &standing.lane_id,
-                message: "self note",
-            },
-            guard,
-            tree.now,
-        )
-        .await
-        .expect_err("self-delivery cannot create a paid follow-up turn");
-    assert_eq!(refusal.code(), code);
+    // Exercise 500 attempts from the parent and 500
+    // from a child. A separate stale fence must still win over validation.
+    let attempts = if code == error_code::INVALID_REQUEST {
+        500
+    } else {
+        1
+    };
+    for _ in 0..attempts {
+        let refusal = fixtures
+            .runs()
+            .send_subagent_message(
+                standing,
+                SendSubagentMessage {
+                    recipient_lane_id: &standing.lane_id,
+                    message: "self note",
+                },
+                guard,
+                tree.now,
+            )
+            .await
+            .expect_err("self-delivery cannot create a paid follow-up turn");
+        assert_eq!(refusal.code(), code);
+    }
     let enqueued: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM loops.active_turns WHERE thread_id = $1 AND actor = $2)",
     )

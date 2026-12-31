@@ -32,15 +32,14 @@ impl ConnectionOpening {
             },
         )
         .await?;
-        if !confirmed.superseded_connections.is_empty() {
-            reap_superseded(
-                &self.gateway,
-                &self.context.native.stop,
-                self.deadline,
-                &confirmed.superseded_connections,
-            )
-            .await?;
-        }
+        reconcile_opening(
+            &self.gateway,
+            &self.context.native.stop,
+            self.deadline,
+            &confirmed,
+            &self.hello.running,
+        )
+        .await?;
         let authority = confirmed.authority;
         let heartbeat_expires_at = confirmed.heartbeat_expires_at;
         let cache = within(
@@ -130,21 +129,29 @@ impl ConnectionOpening {
     }
 }
 
-async fn reap_superseded(
+async fn reconcile_opening(
     gateway: &crate::Gateway,
     stop: &tokio_util::sync::CancellationToken,
     deadline: tokio::time::Instant,
-    superseded: &[af_core::id::Uuid7],
+    confirmed: &afd_runner::capacity::authority::Confirmed,
+    running: &[af_core::id::Uuid7],
 ) -> Result<()> {
     let reaped = within(stop, deadline, Operation::Opening, async {
         Ok(gateway
             .inner
             .dependencies
             .runners
-            .reap_superseded_connections(superseded, afd_billing::RUN_NANOS_PER_SEC)
+            .reconcile_opening(confirmed, running, afd_billing::RUN_NANOS_PER_SEC)
             .await?)
     })
-    .await?;
+    .await?
+    .ok_or(ErrorKind::Closed)?;
+    if confirmed.reused && reaped.attempts_reaped > 0 {
+        let event = "runner_reconnect_recovered";
+        let runner_id = confirmed.authority.runner().as_str();
+        let attempts = reaped.attempts_reaped;
+        tracing::info!(event, runner_id, attempts);
+    }
     for fleet_id in &reaped.fleets {
         let subject = afd_bus::Subject::LaneReady;
         let result = gateway

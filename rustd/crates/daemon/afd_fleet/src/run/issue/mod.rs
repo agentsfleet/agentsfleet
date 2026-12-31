@@ -117,6 +117,7 @@ impl Runs {
             }
         };
         transaction.commit().await.map_err(query(CONTEXT_ISSUE))?;
+        self.advance_stream();
         let reap_at = issued.expires_at.min(acquired.held_until);
         let wake_timers = afd_cron::TimerStore::arm_system_timer_on(
             &mut connection,

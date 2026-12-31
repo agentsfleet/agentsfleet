@@ -15,7 +15,7 @@
 use std::time::Instant;
 
 use af_core::id::Uuid7;
-use af_observability::verb_span::{AssignStage, VerbClock};
+use af_observability::verb_span::AssignStage;
 use af_wire::run::RunPayload;
 use jiff::Timestamp;
 
@@ -53,7 +53,7 @@ impl RunService {
         runner_id: &Uuid7,
         now: Timestamp,
         began: Instant,
-        clock: &mut VerbClock<AssignStage>,
+        progress: &mut crate::run::AssignmentPass<'_>,
         emit: &mut F,
     ) -> Result<Option<T>>
     where
@@ -68,6 +68,7 @@ impl RunService {
             turn_id: acquired.turn_id.clone(),
             attempt_id,
         };
+        let clock = &mut *progress.clock;
         clock.identify(held.turn_id.as_str(), held.fleet_id.as_str());
         let checked = self
             .check_assigned(acquired, &held.attempt_id, runner_id, now)
@@ -75,6 +76,11 @@ impl RunService {
         clock.mark(AssignStage::Admit);
         let pass = match checked.map(Step::proceed) {
             Ok(Ok(checked)) => {
+                progress.attempt = Some((
+                    held.attempt_id.clone(),
+                    held.turn_id.clone(),
+                    held.fence.as_u64(),
+                ));
                 let delivered = {
                     let mut timed = |run: RunPayload<'_>, assigned: AssignedRun| {
                         clock.mark(AssignStage::Issue);

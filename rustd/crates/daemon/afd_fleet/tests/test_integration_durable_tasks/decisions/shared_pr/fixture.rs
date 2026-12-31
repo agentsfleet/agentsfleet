@@ -215,7 +215,7 @@ pub(super) async fn assign_task(plane: &RunService, case: &Case) -> Option<Issue
         .assign_fleet_with(
             &mut request,
             None,
-            &mut VerbClock::<AssignStage>::untimed(),
+            &mut afd_fleet::run::AssignmentPass::new(&mut VerbClock::<AssignStage>::untimed()),
             |payload, assigned: AssignedRun| IssuedTaskRun {
                 run_id: assigned.run_id,
                 turn_id: payload.event.turn_id.into_owned(),

@@ -210,7 +210,11 @@ async fn ensure_open_subagent_cap(
     root_thread_id: &Uuid7,
     (ws_label, depth_label): (SubagentWorkspaceMode, SubagentDepth),
 ) -> Result<()> {
-    let open_statuses = [af_core::lane::status::IDLE, af_core::lane::status::RUNNING];
+    let open_statuses = [
+        af_core::lane::status::IDLE,
+        af_core::lane::status::ASSIGNING,
+        af_core::lane::status::RUNNING,
+    ];
     let open_count: i64 = sqlx::query_scalar(sql::COUNT_OPEN_SUBAGENTS)
         .bind(root_thread_id)
         .bind(&open_statuses[..])

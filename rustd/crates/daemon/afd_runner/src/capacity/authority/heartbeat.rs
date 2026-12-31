@@ -13,6 +13,7 @@ struct AcquiredRow {
     active: bool,
     status: String,
     owned: bool,
+    run_version: Option<i64>,
     heartbeat_expires_at: Option<jiff_sqlx::Timestamp>,
     superseded_connections: Vec<Uuid7>,
 }
@@ -46,13 +47,15 @@ impl Runners {
                 };
                 match checked.decision() {
                     Decision::Allowed(()) => {
-                        let Some(heartbeat_expires_at) =
-                            row.heartbeat_expires_at.map(jiff_sqlx::Timestamp::to_jiff)
-                        else {
+                        let (Some(heartbeat_expires_at), Some(run_version)) = (
+                            row.heartbeat_expires_at.map(jiff_sqlx::Timestamp::to_jiff),
+                            row.run_version,
+                        ) else {
                             return Ok(Decision::Refused(Refusal::Superseded));
                         };
                         Decision::Allowed(Confirmed {
                             authority: Authority {
+                                run_version,
                                 runner: prepared.runner,
                                 connection: prepared.connection,
                                 digest: prepared.digest,

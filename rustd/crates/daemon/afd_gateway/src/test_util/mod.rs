@@ -3,6 +3,8 @@
 //! The measured gateway keeps its production cache, authority, dispatch and frame writers.
 //! Listener authentication, the replica registry and scheduler have separate native tests.
 
+mod assignment;
+
 use crate::connection::{
     AssignMode, AssignOutcome, ConnectionHandle, ConnectionServices, SchedulingState,
     cache::RunCache,
@@ -190,14 +192,6 @@ impl RunnerConnection {
     pub async fn shutdown(&mut self) {
         self.services.handle.stop.cancel();
         self.workers.shutdown().await;
-    }
-    /// Drop the stream writers and run one assignment pass directly, provoking undelivered release.
-    /// # Errors
-    /// Propagates the undelivered enqueue failure after releasing the run.
-    pub async fn assign_without_writers(&mut self) -> Result<()> {
-        self.workers.shutdown().await;
-        Box::pin(self.services.assign(AssignMode::Ordinary)).await?;
-        Ok(())
     }
 }
 

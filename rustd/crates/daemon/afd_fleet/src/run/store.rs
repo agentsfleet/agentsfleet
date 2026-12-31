@@ -10,6 +10,11 @@
 //! file — [`super::affinity`] is the assignment and the fence, and the modules
 //! beside it add the gates and the row.
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicI64, Ordering},
+};
+
 use af_crypto::entropy::Entropy;
 use afd_bus::{Handle, wake::Wake};
 use afd_db::Db;
@@ -18,7 +23,7 @@ use afd_db::Db;
 /// carries the live tail and the disposable notifications.
 #[derive(Debug, Clone)]
 pub struct Runs {
-    pub(super) workspace_mcp: Option<std::sync::Arc<afd_app::mcp::McpServers>>,
+    pub(super) workspace_mcp: Option<Arc<afd_app::mcp::McpServers>>,
     pub(super) web: super::web::Web,
     pub(super) notify: super::notify::NotifyRuntime,
     clock: afd_runner::timing::RunClock,
@@ -32,15 +37,17 @@ pub struct Runs {
     credits: usize,
     /// Stored decision revisions already logged as unreadable, shared by every
     /// clone, so each is logged once.
-    unreadable_profiles:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashSet<af_core::id::Uuid7>>>,
+    unreadable_profiles: Arc<std::sync::Mutex<std::collections::HashSet<af_core::id::Uuid7>>>,
     authority: Option<afd_runner::capacity::authority::Authority>,
+    /// Shared only by clones of the same stream. A reconnect takes a new
+    /// revision even when the connection ID stays the same.
+    stream_revision: Option<Arc<AtomicI64>>,
     /// Price books by model and catalogue version, shared by every clone of
     /// this store.
     prices: crate::run::cache::PriceBooks,
     /// The deployment's run-plane settings; one pointer wide, as the
     /// caches are, because this store rides inside futures.
-    limits: std::sync::Arc<crate::run::RunLimits>,
+    limits: Arc<crate::run::RunLimits>,
 }
 
 impl Runs {
@@ -51,7 +58,7 @@ impl Runs {
     /// Shares the connector service that refreshes hosted OAuth grants before a run.
     #[must_use]
     pub fn with_workspace_mcp(mut self, servers: afd_app::mcp::McpServers) -> Self {
-        self.workspace_mcp = Some(std::sync::Arc::new(servers));
+        self.workspace_mcp = Some(Arc::new(servers));
         self
     }
 
@@ -90,10 +97,11 @@ impl Runs {
             wake: Wake::default(),
             ticket: None,
             credits: 0,
-            unreadable_profiles: std::sync::Arc::default(),
+            unreadable_profiles: Arc::default(),
             authority: None,
+            stream_revision: None,
             prices: crate::run::cache::PriceBooks::default(),
-            limits: std::sync::Arc::default(),
+            limits: Arc::default(),
         }
     }
 
@@ -103,7 +111,7 @@ impl Runs {
     #[must_use]
     pub fn with_limits(mut self, limits: crate::run::RunLimits) -> Self {
         self.prices = crate::run::cache::PriceBooks::with_capacity(limits.price_book_cache_count);
-        self.limits = std::sync::Arc::new(limits);
+        self.limits = Arc::new(limits);
         self
     }
 
@@ -121,6 +129,7 @@ impl Runs {
     /// Bind streamed run operations to the credential and owner acquired at opening.
     #[must_use]
     pub fn for_connection(mut self, authority: afd_runner::capacity::authority::Authority) -> Self {
+        self.stream_revision = Some(Arc::new(AtomicI64::new(authority.initial_revision())));
         self.authority = Some(authority);
         self
     }
@@ -147,6 +156,30 @@ impl Runs {
     /// credential and connection on every host statement.
     pub(crate) const fn connected(&self) -> bool {
         self.authority.is_some()
+    }
+
+    pub(super) fn stream_revision(&self) -> Option<i64> {
+        self.stream_revision
+            .as_ref()
+            .map(|version| version.load(Ordering::Acquire))
+    }
+
+    /// Only a committed issue advances this stream's expected revision. A new
+    /// opening increments the database revision independently of this handle.
+    pub(super) fn advance_stream(&self) {
+        if let Some(version) = &self.stream_revision {
+            version.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Streamed work enters running only at the writer boundary. Direct
+    /// in-process assignments have no separate writer.
+    pub(super) const fn claim_status(&self) -> &'static str {
+        if self.authority.is_some() {
+            af_core::lane::status::ASSIGNING
+        } else {
+            af_core::lane::status::RUNNING
+        }
     }
 
     /// The bound host-connection identifier, when serving a live runner stream.

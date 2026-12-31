@@ -147,11 +147,13 @@ impl Runs {
             .bind(self.active_connection())
             .bind(af_core::lane::lane_type::CHAT)
             .bind(af_core::lane::lane_type::TASK)
-            .bind(af_core::lane::status::RUNNING)
+            .bind(self.claim_status())
             .bind(afd_turns::Producer::SlackMention.as_str())
             .bind(afd_app::Provider::Slack.id())
             .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
             .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
+            .bind(self.stream_revision())
+            .bind(af_core::lane::status::ASSIGNING)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;
@@ -197,6 +199,7 @@ impl Runs {
             .bind(REAP_BATCH_LIMIT)
             .bind(af_core::lane::status::IDLE)
             .bind(only)
+            .bind(af_core::lane::status::ASSIGNING)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_REAP))?;

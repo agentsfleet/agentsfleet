@@ -5,6 +5,7 @@
 use crate::report_seed::{Held, held, held_in};
 use crate::rows::{LAPSE, Row};
 use crate::support::Fixtures;
+use af_observability::verb_span::VerbClock;
 
 #[tokio::test]
 async fn test_completed_event_redelivery_does_not_execute() {
@@ -27,7 +28,7 @@ async fn test_completed_event_redelivery_does_not_execute() {
                 recovery: None,
             },
             None,
-            &mut af_observability::verb_span::VerbClock::untimed(),
+            &mut afd_fleet::run::AssignmentPass::new(&mut VerbClock::untimed()),
             |_run, _metadata| (),
         )
         .await
@@ -152,7 +153,7 @@ async fn reassign_terminal(run: &Held) -> Option<()> {
                 recovery: None,
             },
             None,
-            &mut af_observability::verb_span::VerbClock::untimed(),
+            &mut afd_fleet::run::AssignmentPass::new(&mut VerbClock::untimed()),
             |_run, _metadata| (),
         )
         .await

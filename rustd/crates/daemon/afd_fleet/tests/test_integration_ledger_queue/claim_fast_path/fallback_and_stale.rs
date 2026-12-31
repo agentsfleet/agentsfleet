@@ -39,7 +39,7 @@ async fn an_empty_assign_with_runs_one_claim_without_ticket_or_fallback() -> Che
                 now: fixtures.enrolled_at(),
                 recovery: None,
             },
-            &mut VerbClock::untimed(),
+            &mut afd_fleet::run::AssignmentPass::new(&mut VerbClock::untimed()),
             |_run, _metadata| (),
         )
         .await?;
@@ -178,7 +178,7 @@ async fn a_bumped_host_run_version_after_claim_refuses_choice_stale() -> Checked
                 now: fixtures.enrolled_at(),
                 recovery: None,
             },
-            &mut VerbClock::untimed(),
+            &mut afd_fleet::run::AssignmentPass::new(&mut VerbClock::untimed()),
             |run, _metadata| {
                 let af_wire::run::TaggedRun::Fleet(fleet_run) = run;
                 fleet_run.event.turn_id.into_owned()

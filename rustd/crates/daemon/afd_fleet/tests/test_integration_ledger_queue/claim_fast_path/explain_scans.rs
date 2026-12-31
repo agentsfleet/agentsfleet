@@ -91,6 +91,7 @@ async fn scanned_relations_for_claim(
             .bind(afd_app::Provider::Slack.id())
             .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
             .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
+            .bind(None::<i64>)
             .fetch_one(&mut *tx)
             .await?;
     tx.rollback().await?;
