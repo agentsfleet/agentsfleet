@@ -153,7 +153,7 @@ A streamed lane starts in `assigning`. The gateway changes it to `running` after
 If rendering fails or a daemon recovers an `assigning` lane, it requeues the turn without charging runtime or consuming a retry.
 
 After handoff the runner may have started work.
-Reconciliation settles missing attempts at the earlier of the confirmed reconnect time and the durable task’s execution deadline.
+Reconciliation settles missing attempts at the earlier of the confirmed reconnect time and the durable task’s deadline.
 The next assignment takes a new fence.
 
 Reusing a connection advances the host placement revision. A clean restart changes the connection ID.
