@@ -90,6 +90,9 @@ The same transaction cancels matching timers.
 The runner identifies the sender from the turn actor in both live and historical messages.
 A child sees its own lane and its parent's lane. The parent can match each result with its source even when replies arrive out of order.
 
+A lane can send itself a note. The runner labels the note with its source and the current lane.
+Each delivery queues a new turn, which can incur model and runtime charges.
+
 The `kill` and `kill_all` actions of `manage_subagents` follow the descendant tree and send `Down::Cancel`.
 The billing trigger debits the shared wallet for the child's usage.
 A durable task includes its children's model costs in `used_model_nanos`.

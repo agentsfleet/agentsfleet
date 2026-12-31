@@ -1,6 +1,8 @@
 //! A run's `task_input` hands fleet-written text to an unfinished task, waking
 //! it when it waits, and supports multiple bindings per source turn.
 
+mod late_reply;
+
 use af_core::{error_code, id::Uuid7};
 use af_wire::durable_task::{DurableTaskBindingItem, DurableTaskBindingsInput};
 use afd_fleet::durable_task::DurableTaskLifecycle as _;

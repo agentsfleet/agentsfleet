@@ -19,7 +19,7 @@ pub(super) fn tool_guidance(tools: &[Cow<'_, str>]) -> Option<String> {
     let mut lines = Vec::new();
     if has("run_command") {
         lines.push(
-            "- Prefer dedicated file, git, and search tools over shell commands when one covers the task. Once a check succeeds, report the evidence. For a running process, read its output or await its event. Printing a marker with echo cannot verify a process or file.",
+            "- Prefer dedicated file, git, and search tools over shell commands when one covers the task.",
         );
     }
     if has("tool_search") {
@@ -60,8 +60,7 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, fresh_sandbox: 
         block.push_str(af_guest_wire::WORKSPACE_ROOT);
         block.push_str(
             ". Shell commands run through sh -c. Command sessions end with this run. \
-             Check files before relying on earlier turns. Chat workspaces may reset even within \
-             the idle window. Never recreate missing evidence and call it a successful readback.",
+             Chat workspaces may reset between turns.",
         );
         block.push_str(
             "\nAttached files are placed under .agentsfleet/uploads/. \

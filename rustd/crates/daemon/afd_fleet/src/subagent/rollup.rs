@@ -141,6 +141,7 @@ impl Runs {
             .bind(&lineage.id)
             .bind(af_core::lane::status::IDLE)
             .bind(afd_turns::Producer::SubagentMessage.as_str())
+            .bind(af_core::lane::lane_type::TASK)
             .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_ROLLUP))?;

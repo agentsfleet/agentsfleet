@@ -126,6 +126,7 @@ pub(super) async fn retire(connection: &mut sqlx::PgConnection, task: &Uuid7) ->
         .bind([
             Producer::DurableTaskContinuation.as_str(),
             Producer::QuestionAnswer.as_str(),
+            Producer::SubagentMessage.as_str(),
         ])
         .execute(connection)
         .await

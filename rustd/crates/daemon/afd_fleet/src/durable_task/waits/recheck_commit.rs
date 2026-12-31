@@ -68,6 +68,8 @@ async fn commit_block_waiting(
             afd_turns::Producer::DurableTaskContinuation.as_str(),
             afd_turns::Producer::QuestionAnswer.as_str(),
         ])
+        .bind(afd_turns::Producer::SubagentMessage.as_str())
+        .bind(false)
         .execute(&mut *tx)
         .await
         .map_err(query(CONTEXT_RECHECK))?;

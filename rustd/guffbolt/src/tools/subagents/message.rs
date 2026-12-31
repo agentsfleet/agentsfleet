@@ -1,4 +1,4 @@
-//! `send_message`: send an asynchronous message to a parent, child, or peer subagent lane.
+//! `send_message`: send an asynchronous message to a lane in this conversation tree.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -7,32 +7,31 @@ use super::{SendMessageRequest, SubagentBackend, answered, is_text};
 use crate::tool::ToolOutput;
 use crate::tools::{Context, Handler, code};
 
-const DETAIL_RECIPIENT: &str =
-    "recipient must be a conversation_id from a prior tool result or message, with no NUL";
+const DETAIL_RECIPIENT: &str = "recipient must be a conversation_id with no NUL";
 const DETAIL_MESSAGE: &str = "message must be text with no NUL";
 
 /// Arguments accepted by `send_message`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendMessageArguments {
-    /// Exact `conversation_id` of the parent, child, or peer lane to message.
+    /// Exact `conversation_id` of your own lane, a parent, a child, or a peer.
     pub recipient: String,
     /// Message content delivered to the recipient's inbox.
     pub message: String,
 }
 
 backed! {
-    /// Sends an asynchronous message to a parent, child, or peer subagent lane.
+    /// Sends an asynchronous message to a lane in this conversation tree.
     SendMessage over SubagentBackend
 }
 
 impl Handler for SendMessage<'_> {
     const NAME: &'static str = "send_message";
-    const DESCRIPTION: &'static str = "Send a message to another lane in this conversation tree \
-        (parent, child, or peer), waking it automatically if idle. Not a channel to the human user.";
-    const GUIDANCE: &'static str = "Pass only a real recipient conversation_id observed in a \
-        prior invoke_subagent result, manage_subagents(action: \"list\") result, or incoming \
-        subagent message; never guess or fabricate a conversation_id.";
+    const DESCRIPTION: &'static str = "Send a message to a lane in this conversation tree \
+        (your own, parent, child, or peer). Each message queues a turn and wakes an idle lane.";
+    const GUIDANCE: &'static str = "The current lane ID addresses yourself. A child has a \
+        separate parent_lane_id. Recipient IDs also appear in invoke_subagent results, \
+        manage_subagents listings and incoming messages.";
     const EXAMPLES: &'static [&'static str] = &[
         r#"{"recipient":"0199f3c2-7a1b-7c3d-8e4f-0123456789ab","message":"Also cover empty input edge cases."}"#,
     ];

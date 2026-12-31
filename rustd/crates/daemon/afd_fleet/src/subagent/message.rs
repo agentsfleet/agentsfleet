@@ -61,12 +61,12 @@ struct DeliveryRow {
 }
 
 impl Runs {
-    /// Delivers a message from the caller's lane to another lane in the same
-    /// conversation tree (parent, child, or peer), atomically cancelling
+    /// Delivers a message within the conversation tree (including a note to
+    /// the sender's own lane), atomically cancelling
     /// matching armed timers and waking the recipient if idle.
     ///
     /// # Errors
-    /// Refuses self-delivery (`400`), stale fences (`409`), unknown or cross-workspace recipients
+    /// Refuses stale fences (`409`), unknown or cross-workspace recipients
     /// (`404`), cancelled targets (`409`), and datastore failures.
     pub async fn send_subagent_message(
         &self,
@@ -181,11 +181,6 @@ async fn resolve_and_lock_message_lanes(
     if !guard.holds(tx).await.map_err(query(CONTEXT_MESSAGE))? {
         return Err(stale_fence());
     }
-    // Self-delivery masquerades as a peer wake and can keep a paid turn
-    // answering itself forever. Reject it before minting a turn or touching timers.
-    if recipient_lane_id == &standing.lane_id {
-        return Err(SubagentRefusal::SelfMessage.into());
-    }
     let sender_lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
         .bind(&standing.lane_id)
         .fetch_optional(&mut **tx)
@@ -240,6 +235,7 @@ async fn execute_message_delivery(
         .bind(&standing.lane_id)
         .bind(af_core::lane::status::IDLE)
         .bind(afd_turns::Producer::SubagentMessage.as_str())
+        .bind(af_core::lane::lane_type::TASK)
         .fetch_one(&mut **tx)
         .await
         .map_err(query(CONTEXT_MESSAGE))?;

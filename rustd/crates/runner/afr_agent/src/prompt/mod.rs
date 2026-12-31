@@ -245,24 +245,30 @@ impl fmt::Display for Workspace<'_> {
     }
 }
 
-/// Use typed assignment metadata for delivery context. Message text never
-/// identifies a sender, authorizes an action, or answers another question.
+/// Describe the delivery from the envelope, independently of the message body.
 fn delivery_context(run: &RunPayload<'_>) -> Option<String> {
     let event = &run.event;
     match event.event_type {
-        TurnKind::Cron if event.actor.starts_with("timer:") =>
-            Some("The timer has fired. The requested wait is over. Perform the requested follow-up now.".to_owned()),
-        TurnKind::Cron =>
-            Some("This schedule was triggered. Perform the scheduled work now. The scheduler handles existing recurrences.".to_owned()),
-        TurnKind::SubagentMsg if run.subagent.is_none() => Some(format!(
-            "Your own lane is {}. Match each receipt to the original request and its distinct child lanes. Account for duplicate or out-of-order messages. If a result is missing, identify the pending work. Once complete, return the combined answer with each result and its source.",
-            event.fleet_id
-        )),
-        TurnKind::Continuation if event.question_answer().is_some() =>
-            Some("This turn answers the question from the preceding turn. Use the answer for that decision and resume the original work. If the question is missing or a new decision arises, ask for clarification.".to_owned()),
-        TurnKind::Chat if event.actor == "steer:api" && run.task_source.is_none()
-            && run.policy.tools.iter().any(|tool| tool.as_ref() == afr_tools::catalog::TASK_START.name()) =>
-            Some("This API-key message cannot itself start a durable task. If the user needs checkpointed work, explain that they can start it from a signed-in user message. Clearly distinguish any inline work from a durable task.".to_owned()),
+        TurnKind::Cron if event.actor.starts_with("timer:") => {
+            Some("The timer has fired.".to_owned())
+        }
+        TurnKind::Cron => Some("This schedule was triggered.".to_owned()),
+        TurnKind::SubagentMsg => {
+            let (own, role) = match (&run.subagent, &run.durable_task) {
+                (Some(child), _) => (child.lane_id.as_ref(), "child"),
+                (None, Some(task)) => (task.durable_task_id.as_ref(), "task"),
+                (None, None) => (event.fleet_id.as_ref(), "root"),
+            };
+            let origin = if event.actor.strip_prefix("subagent:") == Some(own) {
+                " This message came from your own lane."
+            } else {
+                ""
+            };
+            Some(format!("Your own lane is {own} ({role}).{origin}"))
+        }
+        TurnKind::Continuation if event.question_answer().is_some() => {
+            Some("This turn contains an answer to a prior question.".to_owned())
+        }
         _ => None,
     }
 }

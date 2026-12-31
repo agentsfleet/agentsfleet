@@ -198,74 +198,64 @@ async fn verify_self_message_timer(
     stale_guard: &WriteFence,
 ) {
     let matching = super::arm_parent_timer(fixtures, tree, &tree.fleet).await;
-    reject_self_message(
-        fixtures,
-        tree,
-        &tree.parent_standing,
-        guard,
-        error_code::INVALID_REQUEST,
-    )
-    .await;
-    reject_self_message(
-        fixtures,
-        tree,
-        &tree.parent_standing,
-        stale_guard,
-        error_code::RUN_STALE_FENCING_TOKEN,
-    )
-    .await;
-
+    let parent = &tree.parent_standing;
+    let stale = fixtures
+        .runs()
+        .send_subagent_message(
+            parent,
+            SendSubagentMessage {
+                recipient_lane_id: &parent.lane_id,
+                message: "stale note",
+            },
+            stale_guard,
+            tree.now,
+        )
+        .await
+        .expect_err("stale writer");
+    assert_eq!(stale.code(), error_code::RUN_STALE_FENCING_TOKEN);
     let armed: bool =
         sqlx::query_scalar("SELECT cancelled_at IS NULL FROM loops.timers WHERE id = $1")
             .bind(&matching)
             .fetch_one(&mut *fixtures.database.acquire().await.expect("test connection"))
             .await
             .expect("read matching timer");
-    assert!(
-        armed,
-        "rejected self-messages must leave the matching timer armed"
-    );
+    assert!(armed, "a stale write must leave the matching timer armed");
+    verify_self_message(fixtures, tree, parent, guard, 1).await;
 }
 
-pub(super) async fn reject_self_message(
+// Value: protects=parent and child self-delivery; fails_when=a valid note is
+// refused, doubled or loses timer matching; why_new=peer tests use distinct
+// lanes; seam=Runs::send_subagent_message and the recipient's actual queue.
+pub(super) async fn verify_self_message(
     fixtures: &Fixtures,
     tree: &SeededTree,
     standing: &Standing,
     guard: &WriteFence,
-    code: error_code::ErrorCode,
+    expected_cancellations: i64,
 ) {
-    // Exercise 500 attempts from the parent and 500
-    // from a child. A separate stale fence must still win over validation.
-    let attempts = if code == error_code::INVALID_REQUEST {
-        500
-    } else {
-        1
-    };
-    for _ in 0..attempts {
-        let refusal = fixtures
-            .runs()
-            .send_subagent_message(
-                standing,
-                SendSubagentMessage {
-                    recipient_lane_id: &standing.lane_id,
-                    message: "self note",
-                },
-                guard,
-                tree.now,
-            )
+    let sent = fixtures
+        .runs()
+        .send_subagent_message(
+            standing,
+            SendSubagentMessage {
+                recipient_lane_id: &standing.lane_id,
+                message: "self note",
+            },
+            guard,
+            tree.now,
+        )
+        .await
+        .expect("send a note to the current lane");
+    assert_eq!(sent.recipient_lane_id, standing.lane_id);
+    assert_eq!(sent.cancelled_timers, expected_cancellations);
+    let queued: Vec<Uuid7> =
+        sqlx::query_scalar("SELECT id FROM loops.active_turns WHERE thread_id = $1 AND actor = $2")
+            .bind(&standing.lane_id)
+            .bind(format!("subagent:{}", standing.lane_id))
+            .fetch_all(&mut *fixtures.database.acquire().await.expect("test connection"))
             .await
-            .expect_err("self-delivery cannot create a paid follow-up turn");
-        assert_eq!(refusal.code(), code);
-    }
-    let enqueued: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM loops.active_turns WHERE thread_id = $1 AND actor = $2)",
-    )
-    .bind(&standing.lane_id)
-    .bind(format!("subagent:{}", standing.lane_id))
-    .fetch_one(&mut *fixtures.database.acquire().await.expect("test connection"))
-    .await
-    .expect("read the sender's queue");
-    assert!(!enqueued, "no self-addressed turn may reach the queue");
+            .expect("read the sender's queue");
+    assert_eq!(queued, [sent.message_id]);
 }
 
 async fn assert_missing_lane_refusals(

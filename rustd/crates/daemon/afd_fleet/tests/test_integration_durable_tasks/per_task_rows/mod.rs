@@ -3,6 +3,7 @@
 
 mod concurrency;
 mod foreign;
+mod self_message;
 
 use std::borrow::Cow;
 use std::time::Duration;

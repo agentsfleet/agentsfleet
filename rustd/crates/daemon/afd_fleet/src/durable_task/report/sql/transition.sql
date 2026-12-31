@@ -22,13 +22,28 @@ WITH instant AS MATERIALIZED (
         updated_at = now()
     WHERE id = $1
     RETURNING id, fleet_id, workspace_id, generation
+), advanced_messages AS (
+    -- While running, a task can receive child replies and notes to itself.
+    -- Carry pending messages forward only on an ordinary ready transition.
+    UPDATE loops.active_turns a
+    SET durable_task_generation = t.generation, updated_at = now()
+    FROM moved t
+    WHERE $6::boolean
+      AND a.thread_id = t.id AND a.durable_task_id = t.id
+      AND a.workspace_id = t.workspace_id AND a.fleet_id = t.fleet_id
+      AND a.producer = $5 AND a.durable_task_generation = t.generation - 1
+      AND NOT EXISTS (
+          SELECT 1 FROM loops.runs l
+          WHERE l.fleet_id = a.fleet_id AND l.turn_id = a.id
+      )
 ), retired_inbox AS (
     DELETE FROM loops.active_turns a
     USING moved t
     WHERE a.durable_task_id = t.id
       AND a.fleet_id = t.fleet_id
       AND a.workspace_id = t.workspace_id
-      AND a.producer = ANY($4::text[])
+      AND (a.producer = ANY($4::text[])
+           OR (a.producer = $5 AND NOT $6::boolean))
       AND a.durable_task_generation IS DISTINCT FROM t.generation
       AND NOT EXISTS (
           SELECT 1 FROM loops.runs l

@@ -17,7 +17,12 @@ use super::{
 
 const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
 
-async fn seed_ready_task_checkpoint(case: &Case, task_id: &Uuid7) -> Uuid7 {
+pub(super) async fn seed_ready_task_checkpoint(
+    case: &Case,
+    task_id: &Uuid7,
+    run_id: &Uuid7,
+    fence: u64,
+) -> Uuid7 {
     let cp = afd_db::test_util::mint_id();
     let page = afd_db::test_util::mint_id();
     let mut db = case.held.fixtures.database.acquire().await.expect("db");
@@ -37,8 +42,8 @@ async fn seed_ready_task_checkpoint(case: &Case, task_id: &Uuid7) -> Uuid7 {
     .bind(&case.scope.workspace_id)
     .bind(&case.scope.fleet_id)
     .bind(task_id)
-    .bind(&case.held.run_key)
-    .bind(case.run().fencing_token.cast_signed())
+    .bind(run_id)
+    .bind(fence.cast_signed())
     .bind(&page)
     .execute(&mut *db)
     .await
@@ -153,7 +158,13 @@ async fn test_integration_durable_task_continuation_flat_tx_no_fleet_lock() {
             .and_then(|item| item.durable_task_id.clone())
             .expect("bound task id");
         case.attach(&task_id).await;
-        let cp = seed_ready_task_checkpoint(case, &task_id).await;
+        let cp = seed_ready_task_checkpoint(
+            case,
+            &task_id,
+            &case.held.run_key,
+            case.run().fencing_token,
+        )
+        .await;
         let req = request(
             case,
             Some(DurableTaskReport {
