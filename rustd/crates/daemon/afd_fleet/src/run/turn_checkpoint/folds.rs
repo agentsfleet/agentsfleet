@@ -28,7 +28,7 @@ pub(super) async fn validate(
     };
     let pattern = format!("{}%", afd_turns::view::ACTOR_PREFIX);
     let rows: Vec<FoldRow> = sqlx::query_as(include_str!("sql/validate_folds.sql"))
-        .bind(&owner.current.run_turn_id)
+        .bind(&owner.current.turn_id)
         .bind(&owner.current.fleet_id)
         .bind(&owner.current.workspace_id)
         .bind(last.sequence)
@@ -42,6 +42,8 @@ pub(super) async fn validate(
         .bind(afd_app::slack::PERSON_ACTOR_PATTERN)
         .bind(afd_app::slack::PERSON_ACTOR_SEPARATOR)
         .bind(afd_turns::Producer::DurableTaskReport.as_str())
+        .bind(afd_turns::Producer::QuestionAnswer.as_str())
+        .bind(&owner.current.run_turn_id)
         .fetch_all(&mut *owner.tx)
         .await
         .map_err(query("lock and validate exact checkpoint-covered inputs"))?;

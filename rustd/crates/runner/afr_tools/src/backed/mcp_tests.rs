@@ -919,3 +919,52 @@ async fn coalesced_529_records_single_failure_and_recovers_after_cooldown_in_sam
     );
     assert_eq!(built.first().unwrap().connected_mcp_tools().len(), 1);
 }
+
+#[tokio::test]
+async fn rate_limit_streak_doubles_stays_capped_past_max_expiry_and_resets_on_success() {
+    let cache = super::McpDiscoveryCache::with_settings(
+        std::time::Duration::from_secs(300),
+        16,
+        std::time::Duration::from_millis(20),
+        std::time::Duration::from_millis(50),
+    );
+    let server = McpServerPolicy {
+        slug: Cow::Borrowed("cap-srv"),
+        endpoint_url: Cow::Borrowed("https://cap.example/mcp"),
+        auth_kind: Cow::Borrowed("none"),
+        secret_name: None,
+        auth_header: None,
+    };
+    let key = super::McpCacheKey::of("ws-cap", &server, "digest".to_owned());
+    let now = std::time::Instant::now();
+    // 20ms -> 40ms -> 50ms (cap)
+    assert_eq!(
+        cache.record_rate_limit(key.clone(), now).await,
+        std::time::Duration::from_millis(20)
+    );
+    assert_eq!(
+        cache.record_rate_limit(key.clone(), now).await,
+        std::time::Duration::from_millis(40)
+    );
+    assert_eq!(
+        cache.record_rate_limit(key.clone(), now).await,
+        std::time::Duration::from_millis(50)
+    );
+    // Even after max_cooldown (50ms) elapses, streak survives (TTL = 2 * max_cooldown = 100ms).
+    tokio::time::sleep(std::time::Duration::from_millis(65)).await;
+    assert_eq!(
+        cache
+            .record_rate_limit(key.clone(), std::time::Instant::now())
+            .await,
+        std::time::Duration::from_millis(50),
+        "repeated failure immediately after max_cooldown expires must remain capped"
+    );
+    // Clearing on a successful connect resets back to base_cooldown.
+    cache.clear_cooldown(&key).await;
+    assert_eq!(
+        cache
+            .record_rate_limit(key, std::time::Instant::now())
+            .await,
+        std::time::Duration::from_millis(20)
+    );
+}

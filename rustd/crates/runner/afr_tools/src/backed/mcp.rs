@@ -118,7 +118,8 @@ struct RateLimitCooldown {
 /// and enforcing exponential per-server cooldowns after HTTP 429 or 529 errors.
 ///
 /// Every entry and cooldown is isolated by `(workspace_id, slug, endpoint_url,
-/// auth_kind, secret_name, auth_header)` and never contains raw secret material.
+/// auth_kind, secret_name, auth_header, auth_digest)` and never contains raw
+/// secret material.
 #[derive(Clone)]
 pub struct McpDiscoveryCache {
     entries: Cache<McpCacheKey, CachedTools>,
@@ -171,7 +172,11 @@ impl McpDiscoveryCache {
                 .build(),
             cooldowns: Cache::builder()
                 .max_capacity(max_entries)
-                .time_to_live(max_cooldown)
+                // Retain the failure streak longer than max_cooldown so a
+                // repeated 429/529 right after max_cooldown expires stays at
+                // the cap instead of resetting to base_cooldown without a
+                // successful connect.
+                .time_to_live(max_cooldown.saturating_mul(2))
                 .build(),
             base_cooldown,
             max_cooldown,

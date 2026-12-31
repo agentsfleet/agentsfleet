@@ -421,3 +421,54 @@ async fn question_answer_commit_with_folded_steer_succeeds() -> Checked {
     files.finish().await;
     Ok(())
 }
+
+// Value: protects=a nonempty prefix folded before asking a question remains
+// readable and restorable after a QuestionAnswer turn replaces the run;
+// fails_when=validate_folds.sql starts its lower bound at run_turn_id instead of
+// root_asking_turn; why_new=prior answer fold test folded only after the answer;
+// seam=publish before answer, then Read/Adopt under the QuestionAnswer turn.
+#[tokio::test]
+async fn question_answer_restores_nonempty_prefix_folded_before_asking() -> Checked {
+    let files = Files::new().await?;
+    let (saved, fold) = publish(&files).await?;
+    let answer_id = afd_db::test_util::mint_id();
+    let mut connection = files.case.fixtures.database.acquire().await?;
+    sqlx::query(
+        "INSERT INTO loops.active_turns (id, thread_id, fleet_id, workspace_id, kind, actor, status, producer, \
+           producer_key, payload_digest, request_json, resumes_turn_id, root_turn_id, run_fence, created_at, updated_at) \
+         SELECT $1, thread_id, fleet_id, workspace_id, $2, actor, status, $3, $4, payload_digest, \
+           request_json, id, id, run_fence, created_at, updated_at \
+         FROM loops.active_turns WHERE id = $5",
+    )
+    .bind(&answer_id)
+    .bind(af_wire::turn::TurnKind::Continuation.as_str())
+    .bind(afd_turns::Producer::QuestionAnswer.as_str())
+    .bind(afd_db::test_util::mint_id().as_str().to_owned())
+    .bind(&files.case.acquired.turn_id)
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query("UPDATE loops.runs SET turn_id = $2 WHERE id = $1")
+        .bind(&files.case.issued.run_id)
+        .bind(&answer_id)
+        .execute(&mut *connection)
+        .await?;
+    drop(connection);
+
+    let reference = read(&files, saved).await?;
+    let Response::Adopted(covered) = files
+        .execute(Action::Adopt(TurnCheckpointAdopt {
+            checkpoint: reference.clone(),
+        }))
+        .await?
+    else {
+        return Err("adopted pre-question prefix".into());
+    };
+    assert_eq!(covered, vec![fold]);
+    files
+        .execute(Action::PinRelease(TurnCheckpointPinRelease {
+            checkpoint: reference,
+        }))
+        .await?;
+    files.finish().await;
+    Ok(())
+}
