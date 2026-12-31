@@ -86,7 +86,7 @@ async fn session_skips_an_abandoned_frame_and_claims_the_live_one() -> TestResul
     let running = &rig.lessee.plane.stream.running;
     let (send, mut receive) = mpsc::unbounded_channel();
     send.send(assign(&rig, FIRST, FLEET_ID).await?)?;
-    assert!(running.reconnecting().is_empty());
+    assert_eq!(running.reconnecting(), Vec::<Uuid7>::new());
     send.send(assign(&rig, SECOND, OTHER_FLEET).await?)?;
     drop(send);
     let live = Session::receive(&mut receive).await?;
@@ -99,7 +99,7 @@ async fn session_skips_an_abandoned_frame_and_claims_the_live_one() -> TestResul
         closed.is_err_and(|error| error.code() == af_core::error_code::RUN_STREAM_DISCONNECTED)
     );
     drop(live);
-    assert!(running.snapshot().is_empty());
+    assert_eq!(running.snapshot(), Vec::<Uuid7>::new());
     Ok(())
 }
 
