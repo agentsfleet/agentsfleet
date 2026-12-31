@@ -37,6 +37,7 @@ impl<'s, 'run> Harness<'s, 'run> {
             off_head: false,
             durable_task_report: None,
             assessed_mark,
+            unmet_streak: super::durable_task::UnmetStreak::default(),
             out_of_time: super::stopped::TIME_SPENT,
             stopped_by: None,
             shared,
@@ -44,7 +45,7 @@ impl<'s, 'run> Harness<'s, 'run> {
             stop: shared.stop.clone(),
             selection,
             router: Router::new(offer::tools(selection, &shared.backed))
-                .with_deferred(shared.backed.deferred()),
+                .with_lazy_mcp(shared.backed.lazy_mcp()),
 
             live: Live::new(shared.events, shared.scrub, shared.started)
                 .with_minted(&shared.run.minted_mask),

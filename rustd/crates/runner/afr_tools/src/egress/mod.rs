@@ -61,7 +61,7 @@ impl From<Refusal> for ToolErrorCode {
 }
 
 /// One call's view of the run's guard and the shared transport.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Egressed<'l, 'run> {
     transport: Option<&'l dyn Transport>,
     run: &'l Run<'run>,

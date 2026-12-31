@@ -13,6 +13,12 @@ const NOT_MADE: &str =
     "we could not check whether the goal is met, because the check could not be made";
 /// What a person reads when the check's provider took no key of ours.
 const KEY_REFUSED: &str = "we could not check whether the goal is met, because the check's model provider refused its key";
+/// What a person reads when the check's provider rate-limited the request.
+const RATE_LIMITED: &str = "we could not check whether the goal is met, because the check's model provider rate-limited the request";
+/// What a person reads when the check's provider returned a server error.
+const PROVIDER_ERROR: &str = "we could not check whether the goal is met, because the check's model provider returned a server error";
+/// What a person reads when the check's provider refused the request itself.
+const REQUEST_REFUSED: &str = "we could not check whether the goal is met, because the check's model provider refused the request";
 /// What a person reads when nobody set the check's key.
 const NO_KEY: &str = "we could not check whether the goal is met, because no key is set for the check's model provider";
 /// What a person reads when the goal check never answered.
@@ -69,8 +75,12 @@ fn unanswered_goals() -> Vec<(DecisionEvaluation, &'static str)> {
         (unknown(DecisionUnavailableCause::Timeout), LATE),
         (status(401), KEY_REFUSED),
         (status(403), KEY_REFUSED),
-        (status(404), NOT_MADE),
-        (status(500), NOT_MADE),
+        (status(400), REQUEST_REFUSED),
+        (status(404), REQUEST_REFUSED),
+        (status(429), RATE_LIMITED),
+        (status(529), RATE_LIMITED),
+        (status(500), PROVIDER_ERROR),
+        (status(503), PROVIDER_ERROR),
         (unknown(DecisionUnavailableCause::Transport), NOT_MADE),
         (
             failed(NotSent, Some(DecisionReceipt::NotSent { cause })),

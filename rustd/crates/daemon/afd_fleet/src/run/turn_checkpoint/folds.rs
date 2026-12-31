@@ -28,7 +28,7 @@ pub(super) async fn validate(
     };
     let pattern = format!("{}%", afd_turns::view::ACTOR_PREFIX);
     let rows: Vec<FoldRow> = sqlx::query_as(include_str!("sql/validate_folds.sql"))
-        .bind(&owner.current.turn_id)
+        .bind(&owner.current.run_turn_id)
         .bind(&owner.current.fleet_id)
         .bind(&owner.current.workspace_id)
         .bind(last.sequence)

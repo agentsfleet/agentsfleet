@@ -284,3 +284,140 @@ async fn assignment(files: &Files, fold: &FoldRef) -> Checked<Assignment> {
     )
         .bind(Uuid7::parse(&fold.turn_id.0)?).fetch_one(&mut *connection).await?)
 }
+
+// Value: protects=an active durable-task row sitting between the run's head and
+// a folded steer does not trigger RUN_CHECKPOINT_CONFLICT (UZ-RUN-029);
+// fails_when=validate_folds.sql omits the durable_task_id/generation filter that
+// assign_inputs.sql applies; why_new=prior fold tests had no interleaved
+// durable-task row; seam=TurnCheckpointCommit and Adopt over live Postgres.
+#[tokio::test]
+async fn commit_with_folded_input_ignores_interleaved_durable_task_rows() -> Checked {
+    let mut files = Files::new().await?;
+    let dt_turn = afd_db::test_util::mint_id();
+    let dt_id = afd_db::test_util::mint_id();
+    let item_id = afd_db::test_util::mint_id();
+    let mut connection = files.case.fixtures.database.acquire().await?;
+    let mut tx = connection.begin().await?;
+    sqlx::query("SET CONSTRAINTS ALL DEFERRED")
+        .execute(&mut *tx)
+        .await?;
+    let tenant_id: Uuid7 = sqlx::query_scalar("SELECT tenant_id FROM fleet.fleets WHERE id = $1")
+        .bind(&files.case.acquired.fleet_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO loops.threads \
+           (id, fleet_id, workspace_id, tenant_id, thread_type, status, fencing_token, \
+            run_expires_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'task', 'active', 1, now() + interval '5 minutes', now(), now())",
+    )
+    .bind(&dt_id)
+    .bind(&files.case.acquired.fleet_id)
+    .bind(&files.case.acquired.workspace_id)
+    .bind(&tenant_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO fleet.task_items \
+           (id, fleet_id, workspace_id, turn_id, binding_key, ordinal, binding_digest, \
+            action, durable_task_id, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 0, 'digest', 'create', $6, now(), now())",
+    )
+    .bind(&item_id)
+    .bind(&files.case.acquired.fleet_id)
+    .bind(&files.case.acquired.workspace_id)
+    .bind(&files.case.acquired.turn_id)
+    .bind(afd_db::test_util::mint_id())
+    .bind(&dt_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO fleet.tasks \
+           (id, fleet_id, workspace_id, tenant_id, originating_task_item_id, title, objective, \
+            questions, goal_hash, target, status, resource_version, generation, stop_generation, \
+            input_sequence, covered_input_sequence, commit_sequence, confirmed_commit_sequence, \
+            used_model_nanos, used_running_nanos, used_runs, used_commits, used_decision_calls, \
+            created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 'Fold filter check', 'Ignore durable task row', '[]'::jsonb, 'hash', \
+                 '{}'::jsonb, 'running', 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, now(), now())",
+    )
+    .bind(&dt_id)
+    .bind(&files.case.acquired.fleet_id)
+    .bind(&files.case.acquired.workspace_id)
+    .bind(&tenant_id)
+    .bind(&item_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO loops.active_turns (id, thread_id, fleet_id, workspace_id, kind, actor, status, producer, \
+           producer_key, payload_digest, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
+         SELECT $1, thread_id, fleet_id, workspace_id, $2, actor, status, $3, $4, payload_digest, \
+           request_json, $5, 1, created_at, updated_at \
+         FROM loops.active_turns WHERE id = $6",
+    )
+    .bind(&dt_turn)
+    .bind(af_wire::turn::TurnKind::Continuation.as_str())
+    .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
+    .bind(afd_db::test_util::mint_id().as_str().to_owned())
+    .bind(&dt_id)
+    .bind(&files.case.acquired.turn_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    drop(connection);
+
+    let (saved, fold) = publish(&files).await?;
+    files.case.replace().await?;
+    let reference = read(&files, saved).await?;
+    let Response::Adopted(covered) = files
+        .execute(Action::Adopt(TurnCheckpointAdopt {
+            checkpoint: reference.clone(),
+        }))
+        .await?
+    else {
+        return Err("adopted exact prefix".into());
+    };
+    assert_eq!(covered, vec![fold]);
+    files
+        .execute(Action::PinRelease(TurnCheckpointPinRelease {
+            checkpoint: reference,
+        }))
+        .await?;
+    files.finish().await;
+    Ok(())
+}
+
+// Value: protects=a QuestionAnswer turn that folds a follow-up steer commits
+// without conflicting on the answer turn row itself; fails_when=folds::validate
+// binds root_asking_turn instead of the run's own turn_id; why_new=prior fold
+// tests ran only on root chat turns; seam=TurnCheckpointCommit over live Postgres.
+#[tokio::test]
+async fn question_answer_commit_with_folded_steer_succeeds() -> Checked {
+    let files = Files::new().await?;
+    let answer_id = afd_db::test_util::mint_id();
+    let mut connection = files.case.fixtures.database.acquire().await?;
+    sqlx::query(
+        "INSERT INTO loops.active_turns (id, thread_id, fleet_id, workspace_id, kind, actor, status, producer, \
+           producer_key, payload_digest, request_json, resumes_turn_id, run_fence, created_at, updated_at) \
+         SELECT $1, thread_id, fleet_id, workspace_id, $2, actor, status, $3, $4, payload_digest, \
+           request_json, id, run_fence, created_at, updated_at \
+         FROM loops.active_turns WHERE id = $5",
+    )
+    .bind(&answer_id)
+    .bind(af_wire::turn::TurnKind::Continuation.as_str())
+    .bind(afd_turns::Producer::QuestionAnswer.as_str())
+    .bind(afd_db::test_util::mint_id().as_str().to_owned())
+    .bind(&files.case.acquired.turn_id)
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query("UPDATE loops.runs SET turn_id = $2 WHERE id = $1")
+        .bind(&files.case.issued.run_id)
+        .bind(&answer_id)
+        .execute(&mut *connection)
+        .await?;
+    drop(connection);
+
+    let (_saved, _fold) = publish(&files).await?;
+    files.finish().await;
+    Ok(())
+}

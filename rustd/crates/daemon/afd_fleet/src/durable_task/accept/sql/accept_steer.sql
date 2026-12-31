@@ -5,7 +5,7 @@
 --
 -- $1 durable_task_id · $2 fleet_id · $3 workspace_id · $4 item_id · $5 turn_id ·
 -- $6 binding_key · $7 ordinal · $8 binding_digest · $9 action · $10 wake (bool) ·
--- $11 ready status · $12 continuation producer · $13 accepted_text · $14 interpretation
+-- $11 ready status · $12 continuation producer · $13 accepted_text · $14 interpretation · $15 cancelled status
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS at
 ), updated_task AS (
@@ -51,7 +51,7 @@ WITH instant AS MATERIALIZED (
         durable_task_activity, durable_task_activity_sequence,
         opening_counted, created_at
     )
-    SELECT r.id, r.sequence, r.thread_id, r.fleet_id, r.workspace_id, r.kind, r.actor, r.status,
+    SELECT r.id, r.sequence, r.thread_id, r.fleet_id, r.workspace_id, r.kind, r.actor, $15,
            r.producer, r.producer_key, r.payload_digest, r.request_json,
            r.reply_provider, r.reply_address, r.resumes_turn_id, r.root_turn_id, r.run_fence,
            r.input_run_id, r.input_fence, r.opened_at, r.interpreted_at,

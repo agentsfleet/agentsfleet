@@ -22,7 +22,7 @@ use afr_guest_client::AgentSource;
 use afr_memory::Loaded;
 use afr_telemetry::labels::BackgroundProcessExitKind;
 use afr_tools::sandbox::checkouts;
-use afr_tools::{McpTransport, Run, RunTools, Selection};
+use afr_tools::{McpDiscoveryCache, McpTransport, Run, RunTools, Selection};
 use guffbolt::tools::Limits;
 use guffbolt::tools::process::ProcessExitKind;
 use guffbolt::tools::process::sessions::SESSIONS_PER_RUN_MAX;
@@ -163,6 +163,7 @@ pub(crate) fn run_state<'run>(
     provider: &Provider,
     limits: RunLimits,
     mcp_transport: &'run dyn McpTransport,
+    mcp_cache: McpDiscoveryCache,
 ) -> Run<'run> {
     let policy = &run.run.policy;
     Run::new(
@@ -170,11 +171,13 @@ pub(crate) fn run_state<'run>(
         Egress::new(&run.run.run_id, policy, run.mint, &SystemClock),
         run.verbs,
     )
+    .with_workspace_id(&run.run.event.workspace_id)
     .with_checkouts(checkouts(policy).unwrap_or_default())
     .with_image_input(provider.inputs().contains(guffbolt::Kind::Image))
     .with_browser(run.browser)
     .with_mcp_servers(&policy.mcp_servers)
     .with_mcp_transport(mcp_transport)
+    .with_mcp_cache(mcp_cache)
     .with_limits(limits.tools, limits.max_sessions)
     .with_process_observer(Arc::new(|daemon, kind| {
         let exit_kind = match kind {

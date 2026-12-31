@@ -18,6 +18,8 @@ pub(super) struct Current {
     /// The turn whose checkpoint this run saves and restores: the asking
     /// turn for an answer's run, and the run's own turn otherwise.
     pub turn_id: Uuid7,
+    /// The run's own turn id, matching the head `assign_inputs.sql` folds after.
+    pub run_turn_id: Uuid7,
     pub fence: i64,
     pub model: String,
     pub provider: String,
@@ -121,6 +123,7 @@ impl<'a> TurnRunGuard<'a> {
                 fleet_id: row.fleet_id,
                 workspace_id: row.workspace_id,
                 turn_id: row.turn_id,
+                run_turn_id: row.run_turn_id,
                 fence: row.fence,
                 model: row.model,
                 provider: row.provider,

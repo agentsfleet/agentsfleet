@@ -25,6 +25,7 @@ pub(super) async fn transition(
         ])
         .bind(afd_turns::Producer::SubagentMessage.as_str())
         .bind(state == DurableTaskState::Ready)
+        .bind(af_core::turn::status::CANCELLED)
         .execute(&mut *connection)
         .await
         .map_err(query("commit task state before releasing ordinary run"))?;

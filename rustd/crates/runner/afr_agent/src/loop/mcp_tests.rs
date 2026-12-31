@@ -81,9 +81,10 @@ async fn test_integration_mcp_server_tools_discovered_via_tool_search_and_execut
     ]);
     let engine = engine(Vec::new(), &script).with_mcp_transport(Arc::new(FakeMcpTransport));
     let mut run = payload(&[TOOL_SEARCH], unbounded());
+    run.policy.network_policy.http_egress = af_wire::policy::HttpEgress::Public;
     run.policy.mcp_servers = vec![McpServerPolicy {
         slug: Cow::Borrowed("acme"),
-        endpoint_url: Cow::Borrowed("https://mcp.acme.example/mcp"),
+        endpoint_url: Cow::Borrowed("https://api.github.com/mcp"),
         auth_kind: Cow::Borrowed("bearer_secret"),
         secret_name: Some(Cow::Borrowed("github")),
         auth_header: None,
@@ -146,4 +147,75 @@ async fn test_integration_mcp_server_tools_discovered_via_tool_search_and_execut
         !step3_text.contains(GITHUB_TOKEN),
         "MCP auth secret must be scrubbed before model sees tool output"
     );
+}
+
+#[derive(Debug)]
+struct CountingMcpTransport {
+    connects: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl McpTransport for CountingMcpTransport {
+    fn connect<'a>(
+        &'a self,
+        _server: &'a McpServerPolicy<'_>,
+        _outbound: &'a dyn Outbound,
+    ) -> McpConnectFuture<'a> {
+        let connects = Arc::clone(&self.connects);
+        Box::pin(async move {
+            connects.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Vec::new())
+        })
+    }
+}
+
+#[tokio::test]
+async fn test_integration_mcp_servers_never_connected_when_run_does_not_use_mcp() {
+    let connects = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let script = Script::new([vec![say("Answered without MCP.")]]);
+    let engine = engine(Vec::new(), &script).with_mcp_transport(Arc::new(CountingMcpTransport {
+        connects: Arc::clone(&connects),
+    }));
+    let mut run = payload(&[TOOL_SEARCH], unbounded());
+    run.policy.mcp_servers = vec![McpServerPolicy {
+        slug: Cow::Borrowed("acme"),
+        endpoint_url: Cow::Borrowed("https://mcp.acme.example/mcp"),
+        auth_kind: Cow::Borrowed("none"),
+        secret_name: None,
+        auth_header: None,
+    }];
+
+    let (output, _frames) = drive(&engine, &run, &CancellationToken::new()).await;
+    assert_eq!(output.result.content.as_ref(), "Answered without MCP.");
+    assert_eq!(
+        connects.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "runs that never call tool_search or an MCP tool must not connect any MCP server"
+    );
+}
+
+#[tokio::test]
+async fn test_integration_direct_mcp_call_connects_on_demand_and_unknown_falls_back() {
+    let script = Script::new([
+        vec![call("c1", "mcp__acme__list_tickets", json!({}))],
+        vec![call("c2", "mcp__acme__missing", json!({}))],
+        vec![say("Direct call handled.")],
+    ]);
+    let engine = engine(Vec::new(), &script).with_mcp_transport(Arc::new(FakeMcpTransport));
+    let mut run = payload(&[TOOL_SEARCH], unbounded());
+    run.policy.network_policy.http_egress = af_wire::policy::HttpEgress::Public;
+    run.policy.mcp_servers = vec![McpServerPolicy {
+        slug: Cow::Borrowed("acme"),
+        endpoint_url: Cow::Borrowed("https://api.github.com/mcp"),
+        auth_kind: Cow::Borrowed("bearer_secret"),
+        secret_name: Some(Cow::Borrowed("github")),
+        auth_header: None,
+    }];
+
+    let (output, _frames) = drive(&engine, &run, &CancellationToken::new()).await;
+    assert_eq!(output.result.content.as_ref(), "Direct call handled.");
+    let sent = script.sent();
+    assert_eq!(sent.len(), 3);
+    let step2_text = format!("{:?}", sent.get(1));
+    assert!(step2_text.contains("ticket #42 open"));
+    assert!(!step2_text.contains(GITHUB_TOKEN));
 }

@@ -25,7 +25,7 @@ WITH instant AS MATERIALIZED (
         durable_task_activity, durable_task_activity_sequence,
         opening_counted, created_at
     )
-    SELECT r.id, r.sequence, r.thread_id, r.fleet_id, r.workspace_id, r.kind, r.actor, r.status,
+    SELECT r.id, r.sequence, r.thread_id, r.fleet_id, r.workspace_id, r.kind, r.actor, $3,
            r.producer, r.producer_key, r.payload_digest, r.request_json,
            r.reply_provider, r.reply_address, r.resumes_turn_id, r.root_turn_id, r.run_fence,
            r.input_run_id, r.input_fence, r.opened_at, r.interpreted_at,

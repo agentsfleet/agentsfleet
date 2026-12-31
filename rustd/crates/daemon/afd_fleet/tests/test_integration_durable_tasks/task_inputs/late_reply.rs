@@ -31,12 +31,12 @@ async fn a_late_child_receipt_does_not_hide_a_human_steer() {
             .expect("steer");
         assert_eq!(state(case, &task).await, (items + 1, "ready".to_owned()));
         assert_eq!(continuations(case, &task).await, 1);
-        let archived: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM loops.done_turns WHERE id = $1 AND thread_id = $2)",
+        let archived_status: Option<String> = sqlx::query_scalar(
+            "SELECT status FROM loops.done_turns WHERE id = $1 AND thread_id = $2",
         )
         .bind(note)
         .bind(task)
-        .fetch_one(
+        .fetch_optional(
             &mut *case
                 .held
                 .fixtures
@@ -47,7 +47,11 @@ async fn a_late_child_receipt_does_not_hide_a_human_steer() {
         )
         .await
         .expect("archived receipt");
-        assert!(archived);
+        assert_eq!(
+            archived_status.as_deref(),
+            Some(af_core::turn::status::CANCELLED),
+            "retired continuation must never stay stuck as received"
+        );
     })
     .await;
 }

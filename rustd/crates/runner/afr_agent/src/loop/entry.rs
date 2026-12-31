@@ -5,7 +5,7 @@ use std::sync::Arc;
 use af_providers::Connect;
 use af_secrets::Scrub;
 use af_wire::policy::ExecutionPolicy;
-use afr_tools::{Backends, Catalog, HttpMcpTransport, McpTransport};
+use afr_tools::{Backends, Catalog, HttpMcpTransport, McpDiscoveryCache, McpTransport};
 use tracing::Instrument as _;
 
 use super::shared::{self, RunLimits, Shared};
@@ -22,6 +22,7 @@ pub struct Loop {
     connect: Box<dyn Connect>,
     limits: RunLimits,
     mcp_transport: Arc<dyn McpTransport>,
+    mcp_cache: McpDiscoveryCache,
 }
 
 impl Loop {
@@ -34,6 +35,7 @@ impl Loop {
             connect: Box::new(connect),
             limits: RunLimits::default(),
             mcp_transport: Arc::new(HttpMcpTransport),
+            mcp_cache: McpDiscoveryCache::new(),
         }
     }
 
@@ -130,6 +132,7 @@ impl AgentEngine for Loop {
             provider.as_ref(),
             self.limits,
             self.mcp_transport.as_ref(),
+            self.mcp_cache.clone(),
         );
         *tools_run.task_source.get_mut() = match state.as_ref() {
             Some(saved) if saved.task_source.is_some() || !saved.folds.is_empty() => {
@@ -138,15 +141,7 @@ impl AgentEngine for Loop {
             _ => task_source::initial_task_source(run.run),
         };
         let backends = Backends::new(&tools_run, run.agent, self.catalog.transport());
-        let backed = if tools_run.mcp_servers.is_empty() {
-            backends.tools(&names)?
-        } else {
-            tokio::select! {
-                biased;
-                () = run.stop.cancelled() => backends.tools(&names)?,
-                backed = backends.tools_with_mcp(&names) => backed?,
-            }
-        };
+        let backed = backends.tools_with_mcp(&names)?;
         let shared = Shared::new(
             &run,
             (&selection, backed),

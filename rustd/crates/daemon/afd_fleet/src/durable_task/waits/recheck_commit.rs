@@ -70,6 +70,7 @@ async fn commit_block_waiting(
         ])
         .bind(afd_turns::Producer::SubagentMessage.as_str())
         .bind(false)
+        .bind(af_core::turn::status::CANCELLED)
         .execute(&mut *tx)
         .await
         .map_err(query(CONTEXT_RECHECK))?;

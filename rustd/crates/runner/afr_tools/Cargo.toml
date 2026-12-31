@@ -37,6 +37,8 @@ url.workspace = true
 bytes.workspace = true
 # Connects all workspace MCP servers concurrently at run start.
 futures-util.workspace = true
+# Bounded TTL coalescing cache for remote MCP server discovery.
+moka = { workspace = true, features = ["future"] }
 # `schedule` reads an RFC 3339 moment and writes its UTC minute as a cron.
 jiff.workspace = true
 # Every handler is a `guffbolt` tool lent a run's context per call, and

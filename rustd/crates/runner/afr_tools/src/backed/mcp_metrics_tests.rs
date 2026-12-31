@@ -129,7 +129,8 @@ async fn mcp_connect_and_call_emit_latency_observations() {
         .with_mcp_transport(&DualConnector);
     let slot = AgentSlot::unavailable(Unavailable::NoSandbox);
     let backends = Backends::new(&run, &slot, None);
-    let built = backends.tools_with_mcp(&[TOOL_SEARCH]).await.unwrap();
+    let built = backends.tools_with_mcp(&[TOOL_SEARCH]).unwrap();
+    built.ensure_mcp_connected().await;
     let call_ref = CallRef {
         step: 1,
         index: 0,
@@ -140,8 +141,11 @@ async fn mcp_connect_and_call_emit_latency_observations() {
         run: &run,
         call_ref: &call_ref,
     };
-    let _ = built.held().first().unwrap().call(&json!({}), cx()).await;
-    let _ = built.held().get(1).unwrap().call(&json!({}), cx()).await;
+    let connected = built.connected_mcp_tools();
+    assert_eq!(connected.len(), 2);
+    for tool in connected {
+        let _ = tool.call(&json!({}), cx()).await;
+    }
 
     assert!(CONNECT_OK.load(Ordering::SeqCst) > before.0);
     assert!(CONNECT_FAILED.load(Ordering::SeqCst) > before.1);
@@ -216,10 +220,11 @@ async fn connect_servers_logs_bounded_error_code_class_and_http_status() {
         .with_mcp_servers(&servers)
         .with_mcp_transport(&connector);
     let slot = AgentSlot::unavailable(Unavailable::NoSandbox);
-    let _ = Backends::new(&run, &slot, None)
+    Backends::new(&run, &slot, None)
         .tools_with_mcp(&[TOOL_SEARCH])
-        .await
-        .unwrap();
+        .unwrap()
+        .ensure_mcp_connected()
+        .await;
     server.await.unwrap();
 
     let expected_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();

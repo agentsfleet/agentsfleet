@@ -17,6 +17,9 @@ pub(super) const OUT_OF_CREDIT: &str = "the task's goal check could not run, bec
 pub(super) const GOAL_LATE: &str =
     "we could not check whether the goal is met, because the check did not answer in time";
 pub(super) const GOAL_KEY_REFUSED: &str = "we could not check whether the goal is met, because the check's model provider refused its key";
+pub(super) const GOAL_RATE_LIMITED: &str = "we could not check whether the goal is met, because the check's model provider rate-limited the request";
+pub(super) const GOAL_PROVIDER_ERROR: &str = "we could not check whether the goal is met, because the check's model provider returned a server error";
+pub(super) const GOAL_REQUEST_REFUSED: &str = "we could not check whether the goal is met, because the check's model provider refused the request";
 pub(super) const GOAL_NO_KEY: &str = "we could not check whether the goal is met, because no key is set for the check's model provider";
 pub(super) const GOAL_NOT_MADE: &str =
     "we could not check whether the goal is met, because the check could not be made";
@@ -92,6 +95,24 @@ pub(super) fn unjudged(failure: &crate::Error) -> &'static str {
                         status: 401 | 403, ..
                     },
             }) => GOAL_KEY_REFUSED,
+            Some(DecisionReceipt::Unknown {
+                cause:
+                    DecisionUnavailableCause::ProviderStatus {
+                        status: 429 | 529, ..
+                    },
+            }) => GOAL_RATE_LIMITED,
+            Some(DecisionReceipt::Unknown {
+                cause:
+                    DecisionUnavailableCause::ProviderStatus {
+                        status: 500..=599, ..
+                    },
+            }) => GOAL_PROVIDER_ERROR,
+            Some(DecisionReceipt::Unknown {
+                cause:
+                    DecisionUnavailableCause::ProviderStatus {
+                        status: 400..=499, ..
+                    },
+            }) => GOAL_REQUEST_REFUSED,
             Some(_made) => GOAL_NOT_MADE,
         },
         ErrorKind::DurableTaskNative {
