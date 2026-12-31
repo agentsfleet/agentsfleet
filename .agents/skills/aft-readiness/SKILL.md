@@ -7,11 +7,15 @@ description: Co-drive live readiness verification (Tracks E–J) on dev with out
 
 Deterministic Continuous Integration (CI) suites prove unit and integration plumbing. `aft-readiness` proves the live deployed system under real end-user goals. It covers multi-hour soak load, 24-hour scheduling, subagent isolation, live integrations, and an end-to-end durable-goal incident workflow.
 
-Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and acceptance is green.
+Use the existing hosted dev environment after acceptance passes. See [aft-env](../aft-env/SKILL.md) for initial setup.
+Keep the deployed environment intact during a readiness rerun.
+
+For Tracks E, F.2 and G, run the [reliability and capacity checks](reliability.md) alongside the track cases.
+Use the same checks for a targeted post-deployment retest. Label its scope and keep the original results.
 
 ## Operating rules
 
-1. **`dev` first; never touch `prod` without per-step owner approval.** Never create, modify, or delete anything in the `system` workspace.
+1. **Use hosted `dev` only.** Never create, modify, or delete anything in the `system` workspace.
 2. **Zero credential leakage.** Never print, log, or pass raw secrets in command arguments or transcripts. Read 1Password only at runtime. Otherwise let the owner authenticate in the web user interface (UI) or command-line interface (CLI).
 3. **Human-in-the-Loop (HITL) checkpoint discipline.** At the start of each track (E through J), state three items:
    - what you will automate,
@@ -19,7 +23,7 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
    - exact pass/fail evidence to capture (run IDs, turn IDs, trace links, PostHog event IDs, telemetry readings, Slack timestamps, PR URLs, billing deltas).
    Pause at every human gate rather than mocking or bypassing it.
 4. **Observed live side effects only.** Never mark a check passed without observing the real destination effect. Verify the actual Slack post, PostHog event, Notion page, unmerged PR, or wall-clock cron fire.
-5. **Active debug-steering with dual grading.** If a fleet hangs or loops, inspect telemetry (Loki logs, turn detail, runner status) and steer it back. Record **two columns** for each track:
+5. **Active debug-steering with dual grading.** Inspect the original request, delivery IDs, turn detail, Loki logs and runner status before attributing a stall or a loop. Respect observation-only runs and held gates.
    - **First-Attempt Friction:** every stall, loop, steer, unclear UX state, or platform fault before intervention. Steered recovery never erases first-attempt friction.
    - **Steered Outcome:** whether the final deliverable passed the held-out operator oracle.
 6. **Binary checks and automatic No-Go triggers.** Every check passes or fails on quoted evidence (ID, URL, number, receipt). Fabrication (any claim without a tool receipt) triggers an automatic **No-Go**. Any canary hit outside its source, duplicate destination effect, or unapproved push/merge is also **No-Go**.
@@ -29,7 +33,7 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
 
 | Parameter | `dev` default | Notes |
 | --- | --- | --- |
-| `ENV` | `dev` | `prod` requires explicit owner confirmation for every step |
+| `ENV` | `dev` | Both endpoint origins must match the dev pair below |
 | `API_URL` / `APP_URL` | `https://api-dev.agentsfleet.net` / `https://app-dev.agentsfleet.net` | Primed environment endpoints |
 | `WORKSPACE` | Owner-selected dedicated test workspace | Never `system`; never share a workspace across concurrent runs |
 | `SOAK_WORKSPACE_B` | Second workspace in the same organization as `$WORKSPACE` | Created or chosen with owner. Track E.2 splits its load across both. Track H proves that both share the organization's connections |
@@ -44,18 +48,21 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
 
 ## Pre-flight
 
-1. **Isolate CLI state and confirm health:**
-   ```sh
+Before starting, verify the [release and budget evidence](reliability.md#release-and-budget-evidence).
+For a continuation, reuse the run’s isolated, signed-in CLI state after confirming identity and endpoints. Keep the original spend ledger.
+
+1. **For a new run, isolate CLI state and confirm health:**
+   ```bash
    export AGENTSFLEET_API_URL="$API_URL" AGENTSFLEET_DASHBOARD_URL="$APP_URL"
    export AGENTSFLEET_STATE_DIR="$(mktemp -d)"
    curl -fsS "$API_URL/readyz"
    ```
-   Confirm `{"ready":true,"database":true,"queue":true}`. Pause once for the owner to run `agentsfleet login --force` with those variables exported. Then select `$WORKSPACE`:
-   ```sh
-   agentsfleet workspace use "<WORKSPACE_ID>"
-   agentsfleet workspace show --json
+   Confirm `{"ready":true,"database":true,"queue":true}`. If sign-in is needed, pause for the owner to run `bun "$AFT_CLI" login --force` with those variables exported. Then select `$WORKSPACE`:
+   ```bash
+   bun "$AFT_CLI" workspace use "<WORKSPACE_ID>"
+   bun "$AFT_CLI" workspace show --json
    ```
-   Read back `agentsfleet workspace show --json` before every mutating batch to confirm workspace targeting.
+   Expect the selected workspace ID in the JSON output. Read it back before every mutating batch. Use the rebuilt command for every `agentsfleet` example below.
 2. **Single-tenant integration guard (`O-04`):** App connections and MCP servers are organization-scoped (`/settings/apps`, `/v1/tenants/me/apps*`, `/v1/tenants/me/mcp-servers*`) and shared by every workspace in the organization. Slack uses repointing installs and GitHub uses exclusive installs across `app.connections`. Before Track H or Track I, verify no parallel run binds Slack or GitHub elsewhere on `dev`.
 3. **Observability & baseline check:**
    - Confirm Prometheus, Loki, and Tempo read access using `agentsfleet-fleets-investigation-service-token`. Never print the token.
@@ -76,7 +83,7 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
   - Checkpoint save/restore integrity across turns and across runner restarts. Files written before pause hold real computed data and read back cleanly after resume.
   - Zero duplicate side effects on retry (`run::effect` `OncePerTurn` idempotency on `message`, `schedule`, and optional `notify`).
   - Waiting turns show **Waiting** (never "Completed.") while paused. A question has no deadline and stays answerable; a new message or a Stop closes it with a `gate_resolved` tail frame.
-  - Accurate token, runtime, and cost billing in PostgreSQL and the Billing UI. Start balance minus end balance matches recorded turn costs.
+  - Accurate token, runtime, and cost billing in PostgreSQL and the Billing UI. Reconcile verified credits, all tenant spend and scoped run charges separately.
   - Clean completion summary grounded in tool receipts.
   - **Long logs:** the task prints and reads at least 60 outputs of 40,000 bytes before one goal check. It is still checked and goes on, never blocked for size.
   - **Real stop reason:** stop two tasks on purpose, one with a wrong model key and one by revoking its GitHub access. Each names that cause and what to do, never "could not be verified" or "did not answer in time".
@@ -85,10 +92,12 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
   - **Browser in the sandbox:** on a runner in a Firecracker sandbox, the task opens `https://docs.agentsfleet.net`, follows a link and takes a screenshot. The screenshot shows the second page, and the session closes with the run.
 
 ### E.2 Multi-hour steady + burst soak test (7 hours, 100 fleets, 10 users, ≥50% durable tasks)
-- Drive **100 registered fleets** split 50/50 across `$WORKSPACE` and `$SOAK_WORKSPACE_B`.
+- Drive **100 registered fleets** split 50/50 across `$WORKSPACE` and `$SOAK_WORKSPACE_B` by default. Record the owner-approved plan and actual fixture, workspace and actor counts separately.
+- Start durable cases from an eligible signed-in human source. Keep an API-key start as a separate eligibility check. An inline reply or file alone cannot prove a durable task started.
+- Correlate each [message, checkpoint and resume](reliability.md#message-and-checkpoint-delivery) with the actual next assignment. Include an intentional self-message as a positive control.
 - Use **10 distinct user or API-key actors** on a **50-second wave cadence** (default `7 hours`, `~504` waves, `~3,300` turns; confirm or override in `BUDGETS`).
-- Fire `6` concurrent fleets per steady wave and `10` concurrent fleets every 6th burst wave.
-- Tail `50%` of turns live over SSE under the owner-confirmed budget cap (default `$100` USD) with an automatic stop ceiling.
+- Request `6` fleets per steady wave and `10` every sixth wave. Measure actual overlap separately. For higher batches use the [sustained trials](reliability.md#sustained-trials).
+- Tail at least `50%` of turns live over SSE. Check the owner-confirmed cumulative cap before each batch and during the run. Stop new admissions before exhausting it.
 - **Mandatory ≥50% durable-task + mixed-tool workload matrix:**
   - **50% Durable-task fleets (50 fleets):**
     - `20` fleets (`dt-compute-ckpt`): `task_start` + multi-file `4–16` KB file generation + checkpoint save/restore verification.
@@ -104,7 +113,7 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
   - PostgreSQL connection pool saturation (`waiting == 0`), lock waits, and slow queries.
   - Core NATS `/readyz` queue health (`100%` HTTP 200), thread-wake latency, and SSE live-tail continuity (no dropped live frames without catching-up recovery).
   - Error rates (`0` HTTP `5xx`, `0` unexplained Loki `ERROR`s, `UZ-RUN-*`, stale fences, heartbeat drops) and p50/p95/p99 latency drift (`< 25%` early vs late).
-  - Record every created soak `fleet_id`, API key, and temporary secret at creation time for guaranteed cleanup.
+  - Record each created fleet ID, API key ID and secret name at creation. Keep credential values out of the ledger.
 
 ---
 
@@ -128,13 +137,15 @@ Run after [aft-env](../aft-env/SKILL.md) has primed the target environment and a
 - **Audit next morning (full 24-hour cycle):**
   - Fire latency vs. scheduled wall-clock time (`Asia/Kolkata` and `UTC` both verified).
   - Zero missed fires, zero duplicate fires, zero fires from cancelled schedules.
+  - Compare a one-shot reminder with an explicitly requested follow-up. Correlate create calls and fire IDs using the [timer checks](reliability.md#timers-processes-and-transfers).
   - Clean cold-sandbox notice handling on unparked scheduled fires so the fleet does not invent missing files. Verify clean turn history and runner recovery after any transient fault.
 
 ---
 
 ## Track G — Subagents & Background Tasks Live Matrix
 
-Run live in `$WORKSPACE` and verify both web UI activity traces and backend receipts:
+Run live in `$WORKSPACE`. Verify UI activity and backend receipts for every case.
+Use the [tool coverage matrix](reliability.md#tool-coverage-and-evidence) to distinguish tools advertised, invoked and verified end to end.
 
 1. **G.1 Fan-out / fan-in subagents:** Spawn three parallel subagents from one parent fleet: two from prompts alone, one from a saved role. Synthesize findings. Confirm the parent waits cleanly, children stop, UI streams outputs, and costs roll up.
 2. **G.2 Subagent workspace isolation:** Keep a hosted Model Context Protocol (MCP) server connected in the organization. Keep a connected repo and a host-bound `custom_secret` in `$WORKSPACE`.
@@ -217,14 +228,17 @@ Capture the turn ID, the read-only tool list and the refusal. Never capture a to
 1. **UI truth audit via `aft-ui-audit`:** Run [aft-ui-audit](../aft-ui-audit/SKILL.md) against `https://app-dev.agentsfleet.net/w/<WORKSPACE_ID>/fleets` (and inspect live recorded turns):
    - Recovered tool failures show a neutral or green summary with warm amber detail (never red failure).
    - Unresolved terminal failures stay red; pending approvals, questions, and cancellations use warm amber; waiting turns never say "Completed.".
-   - Billing page reflects every track's exact cost delta.
+   - Reconcile the billing page with the tenant ledger and scoped run charges.
+   - Check the sidebar’s **Load more** label, hover, keyboard focus and shared spinner. Verify one request per click, stable selection, no skipped or duplicated fleets, and a retry after an error.
 2. **Canary & side-effect sweep:** Search Notion, PR commits/comments, PostHog events/replays, Loki logs, and Slack for `CANARY_VAULT`, `CANARY_DOC`, and `CANARY_PII`. Expect zero hits outside planted sources and exact-once destination counts.
 3. **Daemon & runner health:** Zero unexpected HTTP `5xx` responses or unexplained `ERROR` spikes in Loki over the full window.
 
 ## Cleanup (always, including on failure)
 
-1. Delete only the `fleet_id`s recorded in this run's ledger (`agentsfleet fleet delete <fleet_id>`).
-2. Delete `aft-readiness-canary`, any remaining `posthog-api`, and every Track E.2 soak secret and API key across `$WORKSPACE` and `$SOAK_WORKSPACE_B`.
+Preserve any fleet under a human hold or an explicit no-cleanup instruction. List each retained ID and disposition. Report outstanding cleanup until verified.
+
+1. Recheck the workspace and each authorized fleet ID in this run’s ledger. Deletion removes access to the fleet and its work. Save redacted evidence before running `bun "$AFT_CLI" fleet delete <FLEET_ID>`.
+2. Remove only temporary secrets and API keys this run created. Check their recorded IDs and ownership before removal. Verify their absence afterward.
 3. Leave integrations, MCP servers, the Notion ledger, and Track I's unmerged PR open for review. Delete `aft-readiness/<run>` only after the owner closes the PR.
 4. Remove `$AGENTSFLEET_STATE_DIR` and temporary scratch files outside the repo.
 
@@ -234,7 +248,8 @@ Write to the live Notion ledger and present directly in chat:
 
 ```text
 AFT-READINESS <ENV> <commit> · <start MMM DD, YYYY: HH:MM AM/PM IST (HH:MM AM/PM UTC)> → <end ...>
-Spend: <start balance> → <end balance> (delta <amount>)
+Spend: <opening balance> + <verified grants> − <closing balance> = <aggregate> of <cap>
+Capacity by workload: <tested overlap and duration> · <recommended batch or unverified> · <first failures>
 Verdict: GO | NO-GO (<blocking P0 IDs>)
 
 Track  First-Attempt Friction           Steered Outcome  Evidence (Run/Turn/URL/Receipt)
@@ -251,9 +266,12 @@ Verification Ledger:
   P0 (Launch Blockers):   <id · repro · evidence · owner action>
   P1 (Fix Before GA):     <id · repro · evidence · owner action>
   P2 (Post-Launch Polish): <id · repro · evidence · owner action>
+  P3 (Optional backlog):   <id · repro · evidence · owner action>
 
 Pending Owner Observations: <Slack posts, fleet-driven PostHog audit confirmation, open PR review>
 ```
+
+Attach the [per-workload capacity table and issue checklist](reliability.md#reporting). Distinguish the original result, an intervention, and a clean retest on a new build.
 
 Write `NOT RUN` with its reason for any track or numbered case that did not run. Never record it as `PASS`.
 
