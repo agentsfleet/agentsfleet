@@ -41,3 +41,26 @@ pub(super) async fn check_reused_connection(
     let old = Runs::new(database.clone(), bus.clone(), Entropy::new()).for_connection(first);
     assert!(old.select(runner, &[]).await.expect("old claim").is_none());
 }
+
+pub(super) async fn check_empty_pass(
+    connection: &mut super::RunnerConnection,
+    database: &afd_db::Db,
+    turn: &af_core::id::Uuid7,
+    next: i64,
+) {
+    // The outstanding assignment consumed the last credit. Losing a writer
+    // during an empty pass must leave that already delivered attempt alone.
+    connection
+        .assign_without_writers()
+        .await
+        .expect("no credit");
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM loops.runs WHERE turn_id = $1 AND fencing_token = $2 AND settled_at IS NULL",
+    )
+    .bind(turn)
+    .bind(next)
+    .fetch_one(&mut *database.acquire().await.expect("pool"))
+    .await
+    .expect("worker still owns the handed-off run");
+    assert_eq!(remaining, 1);
+}

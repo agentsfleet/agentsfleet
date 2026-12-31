@@ -218,3 +218,7 @@ fn encode_assignment(
         unsent,
     })
 }
+
+#[cfg(all(test, feature = "test-util"))]
+#[path = "test_integration_handoff.rs"]
+mod test_integration_handoff;

@@ -128,16 +128,17 @@ impl Running {
     /// Ordinary heartbeats still report queued frames on their live stream.
     pub(crate) fn reconnecting(&self) -> Vec<Uuid7> {
         let state = self.state.lock();
-        for id in &state.queued {
-            if let Some(stop) = state.runs.get(id) {
-                stop.cancel();
-            }
-        }
         state
             .runs
-            .keys()
-            .filter(|id| !state.queued.contains(*id))
-            .cloned()
+            .iter()
+            .filter_map(|(id, stop)| {
+                if state.queued.contains(id) {
+                    stop.cancel();
+                    None
+                } else {
+                    Some(id.clone())
+                }
+            })
             .collect()
     }
 

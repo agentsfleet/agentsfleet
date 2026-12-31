@@ -75,6 +75,34 @@ async fn assign(rig: &Rig, id: &str, fleet: &str) -> TestResult<Assigned> {
     })
 }
 
+// Value: protects=the live session fixture observes only work a worker owns;
+// fails_when=an obsolete queued frame survives a reconnect or holds a slot;
+// seam=worker registration and the session's assignment receiver.
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn session_skips_an_abandoned_frame_and_claims_the_live_one() -> TestResult {
+    use crate::test_util::Session;
+    let rig = rig();
+    let running = &rig.lessee.plane.stream.running;
+    let (send, mut receive) = mpsc::unbounded_channel();
+    send.send(assign(&rig, FIRST, FLEET_ID).await?)?;
+    assert!(running.reconnecting().is_empty());
+    send.send(assign(&rig, SECOND, OTHER_FLEET).await?)?;
+    drop(send);
+    let live = Session::receive(&mut receive).await?;
+    let second = Uuid7::parse(SECOND)?;
+    assert_eq!(live.registration.run, second);
+    assert_eq!(running.snapshot(), vec![second.clone()]);
+    assert_eq!(running.reconnecting(), vec![second]);
+    let closed = Session::receive(&mut receive).await;
+    assert!(
+        closed.is_err_and(|error| error.code() == af_core::error_code::RUN_STREAM_DISCONNECTED)
+    );
+    drop(live);
+    assert!(running.snapshot().is_empty());
+    Ok(())
+}
+
 async fn until(count: &AtomicUsize, minimum: usize) {
     bounded("worker execution", async {
         while count.load(Ordering::SeqCst) < minimum {

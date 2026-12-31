@@ -4,10 +4,30 @@
 use std::sync::Arc;
 
 use af_crypto::{entropy::Entropy, secret::Kek};
+#[cfg(feature = "test-util")]
+use af_wire::runner::{AssignedPolicy, NetworkPolicy, RegisterRequest, SandboxTier};
 use afd_credential::credential::{Broker, Vendors, platform::Platform};
 use afd_fleet::run::{RunService, Runs};
 
 use crate::{FrameCeilings, Gateway, GatewayDependencies, RecoverySettings};
+
+/// An independent single-worker host for connection tests.
+#[cfg(feature = "test-util")]
+pub(crate) fn registration() -> RegisterRequest<'static> {
+    RegisterRequest {
+        // A host of its own: the platform registers each host once.
+        host_id: format!("gateway-registration-{}.test", afd_db::test_util::mint_id()).into(),
+        labels: Vec::new(),
+        assigned_policy: AssignedPolicy {
+            durable_tasks_enabled: true,
+            decision_model_id: None,
+            sandbox_tier: SandboxTier::Firecracker,
+            network_policy: NetworkPolicy::AllowAll,
+            registry_allowlist: Vec::new(),
+            worker_count: 1,
+        },
+    }
+}
 
 /// The key every sealed fixture value uses; no test reads anything it seals.
 const KEY: [u8; 32] = [0x11; 32];

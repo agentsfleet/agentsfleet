@@ -275,6 +275,7 @@ async fn test_integration_undelivered_assignment_releases_run_back_to_queue() {
             .expect("retry");
     assert_eq!(again, turn);
     assert!(next > fence);
+    opening::check_empty_pass(&mut conn2, &database, &turn, next).await;
     conn2.close().await;
     cleanup.finish().await.expect("cleanup rows");
     lane.cleanup().await;
