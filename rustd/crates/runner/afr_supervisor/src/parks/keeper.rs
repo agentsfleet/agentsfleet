@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinSet;
 
-use super::{ParkKey, Release, Request, Stowed, Taken};
+use super::{ListedPark, ParkKey, Release, Request, Stowed, Taken};
 
 /// The event a parked sandbox is logged under.
 const EVENT_PARKED: &str = "sandbox_parked";
@@ -26,6 +26,8 @@ struct Entry {
     key: ParkKey,
     /// The run that parked it, which alone may end it as superseded.
     run: Uuid7,
+    /// The report settled, so a new heartbeat may release this park.
+    settled: bool,
     sandbox: Box<dyn Parked>,
     since: Timestamp,
     until: Timestamp,
@@ -87,13 +89,15 @@ impl Keeper {
                         // Parked for a run that stopped waiting: no report will
                         // name the park, so it is superseded now, not at its
                         // lapse.
-                        Err(Stowed::Parked(_)) => self.release(&fleet, Release::Superseded),
+                        Err(Stowed::Parked(_)) => self.release(&fleet, None, Release::Superseded),
                         Ok(()) | Err(Stowed::Gone) => {}
                     }
                 }
-                Request::Release { fleet, reason } => self.release(&fleet, reason),
+                Request::Release { fleet, run, reason } => {
+                    self.release(&fleet, run.as_ref(), reason);
+                }
                 Request::Supersede { run } => self.supersede(&run),
-                Request::Accepted { run, until } => self.accept(&run, until),
+                Request::Settled { run, until } => self.settled(&run, until),
                 Request::Occupy { occupant } => {
                     self.busy.insert(occupant.run, occupant.fleet);
                     self.cap(self.room(), Release::Saturated);
@@ -106,9 +110,12 @@ impl Keeper {
                     self.workers = workers;
                     self.cap(self.room(), Release::Capped);
                 }
-                Request::Fleets { reply } => {
-                    let fleets = self.parked.iter().map(|entry| entry.key.fleet.clone());
-                    let _unasked = reply.send(fleets.collect());
+                Request::Snapshot { reply } => {
+                    let listed = self.parked.iter().map(|entry| ListedPark {
+                        fleet: entry.key.fleet.clone(),
+                        settled_run: entry.settled.then(|| entry.run.clone()),
+                    });
+                    let _unasked = reply.send(listed.collect());
                 }
                 Request::Close => self.close(),
                 Request::Shutdown { done } => {
@@ -176,6 +183,7 @@ impl Keeper {
         self.parked.push(Entry {
             key,
             run,
+            settled: false,
             sandbox,
             since,
             until,
@@ -189,8 +197,10 @@ impl Keeper {
             .saturating_sub(1)
     }
 
-    fn release(&mut self, fleet: &Uuid7, reason: Release) {
-        if let Some(at) = self.position(fleet) {
+    fn release(&mut self, fleet: &Uuid7, run: Option<&Uuid7>, reason: Release) {
+        if let Some(at) = self.parked.iter().position(|entry| {
+            entry.key.fleet == *fleet && run.is_none_or(|owner| entry.run == *owner)
+        }) {
             let entry = self.parked.remove(at);
             self.retire(entry, reason);
         }
@@ -205,11 +215,10 @@ impl Keeper {
         }
     }
 
-    fn accept(&mut self, run: &Uuid7, until: Timestamp) {
-        if let Some(entry) = self.parked.iter_mut().find(|entry| entry.run == *run)
-            && until < entry.until
-        {
-            entry.until = until;
+    fn settled(&mut self, run: &Uuid7, until: Timestamp) {
+        if let Some(entry) = self.parked.iter_mut().find(|entry| entry.run == *run) {
+            entry.settled = true;
+            entry.until = entry.until.min(until);
         }
         self.expire();
     }
@@ -256,6 +265,25 @@ impl Keeper {
     }
 
     fn retire(&mut self, entry: Entry, reason: Release) {
+        let run_id = entry.run.as_str();
+        let fleet_id = entry.key.fleet.as_str();
+        let workers = self.workers;
+        let busy = self.busy.len();
+        let parked = self.parked.len();
+        let settled = entry.settled;
+        let outcome = reason.outcome();
+        let reason_name = outcome.as_str();
+        let event = "sandbox_park_retired";
+        tracing::info!(
+            run_id,
+            fleet_id,
+            workers,
+            busy,
+            parked,
+            settled,
+            reason = reason_name,
+            event
+        );
         self.destroy(&entry.key.fleet, entry.sandbox, reason);
     }
 

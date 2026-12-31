@@ -5,7 +5,7 @@
 Review the Fleet Conversation UI, `docs/human_app.html` and `.agents/skills/aft-ui-audit/` read-only. The reference is the page as it is in your checkout. Do not modify the application, reference HTML, or source fixtures to make comparisons pass.
 
 1. Run the skill tests, typecheck, and `--inventory`. Confirm that it reports no issue: every recorded example is reachable, and every shipped tool has one. Open the page and check the fleets it lists against the sidebar.
-2. Run `--local --workflows` across dark and light themes at `1440×900`, `390×844`, and `320×844`, plus `--local --width 375`. This covers the 8-cell AI app setup and OAuth consent matrix plus 69 offline Playwright specs. Inspect actual screenshots and JSON results.
+2. Run `--local --workflows` across dark and light themes at `1440×900`, `390×844`, and `320×844`, plus `--local --width 375`. This covers the 8-cell AI app setup and OAuth consent matrix plus 70 offline Playwright specs. Inspect actual screenshots and JSON results.
 3. Verify the three-tier error model:
    - **Tier 1 (self-corrected):** Processed turns and later successful same-tool calls clear red styling across tool groups. Collapsed headlines stay neutral or successful with crisp checkmarks; drawers show warm amber details.
    - **Tier 2 (needs attention):** Pending statuses, cancellations, and nonfatal refusals use warm amber (the page's `--attention` color). Check that question and approval prompts stay neutral.

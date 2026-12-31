@@ -36,6 +36,7 @@ use afd_bus::Handle;
 use afd_db::Db;
 use afd_turns::Turns;
 use jiff_sqlx::ToSqlx as _;
+use sqlx::Acquire as _;
 
 pub use self::row::{Cursor, Filter, GateRow, Resolution, Resolved};
 
@@ -91,6 +92,13 @@ impl Inbox {
         limit: i64,
     ) -> Result<Vec<GateRow>> {
         let mut connection = self.database.acquire().await?;
+        // SQLx synchronizes after parsing the unnamed statement, before
+        // binding it. In transaction pooling those two requests can otherwise
+        // reach different backends. Keep this page on a single backend.
+        let mut tx = connection
+            .begin()
+            .await
+            .map_err(error::query(CONTEXT_PAGE))?;
         let rows = sqlx::query_as::<_, StoredGate>(sql::SELECT_GATE_PAGE)
             // Planned with its values on every call. A cached statement settles on one plan
             // for every filter once an early page is costly, and that plan reads the
@@ -107,9 +115,10 @@ impl Inbox {
             .bind(cursor.map(|at| at.created_at.to_sqlx()))
             .bind(cursor.map(|at| at.gate_id))
             .bind(limit)
-            .fetch_all(&mut *connection)
+            .fetch_all(&mut *tx)
             .await
             .map_err(error::query(CONTEXT_PAGE))?;
+        tx.commit().await.map_err(error::query(CONTEXT_PAGE))?;
 
         Ok(rows.into_iter().map(GateRow::from).collect())
     }

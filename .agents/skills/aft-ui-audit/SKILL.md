@@ -53,7 +53,7 @@ bun "$audit" --local --workflows
 
 Default matrix: dark and light Chromium at `1440×900`, `390×844`, and `320×844` (UTC, `en-US`, scale 1, reduced motion). Use `--width 375` for the narrow approval view. In `--local` mode, core checks natively cover AI app setup and OAuth consent (device and callback) across `{dark, light} × {1440, 390, 375, 320}` when both `--local` and `--local --width 375` run.
 
-Pass `--motion` for live animations while still screenshots keep animations disabled. Run `bun .agents/skills/aft-ui-audit/scripts/workflows.ts --local` to run all **69** offline basic-app Playwright specs (`ui/packages/app/tests/e2e/`).
+Pass `--motion` for live animations while still screenshots keep animations disabled. Run `bun .agents/skills/aft-ui-audit/scripts/workflows.ts --local` to run all **70** offline basic-app Playwright specs (`ui/packages/app/tests/e2e/`).
 
 Seven top-level specs stay excluded from offline `SPECS`. The 6 Next.js-server smoke specs (`a11y`, `auth-theme`, `dashboard-smoke`, `mobile-dashboard`, `smoke`, `wake-pulse`) run in Continuous Integration (CI) `dry-app`. Deployed-dev `qa` calls `make dry-app-smoke` and runs only `smoke.spec.ts`.
 
@@ -63,7 +63,7 @@ Linux CI `dry-app` also runs `models-team-parity.spec.ts` because it checks Linu
 
 | Layer | Command / workflow | What it owns |
 | --- | --- | --- |
-| `aft-ui-audit` offline | `audit.test.ts`, `tsrs`, `--inventory`, `--local --workflows`, `--local --width 375` | Reference parity (`docs/human_app.html`), shipped-tool & private-memory coverage, 3-tier errors, `FleetMarkdown.tsx`, chrome/shortcuts/usage, AI app setup & OAuth consent across `{dark, light} × {1440, 390, 375, 320}`, 69 offline Playwright basic-app specs |
+| `aft-ui-audit` offline | `audit.test.ts`, `tsrs`, `--inventory`, `--local --workflows`, `--local --width 375` | Reference parity (`docs/human_app.html`), shipped-tool & private-memory coverage, 3-tier errors, `FleetMarkdown.tsx`, chrome/shortcuts/usage, AI app setup & OAuth consent across `{dark, light} × {1440, 390, 375, 320}`, 70 offline Playwright basic-app specs |
 | `deploy-dev.yml` → `deploy-dev-acceptance.yml` | `qa` (`make dry-app-smoke`), `acceptance-e2e` (`ACCEPTANCE_SCOPE=post-deploy`), `acceptance-cli` | Hosted dev smoke (`smoke.spec.ts` only), Clerk authentication & post-deploy browser journeys, command-line interface (CLI) login handshake & lifecycle |
 | `aft-ui-audit` live read-only | `--workspace <ID>` + `AFT_UI_AUDIT_STORAGE_STATE` (optional `--map`) | Read-only (`GET`/`HEAD` only, WebSockets blocked) verification of a real dev workspace: basic landing smoke and recorded turn checks |
 | `aft-readiness` | [aft-readiness](../aft-readiness/SKILL.md) (Tracks E–J) | Live production-readiness verification: durable goals, multi-hour soak, PostHog, 24-hour scheduler, subagents, live Slack/Notion/GitHub/Linear/Jira integrations, Chief-of-Staff PR, Track J Client ID Metadata Document (CIMD) AI apps |
@@ -144,7 +144,7 @@ Before starting `aft-readiness`, complete this Pre-Readiness Gate checklist:
 
 1. `deploy-dev.yml` is `success` on the exact `origin/main` SHA through `qa`, `acceptance-e2e`, and `acceptance-cli`.
 2. `bun test ./.agents/skills/aft-ui-audit/scripts/audit.test.ts`, `bun run --bun tsrs --project .agents/skills/aft-ui-audit/tsconfig.json --noEmit`, and `--inventory` all exit `0` with `issues: []`.
-3. `--local --workflows` (69 offline basic-app specs) and `--local --width 375` both report `FAIL: 0`, `issues: []`, and `24/24` passing core checks across `ai-app-setup`, `oauth-consent-device`, and `oauth-consent-callback`.
+3. `--local --workflows` (70 offline basic-app specs) and `--local --width 375` both report `FAIL: 0`, `issues: []`, and `24/24` passing core checks across `ai-app-setup`, `oauth-consent-device`, and `oauth-consent-callback`.
 4. Read-only live dev smoke completes with `FAIL: 0` (or is explicitly recorded as `BLOCKED` awaiting owner sign-in, which holds `Verdict` at `HOLD`).
 
 Emit this handoff block when handing off to an agent running `aft-readiness`, filling values from `git rev-parse origin/main`, `gh run view`, `summary.json`, and `workflow-evidence/tests.json`:

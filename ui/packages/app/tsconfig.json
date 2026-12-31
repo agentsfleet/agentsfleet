@@ -24,6 +24,7 @@
       }
     ],
     "paths": {
+      "@fleet-fixtures/*": ["../../../tests/fixtures/fleets/*"],
       "@/*": [
         "./*"
       ]

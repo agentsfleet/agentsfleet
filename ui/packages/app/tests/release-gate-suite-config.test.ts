@@ -12,6 +12,7 @@ const PREFLIGHT_PROJECT = "preflight";
 const JOURNEYS_PROJECT = "journeys";
 const SCOPE_KNOB = "AGENTSFLEET_ACCEPTANCE_SCOPE";
 const JOURNEY_SPECS = "**/journeys/*.spec.ts";
+const HANDOFF_SPEC = "**/workspace-handoff.spec.ts";
 const DEPLOYED_ONLY_SPECS = ["**/journeys/envoy.spec.ts"];
 
 interface ProjectShape {
@@ -69,9 +70,10 @@ describe("acceptance scopes", () => {
     vi.resetModules();
   });
 
-  it("should run only the prime journeys in the post-deploy scope, the deployed connectors journey included", async () => {
+  it("selects exactly the prime journeys and the paired workspace handoff after deployment", async () => {
     const journeys = await journeysUnder("post-deploy");
-    expect(journeys.testMatch).toBe(JOURNEY_SPECS);
+    expect(journeys.testMatch).toEqual([JOURNEY_SPECS, HANDOFF_SPEC]);
+    expect(journeys.testIgnore).not.toContain(HANDOFF_SPEC);
     for (const spec of DEPLOYED_ONLY_SPECS) expect(journeys.testIgnore).not.toContain(spec);
   });
 
@@ -89,6 +91,7 @@ describe("acceptance scopes", () => {
   it("should run every journey in the full scope except the deployed connectors journey a local stack cannot wake", async () => {
     const journeys = await journeysUnder("full");
     expect(journeys.testMatch).toBeUndefined();
+    expect(journeys.testIgnore).not.toContain(HANDOFF_SPEC);
     for (const spec of DEPLOYED_ONLY_SPECS) expect(journeys.testIgnore).toContain(spec);
   });
 

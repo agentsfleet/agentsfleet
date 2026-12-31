@@ -165,6 +165,7 @@ test("includes offline basic-app workflows while excluding acceptance and server
     "approval-recovery",
     "brand-colors",
     "creation-dialogs",
+    "fleet-pagination",
     "human-app-navigation",
     "mcp-servers-apps",
     "new-fleet",

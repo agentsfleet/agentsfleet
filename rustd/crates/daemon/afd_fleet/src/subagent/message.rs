@@ -66,7 +66,7 @@ impl Runs {
     /// matching armed timers and waking the recipient if idle.
     ///
     /// # Errors
-    /// Refuses stale fences (`409`), unknown or cross-workspace recipients
+    /// Refuses self-delivery (`400`), stale fences (`409`), unknown or cross-workspace recipients
     /// (`404`), cancelled targets (`409`), and datastore failures.
     pub async fn send_subagent_message(
         &self,
@@ -180,6 +180,11 @@ async fn resolve_and_lock_message_lanes(
         .map_err(query(CONTEXT_MESSAGE))?;
     if !guard.holds(tx).await.map_err(query(CONTEXT_MESSAGE))? {
         return Err(stale_fence());
+    }
+    // Self-delivery masquerades as a peer wake and can keep a paid turn
+    // answering itself forever. Reject it before minting a turn or touching timers.
+    if recipient_lane_id == &standing.lane_id {
+        return Err(SubagentRefusal::SelfMessage.into());
     }
     let sender_lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
         .bind(&standing.lane_id)

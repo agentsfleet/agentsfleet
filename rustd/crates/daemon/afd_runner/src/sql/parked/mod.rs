@@ -8,7 +8,8 @@
 ///
 /// Clears every park `$1` holds that `$2` leaves out (unless written inside
 /// `$3` and `$4` is false), and answers the fleets in `$2` that `$1` should
-/// release (any that is not both active under `$5` and parked on `$1`).
+/// release. An active fleet keeps its park on `$1` through the handoff to a
+/// live chat run on that runner, even after issuance consumes the park row.
 ///
 /// A runner lists every fleet it parks a sandbox for on each beat, so a fleet
 /// missing from `$2` is parked nowhere, and deleting its `runner.parks` row
@@ -24,5 +25,6 @@
 /// always executes a data-modifying CTE to completion even when `$2` is empty.
 ///
 /// `$1` runner, `$2` listed fleet ids, `$3` the heartbeat interval, `$4`
-/// whether the list is final (`closing`), `$5` the active fleet status.
+/// whether the list is final (`closing`), `$5` the active fleet status,
+/// `$6` the active run status.
 pub const RECONCILE_PARKS: &str = include_str!("reconcile_parks.sql");

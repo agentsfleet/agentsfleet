@@ -11,14 +11,15 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use af_core::id::Uuid7;
+use af_core::{clock, id::Uuid7};
+use afd_runner::capacity::authority::Decision;
 use afd_runner::timing::{RUN_TTL, RUNNER_OFFLINE_AFTER, SANDBOX_PARK_IDLE};
 
 use af_observability::test_util::Capture;
 use afd_fleet::run::{Acquired, Billed, Kind, Runs};
 use jiff::Timestamp;
 
-use super::{live, park};
+use super::{beat, beats_at, live, park, thread};
 use crate::rows::{LAPSE, Row};
 use crate::seed::{self, MODEL, POSTURE, PROVIDER, Seeded, seeded, seeded_parts};
 use crate::support::Fixtures;
@@ -87,6 +88,145 @@ async fn runs_at(runs: &Runs, seeded: &Seeded<1>, now: Timestamp) -> Acquired {
         .expect("the run row is written")
         .expect("the assignment is still held");
     acquired
+}
+
+/// Issuance clears the database park before the worker takes the sandbox.
+/// A beat during that handoff must preserve it on the assigned runner alone.
+#[tokio::test]
+async fn a_beat_preserves_the_park_during_transfer_to_its_next_run() {
+    let fixtures = Fixtures::create().await;
+    let seeded = parked(&fixtures).await;
+    let [keeper] = &seeded.runners;
+    let (other_fleet, _, _, [other]) = seeded_parts::<1>(&fixtures).await;
+    live(&fixtures, &other).await;
+    let now = fixtures.enrolled_at();
+    let fresh = runs_at(&fixtures.runs(), &seeded, now).await;
+    assert!(fresh.resume_park);
+    assert!(thread(&fixtures, &seeded.fleet).await.0.is_none());
+
+    let listed = [seeded.fleet.as_str(), other_fleet.as_str()];
+    let reply = beats_at(&fixtures, keeper, &beat(&listed), now).await;
+    assert_eq!(reply.release_parked, [other_fleet.as_str()]);
+    let elsewhere = beats_at(&fixtures, &other, &beat(&[seeded.fleet.as_str()]), now).await;
+    assert_eq!(elsewhere.release_parked, [seeded.fleet.as_str()]);
+    fixtures.cleanup().await;
+}
+
+/// A handoff requires the current active run, fence and unexpired lease.
+#[tokio::test]
+async fn a_beat_releases_an_expired_or_superseded_handoff() {
+    for (change, status) in [
+        (
+            "UPDATE loops.runs SET run_expires_at = statement_timestamp() WHERE thread_id = $1",
+            None,
+        ),
+        (
+            "UPDATE loops.threads SET fencing_token = fencing_token + 1 WHERE id = $1",
+            None,
+        ),
+        (
+            "UPDATE loops.threads SET active_run_id = NULL WHERE id = $1",
+            None,
+        ),
+        (
+            "UPDATE loops.runs SET status = $2 WHERE thread_id = $1",
+            Some(afd_state::sql::RUN_STATUS_EXPIRED),
+        ),
+    ] {
+        let fixtures = Fixtures::create_isolated().await;
+        let seeded = parked(&fixtures).await;
+        let [keeper] = &seeded.runners;
+        let now = fixtures.enrolled_at();
+        let fresh = runs_at(&fixtures.runs(), &seeded, now).await;
+        assert!(fresh.resume_park);
+        let mut update = sqlx::query(change).bind(&seeded.fleet);
+        if let Some(status) = status {
+            update = update.bind(status);
+        }
+        let changed = update
+            .execute(
+                &mut *fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("a fixture connection"),
+            )
+            .await
+            .expect("expire the handoff");
+        assert_eq!(changed.rows_affected(), 1);
+        let reply = beats_at(&fixtures, keeper, &beat(&[seeded.fleet.as_str()]), now).await;
+        assert_eq!(reply.release_parked, [seeded.fleet.as_str()]);
+        fixtures.cleanup().await;
+    }
+}
+
+async fn age_connected_run(fixtures: &Fixtures, fleet: &Uuid7) {
+    let mut connection = fixtures
+        .database
+        .acquire()
+        .await
+        .expect("fixture connection");
+    let aged = sqlx::query(
+        "UPDATE loops.runs SET run_expires_at = statement_timestamp() WHERE thread_id = $1",
+    )
+    .bind(fleet)
+    .execute(&mut *connection)
+    .await
+    .expect("age connected run");
+    assert_eq!(aged.rows_affected(), 1);
+}
+
+/// The stream's own deadline controls a connected handoff.
+#[tokio::test]
+async fn a_connected_handoff_ends_on_close_or_heartbeat_expiry() {
+    for change in [
+        "UPDATE runner.connections SET closed_at = statement_timestamp() WHERE id = $1",
+        "UPDATE runner.connections SET heartbeat_expires_at = statement_timestamp() WHERE id = $1",
+    ] {
+        // Isolate deliberately expired connections from the global host sweep.
+        let fixtures = Fixtures::create_isolated().await;
+        let seeded = parked(&fixtures).await;
+        let [keeper] = &seeded.runners;
+        let runners = fixtures.runners();
+        let token = runners
+            .platform()
+            .rotate_token(keeper, "park-handoff", clock::now())
+            .await
+            .expect("rotate the test runner token");
+        let Decision::Allowed(owner) = runners
+            .acquire_connection(keeper, token.digest().clone(), None, clock::now())
+            .await
+            .expect("connect the runner")
+        else {
+            unreachable!("the new token acquires a connection");
+        };
+        let connection = owner.connection().clone();
+        let runs = fixtures.runs().for_connection(owner);
+        let now = fixtures.enrolled_at();
+        let fresh = runs_at(&runs, &seeded, now).await;
+        assert!(fresh.resume_park);
+        // Only the connection renews after issue. An elapsed run deadline
+        // must not end a connected handoff while the connection stays live.
+        age_connected_run(&fixtures, &seeded.fleet).await;
+        let listed = [seeded.fleet.as_str()];
+        let held = beats_at(&fixtures, keeper, &beat(&listed), now).await;
+        assert!(held.release_parked.is_empty(), "{held:?}");
+        let changed = sqlx::query(change)
+            .bind(&connection)
+            .execute(
+                &mut *fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("a fixture connection"),
+            )
+            .await
+            .expect("end connection authority");
+        assert_eq!(changed.rows_affected(), 1);
+        let released = beats_at(&fixtures, keeper, &beat(&listed), now).await;
+        assert_eq!(released.release_parked, listed);
+        fixtures.cleanup().await;
+    }
 }
 
 /// The keeper's fresh event resumes its live park, and counts as the

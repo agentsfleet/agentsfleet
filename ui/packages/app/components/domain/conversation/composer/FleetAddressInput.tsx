@@ -2,10 +2,11 @@
 
 import type { ChangeEvent, KeyboardEvent, RefObject } from "react";
 import type { NativeFleetSummary } from "@/lib/api/fleet-detail";
+import { LoadMoreFleets } from "@/components/shared/LoadMoreFleets";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useAui, useAuiState } from "@assistant-ui/react";
-import { Button, DashboardPanel, SectionLabel, SuggestionList } from "@agentsfleet/design-system";
+import { DashboardPanel, SectionLabel, SuggestionList } from "@agentsfleet/design-system";
 import { ChatComposerInput } from "@/components/domain/shared/chat/ChatComposerFrame";
 import { FleetListSchema } from "@/lib/api/fleet-detail";
 import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
@@ -96,7 +97,7 @@ function useFleetAddress({inputRef, disabled}: Props, inline: boolean, workspace
   function change(event: ChangeEvent<HTMLTextAreaElement>) {
     trackCaret(event.currentTarget); setIndex(0); setDismissed(null);
   }
-  return {open, page, choices, selected, collection, searching, goOn, choose, keyDown, change, focus(value: boolean) { setFocused(value); if (!value) setDismissed(null); }, caret: trackCaret};
+  return {open, inputRef, page, choices, selected, collection, searching, goOn, choose, keyDown, change, focus(value: boolean) { setFocused(value); if (!value) setDismissed(null); }, caret: trackCaret};
 }
 
 function handleAddressKey(event: KeyboardEvent<HTMLDivElement>, controls: KeyControls) {
@@ -119,12 +120,17 @@ function PickerStatus({picker}: {picker: Picker}) {
   const {page, choices, collection, searching, goOn} = picker;
   const reading = !page.error && (page.loading || searching && page.more);
   // A failed later page goes on from there; a failed first page is read again.
-  const more = () => {if (page.more && searching) goOn(); else void collection?.load(!page.error);};
+  function more() {
+    // The busy button loses focus when disabled. Keep the picker open.
+    picker.inputRef.current?.focus({preventScroll: true});
+    if (page.more && searching) goOn();
+    else void collection?.load(page.more);
+  }
   return <>
       {reading || page.error || !choices.length ? <output data-chat-loading={reading} className="px-md py-sm text-label text-muted-foreground">
         {page.error ?? (reading ? (page.more ? "Searching more fleets…" : "Loading fleets…") : page.more ? "No active fleets on this page." : "No matching fleets.")}
       </output> : null}
-      {page.error || page.more && !searching ? <Button type="button" size="sm" variant="ghost" disabled={page.loading}
-        onClick={more}>{page.error ? "Retry" : "Load more fleets"}</Button> : null}
+      {page.error || page.more && !searching ? <LoadMoreFleets loading={page.loading}
+        retry={page.error ? "Retry" : undefined} onClick={more} /> : null}
   </>;
 }

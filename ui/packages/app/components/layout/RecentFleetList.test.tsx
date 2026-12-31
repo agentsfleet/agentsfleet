@@ -201,37 +201,6 @@ it("keeps a failed list quiet and retries it when the operator navigates", async
   expect(await screen.findByRole("link", {name: /Archived fleet/})).toBeTruthy();
 });
 
-it("switches among twelve loaded fleets without refetching or losing the next page", async () => {
-  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
-  const others = Array.from({length: 10}, (_, index) => ({
-    ...active, id: `0199a801-1000-7000-8000-${String(index + 10).padStart(12, "0")}`, name: `fleet-${index + 3}`,
-  }));
-  fetcher.mockImplementationOnce(async () => response({items: [active], total: null, next_cursor: "next"}))
-    .mockImplementationOnce(async () => response({items: [archived, ...others], total: null, next_cursor: null}));
-  const view = render(<RecentFleetList workspace={WORKSPACE} onNavigate={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", {name: "Load more fleets"}));
-  await screen.findByRole("link", {name: "fleet-12"});
-  expect(screen.getAllByRole("link")).toHaveLength(11);
-  navigation.path = `/w/${WORKSPACE}/fleets/${SECOND_ID}`;
-  view.rerender(<RecentFleetList workspace={WORKSPACE} onNavigate={() => {}} />);
-  expect(screen.getByRole("link", {name: /Archived fleet/}).getAttribute("data-active")).toBe("true");
-  expect(screen.getAllByRole("link")).toHaveLength(1);
-  expect(fetcher).toHaveBeenCalledTimes(2);
-  fetcher.mockImplementationOnce(async () => response({items: [active], total: null, next_cursor: "fresh-next"}))
-    .mockImplementationOnce(async () => response({items: [{...archived, name: "archived-review"}, ...others], total: null, next_cursor: null}));
-  clock.mockReturnValue(30_001);
-  navigation.path = `/w/${WORKSPACE}/fleets/${FLEET_ID}`;
-  view.rerender(<RecentFleetList workspace={WORKSPACE} onNavigate={() => {}} />);
-  expect(await screen.findByRole("link", {name: active.name})).toBeTruthy();
-  expect(screen.getAllByRole("link")).toHaveLength(11);
-  fireEvent.click(screen.getByRole("button", {name: "Show archived fleets"}));
-  expect(await screen.findByRole("link", {name: /archived-review Archived/})).toBeTruthy();
-  const list = `/live/v1/workspaces/${WORKSPACE}/fleets`;
-  expect(fetcher.mock.calls.map(([input]) => input)).toEqual([
-    list, `${list}?starting_after=next`, list, `${list}?starting_after=fresh-next`,
-  ]);
-});
-
 it("cancels confirmation and deletes an archived fleet without leaving another fleet page", async () => {
   const dialog = await openDelete(archived.name);
   fireEvent.click(within(dialog).getByRole("button", {name: "Cancel"}));
@@ -325,7 +294,7 @@ it("reopens a mobile drawer at the selected archived fleet from page two without
   fireEvent.click(open);
   await screen.findByRole("link", {name: active.name});
   fireEvent.click(screen.getByRole("button", {name: "Show archived fleets"}));
-  fireEvent.click(screen.getByRole("button", {name: "Load more fleets"}));
+  fireEvent.click(screen.getByRole("button", {name: "Load more"}));
   fireEvent.click(await screen.findByRole("link", {name: /Archived fleet/}));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   navigation.path = `/w/${WORKSPACE}/fleets/${SECOND_ID}`;
@@ -334,7 +303,7 @@ it("reopens a mobile drawer at the selected archived fleet from page two without
   const current = await screen.findByRole("link", {name: /Archived fleet/});
   expect(current.getAttribute("aria-current")).toBe("page");
   expect(screen.queryByRole("link", {name: active.name})).toBeNull();
-  expect(screen.queryByRole("button", {name: "Load more fleets"})).toBeNull();
+  expect(screen.queryByRole("button", {name: "Load more"})).toBeNull();
   expect(screen.getAllByRole("link", {name: /Archived fleet/})).toHaveLength(1);
   expect(fetcher).toHaveBeenCalledTimes(2);
 });

@@ -25,7 +25,7 @@ use crate::test_support::{self, Answer, FakeEngine, INTERVAL_MS, drain, json, pl
 
 /// The fleet whose sandbox the runner parks.
 pub(super) const FLEET: &str = "01890a5d-ac96-774b-bcce-b302099a80a1";
-const RUN: &str = "01890a5d-ac96-774b-bcce-b302099a80b1";
+pub(super) const RUN: &str = "01890a5d-ac96-774b-bcce-b302099a80b1";
 /// A round long enough that a beat inside it came early.
 pub(super) const TICK_MS: u32 = 3_600_000;
 /// The event every release is logged under.
@@ -86,12 +86,16 @@ pub(super) fn answer(
 pub(super) async fn with_parked(engine: &FakeEngine, workers: usize) -> Parks {
     let parks = Parks::start(Arc::new(FixedClock::at(jiff::Timestamp::UNIX_EPOCH)));
     parks.resize(workers);
-    let parked = park(&parks, engine).await;
-    assert!(
-        matches!(parked, crate::parks::Stowed::Parked(_)),
-        "parked: {parked:?}"
-    );
+    let until = park_until(&parks, engine).await.unwrap();
+    parks.settled(Uuid7::parse(RUN).unwrap(), until);
     parks
+}
+
+pub(super) async fn park_until(parks: &Parks, engine: &FakeEngine) -> Option<jiff::Timestamp> {
+    match park(parks, engine).await {
+        crate::parks::Stowed::Parked(until) => Some(until),
+        crate::parks::Stowed::Refused(_) | crate::parks::Stowed::Gone => None,
+    }
 }
 
 /// Parks a sandbox `engine` builds for [`FLEET`], and answers as `parks` did:
