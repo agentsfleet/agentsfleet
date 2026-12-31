@@ -29,7 +29,7 @@ test("every sidebar fleet: keyboard navigation, sections, walkthrough turns, and
 
 if (OPTIONS.mode === "fixtures") {
   if (!OPTIONS.skipCoreChecks) {
-    test("core audit checks: search web replay, 3-tier errors, markdown/progress, chrome/shortcuts/usage", async ({browser, chatProbe}) => {
+    test("core audit checks: search web replay, 3-tier errors, markdown/progress, chrome/shortcuts/usage, AI app setup, OAuth consent", async ({browser, chatProbe}) => {
       await runCoreChecks(browser, OPTIONS, emit, chatProbe);
     });
   }
