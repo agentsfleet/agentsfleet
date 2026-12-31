@@ -49,6 +49,11 @@ Use the same checks for a targeted post-deployment retest. Label its scope and k
 ## Pre-flight
 
 Before starting, verify the [release and budget evidence](reliability.md#release-and-budget-evidence).
+
+Match the [UI audit handoff](../aft-ui-audit/SKILL.md#pre-readiness-gate-parallel-handoff-to-aft-readiness) to the same commit and deployment.
+Record the offline results and the live read-only smoke result from a separate browser session.
+Carry a `HOLD` verdict and its reason forward until the audit reports `READY FOR AFT-READINESS` for that revision.
+
 For a continuation, reuse the run’s isolated, signed-in CLI state after confirming identity and endpoints. Keep the original spend ledger.
 
 1. **For a new run, isolate CLI state and confirm health:**
