@@ -4,7 +4,7 @@ import type { TurnRow } from "@/lib/api/turns";
 import type {Schedule} from "@/lib/api/schedule-types";
 import type {RunFigures} from "@/lib/turns/run-summary";
 import {cn} from "@agentsfleet/design-system";
-import { useFleetLists } from "../../fleet/FleetListsProvider";
+import { useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { nextFleetWakeup } from "@/lib/api/schedule-status";
 import { useOptionalFleetStreams } from "../stream/FleetStreamProvider";
