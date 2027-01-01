@@ -224,6 +224,36 @@ recovered AS (
       ON n.id = i.id
      AND n.durable_task_id = i.durable_task_id
 ),
+candidate_base AS MATERIALIZED (
+    SELECT
+        t.id,
+        t.fleet_id,
+        t.workspace_id,
+        t.title,
+        t.status,
+        t.generation,
+        t.target,
+        t.wait_state,
+        t.checkpoint_id,
+        t.created_at
+    FROM fleet.tasks AS t
+    WHERE EXISTS (SELECT 1 FROM current_source)
+      AND t.fleet_id = $1::uuid
+      AND t.workspace_id = $2::uuid
+      AND t.terminal_at IS NULL
+),
+candidate_last_answers AS (
+    SELECT DISTINCT ON (tr.durable_task_id)
+        tr.durable_task_id,
+        tr.answer_text
+    FROM loops.done_turns AS tr
+    WHERE EXISTS (SELECT 1 FROM candidate_base)
+      AND tr.fleet_id = $1::uuid
+      AND tr.workspace_id = $2::uuid
+      AND tr.durable_task_id = ANY(ARRAY(SELECT id FROM candidate_base))
+      AND tr.answer_text IS NOT NULL
+    ORDER BY tr.durable_task_id, tr.sequence DESC
+),
 candidates AS (
     SELECT
         row_number() OVER (ORDER BY t.created_at DESC, t.id DESC) AS ord,
@@ -244,7 +274,7 @@ candidates AS (
               AND rc.ready_at IS NOT NULL
               AND rc.abandoned_at IS NULL
         ) AS checkpoint_available
-    FROM fleet.tasks AS t
+    FROM candidate_base AS t
     LEFT JOIN LATERAL (
         SELECT e.commit_oid
         FROM fleet.task_commits AS e
@@ -255,20 +285,8 @@ candidates AS (
         ORDER BY e.ordinal DESC
         LIMIT 1
     ) AS pub ON true
-    LEFT JOIN LATERAL (
-        SELECT tr.answer_text
-        FROM loops.done_turns AS tr
-        WHERE tr.fleet_id = t.fleet_id
-          AND tr.workspace_id = t.workspace_id
-          AND tr.durable_task_id = t.id
-          AND tr.answer_text IS NOT NULL
-        ORDER BY tr.sequence DESC
-        LIMIT 1
-    ) AS last_turn ON true
-    WHERE EXISTS (SELECT 1 FROM current_source)
-      AND t.fleet_id = $1::uuid
-      AND t.workspace_id = $2::uuid
-      AND t.terminal_at IS NULL
+    LEFT JOIN candidate_last_answers AS last_turn
+      ON last_turn.durable_task_id = t.id
 ),
 chat_rows AS (
     SELECT
