@@ -1,7 +1,7 @@
+import type { Secret } from "@/lib/api/secrets";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Secret } from "@/lib/api/secrets";
 import { SECRET_KIND } from "@/lib/api/secrets-types";
 import { SecretActions } from "./secret-row-cells";
 

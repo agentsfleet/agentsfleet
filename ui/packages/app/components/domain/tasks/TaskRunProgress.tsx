@@ -1,8 +1,8 @@
 import type { MessageState } from "@assistant-ui/react";
-import { CheckCircleIcon, CloudArrowUpIcon, ListChecksIcon, TerminalWindowIcon } from "@phosphor-icons/react/ssr";
 import type { DurableTaskStatus } from "@/lib/api/tasks";
-import { latestDurableTaskActivity, readDurableTaskActivityHistory, type DurableTaskActivity } from "@/lib/task-activity";
 import type { ReactNode } from "react";
+import { CheckCircleIcon, CloudArrowUpIcon, ListChecksIcon, TerminalWindowIcon } from "@phosphor-icons/react/ssr";
+import { latestDurableTaskActivity, readDurableTaskActivityHistory, type DurableTaskActivity } from "@/lib/task-activity";
 import { readToolResult } from "../activity/replies/fleetReplyMessage";
 import { readRunProgress } from "../activity/tools/presentation/run-progress";
 import { recordedToolState } from "../activity/tools/presentation/tool-call-activity";
@@ -29,21 +29,6 @@ export type TaskRunProgressData = {
   running: boolean;
   stopped: boolean;
 };
-
-function checkpointStatus(activity: DurableTaskActivity[], running: boolean, saved: boolean, canRetry: boolean) {
-  const transfer = activity.findLast(({progress}) => progress.operation !== "goal")?.progress;
-  if (running && transfer?.operation === "restore" && ["preparing", "verifying", "restoring"].includes(transfer.phase)) {
-    return "Restoring saved progress";
-  }
-  if (running && transfer?.operation === "capture" && ["preparing", "scanning", "uploading", "verifying"].includes(transfer.phase)) {
-    return "Saving progress";
-  }
-  const hasSave = saved || activity.some(({progress}) => progress.phase === "saved" || progress.phase === "restored");
-  const interrupted = transfer?.operation === "restore" && transfer.phase === "failed";
-  if (!hasSave) return interrupted ? "Restore interrupted" : "Progress not saved yet";
-  const status = canRetry ? "Progress saved. You can try again from here." : "Progress saved";
-  return interrupted ? `Restore interrupted. ${status}` : status;
-}
 
 export function TaskRunProgress({data, state, saved, children}: {
   data: TaskRunProgressData;
@@ -88,4 +73,19 @@ export function TaskRunProgress({data, state, saved, children}: {
     </dl>
     {history?.items.length ? <TaskActivityDetails items={history.items} /> : null}
   </section>;
+}
+
+function checkpointStatus(activity: DurableTaskActivity[], running: boolean, saved: boolean, canRetry: boolean) {
+  const transfer = activity.findLast(({progress}) => progress.operation !== "goal")?.progress;
+  if (running && transfer?.operation === "restore" && ["preparing", "verifying", "restoring"].includes(transfer.phase)) {
+    return "Restoring saved progress";
+  }
+  if (running && transfer?.operation === "capture" && ["preparing", "scanning", "uploading", "verifying"].includes(transfer.phase)) {
+    return "Saving progress";
+  }
+  const hasSave = saved || activity.some(({progress}) => progress.phase === "saved" || progress.phase === "restored");
+  const interrupted = transfer?.operation === "restore" && transfer.phase === "failed";
+  if (!hasSave) return interrupted ? "Restore interrupted" : "Progress not saved yet";
+  const status = canRetry ? "Progress saved. You can try again from here." : "Progress saved";
+  return interrupted ? `Restore interrupted. ${status}` : status;
 }

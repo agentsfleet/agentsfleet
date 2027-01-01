@@ -42,16 +42,6 @@ function activityOrder(left: DurableTaskActivity, right: DurableTaskActivity): n
   return b === undefined ? 1 : a - b;
 }
 
-/** A delayed frame or a saved snapshot cannot move confirmed counters backward. */
-function movesBackward(existing: DurableTaskActivity, next: DurableTaskActivity): boolean {
-  const a = existing.progress;
-  const b = next.progress;
-  return (a.sequence !== undefined && (b.sequence === undefined || a.sequence > b.sequence))
-    || a.completed > b.completed
-    || (a.bytes?.acknowledged ?? 0) > (b.bytes?.acknowledged ?? 0)
-    || (a.bytes?.reused ?? 0) > (b.bytes?.reused ?? 0);
-}
-
 export function addDurableTaskActivity(previous: DurableTaskActivityHistory | undefined, next: DurableTaskActivity): DurableTaskActivityHistory {
   const items = previous?.items ?? [];
   const index = items.findIndex(item => item.kind === next.kind && item.progress.activity_id === next.progress.activity_id
@@ -108,4 +98,14 @@ export function durableTaskActivityLabel(item: DurableTaskActivity): string {
   const p = item.progress;
   const purpose = p.operation === "goal" ? "goal progress" : "";
   return `${labels[p.phase]}${purpose ? ` · ${purpose}` : ""}${p.model ? ` · ${p.provider ?? ""} / ${p.model}` : ""}`;
+}
+
+/** A delayed frame or a saved snapshot cannot move confirmed counters backward. */
+function movesBackward(existing: DurableTaskActivity, next: DurableTaskActivity): boolean {
+  const a = existing.progress;
+  const b = next.progress;
+  return (a.sequence !== undefined && (b.sequence === undefined || a.sequence > b.sequence))
+    || a.completed > b.completed
+    || (a.bytes?.acknowledged ?? 0) > (b.bytes?.acknowledged ?? 0)
+    || (a.bytes?.reused ?? 0) > (b.bytes?.reused ?? 0);
 }

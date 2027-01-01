@@ -1,8 +1,8 @@
+import type {FleetToolCall} from "@/lib/streaming/fleet-stream-row";
 import {cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {recordedActivityTrace} from "@/components/domain/activity/replies/fleet-activity-trace";
 import {urlArg} from "@/components/domain/activity/tools/presentation/tool-call-text";
-import type {FleetToolCall} from "@/lib/streaming/fleet-stream-row";
 import {ev} from "@/tests/fleet-thread/harness";
 import {recordedRunResources} from "./recorded-run-resources";
 import {readSavedTrace, readToolOutcome} from "@/lib/streaming/fleet-stream-tool-trace";

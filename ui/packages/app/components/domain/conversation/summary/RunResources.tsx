@@ -1,5 +1,7 @@
 "use client";
 
+import type { WebSource } from "@/lib/api/turns";
+import type { RunResource } from "./recorded-run-resources";
 import { CaretDownIcon, CaretRightIcon, GlobeIcon, PaperclipIcon, TerminalWindowIcon, UsersIcon } from "@phosphor-icons/react/ssr";
 import { List, ListItem, cn } from "@agentsfleet/design-system";
 import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
@@ -9,8 +11,6 @@ import { SummaryItems } from "@/components/domain/shared/summary/SummaryPreview"
 import { useMessagesShownNote } from "@/components/domain/tasks/FleetTaskProvider";
 import { SubagentProse, SubagentText } from "@/components/domain/activity/tools/SubagentText";
 import { parseAbsoluteUrl } from "@/components/domain/activity/tools/presentation/tool-call-text";
-import type { WebSource } from "@/lib/api/turns";
-import type { RunResource } from "./recorded-run-resources";
 
 const STATUS_COLOR: Record<RunResource["state"], string> = {
   Running: "text-info", Done: "text-success", Failed: "text-fleet-failure",

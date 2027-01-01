@@ -69,7 +69,7 @@ export const useFleetLists = () => useContext(Context);
 /** Opens with the lists on the fleet detail. Effective access and pinned memory live on their own routes; a reload reads all five. */
 export function FleetListsProvider({workspace, fleet, initial, children}: {workspace: string; fleet: string; initial?: FleetListSeed; children: ReactNode}) {
   const [revision, setRevision] = useState(0);
-  const [schedules, setSchedules] = useScheduleList(workspace, fleet, initial?.schedules, revision);
+  const [schedules, setSchedules] = useScheduleList({workspace, fleet}, initial?.schedules, revision);
   const [triggers, loadTriggers, setTriggers] = useFleetList(initial?.triggers);
   const [access, loadAccess, setAccess] = useFleetList(initial?.access);
   const [repositories, loadRepositories, setRepositories] = useFleetList(initial?.repositories);
@@ -271,7 +271,7 @@ function dropRow(removal: Removal, left: Schedule | null, lists: Setters): void 
 }
 
 /** A router refresh replaces the first page. A manual reload starts a fresh walk. */
-function useScheduleList(workspace: string, fleet: string, seed: FleetListSeed["schedules"], revision: number) {
+function useScheduleList({workspace, fleet}: Pick<FleetListCommands, "workspace" | "fleet">, seed: FleetListSeed["schedules"], revision: number) {
   const [schedules, load, update] = useFleetList(seed && "items" in seed ? undefined : seed);
   const reloaded = useRef<{revision: number; seed?: FleetListSeed["schedules"]}>({revision});
   useEffect(() => {
