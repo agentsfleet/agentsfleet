@@ -9,12 +9,11 @@ it("answers with the work, and stops listening to the signal", async () => {
 });
 
 it("starts a send in browsers without Promise.withResolvers", async () => {
-  const original = Object.getOwnPropertyDescriptor(Promise, "withResolvers")!;
+  vi.stubGlobal("Promise", Object.defineProperty(class extends Promise {}, "withResolvers", {value: undefined}));
   try {
-    Object.defineProperty(Promise, "withResolvers", {value: undefined});
     expect(await untilAborted(new AbortController().signal, async () => "accepted")).toBe("accepted");
   } finally {
-    Object.defineProperty(Promise, "withResolvers", original);
+    vi.unstubAllGlobals();
   }
 });
 

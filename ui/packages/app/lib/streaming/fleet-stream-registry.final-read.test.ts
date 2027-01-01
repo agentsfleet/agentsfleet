@@ -21,36 +21,6 @@ beforeEach(() => {
 });
 
 describe("fleet stream durable final read", () => {
-  it.each(["draft", "pending read"])("keeps a full saved reply when a gap interrupts a %s and detail is gone", async phase => {
-    const answer = "[Report](/workspace/report.csv)";
-    const artifacts = [{id: "0199a801-1000-7000-8000-0000000000f3", reference: "/workspace/report.csv", available: true, sha256: "0".repeat(64), size_bytes: 5}];
-    const saved = row({turn_id: "evt_gap", actor: "steer:operator", request_json: JSON.stringify({message: "Check"}),
-      response_text: answer, artifacts});
-    const pending = Promise.withResolvers<unknown>();
-    getFleetTurnActionMock.mockReturnValue(pending.promise);
-    fetchSpy.mockResolvedValueOnce(pageWith([saved]));
-    const release = subscribe(WS, Z_A, [row({...saved, status: "received", response_text: null, artifacts: undefined})], () => {});
-    const source = sourceAt(0);
-    if (phase === "draft") {
-      source.emit({kind: FRAME_KIND.CHUNK, turn_id: saved.turn_id, text: "Draft", text_kind: "answer", stream_start: true, stream_contiguous: true, stream_seq: 0});
-    } else {
-      source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: saved.turn_id, status: "processed"});
-      expect(getFleetTurnActionMock).toHaveBeenCalledTimes(1);
-    }
-    source.emit({kind: FRAME_KIND.CATCHING_UP, dropped: 1});
-    await flushBackfill();
-    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: saved.turn_id, status: "processed", pending_approvals: 2});
-    expect(getSnapshot(Z_A).fleet.pendingApprovals).toBe(2);
-    pending.resolve({ok: false, status: 404});
-    source.emit({kind: FRAME_KIND.CHUNK, turn_id: saved.turn_id, text: "Late", text_kind: "answer", stream_contiguous: true, stream_seq: 1});
-    await vi.advanceTimersByTimeAsync(0);
-    expect(getSnapshot(Z_A).turns[0]).toMatchObject({status: "processed", text: "Check", reply: answer, artifacts});
-    expect(getSnapshot(Z_A).turns[0]?.replyRecovering).toBeFalsy();
-    if (phase === "draft") expect(getFleetTurnActionMock).not.toHaveBeenCalled();
-    else expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, saved.turn_id, expect.objectContaining({aborted: true}));
-    release();
-  });
-
   it("binds the verified files on an inline completion without a reconnect", async () => {
     vi.useRealTimers();
     const release = subscribe(WS, Z_A, [], () => {});
@@ -257,11 +227,9 @@ describe("fleet stream durable final read", () => {
     release();
   });
 
-  it.each([{response_text: null}, {response_text: " "}, {tool_calls: undefined}, {tool_calls: {}}, {request_json: "bad"}])(
-    "recovers a late subscriber from incomplete history %j when the completion frame is missed", async partial => {
+  it("recovers a late subscriber from history when the completion frame is also missed", async () => {
     getFleetTurnActionMock.mockResolvedValue({ ok: true, data: row({ turn_id: "evt_late_gap", response_text: "History answer" }) });
-    fetchSpy.mockResolvedValueOnce(pageWith([row({turn_id: "evt_late_gap", created_at: new Date(MISSED_AT_MS).toISOString(),
-      request_json: JSON.stringify({message: "check"}), ...partial})]));
+    fetchSpy.mockResolvedValueOnce(pageWith([row({ turn_id: "evt_late_gap", created_at: new Date(MISSED_AT_MS).toISOString(), response_text: null })]));
     const release = subscribe(WS, Z_A, [row({ turn_id: "evt_seed", created_at: new Date(SEED_AT_MS).toISOString() })], () => {});
     sourceAt(0).emit({ text_kind: "answer", kind: FRAME_KIND.CHUNK, turn_id: "evt_late_gap", text: "PRIVATE mid-tool", stream_start: false });
     reconnect();

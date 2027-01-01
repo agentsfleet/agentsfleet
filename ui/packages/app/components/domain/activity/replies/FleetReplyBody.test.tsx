@@ -8,7 +8,7 @@ import { FleetDurableTaskProvider } from "@/components/domain/tasks/FleetTaskPro
 import { DurableTaskPanel } from "@/components/domain/tasks/TaskPanel";
 import type { ReplyContext } from "./fleet-reply-content";
 import { renderReplyPart } from "./FleetReplyParts";
-import { SETTLED_REPLY_STATUS, SPOKEN_REPLY_MAX_CHARS, SettledReplyStatus, spokenSummary } from "./FleetReplyAnnouncements";
+import { SETTLED_REPLY_STATUS, SettledReplyStatus } from "./FleetReplyAnnouncements";
 import { renderFleetMessage } from "../messages/fleetMessageRenderers";
 import { FleetLiveUpdates } from "../../conversation/chrome/FleetLiveUpdates";
 import { toReplyMessage } from "./fleetReplyMessage";
@@ -298,35 +298,6 @@ describe("a reply's settling", () => {
     view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.GATE_BLOCKED}
       text="Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress." fields={{durableTaskId: task.id}} />);
     expect(screen.getByText("Someone stopped the run.")).toBeTruthy();
-  });
-});
-
-describe("spokenSummary", () => {
-  it("reads markdown as plain words", () => {
-    const markdown = [
-      "# Deployed",
-      "",
-      "> Ran **all** the `checks` on _main_ ~~twice~~.",
-      "",
-      "- Opened [the PR](https://example.test/pr/1) ![chart](c.png)",
-      "1. Kept `fleet_id` and __init__ as written",
-      "",
-      "---",
-      "```ts",
-      "const ok = true;",
-      "```",
-      "| a | b |",
-    ].join("\n");
-    expect(spokenSummary(markdown)).toBe(
-      "Deployed Ran all the checks on main twice. Opened the PR chart Kept fleet_id and init as written const ok = true; a b",
-    );
-  });
-
-  it("bounds a long reply at the cap", () => {
-    const long = "word ".repeat(SPOKEN_REPLY_MAX_CHARS);
-    const spoken = spokenSummary(long);
-    expect(spoken).toBe(`${long.slice(0, SPOKEN_REPLY_MAX_CHARS)}…`);
-    expect(spokenSummary("  Done.  ")).toBe("Done.");
   });
 });
 

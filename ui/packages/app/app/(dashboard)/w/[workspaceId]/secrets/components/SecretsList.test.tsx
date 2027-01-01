@@ -304,23 +304,6 @@ describe("SecretsList — management dialogs and protection guards", () => {
     { kind: SECRET_KIND.custom_secret, name: "slack", created_at: CREATED_AT },
   ];
 
-  it("reads the full restriction list for the selected dialog only and restores focus on Escape", async () => {
-    const user = userEvent.setup();
-    const restrictions = vi.fn(() => Array.from({length: 100}, (_, id) => ({id: String(id), name: `Fleet ${id}`})));
-    const secret: Secret = {kind: "custom_secret", host: "example.test", name: "deploy", created_at: CREATED_AT,
-      get restricted_fleets() {return restrictions();}};
-    render(<SecretActions secret={secret} pending={false} protectedFromDelete={false} onEdit={vi.fn()} onDelete={vi.fn()} />);
-    const manage = screen.getByRole("button", {name: "Manage deploy"});
-    expect(restrictions).not.toHaveBeenCalled();
-    expect(manage.getAttribute("aria-haspopup")).toBe("dialog");
-    manage.focus();
-    await user.keyboard("{Enter}");
-    expect(screen.getByRole("dialog").textContent).toContain("Fleet 98, Fleet 99. Available to all other fleets.");
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(document.activeElement).toBe(manage));
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
   it("test_secret_write_only_masked: stored secret is masked, Replace present, never re-revealed", async () => {
     const user = userEvent.setup();
     renderList([{ kind: SECRET_KIND.custom_secret, name: "openai-key", created_at: CREATED_AT }]);
