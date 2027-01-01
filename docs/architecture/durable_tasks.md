@@ -208,7 +208,7 @@ A Noul near 0.5 means the model is uncertain.
 The daemon builds the request from the task's statements, the task state and a `next_action` question for the target (`durable_task/decision/compile.rs`).
 It also includes the part of the person's message that describes the objective.
 
-The runner first prepares the cumulative action history since the task started (or since the most recent accepted human steer).
+The runner first prepares the cumulative action history for the run since its start.
 If the serialized payload exceeds the profile's `input_max_bytes`, or matches a size that already failed a raw check in this run, the runner summarises locally without spending a round trip; otherwise it sends the raw evidence first, and falls back to one summary if the daemon returns `UZ-REQ-002` or the decision provider returns HTTP 400 on the raw payload.
 
 The summary may use the model's whole output limit and the run's remaining time.
