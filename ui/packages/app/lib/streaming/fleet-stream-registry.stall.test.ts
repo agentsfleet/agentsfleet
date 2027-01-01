@@ -125,6 +125,27 @@ describe("a replayed send", () => {
     release();
   });
 
+  it.each(["before", "after"])("keeps an admitted send when a queued 404 arrives %s the runner starts", async order => {
+    const pending = Promise.withResolvers<typeof NOT_FOUND>();
+    getFleetTurnActionMock.mockReturnValueOnce(pending.promise);
+    const release = subscribe(WS, Z_A, [], () => {});
+    const source = sourceAt(0);
+    const temp = appendOptimistic(Z_A, MESSAGE, ACTOR);
+    reconcileOptimistic(Z_A, temp, RAN, false);
+    source.emit({kind: FRAME_KIND.TURN_ADMITTED, turn_id: RAN, actor: ACTOR, message: MESSAGE});
+    await keepaliveFor(REPLY_STALL_MS);
+    expect(getFleetTurnActionMock).toHaveBeenCalledTimes(1);
+    const start = () => source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id: RAN, actor: ACTOR});
+    if (order === "after") start();
+    pending.resolve(NOT_FOUND);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown(RAN)?.status).toBe(RECEIVED);
+    if (order === "before") start();
+    source.emit({kind: FRAME_KIND.CHUNK, turn_id: RAN, text: DONE, text_kind: "answer", stream_start: true, stream_contiguous: true, stream_seq: 0});
+    await vi.waitFor(() => expect(shown(RAN)?.reply).toBe(DONE));
+    release();
+  });
+
   it("a turn a read once found running, then 404, settles as gone", async () => {
     getFleetTurnActionMock
       .mockResolvedValueOnce({ ok: true, data: row({ turn_id: RAN, actor: ACTOR, status: RECEIVED, response_text: null }) })

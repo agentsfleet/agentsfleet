@@ -66,9 +66,9 @@ export function dispatchReplyFrame(
 function markHeard(entry: Entry, frame: LiveFrame): void {
   if (frame.kind === FRAME_KIND.TURN_COMPLETE) endWatch(entry, frame.turn_id);
   else if ("turn_id" in frame && typeof frame.turn_id === "string") {
-    // The daemon publishes a turn's frames only after writing its row.
+    // Admission precedes the runner opening the row that /turns/:id serves.
     entry.replyHeard.set(frame.turn_id, Date.now());
-    entry.replyExists.add(frame.turn_id);
+    if (frame.kind !== FRAME_KIND.TURN_ADMITTED) entry.replyExists.add(frame.turn_id);
   }
 }
 

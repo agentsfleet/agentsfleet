@@ -148,9 +148,9 @@ export function readMissingBodies(
 }
 
 // A 410 is final. A 404 is final only for a turn whose row existed.
-export function isGone(entry: Entry, turnId: string, status: number | undefined): boolean {
+function isGone(wasOpen: boolean, status: number | undefined): boolean {
   if (status === HTTP_STATUS_GONE) return true;
-  return status === HTTP_STATUS_NOT_FOUND && entry.replyExists.has(turnId);
+  return status === HTTP_STATUS_NOT_FOUND && wasOpen;
 }
 
 export function endWatch(entry: Entry, turnId: string): void {
@@ -191,10 +191,12 @@ async function readRunningDetail(
     endWatch(entry, turnId);
     return;
   }
+  // A received frame can overtake a 404 issued while the send was still queued.
+  const wasOpen = entry.replyExists.has(turnId);
   const result = await read(entry.workspaceId, fleetId, turnId, signal).catch(() => null);
   if (!isCurrent() || entry.completedReplies.has(turnId) || !awaitingReply(entry, turnId)) return;
   if (!result?.ok) {
-    if (isGone(entry, turnId, result?.status)) {
+    if (isGone(wasOpen, result?.status)) {
       endWatch(entry, turnId);
       closeLivePass(entry, turnId);
       apply((prev) => applyReplyGone(prev, turnId), {});
