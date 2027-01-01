@@ -274,3 +274,17 @@ function renderTools(tools: (Partial<FleetToolCall> & {name: string})[], status:
   for (const button of within(list).getAllByRole("button", {expanded: false})) fireEvent.click(button);
   return view;
 }
+
+it("lets the reader recover clipped task input beside a one-line receipt", async () => {
+  const text = "Read the notes. ".repeat(20) + "Check the final item.";
+  const read = mockCallDetail({text}, "Delivered");
+  renderTools([{name: "task_input", args: {text: text.slice(0, 253) + "…"}, outputHead: "Delivered", outputLineCount: 1}]);
+  fireEvent.click(screen.getByRole("button", {name: "Recorded input"}));
+  expect(screen.queryByText(/Check the final item/)).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+  const full = within(await screen.findByRole("region", {name: "Full tool output"}));
+  fireEvent.click(await full.findByRole("button", {name: "Details"}));
+  expect(full.getByText(/Check the final item/)).toBeTruthy();
+  expect(read).toHaveBeenCalledOnce();
+});
