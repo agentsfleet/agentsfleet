@@ -13,7 +13,6 @@ const BYTES_PER_TOKEN = 2;
 
 /** A decision-only catalogue entry: no chat inference, one TypeSafe profile. */
 export function decisionModel() {
-  const at = DECISION_VERIFIED_AT;
   return {
     provider: DECISION_PROVIDER, model_id: DECISION_MODEL, prices: [],
     metadata: { display_name: "Task goal check", advanced: true, context_cap_tokens: DECISION_CONTEXT_TOKENS,
@@ -28,10 +27,10 @@ export function decisionModel() {
       },
       // TypeSafe publishes no input rate and bills no output tokens; this rate
       // only meters local acceptance.
-      prices: [{ effective_from: at, effective_until: null, prompt_tokens_above: 0,
+      prices: [{ effective_from: DECISION_VERIFIED_AT, effective_until: null, prompt_tokens_above: 0,
         input_nanos_per_mtok: "1000000000", cached_input_nanos_per_mtok: "1000000000", cache_write_nanos_per_mtok: null,
         cache_write_5m_nanos_per_mtok: null, cache_write_1h_nanos_per_mtok: null, output_nanos_per_mtok: "0",
-        source_url: DECISION_DOCS, verified_at: at,
+        source_url: DECISION_DOCS, verified_at: DECISION_VERIFIED_AT,
         conditions: "Local acceptance only: TypeSafe publishes no input rate; output tokens are free" }],
     },
   };

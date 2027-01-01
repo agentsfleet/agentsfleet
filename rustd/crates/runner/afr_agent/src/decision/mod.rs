@@ -36,7 +36,7 @@ pub(crate) fn unreadable() -> crate::Error {
 
 /// The goal check has no answer, for the reason in `failure`; none means that
 /// the time for one ran out.
-pub(crate) fn unanswered(failure: Option<DecisionReceipt>) -> crate::Error {
+fn unanswered(failure: Option<DecisionReceipt>) -> crate::Error {
     crate::error::ErrorKind::GoalUnanswered { failure }.into()
 }
 

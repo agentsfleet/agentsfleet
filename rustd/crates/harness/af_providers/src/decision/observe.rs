@@ -3,8 +3,8 @@
 use std::time::Instant;
 
 use af_wire::decision::{
-    DecisionApi, DecisionInvalid, DecisionOutcome as AnswerOutcome, DecisionProfile,
-    DecisionPurpose as Purpose, DecisionRequest, DecisionResult,
+    DecisionApi, DecisionInvalid, DecisionOutcome as AnswerOutcome, DecisionPurpose as Purpose,
+    DecisionRequest, DecisionResult,
 };
 use garde::Valid;
 use tracing::Instrument as _;
@@ -88,10 +88,9 @@ impl Drop for Observation<'_> {
 
 pub(super) async fn evaluate(
     client: &DecisionClient,
-    profile: &Valid<DecisionProfile>,
     request: &Valid<DecisionRequest>,
-    credential: &af_crypto::secret::SecretString,
 ) -> Result<DecisionResult> {
+    let profile = &client.profile;
     let provider = match profile.api {
         DecisionApi::Typesafe => DecisionProvider::Typesafe,
         DecisionApi::Openai => DecisionProvider::Openai,
@@ -118,7 +117,7 @@ pub(super) async fn evaluate(
             finished: false,
         };
         tracing::info!(event = "dt_decision_transport_started", decision_call_id);
-        let result = client.send(profile, request, credential).await;
+        let result = client.send(request).await;
         observation.finish(&result);
         result
     }

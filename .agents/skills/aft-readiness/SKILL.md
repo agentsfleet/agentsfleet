@@ -112,7 +112,7 @@ For a continuation, reuse the run’s isolated, signed-in CLI state after confir
     - `15` fleets (`dt-sched-mem`): `task_start` + `@once` `schedule` timer + `memory_store` + fresh-turn `memory_recall`.
   - **50% Mixed-tool chat fleets (50 fleets):**
     - `15` fleets (`mix-shell-daemon`): `run_command` + `daemon=true` local HTTP server + probe + checkpoint save with active daemon.
-    - `15` fleets (`mix-web-secret`): Exa `web_search` + `web_fetch` + `http_request` with host-bound `custom_secret` against an operator-controlled echo host verifying response masking.
+    - `15` fleets (`mix-web-secret`): `web_search` (`search-parallel` primary / `search-exa` fallback) + `web_fetch` + `http_request` with host-bound `custom_secret` against an operator-controlled echo host verifying response masking.
     - `10` fleets (`mix-subagent`): `invoke_subagent` 2-child parallel fan-out + synthesis verifying child reaping and cost rollup.
     - `10` fleets (`mix-cancel`): long shell/subagent runs cancelled mid-flight at 5–8 seconds via `PATCH {"status":"cancelled"}`.
 - **Monitor live every 60 seconds via Prometheus / Grafana / Loki / Tempo + host metrics:**
@@ -133,7 +133,7 @@ For a continuation, reuse the run’s isolated, signed-in CLI state after confir
   3. Steer if needed and verify three concrete outputs from the live fleet:
      - **Live event coverage (24h + all-time):** Query exercised server/CLI events (`fleet_created`, `fleet_completed`, `workspace_created`, `workspace_used`, `cli_command_executed`, `fleet_access_changed`). Also check exercised browser dashboard events from `ui/packages/app/lib/analytics/events.ts` (`workspace_switched`, `fleet_viewed`, `approval_resolved`, `secret_added`, `api_key_minted`). Flag any exercised event with `0` rows all-time as an instrumentation defect.
      - **Owner spot question:** Ask the fleet a concrete operational question (e.g., *"How many workspaces were created in the last 24 hours?"*). Cross-check its answer against observed counts.
-     - **Privacy proof:** Run operator-side count and key-only HogQL scans confirming `0` hits for raw secrets, token prefixes (`phx_`, `ghs_`, `xoxb-`, `sk-`), `CANARY_VAULT`, `CANARY_DOC`, and `CANARY_PII`. Verify `POSTHOG_PRIVACY_OPTIONS` (`mask_all_text`, `mask_all_element_attributes`, `disable_session_recording`) in `ui/packages/app/lib/analytics/auth-privacy.ts` plus `ph-no-capture` and `ph-no-record` on secret and API-key reveal dialogs.
+     - **Privacy proof:** Run operator-side count and key-only HogQL scans confirming `0` hits for raw secrets, token prefixes (`phx_`, `ghs_`, `xoxb-`, `sk-`), `CANARY_VAULT`, `CANARY_DOC`, and `CANARY_PII`. Verify `POSTHOG_PRIVACY_OPTIONS` (`mask_all_text`, `mask_all_element_attributes`, `disable_session_recording`) in `ui/packages/app/lib/analytics/analytics-client.ts` plus `ph-no-capture` and `ph-no-record` on secret and API-key reveal dialogs.
   4. Delete `posthog-api` immediately when Track F.1 finishes, before Tracks G–I run, so Track I's prompt-injection fleet never sees it.
 
 ### F.2 Overnight 24-hour scheduler verification
@@ -170,7 +170,7 @@ Use the [tool coverage matrix](reliability.md#tool-coverage-and-evidence) to dis
 
 Verify every live integration end-to-end with the owner completing OAuth / subscription connects where required:
 
-1. **H.1 Web search (`web_search` / Exa via `search-exa`):** Verify live search results and error handling. Confirm the `search-exa` platform key never appears in runner memory, tool outputs, logs, or transcripts.
+1. **H.1 Web search (`web_search` via `search-parallel` primary and `search-exa` fallback):** Verify live search results and error handling. Confirm neither the `search-parallel` nor `search-exa` platform key ever appears in runner memory, tool outputs, logs, or transcripts.
 2. **H.2 Hosted & custom MCP servers:** Connect Notion MCP, Sentry MCP (if configured), and one custom MCP server at `/settings/apps`. Verify `has_token` masking, blank-edit preservation, rotation on routing changes, and clearing on `No authentication`.
    - Run tool discovery, calls, probe retries, and per-fleet restriction in `Summary → Can access`.
    - Connect each server once, then call it from a fleet in `$WORKSPACE` and from one in `$SOAK_WORKSPACE_B`.
@@ -265,7 +265,7 @@ E.2    <none | exact drift/error note>  PASS | FAIL      <duration · runs · p5
 F.1    <none | exact event/PII note>    PASS | FAIL      <PostHog event IDs · 0 canary hits>
 F.2    <none | exact fire lag note>     PASS | FAIL      <fires/expected · IST+UTC lag · 0 dupes>
 G      <none | exact subagent/bg note>  PASS | FAIL      <parent+child turn IDs · 0 MCP leaks>
-H      <none | exact integration note>  PASS | FAIL      <Exa/MCP/Slack/Notion/Zoho/GH/302; Pushover PR-01>
+H      <none | exact integration note>  PASS | FAIL      <Parallel/Exa/MCP/Slack/Notion/Zoho/GH/302; Pushover PR-01>
 I      <none | exact steer/gate note>   PASS | FAIL      <task_id · PR URL · 2 publications · held-out oracle PASS>
 J      <none | exact sign-in note>      PASS | FAIL      <turn_id · read-only tool list · UZ-AUTH-001 refusal>
 

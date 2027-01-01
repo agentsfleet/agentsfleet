@@ -104,9 +104,6 @@ pub(super) struct DurableTask {
 
 impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     fn budget(&self, root: &Harness<'s, 'run>) -> Budget {
-        if root.task.is_none() {
-            return Budget::Unbounded;
-        }
         root.durable_task_execution_budget()
             .map_or(Budget::Spent, Budget::Within)
     }
@@ -158,14 +155,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         if let Some(ending) = root.assess_durable_task(answer, answer, true).await {
             return Answer::End(ending);
         }
-        if root
-            .durable_task_report
-            .as_ref()
-            .is_some_and(|report| report.disposition == DurableTaskDisposition::Continue)
-        {
-            return Answer::Continue(CONTINUE.to_owned());
-        }
-        Answer::Accept
+        Answer::Continue(CONTINUE.to_owned())
     }
 
     async fn after_group(&mut self, root: &mut Harness<'s, 'run>) -> Option<Ending> {
@@ -249,7 +239,7 @@ impl Harness<'_, '_> {
         let Some(budget) = self.durable_task_execution_budget() else {
             return Some(self.stopped(TIME_SPENT));
         };
-        let stop = self.stop.clone();
+        let stop = self.shared.stop;
         let taken = tokio::select! {
             biased;
             () = stop.cancelled() => return Some(Ending::Stopped),
@@ -272,7 +262,6 @@ impl Harness<'_, '_> {
         said: &str,
         count_unmet: bool,
     ) -> Option<Ending> {
-        self.task.as_ref()?;
         let Some(assignment) = self.shared.decision else {
             let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
             tracing::warn!(
@@ -308,23 +297,22 @@ impl Harness<'_, '_> {
                 return Some(self.stopped(reason));
             }
         };
-        if count_unmet && matches!(next, GoalNext::Continue) {
-            if self.unmet_streak.record_unmet(unmet.clone()) {
-                let streak = self.unmet_streak.count;
-                let unmet_joined = unmet.join(",");
-                tracing::warn!(
-                    event = "task_goal_no_progress_escalated",
-                    streak,
-                    unmet = %unmet_joined,
-                );
-                self.unmet_streak.reset();
-                report.disposition = DurableTaskDisposition::Blocked;
-                report.decision_call_id = None;
-                self.durable_task_report = Some(report);
-                return Some(Ending::Answered(no_progress_reply(said, &unmet)));
-            }
-        } else if count_unmet {
-            self.unmet_streak.reset();
+        if count_unmet
+            && matches!(next, GoalNext::Continue)
+            && self.unmet_streak.record_unmet(unmet)
+        {
+            let streak = self.unmet_streak.count;
+            let unmet_joined = self.unmet_streak.unmet.join(",");
+            tracing::warn!(
+                event = "task_goal_no_progress_escalated",
+                streak,
+                unmet = %unmet_joined,
+            );
+            let message = no_progress_reply(said, &self.unmet_streak.unmet);
+            report.disposition = DurableTaskDisposition::Blocked;
+            report.decision_call_id = None;
+            self.durable_task_report = Some(report);
+            return Some(Ending::Answered(message));
         }
         self.durable_task_report = Some(report);
         match next {

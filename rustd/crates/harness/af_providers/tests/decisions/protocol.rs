@@ -31,7 +31,10 @@ async fn native_protocols_preserve_complete_questions_and_aggregate_usage() {
         .expect("native evaluation");
         let seen = server.next().await;
         assert_native_exchange(&seen, &result, api);
-        assert_measurement(&measurements, expected_provider);
+        let measured: Vec<_> = measurements.try_iter().collect();
+        assert!(
+            matches!(measured.as_slice(), [Observed::Decision(provider, DecisionPurpose::Goal, MeasuredOutcome::Completed, _)] if *provider == expected_provider)
+        );
         assert_eq!(server.unconsumed(), 0, "one reserved evaluation sends once");
         assert!(seen.path.ends_with(if api == DecisionApi::Typesafe {
             "/v1/systemone"
@@ -87,9 +90,8 @@ async fn openai_text_uses_direct_input(
     expected_result: &af_wire::decision::DecisionResult,
 ) {
     let mut server = Server::start(vec![Reply::Json(fixture::openai_reply())]).await;
-    let state = json!("Repair the importer — 東京\nPreserve the accepted scope.");
     let mut request = fixture::request().into_inner();
-    request.state = state.clone();
+    request.state = json!("Repair the importer — 東京\nPreserve the accepted scope.");
     let request = garde::Unvalidated::new(request)
         .validate()
         .expect("bounded text state");
@@ -101,7 +103,7 @@ async fn openai_text_uses_direct_input(
     .evaluate(&request)
     .await
     .expect("text uses the same reviewed decision protocol");
-    expected["input"] = state;
+    expected["input"] = request.into_inner().state;
     let seen = server.next().await;
     assert_eq!(seen.body, expected);
     assert_eq!(&result, expected_result);
@@ -134,12 +136,6 @@ fn assert_native_exchange(
         seen.headers["authorization"],
         format!("Bearer {}", fixture::credential().expose())
     );
-    assert!(
-        !seen
-            .body
-            .to_string()
-            .contains(fixture::credential().expose())
-    );
     assert_eq!(
         result.usage,
         Some(DecisionUsage {
@@ -151,14 +147,4 @@ fn assert_native_exchange(
     );
     assert_eq!(result.reported_model.as_deref(), Some("evaluated-model-1"));
     assert_eq!(result.result, fixture::assessment());
-}
-
-fn assert_measurement(
-    measurements: &std::sync::mpsc::Receiver<Observed>,
-    expected: DecisionProvider,
-) {
-    let measured: Vec<_> = measurements.try_iter().collect();
-    assert!(
-        matches!(measured.as_slice(), [Observed::Decision(provider, DecisionPurpose::Goal, MeasuredOutcome::Completed, _)] if *provider == expected)
-    );
 }

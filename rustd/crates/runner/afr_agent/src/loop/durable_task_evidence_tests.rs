@@ -1,4 +1,4 @@
-use super::{Message, completed_group, summary_budget_bytes, summary_user_message};
+use super::{Message, completed_group};
 use guffbolt::{Call, Replay};
 use serde_json::{Value, json};
 
@@ -64,22 +64,4 @@ fn results_are_attributed_by_id_only_when_the_issuing_step_identifies_the_tool()
             (Some("next_step"), Some("new result")),
         ]
     );
-}
-
-#[test]
-fn summary_prompt_carries_byte_limit_and_varies_on_empty_retry() {
-    assert_eq!(summary_budget_bytes(524_000), 262_000);
-    assert_eq!(summary_budget_bytes(1), 1);
-
-    let initial_blank = summary_user_message("  ", 4_096, false);
-    assert!(initial_blank.contains("4096 bytes"));
-    assert!(!initial_blank.contains("Latest assistant reply"));
-
-    let initial_with_answer = summary_user_message("Checked files.", 4_096, false);
-    assert!(initial_with_answer.contains("4096 bytes"));
-    assert!(initial_with_answer.contains("Checked files."));
-
-    let retry = summary_user_message("Checked files.", 4_096, true);
-    assert!(retry.contains("4096 bytes"));
-    assert_ne!(initial_with_answer, retry);
 }

@@ -252,7 +252,13 @@ async fn empty_first_summary_retries_once_and_succeeds() -> crate::Result<()> {
             .disposition,
         DurableTaskDisposition::Waiting
     );
-    assert_eq!(script.sent().len(), 4);
+    let sent = script.sent();
+    assert_eq!(sent.len(), 4);
+    assert_ne!(
+        sent.get(2).and_then(|req| req.messages.last()),
+        sent.get(3).and_then(|req| req.messages.last()),
+        "empty-summary retry must vary its directive"
+    );
     assert_eq!(
         native
             .requests

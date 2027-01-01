@@ -188,7 +188,7 @@ pub(super) fn opening(
             }
         }
         if !ends_at_call {
-            answer.push_str(&scrub.clean(turn.answer.to_string()).into_inner());
+            answer.push_str(&scrub.text(&turn.answer));
             messages.push(Message::Assistant {
                 text: answer,
                 calls: Vec::new(),
@@ -245,6 +245,6 @@ fn earlier_call(scrub: &af_secrets::Scrub, call: &EarlierCall<'_>) -> [Message; 
             }],
             replay: Replay::default(),
         },
-        Message::tool_result(id, scrub.clean(call.output.to_string()).into_inner()),
+        Message::tool_result(id, scrub.text(&call.output).into_owned()),
     ]
 }

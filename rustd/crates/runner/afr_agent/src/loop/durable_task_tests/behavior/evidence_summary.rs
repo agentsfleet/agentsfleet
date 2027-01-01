@@ -120,10 +120,9 @@ async fn a_cut_summary_is_asked_for_once_more() -> crate::Result<()> {
     assert_eq!(sent.len(), 4);
     assert_eq!(
         output.result.outcome,
-        crate::ResultOutcome::Failed(crate::Failure {
-            class: None,
-            detail: "the task's goal check could not run, because the summary of this run's work was cut off before it finished".into(),
-        })
+        stop_causes::failed(
+            "the task's goal check could not run, because the summary of this run's work was cut off before it finished"
+        )
     );
     Ok(())
 }
@@ -227,8 +226,8 @@ async fn raw_provider_400_falls_back_to_summary_and_succeeds() -> crate::Result<
     assert_eq!(sent.len(), 2);
     let prompt_text = format!("{:?}", sent.get(1).and_then(|req| req.messages.last()));
     assert!(
-        prompt_text.contains("12288 bytes"),
-        "summary prompt must tell the model the derived byte budget: {prompt_text}"
+        prompt_text.contains("12288 bytes") && prompt_text.contains("Completed checks."),
+        "summary prompt must carry the byte budget and latest assistant reply: {prompt_text}"
     );
     assert!(capture.events().iter().any(|ev| {
         ev.field("event") == Some("task_evidence_summarised_after_refusal")
@@ -307,6 +306,41 @@ async fn sticky_raw_refusal_skips_repeat_provider_400_on_subsequent_continue() -
             .get(2)
             .and_then(|req| req.evidence.get("summary_is_semantic_evidence")),
         Some(&serde_json::json!(true))
+    );
+    Ok(())
+}
+
+// Value: protects=an external stop during summarisation ends as stopped without
+// logging a false task_evidence_unavailable warning; fails_when=a cancelled
+// summary reports Unassessed::Evidence; seam=CancellationToken in summary.
+#[tokio::test(start_paused = true)]
+async fn a_stop_during_summary_ends_as_stopped_without_evidence_warning() -> crate::Result<()> {
+    let capture = af_core::test_util::trace::Capture::install();
+    let stop = tokio_util::sync::CancellationToken::new();
+    let script = Script::new([
+        vec![say("Completed checks."), ended(false)],
+        vec![say(SUMMARY), ended(false)],
+    ])
+    .slowed(Duration::from_secs(10));
+    let mut native = recovery_fixture::receipts();
+    native.goals = goals([provider_400()]);
+    let running =
+        recovery_fixture::execute_until(&stop, vec![], &script, &native, (None, &[], None));
+    let stopping = async {
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        stop.cancel();
+    };
+    let output = tokio::join!(running, stopping).0?;
+    assert!(output.task.is_none());
+    assert_eq!(
+        output.result.outcome,
+        stop_causes::failed("the run was stopped before it finished")
+    );
+    assert!(
+        capture
+            .events()
+            .iter()
+            .all(|ev| ev.field("event") != Some("task_evidence_unavailable"))
     );
     Ok(())
 }

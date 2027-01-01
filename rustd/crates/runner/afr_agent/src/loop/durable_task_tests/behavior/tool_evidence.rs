@@ -105,31 +105,26 @@ async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying
     let group = requests
         .last()
         .and_then(|request| request.evidence.get("completed_group"))
-        .and_then(serde_json::Value::as_array)
         .ok_or_else(crate::decision::unavailable)?;
     // Cumulative evidence keeps step 1's write visible alongside step 2's read
-    // so the stateless goal check sees earlier satisfied work after CONTINUE,
-    // while `memory_store` ran only once.
-    assert!(
-        group.contains(&serde_json::json!(
-            {"role":"tool", "call_id":"write", "name":"memory_store", "output":"stored count-to-three"}
-        )),
-        "prior step's write output must stay visible in cumulative evidence: {group:?}"
-    );
-    assert!(
-        group.contains(&serde_json::json!(
-            {"role":"tool", "call_id":"read", "name":"memory_recall", "output":"count-to-three (note): three"}
-        )),
-        "second step's read output must appear in cumulative evidence: {group:?}"
-    );
+    // in exact order, while the tool ledger proves `memory_store` ran only once.
     assert_eq!(
-        group
-            .iter()
-            .filter(|entry| entry.get("name") == Some(&serde_json::json!("memory_store")))
-            .count(),
-        1,
-        "memory_store was executed once, never replayed"
+        group,
+        &serde_json::json!([
+            {"role":"assistant", "text":"", "calls":[{"call_id":"write", "name":"memory_store", "arguments":{"key":"count-to-three", "content":"three"}}]},
+            {"role":"tool", "call_id":"write", "name":"memory_store", "output":"stored count-to-three"},
+            {"role":"assistant", "text":"", "calls":[]},
+            {"role":"user", "text":"[Source: harness]\nThe accepted task goal remains incomplete. Continue the next bounded action group using the current evidence."},
+            {"role":"assistant", "text":"", "calls":[{"call_id":"read", "name":"memory_recall", "arguments":{"query":"count-to-three"}}]},
+            {"role":"tool", "call_id":"read", "name":"memory_recall", "output":"count-to-three (note): three"}
+        ])
     );
+    let executed: Vec<&str> = output
+        .records
+        .iter()
+        .map(|record| record.tool.as_ref())
+        .collect();
+    assert_eq!(executed, ["memory_store", "memory_recall"]);
     Ok(())
 }
 

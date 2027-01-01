@@ -1,6 +1,6 @@
-//! What a goal assessment reads of a completed action group: the whole group,
-//! which `agentsfleetd` judges against the decision model's own input limit,
-//! and a semantic summary only after it refuses the whole as too large.
+//! Cumulative task evidence for goal assessments: the whole transcript since
+//! `evidence_start` goes first when it fits `input_max_bytes`, falling back to
+//! a semantic summary on oversize payloads, daemon 413, or initial provider 400.
 
 use super::Harness;
 use super::durable_task_evidence_codec::{completed_group, digest_and_len};
@@ -73,7 +73,13 @@ impl Harness<'_, '_> {
             .summarised_evidence(answer, digest, bytes, assignment.profile.input_max_bytes)
             .await;
         self.out_of_time = TIME_SPENT;
-        let summary = summary.map_err(Unassessed::Evidence)?;
+        let summary = summary.map_err(|failure| {
+            if self.stop.is_cancelled() {
+                Unassessed::Stopped
+            } else {
+                Unassessed::Evidence(failure)
+            }
+        })?;
         match self.assess_goal(assignment, summary).await {
             Err(Unassessed::Goal(failure)) if exceeds_input(&failure) => {
                 Err(Unassessed::Evidence(failure))
@@ -111,15 +117,12 @@ impl Harness<'_, '_> {
         judged
     }
 
-    fn current_group(&self) -> &[Message] {
-        let messages = self.transcript.messages();
-        messages
-            .get(self.evidence_start.min(messages.len())..)
-            .unwrap_or_default()
-    }
-
     fn durable_task_evidence(&self, answer: &str) -> serde_json::Value {
-        let group = self.current_group();
+        let group = self
+            .transcript
+            .messages()
+            .get(self.evidence_start..)
+            .unwrap_or_default();
         let answer = self.shared.mask(answer);
         let completed = self
             .shared
@@ -141,11 +144,11 @@ impl Harness<'_, '_> {
         // instructions and meters its work. Never cut the tail of tool output
         // and silently call the remainder a complete action group.
         let base_messages = self.preflight().await?.messages;
-        let masked_answer = self.shared.mask(answer).into_owned();
-        let target_bytes = summary_budget_bytes(input_max_bytes);
+        let masked_answer = self.shared.mask(answer);
+        let target_bytes = (input_max_bytes / 2).max(1);
         let instructions = format!("{}\n\n{INSTRUCTIONS}", self.shared.instructions);
         let summary = self
-            .collect_summary(&base_messages, &instructions, &masked_answer, target_bytes)
+            .collect_summary(base_messages, &instructions, &masked_answer, target_bytes)
             .await?;
         Ok(
             serde_json::json!({ "complete_group_sha256": digest, "complete_group_bytes": bytes,
@@ -155,18 +158,17 @@ impl Harness<'_, '_> {
 
     async fn collect_summary(
         &self,
-        base_messages: &[Message],
+        mut messages: Vec<Message>,
         instructions: &str,
         masked_answer: &str,
-        target_bytes: usize,
+        target_bytes: u32,
     ) -> Result<String> {
-        let mut messages = base_messages.to_vec();
         messages.push(Message::user(summary_user_message(
             masked_answer,
             target_bytes,
             false,
         )));
-        let (request, input) = self.summary_request(instructions, &messages)?;
+        let (request, mut input) = self.summary_request(instructions, &messages)?;
         let summary = match self.summary(request).await {
             Err(failure) if is_cut(&failure) => {
                 let run_id = self.shared.run_id;
@@ -189,13 +191,14 @@ impl Harness<'_, '_> {
                     message_count,
                     input_tokens = input,
                 );
-                let mut retry_messages = base_messages.to_vec();
-                retry_messages.push(Message::user(summary_user_message(
+                messages.pop();
+                messages.push(Message::user(summary_user_message(
                     masked_answer,
                     target_bytes,
                     true,
                 )));
-                let (retry_request, _) = self.summary_request(instructions, &retry_messages)?;
+                let (retry_request, retry_input) = self.summary_request(instructions, &messages)?;
+                input = retry_input;
                 self.summary(retry_request).await?
             }
             answered => answered?,
@@ -255,20 +258,9 @@ impl Harness<'_, '_> {
     }
 }
 
-/// Target byte budget for the written evidence summary, leaving half of the
-/// decision profile's `input_max_bytes` for task metadata, questions and JSON
-/// escaping.
-pub(super) fn summary_budget_bytes(input_max_bytes: u32) -> usize {
-    (usize::try_from(input_max_bytes).unwrap_or(usize::MAX) / 2).max(1)
-}
-
 /// Explicit user-turn directive for evidence summarization so the summariser
 /// never receives an empty user message and always knows the target byte limit.
-pub(super) fn summary_user_message(
-    masked_answer: &str,
-    target_bytes: usize,
-    retry_empty: bool,
-) -> String {
+fn summary_user_message(masked_answer: &str, target_bytes: u32, retry_empty: bool) -> String {
     let directive = if retry_empty {
         format!(
             "Your previous summary reply was empty. Write a non-empty plain-text factual summary \
