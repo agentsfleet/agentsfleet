@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FRAME_KIND } from "@/lib/api/turns-types";
-import { getSnapshot, subscribe } from "@/tests/helpers/fleet-streams";
+import { getSnapshot, reconcileServerRows, subscribe } from "@/tests/helpers/fleet-streams";
 import { setupRegistryTests, row, sourceAt, WS, Z_A } from "@/tests/helpers/fleet-stream-registry-fixtures";
 import { fleetActionsMock, getFleetTurnActionMock, resetFleetTurnAction } from "@/tests/helpers/fleet-stream-reply-action-mock";
 import { createEntry } from "./fleet-stream-entry";
@@ -16,6 +16,50 @@ beforeEach(() => {
 });
 
 describe("Saved receipts in live conversations", () => {
+  it("stops retrying an inline answer's trace when refresh brings the recorded files", async () => {
+    const answer = "[Report](/workspace/report.csv)";
+    const saved = row({actor: "steer:operator", request_json: JSON.stringify({message: "Check"}), response_text: answer,
+      artifacts: [{id: "0199a801-1000-7000-8000-0000000000f3", reference: "/workspace/report.csv", available: true, sha256: "0".repeat(64), size_bytes: 5}]});
+    getFleetTurnActionMock.mockResolvedValue({ok: false, status: 503});
+    const release = subscribe(WS, Z_A, [row({status: "received", response_text: null})], () => {});
+    sourceAt(0).emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: saved.turn_id, status: "processed", final_reply: answer});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getFleetTurnActionMock).toHaveBeenCalledTimes(1);
+    reconcileServerRows(Z_A, [saved]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(getSnapshot(Z_A).turns[0]?.artifacts).toEqual(saved.artifacts);
+    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, saved.turn_id, expect.objectContaining({aborted: true}));
+    release();
+  });
+
+  it("keeps a restarted stream through a stale refresh and cancels only the reply the next refresh settles", async () => {
+    vi.useRealTimers();
+    const saved = row({turn_id: "restarted", actor: "steer:operator", request_json: JSON.stringify({message: "Check"}), response_text: "Done"});
+    const running = row({...saved, status: "received", response_text: null});
+    const other = row({...running, turn_id: "other"});
+    const pending = Promise.withResolvers<unknown>();
+    getFleetTurnActionMock.mockReturnValue(pending.promise);
+    const release = subscribe(WS, Z_A, [running, other], () => {});
+    const source = sourceAt(0);
+    source.emit({kind: FRAME_KIND.RUN_RESTARTED, turn_id: saved.turn_id, fencing_token: "2"});
+    source.emit({kind: FRAME_KIND.CHUNK, turn_id: saved.turn_id, fencing_token: "2", stream_seq: 0,
+      stream_start: true, stream_contiguous: true, text_kind: "answer", text: "New"});
+    reconcileServerRows(Z_A, [running]);
+    source.emit({kind: FRAME_KIND.CHUNK, turn_id: saved.turn_id, fencing_token: "2", stream_seq: 1,
+      stream_contiguous: true, text_kind: "answer", text: " draft"});
+    const shown = () => getSnapshot(Z_A).turns.find(turn => turn.id === saved.turn_id);
+    await vi.waitFor(() => expect(shown()?.reply).toBe("New draft"));
+    for (const turn_id of [saved.turn_id, other.turn_id]) source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id, status: "processed"});
+    await vi.waitFor(() => expect(getFleetTurnActionMock).toHaveBeenCalledTimes(2));
+    reconcileServerRows(Z_A, [saved]);
+    expect(getFleetTurnActionMock).toHaveBeenCalledWith(WS, Z_A, saved.turn_id, expect.objectContaining({aborted: true}));
+    expect(getFleetTurnActionMock).toHaveBeenCalledWith(WS, Z_A, other.turn_id, expect.objectContaining({aborted: false}));
+    pending.resolve({ok: false, status: 404});
+    await vi.waitFor(() => expect(getSnapshot(Z_A).turns.find(turn => turn.id === other.turn_id)?.replyRecovering).toBe(false));
+    expect(shown()?.reply).toBe("Done");
+    release();
+  });
+
   it("recovers an answered gate after an inline completion and keeps it across a list refresh", async () => {
     const parent = "0199a801-1000-7000-8000-000000000008";
     const actor = `continuation:${parent}`;

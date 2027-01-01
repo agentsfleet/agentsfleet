@@ -6,10 +6,12 @@ import { factsOf } from "./fleet-stream-facts";
 import {
   closeLivePass,
   endWatch,
+  hasSavedReply,
   readMissingBodies,
   recoverFinalReply,
   refreshSavedTrace,
   settleFromDetail,
+  settleSavedReply,
   type ApplyTurns,
   type TurnDetailReader,
 } from "./fleet-stream-detail-recovery";
@@ -101,6 +103,10 @@ function completeReply(
   isCurrent: () => boolean,
 ): void {
   entry.completedReplies.add(frame.turn_id);
+  if (hasSavedReply(entry, frame.turn_id)) {
+    apply(prev => prev, factsOf(frame));
+    return;
+  }
   const finalReply = typeof frame.final_reply === "string" ? frame.final_reply : null;
   const settle = () => {
     // Set inside `apply`, which runs its update at once (`setTurns`).
@@ -202,11 +208,13 @@ export function disposeReplyStreams(entry: Entry): void {
   entry.replyAttempts.clear();
   entry.completedReplies.clear();
   entry.replyGaps.clear();
+  for (const recovery of entry.replyRecoveries.values()) recovery.abort();
   entry.replyRecoveries.clear();
   entry.replyHeard.clear();
   entry.replyExists.clear();
   entry.runningReads.clear();
   entry.bodyReads.clear();
+  for (const trace of entry.traceReads.values()) trace?.abort();
   entry.traceReads.clear();
 }
 
@@ -238,6 +246,7 @@ export function watchReply(
 export function watchRunningRows(entry: Entry, rows: readonly TurnRow[]): void {
   const nowMs = Date.now();
   for (const row of rows) {
+    if (TERMINAL_STATUSES.has(row.status)) settleSavedReply(entry, row.turn_id);
     if (row.status !== AGENTSFLEET_TURN_STATUS.RECEIVED) continue;
     // A server read showed it running, so its row exists.
     entry.replyExists.add(row.turn_id);
