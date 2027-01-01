@@ -234,7 +234,16 @@ candidates AS (
         t.target::text AS target,
         (t.wait_state -> 'checks')::text AS wait_checks,
         pub.commit_oid AS last_commit,
-        last_turn.answer_text AS last_answer
+        last_turn.answer_text AS last_answer,
+        EXISTS (
+            SELECT 1
+            FROM runner.checkpoints AS rc
+            WHERE rc.id = t.checkpoint_id
+              AND rc.durable_task_id = t.id
+              AND rc.workspace_id = t.workspace_id
+              AND rc.ready_at IS NOT NULL
+              AND rc.abandoned_at IS NULL
+        ) AS checkpoint_available
     FROM fleet.tasks AS t
     LEFT JOIN LATERAL (
         SELECT e.commit_oid
@@ -283,7 +292,8 @@ chat_rows AS (
         NULL::text AS target,
         NULL::text AS wait_checks,
         NULL::text AS last_commit,
-        NULL::text AS last_answer
+        NULL::text AS last_answer,
+        NULL::boolean AS checkpoint_available
     FROM current_source AS s
 
     UNION ALL
@@ -309,7 +319,8 @@ chat_rows AS (
         NULL::text AS target,
         NULL::text AS wait_checks,
         NULL::text AS last_commit,
-        NULL::text AS last_answer
+        NULL::text AS last_answer,
+        NULL::boolean AS checkpoint_available
     FROM pending AS p
     WHERE p.rn <= $10::bigint
 
@@ -336,7 +347,8 @@ chat_rows AS (
         NULL::text AS target,
         NULL::text AS wait_checks,
         NULL::text AS last_commit,
-        NULL::text AS last_answer
+        NULL::text AS last_answer,
+        NULL::boolean AS checkpoint_available
     FROM recovered AS r
 
     UNION ALL
@@ -362,7 +374,8 @@ chat_rows AS (
         c.target,
         c.wait_checks,
         c.last_commit,
-        c.last_answer
+        c.last_answer,
+        c.checkpoint_available
     FROM candidates AS c
 )
 SELECT
@@ -385,6 +398,7 @@ SELECT
     target,
     wait_checks,
     last_commit,
-    last_answer
+    last_answer,
+    checkpoint_available
 FROM chat_rows
 ORDER BY row_kind ASC, branch_ord ASC

@@ -105,19 +105,19 @@ pub(crate) async fn freeze_and_protect(
     Ok(checked_at.to_jiff())
 }
 
-/// Extends object reclaim deadlines beyond transfer custody and returns the
-/// post-write database clock instant.
+/// Extends object reclaim deadlines beyond `pin_expires_at` (or database
+/// `clock_timestamp()` when `None`) and returns the post-write database clock.
 pub(crate) async fn protect_objects(
     connection: &mut PgConnection,
     ids: &[Uuid7],
     orphan_seconds: i32,
-    pin_expires_at: jiff::Timestamp,
+    pin_expires_at: Option<jiff::Timestamp>,
 ) -> Result<jiff::Timestamp> {
     let checked_at: jiff_sqlx::Timestamp =
         sqlx::query_scalar(include_str!("sql/objects_protect.sql"))
             .bind(ids)
             .bind(orphan_seconds.saturating_add(60))
-            .bind(pin_expires_at.to_sqlx())
+            .bind(pin_expires_at.map(jiff_sqlx::ToSqlx::to_sqlx))
             .fetch_one(connection)
             .await
             .map_err(query(

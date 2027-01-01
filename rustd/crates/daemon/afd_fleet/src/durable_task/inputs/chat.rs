@@ -50,6 +50,7 @@ pub(super) struct ChatInputsReadRow {
     pub(super) wait_checks: Option<String>,
     pub(super) last_commit: Option<String>,
     pub(super) last_answer: Option<String>,
+    pub(super) checkpoint_available: Option<bool>,
 }
 
 #[derive(Default)]
@@ -222,13 +223,22 @@ fn decode_recovered_row(row: ChatInputsReadRow) -> Result<recover::Interpretatio
 }
 
 fn decode_candidate_row(row: ChatInputsReadRow) -> Result<Candidate> {
-    let (Some(id), Some(title), Some(state), Some(generation), Some(target)) = (
+    let (
+        Some(id),
+        Some(title),
+        Some(state),
+        Some(generation),
+        Some(target),
+        Some(checkpoint_available),
+    ) = (
         row.durable_task_id,
         row.title,
         row.state,
         row.generation,
         row.target,
-    ) else {
+        row.checkpoint_available,
+    )
+    else {
         return Err(missing_column("candidate row missing required column"));
     };
     Ok(Candidate {
@@ -240,6 +250,7 @@ fn decode_candidate_row(row: ChatInputsReadRow) -> Result<Candidate> {
         wait_checks: row.wait_checks,
         last_commit: row.last_commit,
         last_answer: row.last_answer,
+        checkpoint_available,
     })
 }
 

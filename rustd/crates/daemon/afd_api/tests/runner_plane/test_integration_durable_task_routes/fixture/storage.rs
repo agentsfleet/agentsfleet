@@ -8,6 +8,7 @@ const STORAGE_SECRET: &str = "storage-checkpoint-http-test";
 pub(super) async fn build(
     database: &Db,
     owner: &Owner,
+    client: reqwest::Client,
 ) -> afd_fleet::durable_task::storage::R2CheckpointStore {
     let storage_key = std::sync::Arc::new(af_crypto::secret::Kek::from_bytes([0x27; 32]));
     let credential = RawValue::from_string(
@@ -47,8 +48,6 @@ pub(super) async fn build(
             vault(),
             af_wire::durable_task::CheckpointCipher::default(),
         ),
-        afd_identity::direct::direct(std::time::Duration::from_secs(1))
-            .build()
-            .expect("bounded storage client"),
+        client,
     )
 }

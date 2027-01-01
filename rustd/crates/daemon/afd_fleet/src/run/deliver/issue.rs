@@ -122,6 +122,7 @@ impl RunService {
             task_source,
             share_overlays,
             unfinished_tasks,
+            completed_tasks,
         } = self
             .load_best_effort_context(&mut conn, checked, &issued, has_turn_resume, policy)
             .await?;
@@ -154,6 +155,7 @@ impl RunService {
             finished_calls,
             expires_at: issued.expires_at,
             unfinished_tasks,
+            completed_tasks,
             resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
             subagent: crate::subagent::context_for_acquired(&checked.acquired),
             share_overlays,

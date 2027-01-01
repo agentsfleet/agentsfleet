@@ -86,6 +86,8 @@ For a continuation, reuse the run’s isolated, signed-in CLI state after confir
 - Launch a real fleet on a multi-step durable goal (`task_start`). Pause at a human clarification (`ask_user` or approval gate) for over 10 minutes to test survival past idle park windows. Resume from a Firecracker checkpoint and survive an owner-approved runner or daemon restart mid-goal.
 - **Verify:**
   - Checkpoint save/restore integrity across turns and across runner restarts. Files written before pause hold real computed data and read back cleanly after resume.
+  - **Durable-task checkpoint files:** call `GET .../durable_tasks/{durable_task_id}/files` and `.../files/download?path=...` after commit and completion. Confirm sorted paginated entries, zero `history_objects`, and matching SHA-256 on full and ranged (`206`/`416`) downloads. Verify `attachment` headers, `400` on `../` traversal, `404` on non-files or foreign fleets, and `total: null` with empty `items` past 14 days (`FS10`).
+  - **Follow-up chat sandbox isolation:** send a plain chat message on the same fleet asking about files from the completed durable task. Confirm the fleet never fabricates or recreates missing `/workspace` files from memory when inspecting task outputs.
   - Zero duplicate side effects on retry (`run::effect` `OncePerTurn` idempotency on `message`, `schedule`, and optional `notify`).
   - Waiting turns show **Waiting** (never "Completed.") while paused. A question has no deadline and stays answerable; a new message or a Stop closes it with a `gate_resolved` tail frame.
   - Accurate token, runtime, and cost billing in PostgreSQL and the Billing UI. Reconcile verified credits, all tenant spend and scoped run charges separately.

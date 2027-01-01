@@ -2,7 +2,16 @@ SELECT t.id, t.title, t.status AS state, t.generation,
        t.target::text AS target,
        (t.wait_state->'checks')::text AS wait_checks,
        pub.commit_oid AS last_commit,
-       last_turn.answer_text AS last_answer
+       last_turn.answer_text AS last_answer,
+       EXISTS (
+           SELECT 1
+           FROM runner.checkpoints rc
+           WHERE rc.id = t.checkpoint_id
+             AND rc.durable_task_id = t.id
+             AND rc.workspace_id = t.workspace_id
+             AND rc.ready_at IS NOT NULL
+             AND rc.abandoned_at IS NULL
+       ) AS checkpoint_available
 FROM fleet.tasks t
 LEFT JOIN LATERAL (
     SELECT e.commit_oid

@@ -142,7 +142,7 @@ async fn assert_terminal_receipts_swept(
             .expect("task receipts before sweep");
     assert!(before > 0, "task plan wrote at least one replay receipt");
     sqlx::query(
-        "UPDATE fleet.tasks SET terminal_at = now() - interval '8 days', checkpoint_cleanup_at = now() - interval '1 minute' WHERE id = $1",
+        "UPDATE fleet.tasks SET terminal_at = now() - interval '15 days', checkpoint_cleanup_at = now() - interval '1 minute' WHERE id = $1",
     )
     .bind(task)
     .execute(&mut *connection)

@@ -41,6 +41,7 @@ fn empty_row(row_kind: &str) -> ChatInputsReadRow {
         wait_checks: None,
         last_commit: None,
         last_answer: None,
+        checkpoint_available: None,
     }
 }
 
@@ -114,6 +115,7 @@ fn sample_chat_rows(
             generation: Some(2),
             target: Some(r#"{"kind":"api_only"}"#.to_owned()),
             last_answer: Some("Running checks.".to_owned()),
+            checkpoint_available: Some(true),
             ..empty_row(ROW_KIND_CANDIDATE)
         },
         empty_row("unknown_row_kind"),
@@ -186,6 +188,7 @@ fn decode_chat_rows_assembles_all_four_branches_and_computes_next_cursor() {
     assert_eq!(cand.state, DurableTaskState::Running);
     assert_eq!(cand.generation, 2);
     assert_eq!(cand.last_answer.as_deref(), Some("Running checks."));
+    assert!(cand.checkpoint_available);
 }
 
 #[test]

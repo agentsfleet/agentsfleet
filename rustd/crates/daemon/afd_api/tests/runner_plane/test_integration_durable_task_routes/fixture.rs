@@ -74,6 +74,13 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub(super) async fn create() -> Self {
+        let client = afd_identity::direct::direct(std::time::Duration::from_secs(1))
+            .build()
+            .expect("bounded storage client");
+        Self::with_storage_client(client).await
+    }
+
+    pub(super) async fn with_storage_client(client: reqwest::Client) -> Self {
         let lane = TestDatabase::shared();
         let database = lane.open(DbRole::Api, &[]).await;
         let owner = Owner::new();
@@ -96,7 +103,7 @@ impl Fixture {
         save_key(&database, &owner.workspace, &key).await;
         let mut dependencies = harness::durable_task_dependencies(database.clone());
         dependencies.admin_workspace = Some(owner.workspace.clone());
-        dependencies.storage = Some(storage::build(&database, &owner).await);
+        dependencies.storage = Some(storage::build(&database, &owner, client).await);
         let tasks = DurableTasks::new(runs, turns, dependencies);
         let router = harness::Fleet::live(database.clone(), "durable_task_http", ScopeSet::EMPTY)
             .at(clock::now())

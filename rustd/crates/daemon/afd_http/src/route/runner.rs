@@ -32,6 +32,10 @@ pub enum RunnerRoute {
     DurableTaskBindings,
     /// Apply a run-fenced lifecycle control (`pause`, `resume`, `cancel`) to a fleet task.
     DurableTaskControl,
+    /// Read-only listing of workspace files in a same-fleet durable task's checkpoint.
+    DurableTaskFiles,
+    /// Read-only download of one workspace file from a same-fleet durable task's checkpoint.
+    DurableTaskFileDownload,
     /// Native exact-head publication and recovery pages.
     DurableTaskEffects,
     /// Read and reconcile one immutable publication.
@@ -117,6 +121,8 @@ impl RunnerRoute {
         Self::DurableTaskInputs,
         Self::DurableTaskBindings,
         Self::DurableTaskControl,
+        Self::DurableTaskFiles,
+        Self::DurableTaskFileDownload,
         Self::DurableTaskEffects,
         Self::DurableTaskEffect,
         Self::DurableTaskInputReceipts,
@@ -181,6 +187,8 @@ impl RunnerRoute {
             Self::SelfRecord
             | Self::MemoryLoad
             | Self::DurableTaskInputs
+            | Self::DurableTaskFiles
+            | Self::DurableTaskFileDownload
             | Self::DurableTaskEffect
             | Self::Fleets
             | Self::FleetTurns => &[Verb::Get],
@@ -221,6 +229,8 @@ impl RunnerRoute {
             Self::DurableTaskInputs => paths::RUN_DURABLE_TASK_INPUTS,
             Self::DurableTaskBindings => paths::RUN_DURABLE_TASK_BINDINGS,
             Self::DurableTaskControl => paths::RUN_DURABLE_TASK_CONTROL,
+            Self::DurableTaskFiles => paths::RUN_DURABLE_TASK_FILES,
+            Self::DurableTaskFileDownload => paths::RUN_DURABLE_TASK_FILE_DOWNLOAD,
             Self::DurableTaskEffects => paths::RUN_DURABLE_TASK_EFFECTS,
             Self::DurableTaskEffect => paths::RUN_DURABLE_TASK_EFFECT,
             Self::DurableTaskInputReceipts => paths::RUN_DURABLE_TASK_INPUT_RECEIPTS,

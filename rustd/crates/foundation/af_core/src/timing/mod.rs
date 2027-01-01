@@ -34,7 +34,7 @@ pub const HOST_HEARTBEAT_TTL: Duration = Duration::from_secs(45);
 
 /// Turn recovery material, including temporary undelivered file copies.
 // limit: FS10
-pub const TURN_RETENTION: Duration = DAY.saturating_mul(7);
+pub const TURN_RETENTION: Duration = DAY.saturating_mul(14);
 
 /// Safety margin before `heartbeat_expires_at` by which a runner must self-fence all local sandboxes
 /// so physical teardown finishes before the daemon bulk-reaps the expired connection.

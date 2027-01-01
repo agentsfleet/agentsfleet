@@ -51,6 +51,7 @@ pub(super) struct Context<'a> {
     pub(super) finished_calls: Vec<af_wire::run::EarlierCall<'static>>,
     pub(super) expires_at: jiff::Timestamp,
     pub(super) unfinished_tasks: Vec<af_wire::durable_task::DurableTaskInputCandidate>,
+    pub(super) completed_tasks: Vec<af_wire::durable_task::CompletedDurableTaskSummary>,
     /// Whether this replica resumes a dead run's ordinary turn from its save.
     pub(super) resume_from_checkpoint: bool,
     /// Optional subagent execution context when running a child subagent lane.
@@ -97,6 +98,7 @@ pub(super) fn payload<'a>(
         durable_task: context.task,
         task_source: context.task_source,
         unfinished_tasks: context.unfinished_tasks,
+        completed_tasks: context.completed_tasks,
         memory: context.memory,
         compaction: context.compaction,
         inputs_waiting: acquired.opened.inputs_waiting,

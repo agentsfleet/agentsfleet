@@ -59,6 +59,10 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
             post(handler::runner::durable_task_bindings::accept::<D>)
         }
         RunnerRoute::DurableTaskControl => post(handler::runner::durable_task_control::handle::<D>),
+        RunnerRoute::DurableTaskFiles => get(handler::runner::durable_task_files::list::<D>),
+        RunnerRoute::DurableTaskFileDownload => {
+            get(handler::runner::durable_task_files::download::<D>)
+        }
         RunnerRoute::DurableTaskEffects => get(handler::runner::durable_task_effects::list::<D>)
             .post(handler::runner::durable_task_effects::publish::<D>),
         RunnerRoute::DurableTaskEffect => get(handler::runner::durable_task_effects::read::<D>),

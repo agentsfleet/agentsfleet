@@ -243,6 +243,7 @@ async fn a_run_bound_to_no_task_prepares_nothing() -> crate::Result<()> {
         last_commit: None,
         checks: Vec::new(),
         last_answer: None,
+        checkpoint_available: false,
     }];
     let native = Reads::answering(Ok(pending_inputs()));
 

@@ -14,6 +14,7 @@
 )]
 
 mod binding;
+mod checkpoint_files;
 mod checkpoint_objects;
 mod checkpoints;
 mod control;

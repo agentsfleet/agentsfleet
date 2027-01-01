@@ -122,6 +122,7 @@ af_observability = { workspace = true, features = ["test-util"] }
 hex.workspace = true
 # The harness stubs the runner plane, whose request and report types are the
 # shared protocol.
+af_chunk_store.workspace = true
 af_wire = { workspace = true, features = ["test-util"] }
 # Runner notify integration test implements `af_providers::notify::Vendor` directly.
 af_providers.workspace = true

@@ -84,6 +84,26 @@ pub struct DurableTaskInputCandidate {
     /// Answer recorded by the task's most recent finished run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_answer: Option<String>,
+    /// True when the task has a committed, readable workspace checkpoint.
+    #[serde(default)]
+    pub checkpoint_available: bool,
+}
+
+/// A finished durable task whose latest workspace checkpoint is still readable.
+// Rendered for chat runs so the model knows task files live in the task's
+// isolated sandbox rather than `/workspace`; retention follows FS10.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompletedDurableTaskSummary {
+    /// Native task identity.
+    pub durable_task_id: String,
+    /// User-facing compact objective name.
+    pub title: String,
+    /// Terminal durable state (`done` or `cancelled`).
+    pub state: super::DurableTaskState,
+    /// Latest confirmed published commit, when the task published to GitHub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_commit: Option<String>,
 }
 
 /// Complete bounded messages and eligible current work from the same run scope.

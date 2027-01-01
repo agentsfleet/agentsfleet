@@ -177,7 +177,7 @@ pub(crate) async fn control<D: TenantPlane>(
     Ok(http::StatusCode::NO_CONTENT.into_response())
 }
 
-async fn serve(
+pub(crate) async fn serve(
     name: Option<&str>,
     request: &http::HeaderMap,
     length: usize,

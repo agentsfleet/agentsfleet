@@ -5,12 +5,14 @@ mod multipart;
 pub(crate) use multipart::Object;
 mod bounded;
 mod keys;
+mod read;
 pub(crate) mod registration;
 mod signing;
 mod transfer;
 
 pub use keys::{CheckpointKeys, RetiredCheckpoints, chunk_cipher};
 pub(crate) use keys::{Held, WorkspaceKey, recorded};
+pub(crate) use read::read_checkpoint_object_from;
 pub(crate) use transfer::{DELETE_OBJECTS_KEYS, StorageSession};
 
 use af_core::id::Uuid7;

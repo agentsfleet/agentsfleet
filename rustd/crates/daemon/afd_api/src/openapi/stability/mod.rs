@@ -70,8 +70,24 @@ pub(super) const BETA_FIELDS: &[(&str, &[&str])] = &[
     // fire. `source` grew a third value with the fleet as an author, and both
     // are read by that same new runner.
     ("View", &["source", "once"]),
-    // The memory window, upload descriptors, and root checkpoint owner travel in native assignments and may still change shape.
-    ("RunPayload", &["memory", "uploads", "checkpoint_turn_id"]),
+    // The memory window, upload descriptors, completed task checkpoints, and root checkpoint owner travel in native assignments and may still change shape.
+    (
+        "RunPayload",
+        &["memory", "uploads", "checkpoint_turn_id", "completed_tasks"],
+    ),
+    (
+        "CompletedDurableTaskSummary",
+        &["durable_task_id", "title", "state", "last_commit"],
+    ),
+    ("DurableTaskInputCandidate", &["checkpoint_available"]),
+    (
+        "DurableTaskFilesResponse",
+        &["items", "total", "next_cursor"],
+    ),
+    (
+        "DurableTaskFileEntry",
+        &["kind", "path", "size_bytes", "executable", "tier", "target"],
+    ),
     ("Turn", &["uploads"]),
     (
         "RunUpload",

@@ -28,6 +28,8 @@ afd_http::plane_collector! {
         crate::handler::fleet::durable_tasks::read::list,
         crate::handler::fleet::durable_tasks::read::one,
         crate::handler::fleet::durable_tasks::control::change,
+        crate::handler::fleet::durable_tasks::files::list,
+        crate::handler::fleet::durable_tasks::files::download,
         crate::handler::approval::detail,
         crate::handler::approval::list,
         crate::handler::approval::resolve::resolve,

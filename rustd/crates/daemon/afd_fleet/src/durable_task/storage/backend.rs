@@ -91,7 +91,7 @@ impl R2CheckpointStore {
         DurableTaskRefusal::StorageUnavailable
     }
 
-    pub(super) async fn backend(&self) -> Result<AmazonS3> {
+    pub(crate) async fn backend(&self) -> Result<AmazonS3> {
         let credentials = self
             .keys
             .vault()

@@ -79,9 +79,11 @@ chat run stays ordinary and ends ─► continuation runs on the task's own row
 The runner must support tasks and the run must have a decision profile to offer `task_start`, `task_input` and `task_control`.
 The profile selects the model and rules that judge progress.
 
-For a chat run with task tools, `prompt/tasks.rs` lists the fleet's unfinished tasks.
-Each record includes the title, state, generation, pull request, last commit, checks and last answer.
-The generation identifies the current version of the task.
+For a chat run with task tools, `prompt/tasks.rs` lists unfinished tasks and finished tasks with a readable checkpoint (`FS10`, 14 days).
+Each unfinished record includes the title, state, generation, pull request, last commit, checks, checkpoint availability and last answer.
+
+Completed-task entries note that task files live in isolated task sandboxes rather than chat's `/workspace`.
+Call `GET F/durable_tasks/{id}/files` and `GET F/durable_tasks/{id}/files/download?path=...` to inspect or download checkpoint workspace files directly.
 
 | Tool | Request it posts | What the daemon commits |
 |---|---|---|

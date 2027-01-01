@@ -1,24 +1,24 @@
 //! Folded single-query reader for assignment context.
-//!
-//! Reads chat compaction, Page 1 of finished conversation history and its
-//! batched tool calls, the fleet's memory window (when sharing the run pool),
-//! pending settled `share`-mode subagent overlays, (for resumed judged
-//! continuations only) the originating turn, and (for judged non-task runs)
-//! unfinished durable tasks in one read-only `UNION ALL` statement over a
-//! single MVCC snapshot.
 
 use af_core::id::Uuid7;
-use af_wire::durable_task::{DurableTaskEffectState, DurableTaskInputCandidate};
-use af_wire::memory::Visibility;
+use af_wire::durable_task::{
+    CompletedDurableTaskSummary, DurableTaskEffectState, DurableTaskInputCandidate,
+};
 use af_wire::protocol::MESSAGE_BYTES_MAX;
 use af_wire::turn::TurnKind;
-use afd_memory::{Record, WindowEntry};
+use afd_memory::WindowEntry;
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 use serde_json::Value;
 use sqlx::PgConnection;
 
-use crate::durable_task::inputs::{Candidate, decode_candidate};
+#[path = "context_decode.rs"]
+mod decode;
+
+use self::decode::{
+    decode_completed_task_row, decode_history_call, decode_history_turn, decode_memory_entry,
+    decode_unfinished_task,
+};
 use crate::error::{Result, query};
 use crate::run::history::{CallRow, FINISHED, FinishedTurn};
 use crate::run::origin::OriginTurn;
@@ -34,6 +34,7 @@ const ROW_KIND_MEMORY: &str = "memory";
 const ROW_KIND_SHARE_OVERLAY: &str = "share_overlay";
 const ROW_KIND_ORIGIN_TURN: &str = "origin_turn";
 const ROW_KIND_UNFINISHED_TASK: &str = "unfinished_task";
+const ROW_KIND_COMPLETED_TASK: &str = "completed_task";
 
 /// Whether the folded query reads `loops.compactions` and, if so, which identity
 /// authorizes applying `covered_through` as the history watermark.
@@ -67,8 +68,10 @@ pub(super) struct FoldedContext {
     pub(super) share_overlays: Vec<String>,
     pub(super) origin_turn: Option<OriginTurn>,
     pub(super) unfinished_tasks: Vec<DurableTaskInputCandidate>,
+    pub(super) completed_tasks: Vec<CompletedDurableTaskSummary>,
 }
 
+#[cfg_attr(test, derive(Default))]
 #[derive(sqlx::FromRow)]
 pub(super) struct AssignmentContextRow {
     row_kind: String,
@@ -102,6 +105,7 @@ pub(super) struct AssignmentContextRow {
     task_target: Option<String>,
     task_wait_checks: Option<String>,
     task_last_commit: Option<String>,
+    checkpoint_available: Option<bool>,
 }
 
 /// Executes the folded assignment-context statement in one round-trip on the
@@ -148,6 +152,7 @@ pub(super) async fn fetch_on(
         .bind(params.include_unfinished_tasks)
         .bind(DurableTaskEffectState::Confirmed.as_str())
         .bind(ROW_KIND_UNFINISHED_TASK)
+        .bind(ROW_KIND_COMPLETED_TASK)
         .fetch_all(connection)
         .await
         .map_err(query(CONTEXT_ASSIGNMENT))
@@ -197,140 +202,13 @@ pub(super) fn decode_rows(rows: Vec<AssignmentContextRow>) -> Result<FoldedConte
             ROW_KIND_UNFINISHED_TASK => {
                 decode_unfinished_task(row, &mut folded.unfinished_tasks)?;
             }
+            ROW_KIND_COMPLETED_TASK => {
+                decode_completed_task_row(row, &mut folded.completed_tasks);
+            }
             _ => {}
         }
     }
     Ok(folded)
-}
-
-fn decode_unfinished_task(
-    row: AssignmentContextRow,
-    out: &mut Vec<DurableTaskInputCandidate>,
-) -> Result<()> {
-    let (Some(id), Some(title), Some(state), Some(generation), Some(target)) = (
-        row.durable_task_id,
-        row.task_title,
-        row.status,
-        row.sequence,
-        row.task_target,
-    ) else {
-        return Err(query(CONTEXT_ASSIGNMENT)(sqlx::Error::Decode(
-            "unfinished_task row missing required column".into(),
-        )));
-    };
-    let candidate = Candidate {
-        id,
-        title,
-        state,
-        generation,
-        target,
-        wait_checks: row.task_wait_checks,
-        last_commit: row.task_last_commit,
-        last_answer: row.answer_text,
-    };
-    out.push(decode_candidate(candidate)?);
-    Ok(())
-}
-
-fn decode_history_turn(row: AssignmentContextRow, out: &mut Vec<FinishedTurn>) {
-    if let (
-        Some(turn_id),
-        Some(created_at),
-        Some(sequence),
-        Some(actor),
-        Some(kind),
-        Some(status),
-        Some(request_json),
-    ) = (
-        row.turn_id,
-        row.created_at,
-        row.sequence,
-        row.actor,
-        row.kind,
-        row.status,
-        row.request_json,
-    ) {
-        out.push(FinishedTurn {
-            turn_id,
-            created_at: created_at.to_jiff(),
-            sequence,
-            actor,
-            kind,
-            status,
-            failure_reason: row.failure_reason,
-            request_json,
-            answer_text: row.answer_text,
-            durable_task_id: row.durable_task_id,
-            task_title: row.task_title,
-        });
-    }
-}
-
-fn decode_history_call(row: AssignmentContextRow, out: &mut Vec<CallRow>) {
-    if let (
-        Some(turn_id),
-        Some(fencing_token),
-        Some(sequence),
-        Some(tool),
-        Some(status),
-        Some(arguments),
-        Some(output),
-    ) = (
-        row.turn_id,
-        row.fencing_token,
-        row.sequence,
-        row.tool,
-        row.status,
-        row.arguments,
-        row.output,
-    ) {
-        out.push(CallRow {
-            turn_id,
-            fencing_token,
-            sequence,
-            tool,
-            status,
-            arguments,
-            output,
-        });
-    }
-}
-
-fn decode_memory_entry(row: AssignmentContextRow, out: &mut Vec<WindowEntry>) {
-    if let (
-        Some(fleet),
-        Some(key),
-        Some(content),
-        Some(category),
-        Some(workspace_visible),
-        Some(created_at),
-        Some(updated_at),
-    ) = (
-        row.memory_fleet_id,
-        row.memory_key,
-        row.memory_content,
-        row.memory_category,
-        row.workspace_visible,
-        row.created_at,
-        row.updated_at,
-    ) {
-        out.push(WindowEntry {
-            writer_fleet_name: row.writer_fleet_name.unwrap_or_default(),
-            record: Record {
-                fleet,
-                key,
-                content,
-                category,
-                visibility: if workspace_visible {
-                    Visibility::Workspace
-                } else {
-                    Visibility::Fleet
-                },
-                created_at: created_at.to_jiff(),
-                updated_at: updated_at.to_jiff(),
-            },
-        });
-    }
 }
 
 #[cfg(test)]
