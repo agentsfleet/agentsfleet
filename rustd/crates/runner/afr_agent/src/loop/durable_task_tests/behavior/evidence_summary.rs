@@ -271,3 +271,42 @@ async fn summarised_provider_400_fails_closed_as_request_refused() -> crate::Res
     );
     Ok(())
 }
+
+// Value: protects=multi-step CONTINUE runs whose raw evidence already hit HTTP
+// 400 do not repeat doomed raw reservations on larger subsequent checks;
+// fails_when=step 2 re-sends raw evidence after step 1's smaller raw 400;
+// seam=Harness::raw_refused_min_bytes across CONTINUE in assess_group.
+#[tokio::test]
+async fn sticky_raw_refusal_skips_repeat_provider_400_on_subsequent_continue() -> crate::Result<()>
+{
+    let script = Script::new([
+        vec![say("Step 1 checks done."), ended(false)],
+        vec![say(SUMMARY), ended(false)],
+        vec![say("Step 2 checks done with more detail."), ended(false)],
+        vec![say(SUMMARY), ended(false)],
+    ]);
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let this_run = assigned_run(&[], 65_536);
+    let native = goals([
+        provider_400(),
+        evaluation("CONTINUE", Some(1.0), 0.0),
+        evaluation("DONE", Some(1.0), 1.0),
+    ]);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Complete);
+    let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
+    // Step 1: raw (400) + summary (CONTINUE). Step 2: summary only (DONE) — no 2nd raw 400!
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests
+            .get(2)
+            .and_then(|req| req.evidence.get("summary_is_semantic_evidence")),
+        Some(&serde_json::json!(true))
+    );
+    Ok(())
+}

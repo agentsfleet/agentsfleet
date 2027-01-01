@@ -39,6 +39,9 @@ pub(crate) struct Harness<'s, 'run> {
     off_head: bool,
     durable_task_report: Option<af_wire::durable_task::DurableTaskReport>,
     evidence_start: usize,
+    /// Smallest raw evidence byte size already refused (locally or by daemon/provider);
+    /// cumulative evidence only grows, so later checks >= this jump straight to summary.
+    raw_refused_min_bytes: Option<usize>,
     unmet_streak: durable_task::UnmetStreak,
     /// Why this run ends, should its time end now: its work, or the goal check
     /// it waits for.
@@ -133,6 +136,7 @@ mod conversation;
 pub(crate) mod durable_task;
 mod durable_task_effects;
 mod durable_task_evidence;
+mod durable_task_evidence_codec;
 mod durable_task_inputs;
 mod durable_task_replies;
 mod durable_task_slice;

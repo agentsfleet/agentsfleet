@@ -37,6 +37,7 @@ impl<'s, 'run> Harness<'s, 'run> {
             off_head: false,
             durable_task_report: None,
             evidence_start,
+            raw_refused_min_bytes: None,
             unmet_streak: super::durable_task::UnmetStreak::default(),
             out_of_time: super::stopped::TIME_SPENT,
             stopped_by: None,

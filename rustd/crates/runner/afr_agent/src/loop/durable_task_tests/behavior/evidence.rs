@@ -95,19 +95,12 @@ async fn evidence_past_the_models_limit_is_summarised_and_retried() -> crate::Re
         DurableTaskDisposition::Waiting
     );
     let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
-    // One refused whole group, then one summary.
-    assert_eq!(requests.len(), 2);
-    let mut requests = requests.iter();
-    let whole = requests.next().ok_or_else(crate::decision::unavailable)?;
-    let summary = requests.next().ok_or_else(crate::decision::unavailable)?;
-    assert_eq!(
-        whole.evidence,
-        serde_json::from_str::<serde_json::Value>(&canonical(1400))?
-    );
+    // Raw evidence exceeds profile.input_max_bytes locally: skip the doomed upload
+    // and send only the semantic summary with exact whole-group digest & size.
+    assert_eq!(requests.len(), 1);
+    let summary = requests.first().ok_or_else(crate::decision::unavailable)?;
     assert_complete_summary(&summary.evidence, 1400);
-    // A refused request reserved no physical call for `retry_of` to name.
-    assert_eq!((&whole.retry_of, &summary.retry_of), (&None, &None));
-    assert_ne!(whole.operation_id, summary.operation_id);
+    assert_eq!(summary.retry_of, None);
     let sent = script.sent();
     assert_eq!(sent.len(), 3);
     assert!(sent.last().is_some_and(|request| {
@@ -122,24 +115,69 @@ async fn evidence_past_the_models_limit_is_summarised_and_retried() -> crate::Re
 }
 
 #[tokio::test]
+async fn envelope_overflow_at_daemon_falls_back_to_summary_reusing_digest() -> crate::Result<()> {
+    let tool = &afr_tools::catalog::UPDATE_PLAN;
+    let script = Script::new([
+        vec![
+            call("plan", tool.name(), serde_json::json!({})),
+            ended(false),
+        ],
+        vec![ended(false)],
+        vec![say(SUMMARY), ended(false)],
+    ]);
+    let engine = super::super::super::tests::engine(
+        vec![Canned::boxed(tool, &"evidence ".repeat(1400))],
+        &script,
+    );
+    // Raw evidence (12.7 KB) fits profile's 24 KB locally, but daemon rejects
+    // the combined state + questions envelope (simulated by native.input_max_bytes = 8192).
+    let this_run = assigned_run(&[tool.name()], 65_536);
+    let mut native = goals([evaluation("WAIT", Some(1.0), 0.0)]);
+    native.input_max_bytes = 8192;
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    assert_eq!(
+        output
+            .task
+            .ok_or_else(crate::decision::unavailable)?
+            .disposition,
+        DurableTaskDisposition::Waiting
+    );
+    let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
+    assert_eq!(requests.len(), 2);
+    let whole = requests.first().ok_or_else(crate::decision::unavailable)?;
+    let summary = requests.get(1).ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(
+        whole.evidence,
+        serde_json::from_str::<serde_json::Value>(&canonical(1400))?
+    );
+    assert_complete_summary(&summary.evidence, 1400);
+    assert_ne!(whole.operation_id, summary.operation_id);
+    Ok(())
+}
+
+#[tokio::test]
 async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> crate::Result<()> {
     let tool = &afr_tools::catalog::UPDATE_PLAN;
-    // The whole group is refused as too large first; an oversize summary is
-    // sent and refused too, and every other summary never leaves the runner.
+    // Oversize raw evidence is skipped locally; only an oversize summary hits
+    // the daemon and is refused, while empty/tool-bearing summaries never leave.
     let unusable = "the task's goal check could not run, because this run's work could not be summarised for it";
     for (summary_steps, requests, expected_sent) in [
         (
             vec![vec![say("  "), ended(false)], vec![say("  "), ended(false)]],
-            1,
+            0,
             4,
         ),
-        (vec![vec![say(&"x".repeat(9000)), ended(false)]], 2, 3),
+        (vec![vec![say(&"x".repeat(9000)), ended(false)]], 1, 3),
         (
             vec![vec![
                 call("not-allowed", tool.name(), serde_json::json!({})),
                 ended(false),
             ]],
-            1,
+            0,
             3,
         ),
     ] {
@@ -221,7 +259,7 @@ async fn empty_first_summary_retries_once_and_succeeds() -> crate::Result<()> {
             .lock()
             .expect("fixture mutex is unpoisoned")
             .len(),
-        2
+        1
     );
     assert!(capture.events().iter().any(|ev| {
         ev.field("event") == Some("task_summary_retried")
