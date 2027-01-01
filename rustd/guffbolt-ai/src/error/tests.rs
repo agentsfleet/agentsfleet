@@ -107,6 +107,10 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
             Failure::Lost,
         ),
         (
+            ProviderError::TimedOut(std::time::Duration::from_secs(5)),
+            Failure::Lost,
+        ),
+        (
             ProviderError::provider(std::io::Error::other("diagnostic")),
             Failure::Ended,
         ),

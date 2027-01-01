@@ -159,11 +159,41 @@ async fn envelope_overflow_at_daemon_falls_back_to_summary_reusing_digest() -> c
     Ok(())
 }
 
+async fn run_oversized_summary_case(
+    summary_steps: Vec<Vec<guffbolt::Chunk>>,
+    replies: impl IntoIterator<Item = DecisionEvaluation>,
+) -> crate::Result<(crate::RunOutput, usize, Vec<crate::fixture::Sent>)> {
+    let tool = &afr_tools::catalog::UPDATE_PLAN;
+    let mut steps = vec![
+        vec![
+            call("plan", tool.name(), serde_json::json!({})),
+            ended(false),
+        ],
+        vec![ended(false)],
+    ];
+    steps.extend(summary_steps);
+    let script = Script::new(steps);
+    let canned = vec![Canned::boxed(tool, &"evidence ".repeat(1400))];
+    let engine = super::super::super::tests::engine(canned, &script);
+    let mut this_run = assigned_run(&[tool.name()], 65_536);
+    let mut native = goals(replies);
+    reading(8192, &mut native, &mut this_run);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    let asked = native
+        .requests
+        .lock()
+        .expect("fixture mutex is unpoisoned")
+        .len();
+    Ok((output, asked, script.sent()))
+}
+
 #[tokio::test]
 async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> crate::Result<()> {
     let tool = &afr_tools::catalog::UPDATE_PLAN;
-    // Oversize raw evidence is skipped locally; only an oversize summary hits
-    // the daemon and is refused, while empty/tool-bearing summaries never leave.
     let unusable = "the task's goal check could not run, because this run's work could not be summarised for it";
     for (summary_steps, requests, expected_sent) in [
         (
@@ -181,38 +211,10 @@ async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> cra
             3,
         ),
     ] {
-        let mut steps = vec![
-            vec![
-                call("plan", tool.name(), serde_json::json!({})),
-                ended(false),
-            ],
-            vec![ended(false)],
-        ];
-        steps.extend(summary_steps);
-        let script = Script::new(steps);
-        let engine = super::super::super::tests::engine(
-            vec![Canned::boxed(tool, &"evidence ".repeat(1400))],
-            &script,
-        );
-        let mut this_run = assigned_run(&[tool.name()], 65_536);
-        let mut native = goals([]);
-        reading(8192, &mut native, &mut this_run);
-        let prepared = PreparedDurableTask {
-            execution_deadline: native.inputs.execution_deadline,
-            inputs: native.inputs.clone(),
-        };
-        let output = run(&engine, &this_run, &native, &prepared).await?;
-        assert!(output.task.is_none());
-        assert!(output.recovery.is_some());
-        let detail = unusable.into();
-        let failed = crate::Failure {
-            class: None,
-            detail,
-        };
-        assert_eq!(output.result.outcome, crate::ResultOutcome::Failed(failed));
-        let asked = native.requests.lock().expect("fixture mutex is unpoisoned");
-        assert_eq!(asked.len(), requests);
-        assert_eq!(script.sent().len(), expected_sent);
+        let (output, asked, sent) = run_oversized_summary_case(summary_steps, []).await?;
+        assert!(output.task.is_none() && output.recovery.is_some());
+        assert_eq!(output.result.outcome, stop_causes::failed(unusable));
+        assert_eq!((asked, sent.len()), (requests, expected_sent));
     }
     Ok(())
 }
@@ -223,28 +225,14 @@ async fn empty_oversized_or_tool_bearing_summary_blocks_goal_assessment() -> cra
 #[tokio::test]
 async fn empty_first_summary_retries_once_and_succeeds() -> crate::Result<()> {
     let capture = af_core::test_util::trace::Capture::install();
-    let tool = &afr_tools::catalog::UPDATE_PLAN;
-    let script = Script::new([
+    let (output, asked, sent) = run_oversized_summary_case(
         vec![
-            call("plan", tool.name(), serde_json::json!({})),
-            ended(false),
+            vec![say("   "), ended(false)],
+            vec![say(SUMMARY), ended(false)],
         ],
-        vec![ended(false)],
-        vec![say("   "), ended(false)],
-        vec![say(SUMMARY), ended(false)],
-    ]);
-    let engine = super::super::super::tests::engine(
-        vec![Canned::boxed(tool, &"evidence ".repeat(1400))],
-        &script,
-    );
-    let mut this_run = assigned_run(&[tool.name()], 65_536);
-    let mut native = goals([evaluation("WAIT", Some(1.0), 0.0)]);
-    reading(8192, &mut native, &mut this_run);
-    let prepared = PreparedDurableTask {
-        execution_deadline: native.inputs.execution_deadline,
-        inputs: native.inputs.clone(),
-    };
-    let output = run(&engine, &this_run, &native, &prepared).await?;
+        [evaluation("WAIT", Some(1.0), 0.0)],
+    )
+    .await?;
     assert_eq!(
         output
             .task
@@ -252,20 +240,11 @@ async fn empty_first_summary_retries_once_and_succeeds() -> crate::Result<()> {
             .disposition,
         DurableTaskDisposition::Waiting
     );
-    let sent = script.sent();
-    assert_eq!(sent.len(), 4);
+    assert_eq!((asked, sent.len()), (1, 4));
     assert_ne!(
         sent.get(2).and_then(|req| req.messages.last()),
         sent.get(3).and_then(|req| req.messages.last()),
         "empty-summary retry must vary its directive"
-    );
-    assert_eq!(
-        native
-            .requests
-            .lock()
-            .expect("fixture mutex is unpoisoned")
-            .len(),
-        1
     );
     assert!(capture.events().iter().any(|ev| {
         ev.field("event") == Some("task_summary_retried")

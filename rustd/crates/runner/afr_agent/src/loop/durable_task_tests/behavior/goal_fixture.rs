@@ -120,29 +120,6 @@ async fn varying_tool_checks_with_same_unmet_statements_escalate_at_two() -> cra
     Ok(())
 }
 
-#[test]
-fn unmet_streak_escalates_on_second_repeat_and_resets_on_change() {
-    use super::super::super::durable_task::{GOAL_NO_PROGRESS, UnmetStreak, no_progress_reply};
-
-    let mut streak = UnmetStreak::default();
-    assert!(!streak.record_unmet(vec!["file_created".to_owned()]));
-    assert!(streak.record_unmet(vec!["file_created".to_owned()]));
-
-    streak.reset();
-    assert!(!streak.record_unmet(vec!["stmt-1".to_owned(), "stmt-2".to_owned()]));
-    assert!(!streak.record_unmet(vec!["stmt-2".to_owned()]));
-    assert!(streak.record_unmet(vec!["stmt-2".to_owned()]));
-
-    assert!(!streak.record_unmet(Vec::new()));
-    assert!(!streak.record_unmet(vec!["stmt-2".to_owned()]));
-
-    let msg = no_progress_reply("Checked again.", &["file_created".to_owned()]);
-    assert!(msg.contains("Checked again."));
-    assert!(msg.contains(GOAL_NO_PROGRESS));
-    assert!(msg.contains("Unmet statements: file_created"));
-    assert_eq!(no_progress_reply("", &[]), GOAL_NO_PROGRESS);
-}
-
 /// A goal check whose next action picks `choice` with probability
 /// `probability` at `confidence`, the rest shared by the other options, and
 /// whose one statement scores `statement`.

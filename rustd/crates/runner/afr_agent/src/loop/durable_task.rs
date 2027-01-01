@@ -52,7 +52,7 @@ pub(super) struct UnmetStreak {
 impl UnmetStreak {
     /// Updates the streak for a `Continue` check; returns `true` when it hits
     /// [`UNMET_GOAL_REPEAT_LIMIT`].
-    pub(super) fn record_unmet(&mut self, unmet: Vec<String>) -> bool {
+    fn record_unmet(&mut self, unmet: Vec<String>) -> bool {
         if unmet.is_empty() {
             *self = Self::default();
             return false;
@@ -71,7 +71,7 @@ impl UnmetStreak {
     }
 }
 
-pub(super) fn no_progress_reply(said: &str, unmet: &[String]) -> String {
+fn no_progress_reply(said: &str, unmet: &[String]) -> String {
     let said = said.trim();
     let list = unmet.join(", ");
     let notice = if list.is_empty() {
@@ -163,7 +163,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
             return Some(root.unread(&failure));
         }
         if root.group_invoked_publication() {
-            return root.assess_durable_task("", "", true).await;
+            return root.assess_durable_task("", "", false).await;
         }
         None
     }
@@ -302,11 +302,15 @@ impl Harness<'_, '_> {
             && self.unmet_streak.record_unmet(unmet)
         {
             let streak = self.unmet_streak.count;
-            let unmet_joined = self.unmet_streak.unmet.join(",");
+            let unmet_count = self.unmet_streak.unmet.len();
             tracing::warn!(
                 event = "task_goal_no_progress_escalated",
                 streak,
-                unmet = %unmet_joined,
+                unmet_count,
+            );
+            tracing::debug!(
+                event = "task_goal_no_progress_details",
+                unmet = ?self.unmet_streak.unmet,
             );
             let message = no_progress_reply(said, &self.unmet_streak.unmet);
             report.disposition = DurableTaskDisposition::Blocked;
@@ -319,5 +323,26 @@ impl Harness<'_, '_> {
             GoalNext::Continue if !self.durable_task_yield_due() => None,
             next => Some(Ending::Answered(reply(next, said))),
         }
+    }
+}
+
+#[cfg(test)]
+mod unmet_tests {
+    use super::{GOAL_NO_PROGRESS, UnmetStreak, no_progress_reply};
+
+    #[test]
+    fn unmet_streak_escalates_on_second_repeat_and_resets_on_change() {
+        let mut streak = UnmetStreak::default();
+        assert!(!streak.record_unmet(vec!["file_created".to_owned()]));
+        assert!(streak.record_unmet(vec!["file_created".to_owned()]));
+        streak.reset();
+        assert!(!streak.record_unmet(vec!["stmt-1".to_owned(), "stmt-2".to_owned()]));
+        assert!(!streak.record_unmet(vec!["stmt-2".to_owned()]));
+        assert!(streak.record_unmet(vec!["stmt-2".to_owned()]));
+        assert!(!streak.record_unmet(Vec::new()));
+        assert!(!streak.record_unmet(vec!["stmt-2".to_owned()]));
+        let msg = no_progress_reply("Checked again.", &["file_created".to_owned()]);
+        assert!(msg.contains("Checked again.") && msg.contains("Unmet statements: file_created"));
+        assert_eq!(no_progress_reply("", &[]), GOAL_NO_PROGRESS);
     }
 }

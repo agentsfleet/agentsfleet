@@ -48,6 +48,19 @@ impl Harness<'_, '_> {
                 .raw_refused_min_bytes
                 .is_some_and(|floor| bytes >= floor)
         {
+            let run_id = self.shared.run_id;
+            let reason = if bytes > limit {
+                "exceeds_input_max_bytes"
+            } else {
+                "sticky_raw_refusal"
+            };
+            tracing::info!(
+                event = "task_evidence_summarised_locally",
+                run_id,
+                evidence_bytes = bytes,
+                limit_bytes = limit,
+                reason,
+            );
             self.record_raw_refusal(bytes);
             drop(whole);
         } else {
@@ -205,17 +218,20 @@ impl Harness<'_, '_> {
         };
         let summary = self.shared.mask_owned(summary);
         if summary.trim().is_empty() {
+            let error = unavailable();
+            let error_code = error.code().as_str();
             let run_id = self.shared.run_id;
             let message_count = messages.len();
             let had_answer = !masked_answer.trim().is_empty();
             tracing::warn!(
                 event = "task_summary_empty_final",
                 run_id,
+                error_code,
                 message_count,
                 input_tokens = input,
                 had_answer,
             );
-            return Err(unavailable());
+            return Err(error);
         }
         Ok(summary)
     }

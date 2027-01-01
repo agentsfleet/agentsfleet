@@ -57,42 +57,60 @@ async fn goal_evidence_pairs_each_tool_result_with_the_call_that_returned_it() -
     Ok(())
 }
 
-#[tokio::test]
-async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying_the_write()
--> crate::Result<()> {
-    let write = afr_tools::catalog::MEMORY_STORE.name();
-    let read = afr_tools::catalog::MEMORY_RECALL.name();
-    let script = Script::new([
-        vec![
-            call(
-                "write",
-                write,
-                serde_json::json!({"key": "count-to-three", "content": "three"}),
-            ),
-            ended(false),
-        ],
-        vec![ended(false)],
-        vec![
-            call("read", read, serde_json::json!({"query": "count-to-three"})),
-            ended(false),
-        ],
-        vec![ended(false)],
-    ]);
+async fn run_hosted_tools(
+    tools: &[&str],
+    steps: impl IntoIterator<Item = Vec<guffbolt::Chunk>>,
+    replies: impl IntoIterator<Item = DecisionEvaluation>,
+) -> crate::Result<(crate::RunOutput, Vec<DecisionReservationInput>)> {
+    let script = Script::new(steps);
     let (transport, _sent) = af_egress::testing::RecordingTransport::replying(200, "");
     let engine = crate::Loop::new(
         afr_tools::Catalog::hosted(std::sync::Arc::new(transport)),
         script.replay(),
     );
-    let this_run = assigned_run(&[write, read], 16_384);
-    let native = goals([
-        evaluation("CONTINUE", Some(1.0), 0.02),
-        evaluation("DONE", Some(1.0), 0.97),
-    ]);
+    let this_run = assigned_run(tools, 16_384);
+    let native = goals(replies);
     let prepared = PreparedDurableTask {
         execution_deadline: native.inputs.execution_deadline,
         inputs: native.inputs.clone(),
     };
     let output = run(&engine, &this_run, &native, &prepared).await?;
+    let requests = native
+        .requests
+        .into_inner()
+        .expect("fixture mutex is unpoisoned");
+    Ok((output, requests))
+}
+
+#[tokio::test]
+async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying_the_write()
+-> crate::Result<()> {
+    let write = afr_tools::catalog::MEMORY_STORE.name();
+    let read = afr_tools::catalog::MEMORY_RECALL.name();
+    let (output, requests) = run_hosted_tools(
+        &[write, read],
+        [
+            vec![
+                call(
+                    "write",
+                    write,
+                    serde_json::json!({"key": "count-to-three", "content": "three"}),
+                ),
+                ended(false),
+            ],
+            vec![ended(false)],
+            vec![
+                call("read", read, serde_json::json!({"query": "count-to-three"})),
+                ended(false),
+            ],
+            vec![ended(false)],
+        ],
+        [
+            evaluation("CONTINUE", Some(1.0), 0.02),
+            evaluation("DONE", Some(1.0), 0.97),
+        ],
+    )
+    .await?;
     assert_eq!(
         output
             .task
@@ -100,14 +118,11 @@ async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying
             .disposition,
         DurableTaskDisposition::Complete
     );
-    let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
     assert_eq!(requests.len(), 2);
     let group = requests
         .last()
         .and_then(|request| request.evidence.get("completed_group"))
         .ok_or_else(crate::decision::unavailable)?;
-    // Cumulative evidence keeps step 1's write visible alongside step 2's read
-    // in exact order, while the tool ledger proves `memory_store` ran only once.
     assert_eq!(
         group,
         &serde_json::json!([
@@ -119,11 +134,7 @@ async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying
             {"role":"tool", "call_id":"read", "name":"memory_recall", "output":"count-to-three (note): three"}
         ])
     );
-    let executed: Vec<&str> = output
-        .records
-        .iter()
-        .map(|record| record.tool.as_ref())
-        .collect();
+    let executed: Vec<&str> = output.records.iter().map(|r| r.tool.as_ref()).collect();
     assert_eq!(executed, ["memory_store", "memory_recall"]);
     Ok(())
 }

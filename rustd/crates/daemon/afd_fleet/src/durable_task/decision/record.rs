@@ -59,7 +59,7 @@ async fn after_commit(
     written: Written,
     receipt: &DecisionReceipt,
 ) -> Result<DecisionReceiptResult> {
-    let disposition = disposition(tasks, &written.call, receipt).await?;
+    let disposition = disposition(tasks, &written.call, receipt).await;
     changed(tasks, &written).await?;
     let result = response(&written, disposition)?;
     let call_age_ms = af_core::clock::now()
@@ -165,17 +165,18 @@ async fn disposition(
     tasks: &DurableTasks,
     call: &Call,
     receipt: &DecisionReceipt,
-) -> Result<DecisionRecordDisposition> {
+) -> DecisionRecordDisposition {
     let DecisionReceipt::Provider { result } = receipt else {
-        return Ok(DecisionRecordDisposition::Unusable);
+        return DecisionRecordDisposition::Unusable;
     };
     if !call.accounted {
-        return Ok(DecisionRecordDisposition::Unusable);
+        return DecisionRecordDisposition::Unusable;
     }
-    let Some(questions) = row::saved_questions(tasks.runs.pool(), &call.id).await? else {
-        return Ok(DecisionRecordDisposition::Unusable);
-    };
-    Ok(semantic::disposition(tasks, call, &questions, result).await)
+    match row::saved_questions(tasks.runs.pool(), &call.id).await {
+        Ok(Some(questions)) => semantic::disposition(tasks, call, &questions, result).await,
+        Ok(None) => DecisionRecordDisposition::Unusable,
+        Err(fault) => semantic::context_unavailable(call, &fault),
+    }
 }
 
 pub(super) async fn changed(tasks: &DurableTasks, written: &Written) -> Result<()> {

@@ -251,6 +251,28 @@ mod tests {
             without_media_bytes(&crate::wire::request::canonical(&req(&huge))?),
             crate::wire::request::canonical_for_measure(&req(&huge))?
         );
+        Ok(())
+    }
+
+    #[test]
+    fn measure_probed_matches_measure_input_for_large_inline_media() -> Result<()> {
+        let messages = [Message::user_parts(vec![
+            Part::text("describe"),
+            Part::media(Media::new(
+                MediaType::Png,
+                Bytes::from(vec![0x89; 256 * 1024]),
+            )),
+        ])];
+        let request = Request {
+            model: "claude-sonnet-4-6",
+            instructions: "Answer briefly.",
+            messages: &messages,
+            tools: &[],
+            cache_key: "",
+            max_output_tokens: None,
+            reasoning_effort: None,
+            single_attempt: false,
+        };
         let route = Route::new(
             crate::wire::Api::Messages,
             "https://api.anthropic.com",
@@ -258,9 +280,9 @@ mod tests {
             4_096,
             200_000,
         )?;
-        let full = crate::wire::request::request(&route, crate::Inputs::ALL, &req(&huge))?;
+        let full = crate::wire::request::request(&route, crate::Inputs::ALL, &request)?;
         let probed =
-            crate::wire::request::request_for_measure(&route, crate::Inputs::ALL, &req(&huge))?;
+            crate::wire::request::request_for_measure(&route, crate::Inputs::ALL, &request)?;
         assert_eq!(
             route.measure_input("claude-sonnet-4-6", &full)?,
             route.measure_probed("claude-sonnet-4-6", probed)?,

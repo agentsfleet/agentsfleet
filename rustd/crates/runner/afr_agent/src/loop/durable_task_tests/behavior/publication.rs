@@ -281,3 +281,32 @@ fn assert_evidence(native: &Publisher, expected: &str) -> crate::Result<()> {
     assert!(evidence.contains(expected), "{evidence}");
     Ok(())
 }
+
+// Value: protects=propose_change's silent after_group goal check from
+// double-counting DT12 unmet_streak before on_answer delivers CONTINUE;
+// fails_when=after_group passes count_unmet=true and the closing answer blocks;
+// seam=propose_change after_group CONTINUE -> answer CONTINUE -> follow-up DONE.
+#[tokio::test]
+async fn publication_continue_followed_by_answer_does_not_double_count_unmet_streak()
+-> crate::Result<()> {
+    let (checkout, mut native) = repaired().await;
+    native.goals.replies = Mutex::new(
+        [
+            evaluation("CONTINUE", Some(1.0), 0.0),
+            evaluation("CONTINUE", Some(1.0), 0.0),
+            evaluation("DONE", Some(1.0), 1.0),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let script = Script::new([
+        vec![publication_call(), ended(false)],
+        vec![say("Published fix."), ended(false)],
+        vec![say("Verified checks."), ended(false)],
+    ]);
+    let output = proposed(&script, &native, &checkout).await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Complete);
+    assert_eq!(script.sent().len(), 3);
+    Ok(())
+}

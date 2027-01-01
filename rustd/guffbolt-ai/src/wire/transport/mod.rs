@@ -202,9 +202,8 @@ impl HttpClientExt for HttpTransport {
     fn send(
         &self,
         req: Request<RequestBody>,
-    ) -> impl Future<Output = std::result::Result<Response<ResponseBody>, rig_http::Error>>
-    + WasmCompatSend
-    + 'static {
+    ) -> impl Future<Output = Result<Response<ResponseBody>, rig_http::Error>> + WasmCompatSend + 'static
+    {
         let transport = self.clone();
         async move {
             let (parts, body) = req.into_parts();

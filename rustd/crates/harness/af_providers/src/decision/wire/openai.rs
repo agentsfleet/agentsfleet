@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::Result;
 use af_wire::decision::{
     DecisionAnswer, DecisionInvalid, DecisionOutcome, DecisionProfile, DecisionQuestion,
     DecisionRequest,
@@ -40,7 +41,7 @@ struct OpenAiPart<'a> {
 pub(super) fn encode(
     profile: &Valid<DecisionProfile>,
     request: &Valid<DecisionRequest>,
-) -> serde_json::Result<Vec<u8>> {
+) -> Result<Vec<u8>> {
     let questions: Vec<_> = request.questions.iter().map(|named| {
         match &named.question {
         DecisionQuestion::Noul { instructions, criteria } => json!({
@@ -68,11 +69,11 @@ pub(super) fn encode(
         },
         OpenAiInput::Text,
     );
-    serde_json::to_vec(&OpenAiPayload {
+    Ok(serde_json::to_vec(&OpenAiPayload {
         model: &profile.model,
         input,
         questions,
-    })
+    })?)
 }
 
 #[derive(Deserialize)]

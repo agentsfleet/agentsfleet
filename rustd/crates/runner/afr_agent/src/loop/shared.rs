@@ -270,7 +270,7 @@ mod mask_tests {
     use crate::fixture::{GITHUB_TOKEN, payload, unbounded};
 
     #[test]
-    fn mask_both_scrubs_minted_only_and_minted_plus_static() -> af_secrets::Result<()> {
+    fn mask_with_scrubs_minted_only_and_minted_plus_static() -> af_secrets::Result<()> {
         let held = payload(&[], unbounded());
         let scrub = Scrub::new(&held.policy)?;
         let minted_scrub = Scrub::of([("github.token".to_owned(), "ghs_live_999")])?;

@@ -36,17 +36,19 @@ pub(super) async fn disposition(
     match current(tasks, call).await {
         Ok(true) => DecisionRecordDisposition::Current,
         Ok(false) => DecisionRecordDisposition::Stale,
-        Err(fault) => {
-            let (decision_call_id, error_code, event, reason) = (
-                call.id.as_str(),
-                fault.code().as_str(),
-                &"dt_decision_context_unavailable",
-                &"semantic_lookup_failed",
-            );
-            tracing::warn!(event, decision_call_id, error_code, reason);
-            DecisionRecordDisposition::Unusable
-        }
+        Err(fault) => context_unavailable(call, &fault),
     }
+}
+
+pub(super) fn context_unavailable(call: &Call, fault: &crate::Error) -> DecisionRecordDisposition {
+    let (decision_call_id, error_code, event, reason) = (
+        call.id.as_str(),
+        fault.code().as_str(),
+        &"dt_decision_context_unavailable",
+        &"semantic_lookup_failed",
+    );
+    tracing::warn!(event, decision_call_id, error_code, reason);
+    DecisionRecordDisposition::Unusable
 }
 
 /// `result`'s answers, when it answered every question `questions` asked, in the

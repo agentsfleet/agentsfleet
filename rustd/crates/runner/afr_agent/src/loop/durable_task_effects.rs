@@ -56,6 +56,7 @@ impl Harness<'_, '_> {
                 }
                 if matches!(effect.state, DurableTaskEffectState::Confirmed) {
                     self.confirmed_effect_watermark = effect.ordinal;
+                    self.unmet_streak.reset();
                 }
                 self.transcript.push(guffbolt::Message::user(
                     self.shared

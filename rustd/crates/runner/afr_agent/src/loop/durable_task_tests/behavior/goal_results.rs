@@ -251,3 +251,29 @@ async fn an_unknown_choice_or_refused_call_is_still_unavailable() -> crate::Resu
     }
     Ok(())
 }
+
+// Value: protects=an accepted human steer resets DT12's repeat streak so a
+// steered retry is not prematurely escalated as stalled; fails_when=removing
+// unmet_streak.reset() on steer causes the second identical CONTINUE to block;
+// seam=root loop input incorporation between two identical unmet CONTINUEs.
+#[tokio::test]
+async fn an_accepted_human_steer_resets_the_unmet_streak_before_escalation() -> crate::Result<()> {
+    let mut native = recovery_fixture::receipts();
+    native.goals = goals([
+        evaluation("CONTINUE", Some(1.0), 0.0),
+        evaluation("CONTINUE", Some(1.0), 0.0),
+        evaluation("DONE", Some(1.0), 1.0),
+    ]);
+    native.inputs = vec![recovery_fixture::accepted("steer-1", 1)];
+    native.inputs_from = 4;
+    let script = Script::new([
+        vec![say("First pass."), ended(false)],
+        vec![say("Second pass after steer."), ended(false)],
+        vec![say("Third pass complete."), ended(false)],
+    ]);
+    let output = recovery_fixture::execute(&script, &native, None).await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Complete);
+    assert_eq!(script.sent().len(), 3);
+    Ok(())
+}

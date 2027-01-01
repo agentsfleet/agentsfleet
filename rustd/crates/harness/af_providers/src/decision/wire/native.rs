@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::Result;
 use af_wire::decision::{
     DecisionAnswer, DecisionInvalid, DecisionOutcome, DecisionProfile, DecisionQuestion,
     DecisionRequest,
@@ -20,7 +21,7 @@ struct NativePayload<'a> {
 pub(super) fn encode(
     profile: &Valid<DecisionProfile>,
     request: &Valid<DecisionRequest>,
-) -> serde_json::Result<Vec<u8>> {
+) -> Result<Vec<u8>> {
     let questions: BTreeMap<_, _> = request
         .questions
         .iter()
@@ -48,11 +49,11 @@ pub(super) fn encode(
             (named.name.as_str(), value)
         })
         .collect();
-    serde_json::to_vec(&NativePayload {
+    Ok(serde_json::to_vec(&NativePayload {
         model: &profile.model,
         state: &request.state,
         questions,
-    })
+    })?)
 }
 
 #[derive(Deserialize)]

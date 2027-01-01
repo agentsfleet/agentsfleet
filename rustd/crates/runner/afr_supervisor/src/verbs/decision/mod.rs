@@ -251,13 +251,13 @@ fn progress_of(
 fn pooled_http(
     pool: &std::sync::OnceLock<reqwest::Client>,
     connect: std::time::Duration,
-) -> std::result::Result<reqwest::Client, af_providers::Error> {
+) -> Result<reqwest::Client, af_providers::Error> {
     if let Some(client) = pool.get() {
         return Ok(client.clone());
     }
     let client = DecisionClient::guarded_http(connect)?;
     let _installed = pool.set(client.clone());
-    Ok(client)
+    Ok(pool.get().cloned().unwrap_or(client))
 }
 
 async fn physical(
@@ -326,6 +326,10 @@ async fn execute_call(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod pool_tests;
 
 #[cfg(test)]
 #[path = "evaluate_tests.rs"]

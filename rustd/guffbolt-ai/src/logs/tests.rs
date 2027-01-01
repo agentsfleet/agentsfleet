@@ -30,6 +30,7 @@ fn should_silence_the_warning_that_repeats_a_providers_message() {
         assert!(!filter.would_enable(target, &Level::WARN));
         assert!(!filter.would_enable(target, &Level::ERROR));
     }
+    assert!(!filter.would_enable("rig_core::wire::reply", &Level::WARN));
 }
 
 #[test]
