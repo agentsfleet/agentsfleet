@@ -2,7 +2,7 @@
 
 use af_core::id::Uuid7;
 use af_wire::{
-    decision::{DecisionAssignment, DecisionRequest, DecisionUsage},
+    decision::{DecisionAssignment, DecisionRequest, DecisionUsage, NamedQuestion},
     durable_task::{DecisionCallState, DecisionReceipt, DecisionUnavailableCause},
 };
 use serde::Deserialize;
@@ -65,6 +65,12 @@ pub(super) struct Payload {
     pub result: Option<Json<DecisionReceipt>>,
 }
 
+#[derive(sqlx::FromRow)]
+pub(super) struct PayloadQuestions {
+    pub questions: Json<Vec<NamedQuestion>>,
+    pub result: Option<Json<DecisionReceipt>>,
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Lookup<'a> {
     Id(&'a Uuid7),
@@ -78,11 +84,9 @@ pub(super) enum Lookup<'a> {
     },
 }
 
-pub(super) async fn find(
-    connection: &mut PgConnection,
-    lookup: Lookup<'_>,
-) -> Result<Option<Call>> {
-    statement(sql::FIND_CALL, lookup)
+pub(super) async fn find(connection: &mut PgConnection, id: &Uuid7) -> Result<Option<Call>> {
+    sqlx::query_as(sql::FIND_CALL)
+        .bind(id)
         .fetch_optional(connection)
         .await
         .map_err(query("lock retained physical decision"))
@@ -97,7 +101,7 @@ pub(super) async fn read(
     connection: &mut PgConnection,
     lookup: Lookup<'_>,
 ) -> Result<Option<Call>> {
-    statement(sql::PEEK_CALL, lookup)
+    peek_statement(lookup)
         .fetch_optional(connection)
         .await
         .map_err(query("read retained physical decision"))
@@ -106,7 +110,7 @@ pub(super) async fn read(
 pub(super) async fn peek(database: &afd_db::Db, lookup: Lookup<'_>) -> Result<Option<Call>> {
     Ok(crate::durable_task::fetch::rows(
         database,
-        statement(sql::PEEK_CALL, lookup),
+        peek_statement(lookup),
         "read retained physical decision",
     )
     .await?
@@ -114,42 +118,19 @@ pub(super) async fn peek(database: &afd_db::Db, lookup: Lookup<'_>) -> Result<Op
     .next())
 }
 
-fn statement<'a>(
-    sql: &'static str,
-    lookup: Lookup<'a>,
-) -> QueryAs<'a, Postgres, Call, PgArguments> {
-    let (id, run, operation, task, generation, action_group, digest, attempt) = match lookup {
-        Lookup::Id(id) => (Some(id), None, None, None, None, None, None, None),
-        Lookup::Operation { run, operation } => (
-            None,
-            Some(run),
-            Some(operation),
-            None,
-            None,
-            None,
-            None,
-            None,
-        ),
-        Lookup::Assessment { key, attempt } => (
-            None,
-            None,
-            None,
-            Some(&key.durable_task_id),
-            Some(key.durable_task_generation),
-            Some(&key.action_group_id),
-            Some(key.context_digest.as_str()),
-            Some(attempt),
-        ),
-    };
-    sqlx::query_as(sql)
-        .bind(id)
-        .bind(run)
-        .bind(operation)
-        .bind(task)
-        .bind(generation)
-        .bind(action_group)
-        .bind(digest)
-        .bind(attempt)
+fn peek_statement(lookup: Lookup<'_>) -> QueryAs<'_, Postgres, Call, PgArguments> {
+    match lookup {
+        Lookup::Id(id) => sqlx::query_as(sql::PEEK_CALL_BY_ID).bind(id),
+        Lookup::Operation { run, operation } => sqlx::query_as(sql::PEEK_CALL_BY_OPERATION)
+            .bind(run)
+            .bind(operation),
+        Lookup::Assessment { key, attempt } => sqlx::query_as(sql::PEEK_CALL_BY_ASSESSMENT)
+            .bind(&key.durable_task_id)
+            .bind(key.durable_task_generation)
+            .bind(&key.action_group_id)
+            .bind(key.context_digest.as_str())
+            .bind(attempt),
+    }
 }
 
 pub(super) async fn payload(
@@ -172,6 +153,36 @@ pub(super) async fn saved_payload(database: &afd_db::Db, call: &Uuid7) -> Result
     .await?
     .into_iter()
     .next())
+}
+
+/// Reads `request->'questions'` and `result` (~2 KB) without touching the
+/// full oversized `request->'state'` evidence payload (~524 KB).
+pub(super) async fn payload_questions(
+    connection: &mut PgConnection,
+    call: &Uuid7,
+) -> Result<Option<PayloadQuestions>> {
+    sqlx::query_as(sql::PAYLOAD_QUESTIONS)
+        .bind(call)
+        .fetch_optional(connection)
+        .await
+        .map_err(query("read saved decision questions"))
+}
+
+/// Reads only `request->'questions'` (~1.5 KB) without touching the full
+/// oversized `request->'state'` evidence payload (~524 KB).
+pub(super) async fn saved_questions(
+    database: &afd_db::Db,
+    call: &Uuid7,
+) -> Result<Option<Vec<NamedQuestion>>> {
+    Ok(crate::durable_task::fetch::rows(
+        database,
+        sqlx::query_as::<_, PayloadQuestions>(sql::PAYLOAD_QUESTIONS).bind(call),
+        "read saved decision questions",
+    )
+    .await?
+    .into_iter()
+    .next()
+    .map(|row| row.questions.0))
 }
 
 impl Call {

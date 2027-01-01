@@ -42,7 +42,7 @@ async fn recorded(tasks: &DurableTasks, call: &Call) -> Result<Option<Box<Decisi
     else {
         return Ok(None);
     };
-    let disposition = semantic::disposition(tasks, call, &request.0, &result).await;
+    let disposition = semantic::disposition(tasks, call, &request.0.questions, &result).await;
     Ok(Some(Box::new(DecisionRecorded {
         request: request.0,
         result,

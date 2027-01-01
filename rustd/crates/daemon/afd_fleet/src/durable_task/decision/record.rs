@@ -9,7 +9,7 @@ use sqlx::PgConnection;
 use super::{
     account,
     journal::{Recording, Written},
-    row::{self, Call, Lookup, Payload},
+    row::{self, Call, Lookup},
     semantic,
 };
 use crate::{
@@ -44,8 +44,8 @@ async fn run(
     receipt: &DecisionReceipt,
 ) -> Result<DecisionReceiptResult> {
     let digest = receipt_digest(receipt)?;
-    let (written, payload) = commit(tasks, durable_task_run, id, receipt, &digest).await?;
-    after_commit(tasks, written, payload, receipt).await
+    let written = commit(tasks, durable_task_run, id, receipt, &digest).await?;
+    after_commit(tasks, written, receipt).await
 }
 
 pub(super) fn receipt_digest(receipt: &DecisionReceipt) -> Result<String> {
@@ -57,10 +57,9 @@ pub(super) fn receipt_digest(receipt: &DecisionReceipt) -> Result<String> {
 async fn after_commit(
     tasks: &DurableTasks,
     written: Written,
-    payload: Option<Payload>,
     receipt: &DecisionReceipt,
 ) -> Result<DecisionReceiptResult> {
-    let disposition = disposition(tasks, &written.call, payload.as_ref(), receipt).await;
+    let disposition = disposition(tasks, &written.call, receipt).await?;
     changed(tasks, &written).await?;
     let result = response(&written, disposition)?;
     let call_age_ms = af_core::clock::now()
@@ -100,7 +99,7 @@ async fn commit(
     id: &Uuid7,
     receipt: &DecisionReceipt,
     digest: &str,
-) -> Result<(Written, Option<Payload>)> {
+) -> Result<Written> {
     let call = row::peek(tasks.runs.pool(), Lookup::Id(id))
         .await?
         .ok_or(DurableTaskRefusal::NotFound)?;
@@ -128,7 +127,7 @@ async fn commit_on(
     call: &Call,
     receipt: &DecisionReceipt,
     digest: &str,
-) -> Result<(Written, Option<Payload>)> {
+) -> Result<Written> {
     let mut transaction = transaction::begin(connection).await?;
     // Match lifecycle lock order, including when either live parent is gone.
     super::locks::parents(&mut transaction, call).await?;
@@ -141,12 +140,11 @@ async fn commit_on(
     }
     .write(&mut transaction, tasks.runs.entropy(), plan)
     .await?;
-    let payload = row::payload(&mut transaction, &call.id).await?;
     transaction
         .commit()
         .await
         .map_err(query("commit decision charge and original-owner receipt"))?;
-    Ok((written, payload))
+    Ok(written)
 }
 
 async fn owned(
@@ -154,7 +152,7 @@ async fn owned(
     durable_task_run: DurableTaskRun<'_>,
     id: &Uuid7,
 ) -> Result<Call> {
-    let call = row::find(connection, Lookup::Id(id))
+    let call = row::find(connection, id)
         .await?
         .ok_or(DurableTaskRefusal::NotFound)?;
     if !call.owned_by(durable_task_run) {
@@ -166,15 +164,18 @@ async fn owned(
 async fn disposition(
     tasks: &DurableTasks,
     call: &Call,
-    payload: Option<&Payload>,
     receipt: &DecisionReceipt,
-) -> DecisionRecordDisposition {
-    match (payload, receipt) {
-        (Some(payload), DecisionReceipt::Provider { result }) => {
-            semantic::disposition(tasks, call, &payload.request.0, result).await
-        }
-        _ => DecisionRecordDisposition::Unusable,
+) -> Result<DecisionRecordDisposition> {
+    let DecisionReceipt::Provider { result } = receipt else {
+        return Ok(DecisionRecordDisposition::Unusable);
+    };
+    if !call.accounted {
+        return Ok(DecisionRecordDisposition::Unusable);
     }
+    let Some(questions) = row::saved_questions(tasks.runs.pool(), &call.id).await? else {
+        return Ok(DecisionRecordDisposition::Unusable);
+    };
+    Ok(semantic::disposition(tasks, call, &questions, result).await)
 }
 
 pub(super) async fn changed(tasks: &DurableTasks, written: &Written) -> Result<()> {

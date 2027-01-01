@@ -34,14 +34,14 @@ pub(super) async fn load(
     }
     // Only a provider's answers authorize: an erased payload, or a receipt that
     // proved nothing was sent, leaves the decision unavailable.
-    let Some(row::Payload {
-        request,
+    let Some(row::PayloadQuestions {
+        questions,
         result: Some(Json(DecisionReceipt::Provider { result })),
-    }) = row::payload(connection, id).await?
+    }) = row::payload_questions(connection, id).await?
     else {
         return Err(DurableTaskRefusal::DecisionUnavailable.into());
     };
-    let Some(answers) = semantic::answered(&request.0, &result).cloned() else {
+    let Some(answers) = semantic::answered(&questions.0, &result).cloned() else {
         return Err(DurableTaskRefusal::StaleState.into());
     };
     if !semantic::current_on(connection, &call).await? {
