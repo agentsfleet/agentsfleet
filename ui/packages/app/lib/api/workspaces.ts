@@ -132,7 +132,7 @@ const decodeCreateWorkspace = (
 async function walkTenantWorkspacePages(
   token: string,
   visit: (page: TenantWorkspacePageResponse) => boolean,
-  signal?: AbortSignal,
+  signalForPage?: () => AbortSignal,
 ): Promise<string> {
   const seenCursors = new Set<string>();
   let tenantId: string | null = null;
@@ -144,7 +144,7 @@ async function walkTenantWorkspacePages(
     if (startingAfter) query.set("starting_after", startingAfter);
     const response = await request<unknown>(
       query.size > 0 ? `${TENANT_WORKSPACES_PATH}?${query.toString()}` : TENANT_WORKSPACES_PATH,
-      { method: "GET", signal },
+      { method: "GET", signal: signalForPage?.() },
       token,
     );
     const page = decodeWorkspacePage(response);
@@ -190,7 +190,7 @@ export async function listTenantWorkspaces(
 // in for a caller who owns none.
 export async function firstTenantWorkspace(
   token: string,
-  signal?: AbortSignal,
+  signalForPage?: () => AbortSignal,
 ): Promise<TenantWorkspace | null> {
   const found: { owned: TenantWorkspace | null; first: TenantWorkspace | null } = {
     owned: null,
@@ -200,7 +200,7 @@ export async function firstTenantWorkspace(
     found.owned = items.find((workspace) => workspace.role === ACCOUNT_ROLE.owner) ?? null;
     found.first ??= items[0] ?? null;
     return found.owned !== null;
-  }, signal);
+  }, signalForPage);
   return found.owned ?? found.first;
 }
 
