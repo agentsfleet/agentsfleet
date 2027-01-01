@@ -7,7 +7,7 @@ afterEach(cleanup);
 const TEXT = `${"Evidence with timestamps. ".repeat(60)}The final evidence.`;
 
 it("lets readers expand and collapse a historical message without losing its text", () => {
-  render(<MessageExpansion length={TEXT.length}>{display => <p>{display(TEXT)}</p>}</MessageExpansion>);
+  render(<MessageExpansion text={TEXT}>{shown => <p>{shown}</p>}</MessageExpansion>);
   expect(screen.queryByText(/The final evidence/)).toBeNull();
   const more = screen.getByRole("button", {name: "Show more"});
   expect(more.getAttribute("aria-expanded")).toBe("false");
@@ -23,28 +23,28 @@ it("lets readers expand and collapse a historical message without losing its tex
 
 it.each([0, 999, 1000])("keeps short or empty messages intact (%s)", length => {
   const text = "a".repeat(length);
-  const {container} = render(<MessageExpansion length={length}>{display => <p>{display(text)}</p>}</MessageExpansion>);
+  const {container} = render(<MessageExpansion text={text}>{shown => <p>{shown}</p>}</MessageExpansion>);
   expect(container.textContent).toBe(text);
   expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("keeps a live reply open when it settles, then allows folding", () => {
-  const view = render(<MessageExpansion length={TEXT.length} running>{display => <p>{display(TEXT)}</p>}</MessageExpansion>);
+  const view = render(<MessageExpansion text={TEXT} running>{shown => <p>{shown}</p>}</MessageExpansion>);
   expect(screen.getByText(TEXT)).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
-  view.rerender(<MessageExpansion length={TEXT.length}>{display => <p>{display(TEXT)}</p>}</MessageExpansion>);
+  view.rerender(<MessageExpansion text={TEXT}>{shown => <p>{shown}</p>}</MessageExpansion>);
   expect(screen.getByText(TEXT)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", {name: "Show less"}));
   expect(screen.queryByText(/The final evidence/)).toBeNull();
 });
 
 it("keeps a previously folded reply open after streaming resumes", () => {
-  const view = render(<MessageExpansion length={TEXT.length}>{display => <p>{display(TEXT)}</p>}</MessageExpansion>);
+  const view = render(<MessageExpansion text={TEXT}>{shown => <p>{shown}</p>}</MessageExpansion>);
   expect(screen.queryByText(/The final evidence/)).toBeNull();
-  view.rerender(<MessageExpansion length={TEXT.length} running>{display => <p>{display(TEXT)}</p>}</MessageExpansion>);
+  view.rerender(<MessageExpansion text={TEXT} running>{shown => <p>{shown}</p>}</MessageExpansion>);
   expect(screen.getByText(TEXT)).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
-  view.rerender(<MessageExpansion length={TEXT.length}>{display => <p>{display(TEXT)}</p>}</MessageExpansion>);
+  view.rerender(<MessageExpansion text={TEXT}>{shown => <p>{shown}</p>}</MessageExpansion>);
   expect(screen.getByText(TEXT)).toBeTruthy();
   expect(screen.getByRole("button", {name: "Show less"}).getAttribute("aria-expanded")).toBe("true");
 });

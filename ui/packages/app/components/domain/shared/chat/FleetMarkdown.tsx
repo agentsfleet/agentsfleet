@@ -11,7 +11,7 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { useFleetScope } from "@/components/domain/conversation/stream/FleetScope";
 import { useOptionalFleetStreams } from "@/components/domain/conversation/stream/FleetStreamProvider";
-import { MessageExpansion } from "./MessageExpansion";
+import { MessageExpansion, MessagePreviewEnd } from "./MessageExpansion";
 import { ReplyFile } from "./ReplyFiles";
 import { CodeBlockFrame } from "@/components/assistant-ui/CodeBlock";
 
@@ -125,12 +125,18 @@ const COMPONENTS = {
 const STANDALONE_COMPONENTS = {
   ...COMPONENTS,
   pre: ({children}) => <StandaloneFence value>{children}</StandaloneFence>,
-  code: function StandaloneCode({children, className}) {
+  code: function StandaloneCode({children, className, node}) {
+    const previewEnd = useContext(MessagePreviewEnd);
     if (!useContext(StandaloneFence)) return <Code>{children}</Code>;
-    // Markdown fences contain literal text and an optional language class.
-    return <CodeBlockFrame language={className?.slice("language-".length)} code={typeof children === "string" ? children : ""}>
-      <COMPONENTS.pre><Code>{children}</Code></COMPONENTS.pre>
-    </CodeBlockFrame>;
+    const block = <COMPONENTS.pre><Code>{children}</Code></COMPONENTS.pre>;
+    // A preview can end inside a fence. Only offer copying for blocks known to end before the cut.
+    const end = node?.position?.end.offset;
+    if (previewEnd === null || (end !== undefined && end < previewEnd)) {
+      return <CodeBlockFrame language={className?.slice("language-".length)} code={typeof children === "string" ? children : ""}>
+        {block}
+      </CodeBlockFrame>;
+    }
+    return block;
   },
 } satisfies Components;
 const EXTERNAL_COMPONENTS = {
@@ -176,12 +182,14 @@ function SavedReply({className, children}: StreamdownProps) {
 }
 
 function ReplyText({text, streaming}: {text: string; streaming: boolean}) {
+  const previewEnd = useContext(MessagePreviewEnd);
   // Keep the same block nodes when a live reply settles, including any selection.
   const [live, setLive] = useState(streaming);
   if (streaming && !live) setLive(true);
   const className = streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS;
   const saved = <SavedReply className={className}>{text}</SavedReply>;
-  if (!live) return saved;
+  // Streamdown positions are local to each block. A folded preview needs document offsets.
+  if (!live || previewEnd !== null) return saved;
   return <Suspense fallback={saved}>
     <Streamdown className={className} mode="streaming" isAnimating={streaming} parseIncompleteMarkdown={streaming}
       components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} rehypePlugins={NO_REHYPE_PLUGINS}
@@ -206,8 +214,8 @@ export const FleetReplyMarkdown = memo(function FleetReplyMarkdown({text, turnId
   return (
     <DocumentId value={scope}>
       <Streaming value={streaming}>
-        <MessageExpansion length={text.length} running={running}>{display =>
-          <ReplyText text={streaming ? deferred : display(text)} streaming={streaming} />
+        <MessageExpansion text={text} running={running}>{shown =>
+          <ReplyText text={streaming ? deferred : shown} streaming={streaming} />
         }</MessageExpansion>
       </Streaming>
     </DocumentId>
@@ -227,7 +235,7 @@ export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable 
   );
   return (
     <DocumentId value={scope}>
-      {expandable ? <MessageExpansion length={children.length}>{display => body(display(children))}</MessageExpansion> : body(children)}
+      {expandable ? <MessageExpansion text={children}>{body}</MessageExpansion> : body(children)}
     </DocumentId>
   );
 });

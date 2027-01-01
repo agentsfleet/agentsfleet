@@ -1,9 +1,9 @@
-import {cleanup, render, screen} from "@testing-library/react";
+import {act, cleanup, fireEvent, render, screen, within} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
 import Markdown from "react-markdown";
 import {FLEET_ID, TURN_ID, WORKSPACE} from "@/tests/helpers/fleet-fixtures";
 import {FleetScopeProvider} from "@/components/domain/conversation/stream/FleetScope";
-import {FleetReplyMarkdown} from "./FleetMarkdown";
+import {FleetMarkdown, FleetReplyMarkdown} from "./FleetMarkdown";
 import {ReplyFiles} from "./ReplyFiles";
 
 vi.mock("react-markdown", {spy: true});
@@ -37,4 +37,32 @@ it("applies streaming and settlement changes when the text itself stays the same
   view.rerender(reply(false));
   await screen.findByText("**Partial");
   expect(view.container.querySelector("strong")).toBeNull();
+});
+
+it.each(["saved reply", "task report", "settled stream"])("copies only complete code from a folded %s", async kind => {
+  const first = "echo 'Starting…'\n";
+  const second = "echo working\n".repeat(100) + "echo done\n";
+  const text = ["```sh", first + "```", "", "Next step", "", "```sh", second + "```"].join("\n");
+  const reply = (running: boolean) => <FleetReplyMarkdown text={text} turnId={TURN_ID} running={running} streaming={running} />;
+  const view = render(kind === "task report" ? <FleetMarkdown expandable external>{text}</FleetMarkdown> : reply(kind === "settled stream"));
+  if (kind === "settled stream") {
+    await screen.findByText(/echo done/);
+    view.rerender(reply(false));
+    fireEvent.click(screen.getByRole("button", {name: "Show less"}));
+  }
+  const copy = {name: "Copy code"};
+  expect(screen.queryByText(/echo done/)).toBeNull();
+  expect(screen.getByText(/echo working/)).toBeTruthy();
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  try {
+    await act(async () => fireEvent.click(screen.getByRole("button", copy)));
+    expect(write).toHaveBeenCalledExactlyOnceWith(first);
+    fireEvent.click(screen.getByRole("button", {name: "Show more"}));
+    const code = screen.getByText(/echo done/).closest<HTMLElement>("[data-code-block]");
+    if (!code) throw new Error("Missing expanded code block");
+    await act(async () => fireEvent.click(within(code).getByRole("button", copy)));
+    expect(write).toHaveBeenLastCalledWith(second);
+  } finally {
+    write.mockRestore();
+  }
 });
