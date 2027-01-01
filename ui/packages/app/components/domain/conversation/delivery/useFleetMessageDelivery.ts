@@ -1,5 +1,6 @@
 "use client";
 
+import type { useFleetTurnStream } from "../stream/useFleetTurnStream";
 import { fleetMessageText as extractMessageText, readRetriedUploads, RETRIED_REQUEST, type RetriedUploads } from "@/lib/chat-message-text";
 export { fleetMessageText as extractMessageText } from "@/lib/chat-message-text";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -7,7 +8,8 @@ import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
 
 import { PENDING_SEND_STATE, type PendingSendOutcome, type PendingSendWriters } from "./useFleetPendingSends";
 import { outcomeOf, releaseRoute, routeOf } from "./useFleetMessageRoute";
-import type { useFleetTurnStream } from "../stream/useFleetTurnStream";
+import { useOptionalFleetStreams } from "../stream/FleetStreamProvider";
+import { CONNECTION_STATUS } from "@/lib/streaming/fleet-stream-registry";
 import { postSteer, type SteerResult } from "@/lib/api/fleet-steer";
 import { messageFiles, sameFiles } from "@/lib/api/message-files";
 import { STEER_DISPOSITION, type SteerAccepted } from "@/lib/api/fleets-types";
@@ -19,16 +21,14 @@ import { SEND_MARK, sendMarks } from "@/lib/streaming/send-marks";
 import { sendsOut } from "@/lib/streaming/sends-out";
 import { untilAborted } from "@/lib/until-aborted";
 
-// Placeholder actor on an optimistic row until the stream's matching
-// `TURN_RECEIVED` lands and reconciliation replaces it with the real
-// authenticated principal.
 const OPTIMISTIC_ACTOR = ACTOR.PENDING_STEER;
+const REOPEN_CHAT = "Reopen the chat after your workspace access is restored.";
 const settledEitherWay = (): void => undefined;
 
-// One queue per fleet, in module state, so a composer that remounts mid-send
-// queues behind the send still out instead of overtaking it.
+// Remounting the composer must not let a later send overtake an earlier one.
 const DELIVERY_TAILS = new Map<string, Promise<void>>();
 
+type Outgoing = {operationId: string; text: string; files?: readonly File[]; retry?: RetrySource; retriedUploads?: RetriedUploads};
 type StreamApi = ReturnType<typeof useFleetTurnStream>;
 export type AddressedSendReceipt = {fleetId: string; fleetName: string; turnId: string};
 type DeliveryCtx = {
@@ -46,8 +46,7 @@ type DeliveryCtx = {
   writers: PendingSendWriters;
 };
 
-/** A failed send's text and id, the ledger it belongs to, and what the
- * composer has done with it since: shown it, and emptied it after. */
+/** A failed send and whether its draft has since been shown or cleared. */
 type Restored = {
   operationId: string;
   text: string;
@@ -63,12 +62,9 @@ type HeldFiles = { owner: PendingSendWriters; sends: ReadonlyMap<string, readonl
 const NO_FILES: HeldFiles["sends"] = new Map();
 
 export type MessageDelivery = {
-  /** assistant-ui's `onNew`: a message the composer submitted. */
   onNew: (msg: AppendMessage) => Promise<void>;
   forwarded?: AddressedSendReceipt;
-  /** A ledger entry sent again: under its own operation id, or under a new
-   * one when the daemon refused that id as another message's. The send
-   * reports through the ledger, so a click has nothing to await. */
+  /** Retry under the ledger id, unless a conflict already spent it. */
   resend: (operationId: string) => void;
   /** The composer put this send's text back on mount. */
   noteRestored: (operationId: string, text: string) => void;
@@ -90,8 +86,7 @@ export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): Mes
   }, [dismissDraft, releaseFiles, workspaceId, writers]);
   const sends = useRef(0);
   const onNew = useCallback(async (msg: AppendMessage) => {
-    // Transcript retries never submitted the draft. They get a fresh operation
-    // and cannot displace even an in-flight composer send's recovery.
+    // A transcript retry never submitted the draft or displaced its recovery.
     const original = msg.metadata.custom[RETRIED_REQUEST];
     const retry = original === undefined ? undefined : RetrySourceSchema.safeParse(original);
     if (retry && !retry.success) throw new MessageNotSentError();
@@ -108,7 +103,6 @@ export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): Mes
     restored?.restoreRoute?.();
     if (restored?.spent) dismiss(restored.operationId);
     if (await deliver(operationId, text, files, retry?.data, retriedUploads)) return;
-    // Only the latest refusal returns to the draft. Retyping older words starts a fresh operation.
     if (sends.current === send) remember(operationId, text, files);
     throw new MessageNotSentError();
   }, [deliver, writers, take, remember, dismiss]);
@@ -127,10 +121,8 @@ export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): Mes
     void deliver(sendAs, entry.text, files, entry.retry, retriedUploads);
   }, [deliver, writers, forget, heldFilesFor, dismiss]);
 
-  return useMemo(
-    () => ({ onNew, forwarded, resend, noteRestored: remember, noteDraft, heldFilesFor, dismiss }),
-    [onNew, forwarded, resend, remember, noteDraft, heldFilesFor, dismiss],
-  );
+  return useMemo(() => ({ onNew, forwarded, resend, noteRestored: remember, noteDraft, heldFilesFor, dismiss }),
+    [onNew, forwarded, resend, remember, noteDraft, heldFilesFor, dismiss]);
 }
 
 function useAddressedReceipt(writers: PendingSendWriters) {
@@ -160,25 +152,23 @@ function useFileDelivery(ctx: DeliveryCtx) {
     });
   }, [writers]);
   const deliver = useCallback(async (id: string, text: string, files?: readonly File[], retry?: RetrySource, retriedUploads?: RetriedUploads) => {
-    if (!files?.length) return send(id, text, undefined, retry, retriedUploads);
+    const message = {operationId: id, text, retry, retriedUploads};
+    if (!files?.length) return send(message);
     setHeld(previous => {
       const sends = new Map(previous?.owner === writers ? previous.sends : NO_FILES);
       return {owner: writers, sends: sends.set(id, files)};
     });
-    const accepted = await send(id, text, files, retry);
+    const accepted = await send({...message, files});
     if (accepted) releaseFiles(id);
     return accepted;
   }, [writers, send, releaseFiles]);
   return {deliver, heldFilesFor, releaseFiles};
 }
 
-// The draft a failure put back, and the id it was sent under. Only that draft,
-// sent unchanged, reuses the id: the same words typed later are a new message,
-// and an old id would replay an old turn and run nothing.
+// Only the unchanged returned draft reuses its id. The same words typed later start a new turn.
 function useRestoredDraft(writers: PendingSendWriters) {
   const restored = useRef<Restored | null>(null);
 
-  /** The recovery, if any, handed to the send that reads it — and ended. */
   const take = useCallback((): Restored | null => {
     const back = restored.current;
     restored.current = null;
@@ -196,10 +186,8 @@ function useRestoredDraft(writers: PendingSendWriters) {
     };
   }, [writers]);
 
-  // An edit ends the recovery: the words the operator puts in the composer
-  // are theirs, even the same words put back after a clear. An empty composer
-  // ends nothing by itself — a Send empties it before `onNew` reads this, and
-  // before the restore lands it is simply empty.
+  // Sending empties the composer before `onNew`. Only an edit ends recovery,
+  // including retyping the same words after clearing a restored draft.
   const noteDraft = useCallback((text: string) => {
     const back = restored.current;
     if (back === null) return;
@@ -221,34 +209,40 @@ function useRestoredDraft(writers: PendingSendWriters) {
   return { take, forget, remember, noteDraft, dismissDraft };
 }
 
-// One send: recorded, painted, then POSTed behind the fleet's previous send. It
-// takes as long as it takes: large files on a slow link finish, and a person who
-// does not want to wait cancels it (`sendsOut`).
-// Removing the browser-side queue let two rapid submissions race: their POSTs
-// could reach the server out of submission order, so "stop" could be assigned
-// an earlier turn id than the "deploy" it was meant to follow.
+function beginDelivery({writers, appendOptimistic, sentAs}: Pick<DeliveryCtx, "writers" | "appendOptimistic" | "sentAs">,
+  {operationId, text, files, retry, retriedUploads}: Outgoing, revoked: boolean) {
+  // A retry that never left cannot resolve an earlier uncertain send.
+  if (revoked && writers.find(operationId)) return null;
+  writers.begin({
+    operationId, text, submittedAtMs: Date.now(),
+    ...(files?.length ? {hasFiles: true} : {}),
+    ...(retriedUploads ? {uploadIds: [...retriedUploads.ids]} : {}),
+    ...(retry ? {retry} : {}),
+  });
+  if (revoked) {
+    writers.fail(operationId, PENDING_SEND_STATE.REFUSED, REOPEN_CHAT);
+    return null;
+  }
+  sendMarks.mark(SEND_MARK.SEND, operationId);
+  const uploads = files?.length
+    ? files.map((file, index) => ({id: `${operationId}:${index}`, name: file.name, size_bytes: file.size, media_type: file.type}))
+    : retriedUploads?.uploads;
+  return uploads?.length ? appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs, uploads) : appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs);
+}
+
+// Keep "stop" behind the "deploy" it follows, even on a slow upload.
 function useSerializedDelivery(ctx: DeliveryCtx) {
   const { workspaceId, fleetId, fleetName, sentAs, appendOptimistic, discardOptimistic, writers } = ctx;
+  const streams = useOptionalFleetStreams();
   const acknowledged = useAcknowledgement(ctx);
   return useCallback(
-    (operationId: string, text: string, files?: readonly File[], retry?: RetrySource, retriedUploads?: RetriedUploads): Promise<boolean> => {
+    (message: Outgoing): Promise<boolean> => {
+      // Access can end while waiting for a previous send or an @name lookup.
+      const revoked = () => streams?.getSnapshot(fleetId).connectionStatus === CONNECTION_STATUS.REVOKED;
+      const tempId = beginDelivery({writers, appendOptimistic, sentAs}, message, revoked());
+      if (tempId === null) return Promise.resolve(false);
+      const {operationId, text, files, retry, retriedUploads} = message;
       const uploadIds = retriedUploads?.ids;
-      // A document lost before acknowledgement leaves a recoverable send.
-      writers.begin({
-        operationId, text, submittedAtMs: Date.now(),
-        ...(files?.length ? {hasFiles: true} : {}),
-        ...(uploadIds ? {uploadIds: [...uploadIds]} : {}),
-        ...(retry ? {retry} : {}),
-      });
-      sendMarks.mark(SEND_MARK.SEND, operationId);
-      const optimisticUploads = files?.length
-        ? files.map((file, index) => ({
-            id: `${operationId}:${index}`, name: file.name, size_bytes: file.size, media_type: file.type,
-          }))
-        : retriedUploads?.uploads.length ? retriedUploads.uploads : undefined;
-      const tempId = optimisticUploads
-        ? appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs, optimisticUploads)
-        : appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs);
       const signal = sendsOut.open(operationId);
       let dispatched = false;
       let over = false;
@@ -259,16 +253,16 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
         else writers.fail(operationId, outcome, detail);
         return false;
       };
-      // A send cancelled while it waited its turn never reached the daemon.
       const unsent = (): boolean => (over ? false : ended(PENDING_SEND_STATE.REFUSED));
       const send = async (): Promise<boolean> => {
-        if (signal.aborted) return unsent();
+        if (signal.aborted || revoked()) return unsent();
         dispatched = true;
         // The recipient has already consumed the first @name. Never route its body again.
         const route = retry ? {ok: true as const, fleetId, fleetName, words: text}
           : await answerOf(signal, () => routeOf(text, { workspaceId, fleetId, fleetName }, operationId, signal, Boolean(files?.length || uploadIds)));
         if (route === null) return ended(PENDING_SEND_STATE.UNKNOWN);
         if (!route.ok) return ended(route.outcome, route.detail);
+        if (revoked()) return unsent();
         const replyToFleetId = route.fleetId === fleetId ? retry?.replyToFleetId : fleetId;
         const target = replyToFleetId ? {fleetId: route.fleetId, replyToFleetId, openFleetId: fleetId} : fleetId;
         const result = await answerOf(signal, () => (files?.length
@@ -284,7 +278,7 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
       return Promise.race([slot, whenAborted(signal).then(() => (dispatched ? slot : unsent()))])
         .finally(() => sendsOut.close(operationId));
     },
-    [workspaceId, fleetId, fleetName, sentAs, appendOptimistic, discardOptimistic, writers, acknowledged],
+    [workspaceId, fleetId, fleetName, sentAs, appendOptimistic, discardOptimistic, writers, acknowledged, streams],
   );
 }
 
@@ -312,9 +306,7 @@ function useAcknowledgement({ retryAccepted, workspaceId, fleetId, reconcileOpti
   );
 }
 
-// `send` reports its own failure through the ledger. The tail settles either
-// way, so a throw after the acknowledgement cannot stall every later send on
-// this fleet — the next message always gets its slot.
+// A throw after acknowledgement must not stall the queue.
 function enqueue(key: string, send: () => Promise<boolean>): Promise<boolean> {
   const slot = (DELIVERY_TAILS.get(key) ?? Promise.resolve()).then(send);
   const tail = slot.then(settledEitherWay, settledEitherWay);
@@ -325,9 +317,7 @@ function enqueue(key: string, send: () => Promise<boolean>): Promise<boolean> {
   return slot;
 }
 
-// The lookup's or the steer's answer, or null when the send was cancelled or
-// the transport failed. Whatever the transport does with the abort, the send
-// ends with it.
+// A cancellation must settle even if the transport ignores the abort.
 function answerOf<T>(signal: AbortSignal, ask: () => Promise<T>): Promise<T | null> {
   return untilAborted(signal, ask).catch(() => null);
 }
@@ -343,8 +333,6 @@ function whenAborted(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => { signal.addEventListener("abort", () => resolve(), { once: true }); });
 }
 
-// A fresh operation id, or null on a platform with no generator: the send is
-// then not made.
 function mintOrNull(): string | null {
   try {
     return mintOperationId();
