@@ -42,7 +42,7 @@ export function groupRecordedChanges(changes: readonly RecordedChange[]): Change
   const groups = new Map<string | undefined, ChangeGroup>();
   // Keep repositories in first-seen order, then restore newest-first paths
   // once per group. Prepending each file repeatedly shifts the whole group.
-  for (const change of changes.toReversed()) {
+  for (const change of [...changes].reverse()) {
     const id = change.repository?.id;
     const group: ChangeGroup = groups.get(id) ?? {repository: change.repository, label: change.repository?.label, changes: [], lines: UNKNOWN};
     group.changes.push(change);

@@ -127,13 +127,17 @@ function WorkReadStatus({resource, retry}: {resource: DurableTaskResource<Durabl
   </SummaryDisclosure>;
 }
 
-function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDetails}: RowsProps) {
-  const ordered = tasks.map(task => {
+function orderTasks(tasks: RowsProps["tasks"], details: RowsProps["details"]) {
+  return tasks.map(task => {
     const resource = details.get(task.id);
     if (resource?.kind !== "ready" || resource.value.resource_version <= task.resource_version) return task;
     const detail = resource.value;
     return {...task, title: detail.title, status: detail.context.state, resource_version: detail.resource_version};
-  }).toSorted((a, b) => Number(Boolean(TASK_STATUS[b.status].attention)) - Number(Boolean(TASK_STATUS[a.status].attention)));
+  }).sort((a, b) => Number(Boolean(TASK_STATUS[b.status].attention)) - Number(Boolean(TASK_STATUS[a.status].attention)));
+}
+
+function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDetails}: RowsProps) {
+  const ordered = orderTasks(tasks, details);
   const locations = useTaskCardLocations();
   const view = useFleetDurableTaskView();
   const readOnly = view?.readOnly;
