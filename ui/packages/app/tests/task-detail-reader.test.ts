@@ -4,6 +4,105 @@ import { loadDurableTaskDetails } from "@/components/domain/tasks/task-detail-re
 import { detail, summary, DURABLE_TASK_IDS } from "./helpers/task-reads";
 afterEach(() => {vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks();});
 
+const taskId = (index: number) => `019a42b0-0000-7000-8000-${String(index).padStart(12, "0")}`;
+const largeFleet = () => Array.from({length: 300}, (_, index) => summary(taskId(index)));
+
+it("recovers the first dropped detail before the queue drains without taking a fourth slot", async () => {
+  vi.useFakeTimers(); vi.setSystemTime(0);
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  const tasks = largeFleet();
+  const records = new Map(tasks.map(task => [task.id, detail(task)]));
+  const attempts: number[] = [];
+  const ready = new Set<string>();
+  let active = 0;
+  let peak = 0;
+  const first = taskId(0);
+  const network = vi.fn(async (path: string) => {
+    const id = path.slice(path.lastIndexOf("/") + 1);
+    if (id === first) attempts.push(Date.now());
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    active--;
+    if (id === first && attempts.length === 1) throw new TypeError("Connection dropped");
+    return Response.json(records.get(id));
+  });
+  vi.stubGlobal("fetch", network);
+  const loading = loadDurableTaskDetails("workspace", "fleet", tasks.map(currentDurableTaskRef), new AbortController().signal,
+    (task, result) => {if (result.kind === "ready") ready.add(task.id);});
+  await vi.advanceTimersByTimeAsync(700);
+  expect(attempts).toEqual([0, 600]);
+  expect(ready.has(first)).toBe(true);
+  expect(ready.size).toBe(20);
+  await vi.runAllTimersAsync();
+  await loading;
+  expect({peak, ready: ready.size, calls: network.mock.calls.length}).toEqual({peak: 3, ready: 300, calls: 301});
+});
+
+it("shares freed slots between new tasks and due retries while the service is unavailable", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  const tasks = largeFleet();
+  const requests: number[] = [];
+  vi.stubGlobal("fetch", async (path: string) => {
+    requests.push(Number(path.slice(-12)));
+    await new Promise(resolve => setTimeout(resolve, 600));
+    return new Response(null, {status: 503});
+  });
+  const controller = new AbortController();
+  const observe = vi.fn();
+  const loading = loadDurableTaskDetails("workspace", "fleet", tasks.map(currentDurableTaskRef), controller.signal, observe);
+  await vi.advanceTimersByTimeAsync(1_200);
+  expect(requests).toEqual([0, 1, 2, 3, 4, 5, 0, 6, 1]);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(new Set(requests).size).toBe(tasks.length);
+  const started = requests.length;
+  controller.abort();
+  await vi.runAllTimersAsync();
+  await loading;
+  expect(requests).toHaveLength(started);
+  expect(observe).toHaveBeenCalledTimes(started - 3);
+});
+
+it("lets a retry run while another parallel read remains unanswered", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  const slow = Promise.withResolvers<Response>();
+  const network = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, {status: 503}))
+    .mockReturnValueOnce(slow.promise).mockResolvedValueOnce(Response.json(detail()));
+  vi.stubGlobal("fetch", network);
+  const controller = new AbortController();
+  const observe = vi.fn();
+  const refs = DURABLE_TASK_IDS.slice(0, 2).map(id => currentDurableTaskRef(summary(id)));
+  const loading = loadDurableTaskDetails("workspace", "fleet", refs, controller.signal, observe);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(observe).toHaveBeenLastCalledWith(refs[0], {kind: "ready", value: detail()});
+  controller.abort();
+  slow.resolve(Response.json(detail(summary(DURABLE_TASK_IDS[1]))));
+  await loading;
+  expect(observe).toHaveBeenCalledTimes(2);
+});
+
+it("stops queued work and pending retries when the detail observer throws", async () => {
+  vi.useFakeTimers();
+  const network = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, {status: 503}))
+    .mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return new Response(null, {status: 404});
+    });
+  vi.stubGlobal("fetch", network);
+  const failure = new Error("Observer failed");
+  const observe = vi.fn().mockImplementationOnce(() => {}).mockImplementation(() => {throw failure;});
+  const controller = new AbortController();
+  const refs = largeFleet().map(currentDurableTaskRef);
+  const failed = expect(loadDurableTaskDetails("workspace", "fleet", refs, controller.signal, observe)).rejects.toBe(failure);
+  await vi.runAllTimersAsync();
+  await failed;
+  expect(controller.signal.aborted).toBe(false);
+  expect(network).toHaveBeenCalledTimes(4);
+  expect(observe).toHaveBeenCalledTimes(2);
+  for (const [, init] of network.mock.calls) expect(init?.signal?.aborted).toBe(true);
+});
+
 it("bounds requests, shares each requested identity once, and aborts remaining work", async () => {
   const tasks = [...DURABLE_TASK_IDS.map(id => summary(id)), summary("019a42b0-0000-7000-8000-000000000126")];
   const requests = tasks.map(() => Promise.withResolvers<Response>());

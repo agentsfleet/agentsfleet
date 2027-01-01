@@ -19,12 +19,24 @@ import { subagentOutput } from "./SubagentOutput";
 import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
-import { isClipped, stringArg } from "./presentation/tool-call-text";
+import { incompleteInput, isClipped, stringArg } from "./presentation/tool-call-text";
 
 type ToolDetailsProps = {
   card: ToolCopy; kind: ActivityKind; name: string; args: ToolArgs | undefined; argsText: string | undefined; outcome: ToolResult | undefined;
   state: CellState; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
 };
+
+// The runner can drop the whole argument preview. Only known tools that require
+// input can distinguish that from a call made with no arguments.
+const REQUIRES_INPUT: ReadonlySet<string> = new Set([
+  TOOL_NAME.HTTP_REQUEST, TOOL_NAME.WEB_FETCH, TOOL_NAME.WEB_SEARCH, TOOL_NAME.NOTIFY,
+  TOOL_NAME.UPDATE_PLAN, TOOL_NAME.ASK_USER, TOOL_NAME.MESSAGE, TOOL_NAME.FLEET_STEER,
+  TOOL_NAME.SCHEDULE, TOOL_NAME.TRIGGER_ADD, TOOL_NAME.TRIGGER_REMOVE, TOOL_NAME.REQUEST_ACCESS,
+  TOOL_NAME.TASK_START, TOOL_NAME.TASK_INPUT, TOOL_NAME.TASK_CONTROL, TOOL_NAME.MANAGE_PROCESS,
+  TOOL_NAME.GIT, TOOL_NAME.FILE_READ, TOOL_NAME.FILE_WRITE, TOOL_NAME.FILE_EDIT, TOOL_NAME.APPLY_PATCH,
+  TOOL_NAME.IMAGE, TOOL_NAME.BROWSER, TOOL_NAME.BROWSER_OPEN, TOOL_NAME.PROPOSE_CHANGE,
+  "define_subagent", "invoke_subagent", "send_message", "manage_subagents",
+]);
 
 function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggleOutput}: ToolDetailsProps) {
   const status = CELL_COPY[state];
@@ -55,15 +67,17 @@ function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggle
   } else if (schedule && state !== CELL_STATE.RUNNING) {
     body = <>
       <p className="font-sans wrap-anywhere">Next run <Time value={schedule.fireAt} format="compact" /></p>
-      <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />
+      {fullOutput ?? <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />}
+      {toggleOutput && (fullOutput || incompleteInput(args)) ? <InlineOutputToggle expanded={!!fullOutput} onToggle={toggleOutput} /> : null}
     </>;
   } else if (state !== CELL_STATE.RUNNING && !sourcesOnly) {
     const output = http?.output ?? withPrintedLines(name, outcome);
     const preview = outputPreview(output?.outputHead, output?.outputLineCount, output?.status, output?.outputTail);
     copy = compact || fullOutput ? null : <ToolPreviewCopy preview={preview} />;
-    body = compact ? <CompactToolResult name={name} preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} />
+    const inputClipped = args ? incompleteInput(args) : REQUIRES_INPUT.has(name);
+    body = compact ? <CompactToolResult name={name} inputClipped={inputClipped} preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} />
       : <><h4 className="sr-only">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
-      <ToolCallBody preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
+      <ToolCallBody preview={preview} inputClipped={inputClipped} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
   }
   const footer = showOutcome || http || exit !== undefined ? <span className={cn("inline-flex items-center gap-sm", showOutcome && status.tone)} data-command-outcome="">
     {session?.status === "running" ? <span>Process running when recorded · session {session.id}</span> : showOutcome ? <>{status.icon}<span>{status.label}</span>{" "}

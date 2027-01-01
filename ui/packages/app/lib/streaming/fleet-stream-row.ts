@@ -121,6 +121,8 @@ export type FleetTurn = {
    * then renders `outcome` in the reply's place.
    */
   reply: string;
+  /** The merged terminal row supplied its answer, request and trace together. */
+  savedReply?: boolean;
   /** Incremental reasoning, kept apart from the answer and tool protocol. */
   reasoning?: string;
   thinking?: boolean;
@@ -214,13 +216,10 @@ export const EMPTY_PAYLOAD = "{}";
 // clobbers the other, so an operator's own message survives reload and the
 // fleet's answer is never dropped or attributed to the operator.
 export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
-  // A backfill row may or may not carry bodies. The turns LIST carries none —
-  // it is kept off oversized-attribute storage — so a turn reconstructed from
-  // it renders its header and outcome, and its text arrives from the live
-  // stream or from the single-turn read. A caller that already holds details
-  // passes them and nothing is lost.
+  // Thread pages include bodies. Turns list pages include only the header.
   const bodies = row as Partial<TurnDetail>;
   const request_json = bodies.request_json ?? EMPTY_PAYLOAD;
+  const reply = replyBodyFor({response_text: bodies.response_text ?? null});
   // A list row carries no trace, and a run that recorded none carries null:
   // either way the row says nothing about its calls.
   const trace = readSavedTrace(bodies.tool_calls, Date.parse(row.created_at));
@@ -231,7 +230,8 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
     role: roleFor(row.actor),
     actor: row.actor,
     text: triggerBodyFor({ actor: row.actor, event_type: row.event_type, request_json }),
-    reply: replyBodyFor({ response_text: bodies.response_text ?? null }),
+    reply,
+    savedReply: TERMINAL_STATUSES.has(row.status) && !!reply && carriesBody(request_json) && (bodies.tool_calls === null || trace !== null),
     outcome: row.status === TURN_STATUS.RECORDED && row.event_type === FLEET_ACTIVITY.type ? "" : outcomeFor(row),
     failureLabel: row.failure_label ?? null,
     failureDetail: row.failure_detail ?? null,

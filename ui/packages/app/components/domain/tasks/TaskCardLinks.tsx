@@ -55,6 +55,7 @@ export function useTaskCardLocation(task: string | undefined, messageId?: string
   useLayoutEffect(() => task && register ? register(task, {heading}) : undefined, [task, register]);
   const entries = task ? links?.locations.get(task) : undefined;
   return {
+    heading,
     location: entries?.find(entry => "heading" in entry)?.heading === heading ? heading : undefined,
     latest: !!messageId && entries?.findLast(entry => "node" in entry)?.messageId === messageId,
   };

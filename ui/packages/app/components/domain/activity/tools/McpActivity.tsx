@@ -80,7 +80,8 @@ function Result(props: ResultProps) {
 export function McpActivity({name, args, outcome, turnId, settled}: {name: string; args?: ToolArgs; outcome?: ToolResult; turnId?: string; settled?: boolean}) {
   if (name === "tool_search") return <>{typeof args?.query === "string" && <p>{sensitive.test(args.query) ? HIDDEN_VALUE : args.query}</p>}
     <SearchResults outcome={outcome} />
-    {outcome && linesLeftOut(outcome) > 0 && <ReadFullResult outcome={outcome} turnId={turnId} settled={settled} />}</>;
+    {outcome && (outcome.outputTail !== undefined || linesLeftOut(outcome) > 0) &&
+      <ReadFullResult outcome={outcome} turnId={turnId} settled={settled} />}</>;
   return <div className="space-y-sm">
     <p className="font-medium">{name.replace(MCP_NAME, "$1 · $2").replaceAll("_", " ")}</p>
     {args && <ToolDisclosure label="Arguments"><pre className={code}>{safeJson(args)}</pre></ToolDisclosure>}

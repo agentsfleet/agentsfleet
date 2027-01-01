@@ -65,7 +65,9 @@ export type Entry = {
   replyGaps: Set<string>;
   /** Revocation can leave the entry cached while a turn detail read is in flight. */
   savedReads: AbortController;
-  replyRecoveries: Set<string>;
+  /** Only an explicit revocation retires queued sends. They can outlive the chat view. */
+  sendAccess: AbortController;
+  replyRecoveries: Map<string, AbortController>;
   /** Per running turn, when this tab last heard a frame for it. */
   replyHeard: Map<string, number>;
   oldestPossibleReplyMs: number;
@@ -78,9 +80,8 @@ export type Entry = {
   /** Settled turns a backfill brought in without a body, whose saved row has
    * been read once for it. */
   bodyReads: Set<string>;
-  /** Settled turns whose turn closed a call it never heard end, whose saved
-   * trace has been read once for it. */
-  traceReads: Set<string>;
+  /** Saved trace reads. A null value remembers an already finished read. */
+  traceReads: Map<string, AbortController | null>;
   listeners: Set<Listener>;
   refCount: number;
   eventSource: ChatConnection | null;
@@ -132,13 +133,14 @@ export function createEntry(workspaceId: string, initial: TurnRow[]): Entry {
     replyStreams: new Map(),
     replyGaps: new Set(),
     savedReads: new AbortController(),
-    replyRecoveries: new Set(),
+    sendAccess: new AbortController(),
+    replyRecoveries: new Map(),
     replyHeard: new Map(),
     oldestPossibleReplyMs: -Infinity,
     replyExists: new Set(),
     runningReads: new Map(),
     bodyReads: new Set(),
-    traceReads: new Set(),
+    traceReads: new Map(),
     listeners: new Set(),
     refCount: 0,
     eventSource: null,

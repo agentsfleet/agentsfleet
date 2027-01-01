@@ -3,7 +3,7 @@ import type { Entry } from "./fleet-stream-entry";
 import type { ApplyTurns } from "./fleet-stream-detail-recovery";
 import { z } from "zod";
 import { FRAME_KIND } from "@/lib/api/turns-types";
-import { closeLivePass } from "./fleet-stream-detail-recovery";
+import { cancelSavedReads, closeLivePass } from "./fleet-stream-detail-recovery";
 import { applyLiveFrame } from "./fleet-stream-frames";
 import { TERMINAL_STATUSES } from "./fleet-stream-row";
 import { interruptOpenCalls } from "./fleet-stream-tool-trace";
@@ -44,10 +44,9 @@ export function acceptAttemptFrame(entry: Entry, frame: LiveFrame, apply: ApplyT
 function restart(entry: Entry, turnId: string, fence: string, apply: ApplyTurns): void {
   closeLivePass(entry, turnId);
   entry.replyGaps.delete(turnId);
-  entry.replyRecoveries.delete(turnId);
+  cancelSavedReads(entry, turnId);
   entry.runningReads.delete(turnId);
   entry.bodyReads.delete(turnId);
-  entry.traceReads.delete(turnId);
   apply(prev => applyLiveFrame(prev, {
     kind: FRAME_KIND.CHUNK, turn_id: turnId, text_kind: "answer", text: "",
   }).map(turn => turn.id === turnId ? {

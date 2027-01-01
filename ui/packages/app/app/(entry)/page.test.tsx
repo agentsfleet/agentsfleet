@@ -47,6 +47,14 @@ const OWNED_WORKSPACE = {
   account: { tenant_id: TENANT, owner_name: "Fixture Owner" },
   role: ACCOUNT_ROLE.owner,
 };
+const INVITED_WORKSPACE = {
+  id: "01900000-0000-7000-8000-0000000000b1",
+  name: "Team",
+  created_at: "2026-11-17T13:00:00Z",
+  account: { tenant_id: "01900000-0000-7000-8000-00000000c0df", owner_name: "Inviter" },
+  role: ACCOUNT_ROLE.member,
+};
+const NEXT_PAGE = `${INVITED_WORKSPACE.created_at}:${INVITED_WORKSPACE.id}`;
 
 const network = vi.fn<typeof fetch>();
 
@@ -59,8 +67,8 @@ function problem(status: number, code: string): Response {
 }
 
 /** One page of `GET /v1/tenants/me/workspaces`. */
-function workspacePage(items: readonly unknown[]): Response {
-  return new Response(JSON.stringify({ items, tenant_id: TENANT, total: null, next_cursor: null }), {
+function workspacePage(items: readonly unknown[], next_cursor: string | null = null): Response {
+  return new Response(JSON.stringify({ items, tenant_id: TENANT, total: null, next_cursor }), {
     status: 200,
     headers: { "content-type": "application/json" },
   });
@@ -192,11 +200,55 @@ describe("dashboard entry — an opened account", () => {
     }
   });
 
-  it.each(["workspace", "fleet"])("recovers when the initial %s read never answers", async (step) => {
+  it("reaches the owned workspace when healthy pages and the fleet lookup take longer than one deadline", async () => {
+    vi.useFakeTimers();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("No response", "TimeoutError")), ms);
+      return controller.signal;
+    });
+    try {
+      const replies = [
+        workspacePage([INVITED_WORKSPACE], NEXT_PAGE),
+        workspacePage([OWNED_WORKSPACE]),
+        Response.json({items: [FLEET_DETAIL], total: null, next_cursor: null}),
+      ];
+      network.mockImplementation(async (_url, init) => {
+        vi.advanceTimersByTime(16_000);
+        init?.signal?.throwIfAborted();
+        const response = replies.shift();
+        if (!response) throw new Error("Unexpected request");
+        return response;
+      });
+      const thrown = await DashboardIndexPage().catch((error: unknown) => error);
+      expect(redirectTarget(thrown)).toBe(workspacePath(WORKSPACE, `fleets/${FLEET_DETAIL.id}`));
+      expect(network.mock.calls[1]?.[0]).toContain(`starting_after=${encodeURIComponent(NEXT_PAGE)}`);
+      expect(timeout.mock.calls).toEqual([[30_000], [30_000], [30_000]]);
+    } finally {
+      timeout.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("surfaces a lost page and finds the owner on retry without opening the inviter’s workspace", async () => {
+    const dropped = new TypeError("Connection reset");
+    network.mockResolvedValueOnce(workspacePage([INVITED_WORKSPACE], NEXT_PAGE)).mockRejectedValueOnce(dropped);
+    await expect(DashboardIndexPage()).rejects.toBe(dropped);
+    expect(network).toHaveBeenCalledTimes(2);
+    network.mockResolvedValueOnce(workspacePage([INVITED_WORKSPACE], NEXT_PAGE))
+      .mockResolvedValueOnce(workspacePage([OWNED_WORKSPACE]))
+      .mockResolvedValueOnce(Response.json({items: [], total: null, next_cursor: null}));
+    const thrown = await DashboardIndexPage().catch((error: unknown) => error);
+    expect(redirectTarget(thrown)).toBe(workspacePath(WORKSPACE, "fleets/new"));
+    expect(network.mock.calls[3]?.[0]).toBe(network.mock.calls[1]?.[0]);
+  });
+
+  it.each(["workspace", "next page", "fleet"])("recovers when the %s read never answers", async (step) => {
     const abort = new AbortController();
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(abort.signal);
     try {
       if (step === "fleet") network.mockResolvedValueOnce(workspacePage([OWNED_WORKSPACE]));
+      if (step === "next page") network.mockResolvedValueOnce(workspacePage([INVITED_WORKSPACE], NEXT_PAGE));
       network.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
         const signal = init?.signal;
         if (!signal) {
@@ -206,7 +258,7 @@ describe("dashboard entry — an opened account", () => {
         signal.addEventListener("abort", () => reject(signal.reason), {once: true});
         abort.abort(new DOMException("No response", "TimeoutError"));
       }));
-      await expect(DashboardIndexPage()).rejects.toMatchObject({status: 408});
+      await expect(DashboardIndexPage()).rejects.toMatchObject({status: 408, code: "TIMEOUT"});
       expect(timeout).toHaveBeenCalledWith(30_000);
       expect(network.mock.calls.every(([, init]) => init?.signal === abort.signal)).toBe(true);
     } finally {

@@ -170,3 +170,30 @@ it("places a newer blocked detail ahead of the list's waiting work and shows the
   expect(work.getAllByRole("button", {name: /PR #/})[0]).toBe(blocked);
   expect(within(screen.getByRole("region", {name: "Replies"})).getByRole("button", {expanded: true, name: "PR #123 repair Stopped"})).toBeTruthy();
 });
+
+it("keeps a Summary draft in place when its first chat reply arrives", async () => {
+  const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.endsWith("/durable_tasks")
+    ? {items: [task], next_cursor: null} : detail(task), {headers: {etag: `"${"a".repeat(64)}"`}}));
+  vi.stubGlobal("fetch", network);
+  const view = render(<Conversation rows={[]} />);
+  const summary = within(await screen.findByRole("region", {name: "Durable tasks"}));
+  const heading = await summary.findByRole("button", {name: /PR #123 repair/});
+  fireEvent.click(heading);
+  fireEvent.click(await summary.findByText("Goal and checks"));
+  fireEvent.click(await summary.findByRole("button", {name: /^Edit completion check 1/}));
+  const draft = summary.getByRole<HTMLTextAreaElement>("textbox");
+  draft.focus();
+  fireEvent.change(draft, {target: {value: "Keep this exact check"}});
+  view.rerender(<Conversation rows={["First attempt"]} />);
+  const replies = within(screen.getByRole("region", {name: "Replies"}));
+  expect(replies.getByText("First attempt")).toBeTruthy();
+  expect(summary.queryByDisplayValue("Keep this exact check")).toBe(draft);
+  expect(document.activeElement).toBe(draft);
+  expect(replies.queryByRole("button", {name: /PR #123 repair/})).toBeNull();
+  expect(network.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+  fireEvent.keyDown(draft, {key: "Escape"});
+  fireEvent.click(heading);
+  const chatCard = await replies.findByRole("button", {name: /PR #123 repair/});
+  fireEvent.click(summary.getByRole("button", {name: /PR #123 repair/}));
+  expect(document.activeElement).toBe(chatCard);
+});

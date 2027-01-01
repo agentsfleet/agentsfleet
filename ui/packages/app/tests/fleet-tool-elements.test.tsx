@@ -1,7 +1,7 @@
 import type { FleetToolCall, FleetTurnStatus } from "@/lib/streaming/fleet-stream-row";
 import { expect, it, vi, afterEach } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
+import { TOOL_CALL_STATUS, type ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { ev, mockStream, renderThread } from "./fleet-thread/harness";
 import * as toolCopy from "@/components/domain/activity/tools/copy/tool-call-copy";
 import { leftRunning } from "./helpers/background-process";
@@ -125,6 +125,42 @@ it("expands and collapses truncated command output in its original panel", async
   expect(within(command).getByText("one")).toBeTruthy();
 });
 
+function mockCallDetail(args: ToolArgs, output: string) {
+  const read = vi.fn(async () => Response.json({arguments: args, output}));
+  vi.stubGlobal("fetch", async (path: string) => path.endsWith("/items/call-0") ? read() : Response.json({items: [], next_cursor: null}));
+  return read;
+}
+
+it("reads a clipped command on demand even when all its output fits", async () => {
+  const command = "echo " + "x".repeat(300) + " && echo finished";
+  const read = mockCallDetail({command_line: command}, "Done");
+  renderTools([{name: "run_command", args: {command_line: command.slice(0, 253) + "…"}, outputHead: "Done", outputLineCount: 1, exitCode: 0}]);
+  const result = within(screen.getByLabelText("Command result"));
+  expect(read).not.toHaveBeenCalled();
+  expect(result.queryByText(/echo finished/)).toBeNull();
+  fireEvent.click(result.getByRole("button", {name: "Show all"}));
+  fireEvent.click(await result.findByRole("button", {name: "Details"}));
+  expect(result.getByText(/echo finished/)).toBeTruthy();
+  expect(read).toHaveBeenCalledOnce();
+  fireEvent.click(result.getByRole("button", {name: "Show less"}));
+  expect(result.queryByText(/echo finished/)).toBeNull();
+});
+
+it("reads a clipped replacement as a whole diff even when the edit printed nothing", async () => {
+  const before = "x".repeat(300) + " old ending";
+  const args = {path: "notes.md", edits: [{old_text: before, new_text: "new ending"}]};
+  const read = mockCallDetail(args, "");
+  const {container} = renderTools([{name: "file_edit", args: {path: args.path, edits: [
+    {old_text: before.slice(0, 253) + "…", new_text: "new ending"},
+  ]}, outputLineCount: 0}]);
+  expect(container.querySelector("[data-diff]")).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+  expect(await screen.findByText(/old ending/)).toBeTruthy();
+  expect(container.querySelector('[data-diff="added"]')?.textContent).toContain("new ending");
+  expect(read).toHaveBeenCalledOnce();
+});
+
 it("prepares only the patch whose details the operator opens", () => {
   const diffs = vi.spyOn(toolCopy, "cellDiff");
   mockStream([ev({id: "patches", role: "user", actor: "operator", text: "Make the updates",
@@ -238,3 +274,48 @@ function renderTools(tools: (Partial<FleetToolCall> & {name: string})[], status:
   for (const button of within(list).getAllByRole("button", {expanded: false})) fireEvent.click(button);
   return view;
 }
+
+it("lets the reader recover clipped task input beside a one-line receipt", async () => {
+  const text = "Read the notes. ".repeat(20) + "Check the final item.";
+  const read = mockCallDetail({text}, "Delivered");
+  renderTools([{name: "task_input", args: {text: text.slice(0, 253) + "…"}, outputHead: "Delivered", outputLineCount: 1}]);
+  fireEvent.click(screen.getByRole("button", {name: "Recorded input"}));
+  expect(screen.queryByText(/Check the final item/)).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+  const full = within(await screen.findByRole("region", {name: "Full tool output"}));
+  fireEvent.click(await full.findByRole("button", {name: "Details"}));
+  expect(full.getByText(/Check the final item/)).toBeTruthy();
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it.each(["task_input", "message"])("reads %s input omitted entirely from a short receipt", async name => {
+  const text = "Here are the release notes.";
+  const read = mockCallDetail({text}, "Delivered");
+  renderTools([{name, outputHead: "Delivered", outputLineCount: 1}]);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+  const full = within(await screen.findByRole("region", {name: "Full tool output"}));
+  fireEvent.click(await full.findByRole("button", {name: "Details"}));
+  expect(full.getByText(/Here are the release notes/)).toBeTruthy();
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it("recovers all task instructions on demand when the statements exceed the trace budget", async () => {
+  const statements = Array.from({length: 12}, (_, i) => ({
+    id: `region-${i}`, question: `Is the release healthy in region ${i}?`,
+    yes: "The status page shows all services passing after the rollout.",
+    no: "One or more services are unavailable or reporting errors.",
+  }));
+  const args = {title: "Check release", objective: "Verify every region.", target: {kind: "api_only"}, statements};
+  const output = "Started task 0199a801-1000-7000-8000-0000000000a0. Its first run follows this one, and it is judged done against its statements; this run goes on as before.";
+  const read = mockCallDetail(args, output);
+  renderTools([{name: "task_start", args: {}, outputHead: output, outputLineCount: 1}]);
+  expect(screen.getByText(output)).toBeTruthy();
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+  const full = within(await screen.findByRole("region", {name: "Full tool output"}));
+  fireEvent.click(await full.findByRole("button", {name: "Details"}));
+  expect(full.getByText(/Verify every region/).textContent).toBe(JSON.stringify(args, null, 2));
+  expect(read).toHaveBeenCalledOnce();
+});

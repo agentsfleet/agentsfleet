@@ -5,6 +5,7 @@ import {
   compactArgs,
   firstLine,
   firstString,
+  incompleteInput,
   isClipped,
   linesOf,
   outputLines,
@@ -15,6 +16,12 @@ import {
 } from "./tool-call-text";
 
 describe("tool-call-text", () => {
+  it("finds omitted arguments and clipping inside edits without treating long, complete input as partial", () => {
+    expect(incompleteInput(undefined)).toBe(true);
+    expect(incompleteInput({path: "a.ts", edits: [{old_text: "a", new_text: "updated…"}]})).toBe(true);
+    expect(incompleteInput({command_line: "x".repeat(300), options: [null, 5, false]})).toBe(false);
+  });
+
   it("reads a cut from the runner's mark, never from a length", () => {
     expect(isClipped("src/deep/fol…")).toBe(true);
     for (const whole of ["", "short", "x".repeat(256), "€".repeat(85), "x".repeat(4_000)]) expect(isClipped(whole)).toBe(false);

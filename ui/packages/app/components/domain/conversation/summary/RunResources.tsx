@@ -1,5 +1,7 @@
 "use client";
 
+import type { WebSource } from "@/lib/api/turns";
+import type { RunResource } from "./recorded-run-resources";
 import { CaretDownIcon, CaretRightIcon, GlobeIcon, PaperclipIcon, TerminalWindowIcon, UsersIcon } from "@phosphor-icons/react/ssr";
 import { List, ListItem, cn } from "@agentsfleet/design-system";
 import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
@@ -8,8 +10,7 @@ import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
 import { SummaryItems } from "@/components/domain/shared/summary/SummaryPreview";
 import { useMessagesShownNote } from "@/components/domain/tasks/FleetTaskProvider";
 import { SubagentProse, SubagentText } from "@/components/domain/activity/tools/SubagentText";
-import type { WebSource } from "@/lib/api/turns";
-import type { RunResource } from "./recorded-run-resources";
+import { parseAbsoluteUrl } from "@/components/domain/activity/tools/presentation/tool-call-text";
 
 const STATUS_COLOR: Record<RunResource["state"], string> = {
   Running: "text-info", Done: "text-success", Failed: "text-fleet-failure",
@@ -25,7 +26,7 @@ export function PreviewOutputs({links}: {links: readonly string[]}) {
 /** Only web links without embedded credentials become navigable. */
 export function WebSources({pages}: {pages: readonly WebSource[]}) {
   return <List variant="plain" className="web-sources">{pages.map(({url, title}) => {
-    const location = URL.parse(url);
+    const location = parseAbsoluteUrl(url);
     const web = location && (location.protocol === "https:" || location.protocol === "http:");
     const hidden = web && (location.username || location.password || location.search || location.hash);
     const label = hidden ? location.origin : title || url;

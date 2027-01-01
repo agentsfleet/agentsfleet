@@ -3,6 +3,7 @@ import type { FleetTurn, FleetToolCall } from "@/lib/streaming/fleet-stream-row"
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { TOOL_NAME } from "../../activity/tools/presentation/tool-call-shape";
+import { parseAbsoluteUrl } from "@/components/domain/activity/tools/presentation/tool-call-text";
 import { keptText } from "../../activity/tools/presentation/kept-output";
 import { printedLines, processStatus, sessionReceipt } from "@/components/domain/activity/tools/presentation/tool-receipts";
 
@@ -136,7 +137,7 @@ function previewLinks(detail: string, reply: string): string[] {
   for (const match of reply.matchAll(/(?<=\[(?:launch|open|view) preview\]\()https?:\/\/[^\s()<>]+(?=\))/gi)) {
     const href = match[0];
     if (!reported.has(href)) continue;
-    const url = URL.parse(href);
+    const url = parseAbsoluteUrl(href);
     // A runner-local address would point at the reader’s own machine.
     if (url && !url.username && !url.password && !/(?:^|\.)localhost\.?$|^127\.|^0\.0\.0\.0$|^\[::1?\]$/i.test(url.hostname)) links.push(url.href);
   }

@@ -6,7 +6,7 @@
 import type { ActionResult } from "@/lib/actions/with-token";
 import type { TurnDetail } from "@/lib/api/turns";
 import { HTTP_STATUS_NOT_FOUND } from "@/lib/api/errors";
-import { usesSavedReceipt } from "@/lib/turns/turn-payload";
+import { parsePayload, usesSavedReceipt } from "@/lib/turns/turn-payload";
 import type { MessageRole } from "@/lib/turns/turn-summary";
 import type { FleetFacts } from "@/lib/turns/run-summary";
 import type { Entry } from "./fleet-stream-entry";
@@ -47,27 +47,43 @@ export function recoverFinalReply(
 ): void {
   if (read === null || !isCurrent()) return;
   if (entry.replyRecoveries.has(turnId)) return;
-  entry.replyRecoveries.add(turnId);
-  const owns = savedReadOwner(entry, turnId);
+  const recovery = new AbortController();
+  entry.replyRecoveries.set(turnId, recovery);
   const onRead = (detail: TurnDetail) => {
     apply((prev) => applyDetail(prev, detail), {});
     entry.replyGaps.delete(turnId);
   };
   // Keep the draft unavailable once the turn is gone.
   const onGone = () => apply((prev) => applyReplyGone(prev, turnId), {});
-  void readUntilAnswered(entry, fleetId, turnId, () => isCurrent() && owns(), read, onRead, onGone)
+  void readUntilAnswered(entry, fleetId, turnId, isCurrent, read, recovery.signal, onRead, onGone)
     .catch(() => {})
     .finally(() => {
-      if (owns()) entry.replyRecoveries.delete(turnId);
+      if (entry.replyRecoveries.get(turnId) === recovery) entry.replyRecoveries.delete(turnId);
     });
 }
 
-// A completion can arrive before any fenced output. Its undefined attempt
-// alone cannot distinguish a revoked session from a new subscription.
-function savedReadOwner(entry: Entry, turnId: string) {
-  const {signal} = entry.savedReads;
-  const attempt = entry.replyAttempts.get(turnId);
-  return () => !signal.aborted && entry.replyAttempts.get(turnId) === attempt;
+export function cancelSavedReads(entry: Entry, turnId: string): void {
+  entry.replyRecoveries.get(turnId)?.abort();
+  entry.replyRecoveries.delete(turnId);
+  entry.traceReads.get(turnId)?.abort();
+  entry.traceReads.delete(turnId);
+}
+
+export function hasSavedReply(entry: Entry, id: string): boolean {
+  const turn = entry.snapshot.turns.findLast(turn => turn.id === id);
+  return turn?.savedReply === true && parsePayload(turn.custom?.requestJson) !== null;
+}
+
+// A terminal /messages row can carry the same bodies and trace as /turns/:id.
+// A late 404 must not erase that answer. Partial rows still need a read.
+export function settleSavedReply(entry: Entry, id: string): void {
+  if (!entry.replyGaps.has(id) && !entry.replyStreams.has(id) && !entry.replyRecoveries.has(id) && !entry.traceReads.get(id)) return;
+  if (!hasSavedReply(entry, id)) return;
+  endWatch(entry, id);
+  closeLivePass(entry, id);
+  cancelSavedReads(entry, id);
+  entry.replyGaps.delete(id);
+  entry.completedReplies.add(id);
 }
 
 // The read loop every recovery shares: how soon it asks again, and when it
@@ -82,14 +98,18 @@ async function readUntilAnswered(
   turnId: string,
   isCurrent: () => boolean,
   read: TurnDetailReader,
+  signal: AbortSignal,
   onRead: (detail: TurnDetail) => void,
   onGone?: () => void,
 ): Promise<void> {
-  const {signal} = entry.savedReads;
-  for (let attempt = 0; isCurrent(); attempt += 1) {
+  // A completion before fenced output has no attempt to distinguish sessions.
+  const session = entry.savedReads.signal;
+  const fence = entry.replyAttempts.get(turnId);
+  const current = () => !signal.aborted && !session.aborted && isCurrent() && entry.replyAttempts.get(turnId) === fence;
+  for (let attempt = 0; current(); attempt += 1) {
     let retryMs: number = FINAL_REPLY_RETRY_MS[attempt] ?? TRANSIENT_MAX_RETRY_MS;
     const result = await read(entry.workspaceId, fleetId, turnId, signal).catch(() => null);
-    if (!isCurrent()) return;
+    if (!current()) return;
     if (result !== null) {
       if (result.ok) {
         onRead(result.data);
@@ -128,9 +148,9 @@ export function readMissingBodies(
 }
 
 // A 410 is final. A 404 is final only for a turn whose row existed.
-export function isGone(entry: Entry, turnId: string, status: number | undefined): boolean {
+function isGone(wasOpen: boolean, status: number | undefined): boolean {
   if (status === HTTP_STATUS_GONE) return true;
-  return status === HTTP_STATUS_NOT_FOUND && entry.replyExists.has(turnId);
+  return status === HTTP_STATUS_NOT_FOUND && wasOpen;
 }
 
 export function endWatch(entry: Entry, turnId: string): void {
@@ -171,10 +191,12 @@ async function readRunningDetail(
     endWatch(entry, turnId);
     return;
   }
+  // A received frame can overtake a 404 issued while the send was still queued.
+  const wasOpen = entry.replyExists.has(turnId);
   const result = await read(entry.workspaceId, fleetId, turnId, signal).catch(() => null);
   if (!isCurrent() || entry.completedReplies.has(turnId) || !awaitingReply(entry, turnId)) return;
   if (!result?.ok) {
-    if (isGone(entry, turnId, result?.status)) {
+    if (isGone(wasOpen, result?.status)) {
       endWatch(entry, turnId);
       closeLivePass(entry, turnId);
       apply((prev) => applyReplyGone(prev, turnId), {});
@@ -210,10 +232,14 @@ export function refreshSavedTrace(
   read: TurnDetailReader | null,
 ): void {
   if (read === null || entry.traceReads.has(turnId)) return;
-  entry.traceReads.add(turnId);
-  const owns = savedReadOwner(entry, turnId);
+  const trace = new AbortController();
+  entry.traceReads.set(turnId, trace);
   const onRead = (detail: TurnDetail) => apply((prev) => mergeBackfill(prev, [detail]), {});
-  void readUntilAnswered(entry, fleetId, turnId, () => isCurrent() && owns(), read, onRead).catch(() => {});
+  void readUntilAnswered(entry, fleetId, turnId, isCurrent, read, trace.signal, onRead)
+    .catch(() => {})
+    .finally(() => {
+      if (entry.traceReads.get(turnId) === trace) entry.traceReads.set(turnId, null);
+    });
 }
 
 // A saved row over the live one: its status and figures, then its answer.

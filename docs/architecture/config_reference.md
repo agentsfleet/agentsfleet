@@ -528,7 +528,7 @@ Other settings:
 ## App
 
 Paths in this section start at `ui/packages/app/`.
-The workspace and fleet lookups at `/` share a 30-second deadline.
+At `/`, the app gives each page of workspaces and the fleet lookup its own 30-second deadline.
 For ordinary sends, reads and uploads, the server or host controls how long a request can take.
 
 | Row | Limit | Value | Set with | What forces it | When you meet it | Source |
@@ -542,7 +542,7 @@ For ordinary sends, reads and uploads, the server or host controls how long a re
 | AP07 | What the browser remembers of a message you dismissed | 24 hours | 🔒 | the browser: its storage for a site is small | Never; unsent words stay until you send or dismiss them | `DISMISSAL_TTL_MS` = `HOURS_PER_DAY * MS_PER_HOUR` in `app: lib/streaming/pending-sends-storage.ts` |
 | AP08 | Your open sessions in one page | 50 | 🔒 | the provider: its page of sessions | "Load more sessions" shows the rest; signing out the others reaches every one | `pageSchema` = `.max(50)` in `app: lib/auth/account-provider.ts`<br>`accountSessionPageSchema` = `.max(50)` in `app: lib/auth/account-types.ts` |
 | AP09 | Wait for a new account to open after sign-up before showing slower-than-usual guidance | 90 s | 🔒 | the provider: the sign-up service sends its message again after 5 s and then after 5 minutes | The page offers **Check again**, reports the delay and keeps checking every 30 s | `ACCOUNT_SETUP_SLOW_MS` = `90_000` in `app: app/(entry)/AccountSetup.tsx` |
-| AP10 | Time to find the first workspace and its first fleet at `/` | 30 s | 🔒 | AP04 gives each check one 30 s retry interval. The page keeps trying. | The page retries without offering to create a duplicate workspace | `ENTRY_READ_TIMEOUT_MS` = `30_000` in `app: app/(entry)/page.tsx` |
+| AP10 | Time to read one page of workspaces or find the first fleet at `/` | 30 s per read | 🔒 | A stalled read must let the page retry (AP04). Each new page gets the full interval. | The page retries without offering to create a duplicate workspace | `ENTRY_READ_TIMEOUT_MS` = `30_000` in `app: app/(entry)/page.tsx` |
 | EX08 | One reply from the app's host, streamed or not | 300 s; 800 s for a file download, the most our plan allows | 🌐 | the provider: Vercel | A live stream renews itself first (AP02). A download that needs longer breaks off, and you start it again | `maxDuration`, the two `download/route.ts` files; [Vercel's function limits](https://vercel.com/docs/functions/limitations) |
 | EX09 | One request to the app's host | 4.5 MB | 🌐 | the provider: Vercel | `413` before AP01. Files, messages and fleet creation go straight to the API over CORS, so only fallback same-origin requests meet it | the same page |
 | EX10 | A sign-in cookie | about 1 minute | 🌐 | the provider: Clerk's session token | Never; the app renews it every 45 s | `SESSION_REFRESH_INTERVAL_MS`, `lib/auth/client.ts` |

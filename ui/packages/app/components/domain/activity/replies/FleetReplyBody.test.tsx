@@ -8,7 +8,7 @@ import { FleetDurableTaskProvider } from "@/components/domain/tasks/FleetTaskPro
 import { DurableTaskPanel } from "@/components/domain/tasks/TaskPanel";
 import type { ReplyContext } from "./fleet-reply-content";
 import { renderReplyPart } from "./FleetReplyParts";
-import { SETTLED_REPLY_STATUS, SPOKEN_REPLY_MAX_CHARS, SettledReplyStatus, spokenSummary } from "./FleetReplyAnnouncements";
+import { SETTLED_REPLY_STATUS, SettledReplyStatus } from "./FleetReplyAnnouncements";
 import { renderFleetMessage } from "../messages/fleetMessageRenderers";
 import { FleetLiveUpdates } from "../../conversation/chrome/FleetLiveUpdates";
 import { toReplyMessage } from "./fleetReplyMessage";
@@ -203,13 +203,16 @@ describe("a reply's settling", () => {
     expect(screen.queryByText(/Worked for|Work completed|Reported cost/)).toBeNull();
   });
 
-  it("keeps task history inline through progress, reconciliation and settlement", () => {
+  it("keeps task history inline through progress, reconciliation and settlement", async () => {
     const durableTaskActivity: FleetTurn["durableTaskActivity"] = {items: [{kind: "durable_task_decision_completed", progress: {
       activity_id: "019f0000-0000-7000-8000-000000000001", durable_task_id: null, source_turn_id: null,
       operation: "goal", phase: "recorded", provider: null, model: null, completed: 1, total: 1,
     }}]};
     const view = render(<Transcriptless status={AGENTSFLEET_TURN_STATUS.RECEIVED} fields={{durableTaskActivity}} />);
-    expect(screen.getByRole("region", {name: "Task activity"})).toBeTruthy();
+    const disclosure = screen.getByText("Technical details (1 entry)");
+    expect(screen.queryByText("Assessment recorded · goal progress")).toBeNull();
+    fireEvent.click(disclosure);
+    expect(await screen.findByText("Assessment recorded · goal progress")).toBeTruthy();
     view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED} text="" fields={{durableTaskActivity, replyRecovering: true}} />);
     expect(screen.getByText(/Loading final reply/)).toBeTruthy();
     expect(screen.getByRole("region", {name: "Task activity"})).toBeTruthy();
@@ -295,35 +298,6 @@ describe("a reply's settling", () => {
     view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.GATE_BLOCKED}
       text="Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress." fields={{durableTaskId: task.id}} />);
     expect(screen.getByText("Someone stopped the run.")).toBeTruthy();
-  });
-});
-
-describe("spokenSummary", () => {
-  it("reads markdown as plain words", () => {
-    const markdown = [
-      "# Deployed",
-      "",
-      "> Ran **all** the `checks` on _main_ ~~twice~~.",
-      "",
-      "- Opened [the PR](https://example.test/pr/1) ![chart](c.png)",
-      "1. Kept `fleet_id` and __init__ as written",
-      "",
-      "---",
-      "```ts",
-      "const ok = true;",
-      "```",
-      "| a | b |",
-    ].join("\n");
-    expect(spokenSummary(markdown)).toBe(
-      "Deployed Ran all the checks on main twice. Opened the PR chart Kept fleet_id and init as written const ok = true; a b",
-    );
-  });
-
-  it("bounds a long reply at the cap", () => {
-    const long = "word ".repeat(SPOKEN_REPLY_MAX_CHARS);
-    const spoken = spokenSummary(long);
-    expect(spoken).toBe(`${long.slice(0, SPOKEN_REPLY_MAX_CHARS)}…`);
-    expect(spokenSummary("  Done.  ")).toBe("Done.");
   });
 });
 

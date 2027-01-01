@@ -1,7 +1,7 @@
 import type { TurnUpload } from "@/lib/api/message-files";
 import { type TurnRow } from "@/lib/api/turns";
 import { directStreamFleetTurnsPath, FRAME_KIND, ROUTED_FRAME_KINDS, streamFleetTurnsUrl } from "@/lib/api/turns-types";
-import type { FleetFacts } from "@/lib/turns/run-summary";
+import { latestFigures, type FleetFacts } from "@/lib/turns/run-summary";
 import { landFrames, onFrame, recoverGap, type LiveEntry } from "./fleet-stream-dispatch";
 import { mergeFacts } from "./fleet-stream-facts";
 import { foldRow, optimisticRow, reconcileRows } from "./fleet-stream-optimistic";
@@ -93,10 +93,13 @@ private connect(entry: LiveEntry, fleetId: string): void {
     },
     onFrame: (name, data) => {
       if (name === FRAME_KIND.ACCESS_REVOKED) {
+        entry.sendAccess.abort();
         connection.close(); entry.eventSource = null;
         cancelBackfill(entry);
         disposeReplyStreams(entry);
-        patchSnapshot(entry, {connectionStatus: CONNECTION_STATUS.REVOKED, historyRecovery: null});
+        const turns = entry.held.revoke(entry.snapshot.turns);
+        patchSnapshot(entry, {connectionStatus: CONNECTION_STATUS.REVOKED, historyRecovery: null,
+          ...(turns && {turns, workTurns: turns, latest: latestFigures(turns)})});
         return false;
       }
       const frame = parseLiveFrame(data);
@@ -160,6 +163,7 @@ subscribe(
     // A new mount is a new request: access may have come back since the stream
     // ended, by a fresh invite. A caller still removed is refused once more
     // with `access_revoked`, so this costs one request per mount, never a loop.
+    entry.sendAccess = new AbortController();
     patchSnapshot(entry, { connectionStatus: CONNECTION_STATUS.CONNECTING });
     this.connect(entry, fleetId);
   }
@@ -207,6 +211,10 @@ getSnapshot(fleetId: string): FleetStreamSnapshot {
   return this.#entries.get(fleetId)?.snapshot ?? EMPTY_SNAPSHOT;
 }
 
+sendAccess(fleetId: string): AbortSignal | undefined {
+  return this.#entries.get(fleetId)?.sendAccess.signal;
+}
+
 appendOptimistic(
   fleetId: string,
   text: string,
@@ -215,7 +223,7 @@ appendOptimistic(
   uploads?: readonly TurnUpload[],
 ): string {
   const entry = this.#entries.get(fleetId);
-  if (!entry) return "";
+  if (!entry || entry.snapshot.connectionStatus === CONNECTION_STATUS.REVOKED) return "";
   tempCounter += 1;
   const tempId = `optim-${tempCounter}`;
   setTurns(entry, (prev) => [...prev, optimisticRow(tempId, text, actor, sentAs, uploads)]);
@@ -230,7 +238,8 @@ reconcileOptimistic(
   foldedInto: string | null = null,
 ): boolean {
   const entry = this.#entries.get(fleetId);
-  if (!entry) return false;
+  // A delayed 202 can outlive a revocation or even a new subscription.
+  if (!entry || !entry.snapshot.turns.some(turn => turn.id === tempId)) return false;
   if (foldedInto !== null) {
     // The live run took it at its next model call, and that run's report
     // answers it under its own id: the row says it joined the run until then,
@@ -254,7 +263,9 @@ reconcileOptimistic(
 discardOptimistic(fleetId: string, tempId: string): void {
   const entry = this.#entries.get(fleetId);
   if (!entry) return;
-  setTurns(entry, (prev) => prev.filter((turn) => turn.id !== tempId));
+  const turns = entry.snapshot.turns.filter(turn => turn.id !== tempId);
+  if (turns.length === entry.snapshot.turns.length) return;
+  setTurns(entry, () => turns);
   landFrames(entry, fleetId, entry.held.release(entry.snapshot.turns));
 }
 

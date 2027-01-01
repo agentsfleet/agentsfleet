@@ -13,7 +13,7 @@ export function retryOutcomes(turns: readonly FleetTurn[], links: readonly Link[
   const outcomes = new Map<string, Resolution>();
   const byId = new Map(turns.map(turn => [turn.id, turn]));
   // Walk backwards so a successful third attempt also retires the first failure.
-  for (const [id, next] of links.toReversed()) {
+  for (const [id, next] of [...links].reverse()) {
     const original = byId.get(id);
     const retry = byId.get(next);
     if (id === next || !original || !retry || original.status !== TURN.AGENT_ERROR || retry.replyRecovering ||

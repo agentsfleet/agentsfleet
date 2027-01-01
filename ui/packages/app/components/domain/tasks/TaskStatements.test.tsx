@@ -64,6 +64,44 @@ it("a stale statement edit reloads the task", async () => {
   expect(calls.filter(call => call.method === "PATCH").map(call => (call.body as {expected_generation: number}).expected_generation)).toEqual([1, 2]);
 });
 
+it("keeps a draft mounted when new work grows and reorders the task preview", async () => {
+  const initial = DURABLE_TASK_IDS.map(id => summary(id));
+  const another = "019a42b0-0000-7000-8000-000000000126";
+  let tasks = initial;
+  const fetchTask = vi.mocked(fetch).mockImplementation(async path => {
+    const task = tasks.find(item => typeof path === "string" && path.endsWith(item.id));
+    return Response.json(task ? detail(task) : {items: tasks, next_cursor: null}, {headers: {etag: TAG}});
+  });
+  const panel = (revision: number) => <DurableTaskPanel workspaceId="workspace" fleetId="fleet" subject="person" revision={revision} />;
+  const view = render(panel(0));
+  fireEvent.click(await screen.findByRole("button", {name: /PR #125 repair/}));
+  fireEvent.click(await screen.findByText("Goal and checks"));
+  edit(MINE);
+  const draft = screen.getByDisplayValue(MINE);
+  tasks = [...initial, summary(another, "ready")];
+  view.rerender(panel(1));
+  const expand = await screen.findByRole("button", {name: "View all 4 tasks"});
+  expect(screen.queryByDisplayValue(MINE)).toBe(draft);
+  tasks = [...initial, summary(another, "blocked", 2)];
+  view.rerender(panel(2));
+  const blocked = await screen.findByRole("button", {name: /PR #126 repair.*Blocked/});
+  expect(screen.getAllByRole("button", {name: /PR #/})[0]).toBe(blocked);
+  expect(screen.queryByDisplayValue(MINE)).toBe(draft);
+  fireEvent.click(expand);
+  expect(screen.getAllByRole("button", {name: /PR #/})).toHaveLength(4);
+  fireEvent.click(screen.getByRole("button", {name: "Show fewer tasks"}));
+  expect(screen.getAllByRole("button", {name: /PR #/})).toHaveLength(3);
+  tasks = initial;
+  view.rerender(panel(3));
+  await waitFor(() => expect(screen.queryByRole("button", {name: "View all 4 tasks"})).toBeNull());
+  expect(screen.queryByDisplayValue(MINE)).toBe(draft);
+  expect(fetchTask.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+  tasks = tasks.filter(task => task.id !== DURABLE_TASK_IDS[2]);
+  view.rerender(panel(4));
+  await waitFor(() => expect(screen.queryByDisplayValue(MINE)).toBeNull());
+  expect(screen.queryByRole("button", {name: /PR #125 repair/})).toBeNull();
+});
+
 describe("a task's completion statements", () => {
   const ready = {...detail(), etag: TAG};
   function statements(over: Partial<{detail: DurableTaskDetail; readOnly: boolean; enabled: boolean}> = {}) {

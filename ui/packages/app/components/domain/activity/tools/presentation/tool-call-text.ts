@@ -28,6 +28,13 @@ export function isClipped(text: string): boolean {
   return text.endsWith(CLIP_MARK);
 }
 
+/** A required input can be omitted entirely, or clipped inside a nested edit. */
+export function incompleteInput(value: JsonValue | undefined): boolean {
+  if (value === undefined) return true;
+  if (typeof value === "string") return isClipped(value);
+  return value !== null && typeof value === "object" && Object.values(value).some(incompleteInput);
+}
+
 /** A sandbox path as the operator reads it: relative to the workspace. */
 export function workspacePath(path: string): string {
   return path.startsWith(WORKSPACE_ROOT) ? path.slice(WORKSPACE_ROOT.length) : path;
@@ -72,10 +79,19 @@ export function scalarArg(args: ToolArgs | undefined, key: string): string | und
   return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
 }
 
+/** Some supported browsers have the URL constructor but lack URL.parse. */
+export function parseAbsoluteUrl(raw: string): URL | null {
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
 /** A URL argument and the page it names, the cut mark kept only when the cut fell in its path. */
 export function urlArg(raw: string): {url: URL; page: string} | null {
   const cut = isClipped(raw);
-  const url = URL.parse(cut ? raw.slice(0, -CLIP_MARK.length) : raw);
+  const url = parseAbsoluteUrl(cut ? raw.slice(0, -CLIP_MARK.length) : raw);
   return url && {url, page: `${url.origin}${url.pathname}${cut && !url.search && !url.hash ? CLIP_MARK : ""}`};
 }
 

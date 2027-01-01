@@ -31,15 +31,15 @@ function resourceLine(line: string, template: boolean) {
   } catch {return null;}
 }
 
-export function CompactToolResult({name, preview, fullOutput, toggleOutput}: {
-  name: string; preview: OutputPreview; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
+export function CompactToolResult({name, inputClipped, preview, fullOutput, toggleOutput}: {
+  name: string; inputClipped: boolean; preview: OutputPreview; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
 }) {
   const template = name === TOOL_NAME.LIST_MCP_RESOURCE_TEMPLATES;
   const resources = resourceList(name) ? preview.rows.map(line => resourceLine(line, template)) : [];
   const count = !preview.cut && !preview.hiddenLines && resources.every(Boolean) ? resources.length : 0;
   const rows = preview.rows.map((line, i) => resources[i] ?? line);
   const noun = template ? "template" : "resource";
-  const canExpand = !!fullOutput || !!preview.hiddenLines || preview.cut || resources.some((line, i) => line && line !== preview.rows[i]);
+  const canExpand = inputClipped || !!fullOutput || !!preview.hiddenLines || preview.cut || resources.some((line, i) => line && line !== preview.rows[i]);
   return <div className="flex min-w-0 flex-col gap-sm" data-compact-result="">
     {fullOutput ?? <div className="group/result flex items-start">
       <div className="flex min-w-0 flex-1 flex-col gap-sm whitespace-pre-wrap wrap-anywhere">

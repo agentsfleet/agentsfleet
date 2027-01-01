@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { setTurnDetailReader } from "./fleet-stream-reply-registry";
-import { CONNECTION_STATUS, getSnapshot, retryConnection, subscribe } from "@/tests/helpers/fleet-streams";
+import { appendOptimistic, CONNECTION_STATUS, discardOptimistic, getSnapshot, reconcileOptimistic, retryConnection, subscribe } from "@/tests/helpers/fleet-streams";
 import { OFFLINE_RETRY_MS } from "./fleet-stream-reconnect";
 import { FakeEventSource } from "@/tests/helpers/fake-event-source";
 import { NO_SEED, WS, Z_A, row, setupRegistryTests, sourceAt } from "@/tests/helpers/fleet-stream-registry-fixtures";
@@ -15,6 +15,42 @@ setupRegistryTests();
 // A removed member's stream ends with `access_revoked`, and the daemon refuses
 // the next request the same way, so knocking again only spends requests.
 describe("fleet-stream-registry — access revoked", () => {
+  it.each(["accepted", "refused", "replayed after reopening"])("retires replies held at revocation when a send is %s", async result => {
+    const read = vi.fn().mockResolvedValue({ok: false, status: 403});
+    setTurnDetailReader(read);
+    const release = subscribe(WS, Z_A, [row()], () => {});
+    const source = sourceAt(0);
+    const actor = "steer:operator";
+    const turnId = "evt_held";
+    const temp = appendOptimistic(Z_A, "Check", "steer:pending", actor);
+    source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id: turnId, actor});
+    source.emit({kind: FRAME_KIND.CHUNK, turn_id: turnId, text_kind: "answer", text: "Draft"});
+    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: turnId, status: "processed"});
+    expect(getSnapshot(Z_A).turns.at(-1)?.id).toBe(temp);
+    source.revokeAccess();
+    expect(appendOptimistic(Z_A, "Denied", "steer:pending", actor)).toBe("");
+    const reopen = result === "replayed after reopening";
+    const releaseNext = reopen ? subscribe(WS, Z_A, NO_SEED, () => {}) : undefined;
+    if (reopen) sourceAt(1).open();
+    const before = getSnapshot(Z_A);
+    if (result === "refused") discardOptimistic(Z_A, temp);
+    else reconcileOptimistic(Z_A, temp, turnId, reopen);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(getSnapshot(Z_A)).toBe(before);
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: "evt_seed", reply: "seed body"}]);
+    if (reopen) {
+      const fresh = appendOptimistic(Z_A, "New", "steer:pending", actor);
+      sourceAt(1).emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id: "evt_new", actor});
+      sourceAt(1).emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: "evt_new", status: "processed", final_reply: "Fresh answer"});
+      reconcileOptimistic(Z_A, fresh, "evt_new", false);
+      expect(getSnapshot(Z_A).turns.map(turn => turn.reply)).toEqual(["seed body", "Fresh answer"]);
+    }
+    releaseNext?.();
+    release();
+    setTurnDetailReader(null);
+  });
+
   it("discards a saved reply from before revocation even if the fleet reopens before the read resolves", async () => {
     const saved = row({turn_id: "evt_pending", actor: "steer:operator", response_text: "delayed saved reply"});
     const waiter = Promise.withResolvers<{ok: true; data: typeof saved}>();

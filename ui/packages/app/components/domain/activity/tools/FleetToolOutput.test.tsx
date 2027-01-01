@@ -20,6 +20,7 @@ const TURN_ID = "evt_1";
 const CALL_ID = "f1:3";
 const HTTP_NOT_FOUND = 404;
 const HTTP_ERROR = 500;
+const TIMER_CREATED = {timer_id: "0199a0b0-0000-7000-8000-0000000000aa", fire_at: "2026-12-14T09:00:00Z"};
 const SAVED: ToolResult = {
   status: TOOL_CALL_STATUS.SUCCEEDED,
   outputHead: "line 1\nline 2\n",
@@ -67,6 +68,45 @@ describe("FleetToolOutput", () => {
     renderOutput({name: TOOL_NAME.MANAGE_PROCESS, outcome: {status: TOOL_CALL_STATUS.SUCCEEDED, outputHead: answer, outputLineCount: 1, callId: CALL_ID}});
     expect(await screen.findByText(NOT_KEPT_NOTE)).toBeTruthy();
     expect(numbers()).toEqual(["1", "2"]);
+  });
+
+  it("reads a clipped schedule prompt on demand and keeps the next run beside a single receipt", async () => {
+    const prompt = "Investigate deployment. ".repeat(14) + "Then notify release owners using «secret:DEPLOY».";
+    const args = {duration_seconds: 120, prompt: prompt.slice(0, 253) + "…"};
+    const output = JSON.stringify(TIMER_CREATED);
+    const read = stubRead(200, {arguments: {...args, prompt}, output});
+    const outcome = {status: TOOL_CALL_STATUS.SUCCEEDED, callId: CALL_ID, outputHead: output, outputLineCount: 1};
+    render(<FleetScopeProvider {...SCOPE}>
+      <ToolCallContent kind="schedule" name={TOOL_NAME.SCHEDULE} args={args} argsText={JSON.stringify(args)}
+        outcome={outcome} state={outcome.status} settled turnId={TURN_ID} />
+    </FleetScopeProvider>);
+    fireEvent.click(screen.getByRole("button", {name: "Recorded output"}));
+    expect(screen.getByText(/"timer_id"/)).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Details"}));
+    expect(screen.getByText(/Then notify release owners/).textContent).toContain(prompt);
+    expect(read).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledWith("/live/v1/workspaces/ws_1/fleets/flt_1/turns/evt_1/items/f1%3A3", expect.anything());
+    expect(screen.getByText(/^Next run/).querySelector("time")?.dateTime).toBe(new Date(TIMER_CREATED.fire_at).toISOString());
+    expect(screen.getByText(/"timer_id"/)).toBeTruthy();
+    expect(screen.queryByRole("button", {name: "Recorded output"})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Show less"}));
+    expect(screen.queryByText(/Then notify release owners/)).toBeNull();
+    expect(screen.getByRole("button", {name: "Recorded output"})).toBeTruthy();
+  });
+
+  it.each([
+    {reason: "outside a thread", scoped: false, prompt: "Check deployment…"},
+    {reason: "for a complete prompt", scoped: true, prompt: "Check deployment"},
+  ])("hides Show all on a schedule $reason", ({scoped, prompt}) => {
+    const outcome = {status: TOOL_CALL_STATUS.SUCCEEDED, callId: CALL_ID, outputHead: JSON.stringify(TIMER_CREATED)};
+    const args = {duration_seconds: 120, prompt};
+    const receipt = <ToolCallContent kind="schedule" name={TOOL_NAME.SCHEDULE}
+      args={args} argsText={JSON.stringify(args)} outcome={outcome} state={outcome.status} settled turnId={TURN_ID} />;
+    render(scoped ? <FleetScopeProvider {...SCOPE}>{receipt}</FleetScopeProvider> : receipt);
+    expect(screen.getByText(/^Next run/)).toBeTruthy();
+    expect(screen.queryByRole("button", {name: "Show all"})).toBeNull();
   });
 
   it("expands a settled plan with the complete recorded explanation and step", async () => {

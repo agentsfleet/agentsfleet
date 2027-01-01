@@ -49,6 +49,12 @@ export function recoverGap(entry: LiveEntry, fleetId: string): void {
 }
 
 export function onFrame(entry: LiveEntry, fleetId: string, frame: LiveFrame): void {
+  // Only the row waits on a send receipt or decoder. The fleet status and
+  // approval count must land in wire order, even if history settles the row.
+  if (frame.kind === FRAME_KIND.TURN_COMPLETE && (entry.held.has(frame.turn_id) || entry.replyStreams.has(frame.turn_id))) {
+    entry.apply(prev => prev, factsOf(frame));
+    frame = {...frame, fleet_status: undefined, pending_approvals: undefined};
+  }
   if (entry.held.take(frame, entry.snapshot.turns)) return;
   applyFrame(entry, fleetId, frame);
 }
