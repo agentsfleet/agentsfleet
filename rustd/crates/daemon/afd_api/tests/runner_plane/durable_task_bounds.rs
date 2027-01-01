@@ -235,6 +235,9 @@ async fn durable_task_file_reads_refuse_malformed_queries_and_paths_before_stora
         format!("{list_route}?fencing_token=18446744073709551615"),
         format!("{list_route}?fencing_token=7&limit=0"),
         format!("{list_route}?fencing_token=7&limit=101"),
+        format!("{list_route}?fencing_token=7&limit=abc"),
+        format!("{list_route}?fencing_token=7&extra=1"),
+        format!("{list_route}?fencing_token=7&fencing_token=8"),
         format!("{list_route}?fencing_token=7&starting_after="),
         format!("{list_route}?fencing_token=7&starting_after=%FF"),
         format!("{list_route}?fencing_token=7&starting%5Fafter=%FF"),
@@ -249,6 +252,16 @@ async fn durable_task_file_reads_refuse_malformed_queries_and_paths_before_stora
         )
         .await;
     }
+    let empty_limit = send(
+        &router,
+        Method::GET,
+        &format!("{list_route}?fencing_token=7&limit="),
+        Some(RUNNER_TOKEN),
+        "",
+    )
+    .await;
+    assert_eq!(empty_limit.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(code_of(empty_limit).await, "UZ-INTERNAL-001");
 
     let dl_route = tasks(&format!("{ITEM_ID}/files/download"));
     let admitted_dl = format!("{dl_route}?fencing_token=7&path=out%2Fcheckpoint.txt");

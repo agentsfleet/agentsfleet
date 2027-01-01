@@ -3,8 +3,7 @@
 
 use std::sync::Arc;
 
-use af_core::id::Uuid7;
-use af_validate::Sentences;
+use af_validate::{Ceiling, Limit, Sentences};
 #[cfg(feature = "openapi")]
 use af_wire::durable_task::DurableTaskFilesResponse;
 use af_wire::durable_task::{RunnerDurableTaskFileDownloadQuery, RunnerDurableTaskFilesQuery};
@@ -61,19 +60,11 @@ pub(crate) async fn list<D: RunnerPlane>(
     RunnerIdentity(runner): RunnerIdentity,
     Path((run, task)): Path<(String, String)>,
     RawQuery(raw): RawQuery,
-    query: Result<Query<RunnerDurableTaskFilesQuery>, QueryRejection>,
 ) -> Result<Response, Refusal> {
-    let (run_id, task_id, input) = parse_query(&run, &task, raw.as_deref(), query)?;
-    let ceiling = services.pages().list;
-    let limit = match input.limit {
-        None => ceiling.default_rows(),
-        Some(n) if (1..=ceiling.max()).contains(&n) => n,
-        Some(_) => {
-            return Err(Refusal::malformed_sentence(
-                afd_http::paging::limit_sentence("Task file page limit must be", ceiling),
-            ));
-        }
-    };
+    let run_id = parse_id(&run, DETAIL_RUN_ID)?;
+    let task_id = parse_id(&task, DETAIL_DURABLE_TASK_ID)?;
+    let (input, limit) =
+        parse_list_query(raw.as_deref().unwrap_or_default(), services.pages().list)?;
     let caller = CheckpointFileCaller::Run(DurableTaskRun {
         runner_id: runner.id(),
         run_id: &run_id,
@@ -120,7 +111,13 @@ pub(crate) async fn download<D: RunnerPlane>(
     RawQuery(raw): RawQuery,
     query: Result<Query<RunnerDurableTaskFileDownloadQuery>, QueryRejection>,
 ) -> Result<Response, Refusal> {
-    let (run_id, task_id, input) = parse_query(&run, &task, raw.as_deref(), query)?;
+    let run_id = parse_id(&run, DETAIL_RUN_ID)?;
+    let task_id = parse_id(&task, DETAIL_DURABLE_TASK_ID)?;
+    let _pairs = decode_query_pairs(raw.as_deref().unwrap_or_default())?;
+    let Query(value) = query.map_err(|_invalid| Refusal::malformed(MALFORMED))?;
+    let input = garde::Unvalidated::new(value)
+        .validate()
+        .map_err(|report| Refusal::malformed(SENTENCES.pick(&report)))?;
     let caller = CheckpointFileCaller::Run(DurableTaskRun {
         runner_id: runner.id(),
         run_id: &run_id,
@@ -149,23 +146,45 @@ pub(crate) async fn download<D: RunnerPlane>(
         .into_response())
 }
 
-fn parse_query<T: garde::Validate<Context = ()>>(
-    run: &str,
-    task: &str,
-    raw: Option<&str>,
-    query: Result<Query<T>, QueryRejection>,
-) -> Result<(Uuid7, Uuid7, garde::Valid<T>), Refusal> {
-    let run_id = parse_id(run, DETAIL_RUN_ID)?;
-    let task_id = parse_id(task, DETAIL_DURABLE_TASK_ID)?;
-    validate_raw_query(raw.unwrap_or_default())?;
-    let Query(value) = query.map_err(|_invalid| Refusal::malformed(MALFORMED))?;
-    let input = garde::Unvalidated::new(value)
+fn parse_list_query(
+    raw: &str,
+    ceiling: Ceiling,
+) -> Result<(garde::Valid<RunnerDurableTaskFilesQuery>, u32), Refusal> {
+    let (mut fence, mut starting_after, mut limit_raw) = (None, None, None);
+    for (key, value) in decode_query_pairs(raw)? {
+        let slot = match key.as_str() {
+            "fencing_token" => &mut fence,
+            "starting_after" => &mut starting_after,
+            "limit" => &mut limit_raw,
+            _ => return Err(Refusal::malformed(MALFORMED)),
+        };
+        if slot.replace(value).is_some() {
+            return Err(Refusal::malformed(MALFORMED));
+        }
+    }
+    let fencing_token = fence
+        .ok_or_else(|| Refusal::malformed(MALFORMED))?
+        .parse::<u64>()
+        .map_err(|_invalid| Refusal::malformed(MALFORMED))?;
+    let limit = Limit::parse(limit_raw.as_deref(), ceiling).map_err(|_break| {
+        Refusal::malformed_sentence(afd_http::paging::limit_sentence(
+            "Task file page limit must be",
+            ceiling,
+        ))
+    })?;
+    let query = RunnerDurableTaskFilesQuery {
+        fencing_token,
+        starting_after,
+        limit: Some(limit),
+    };
+    let valid = garde::Unvalidated::new(query)
         .validate()
         .map_err(|report| Refusal::malformed(SENTENCES.pick(&report)))?;
-    Ok((run_id, task_id, input))
+    Ok((valid, limit))
 }
 
-fn validate_raw_query(raw: &str) -> Result<(), Refusal> {
+fn decode_query_pairs(raw: &str) -> Result<Vec<(String, String)>, Refusal> {
+    let mut pairs = Vec::new();
     for pair in raw.split('&').filter(|part| !part.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         let decoded_key = decode_form(key).map_err(|_invalid| Refusal::malformed(MALFORMED))?;
@@ -174,9 +193,10 @@ fn validate_raw_query(raw: &str) -> Result<(), Refusal> {
             "path" => DETAIL_PATH,
             _ => MALFORMED,
         };
-        let _decoded_value = decode_form(value).map_err(|_invalid| Refusal::malformed(detail))?;
+        let decoded_value = decode_form(value).map_err(|_invalid| Refusal::malformed(detail))?;
+        pairs.push((decoded_key.into_owned(), decoded_value.into_owned()));
     }
-    Ok(())
+    Ok(pairs)
 }
 
 fn conflict(error: &afd_fleet::Error) -> Option<&'static str> {

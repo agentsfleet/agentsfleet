@@ -79,7 +79,7 @@ chat run stays ordinary and ends ─► continuation runs on the task's own row
 The runner must support tasks and the run must have a decision profile to offer `task_start`, `task_input` and `task_control`.
 The profile selects the model and rules that judge progress.
 
-For a chat run with task tools, `prompt/tasks.rs` lists unfinished tasks and finished tasks with a readable checkpoint (`FS10`, 14 days).
+For a chat run with task tools, `prompt/tasks.rs` lists unfinished tasks and finished tasks with a readable checkpoint ([row FS10](./config_reference.md#files-uploads-and-saves)).
 Each unfinished record includes the title, state, generation, pull request, last commit, checks, checkpoint availability and last answer.
 
 Completed-task entries note that task files live in isolated task sandboxes rather than chat's `/workspace`.

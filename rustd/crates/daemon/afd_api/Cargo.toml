@@ -144,6 +144,8 @@ afd_cron = { workspace = true, features = ["test-util"] }
 # `test_util::FakeSlack`, the loopback Slack a mention's thread read is
 # answered by.
 afd_app = { workspace = true, features = ["test-util"] }
+# Parse SDK batch-delete XML in the local R2 fixture.
+quick-xml.workspace = true
 # The harness assembles the production connector clients over unreachable addresses.
 reqwest.workspace = true
 afd_admin = { workspace = true, features = ["test-util"] }

@@ -273,7 +273,7 @@ fn apply_pages_rejects_corrupt_missing_or_mismatched_pages() {
 }
 
 #[test]
-fn apply_pages_rejects_unsorted_and_verify_objects_rejects_invalid_rows() {
+fn apply_pages_rejects_unsorted_entries() {
     let page_id = id(31);
     let unsorted = CheckpointPage {
         page_number: 0,
@@ -298,7 +298,10 @@ fn apply_pages_rejects_unsorted_and_verify_objects_rejects_invalid_rows() {
         },
     );
     assert_bad_page(&pages, page_id.as_str(), &root, "unsorted");
+}
 
+#[test]
+fn verify_objects_rejects_invalid_rows() {
     let obj = id(32);
     let file = CheckpointFile {
         path: "a.txt".to_owned(),

@@ -15,7 +15,7 @@ use super::super::{page::Page, row::Plan};
 use crate::{Result, durable_task::DurableTaskRefusal, error::query};
 
 // not a limit: in-memory moka cache eviction bound; evicted checkpoints re-read from Postgres
-const MANIFEST_CACHE_MAX_ENTRIES: u64 = 200_000;
+const MANIFEST_CACHE_MAX_ENTRIES: u64 = 256_000;
 
 /// Bounded per-replica cache of verified resolved checkpoint trees keyed by
 /// immutable `(checkpoint_id, manifest_root)`. Held behind `Arc` so it adds

@@ -186,20 +186,34 @@ fn handle_put(
     reply(StatusCode::OK, "text/plain", Vec::new())
 }
 
+#[derive(serde::Deserialize)]
+enum DeleteDocument {
+    Delete(DeleteBatch),
+}
+
+#[derive(serde::Deserialize)]
+struct DeleteBatch {
+    #[serde(rename = "Object", default)]
+    objects: Vec<DeleteObject>,
+}
+
+#[derive(serde::Deserialize)]
+struct DeleteObject {
+    #[serde(rename = "Key")]
+    key: String,
+}
+
 fn handle_delete_batch(bucket: &str, body: &[u8], objects: &Objects) -> Response<Body> {
-    let xml = std::str::from_utf8(body).unwrap_or_default();
+    let xml = std::str::from_utf8(body).expect("S3 delete XML");
+    let DeleteDocument::Delete(batch) =
+        quick_xml::de::from_str(xml).expect("structured S3 Delete document");
     let mut out = String::from("<DeleteResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
     let mut guard = objects.lock().expect("r2 lock");
-    let mut rest = xml;
-    while let Some((_, after_open)) = rest.split_once("<Key>") {
-        let Some((key, after_close)) = after_open.split_once("</Key>") else {
-            break;
-        };
+    for DeleteObject { key } in batch.objects {
         guard.remove(&format!("{bucket}/{key}"));
         out.push_str("<Deleted><Key>");
-        out.push_str(key);
+        out.push_str(&key);
         out.push_str("</Key></Deleted>");
-        rest = after_close;
     }
     drop(guard);
     out.push_str("</DeleteResult>");
