@@ -21,11 +21,11 @@ describe("fleet-stream-registry — access revoked", () => {
     const release = subscribe(WS, Z_A, [row()], () => {});
     const source = sourceAt(0);
     const actor = "steer:operator";
-    const turn_id = "evt_held";
+    const turnId = "evt_held";
     const temp = appendOptimistic(Z_A, "Check", "steer:pending", actor);
-    source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id, actor});
-    source.emit({kind: FRAME_KIND.CHUNK, turn_id, text_kind: "answer", text: "Draft"});
-    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id, status: "processed"});
+    source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id: turnId, actor});
+    source.emit({kind: FRAME_KIND.CHUNK, turn_id: turnId, text_kind: "answer", text: "Draft"});
+    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: turnId, status: "processed"});
     expect(getSnapshot(Z_A).turns.at(-1)?.id).toBe(temp);
     source.revokeAccess();
     expect(appendOptimistic(Z_A, "Denied", "steer:pending", actor)).toBe("");
@@ -34,7 +34,7 @@ describe("fleet-stream-registry — access revoked", () => {
     if (reopen) sourceAt(1).open();
     const before = getSnapshot(Z_A);
     if (result === "refused") discardOptimistic(Z_A, temp);
-    else reconcileOptimistic(Z_A, temp, turn_id, reopen);
+    else reconcileOptimistic(Z_A, temp, turnId, reopen);
     await vi.advanceTimersByTimeAsync(0);
     expect(read).not.toHaveBeenCalled();
     expect(getSnapshot(Z_A)).toBe(before);
