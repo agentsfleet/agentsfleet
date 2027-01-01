@@ -14,7 +14,7 @@ import { use, useMemo, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Section, cn } from "@agentsfleet/design-system";
 import { ArchiveBoxIcon, CaretRightIcon, StackIcon, TerminalWindowIcon } from "@phosphor-icons/react/ssr";
 import { usePendingFleetRequest } from "@/components/domain/approvals/FleetQuestionPresentation";
-import { revealTaskCard, revealUpdate, useTaskCardLocations, type TaskUpdate } from "./TaskCardLinks";
+import { revealTaskCard, revealUpdate, useTaskCardLocation, useTaskCardLocations, type TaskUpdate } from "./TaskCardLinks";
 import { TaskReplyButton } from "./TaskReply";
 import { DurableTaskControls } from "./TaskControls";
 import { DurableTaskDetailView } from "./TaskDetail";
@@ -139,6 +139,8 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
   const readOnly = view?.readOnly;
   const [selected, setSelected] = useState("");
   const openTask = selected ? ordered.find(task => task.id === selected) : undefined;
+  // Reserve the editor until it closes, even if the first linked reply arrives.
+  const {heading: editor} = useTaskCardLocation(openTask?.id);
   if (selected && !openTask) setSelected("");
   return <SummaryItems kind="tasks" items={ordered} keepVisible={openTask}>{visible => <Accordion type="single" collapsible value={selected} onValueChange={setSelected}>
     {visible.map(task => {
@@ -154,7 +156,7 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
       const title = <SummaryRowContent icon={StackIcon} title={task.title} labelClassName="task-label font-[650] leading-label" trailing={
         <span data-chat-loading={active} className={cn(showStatus ? "shrink-0 text-eyebrow font-normal leading-eyebrow" : "sr-only", status.attention ? "text-attention" : "text-muted-foreground")}>{status.label}</span>
       }>{task.title}</SummaryRowContent>;
-      if (location) return <div key={task.id} className="min-w-0 pb-md">
+      if (location && location !== editor) return <div key={task.id} className="min-w-0 pb-md">
         <Button variant="ghost" size="compact" title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}
           className={cn(SUMMARY_ROW, "w-full justify-start rounded-chip px-0 text-left text-foreground")}>
           {title}
@@ -164,7 +166,7 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
       </div>;
       return <AccordionItem key={task.id} value={task.id} className="border-0">
         <div className="summary-task-row group/task relative flex min-w-0 flex-wrap items-start [&>h3]:min-w-0 [&>h3]:flex-1 [&>h3]:basis-40">
-          <AccordionTrigger data-task-heading="" title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "rounded-chip py-sm hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 [&>svg:last-child]:ml-0")}>
+          <AccordionTrigger ref={task === openTask ? editor : undefined} data-task-heading="" title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "rounded-chip py-sm hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 [&>svg:last-child]:ml-0")}>
             {title}
           </AccordionTrigger>
           {detail && !readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail}
