@@ -79,10 +79,19 @@ export function scalarArg(args: ToolArgs | undefined, key: string): string | und
   return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
 }
 
+/** Some supported browsers have the URL constructor but lack URL.parse. */
+export function parseAbsoluteUrl(raw: string): URL | null {
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
 /** A URL argument and the page it names, the cut mark kept only when the cut fell in its path. */
 export function urlArg(raw: string): {url: URL; page: string} | null {
   const cut = isClipped(raw);
-  const url = URL.parse(cut ? raw.slice(0, -CLIP_MARK.length) : raw);
+  const url = parseAbsoluteUrl(cut ? raw.slice(0, -CLIP_MARK.length) : raw);
   return url && {url, page: `${url.origin}${url.pathname}${cut && !url.search && !url.hash ? CLIP_MARK : ""}`};
 }
 

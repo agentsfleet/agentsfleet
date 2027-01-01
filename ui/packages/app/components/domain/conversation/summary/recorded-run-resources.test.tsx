@@ -1,5 +1,7 @@
 import {cleanup, fireEvent, render, screen} from "@testing-library/react";
-import {afterEach, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {recordedActivityTrace} from "@/components/domain/activity/replies/fleet-activity-trace";
+import {urlArg} from "@/components/domain/activity/tools/presentation/tool-call-text";
 import type {FleetToolCall} from "@/lib/streaming/fleet-stream-row";
 import {ev} from "@/tests/fleet-thread/harness";
 import {recordedRunResources} from "./recorded-run-resources";
@@ -19,6 +21,34 @@ const wait = (outputHead: string) => call("wait_agent", {child_id: 7}, outputHea
 const preview = (detail: string) => call("run_command", {command_line: "bun run preview"}, detail, {outputTail: leftRunning(12)});
 const status = (id: number, word: string, extra?: Partial<FleetToolCall>) =>
   call("manage_process", {action: "status", process_id: id}, JSON.stringify({process_id: id, status: word, output_tail: "Earlier output"}), extra);
+
+describe("chat in browsers without URL.parse", () => {
+  beforeEach(() => {
+    vi.stubGlobal("URL", Object.defineProperty(class extends URL {}, "parse", {value: undefined}));
+  });
+
+  it("keeps the tool's page without its query", () => {
+    expect(urlArg(href + "?secret=value")?.page).toBe(href);
+    expect(urlArg("invalid")).toBeNull();
+  });
+
+  it("shows the GitHub route without its query", () => {
+    const route = "https://api.github.com/repos/example/site";
+    const tools = [call("http_request", {url: route + "?secret=value"})];
+    expect(recordedActivityTrace(ev({actor: "operator", role: "user", tools}))[0]?.detail).toBe("GET " + route);
+  });
+
+  it("recognizes the preview printed by the server", () => {
+    const turn = ev({actor: "operator", role: "user", reply: "[Launch preview](" + href + ")", tools: [preview(href)]});
+    expect(recordedRunResources(turn).previews).toEqual([href]);
+  });
+
+  it("links only public web sources", () => {
+    render(<WebSources pages={[{url: href}, {url: href + "?secret=value"}]} />);
+    expect(screen.getByRole("link").getAttribute("href")).toBe(href);
+    expect(document.body.textContent).not.toContain("secret=value");
+  });
+});
 
 it("merges policy access into matching GitHub checkouts and keeps attachments", () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({items: [], next_cursor: null})));

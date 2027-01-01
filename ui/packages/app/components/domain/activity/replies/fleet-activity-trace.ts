@@ -3,7 +3,7 @@ import type { FleetTurn, FleetToolCall } from "@/lib/streaming/fleet-stream-row"
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { observeRunTool, type RunResource } from "../../conversation/summary/recorded-run-resources";
 import { TOOL_NAME } from "../tools/presentation/tool-call-shape";
-import { firstLine, pathArg, stringArg } from "../tools/presentation/tool-call-text";
+import { firstLine, parseAbsoluteUrl, pathArg, stringArg } from "../tools/presentation/tool-call-text";
 
 export const ACTIVITY_TRACE_PART = "fleet-work-activity";
 const TRACE_ROW = z.object({kind: z.enum(["files", "images", "agent", "edits", "app", "process", "check"]),
@@ -104,7 +104,7 @@ function resourceRow(tool: FleetToolCall, row: RunResource | undefined, terminal
 
 function githubRow(tool: FleetToolCall): ActivityTraceRow | undefined {
   if (tool.name !== TOOL_NAME.HTTP_REQUEST) return undefined;
-  const url = URL.parse(stringArg(tool.args, "url") ?? "");
+  const url = parseAbsoluteUrl(stringArg(tool.args, "url") ?? "");
   if (url?.origin !== "https://api.github.com" || url.username || url.password) return undefined;
   const method = stringArg(tool.args, "method") ?? "GET";
   const checks = method === "GET" && /^\/repos\/([^/]+\/[^/]+)\/commits\/([^/]+)\/check-runs$/.exec(url.pathname);
