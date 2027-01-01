@@ -5,8 +5,6 @@ import { TOOL_CALL_STATUS, type ToolArgs } from "@/lib/streaming/fleet-stream-to
 import { ev, mockStream, renderThread } from "./fleet-thread/harness";
 import * as toolCopy from "@/components/domain/activity/tools/copy/tool-call-copy";
 import { leftRunning } from "./helpers/background-process";
-import offeredTools from "../../../../rustd/crates/runner/afr_agent/tests/golden/offered_tools.json";
-import { privateToolNames } from "../../../../tests/fixtures/fleet-tool-cases";
 afterEach(() => {vi.unstubAllGlobals(); vi.restoreAllMocks();});
 
 it("keeps commands, reads, edits and a new tool readable inside one reply", () => {
@@ -320,24 +318,4 @@ it("recovers all task instructions on demand when the statements exceed the trac
   fireEvent.click(await full.findByRole("button", {name: "Details"}));
   expect(full.getByText(/Verify every region/).textContent).toBe(JSON.stringify(args, null, 2));
   expect(read).toHaveBeenCalledOnce();
-});
-
-it("offers a full read for omitted required inputs, excluding optional, private and redacted calls", () => {
-  const calls: {name: string; args?: ToolArgs}[] = [
-    ...offeredTools.map(({name}) => ({name})),
-    {name: "propose_change"},
-    {name: "custom_tool"},
-    {name: "browser_open", args: {url: null}},
-    {name: "notify", args: {message: "«secret:DEPLOY»"}},
-    {name: "file_read", args: {path: "release.md"}},
-  ];
-  renderTools(calls.map(call => ({...call, outputHead: "Done", outputLineCount: 1})));
-  // A schedule defaults to create, which requires a prompt even though list and cancel do not.
-  const required = offeredTools.filter(({name, parameters}) => !privateToolNames.includes(name) && (
-    parameters.required?.length || parameters.oneOf?.every(choice => choice.required.length) || name === "schedule"
-  ));
-  const toggles = screen.getAllByRole("button", {name: "Show all"});
-  // The publishing task alone adds propose_change, which requires a validation command.
-  const expandableTools = toggles.map(toggle => toggle.closest("li[data-tool]")?.getAttribute("data-tool"));
-  expect(expandableTools).toEqual([...required.map(tool => tool.name), "propose_change"]);
 });

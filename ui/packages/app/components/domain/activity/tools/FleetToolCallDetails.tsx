@@ -21,6 +21,11 @@ import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { incompleteInput, isClipped, stringArg } from "./presentation/tool-call-text";
 
+type ToolDetailsProps = {
+  card: ToolCopy; kind: ActivityKind; name: string; args: ToolArgs | undefined; argsText: string | undefined; outcome: ToolResult | undefined;
+  state: CellState; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
+};
+
 // The runner can drop the whole argument preview. Only known tools that require
 // input can distinguish that from a call made with no arguments.
 const REQUIRES_INPUT: ReadonlySet<string> = new Set([
@@ -32,11 +37,6 @@ const REQUIRES_INPUT: ReadonlySet<string> = new Set([
   TOOL_NAME.IMAGE, TOOL_NAME.BROWSER, TOOL_NAME.BROWSER_OPEN, TOOL_NAME.PROPOSE_CHANGE,
   "define_subagent", "invoke_subagent", "send_message", "manage_subagents",
 ]);
-
-type ToolDetailsProps = {
-  card: ToolCopy; kind: ActivityKind; name: string; args: ToolArgs | undefined; argsText: string | undefined; outcome: ToolResult | undefined;
-  state: CellState; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
-};
 
 function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggleOutput}: ToolDetailsProps) {
   const status = CELL_COPY[state];

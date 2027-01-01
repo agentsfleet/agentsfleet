@@ -7,9 +7,9 @@ import offeredTools from "../../../../rustd/crates/runner/afr_agent/tests/golden
 import { additionalToolCases, catalogToolCases, configuredToolCases, preferenceCases, privateToolNames } from "../../../../tests/fixtures/fleet-tool-cases";
 import { embedVerificationFixtures } from "../../../../tests/fixtures/fleets/prototype-data";
 import { TOOL_NAME } from "@/components/domain/activity/tools/presentation/tool-call-shape";
-import { readToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
+import { readToolArgs, type ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { ev, mockStream, renderThread } from "./fleet-thread/harness";
-import { call, running } from "./fleet-tool-calls.fixtures";
+import { call, renderCalls, running } from "./fleet-tool-calls.fixtures";
 
 const visible = [...catalogToolCases, ...additionalToolCases, ...configuredToolCases];
 
@@ -88,4 +88,24 @@ it("settles every visible tool in one processed turn while retaining every attem
     expect(row.textContent).not.toContain("Failed:");
     expect(row.querySelector(".text-fleet-failure")).toBeNull();
   }
+});
+
+it("offers a full read for omitted required inputs, excluding optional, private and redacted calls", () => {
+  const calls: {name: string; args?: ToolArgs}[] = [
+    ...offeredTools.map(({name}) => ({name})),
+    {name: "propose_change"},
+    {name: "custom_tool"},
+    {name: "browser_open", args: {url: null}},
+    {name: "notify", args: {message: "«secret:DEPLOY»"}},
+    {name: "file_read", args: {path: "release.md"}},
+  ];
+  renderCalls(calls.map((tool, i) => call({...tool, callId: `call-${i}`, outputHead: "Done", outputLineCount: 1})));
+  // A schedule defaults to create, which requires a prompt even though list and cancel do not.
+  const required = offeredTools.filter(({name, parameters}) => !privateToolNames.includes(name) && (
+    parameters.required?.length || parameters.oneOf?.every(choice => choice.required.length) || name === "schedule"
+  ));
+  const toggles = screen.getAllByRole("button", {name: "Show all"});
+  // The publishing task alone adds propose_change, which requires a validation command.
+  const expandableTools = toggles.map(toggle => toggle.closest("li[data-tool]")?.getAttribute("data-tool"));
+  expect(expandableTools).toEqual([...required.map(tool => tool.name), "propose_change"]);
 });
