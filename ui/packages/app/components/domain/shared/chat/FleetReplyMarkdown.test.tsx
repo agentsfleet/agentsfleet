@@ -66,3 +66,28 @@ it.each(["saved reply", "task report", "settled stream"])("copies only complete 
     write.mockRestore();
   }
 });
+
+it.each([
+  ["unfinished command", "echo start\necho load", "echo start\necho load"],
+  ["received line break", "echo load\n", "echo load\n"],
+  ["received blank line", "echo load\n\n", "echo load\n\n"],
+  ["closed fence", "echo load\n```", "echo load\n"],
+])("copies the received text of a live %s and keeps it on settlement", async (_, body, expected) => {
+  const text = ["```sh", "echo ready", "```", "", "```sh", body].join("\n");
+  const reply = (streaming: boolean) => <FleetReplyMarkdown text={text} turnId={TURN_ID} running={streaming} streaming={streaming} />;
+  const view = render(reply(true));
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  try {
+    await vi.dynamicImportSettled();
+    for (const command of [/echo ready/, /echo load/]) {
+      const block = (await screen.findByText(command)).closest<HTMLElement>("[data-code-block]");
+      if (!block) throw new Error("Missing live code block");
+      await act(async () => fireEvent.click(within(block).getByRole("button", {name: "Copy code"})));
+    }
+    expect(write.mock.calls).toEqual([["echo ready\n"], [expected]]);
+    view.rerender(reply(false));
+    expect(screen.getByText(/echo load/).textContent).toBe(expected);
+  } finally {
+    write.mockRestore();
+  }
+});

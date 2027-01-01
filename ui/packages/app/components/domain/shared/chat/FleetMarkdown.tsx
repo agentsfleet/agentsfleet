@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentType, ReactNode } from "react";
-import type { Components } from "react-markdown";
+import type { Components, ExtraProps } from "react-markdown";
 import type { StreamdownProps } from "streamdown/core";
 import { createContext, lazy, memo, Suspense, useContext, useDeferredValue, useLayoutEffect, useId, useState } from "react";
 import { Section, cn } from "@agentsfleet/design-system";
@@ -23,7 +23,23 @@ const Streamdown = lazy<ComponentType<StreamdownProps>>(() => import("streamdown
   () => ({default: SavedReply}),
 ));
 // No raw HTML parser for untrusted messages. Keep react-markdown's URL policy.
-const NO_REHYPE_PLUGINS: [] = [];
+type MarkdownTree = Pick<NonNullable<ExtraProps["node"]>, "children">;
+const REPLY_PLUGINS = [() => (tree: MarkdownTree, file: {toString(): string}) => {
+  const source = file.toString();
+  if (source.endsWith("\n")) return;
+  let node = tree.children.at(-1);
+  while (node?.type === "element" && node.position?.end.offset === source.length) {
+    const text = node.children[0];
+    if (node.tagName === "code" && text?.type === "text" && text.value.endsWith("\n")) {
+      // Markdown appends a newline to nonempty code. An open fence has exactly
+      // one source line beyond its code lines (the opening delimiter).
+      const {start, end} = node.position;
+      if (end.line - start.line === text.value.split("\n").length - 1) text.value = text.value.slice(0, -1);
+      return;
+    }
+    node = node.children.findLast(child => child.type === "element");
+  }
+}];
 
 /** Set by `pre`, so a fenced block's `code` does not also render as a chip. */
 const Fenced = createContext(false);
@@ -177,7 +193,7 @@ const REPLY_COMPONENTS = {
 
 function SavedReply({className, children}: StreamdownProps) {
   return <div className={className}>
-    <Markdown components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS}>{children}</Markdown>
+    <Markdown components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} rehypePlugins={REPLY_PLUGINS}>{children}</Markdown>
   </div>;
 }
 
@@ -192,7 +208,7 @@ function ReplyText({text, streaming}: {text: string; streaming: boolean}) {
   if (!live || previewEnd !== null) return saved;
   return <Suspense fallback={saved}>
     <Streamdown className={className} mode="streaming" isAnimating={streaming} parseIncompleteMarkdown={streaming}
-      components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} rehypePlugins={NO_REHYPE_PLUGINS}
+      components={REPLY_COMPONENTS} remarkPlugins={REMARK_PLUGINS} rehypePlugins={REPLY_PLUGINS}
       urlTransform={defaultUrlTransform}>{text}</Streamdown>
   </Suspense>;
 }
