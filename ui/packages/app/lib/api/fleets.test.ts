@@ -129,16 +129,6 @@ describe("native fleet detail", () => {
     const {getFleet} = await import("./fleets");
     await expect(getFleet(WORKSPACE, FLEET_ID, "tok")).rejects.toThrow();
   });
-  it("goes on from the fleet's first page of schedules, and reads nothing when it is the last", async () => {
-    const {listFleetSchedules} = await import("./fleets");
-    fetchMock.mockClear();
-    expect(await listFleetSchedules(WORKSPACE, FLEET_ID, pageOf([SCHEDULE]), "tok")).toEqual([SCHEDULE]);
-    expect(fetchMock).not.toHaveBeenCalled();
-    const later = {...SCHEDULE, schedule_id: "later"};
-    fetchMock.mockResolvedValue(answer(pageOf([later])));
-    expect(await listFleetSchedules(WORKSPACE, FLEET_ID, pageOf([SCHEDULE], "a b"), "tok")).toEqual([SCHEDULE, later]);
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([expect.stringMatching(`/fleets/${FLEET_ID}/schedules\\?starting_after=a\\+b$`)]);
-  });
   it("encodes caller-controlled segments", async () => {
     fetchMock.mockResolvedValue(answer());
     const {getFleet} = await import("./fleets");

@@ -23,7 +23,7 @@ import {
 import { liveRequest, RequestFailed, REQUEST_METHOD, transientRetryDelayMs, waitForRetry } from "./live-request";
 import { walkList, type ListPage } from "./list-walk";
 import { QUERY_STARTING_AFTER } from "./paging";
-import { SchedulePageSchema, type Schedule } from "./schedule-types";
+import { SchedulePageSchema, type Schedule, type SchedulePage } from "./schedule-types";
 import { directFilesFetch, directRawFetch, readProblemFields } from "@/lib/auth/browser-api";
 import { refusalSentence } from "./refusal";
 import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE } from "./message-files";
@@ -139,8 +139,8 @@ export function readFleetDetail(workspace: string, fleet: string, signal: AbortS
   return liveRequest({path: livePath(workspace, fleet)}, FleetDetailSchema, signal);
 }
 
-export async function readSchedules(workspace: string, fleet: string, signal: AbortSignal): Promise<Schedule[]> {
-  return readEvery("schedule list", livePath(workspace, fleet, "schedules"), SchedulePageSchema, signal);
+export async function readSchedules(workspace: string, fleet: string, signal: AbortSignal, first?: SchedulePage): Promise<Schedule[]> {
+  return readEvery("schedule list", livePath(workspace, fleet, "schedules"), SchedulePageSchema, signal, undefined, first);
 }
 
 export async function readTriggers(workspace: string, fleet: string, signal: AbortSignal): Promise<FleetTrigger[]> {
@@ -237,9 +237,10 @@ export async function forgetPinnedMemory(workspace: string, fleet: string, key: 
 }
 
 async function readEvery<T>(
-  what: string, path: string, schema: z.ZodType<ListPage<T>>, signal: AbortSignal, filters?: Record<string, string>,
+  what: string, path: string, schema: z.ZodType<ListPage<T>>, signal: AbortSignal, filters?: Record<string, string>, first?: ListPage<T>,
 ): Promise<T[]> {
   const {items} = await walkList(what, cursor => {
+    if (cursor === null && first) return Promise.resolve(first);
     const params = new URLSearchParams(filters);
     if (cursor !== null) params.set(QUERY_STARTING_AFTER, cursor);
     const query = params.toString();

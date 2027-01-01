@@ -6,7 +6,7 @@ import { parseScopeClaim, SCOPE } from "@/lib/auth/scopes";
 import { notFound, redirect } from "next/navigation";
 import { workspacePath } from "@/lib/workspace-routes";
 import { ApiError } from "@/lib/api/errors";
-import { getFleet, listFleetSchedules } from "@/lib/api/fleets";
+import { getFleet } from "@/lib/api/fleets";
 import { runtimeModelLabel, type WorkspaceModel } from "@/lib/api/workspace-models";
 import { dashboardWorkspaces } from "@/lib/auth/workspace-refusal";
 import { RejectedSession } from "@/components/layout/RejectedSession";
@@ -55,16 +55,16 @@ export default async function FleetDetailPage({
   const {schedules, triggers, access_restrictions, repositories, ...fields} = fleetResult.fleet;
   // The fleet detail includes these lists, but each list has its own read permission.
   const canReadAccess = Boolean(viewer && scopes.has(SCOPE.ACCESS_READ));
+  const first = viewer && scopes.has(SCOPE.SCHEDULE_READ) ? schedules : undefined;
   const lists = {
-    // Unread pages leave the list to the browser, which reads it whole and says why it cannot.
-    schedules: viewer && scopes.has(SCOPE.SCHEDULE_READ)
-      ? await listFleetSchedules(workspaceId, id, schedules, token).catch(() => undefined) : undefined,
+    // The chat can open while the list owner follows the remaining cursors.
+    schedules: first?.next_cursor ? first : first?.items,
     triggers: viewer && scopes.has(SCOPE.FLEET_READ) ? triggers : undefined,
     repositories: viewer && scopes.has(SCOPE.FLEET_READ) ? repositories : undefined,
   };
   const fleet = {
     ...fields,
-    schedules: lists.schedules ?? [],
+    schedules: first?.items ?? [],
     triggers: lists.triggers ?? [],
     access_restrictions: canReadAccess ? access_restrictions : [],
     repositories: lists.repositories ?? [],

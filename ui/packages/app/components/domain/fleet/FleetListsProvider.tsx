@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { DraftRepository } from "./new-fleet-drafts";
 import type { FleetAccessEntry, FleetRepository, FleetTrigger, NativeFleetDetail } from "@/lib/api/fleet-detail";
 import type { PinnedMemory } from "@/lib/api/fleet-client";
-import type { Schedule } from "@/lib/api/schedule-types";
+import type { Schedule, SchedulePage } from "@/lib/api/schedule-types";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   addRepository,
@@ -28,7 +28,7 @@ import { deleteSchedule } from "@/lib/api/schedule-controls";
 /** One list beside the chat: read, or not readable right now. */
 export type ListResource<T> = {kind: "loading"} | {kind: "ready"; items: readonly T[]} | {kind: "failed"; message: string};
 export type FleetListSeed = Partial<Pick<NativeFleetDetail, "triggers" | "repositories">> & {
-  schedules?: readonly Schedule[];
+  schedules?: readonly Schedule[] | SchedulePage;
   access?: readonly FleetAccessEntry[];
 };
 export type Removal =
@@ -68,13 +68,12 @@ export const useFleetLists = () => useContext(Context);
 
 /** Opens with the lists on the fleet detail. Effective access and pinned memory live on their own routes; a reload reads all five. */
 export function FleetListsProvider({workspace, fleet, initial, children}: {workspace: string; fleet: string; initial?: FleetListSeed; children: ReactNode}) {
-  const [schedules, loadSchedules, setSchedules] = useFleetList(initial?.schedules);
+  const [revision, setRevision] = useState(0);
+  const [schedules, setSchedules] = useScheduleList(workspace, fleet, initial?.schedules, revision);
   const [triggers, loadTriggers, setTriggers] = useFleetList(initial?.triggers);
   const [access, loadAccess, setAccess] = useFleetList(initial?.access);
   const [repositories, loadRepositories, setRepositories] = useFleetList(initial?.repositories);
   const [pinned, loadPinned, setPinned] = useFleetList<PinnedMemory>();
-  const [revision, setRevision] = useState(0);
-  const readScheduleList = revision > 0 || initial?.schedules === undefined;
   const readTriggerList = revision > 0 || initial?.triggers === undefined;
   const readAccessList = revision > 0 || initial?.access === undefined;
   const readRepositoryList = revision > 0 || initial?.repositories === undefined;
@@ -87,13 +86,12 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
-    if (readScheduleList) void loadSchedules(readSchedules(workspace, fleet, signal), signal);
     if (readTriggerList) void loadTriggers(readTriggers(workspace, fleet, signal), signal);
     if (readAccessList) void loadAccess(readAccess(workspace, fleet, signal), signal);
     if (readRepositoryList) void loadRepositories(readRepositories(workspace, fleet, signal), signal);
     void loadPinned(readPinnedMemory(workspace, fleet, signal), signal);
     return () => controller.abort();
-  }, [workspace, fleet, revision, readScheduleList, readTriggerList, readAccessList, readRepositoryList, loadSchedules, loadTriggers, loadAccess, loadRepositories, loadPinned]);
+  }, [workspace, fleet, revision, readTriggerList, readAccessList, readRepositoryList, loadTriggers, loadAccess, loadRepositories, loadPinned]);
   const reload = useCallback(() => setRevision(value => value + 1), []);
   const reloadAccess = useCallback(() => {
     const {signal} = owner.current;
@@ -270,6 +268,22 @@ function dropRow(removal: Removal, left: Schedule | null, lists: Setters): void 
     case "trigger": lists.setTriggers(current => replace(current, row => row.id === removal.trigger.id, () => null)); break;
     case "memory": lists.setPinned(current => replace(current, row => row.key === removal.memory.key, () => null)); break;
   }
+}
+
+/** A router refresh replaces the first page. A manual reload starts a fresh walk. */
+function useScheduleList(workspace: string, fleet: string, seed: FleetListSeed["schedules"], revision: number) {
+  const [schedules, load, update] = useFleetList(seed && "items" in seed ? undefined : seed);
+  useEffect(() => {
+    if (revision === 0 && seed && !("items" in seed)) {
+      update(current => current.kind === "ready" && current.items === seed ? current : {kind: "ready", items: seed});
+      return;
+    }
+    const controller = new AbortController();
+    const first = revision === 0 && seed && "items" in seed ? seed : undefined;
+    void load(readSchedules(workspace, fleet, controller.signal, first), controller.signal);
+    return () => controller.abort();
+  }, [workspace, fleet, seed, revision, load, update]);
+  return [schedules, update] as const;
 }
 
 /** A GET can finish after a confirmed change. Apply those changes to its answer as well as the visible rows. */

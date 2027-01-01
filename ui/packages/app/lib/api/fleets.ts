@@ -3,9 +3,7 @@ import type { SteerAccepted, SteerRequest } from "./fleets-types";
 import { FleetDetailSchema, FleetListSchema, type NativeFleetDetail } from "./fleet-detail";
 import { matchesResourceEtag } from "./etag";
 import { workspacePath } from "../workspace-routes";
-import { walkList } from "./list-walk";
 import { QUERY_STARTING_AFTER } from "./paging";
-import { SchedulePageSchema, type Schedule, type SchedulePage } from "./schedule-types";
 import { fleetPath, fleetsPath } from "./fleet-paths";
 import type {
   Fleet,
@@ -56,13 +54,6 @@ export async function getFleet(
   const fleet = FleetDetailSchema.parse(data);
   if (!matchesResourceEtag(fleet.etag, tag)) throw new Error("Fleet body and response ETag disagree");
   return { fleet, etag: fleet.etag };
-}
-
-/** Every schedule of a fleet, going on from the first page the fleet itself carries. */
-export async function listFleetSchedules(workspaceId: string, fleetId: string, first: SchedulePage, token: string): Promise<Schedule[]> {
-  const {items} = await walkList("schedule list", async cursor => cursor === null ? first : SchedulePageSchema.parse(await request<unknown>(
-    `${fleetPath(workspaceId, fleetId)}/schedules?${new URLSearchParams({[QUERY_STARTING_AFTER]: cursor})}`, {method: "GET"}, token)));
-  return items;
 }
 
 // `archived` is terminal, and a PATCH on an archived fleet answers 409 `UZ-AGT-020`.
