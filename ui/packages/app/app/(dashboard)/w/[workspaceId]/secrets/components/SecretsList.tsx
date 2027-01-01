@@ -9,7 +9,7 @@ import { directVoidOrAction } from "@/lib/auth/browser-api";
 import type { Secret } from "@/lib/api/secrets";
 import { isDefiniteRefusal } from "@/lib/api/errors";
 import { presentErrorString } from "@/lib/errors";
-import { SecretAccessCell, SecretActions, SecretHostCell, SecretNameCell, secretType } from "./secret-row-cells";
+import { renderSecretAccess, SecretActions, SecretHostCell, SecretNameCell, secretType } from "./secret-row-cells";
 
 const SecretDialogs = dynamic(
   () => import("./SecretDialogs").then(module => module.SecretDialogs),
@@ -58,16 +58,19 @@ function SecretTable({
             <th scope="col" className="text-right"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
-        <tbody>{secrets.map(secret => <tr key={secret.name}
-          className="border-b border-table-divider bg-table-row leading-label text-foreground last:border-b-0 even:bg-table-row-alternate focus-within:bg-table-row-hover hover:bg-table-row-hover [&>td]:h-12 [&>td]:px-table-inline [&>td]:py-table-block [&>td]:align-middle">
-          <td className="font-medium"><SecretNameCell secret={secret} /></td>
-          <td className={RESPONSIVE}>{secretType(secret)}</td>
-          <td className={RESPONSIVE}><SecretHostCell secret={secret} /></td>
-          <td className={RESPONSIVE}><span className="text-text-dim">Hidden</span></td>
-          <td className={RESPONSIVE}><SecretAccessCell secret={secret} /></td>
-          <td className="text-right"><SecretActions secret={secret} pending={pending}
-            protectedFromDelete={protectedSecretName === secret.name} onEdit={onEdit} onDelete={onDelete} /></td>
-        </tr>)}</tbody>
+        <tbody>{secrets.map(secret => {
+          const access = renderSecretAccess(secret);
+          return <tr key={secret.name}
+            className="border-b border-table-divider bg-table-row leading-label text-foreground last:border-b-0 even:bg-table-row-alternate focus-within:bg-table-row-hover hover:bg-table-row-hover [&>td]:h-12 [&>td]:px-table-inline [&>td]:py-table-block [&>td]:align-middle">
+            <td className="font-medium"><SecretNameCell secret={secret} access={access} /></td>
+            <td className={RESPONSIVE}>{secretType(secret)}</td>
+            <td className={RESPONSIVE}><SecretHostCell secret={secret} /></td>
+            <td className={RESPONSIVE}><span className="text-text-dim">Hidden</span></td>
+            <td className={RESPONSIVE}>{access}</td>
+            <td className="text-right"><SecretActions secret={secret} pending={pending}
+              protectedFromDelete={protectedSecretName === secret.name} onEdit={onEdit} onDelete={onDelete} /></td>
+          </tr>;
+        })}</tbody>
       </table>
     </Section>
   </div>;

@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@agentsfleet/design-system";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@agentsfleet/design-system";
 import { SecretValueMask } from "@/components/domain/shared/secrets/SecretValueMask";
 import type { Secret } from "@/lib/api/secrets";
 import { restrictedFleetsOf, SECRET_KIND } from "@/lib/api/secrets-types";
@@ -43,7 +43,7 @@ const ACCESS_UNAVAILABLE = "Access details unavailable";
 const VISIBLE_FLEETS = 2;
 
 /** Recorded fleet access: all fleets unless explicit restrictions opt specific fleets out. */
-export function SecretAccessCell({secret}: {secret: Secret}) {
+export function renderSecretAccess(secret: Secret) {
   if (secret.kind === SECRET_KIND.custom_secret && !secret.host) return <span className="text-text-dim">Needs destination host</span>;
   const restricted = restrictedFleetsOf(secret);
   if (restricted === null) return <span className="text-text-dim">{ACCESS_UNAVAILABLE}</span>;
@@ -63,46 +63,52 @@ function accessSentence(secret: Secret): string {
 }
 
 export function SecretActions({secret, pending, protectedFromDelete, onEdit, onDelete}: Props) {
-  const [open, setOpen] = useState(false);
+  const dialogId = useId();
+  const [dialog, setDialog] = useState<"idle" | "open" | "closing">("idle");
   const trigger = useRef<HTMLButtonElement>(null);
   const nextAction = useRef<(() => void) | null>(null);
   function handoff(action: (name: string) => void) {
     nextAction.current = () => action(secret.name);
-    setOpen(false);
+    setDialog("closing");
   }
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger asChild><Button ref={trigger} variant="ghost" size="compact" disabled={pending} aria-label={`Manage ${secret.name}`}>Manage</Button></DialogTrigger>
-    <DialogContent onCloseAutoFocus={event => {
-      const next = nextAction.current;
-      nextAction.current = null;
-      if (!next) return;
-      event.preventDefault();
-      if (!trigger.current?.isConnected) return;
-      trigger.current.focus();
-      next();
-    }}>
-      <DialogHeader><DialogTitle>Manage secret</DialogTitle><DialogDescription>
-        <span className="mb-md block wrap-anywhere font-medium text-foreground">“{secret.name}”</span>
-        {secret.kind === SECRET_KIND.custom_secret && secret.host && <span className="block wrap-anywhere">Sends to {secret.host}</span>} {accessSentence(secret)}
-      </DialogDescription></DialogHeader>
-      <p className="flex items-center gap-md text-label text-muted-foreground">
-        {secretType(secret)} <SecretValueMask />
-      </p>
-      {protectedFromDelete ? <p className="text-eyebrow text-text-dim">This key is used by your active model. Choose another model before deleting it.</p> : null}
-      <DialogFooter className="flex-wrap">
-        <Button variant="outline" className="px-lg" disabled={pending} onClick={() => handoff(onEdit)}>Replace value</Button>
-        <Button variant="outline" className="px-lg" disabled={pending || protectedFromDelete} onClick={() => handoff(onDelete)}>Delete secret</Button>
-        <Button onClick={() => setOpen(false)}>Done</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>;
+  // Keep the dialog through its exit animation so focus returns before the next dialog opens.
+  return <>
+    <Button ref={trigger} variant="ghost" size="compact" disabled={pending} aria-label={`Manage ${secret.name}`}
+      aria-haspopup="dialog" aria-expanded={dialog === "open"} aria-controls={dialog === "open" ? dialogId : undefined}
+      onClick={() => setDialog("open")}>Manage</Button>
+    {dialog !== "idle" && <Dialog open={dialog === "open"} onOpenChange={open => setDialog(open ? "open" : "closing")}>
+      <DialogContent id={dialogId} onCloseAutoFocus={event => {
+        const next = nextAction.current;
+        nextAction.current = null;
+        event.preventDefault();
+        if (!trigger.current?.isConnected) return;
+        setDialog("idle");
+        trigger.current.focus();
+        next?.();
+      }}>
+        <DialogHeader><DialogTitle>Manage secret</DialogTitle><DialogDescription>
+          <span className="mb-md block wrap-anywhere font-medium text-foreground">“{secret.name}”</span>
+          {secret.kind === SECRET_KIND.custom_secret && secret.host && <span className="block wrap-anywhere">Sends to {secret.host}</span>} {accessSentence(secret)}
+        </DialogDescription></DialogHeader>
+        <p className="flex items-center gap-md text-label text-muted-foreground">
+          {secretType(secret)} <SecretValueMask />
+        </p>
+        {protectedFromDelete ? <p className="text-eyebrow text-text-dim">This key is used by your active model. Choose another model before deleting it.</p> : null}
+        <DialogFooter className="flex-wrap">
+          <Button variant="outline" className="px-lg" disabled={pending} onClick={() => handoff(onEdit)}>Replace value</Button>
+          <Button variant="outline" className="px-lg" disabled={pending || protectedFromDelete} onClick={() => handoff(onDelete)}>Delete secret</Button>
+          <Button onClick={() => setDialog("closing")}>Done</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>}
+  </>;
 }
 
-export function SecretNameCell({secret}: {secret: Secret}) {
+export function SecretNameCell({secret, access}: {secret: Secret; access: ReactNode}) {
   return <>
     <span className="wrap-anywhere font-mono text-mono font-normal leading-mono">{secret.name}</span>
     {secret.kind === SECRET_KIND.custom_secret && <span className="mt-xs block wrap-anywhere text-eyebrow font-normal leading-eyebrow text-muted-foreground @min-[40rem]/data-table:hidden">
-      {secret.host ? <>Sends to {secret.host}<span className="block"><SecretAccessCell secret={secret} /></span></> : "Legacy (no host) — replace or delete"}
+      {secret.host ? <>Sends to {secret.host}<span className="block">{access}</span></> : "Legacy (no host) — replace or delete"}
     </span>}
   </>;
 }
