@@ -12,6 +12,23 @@ function stage(phase: DurableTaskActivity["progress"]["phase"], completed = 0): 
 }
 
 describe("task progress across stream loss", () => {
+  it("reconciles a stale checkpoint snapshot without scanning its first stage for every later stage", () => {
+    const first = stage("preparing");
+    first.progress.sequence = 1;
+    let reads = 0;
+    const saved = {items: [{...first, progress: {...first.progress, get activity_id() { reads += 1; return ID; }}}]};
+    const live = {items: [first, ...Array.from({length: 500}, (_, offset) => {
+      const item = stage("saved", 10);
+      item.progress.activity_id = `019f0000-0000-7000-8000-${(offset + 2).toString(16).padStart(12, "0")}`;
+      item.progress.sequence = offset + 2;
+      return item;
+    })]};
+    const result = mergeDurableTaskActivity(live, saved);
+    expect(reads).toBeLessThan(live.items.length);
+    expect(result).toBe(live);
+    expect(saved.items).toHaveLength(1);
+  });
+
   it("does not let an older live window evict newer saved progress", () => {
     const window = (start: number): DurableTaskActivityHistory => ({items: Array.from({length: 128}, (_, offset) => {
       const item = stage("uploading");
@@ -48,8 +65,13 @@ describe("task progress across stream loss", () => {
     latest.progress.bytes = {acknowledged: 4096, missing: 2048, reused: 1024};
     const earlier = stage("uploading", 1);
     earlier.progress.bytes = {acknowledged: 1024, missing: 5120, reused: 1024};
-    const history = {items: [latest]};
+    const preparing = stage("preparing");
+    const history = addDurableTaskActivity({items: [preparing, earlier]}, latest);
+    expect(history.items).toEqual([preparing, latest]);
     expect(addDurableTaskActivity(history, earlier)).toBe(history);
+    expect(mergeDurableTaskActivity(history, {items: [preparing, earlier]})).toBe(history);
+    const fewerReused = {...latest, progress: {...latest.progress, bytes: {...latest.progress.bytes, reused: 0}}};
+    expect(mergeDurableTaskActivity({items: [fewerReused]}, history)).toBe(history);
     expect(readDurableTaskActivityHistory({items: [{...latest, progress: {...latest.progress,
       bytes: {acknowledged: -1, missing: 0, reused: 0}}}]})).toBeUndefined();
   });

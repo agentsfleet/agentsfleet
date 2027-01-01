@@ -42,17 +42,22 @@ function activityOrder(left: DurableTaskActivity, right: DurableTaskActivity): n
   return b === undefined ? 1 : a - b;
 }
 
-/** A reconnect retains confirmed stages. Delayed counters cannot move backward. */
+/** A delayed frame or a saved snapshot cannot move confirmed counters backward. */
+function movesBackward(existing: DurableTaskActivity, next: DurableTaskActivity): boolean {
+  const a = existing.progress;
+  const b = next.progress;
+  return (a.sequence !== undefined && (b.sequence === undefined || a.sequence > b.sequence))
+    || a.completed > b.completed
+    || (a.bytes?.acknowledged ?? 0) > (b.bytes?.acknowledged ?? 0)
+    || (a.bytes?.reused ?? 0) > (b.bytes?.reused ?? 0);
+}
+
 export function addDurableTaskActivity(previous: DurableTaskActivityHistory | undefined, next: DurableTaskActivity): DurableTaskActivityHistory {
   const items = previous?.items ?? [];
   const index = items.findIndex(item => item.kind === next.kind && item.progress.activity_id === next.progress.activity_id
     && item.progress.phase === next.progress.phase && item.progress.operation === next.progress.operation);
   const existing = items[index];
-  if (previous && existing && ((existing.progress.sequence !== undefined && (next.progress.sequence === undefined || existing.progress.sequence > next.progress.sequence))
-    || existing.progress.completed > next.progress.completed
-    || (existing.progress.bytes?.acknowledged ?? 0) > (next.progress.bytes?.acknowledged ?? 0)
-    || (existing.progress.bytes?.reused ?? 0) > (next.progress.bytes?.reused ?? 0)
-    || JSON.stringify(existing) === JSON.stringify(next))) return previous;
+  if (previous && existing && (movesBackward(existing, next) || JSON.stringify(existing) === JSON.stringify(next))) return previous;
   const updated = index < 0 ? [...items, next] : items.map((item, at) => at === index ? next : item);
   return {items: updated.sort(activityOrder)};
 }
@@ -61,16 +66,22 @@ export function addDurableTaskActivity(previous: DurableTaskActivityHistory | un
 export function mergeDurableTaskActivity(previous: DurableTaskActivityHistory | undefined, saved: DurableTaskActivityHistory | undefined): DurableTaskActivityHistory | undefined {
   if (!saved || saved.items.length === 0) return previous ?? saved;
   if (!previous) return saved;
-  const keys = new Set(saved.items.map(activityKey));
-  const anchor = previous.items.findLastIndex(item => keys.has(activityKey(item)));
-  let merged = saved;
+  const stages = new Map(saved.items.map(item => [activityKey(item), item]));
+  const anchor = previous.items.findLastIndex(item => stages.has(activityKey(item)));
+  let changed = false;
   for (const [index, item] of previous.items.entries()) {
+    const key = activityKey(item);
+    const existing = stages.get(key);
     // Disjoint unsequenced windows cannot establish which live items are newer.
-    if (item.progress.sequence !== undefined || keys.has(activityKey(item)) || (anchor >= 0 && index > anchor)) {
-      merged = addDurableTaskActivity(merged, item);
-    }
+    if (!existing && item.progress.sequence === undefined && (anchor < 0 || index <= anchor)) continue;
+    if (existing && movesBackward(existing, item)) continue;
+    stages.set(key, item);
+    changed = true;
   }
-  return JSON.stringify(merged) === JSON.stringify(previous) ? previous : merged;
+  if (!changed) return saved;
+  // Equal observations kept the live object, so an unchanged history can reuse its array.
+  const items = [...stages.values()].sort(activityOrder);
+  return items.length === previous.items.length && items.every((item, index) => item === previous.items[index]) ? previous : {items};
 }
 
 /** One compact current state per operation; details retain every public stage. */
