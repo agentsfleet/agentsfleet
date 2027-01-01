@@ -76,7 +76,7 @@ export function SecretActions({secret, pending, protectedFromDelete, onEdit, onD
     <Button ref={trigger} variant="ghost" size="compact" disabled={pending} aria-label={`Manage ${secret.name}`}
       aria-haspopup="dialog" aria-expanded={dialog === "open"} aria-controls={dialog === "open" ? dialogId : undefined}
       onClick={() => setDialog("open")}>Manage</Button>
-    {dialog !== "idle" && <Dialog open={dialog === "open"} onOpenChange={open => setDialog(open ? "open" : "closing")}>
+    {dialog !== "idle" && <Dialog open={dialog === "open"} onOpenChange={() => setDialog("closing")}>
       <DialogContent id={dialogId} onCloseAutoFocus={event => {
         const next = nextAction.current;
         nextAction.current = null;
