@@ -6,6 +6,7 @@ mod checkpoint;
 mod checkpoint_ceilings;
 mod checkpoint_cost;
 mod checkpoint_custody;
+mod checkpoint_files;
 mod checkpoint_manifest;
 mod checkpoint_refusals;
 mod checkpoint_remote;

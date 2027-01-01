@@ -31,6 +31,10 @@ pub enum FleetRoute {
     DurableTasks,
     /// One durable objective and its accepted success criteria.
     DurableTask,
+    /// Workspace files recorded in a durable task's latest committed checkpoint.
+    DurableTaskFiles,
+    /// Download one workspace file from a durable task's latest committed checkpoint.
+    DurableTaskFileDownload,
     /// The fleet's hosted schedules.
     Schedules,
     /// One hosted schedule.
@@ -78,6 +82,8 @@ impl FleetRoute {
         Self::Messages,
         Self::DurableTasks,
         Self::DurableTask,
+        Self::DurableTaskFiles,
+        Self::DurableTaskFileDownload,
         Self::Schedules,
         Self::Schedule,
         Self::Turns,
@@ -108,6 +114,8 @@ impl FleetRoute {
     pub const fn verbs(self) -> &'static [Verb] {
         match self {
             Self::DurableTasks
+            | Self::DurableTaskFiles
+            | Self::DurableTaskFileDownload
             | Self::Turns
             | Self::TurnsStream
             | Self::Item
@@ -146,6 +154,8 @@ impl FleetRoute {
             | Self::Messages
             | Self::DurableTasks
             | Self::DurableTask
+            | Self::DurableTaskFiles
+            | Self::DurableTaskFileDownload
             | Self::Schedules
             | Self::Schedule
             | Self::Turns
@@ -174,6 +184,10 @@ impl FleetRoute {
             Self::Messages => fleet_path!("/messages"),
             Self::DurableTasks => fleet_path!("/durable_tasks"),
             Self::DurableTask => fleet_path!("/durable_tasks/{durable_task_id}"),
+            Self::DurableTaskFiles => fleet_path!("/durable_tasks/{durable_task_id}/files"),
+            Self::DurableTaskFileDownload => {
+                fleet_path!("/durable_tasks/{durable_task_id}/files/download")
+            }
             Self::Schedules => fleet_path!("/schedules"),
             Self::Schedule => fleet_path!("/schedules/{schedule_id}"),
             Self::Turns => fleet_path!("/turns"),
@@ -222,6 +236,8 @@ impl FleetRoute {
             | Self::ArtifactDownload => Scopes::rw(FLEET_READ, FLEET_WRITE),
             Self::Schedules | Self::Schedule => Scopes::rw(SCHEDULE_READ, SCHEDULE_WRITE),
             Self::DurableTasks
+            | Self::DurableTaskFiles
+            | Self::DurableTaskFileDownload
             | Self::Turns
             | Self::TurnsStream
             | Self::Item

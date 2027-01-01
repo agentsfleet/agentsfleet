@@ -72,7 +72,26 @@ impl Plan {
         id: &Uuid7,
         task: &Uuid7,
     ) -> Result<Self> {
-        let mut plan: Self = sqlx::query_as(include_str!("sql/plan.sql"))
+        Self::load_with(connection, id, task, include_str!("sql/plan.sql")).await
+    }
+
+    /// Loads the plan under a `FOR SHARE` lock so concurrent read-only file
+    /// requests never serialize behind each other while still blocking purge.
+    pub(super) async fn load_shared(
+        connection: &mut PgConnection,
+        id: &Uuid7,
+        task: &Uuid7,
+    ) -> Result<Self> {
+        Self::load_with(connection, id, task, include_str!("sql/plan_shared.sql")).await
+    }
+
+    async fn load_with(
+        connection: &mut PgConnection,
+        id: &Uuid7,
+        task: &Uuid7,
+        sql: &'static str,
+    ) -> Result<Self> {
+        let mut plan: Self = sqlx::query_as(sql)
             .bind(id)
             .bind(task)
             .fetch_optional(&mut *connection)

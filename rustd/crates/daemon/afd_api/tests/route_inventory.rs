@@ -74,6 +74,8 @@ const INVENTORY: &[&str] = &[
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks/{durable_task_id}",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks/{durable_task_id}/files",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks/{durable_task_id}/files/download",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories/{key}",
     // Who reads and publishes the workspace's shared memory.

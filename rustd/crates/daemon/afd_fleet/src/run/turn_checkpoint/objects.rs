@@ -286,7 +286,7 @@ pub(super) async fn protect(custody: &mut FileOwner<'_>, ids: &[Uuid7]) -> Resul
         &mut custody.owner.tx,
         ids,
         custody.owner.limits.orphan_seconds(),
-        custody.pin.expires_at,
+        Some(custody.pin.expires_at),
     )
     .await
 }

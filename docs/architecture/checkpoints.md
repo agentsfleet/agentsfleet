@@ -27,7 +27,7 @@ With it off, the daemon skips interrupted chat turns that have a committed check
 | Where history lives | Sealed under the workspace's checkpoint key, in Postgres |
 | Where files live | Sealed objects in Cloudflare R2 object storage, configured by `[checkpoint.storage]` |
 | What seals them | Each workspace keeps one checkpoint key in its vault, using `aes_256_gcm`. |
-| Who moves the bytes | The runner's supervisor, through short-lived signed links the daemon issues |
+| Who moves the bytes | The runner's supervisor moves save and restore bytes through signed links; the daemon streams verified read-only task file downloads directly |
 | What turns resume on | `[runner.recovery] resume_from_checkpoint`: `true` by default |
 
 ## Why it exists

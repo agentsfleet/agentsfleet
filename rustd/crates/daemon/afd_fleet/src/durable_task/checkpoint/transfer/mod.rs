@@ -259,7 +259,7 @@ pub(super) async fn protect(
     orphan_seconds: i32,
 ) -> Result<()> {
     let checked_at =
-        super::protect_objects(connection, ids, orphan_seconds, pin.expires_at).await?;
+        super::protect_objects(connection, ids, orphan_seconds, Some(pin.expires_at)).await?;
     if pin.expires_at <= checked_at || pin.operation_deadline <= checked_at {
         return Err(DurableTaskRefusal::StaleState.into());
     }

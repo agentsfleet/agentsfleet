@@ -51,7 +51,7 @@ use crate::{Result, run::Runs};
 /// `durable_task:<id>`.
 pub(crate) const CONTINUATION_ACTOR: &str = "durable_task:";
 
-pub use checkpoint::CHECKPOINT_MAINTENANCE_PERIOD;
+pub use checkpoint::{CHECKPOINT_MAINTENANCE_PERIOD, CheckpointFileCaller, CheckpointFileReader};
 #[cfg(feature = "test-util")]
 pub use decision::LOCKED_DECISION_CALL_STATEMENT;
 pub use decision::ReservedDecision;
@@ -105,6 +105,7 @@ pub struct DurableTasks {
     runs: Runs,
     turns: afd_turns::Turns,
     dependencies: DurableTaskDependencies,
+    manifest_cache: checkpoint::ManifestCache,
 }
 
 impl DurableTasks {
@@ -115,15 +116,12 @@ impl DurableTasks {
 
     /// Uses the same database, entropy and run authority as the fleet plane.
     #[must_use]
-    pub const fn new(
-        runs: Runs,
-        turns: afd_turns::Turns,
-        dependencies: DurableTaskDependencies,
-    ) -> Self {
+    pub fn new(runs: Runs, turns: afd_turns::Turns, dependencies: DurableTaskDependencies) -> Self {
         Self {
             runs,
             turns,
             dependencies,
+            manifest_cache: checkpoint::ManifestCache::default(),
         }
     }
 

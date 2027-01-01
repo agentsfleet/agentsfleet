@@ -290,7 +290,7 @@ fn page_bound<C: ?Sized>(page: &CheckpointPage, _context: &C) -> garde::Result {
     }
 }
 
-fn relative_path<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
+pub(super) fn relative_path<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
     if value.split('/').any(|part| matches!(part, "" | "." | ".."))
         || value.contains('\\')
         || value.chars().any(char::is_control)

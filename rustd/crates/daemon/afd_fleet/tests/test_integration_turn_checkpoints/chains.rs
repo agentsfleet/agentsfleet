@@ -248,7 +248,7 @@ async fn an_ancestor_of_a_ready_delta_is_never_purged() -> Checked {
          SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
                 resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
-                clock_timestamp()-interval '8 days', durable_task_id, durable_task_generation,
+                clock_timestamp()-interval '15 days', durable_task_id, durable_task_generation,
                 durable_task_activity, durable_task_activity_sequence, (opened_at IS NOT NULL),
                 created_at
          FROM moved",
@@ -345,7 +345,7 @@ async fn a_purge_the_database_refuses_is_deferred_and_taken_up_once_it_allows_it
          SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
                 resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
-                clock_timestamp()-interval '8 days', durable_task_id, durable_task_generation,
+                clock_timestamp()-interval '15 days', durable_task_id, durable_task_generation,
                 durable_task_activity, durable_task_activity_sequence, (opened_at IS NOT NULL),
                 created_at
          FROM moved",

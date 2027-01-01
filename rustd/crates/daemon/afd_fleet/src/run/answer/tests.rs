@@ -110,6 +110,7 @@ fn rendered_with_uploads(
             task_source: None,
             expires_at: acquired.held_until,
             unfinished_tasks: Vec::new(),
+            completed_tasks: Vec::new(),
             resume_from_checkpoint,
             subagent: None,
             share_overlays: Vec::new(),

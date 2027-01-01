@@ -20,7 +20,7 @@ use af_wire::durable_task::{
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 pub(super) struct Page {
     pub id: Uuid7,
     #[sqlx(rename = "page_number")]

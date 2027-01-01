@@ -1,6 +1,10 @@
 //! Folded best-effort assignment context planning and assembly.
 
-use af_wire::{durable_task::DurableTaskInputCandidate, policy::ExecutionPolicy, run::TaskSource};
+use af_wire::{
+    durable_task::{CompletedDurableTaskSummary, DurableTaskInputCandidate},
+    policy::ExecutionPolicy,
+    run::TaskSource,
+};
 
 use crate::Result;
 use crate::run::{
@@ -19,6 +23,7 @@ pub(super) struct BestEffortContext {
     pub(super) task_source: Option<TaskSource>,
     pub(super) share_overlays: Vec<af_wire::subagent_verb::ShareOverlay<'static>>,
     pub(super) unfinished_tasks: Vec<DurableTaskInputCandidate>,
+    pub(super) completed_tasks: Vec<CompletedDurableTaskSummary>,
 }
 
 pub(super) enum HistoryPlan {
@@ -185,6 +190,7 @@ impl RunService {
             task_source,
             share_overlays,
             unfinished_tasks: folded.unfinished_tasks,
+            completed_tasks: folded.completed_tasks,
         }
     }
 

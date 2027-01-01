@@ -1,8 +1,8 @@
 //! Behavior of the existing native task owner, shared by person and runner APIs.
 
 use super::{
-    DurableTaskAfter, DurableTaskControl, DurableTaskPage, DurableTaskRun, DurableTaskScope,
-    DurableTaskSnapshot, DurableTaskStatements, ReservedDecision,
+    CheckpointFileReader, DurableTaskAfter, DurableTaskControl, DurableTaskPage, DurableTaskRun,
+    DurableTaskScope, DurableTaskSnapshot, DurableTaskStatements, ReservedDecision,
 };
 #[cfg(any(test, feature = "test-util"))]
 use super::{DurableTaskBindings, PreparedPlan};
@@ -202,4 +202,19 @@ pub trait DurableTaskLifecycle: Send + Sync + std::fmt::Debug {
         &'a self,
         check: &'a super::DurableTaskCheck<'a>,
     ) -> DurableTaskFuture<'a, usize>;
+    /// Lists one sorted page of workspace files in `durable_task_id`'s checkpoint.
+    fn list_checkpoint_files<'a>(
+        &'a self,
+        caller: super::CheckpointFileCaller<'a>,
+        durable_task_id: &'a Uuid7,
+        starting_after: Option<&'a str>,
+        limit: u32,
+    ) -> DurableTaskFuture<'a, af_wire::durable_task::DurableTaskFilesResponse>;
+    /// Opens a verified streaming reader for one file in `durable_task_id`'s checkpoint.
+    fn open_checkpoint_file<'a>(
+        &'a self,
+        caller: super::CheckpointFileCaller<'a>,
+        durable_task_id: &'a Uuid7,
+        path: &'a str,
+    ) -> DurableTaskFuture<'a, CheckpointFileReader>;
 }

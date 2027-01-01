@@ -6,9 +6,10 @@ mod recover;
 use af_core::id::Uuid7;
 use af_core::paging::Cursor;
 use af_wire::durable_task::{
-    DecisionDurableTaskVersion, DurableTaskAcceptedInput, DurableTaskCandidatePullRequest,
-    DurableTaskCheck, DurableTaskEffectState, DurableTaskInputCandidate, DurableTaskInputsQuery,
-    DurableTaskInputsResponse, DurableTaskTarget,
+    CompletedDurableTaskSummary, DecisionDurableTaskVersion, DurableTaskAcceptedInput,
+    DurableTaskCandidatePullRequest, DurableTaskCheck, DurableTaskEffectState,
+    DurableTaskInputCandidate, DurableTaskInputsQuery, DurableTaskInputsResponse,
+    DurableTaskTarget,
 };
 
 use super::{DurableTaskRun, DurableTasks, guard, row, transaction};
@@ -33,6 +34,15 @@ pub(crate) struct Candidate {
     pub(crate) wait_checks: Option<String>,
     pub(crate) last_commit: Option<String>,
     pub(crate) last_answer: Option<String>,
+    pub(crate) checkpoint_available: bool,
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct CompletedTaskRow {
+    pub(crate) id: Uuid7,
+    pub(crate) title: String,
+    pub(crate) state: String,
+    pub(crate) last_commit: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -205,6 +215,34 @@ pub(crate) fn decode_candidate(candidate: Candidate) -> Result<DurableTaskInputC
         last_commit: candidate.last_commit,
         checks,
         last_answer: candidate.last_answer,
+        checkpoint_available: candidate.checkpoint_available,
+    })
+}
+
+/// `fleet`'s terminal tasks whose workspace checkpoint is still readable within
+/// retention (`FS10`), newest first.
+pub(crate) async fn completed_with_checkpoints(
+    connection: &mut sqlx::PgConnection,
+    fleet: &Uuid7,
+    workspace: &Uuid7,
+) -> Result<Vec<CompletedDurableTaskSummary>> {
+    let rows: Vec<CompletedTaskRow> =
+        sqlx::query_as(include_str!("../sql/completed_task_checkpoints.sql"))
+            .bind(fleet)
+            .bind(workspace)
+            .bind(DurableTaskEffectState::Confirmed.as_str())
+            .fetch_all(connection)
+            .await
+            .map_err(query("read a fleet's completed task checkpoints"))?;
+    rows.into_iter().map(decode_completed_task).collect()
+}
+
+pub(crate) fn decode_completed_task(item: CompletedTaskRow) -> Result<CompletedDurableTaskSummary> {
+    Ok(CompletedDurableTaskSummary {
+        durable_task_id: item.id.into(),
+        title: item.title,
+        state: row::state(&item.state)?,
+        last_commit: item.last_commit,
     })
 }
 

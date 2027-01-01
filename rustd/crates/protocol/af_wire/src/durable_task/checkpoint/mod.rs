@@ -1,6 +1,7 @@
 //! Supervisor-only checkpoint protocol; keys and signed URLs never enter chat.
 
 mod build_cache;
+mod files;
 mod manifest;
 mod objects;
 mod plan;
@@ -8,6 +9,10 @@ mod plan;
 pub use build_cache::{
     BuildCacheCaps, BuildCacheSettings, DEFAULT_BUILD_CACHE_DIRECTORIES,
     DEFAULT_BUILD_CACHE_MAX_BYTES, DEFAULT_BUILD_CACHE_MAX_ENTRIES,
+};
+pub use files::{
+    DurableTaskFileDownloadQuery, DurableTaskFileEntry, DurableTaskFilesResponse,
+    RunnerDurableTaskFileDownloadQuery, RunnerDurableTaskFilesQuery,
 };
 pub use manifest::{
     CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPageInput,

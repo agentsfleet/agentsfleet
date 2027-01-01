@@ -6648,6 +6648,311 @@
         ]
       }
     },
+    "/v1/runners/me/runs/{run_id}/durable_tasks/{durable_task_id}/files": {
+      "get": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "List workspace files in a same-fleet durable task checkpoint",
+        "description": "Requires an active fenced run on the same fleet. Returns one sorted page of workspace entries (never private history objects) with total=null when no readable checkpoint exists.",
+        "operationId": "runner_durable_task_files_list",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Active run UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "durable_task_id",
+            "in": "path",
+            "description": "Same-fleet durable task UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fencing_token",
+            "in": "query",
+            "description": "Current native run fence.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Exclusive lower-bound workspace path from the previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size bounded by the server's list page ceiling.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Checkpoint workspace file listing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DurableTaskFilesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runners/me/runs/{run_id}/durable_tasks/{durable_task_id}/files/download": {
+      "get": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Download one workspace file from a same-fleet durable task checkpoint",
+        "description": "Requires an active fenced run on the same fleet. Decrypts and streams the requested regular file without exposing checkpoint keys or bucket URLs.",
+        "operationId": "runner_durable_task_file_download",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Active run UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "durable_task_id",
+            "in": "path",
+            "description": "Same-fleet durable task UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fencing_token",
+            "in": "query",
+            "description": "Current native run fence.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Workspace-relative file path from the durable task's file listing.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified file bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/runners/me/runs/{run_id}/extracts": {
       "post": {
         "tags": [
@@ -17548,6 +17853,328 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks/{durable_task_id}/files": {
+      "get": {
+        "tags": [
+          "Fleets"
+        ],
+        "summary": "List workspace files captured in a durable task checkpoint",
+        "description": "Returns one sorted page of workspace-relative entries from the task's latest committed checkpoint (never private history objects). When no readable checkpoint exists or it expired past retention, returns an empty items array with total=null.",
+        "operationId": "list_fleet_durable_task_files",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "durable_task_id",
+            "in": "path",
+            "description": "Durable task UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "description": "Exclusive workspace path from the previous page's next_cursor.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size; defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Durable task checkpoint file listing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DurableTaskFilesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks/{durable_task_id}/files/download": {
+      "get": {
+        "tags": [
+          "Fleets"
+        ],
+        "summary": "Download one workspace file from a durable task checkpoint",
+        "description": "Streams and verifies one regular file from the durable task's latest committed checkpoint without exposing bucket URLs or checkpoint keys. Supports single byte ranges.",
+        "operationId": "download_fleet_durable_task_file",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Fleet identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "durable_task_id",
+            "in": "path",
+            "description": "Durable task UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Workspace-relative file path from the durable task's file listing.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified attachment",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Single byte range",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Unsatisfiable byte range",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories": {
       "get": {
         "tags": [
@@ -24696,6 +25323,44 @@
           }
         }
       },
+      "CompletedDurableTaskSummary": {
+        "type": "object",
+        "description": "A finished durable task whose latest workspace checkpoint is still readable.",
+        "required": [
+          "durable_task_id",
+          "title",
+          "state"
+        ],
+        "properties": {
+          "durable_task_id": {
+            "type": "string",
+            "description": "Native task identity. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "last_commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest confirmed published commit, when the task published to GitHub. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DurableTaskState"
+              }
+            ],
+            "description": "Terminal durable state (`done` or `cancelled`). Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "title": {
+            "type": "string",
+            "description": "User-facing compact objective name. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          }
+        }
+      },
       "Connected": {
         "type": "object",
         "description": "The provider connected successfully, but no dashboard redirect was available. The\nconnection is active; do not repeat Connect.",
@@ -27296,6 +27961,145 @@
         },
         "additionalProperties": false
       },
+      "DurableTaskFileEntry": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Ordinary regular file whose bytes may be downloaded.",
+            "required": [
+              "path",
+              "size_bytes",
+              "executable",
+              "tier",
+              "kind"
+            ],
+            "properties": {
+              "executable": {
+                "type": "boolean",
+                "description": "Executable permission bit. Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              },
+              "kind": {
+                "type": "string",
+                "description": "Beta: this field may change shape before it is stable.",
+                "enum": [
+                  "file"
+                ],
+                "x-stability": "beta"
+              },
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative file path. Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Logical byte length. Beta: this field may change shape before it is stable.",
+                "minimum": 0,
+                "x-stability": "beta"
+              },
+              "tier": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CheckpointTier"
+                  }
+                ],
+                "description": "Storage tier (`required` or `build_cache`). Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Workspace directory entry.",
+            "required": [
+              "path",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "Beta: this field may change shape before it is stable.",
+                "enum": [
+                  "directory"
+                ],
+                "x-stability": "beta"
+              },
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative directory path. Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Relative non-escaping symbolic link inside the workspace.",
+            "required": [
+              "path",
+              "target",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "Beta: this field may change shape before it is stable.",
+                "enum": [
+                  "symlink"
+                ],
+                "x-stability": "beta"
+              },
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative symlink path. Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              },
+              "target": {
+                "type": "string",
+                "description": "Relative symlink target inside the workspace. Beta: this field may change shape before it is stable.",
+                "x-stability": "beta"
+              }
+            }
+          }
+        ],
+        "description": "One workspace entry from a durable task's committed checkpoint manifest.\n\nPrivate conversation `history_objects` are never exposed here."
+      },
+      "DurableTaskFilesResponse": {
+        "type": "object",
+        "description": "Paginated listing of workspace files captured in a durable task's latest\ncommitted checkpoint.\n\nWhen no readable checkpoint exists, `items` is empty and `total` is `null`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DurableTaskFileEntry"
+            },
+            "description": "Workspace-relative entries in sorted path order for this page. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page, or `null` when this page reaches the end. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Total workspace entries in the checkpoint, or `null` when unavailable. Beta: this field may change shape before it is stable.",
+            "minimum": 0,
+            "x-stability": "beta"
+          }
+        }
+      },
       "DurableTaskHumanInput": {
         "type": "object",
         "description": "One complete saved human message; reading never consumes it.",
@@ -27350,6 +28154,11 @@
           "generation"
         ],
         "properties": {
+          "checkpoint_available": {
+            "type": "boolean",
+            "description": "True when the task has a committed, readable workspace checkpoint. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "checks": {
             "type": "array",
             "items": {
@@ -31851,6 +32660,14 @@
                 "type": "null"
               }
             ]
+          },
+          "completed_tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompletedDurableTaskSummary"
+            },
+            "description": "Recently finished durable tasks on this fleet whose workspace checkpoints\nare still readable within retention, newest first. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "decision": {
             "oneOf": [

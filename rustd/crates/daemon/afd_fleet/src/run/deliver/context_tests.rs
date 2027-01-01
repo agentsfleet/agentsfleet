@@ -1,4 +1,4 @@
-//! Unit tests for `AssignmentContextRow` decoding across all 7 `UNION ALL` branches.
+//! Unit tests for `AssignmentContextRow` decoding across all 8 `UNION ALL` branches.
 
 use af_core::error_code;
 use af_core::id::{ENTROPY_LEN, Uuid7};
@@ -9,9 +9,9 @@ use jiff_sqlx::ToSqlx as _;
 use serde_json::json;
 
 use super::{
-    AssignmentContextRow, ROW_KIND_COMPACTION, ROW_KIND_HISTORY_CALL, ROW_KIND_HISTORY_TURN,
-    ROW_KIND_MEMORY, ROW_KIND_ORIGIN_TURN, ROW_KIND_SHARE_OVERLAY, ROW_KIND_UNFINISHED_TASK,
-    decode_rows,
+    AssignmentContextRow, ROW_KIND_COMPACTION, ROW_KIND_COMPLETED_TASK, ROW_KIND_HISTORY_CALL,
+    ROW_KIND_HISTORY_TURN, ROW_KIND_MEMORY, ROW_KIND_ORIGIN_TURN, ROW_KIND_SHARE_OVERLAY,
+    ROW_KIND_UNFINISHED_TASK, decode_rows,
 };
 
 #[expect(
@@ -25,36 +25,7 @@ fn id(seed: u8) -> Uuid7 {
 fn empty_row(row_kind: &str) -> AssignmentContextRow {
     AssignmentContextRow {
         row_kind: row_kind.to_owned(),
-        compaction_document: None,
-        compaction_watermark: None,
-        turn_id: None,
-        created_at: None,
-        updated_at: None,
-        sequence: None,
-        fencing_token: None,
-        actor: None,
-        kind: None,
-        status: None,
-        failure_reason: None,
-        request_json: None,
-        answer_text: None,
-        durable_task_id: None,
-        task_title: None,
-        tool: None,
-        arguments: None,
-        output: None,
-        memory_fleet_id: None,
-        writer_fleet_name: None,
-        memory_key: None,
-        memory_content: None,
-        memory_category: None,
-        workspace_visible: None,
-        share_overlay_json: None,
-        producer: None,
-        slack_person_allowed: None,
-        task_target: None,
-        task_wait_checks: None,
-        task_last_commit: None,
+        ..AssignmentContextRow::default()
     }
 }
 
@@ -291,6 +262,7 @@ fn decode_rows_ignores_incomplete_best_effort_and_unknown_rows() {
         empty_row(ROW_KIND_MEMORY),
         empty_row(ROW_KIND_SHARE_OVERLAY),
         empty_row(ROW_KIND_ORIGIN_TURN),
+        empty_row(ROW_KIND_COMPLETED_TASK),
         empty_row("unexpected_kind"),
     ];
     let folded = decode_rows(rows).expect("best-effort incomplete rows degrade cleanly");
@@ -302,6 +274,21 @@ fn decode_rows_ignores_incomplete_best_effort_and_unknown_rows() {
     assert_eq!(folded.share_overlays.len(), 0);
     assert!(folded.origin_turn.is_none());
     assert_eq!(folded.unfinished_tasks.len(), 0);
+    assert_eq!(folded.completed_tasks.len(), 0);
+
+    let completed = decode_rows(vec![AssignmentContextRow {
+        durable_task_id: Some(id(19)),
+        task_title: Some("nightly-report".to_owned()),
+        status: Some("done".to_owned()),
+        task_last_commit: Some("b".repeat(40)),
+        ..empty_row(ROW_KIND_COMPLETED_TASK)
+    }])
+    .expect("valid completed_task row decodes");
+    assert_eq!(completed.completed_tasks.len(), 1);
+    let item = completed.completed_tasks.first().expect("completed task");
+    assert_eq!(item.title, "nightly-report");
+    assert_eq!(item.state, DurableTaskState::Done);
+    assert_eq!(item.last_commit.as_deref(), Some("b".repeat(40).as_str()));
 }
 
 #[test]

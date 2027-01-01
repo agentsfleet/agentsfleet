@@ -7,6 +7,7 @@
 --   5. `loops.active_turns` (pending settled `share`-mode subagent overlays, oldest first)
 --   6. `origin_turn` (resumes_turn_id lineage walk, gated to resumed judged turns only)
 --   7. `fleet.tasks` + `fleet.task_commits` + `loops.done_turns` (unfinished tasks for judged chat runs, gated by $28)
+--   8. `fleet.tasks` + `runner.checkpoints` + `fleet.task_commits` (completed tasks with ready checkpoints, gated by $28)
 --
 -- $1 workspace_id · $2 fleet_id · $3 lane_id · $4 turn_id · $5 cursor_created_at ·
 -- $6 include_compaction · $7 expected_scope · $8 expected_model · $9 expected_pinned ·
@@ -14,7 +15,8 @@
 -- $14 include_memory · $15 reads_workspace · $16 subagent_msg_kind · $17 max_share_overlays ·
 -- $18 include_origin · $19 slack_provider · $20 slack_actor_pattern · $21 slack_actor_separator ·
 -- $22..$27 row_kind discriminators (compaction, history_turn, history_call, memory, share_overlay, origin_turn) ·
--- $28 include_unfinished_tasks · $29 confirmed_effect_state · $30 row_kind_unfinished_task
+-- $28 include_unfinished_tasks · $29 confirmed_effect_state · $30 row_kind_unfinished_task ·
+-- $31 row_kind_completed_task
 WITH RECURSIVE compaction AS MATERIALIZED (
     SELECT
         c.document,
@@ -207,6 +209,37 @@ origin_turn AS (
         LIMIT 1
     ) AS origin ON true
 ),
+unfinished_base AS MATERIALIZED (
+    SELECT
+        t.id,
+        t.fleet_id,
+        t.workspace_id,
+        t.title,
+        t.status,
+        t.generation,
+        t.target,
+        t.wait_state,
+        t.checkpoint_id,
+        t.created_at
+    FROM fleet.tasks AS t
+    WHERE $28::boolean
+      AND t.fleet_id = $2::uuid
+      AND t.workspace_id = $1::uuid
+      AND t.terminal_at IS NULL
+),
+unfinished_last_answers AS (
+    SELECT DISTINCT ON (tr.durable_task_id)
+        tr.durable_task_id,
+        tr.answer_text
+    FROM loops.done_turns AS tr
+    WHERE $28::boolean
+      AND EXISTS (SELECT 1 FROM unfinished_base)
+      AND tr.fleet_id = $2::uuid
+      AND tr.workspace_id = $1::uuid
+      AND tr.durable_task_id = ANY(ARRAY(SELECT id FROM unfinished_base))
+      AND tr.answer_text IS NOT NULL
+    ORDER BY tr.durable_task_id, tr.sequence DESC
+),
 unfinished_tasks AS (
     SELECT
         row_number() OVER (ORDER BY t.created_at DESC, t.id DESC) AS ord,
@@ -217,8 +250,17 @@ unfinished_tasks AS (
         t.target::text AS task_target,
         (t.wait_state -> 'checks')::text AS task_wait_checks,
         pub.commit_oid AS task_last_commit,
-        last_turn.answer_text
-    FROM fleet.tasks AS t
+        last_turn.answer_text,
+        EXISTS (
+            SELECT 1
+            FROM runner.checkpoints AS rc
+            WHERE rc.id = t.checkpoint_id
+              AND rc.durable_task_id = t.id
+              AND rc.workspace_id = t.workspace_id
+              AND rc.ready_at IS NOT NULL
+              AND rc.abandoned_at IS NULL
+        ) AS checkpoint_available
+    FROM unfinished_base AS t
     LEFT JOIN LATERAL (
         SELECT e.commit_oid
         FROM fleet.task_commits AS e
@@ -229,20 +271,38 @@ unfinished_tasks AS (
         ORDER BY e.ordinal DESC
         LIMIT 1
     ) AS pub ON true
+    LEFT JOIN unfinished_last_answers AS last_turn
+      ON last_turn.durable_task_id = t.id
+),
+completed_tasks AS (
+    SELECT
+        row_number() OVER (ORDER BY t.terminal_at DESC, t.id DESC) AS ord,
+        t.id AS durable_task_id,
+        t.title AS task_title,
+        t.status,
+        pub.commit_oid AS task_last_commit
+    FROM fleet.tasks AS t
+    JOIN runner.checkpoints AS rc
+      ON rc.id = t.checkpoint_id
+     AND rc.durable_task_id = t.id
+     AND rc.workspace_id = t.workspace_id
+     AND rc.ready_at IS NOT NULL
+     AND rc.abandoned_at IS NULL
     LEFT JOIN LATERAL (
-        SELECT tr.answer_text
-        FROM loops.done_turns AS tr
-        WHERE tr.fleet_id = t.fleet_id
-          AND tr.workspace_id = t.workspace_id
-          AND tr.durable_task_id = t.id
-          AND tr.answer_text IS NOT NULL
-        ORDER BY tr.sequence DESC
+        SELECT e.commit_oid
+        FROM fleet.task_commits AS e
+        WHERE e.durable_task_id = t.id
+          AND e.fleet_id = t.fleet_id
+          AND e.workspace_id = t.workspace_id
+          AND e.status = $29::text
+        ORDER BY e.ordinal DESC
         LIMIT 1
-    ) AS last_turn ON true
+    ) AS pub ON true
     WHERE $28::boolean
       AND t.fleet_id = $2::uuid
       AND t.workspace_id = $1::uuid
-      AND t.terminal_at IS NULL
+      AND t.terminal_at IS NOT NULL
+      AND t.checkpoint_id IS NOT NULL
 ),
 context_rows AS (
     SELECT
@@ -279,7 +339,8 @@ context_rows AS (
         NULL::boolean AS slack_person_allowed,
         NULL::text AS task_target,
         NULL::text AS task_wait_checks,
-        NULL::text AS task_last_commit
+        NULL::text AS task_last_commit,
+        NULL::boolean AS checkpoint_available
     FROM compaction AS c
 
     UNION ALL
@@ -318,7 +379,8 @@ context_rows AS (
         NULL::boolean AS slack_person_allowed,
         NULL::text AS task_target,
         NULL::text AS task_wait_checks,
-        NULL::text AS task_last_commit
+        NULL::text AS task_last_commit,
+        NULL::boolean AS checkpoint_available
     FROM history_page AS h
 
     UNION ALL
@@ -357,7 +419,8 @@ context_rows AS (
         NULL::boolean AS slack_person_allowed,
         NULL::text AS task_target,
         NULL::text AS task_wait_checks,
-        NULL::text AS task_last_commit
+        NULL::text AS task_last_commit,
+        NULL::boolean AS checkpoint_available
     FROM history_calls_matched AS m
     JOIN history_calls_kept AS k ON k.turn_id = m.turn_id
     WHERE k.prior_bytes = 0 OR k.prior_bytes < $13::bigint
@@ -398,7 +461,8 @@ context_rows AS (
         NULL::boolean AS slack_person_allowed,
         NULL::text AS task_target,
         NULL::text AS task_wait_checks,
-        NULL::text AS task_last_commit
+        NULL::text AS task_last_commit,
+        NULL::boolean AS checkpoint_available
     FROM memory.window($2::uuid, $1::uuid, $15::boolean)
         WITH ORDINALITY AS w(
             fleet_id,
@@ -449,7 +513,8 @@ context_rows AS (
         NULL::boolean AS slack_person_allowed,
         NULL::text AS task_target,
         NULL::text AS task_wait_checks,
-        NULL::text AS task_last_commit
+        NULL::text AS task_last_commit,
+        NULL::boolean AS checkpoint_available
     FROM share_overlays AS s
 
     UNION ALL
@@ -488,7 +553,8 @@ context_rows AS (
         o.slack_person_allowed,
         NULL::text AS task_target,
         NULL::text AS task_wait_checks,
-        NULL::text AS task_last_commit
+        NULL::text AS task_last_commit,
+        NULL::boolean AS checkpoint_available
     FROM origin_turn AS o
 
     UNION ALL
@@ -527,8 +593,49 @@ context_rows AS (
         NULL::boolean AS slack_person_allowed,
         u.task_target,
         u.task_wait_checks,
-        u.task_last_commit
+        u.task_last_commit,
+        u.checkpoint_available
     FROM unfinished_tasks AS u
+
+    UNION ALL
+
+    SELECT
+        $31::text AS row_kind,
+        ct.ord AS branch_ord,
+        0::bigint AS sub_ord_a,
+        0::bigint AS sub_ord_b,
+        NULL::jsonb AS compaction_document,
+        NULL::bigint AS compaction_watermark,
+        NULL::uuid AS turn_id,
+        NULL::timestamptz(3) AS created_at,
+        NULL::timestamptz(3) AS updated_at,
+        NULL::bigint AS sequence,
+        NULL::bigint AS fencing_token,
+        NULL::text AS actor,
+        NULL::text AS kind,
+        ct.status,
+        NULL::text AS failure_reason,
+        NULL::text AS request_json,
+        NULL::text AS answer_text,
+        ct.durable_task_id,
+        ct.task_title,
+        NULL::text AS tool,
+        NULL::text AS arguments,
+        NULL::text AS output,
+        NULL::uuid AS memory_fleet_id,
+        NULL::text AS writer_fleet_name,
+        NULL::text AS memory_key,
+        NULL::text AS memory_content,
+        NULL::text AS memory_category,
+        NULL::boolean AS workspace_visible,
+        NULL::text AS share_overlay_json,
+        NULL::text AS producer,
+        NULL::boolean AS slack_person_allowed,
+        NULL::text AS task_target,
+        NULL::text AS task_wait_checks,
+        ct.task_last_commit,
+        NULL::boolean AS checkpoint_available
+    FROM completed_tasks AS ct
 )
 SELECT
     row_kind,
@@ -561,7 +668,8 @@ SELECT
     slack_person_allowed,
     task_target,
     task_wait_checks,
-    task_last_commit
+    task_last_commit,
+    checkpoint_available
 FROM context_rows
 ORDER BY
     row_kind ASC,

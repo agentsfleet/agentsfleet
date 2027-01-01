@@ -223,6 +223,12 @@ A stale tag returns `412 UZ-DT-013`.
 The task list sets `private, no-store`.
 A single task sets `private, no-cache` and supports `If-None-Match`.
 
+`GET F/durable_tasks/{id}/files` returns a sorted page (`items`, `total`, `next_cursor`) of workspace files from the task's latest committed checkpoint (`total: null` when no readable checkpoint exists).
+The endpoint never returns private `history_objects`.
+`GET F/durable_tasks/{id}/files/download?path=...` verifies and streams one regular file with single-range (`206`/`416`) support and `private, no-store` attachment headers.
+
+On the runner plane, `GET L/durable_tasks/{id}/files` and `GET L/durable_tasks/{id}/files/download` expose the same read-only checkpoint view under the run's fence.
+
 ### Run verbs
 
 Each request carries the current run's `fencing_token` and applies only to that run.

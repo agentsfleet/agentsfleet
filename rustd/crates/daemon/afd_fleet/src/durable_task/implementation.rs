@@ -1,11 +1,9 @@
-//! Task lifecycle entry points retain one operation observation and their original tracing spans.
-
 use super::{
-    CheckpointMaintenance, CheckpointMaintenanceCursor, DurableTaskAfter, DurableTaskControl,
-    DurableTaskFuture as Reply, DurableTaskLifecycle, DurableTaskPage, DurableTaskRun,
-    DurableTaskScope, DurableTaskSnapshot, DurableTaskStatements, DurableTasks, ReservedDecision,
-    bindings, checkpoint, control, decision, effects, input_receipt, inputs, list, observe, read,
-    statements,
+    CheckpointFileCaller, CheckpointFileReader, CheckpointMaintenance, CheckpointMaintenanceCursor,
+    DurableTaskAfter, DurableTaskControl, DurableTaskFuture as Reply, DurableTaskLifecycle,
+    DurableTaskPage, DurableTaskRun, DurableTaskScope, DurableTaskSnapshot, DurableTaskStatements,
+    DurableTasks, ReservedDecision, bindings, checkpoint, control, decision, effects,
+    input_receipt, inputs, list, observe, read, statements,
 };
 #[cfg(any(test, feature = "test-util"))]
 use super::{DurableTaskBindings, PreparedPlan, accept};
@@ -19,22 +17,14 @@ impl DurableTaskLifecycle for DurableTasks {
         &'a self,
         cursor: &'a mut CheckpointMaintenanceCursor,
     ) -> Reply<'a, CheckpointMaintenance> {
-        observe::trace(
-            DurableTaskOperation::CheckpointSweep,
-            checkpoint::maintain(self, cursor),
-            tracing::info_span!("checkpoint_maintenance"),
-        )
+        checkpoint::trace_maintain(self, cursor)
     }
     fn plan_checkpoint<'a>(
         &'a self,
         run: DurableTaskRun<'a>,
         input: &'a Valid<wire::CheckpointPlanInput>,
     ) -> Reply<'a, wire::CheckpointPlan> {
-        observe::trace(
-            DurableTaskOperation::CheckpointPlan,
-            checkpoint::create(self, run, input),
-            tracing::info_span!("plan_checkpoint", run_id = run.run_id.as_str()),
-        )
+        checkpoint::trace_plan(self, run, input)
     }
     fn write_checkpoint_page<'a>(
         &'a self,
@@ -43,11 +33,7 @@ impl DurableTaskLifecycle for DurableTasks {
         page: &'a Uuid7,
         input: &'a Valid<wire::CheckpointPageInput>,
     ) -> Reply<'a, wire::CheckpointPage> {
-        observe::trace(
-            DurableTaskOperation::CheckpointPage,
-            checkpoint::write(self, run, checkpoint, page, input),
-            tracing::info_span!("write_checkpoint_page", run_id = run.run_id.as_str()),
-        )
+        checkpoint::trace_write(self, run, checkpoint, page, input)
     }
     fn checkpoint_page<'a>(
         &'a self,
@@ -141,11 +127,7 @@ impl DurableTaskLifecycle for DurableTasks {
         checkpoint: &'a Uuid7,
         input: &'a Valid<wire::CheckpointCommitInput>,
     ) -> Reply<'a, wire::CheckpointPlan> {
-        observe::trace(
-            DurableTaskOperation::CheckpointCommit,
-            checkpoint::publish(self, run, checkpoint, input),
-            tracing::info_span!("commit_checkpoint", run_id = run.run_id.as_str()),
-        )
+        checkpoint::trace_publish(self, run, checkpoint, input)
     }
     fn accept_input<'a>(
         &'a self,
@@ -342,5 +324,24 @@ impl DurableTaskLifecycle for DurableTasks {
             super::waits::on_check(self, check),
             span,
         )
+    }
+
+    fn list_checkpoint_files<'a>(
+        &'a self,
+        caller: CheckpointFileCaller<'a>,
+        durable_task_id: &'a Uuid7,
+        starting_after: Option<&'a str>,
+        limit: u32,
+    ) -> Reply<'a, wire::DurableTaskFilesResponse> {
+        checkpoint::trace_list_files(self, caller, durable_task_id, starting_after, limit)
+    }
+
+    fn open_checkpoint_file<'a>(
+        &'a self,
+        caller: CheckpointFileCaller<'a>,
+        durable_task_id: &'a Uuid7,
+        path: &'a str,
+    ) -> Reply<'a, CheckpointFileReader> {
+        checkpoint::trace_open_file(self, caller, durable_task_id, path)
     }
 }

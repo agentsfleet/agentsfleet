@@ -224,3 +224,62 @@ async fn a_checkpoint_read_under_a_malformed_pin_is_refused() {
         }
     }
 }
+
+#[tokio::test]
+async fn durable_task_file_reads_refuse_malformed_queries_and_paths_before_storage() {
+    let router = router();
+    let list_route = tasks(&format!("{ITEM_ID}/files"));
+    let admitted_list = format!("{list_route}?fencing_token=7");
+    for refused in [
+        list_route.clone(),
+        format!("{list_route}?fencing_token=18446744073709551615"),
+        format!("{list_route}?fencing_token=7&limit=0"),
+        format!("{list_route}?fencing_token=7&limit=101"),
+        format!("{list_route}?fencing_token=7&limit=abc"),
+        format!("{list_route}?fencing_token=7&extra=1"),
+        format!("{list_route}?fencing_token=7&fencing_token=8"),
+        format!("{list_route}?fencing_token=7&starting_after="),
+        format!("{list_route}?fencing_token=7&starting_after=%FF"),
+        format!("{list_route}?fencing_token=7&starting%5Fafter=%FF"),
+        format!("{list_route}?fencing_token=7&starting_after=..%2Fescape"),
+        tasks("not-a-uuid/files?fencing_token=7"),
+    ] {
+        bounded(
+            &router,
+            Method::GET,
+            (&refused, &Value::Null),
+            (&admitted_list, &Value::Null),
+        )
+        .await;
+    }
+    let empty_limit = send(
+        &router,
+        Method::GET,
+        &format!("{list_route}?fencing_token=7&limit="),
+        Some(RUNNER_TOKEN),
+        "",
+    )
+    .await;
+    assert_eq!(empty_limit.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(code_of(empty_limit).await, "UZ-INTERNAL-001");
+
+    let dl_route = tasks(&format!("{ITEM_ID}/files/download"));
+    let admitted_dl = format!("{dl_route}?fencing_token=7&path=out%2Fcheckpoint.txt");
+    for refused in [
+        format!("{dl_route}?fencing_token=7"),
+        format!("{dl_route}?fencing_token=7&path="),
+        format!("{dl_route}?fencing_token=7&path=%FF"),
+        format!("{dl_route}?fencing_token=7&%70ath=%FF"),
+        format!("{dl_route}?fencing_token=7&%70ath=%ZZ"),
+        format!("{dl_route}?fencing_token=7&path=..%2Fescape"),
+        format!("{dl_route}?fencing_token=7&path=%2Fetc%2Fpasswd"),
+        format!("{dl_route}?fencing_token=18446744073709551615&path=out%2Fcheckpoint.txt"),
+    ] {
+        let response = send(&router, Method::GET, &refused, Some(RUNNER_TOKEN), "").await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(code_of(response).await, "UZ-REQ-001", "{refused}");
+    }
+    let admitted = send(&router, Method::GET, &admitted_dl, Some(RUNNER_TOKEN), "").await;
+    assert_eq!(admitted.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(code_of(admitted).await, "UZ-DT-009");
+}

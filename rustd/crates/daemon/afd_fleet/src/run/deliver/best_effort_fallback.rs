@@ -65,6 +65,7 @@ impl RunService {
             task_source,
             share_overlays: Vec::new(),
             unfinished_tasks: Vec::new(),
+            completed_tasks: Vec::new(),
         }
     }
 
@@ -80,7 +81,8 @@ impl RunService {
         has_turn_resume: bool,
         policy: &ExecutionPolicy<'_>,
     ) -> Result<BestEffortContext> {
-        let unfinished_tasks = self.unfinished_tasks(conn, checked, issued).await?;
+        let (unfinished_tasks, completed_tasks) =
+            self.task_summaries(conn, checked, issued).await?;
         let (compaction, after_sequence) = self
             .load_optional_chat_compaction(conn, checked, issued, has_turn_resume, policy)
             .await;
@@ -103,6 +105,7 @@ impl RunService {
             task_source,
             share_overlays,
             unfinished_tasks,
+            completed_tasks,
         })
     }
 
@@ -119,19 +122,33 @@ impl RunService {
             .unwrap_or_default()
     }
 
-    /// Reads unfinished tasks for a judged non-task run.
-    async fn unfinished_tasks(
+    /// Reads unfinished tasks (fail-closed) and completed tasks with readable
+    /// checkpoints (best-effort) for a judged non-task run.
+    async fn task_summaries(
         &self,
         conn: &mut super::ContextConn<'_>,
         checked: &CheckedFleetWork,
         issued: &Issued,
-    ) -> Result<Vec<DurableTaskInputCandidate>> {
+    ) -> Result<(
+        Vec<DurableTaskInputCandidate>,
+        Vec<af_wire::durable_task::CompletedDurableTaskSummary>,
+    )> {
         if !(issued.decision.is_some() && issued.task.is_none() && checked.acquired.opened.judged) {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
+        let connection = conn.get().await?;
         let acq = &checked.acquired;
-        crate::durable_task::inputs::unfinished(conn.get().await?, &acq.fleet_id, &acq.workspace_id)
-            .await
+        let unfinished =
+            crate::durable_task::inputs::unfinished(connection, &acq.fleet_id, &acq.workspace_id)
+                .await?;
+        let completed = crate::durable_task::inputs::completed_with_checkpoints(
+            connection,
+            &acq.fleet_id,
+            &acq.workspace_id,
+        )
+        .await
+        .unwrap_or_default();
+        Ok((unfinished, completed))
     }
 
     /// Best-effort default `task_source` for `task_start`.

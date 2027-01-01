@@ -122,6 +122,7 @@ af_observability = { workspace = true, features = ["test-util"] }
 hex.workspace = true
 # The harness stubs the runner plane, whose request and report types are the
 # shared protocol.
+af_chunk_store.workspace = true
 af_wire = { workspace = true, features = ["test-util"] }
 # Runner notify integration test implements `af_providers::notify::Vendor` directly.
 af_providers.workspace = true
@@ -143,6 +144,8 @@ afd_cron = { workspace = true, features = ["test-util"] }
 # `test_util::FakeSlack`, the loopback Slack a mention's thread read is
 # answered by.
 afd_app = { workspace = true, features = ["test-util"] }
+# Parse SDK batch-delete XML in the local R2 fixture.
+quick-xml.workspace = true
 # The harness assembles the production connector clients over unreachable addresses.
 reqwest.workspace = true
 afd_admin = { workspace = true, features = ["test-util"] }

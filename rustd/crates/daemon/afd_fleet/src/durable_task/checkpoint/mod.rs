@@ -5,6 +5,7 @@ pub(crate) mod chain;
 mod commit;
 mod custody;
 mod effective;
+mod files;
 mod guard;
 mod maintenance;
 mod manifest;
@@ -25,6 +26,8 @@ pub(crate) use custody::{
     CiphertextDescriptor, accept, allocate_objects, freeze_and_protect, protect_objects, supersede,
     write_page,
 };
+pub use files::{CheckpointFileCaller, CheckpointFileReader};
+pub(in crate::durable_task) use files::{ManifestCache, trace_list_files, trace_open_file};
 pub use maintenance::CHECKPOINT_MAINTENANCE_PERIOD;
 pub(crate) use maintenance::wake_maintenance;
 pub(super) use maintenance::{maintain, next_due_delay};
@@ -36,9 +39,69 @@ pub(super) use plan::create;
 pub(crate) use retire::{retire, rotate};
 pub(super) use transfer::{authorize, list, uploads};
 
-use crate::{Result, error::query};
+use crate::{
+    Result,
+    durable_task::{
+        CheckpointMaintenance, CheckpointMaintenanceCursor, DurableTaskFuture as Reply,
+        DurableTaskRun, DurableTasks, observe,
+    },
+    error::query,
+};
 use af_core::id::Uuid7;
+use af_observability::metrics::label::durable_task::DurableTaskOperation;
+use af_wire::durable_task as wire;
+use garde::Valid;
 use std::time::Duration;
+
+pub(in crate::durable_task) fn trace_maintain<'a>(
+    tasks: &'a DurableTasks,
+    cursor: &'a mut CheckpointMaintenanceCursor,
+) -> Reply<'a, CheckpointMaintenance> {
+    observe::trace(
+        DurableTaskOperation::CheckpointSweep,
+        maintain(tasks, cursor),
+        tracing::info_span!("checkpoint_maintenance"),
+    )
+}
+
+pub(in crate::durable_task) fn trace_plan<'a>(
+    tasks: &'a DurableTasks,
+    run: DurableTaskRun<'a>,
+    input: &'a Valid<wire::CheckpointPlanInput>,
+) -> Reply<'a, wire::CheckpointPlan> {
+    observe::trace(
+        DurableTaskOperation::CheckpointPlan,
+        create(tasks, run, input),
+        tracing::info_span!("plan_checkpoint", run_id = run.run_id.as_str()),
+    )
+}
+
+pub(in crate::durable_task) fn trace_write<'a>(
+    tasks: &'a DurableTasks,
+    run: DurableTaskRun<'a>,
+    checkpoint: &'a Uuid7,
+    page: &'a Uuid7,
+    input: &'a Valid<wire::CheckpointPageInput>,
+) -> Reply<'a, wire::CheckpointPage> {
+    observe::trace(
+        DurableTaskOperation::CheckpointPage,
+        write(tasks, run, checkpoint, page, input),
+        tracing::info_span!("write_checkpoint_page", run_id = run.run_id.as_str()),
+    )
+}
+
+pub(in crate::durable_task) fn trace_publish<'a>(
+    tasks: &'a DurableTasks,
+    run: DurableTaskRun<'a>,
+    checkpoint: &'a Uuid7,
+    input: &'a Valid<wire::CheckpointCommitInput>,
+) -> Reply<'a, wire::CheckpointPlan> {
+    observe::trace(
+        DurableTaskOperation::CheckpointCommit,
+        publish(tasks, run, checkpoint, input),
+        tracing::info_span!("commit_checkpoint", run_id = run.run_id.as_str()),
+    )
+}
 
 /// Serializes workspace-wide checkpoint maintenance and key rotation until the transaction ends.
 pub(crate) async fn lock_storage(
@@ -96,4 +159,4 @@ pub(crate) const GC_BATCH: u32 = 256;
 pub(crate) const LIVE_GENERATIONS: u32 = 3;
 /// How long a finished task's records are kept, by default.
 // limit: FS10
-pub(crate) const TERMINAL: Duration = af_core::timing::DAY.saturating_mul(7);
+pub(crate) const TERMINAL: Duration = af_core::timing::DAY.saturating_mul(14);

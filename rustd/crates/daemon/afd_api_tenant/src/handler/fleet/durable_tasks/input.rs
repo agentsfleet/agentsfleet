@@ -17,19 +17,19 @@ pub(crate) struct DurableTaskPath {
     pub durable_task_id: String,
 }
 
+/// Parses `?limit=` inside `ceiling` using `prefix` for malformed refusals.
+pub(super) fn limit(raw: &str, ceiling: Ceiling, prefix: &str) -> Result<u32, Refusal> {
+    let refused = || Refusal::malformed_sentence(afd_http::paging::limit_sentence(prefix, ceiling));
+    let asked = decoded_parameter(raw, "limit").map_err(|_invalid| refused())?;
+    Limit::parse(asked.as_deref(), ceiling).map_err(|_invalid| refused())
+}
+
 /// The page a task list asks for, inside the deployment's `[api]` list page.
 pub(super) fn page(
     query: &str,
     ceiling: Ceiling,
 ) -> Result<(Option<DurableTaskAfter>, u32), Refusal> {
-    let refused = || {
-        Refusal::malformed_sentence(afd_http::paging::limit_sentence(
-            "Task page limit must be",
-            ceiling,
-        ))
-    };
-    let asked = decoded_parameter(query, "limit").map_err(|_invalid| refused())?;
-    let limit = Limit::parse(asked.as_deref(), ceiling).map_err(|_invalid| refused())?;
+    let limit = limit(query, ceiling, "Task page limit must be")?;
     let after = boundary(query)?;
     Ok((after, limit))
 }

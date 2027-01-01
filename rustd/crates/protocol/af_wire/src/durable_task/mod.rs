@@ -31,9 +31,9 @@ pub use effect::{
     DurableTaskEffectsPage, DurableTaskEffectsQuery, DurableTaskFileChange, PUBLICATION_TIME,
 };
 pub use input::{
-    DurableTaskAcceptedInput, DurableTaskAcceptedInterpretation, DurableTaskCandidatePullRequest,
-    DurableTaskHumanInput, DurableTaskInputCandidate, DurableTaskInputsQuery,
-    DurableTaskInputsResponse, DurableTaskRecoveredItem,
+    CompletedDurableTaskSummary, DurableTaskAcceptedInput, DurableTaskAcceptedInterpretation,
+    DurableTaskCandidatePullRequest, DurableTaskHumanInput, DurableTaskInputCandidate,
+    DurableTaskInputsQuery, DurableTaskInputsResponse, DurableTaskRecoveredItem,
 };
 pub use target::DurableTaskTarget;
 mod dependency;

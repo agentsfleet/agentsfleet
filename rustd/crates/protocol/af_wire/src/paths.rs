@@ -192,6 +192,10 @@ pub const RUN_DURABLE_TASK_BINDINGS: &str = concatcp!(RUN, "durable_tasks/bindin
 /// Fenced lifecycle control (`pause`, `resume`, `cancel`) over one fleet task.
 pub const RUN_DURABLE_TASK_CONTROL: &str =
     concatcp!(RUN, "durable_tasks/{durable_task_id}/control");
+/// Read-only listing of workspace files in a same-fleet durable task's committed checkpoint.
+pub const RUN_DURABLE_TASK_FILES: &str = concatcp!(RUN, "durable_tasks/{durable_task_id}/files");
+/// Read-only verified download of one workspace file from a same-fleet durable task's checkpoint.
+pub const RUN_DURABLE_TASK_FILE_DOWNLOAD: &str = concatcp!(RUN_DURABLE_TASK_FILES, "/download");
 /// Immutable native publication collection and recovery watermark reads.
 pub const RUN_DURABLE_TASK_EFFECTS: &str = concatcp!(RUN, "durable_tasks/effects");
 /// One native publication and its attributable remote receipt.

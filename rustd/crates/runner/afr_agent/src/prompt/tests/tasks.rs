@@ -2,7 +2,8 @@
 //! task's run is told the task it is.
 
 use af_wire::durable_task::{
-    DurableTaskCandidatePullRequest, DurableTaskCheck, DurableTaskInputCandidate, DurableTaskState,
+    CompletedDurableTaskSummary, DurableTaskCandidatePullRequest, DurableTaskCheck,
+    DurableTaskInputCandidate, DurableTaskState,
 };
 use af_wire::run::RunPayload;
 use afr_tools::catalog::{TASK_INPUT, TASK_START};
@@ -30,6 +31,7 @@ fn a_run_offered_the_task_tools_is_told_its_unfinished_tasks() {
         last_commit: None,
         checks: Vec::new(),
         last_answer: None,
+        checkpoint_available: false,
     }];
 
     let prompt = prompt(&run);
@@ -38,7 +40,8 @@ fn a_run_offered_the_task_tools_is_told_its_unfinished_tasks() {
         prompt.task_context.as_deref(),
         Some(
             "## Durable tasks\n\
-         - 0190d5c2-7e1a-7000-8000-00000000b0b2: Fix the null-cart error (waiting, generation 3)"
+         - 0190d5c2-7e1a-7000-8000-00000000b0b2: Fix the null-cart error (waiting, generation 3)\n\n\
+         Note: Durable tasks run in isolated sandboxes; their files are not placed in /workspace. Never fabricate or recreate missing task files from memory."
         )
     );
 }
@@ -74,6 +77,7 @@ fn task_record_renders_pull_request_commit_checks_and_last_answer() {
             },
         ],
         last_answer: Some("Fixed 9 of 14 lint errors; next src/api".to_owned()),
+        checkpoint_available: true,
     }];
 
     let rendered = prompt(&run).task_context.unwrap_or_default();
@@ -88,7 +92,41 @@ fn task_record_renders_pull_request_commit_checks_and_last_answer() {
         "{rendered}"
     );
     assert!(
+        rendered.contains("checkpoint: available (isolated task sandbox)"),
+        "{rendered}"
+    );
+    assert!(
         rendered.contains("Fixed 9 of 14 lint errors; next src/api"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn completed_tasks_with_checkpoints_render_with_sandbox_isolation_note() {
+    let mut run = tasking(true);
+    run.completed_tasks = vec![CompletedDurableTaskSummary {
+        durable_task_id: "0190d5c2-7e1a-7000-8000-00000000c0c3".to_owned(),
+        title: "Write release notes".to_owned(),
+        state: DurableTaskState::Done,
+        last_commit: Some("b".repeat(40)),
+    }];
+
+    let rendered = prompt(&run).task_context.unwrap_or_default();
+    assert!(
+        rendered.contains("## Completed durable tasks"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("0190d5c2-7e1a-7000-8000-00000000c0c3: Write release notes (done)"),
+        "{rendered}"
+    );
+    assert!(rendered.contains(&"b".repeat(40)), "{rendered}");
+    assert!(
+        rendered.contains("checkpoint: available (isolated task sandbox)"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("Never fabricate or recreate missing task files from memory."),
         "{rendered}"
     );
 }

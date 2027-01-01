@@ -119,10 +119,11 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
         )),
         FleetRoute::Turns => Some(get(handler::turn::fleet_list::<D>)),
         FleetRoute::DurableTasks => Some(get(fleet::durable_tasks::list::<D>)),
-        FleetRoute::DurableTask => Some(reading(
-            get(fleet::durable_tasks::one::<D>).patch(fleet::durable_tasks::change::<D>),
-            TEXT_BODY_BYTES_MAX,
-        )),
+        FleetRoute::DurableTask => Some(durable_task()),
+        FleetRoute::DurableTaskFiles => Some(get(fleet::durable_tasks::files::list::<D>)),
+        FleetRoute::DurableTaskFileDownload => {
+            Some(get(fleet::durable_tasks::files::download::<D>))
+        }
         FleetRoute::Turn => {
             Some(get(handler::turn::detail::<D>).patch(handler::turn::stop::fleet::<D>))
         }
@@ -155,6 +156,12 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
         FleetRoute::Schedule => Some(schedule()),
         FleetRoute::Subagents => Some(get(fleet::subagents::list::<D>)),
     }
+}
+
+/// One durable task: read or update its statements and control state.
+fn durable_task<D: TenantPlane>() -> MethodRouter<Arc<D>> {
+    let router = get(fleet::durable_tasks::one::<D>).patch(fleet::durable_tasks::change::<D>);
+    reading(router, TEXT_BODY_BYTES_MAX)
 }
 
 /// A fleet's schedules: the list, and one more of them.
