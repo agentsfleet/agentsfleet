@@ -55,7 +55,8 @@ function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggle
   } else if (schedule && state !== CELL_STATE.RUNNING) {
     body = <>
       <p className="font-sans wrap-anywhere">Next run <Time value={schedule.fireAt} format="compact" /></p>
-      <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />
+      {fullOutput ?? <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />}
+      {toggleOutput && (fullOutput || incompleteInput(args)) ? <InlineOutputToggle expanded={!!fullOutput} onToggle={toggleOutput} /> : null}
     </>;
   } else if (state !== CELL_STATE.RUNNING && !sourcesOnly) {
     const output = http?.output ?? withPrintedLines(name, outcome);
