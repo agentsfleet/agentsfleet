@@ -64,19 +64,24 @@ it("keeps the draft in a revoked tab and delivers it after reopening with access
   expect(getPendingSends(SCOPE)).toEqual([]);
 });
 
-it("stops a queued send when access ends before the previous receipt arrives", async () => {
+it.each([false, true])("stops a queued send revoked before the previous receipt arrives (reopened %s)", async reopened => {
   const first = Promise.withResolvers<Response>();
   requests.mockReturnValueOnce(first.promise);
-  render(chat);
+  const view = render(chat);
   await submit("Check the tests");
   await submit(MESSAGE);
   expect(sendsOut.ids().size).toBe(2);
   act(() => sourceAt(0).revokeAccess());
+  if (reopened) {
+    view.unmount();
+    render(chat);
+    act(() => sourceAt(1).heartbeat());
+  }
   await act(async () => first.resolve(Response.json({status: "accepted", turn_id: "first", replayed: false}, {status: 202})));
   expect(requests).toHaveBeenCalledTimes(1);
   expect(sendsOut.ids().size).toBe(0);
   expect(getPendingSends(SCOPE)).toMatchObject([{text: MESSAGE, state: "refused"}]);
-  expect(screen.getByRole("textbox", {name: COMPOSER_NAME})).toHaveProperty("value", MESSAGE);
+  expect(screen.getByRole("list", {name: "Unsent messages"}).textContent).toContain(MESSAGE);
   expect(getSnapshot(SCOPE.fleetId).turns).toEqual([]);
 });
 

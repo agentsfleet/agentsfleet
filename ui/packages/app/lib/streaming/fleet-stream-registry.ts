@@ -93,6 +93,7 @@ private connect(entry: LiveEntry, fleetId: string): void {
     },
     onFrame: (name, data) => {
       if (name === FRAME_KIND.ACCESS_REVOKED) {
+        entry.sendAccess.abort();
         connection.close(); entry.eventSource = null;
         cancelBackfill(entry);
         disposeReplyStreams(entry);
@@ -162,6 +163,7 @@ subscribe(
     // A new mount is a new request: access may have come back since the stream
     // ended, by a fresh invite. A caller still removed is refused once more
     // with `access_revoked`, so this costs one request per mount, never a loop.
+    entry.sendAccess = new AbortController();
     patchSnapshot(entry, { connectionStatus: CONNECTION_STATUS.CONNECTING });
     this.connect(entry, fleetId);
   }
@@ -207,6 +209,10 @@ answerRendered(fleetId: string, turnId: string, length: number): void {
 
 getSnapshot(fleetId: string): FleetStreamSnapshot {
   return this.#entries.get(fleetId)?.snapshot ?? EMPTY_SNAPSHOT;
+}
+
+sendAccess(fleetId: string): AbortSignal | undefined {
+  return this.#entries.get(fleetId)?.sendAccess.signal;
 }
 
 appendOptimistic(

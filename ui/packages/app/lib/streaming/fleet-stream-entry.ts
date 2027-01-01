@@ -65,6 +65,8 @@ export type Entry = {
   replyGaps: Set<string>;
   /** Revocation can leave the entry cached while a turn detail read is in flight. */
   savedReads: AbortController;
+  /** Only an explicit revocation retires queued sends. They can outlive the chat view. */
+  sendAccess: AbortController;
   replyRecoveries: Map<string, AbortController>;
   /** Per running turn, when this tab last heard a frame for it. */
   replyHeard: Map<string, number>;
@@ -131,6 +133,7 @@ export function createEntry(workspaceId: string, initial: TurnRow[]): Entry {
     replyStreams: new Map(),
     replyGaps: new Set(),
     savedReads: new AbortController(),
+    sendAccess: new AbortController(),
     replyRecoveries: new Map(),
     replyHeard: new Map(),
     oldestPossibleReplyMs: -Infinity,

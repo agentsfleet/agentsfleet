@@ -9,7 +9,6 @@ import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
 import { PENDING_SEND_STATE, type PendingSendOutcome, type PendingSendWriters } from "./useFleetPendingSends";
 import { outcomeOf, releaseRoute, routeOf } from "./useFleetMessageRoute";
 import { useOptionalFleetStreams } from "../stream/FleetStreamProvider";
-import { CONNECTION_STATUS } from "@/lib/streaming/fleet-stream-registry";
 import { postSteer, type SteerResult } from "@/lib/api/fleet-steer";
 import { messageFiles, sameFiles } from "@/lib/api/message-files";
 import { STEER_DISPOSITION, type SteerAccepted } from "@/lib/api/fleets-types";
@@ -152,13 +151,12 @@ function useFileDelivery(ctx: DeliveryCtx) {
     });
   }, [writers]);
   const deliver = useCallback(async (id: string, text: string, files?: readonly File[], retry?: RetrySource, retriedUploads?: RetriedUploads) => {
-    const message = {operationId: id, text, retry, retriedUploads};
-    if (!files?.length) return send(message);
+    if (!files?.length) return send({operationId: id, text, retry, retriedUploads});
     setHeld(previous => {
       const sends = new Map(previous?.owner === writers ? previous.sends : NO_FILES);
       return {owner: writers, sends: sends.set(id, files)};
     });
-    const accepted = await send({...message, files});
+    const accepted = await send({operationId: id, text, files, retry});
     if (accepted) releaseFiles(id);
     return accepted;
   }, [writers, send, releaseFiles]);
@@ -237,9 +235,9 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
   const acknowledged = useAcknowledgement(ctx);
   return useCallback(
     (message: Outgoing): Promise<boolean> => {
-      // Access can end while waiting for a previous send or an @name lookup.
-      const revoked = () => streams?.getSnapshot(fleetId).connectionStatus === CONNECTION_STATUS.REVOKED;
-      const tempId = beginDelivery({writers, appendOptimistic, sentAs}, message, revoked());
+      // A fresh invitation cannot revive a queued send from before revocation.
+      const access = streams?.sendAccess(fleetId);
+      const tempId = beginDelivery({writers, appendOptimistic, sentAs}, message, access?.aborted ?? false);
       if (tempId === null) return Promise.resolve(false);
       const {operationId, text, files, retry, retriedUploads} = message;
       const uploadIds = retriedUploads?.ids;
@@ -255,14 +253,14 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
       };
       const unsent = (): boolean => (over ? false : ended(PENDING_SEND_STATE.REFUSED));
       const send = async (): Promise<boolean> => {
-        if (signal.aborted || revoked()) return unsent();
+        if (signal.aborted || access?.aborted) return unsent();
         dispatched = true;
         // The recipient has already consumed the first @name. Never route its body again.
         const route = retry ? {ok: true as const, fleetId, fleetName, words: text}
           : await answerOf(signal, () => routeOf(text, { workspaceId, fleetId, fleetName }, operationId, signal, Boolean(files?.length || uploadIds)));
         if (route === null) return ended(PENDING_SEND_STATE.UNKNOWN);
         if (!route.ok) return ended(route.outcome, route.detail);
-        if (revoked()) return unsent();
+        if (access?.aborted) return unsent();
         const replyToFleetId = route.fleetId === fleetId ? retry?.replyToFleetId : fleetId;
         const target = replyToFleetId ? {fleetId: route.fleetId, replyToFleetId, openFleetId: fleetId} : fleetId;
         const result = await answerOf(signal, () => (files?.length
