@@ -69,7 +69,7 @@ async fn prepare_open_in_tx(
         .await?
         .ok_or(DurableTaskRefusal::NotFound)?;
     let plan = load_ready_plan(connection, &checkpoint_id, durable_task_id).await?;
-    let tree = manifest::resolve_tree(connection, &plan).await?;
+    let tree = manifest::resolve_cached(&tasks.manifest_cache, connection, &plan).await?;
     let Some(CheckpointEntry::File(file)) = tree.entries().get(path) else {
         return Err(DurableTaskRefusal::NotFound.into());
     };

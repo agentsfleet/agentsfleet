@@ -27,7 +27,7 @@ pub(crate) use custody::{
     write_page,
 };
 pub use files::{CheckpointFileCaller, CheckpointFileReader};
-pub(in crate::durable_task) use files::{trace_list_files, trace_open_file};
+pub(in crate::durable_task) use files::{ManifestCache, trace_list_files, trace_open_file};
 pub use maintenance::CHECKPOINT_MAINTENANCE_PERIOD;
 pub(crate) use maintenance::wake_maintenance;
 pub(super) use maintenance::{maintain, next_due_delay};

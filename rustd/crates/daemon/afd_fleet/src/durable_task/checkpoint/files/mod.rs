@@ -16,6 +16,7 @@ use af_wire::durable_task::{
 };
 use sqlx::PgConnection;
 
+pub(in crate::durable_task) use self::manifest::ManifestCache;
 pub use self::stream::CheckpointFileReader;
 use super::row::Plan;
 use crate::{
@@ -114,6 +115,7 @@ async fn list_files(
     let mut tx = transaction::begin(&mut connection).await?;
     let (workspace_id, fleet_id) = resolve_caller(&mut tx, caller).await?;
     let response = list_in_tx(
+        tasks,
         &mut tx,
         &workspace_id,
         &fleet_id,
@@ -162,6 +164,7 @@ pub(super) async fn load_ready_plan(
 }
 
 async fn list_in_tx(
+    tasks: &DurableTasks,
     connection: &mut PgConnection,
     workspace_id: &Uuid7,
     fleet_id: &Uuid7,
@@ -184,7 +187,7 @@ async fn list_in_tx(
     else {
         return Ok(unavailable());
     };
-    let tree = manifest::resolve_tree(connection, &plan).await?;
+    let tree = manifest::resolve_cached(&tasks.manifest_cache, connection, &plan).await?;
     let (items, total, next_cursor) = paginate(&tree, starting_after, limit);
     Ok(DurableTaskFilesResponse {
         items,

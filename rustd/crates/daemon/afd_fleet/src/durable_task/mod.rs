@@ -105,6 +105,7 @@ pub struct DurableTasks {
     runs: Runs,
     turns: afd_turns::Turns,
     dependencies: DurableTaskDependencies,
+    manifest_cache: checkpoint::ManifestCache,
 }
 
 impl DurableTasks {
@@ -115,15 +116,12 @@ impl DurableTasks {
 
     /// Uses the same database, entropy and run authority as the fleet plane.
     #[must_use]
-    pub const fn new(
-        runs: Runs,
-        turns: afd_turns::Turns,
-        dependencies: DurableTaskDependencies,
-    ) -> Self {
+    pub fn new(runs: Runs, turns: afd_turns::Turns, dependencies: DurableTaskDependencies) -> Self {
         Self {
             runs,
             turns,
             dependencies,
+            manifest_cache: checkpoint::ManifestCache::default(),
         }
     }
 

@@ -1,16 +1,63 @@
 //! Manifest page resolution, root verification, and workspace entry projection.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use af_chunk_store::Resolved;
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
     CHECKPOINT_PAGE_BYTES, CheckpointEntry, CheckpointPage, DurableTaskFileEntry,
 };
+use moka::{future::Cache, policy::EvictionPolicy};
 use sqlx::PgConnection;
 
 use super::super::{page::Page, row::Plan};
 use crate::{Result, durable_task::DurableTaskRefusal, error::query};
+
+// not a limit: in-memory moka cache eviction bound; evicted checkpoints re-read from Postgres
+const MANIFEST_CACHE_MAX_ENTRIES: u64 = 200_000;
+
+/// Bounded per-replica cache of verified resolved checkpoint trees keyed by
+/// immutable `(checkpoint_id, manifest_root)`. Held behind `Arc` so it adds
+/// one pointer to `DurableTasks`, which rides inside async futures.
+#[derive(Debug, Clone)]
+pub(in crate::durable_task) struct ManifestCache {
+    entries: Arc<Cache<(Uuid7, String), Arc<Resolved>>>,
+}
+
+impl Default for ManifestCache {
+    fn default() -> Self {
+        Self {
+            entries: Arc::new(
+                Cache::builder()
+                    .max_capacity(MANIFEST_CACHE_MAX_ENTRIES)
+                    .weigher(|_key, tree: &Arc<Resolved>| {
+                        u32::try_from(tree.entries().len().max(1)).unwrap_or(u32::MAX)
+                    })
+                    .eviction_policy(EvictionPolicy::lru())
+                    .build(),
+            ),
+        }
+    }
+}
+
+pub(super) async fn resolve_cached(
+    cache: &ManifestCache,
+    connection: &mut PgConnection,
+    plan: &Plan,
+) -> Result<Arc<Resolved>> {
+    let root = plan
+        .manifest_root
+        .as_deref()
+        .ok_or(DurableTaskRefusal::CheckpointIncompatible)?;
+    let key = (plan.id.clone(), root.to_owned());
+    if let Some(tree) = cache.entries.get(&key).await {
+        return Ok(tree);
+    }
+    let tree = Arc::new(resolve_tree(connection, plan).await?);
+    cache.entries.insert(key, Arc::clone(&tree)).await;
+    Ok(tree)
+}
 
 pub(super) async fn resolve_tree(connection: &mut PgConnection, plan: &Plan) -> Result<Resolved> {
     let pages = fetch_pages(connection, plan).await?;
