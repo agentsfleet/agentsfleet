@@ -147,6 +147,27 @@ it("walks a conflicting paginated refresh only once after a live change", async 
     .toEqual([`${BASE}/schedules`, `${BASE}/schedules`, nextPage]);
 });
 
+it.each([
+  ["cron", "0 12 * * *"],
+  ["timezone", "Europe/London"],
+  ["message", "Review open incidents."],
+  ["description", "Daily incident review"],
+] as const)("keeps a live change to %s when the router returns the old schedule", async (field, value) => {
+  lists({schedules: [{...SCHEDULE, [field]: value}]});
+  function ScheduleField() {
+    const schedules = useFleetLists()?.schedules;
+    return <span>{schedules?.kind === "ready" && schedules.items[0]?.[field]}</span>;
+  }
+  const original = () => <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{...detail, schedules: [SCHEDULE]}}>
+    <ScheduleField /><Reload />
+  </FleetListsProvider>;
+  const view = render(original());
+  fireEvent.click(screen.getByRole("button", {name: "Reload schedules"}));
+  await screen.findByText(value);
+  await act(async () => view.rerender(original()));
+  expect(screen.getByText(value)).toBeTruthy();
+});
+
 it("keeps the updated next run when only the schedule timing changed", async () => {
   const current = {...SCHEDULE, next_run_at: "2099-11-06T03:30:00Z"};
   lists({schedules: [current]});
