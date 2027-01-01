@@ -252,10 +252,17 @@ fn pooled_http(
     pool: &std::sync::OnceLock<reqwest::Client>,
     connect: std::time::Duration,
 ) -> Result<reqwest::Client, af_providers::Error> {
+    pooled_http_with(pool, || DecisionClient::guarded_http(connect))
+}
+
+fn pooled_http_with(
+    pool: &std::sync::OnceLock<reqwest::Client>,
+    build: impl FnOnce() -> Result<reqwest::Client, af_providers::Error>,
+) -> Result<reqwest::Client, af_providers::Error> {
     if let Some(client) = pool.get() {
         return Ok(client.clone());
     }
-    let client = DecisionClient::guarded_http(connect)?;
+    let client = build()?;
     let _installed = pool.set(client.clone());
     Ok(pool.get().cloned().unwrap_or(client))
 }
