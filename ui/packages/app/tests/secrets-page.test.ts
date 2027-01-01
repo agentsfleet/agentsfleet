@@ -69,6 +69,8 @@ import { PROVIDER_MODE } from "@/lib/types";
 // The workspace id now comes from the route param; the page reads it from
 // `params` and forwards it to its data reads.
 const WORKSPACE_ID = "ws_1";
+const MAIN = "0199a6f0-1c2d-7e3f-8a4b-5c6d7e8f9a0b";
+const STAGING = "0199a6f0-1c2d-7e3f-8a4b-5c6d7e8f9a0c";
 function renderPage(Page: (args: { params: Promise<{ workspaceId: string }> }) => Promise<React.ReactElement>) {
   return Page({ params: Promise.resolve({ workspaceId: WORKSPACE_ID }) });
 }
@@ -133,18 +135,26 @@ describe("Secrets page", () => {
     await expect(renderPage(Page)).rejects.toThrow("503");
   });
 
-  it("passes the self-managed provider's secret_ref as protectedSecretName", async () => {
+  it.each([
+    {page: MAIN, provider: MAIN, protectedName: "anthropic-prod"},
+    {page: STAGING, provider: MAIN, protectedName: ""},
+    {page: STAGING, provider: undefined, protectedName: "anthropic-prod"},
+    {page: STAGING, provider: "", protectedName: "anthropic-prod"},
+    {page: STAGING, provider: "0199a6f0-1c2d-4e3f-8a4b-5c6d7e8f9a0b", protectedName: "anthropic-prod"},
+    {page: STAGING, provider: MAIN.toUpperCase(), protectedName: "anthropic-prod"},
+    {page: MAIN.toUpperCase(), provider: MAIN, protectedName: "anthropic-prod"},
+    {page: WORKSPACE_ID, provider: MAIN, protectedName: "anthropic-prod"},
+  ])("protects a matching name unless the provider belongs to another confirmed workspace ($page, $provider)", async ({page, provider, protectedName}) => {
     listSecretsCached.mockResolvedValue({
       secrets: [{ kind: "provider_key", name: "anthropic-prod", created_at: "1970-01-01T00:00:00.001Z" }],
     });
-    getTenantProviderCached.mockResolvedValue(selfManagedProvider("anthropic-prod"));
+    getTenantProviderCached.mockResolvedValue({...selfManagedProvider("anthropic-prod"), workspace_id: provider});
 
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/secrets/page");
-    const markup = renderToStaticMarkup(await renderPage(Page));
+    const markup = renderToStaticMarkup(await Page({params: Promise.resolve({workspaceId: page})}));
 
-    // The secret backing the active model can't be deleted from this page —
-    // regression pin for the delete-protection guard being wired at all.
-    expect(markup).toContain('data-protected-secret="anthropic-prod"');
+    expect(listSecretsCached).toHaveBeenCalledWith(page, "token_123");
+    expect(markup).toContain(`data-protected-secret="${protectedName}"`);
     expect(getAppCatalogCached).not.toHaveBeenCalled();
   });
 

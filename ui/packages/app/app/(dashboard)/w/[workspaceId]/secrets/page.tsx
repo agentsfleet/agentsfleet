@@ -1,5 +1,6 @@
 import { EmptyState, PageHeader, PageLayout, PageTitle } from "@agentsfleet/design-system";
 import { KeyIcon } from "@phosphor-icons/react/ssr";
+import { z } from "zod";
 import { requireCredential } from "@/lib/auth/credential";
 import { SECRET_KIND } from "@/lib/api/secrets-types";
 import { PROVIDER_MODE } from "@/lib/types";
@@ -10,6 +11,7 @@ import { SECRETS_PAGE_TITLE } from "./copy";
 import { SecretsDescription } from "./components/SecretsDescription";
 
 export const dynamic = "force-dynamic";
+const workspaceIdentity = z.uuidv7().lowercase();
 
 export default async function SecretsPage({
   params,
@@ -28,12 +30,13 @@ export default async function SecretsPage({
       ? getAppCatalogCached(token, workspaceId).catch(() => [])
       : []),
   ]);
-  // The secret backing the active self-managed provider can't be deleted from
-  // here — deleting it would strand the workspace's live model setup.
-  const protectedSecretName =
-    providerResult.mode === PROVIDER_MODE.self_managed
-        ? providerResult.secret_ref
-        : null;
+  // Names repeat across workspaces. Keep the name protected if either identity is uncertain.
+  const otherWorkspace = providerResult.workspace_id !== workspaceId
+    && workspaceIdentity.safeParse(providerResult.workspace_id).success
+    && workspaceIdentity.safeParse(workspaceId).success;
+  const protectedSecretName = providerResult.mode === PROVIDER_MODE.self_managed && !otherWorkspace
+    ? providerResult.secret_ref
+    : null;
   // A connected app's grant secret is named for its catalog id, and
   // deleting that secret disconnects it — so the dialog must say so.
   const connections = Object.fromEntries(
