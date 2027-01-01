@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use af_core::id::Uuid7;
 use af_wire::durable_task::{CheckpointContent, CheckpointObject};
@@ -117,6 +118,9 @@ impl CheckpointFileReader {
     }
 }
 
+// not a limit: concurrency pace for ordered chunk reads; remaining chunks follow
+const STREAM_PREFETCH: usize = 4;
+
 async fn stream_chunked(
     backend: AmazonS3,
     workspace_id: Uuid7,
@@ -130,26 +134,26 @@ async fn stream_chunked(
     let first = iter
         .next()
         .ok_or(DurableTaskRefusal::CheckpointIncompatible)?;
+    let backend = Arc::new(backend);
+    let workspace_id = Arc::new(workspace_id);
     let head = read_chunk_slice(&backend, &workspace_id, first).await?;
-    let tail = stream::try_unfold(
-        (backend, workspace_id, iter),
-        async move |(backend, workspace_id, mut iter)| {
-            let Some(next) = iter.next() else {
-                return Ok(None);
-            };
-            match read_chunk_slice(&backend, &workspace_id, next).await {
-                Ok(bytes) => Ok(Some((bytes, (backend, workspace_id, iter)))),
-                Err(error) => {
-                    tracing::warn!(
-                        event = "checkpoint_file_stream_chunk_failed",
-                        error_code = error.code().as_str(),
-                        "chunk verification failed mid-stream"
-                    );
-                    Err(error)
-                }
+    let tail = stream::iter(iter)
+        .map(move |slice| {
+            let backend = Arc::clone(&backend);
+            let workspace_id = Arc::clone(&workspace_id);
+            async move {
+                read_chunk_slice(&backend, &workspace_id, slice)
+                    .await
+                    .inspect_err(|error| {
+                        tracing::warn!(
+                            event = "checkpoint_file_stream_chunk_failed",
+                            error_code = error.code().as_str(),
+                            "chunk verification failed mid-stream"
+                        );
+                    })
             }
-        },
-    );
+        })
+        .buffered(STREAM_PREFETCH);
     Ok(Box::pin(stream::once(async move { Ok(head) }).chain(tail)))
 }
 
