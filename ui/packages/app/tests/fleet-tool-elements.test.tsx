@@ -288,3 +288,15 @@ it("lets the reader recover clipped task input beside a one-line receipt", async
   expect(full.getByText(/Check the final item/)).toBeTruthy();
   expect(read).toHaveBeenCalledOnce();
 });
+
+it.each(["task_input", "message"])("reads %s input omitted entirely from a short receipt", async name => {
+  const text = "Here are the release notes.";
+  const read = mockCallDetail({text}, "Delivered");
+  renderTools([{name, outputHead: "Delivered", outputLineCount: 1}]);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+  const full = within(await screen.findByRole("region", {name: "Full tool output"}));
+  fireEvent.click(await full.findByRole("button", {name: "Details"}));
+  expect(full.getByText(/Here are the release notes/)).toBeTruthy();
+  expect(read).toHaveBeenCalledOnce();
+});
