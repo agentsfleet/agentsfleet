@@ -20,13 +20,6 @@ import { SEND_MARK, sendMarks } from "@/lib/streaming/send-marks";
 import { sendsOut } from "@/lib/streaming/sends-out";
 import { untilAborted } from "@/lib/until-aborted";
 
-const OPTIMISTIC_ACTOR = ACTOR.PENDING_STEER;
-const REOPEN_CHAT = "Reopen the chat after your workspace access is restored.";
-const settledEitherWay = (): void => undefined;
-
-// Remounting the composer must not let a later send overtake an earlier one.
-const DELIVERY_TAILS = new Map<string, Promise<void>>();
-
 type Outgoing = {operationId: string; text: string; files?: readonly File[]; retry?: RetrySource; retriedUploads?: RetriedUploads};
 type StreamApi = ReturnType<typeof useFleetTurnStream>;
 export type AddressedSendReceipt = {fleetId: string; fleetName: string; turnId: string};
@@ -58,7 +51,6 @@ type Restored = {
   restoreRoute?: () => void;
 };
 type HeldFiles = { owner: PendingSendWriters; sends: ReadonlyMap<string, readonly File[]> };
-const NO_FILES: HeldFiles["sends"] = new Map();
 
 export type MessageDelivery = {
   onNew: (msg: AppendMessage) => Promise<void>;
@@ -72,6 +64,14 @@ export type MessageDelivery = {
   heldFilesFor: (operationId: string) => readonly File[] | undefined;
   dismiss: (operationId: string) => void;
 };
+
+const NO_FILES: HeldFiles["sends"] = new Map();
+const OPTIMISTIC_ACTOR = ACTOR.PENDING_STEER;
+const REOPEN_CHAT = "Reopen the chat after your workspace access is restored.";
+const settledEitherWay = (): void => undefined;
+
+// Remounting the composer must not let a later send overtake an earlier one.
+const DELIVERY_TAILS = new Map<string, Promise<void>>();
 
 export function useMessageDelivery(ctx: Omit<DeliveryCtx, "reportReceipt">): MessageDelivery {
   const { writers, workspaceId } = ctx;
@@ -210,7 +210,8 @@ function useRestoredDraft(writers: PendingSendWriters) {
 function beginDelivery({writers, appendOptimistic, sentAs}: Pick<DeliveryCtx, "writers" | "appendOptimistic" | "sentAs">,
   {operationId, text, files, retry, retriedUploads}: Outgoing, revoked: boolean) {
   // A retry that never left cannot resolve an earlier uncertain send.
-  if (revoked && writers.find(operationId)) return null;
+  const prior = writers.find(operationId);
+  if (revoked && prior) return null;
   writers.begin({
     operationId, text, submittedAtMs: Date.now(),
     ...(files?.length ? {hasFiles: true} : {}),
@@ -225,7 +226,9 @@ function beginDelivery({writers, appendOptimistic, sentAs}: Pick<DeliveryCtx, "w
   const uploads = files?.length
     ? files.map((file, index) => ({id: `${operationId}:${index}`, name: file.name, size_bytes: file.size, media_type: file.type}))
     : retriedUploads?.uploads;
-  return uploads?.length ? appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs, uploads) : appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs);
+  const tempId = uploads?.length ? appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs, uploads) : appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs);
+  const unsentState = prior?.state === PENDING_SEND_STATE.UNKNOWN ? PENDING_SEND_STATE.UNKNOWN : PENDING_SEND_STATE.REFUSED;
+  return {tempId, unsentState};
 }
 
 // Keep "stop" behind the "deploy" it follows, even on a slow upload.
@@ -237,8 +240,8 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
     (message: Outgoing): Promise<boolean> => {
       // A fresh invitation cannot revive a queued send from before revocation.
       const access = streams?.sendAccess(fleetId);
-      const tempId = beginDelivery({writers, appendOptimistic, sentAs}, message, access?.aborted ?? false);
-      if (tempId === null) return Promise.resolve(false);
+      const started = beginDelivery({writers, appendOptimistic, sentAs}, message, access?.aborted ?? false);
+      if (!started) return Promise.resolve(false);
       const {operationId, text, files, retry, retriedUploads} = message;
       const uploadIds = retriedUploads?.ids;
       const signal = sendsOut.open(operationId);
@@ -246,12 +249,12 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
       let over = false;
       const ended = (outcome: PendingSendOutcome, detail?: string): boolean => {
         over = true;
-        discardOptimistic(tempId);
+        discardOptimistic(started.tempId);
         if (detail === undefined) writers.fail(operationId, outcome);
         else writers.fail(operationId, outcome, detail);
         return false;
       };
-      const unsent = (): boolean => (over ? false : ended(PENDING_SEND_STATE.REFUSED));
+      const unsent = (): boolean => (over ? false : ended(started.unsentState));
       const send = async (): Promise<boolean> => {
         if (signal.aborted || access?.aborted) return unsent();
         dispatched = true;
@@ -269,7 +272,7 @@ function useSerializedDelivery(ctx: DeliveryCtx) {
             ? postSteer(workspaceId, target, route.words, operationId, signal, undefined, uploadIds)
             : postSteer(workspaceId, target, route.words, operationId, signal)));
         if (result === null) return ended(PENDING_SEND_STATE.UNKNOWN);
-        if (result.ok) return acknowledged(operationId, tempId, result.data, route, retry?.turnId);
+        if (result.ok) return acknowledged(operationId, started.tempId, result.data, route, retry?.turnId);
         return ended(outcomeOf(result), refusedFor(result, files));
       };
       const slot = enqueue(`${workspaceId}:${fleetId}`, send);

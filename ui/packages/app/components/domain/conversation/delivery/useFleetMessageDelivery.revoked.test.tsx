@@ -102,3 +102,31 @@ it("stops an addressed send when access ends during recipient lookup", async () 
   expect(getPendingSends(SCOPE)).toMatchObject([{text, state: "refused"}]);
   expect(screen.getByRole("textbox", {name: COMPOSER_NAME})).toHaveProperty("value", text);
 });
+
+it("keeps a lost receipt unconfirmed when access ends before a retry can leave", async () => {
+  const earlier = Promise.withResolvers<Response>();
+  requests.mockRejectedValueOnce(new TypeError("offline")).mockReturnValueOnce(earlier.promise);
+  const view = render(chat);
+  await submit(MESSAGE);
+  const [pending] = getPendingSends(SCOPE);
+  expect(pending).toMatchObject({text: MESSAGE, state: "unknown", operationId: expect.any(String)});
+  await submit("Another message");
+  const retry = () => act(async () => {fireEvent.click(screen.getByRole("button", {name: RESEND_LABEL}));});
+  await retry();
+  expect(sendsOut.ids().size).toBe(2);
+  act(() => sourceAt(0).revokeAccess());
+  await act(async () => earlier.resolve(Response.json({status: "accepted", turn_id: "other", replayed: false}, {status: 202})));
+  expect(getPendingSends(SCOPE)).toMatchObject([{operationId: pending?.operationId, text: MESSAGE, state: "unknown"}]);
+  await retry();
+  expect(getPendingSends(SCOPE)).toMatchObject([{operationId: pending?.operationId, text: MESSAGE, state: "unknown"}]);
+  expect(requests).toHaveBeenCalledTimes(2);
+  expect(sendsOut.ids().size).toBe(0);
+  view.rerender(<StreamOwner>{null}</StreamOwner>);
+  view.rerender(chat);
+  act(() => sourceAt(1).heartbeat());
+  requests.mockResolvedValueOnce(Response.json({status: "accepted", turn_id: "original", replayed: true}, {status: 202}));
+  await retry();
+  expect(requests).toHaveBeenNthCalledWith(3, "/live/v1/workspaces/ws/fleets/chat/messages",
+    expect.objectContaining({method: "POST", body: JSON.stringify({message: MESSAGE, operation_id: pending?.operationId})}));
+  expect(getPendingSends(SCOPE)).toEqual([]);
+});
