@@ -5,6 +5,8 @@ import { TOOL_CALL_STATUS, type ToolArgs } from "@/lib/streaming/fleet-stream-to
 import { ev, mockStream, renderThread } from "./fleet-thread/harness";
 import * as toolCopy from "@/components/domain/activity/tools/copy/tool-call-copy";
 import { leftRunning } from "./helpers/background-process";
+import offeredTools from "../../../../rustd/crates/runner/afr_agent/tests/golden/offered_tools.json";
+import { privateToolNames } from "../../../../tests/fixtures/fleet-tool-cases";
 afterEach(() => {vi.unstubAllGlobals(); vi.restoreAllMocks();});
 
 it("keeps commands, reads, edits and a new tool readable inside one reply", () => {
@@ -299,4 +301,43 @@ it.each(["task_input", "message"])("reads %s input omitted entirely from a short
   fireEvent.click(await full.findByRole("button", {name: "Details"}));
   expect(full.getByText(/Here are the release notes/)).toBeTruthy();
   expect(read).toHaveBeenCalledOnce();
+});
+
+it("recovers all task instructions on demand when the statements exceed the trace budget", async () => {
+  const statements = Array.from({length: 12}, (_, i) => ({
+    id: `region-${i}`, question: `Is the release healthy in region ${i}?`,
+    yes: "The status page shows all services passing after the rollout.",
+    no: "One or more services are unavailable or reporting errors.",
+  }));
+  const args = {title: "Check release", objective: "Verify every region.", target: {kind: "api_only"}, statements};
+  const output = "Started task 0199a801-1000-7000-8000-0000000000a0. Its first run follows this one, and it is judged done against its statements; this run goes on as before.";
+  const read = mockCallDetail(args, output);
+  renderTools([{name: "task_start", args: {}, outputHead: output, outputLineCount: 1}]);
+  expect(screen.getByText(output)).toBeTruthy();
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+  const full = within(await screen.findByRole("region", {name: "Full tool output"}));
+  fireEvent.click(await full.findByRole("button", {name: "Details"}));
+  expect(full.getByText(/Verify every region/).textContent).toBe(JSON.stringify(args, null, 2));
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it("offers a full read for omitted required inputs, excluding optional, private and redacted calls", () => {
+  const calls: {name: string; args?: ToolArgs}[] = [
+    ...offeredTools.map(({name}) => ({name})),
+    {name: "propose_change"},
+    {name: "custom_tool"},
+    {name: "browser_open", args: {url: null}},
+    {name: "notify", args: {message: "«secret:DEPLOY»"}},
+    {name: "file_read", args: {path: "release.md"}},
+  ];
+  renderTools(calls.map(call => ({...call, outputHead: "Done", outputLineCount: 1})));
+  // A schedule defaults to create, which requires a prompt even though list and cancel do not.
+  const required = offeredTools.filter(({name, parameters}) => !privateToolNames.includes(name) && (
+    parameters.required?.length || parameters.oneOf?.every(choice => choice.required.length) || name === "schedule"
+  ));
+  const toggles = screen.getAllByRole("button", {name: "Show all"});
+  // The publishing task alone adds propose_change, which requires a validation command.
+  const expandableTools = toggles.map(toggle => toggle.closest("li[data-tool]")?.getAttribute("data-tool"));
+  expect(expandableTools).toEqual([...required.map(tool => tool.name), "propose_change"]);
 });
