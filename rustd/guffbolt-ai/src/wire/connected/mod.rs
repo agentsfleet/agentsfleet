@@ -183,8 +183,8 @@ impl Model for Connected {
 
     fn measure(&self, request: Request<'_>) -> Result<u64> {
         let request = self.own(request);
-        let body = request::request(&self.route, self.inputs, &request)?;
-        self.route.measure_input(request.model, &body)
+        let body = request::request_for_measure(&self.route, self.inputs, &request)?;
+        self.route.measure_probed(request.model, body)
     }
 
     fn stream<'a>(&'a self, request: Request<'a>) -> BoxStream<'a, Result<Chunk>> {
