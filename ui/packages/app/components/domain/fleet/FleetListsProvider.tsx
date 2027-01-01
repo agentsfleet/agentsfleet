@@ -5,7 +5,7 @@ import type { DraftRepository } from "./new-fleet-drafts";
 import type { FleetAccessEntry, FleetRepository, FleetTrigger, NativeFleetDetail } from "@/lib/api/fleet-detail";
 import type { PinnedMemory } from "@/lib/api/fleet-client";
 import type { Schedule, SchedulePage } from "@/lib/api/schedule-types";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   addRepository,
   allowAccess,
@@ -22,7 +22,7 @@ import {
 } from "@/lib/api/fleet-client";
 import { ACCESS_STATUS } from "@/lib/api/fleet-detail";
 import { isSameRepository, repositorySelectionProblem } from "@/lib/git-branch";
-import { definiteRefusal, requestErrorMessage } from "@/lib/api/live-request";
+import { definiteRefusal, losesAccess, requestErrorMessage } from "@/lib/api/live-request";
 import { deleteSchedule } from "@/lib/api/schedule-controls";
 
 /** One list beside the chat: read, or not readable right now. */
@@ -43,6 +43,7 @@ type FleetListCommands = {
   fleet: string;
   reload: () => void;
   reloadAccess: () => void;
+  confirmSchedule: (before: Schedule, after: Schedule | null) => void;
 };
 export type FleetLists = FleetListCommands & {
   schedules: ListResource<Schedule>;
@@ -69,7 +70,7 @@ export const useFleetLists = () => useContext(Context);
 /** Opens with the lists on the fleet detail. Effective access and pinned memory live on their own routes; a reload reads all five. */
 export function FleetListsProvider({workspace, fleet, initial, children}: {workspace: string; fleet: string; initial?: FleetListSeed; children: ReactNode}) {
   const [revision, setRevision] = useState(0);
-  const [schedules, setSchedules] = useScheduleList({workspace, fleet}, initial?.schedules, revision);
+  const [schedules, confirmSchedule] = useScheduleList({workspace, fleet}, initial?.schedules, revision);
   const [triggers, loadTriggers, setTriggers] = useFleetList(initial?.triggers);
   const [access, loadAccess, setAccess] = useFleetList(initial?.access);
   const [repositories, loadRepositories, setRepositories] = useFleetList(initial?.repositories);
@@ -97,18 +98,22 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
     const {signal} = owner.current;
     if (!signal.aborted) void loadAccess(readAccess(workspace, fleet, signal), signal);
   }, [workspace, fleet, loadAccess]);
-  const commands = useMemo(() => ({workspace, fleet, reload, reloadAccess}), [workspace, fleet, reload, reloadAccess]);
+  const commands = useMemo(() => ({workspace, fleet, reload, reloadAccess, confirmSchedule}), [workspace, fleet, reload, reloadAccess, confirmSchedule]);
   const remove = useCallback(async (removal: Removal): Promise<string | null> => {
     try {
       const {signal} = owner.current;
       const left = await removeRemotely(workspace, fleet, removal, signal);
       signal.throwIfAborted();
-      dropRow(removal, left, {setSchedules, setTriggers, setPinned});
+      switch (removal.kind) {
+        case "schedule": confirmSchedule(removal.schedule, left); break;
+        case "trigger": setTriggers(current => replace(current, row => row.id === removal.trigger.id, () => null)); break;
+        case "memory": setPinned(current => replace(current, row => row.key === removal.memory.key, () => null)); break;
+      }
       return null;
     } catch (cause) {
       return requestErrorMessage(cause);
     }
-  }, [workspace, fleet, setSchedules, setTriggers, setPinned]);
+  }, [workspace, fleet, confirmSchedule, setTriggers, setPinned]);
   const toggleAccess = useCallback(async (action: AccessToggle) => {
     const current = access.kind === "ready" && access.items.find(row => sameEntry(row, action.entry));
     if (!current || current.status !== action.entry.status || current.restriction_id !== action.entry.restriction_id || current.pending_gate_id)
@@ -243,12 +248,6 @@ async function applyAccessToggle(
 
 type Change<T> = (resource: ListResource<T>) => ListResource<T>;
 
-type Setters = {
-  setSchedules: (change: Change<Schedule>) => void;
-  setTriggers: (change: Change<FleetTrigger>) => void;
-  setPinned: (change: Change<PinnedMemory>) => void;
-};
-
 function sameEntry(a: FleetAccessEntry, b: FleetAccessEntry): boolean {
   return a.namespace === b.namespace && a.name === b.name;
 }
@@ -262,30 +261,54 @@ async function removeRemotely(workspace: string, fleet: string, removal: Removal
   }
 }
 
-function dropRow(removal: Removal, left: Schedule | null, lists: Setters): void {
-  switch (removal.kind) {
-    case "schedule": lists.setSchedules(current => replace(current, row => row.schedule_id === removal.schedule.schedule_id, () => left)); break;
-    case "trigger": lists.setTriggers(current => replace(current, row => row.id === removal.trigger.id, () => null)); break;
-    case "memory": lists.setPinned(current => replace(current, row => row.key === removal.memory.key, () => null)); break;
-  }
+function sameSchedules(a: readonly Schedule[], b: readonly Schedule[]) {
+  return a.length === b.length && a.every((row, index) => {
+    const other = b[index];
+    return row.schedule_id === other?.schedule_id && row.fleet_id === other.fleet_id && row.status === other.status &&
+      row.cron === other.cron && row.timezone === other.timezone && row.message === other.message &&
+      row.description === other.description && row.run_state === other.run_state && row.next_run_at === other.next_run_at;
+  });
 }
 
-/** A router refresh replaces the first page. A manual reload starts a fresh walk. */
 function useScheduleList({workspace, fleet}: Pick<FleetListCommands, "workspace" | "fleet">, seed: FleetListSeed["schedules"], revision: number) {
   const [schedules, load, update] = useFleetList(seed && "items" in seed ? undefined : seed);
   const reloaded = useRef<{revision: number; seed?: FleetListSeed["schedules"]}>({revision});
+  const removed = useRef(new Set<string>());
+  const verify = useRef(false);
+  const fullReadPending = useRef(false);
+  const latest = useEffectEvent(() => schedules.kind === "ready" ? schedules.items : undefined);
+  const confirm = useCallback((before: Schedule, after: Schedule | null) => {
+    if (after) verify.current = true;
+    else removed.current.add(before.schedule_id);
+    update(current => replace(current, row => row.schedule_id === before.schedule_id, () => after));
+  }, [update]);
   useEffect(() => {
     if (revision !== reloaded.current.revision) reloaded.current = {revision, seed};
-    const page = seed === reloaded.current.seed ? undefined : seed;
-    if (page && !("items" in page)) {
-      update(current => current.kind === "ready" && current.items === page ? current : {kind: "ready", items: page});
-      return;
-    }
+    const page = fullReadPending.current || seed === reloaded.current.seed ? undefined : seed;
+    if (page && page === latest()) return;
     const controller = new AbortController();
-    void load(readSchedules(workspace, fleet, controller.signal, page), controller.signal);
+    const {signal} = controller;
+    const kept = (rows: readonly Schedule[]) => removed.current.size ? rows.filter(row => !removed.current.has(row.schedule_id)) : rows;
+    async function read() {
+      // A refresh has no version. Deleted IDs cannot return, but a conflicting edit needs a read started after confirmation.
+      const current = latest();
+      if (page && (!verify.current || (current && !("items" in page) && sameSchedules(current, page)))) {
+        verify.current = false;
+        return kept("items" in page ? await readSchedules(workspace, fleet, signal, page) : page);
+      }
+      fullReadPending.current = true;
+      const rows = kept(await readSchedules(workspace, fleet, signal));
+      signal.throwIfAborted();
+      if (current && !sameSchedules(current, rows)) verify.current = true;
+      return rows;
+    }
+    void load(read().catch(cause => {
+      if (!signal.aborted && losesAccess(cause)) verify.current = true;
+      throw cause;
+    }), signal).finally(() => {if (!signal.aborted) fullReadPending.current = false;});
     return () => controller.abort();
-  }, [workspace, fleet, seed, revision, load, update]);
-  return [schedules, update] as const;
+  }, [workspace, fleet, seed, revision, load]);
+  return [schedules, confirm] as const;
 }
 
 /** A GET can finish after a confirmed change. Apply those changes to its answer as well as the visible rows. */

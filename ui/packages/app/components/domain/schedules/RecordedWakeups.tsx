@@ -5,6 +5,7 @@ import {CaretRightIcon, ClockIcon, PencilSimpleIcon, PauseIcon, PlayIcon, TrashI
 import {Button, ListItem, Collapsible, CollapsibleContent, CollapsibleTrigger, ConfirmDialog} from "@agentsfleet/design-system";
 import type {Schedule} from "@/lib/api/schedule-types";
 import {changeSchedule, deleteSchedule, readSchedule, type ScheduleDetail} from "@/lib/api/schedule-controls";
+import {useFleetListCommands} from "../fleet/FleetListsProvider";
 import {SUMMARY_ROW, SUMMARY_ICON} from "../shared/summary/summary-row";
 import {WakeupState} from "./WakeupState";
 import {useWakeupControl} from "./use-wakeup-control";
@@ -16,13 +17,17 @@ export function RecordedWakeups({workspace, schedules, renderSummary}: {
   renderSummary?: (rows: readonly ReactElement[]) => ReactNode;
 }) {
   const control = useWakeupControl();
+  const lists = useFleetListCommands();
   const editTrigger = useRef<HTMLButtonElement | null>(null);
   const [applied, setApplied] = useState(new Map<string, {base: string; value: Schedule | null}>());
   const [editing, setEditing] = useState<ScheduleDetail | null>(null);
   const [deleting, setDeleting] = useState<Schedule | null>(null);
   const updated = (before: Schedule, value: Schedule | null) => {
-    const original = schedules.find(row => row.schedule_id === before.schedule_id);
-    setApplied(previous => new Map(previous).set(before.schedule_id, {base: JSON.stringify(original), value}));
+    if (renderSummary && lists?.workspace === workspace && lists.fleet === before.fleet_id) lists.confirmSchedule(before, value);
+    else {
+      const original = schedules.find(row => row.schedule_id === before.schedule_id);
+      setApplied(previous => new Map(previous).set(before.schedule_id, {base: JSON.stringify(original), value}));
+    }
     setEditing(null); setDeleting(null); control.refresh();
   };
   const visible = schedules.flatMap(original => {
