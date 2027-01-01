@@ -144,3 +144,153 @@ it("reads every remaining page for a search, and stops at a failure, a loop, a c
   await disposed.loadRest(new AbortController().signal);
   expect(fetcher).not.toHaveBeenCalled();
 });
+
+it("publishes a burst of search pages once, preserving order and updates to earlier rows", async () => {
+  const frames = vi.fn(() => 1);
+  const cancel = vi.fn();
+  vi.stubGlobal("requestAnimationFrame", frames);
+  vi.stubGlobal("cancelAnimationFrame", cancel);
+  const pages = 100;
+  let count = 0;
+  vi.stubGlobal("fetch", async () => {
+    const n = ++count;
+    const items = n === pages ? [row(String(n)), {id: "1", name: "Renamed"}] : [row(String(n))];
+    return Response.json({items, next_cursor: n === pages ? null : String(n + 1)});
+  });
+  const current = collection();
+  await current.load();
+  const snapshots: string[] = [];
+  current.subscribe(() => {
+    const {items, loading} = current.getSnapshot();
+    snapshots.push(`${items.length} ${loading}`);
+  });
+  await current.loadRest(new AbortController().signal);
+  expect(count).toBe(pages);
+  expect(snapshots).toEqual(["1 true", "100 false"]);
+  expect(current.getSnapshot().items[0]).toEqual({id: "1", name: "Renamed"});
+  expect(current.getSnapshot().items.at(-1)).toEqual(row("100"));
+  expect(frames).toHaveBeenCalledTimes(1);
+  expect(cancel).toHaveBeenCalledWith(1);
+});
+
+it("shows results during a slow search and stops after the page in flight when cleared", async () => {
+  const final = Promise.withResolvers<Response>();
+  const scheduled = Promise.withResolvers<FrameRequestCallback>();
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { scheduled.resolve(callback); return 1; });
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({items: [row("one")], next_cursor: "a"}))
+    .mockResolvedValueOnce(Response.json({items: [row("two"), row("deleted")], next_cursor: "b"}))
+    .mockReturnValueOnce(final.promise)
+    .mockResolvedValueOnce(Response.json({items: [row("four")], next_cursor: null}));
+  vi.stubGlobal("fetch", fetcher);
+  const current = collection();
+  await current.load();
+  const search = new AbortController();
+  const reading = current.loadRest(search.signal);
+  const paint = await scheduled.promise;
+  current.remove("deleted");
+  paint(0);
+  expect(current.getSnapshot()).toMatchObject({items: [row("one"), row("two")], loading: true, more: true});
+  search.abort();
+  final.resolve(Response.json({items: [row("three")], next_cursor: "c"}));
+  await reading;
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(current.getSnapshot()).toMatchObject({items: [row("one"), row("two"), row("three")], loading: false, more: true});
+  await current.load(true);
+  expect(fetcher.mock.calls[3]?.[0]).toBe(`${path}?starting_after=c`);
+  expect(current.getSnapshot().items).toEqual([row("one"), row("two"), row("three"), row("four")]);
+});
+
+it("drops unpublished search pages when access ends and cancels the pending paint", async () => {
+  const cancel = vi.fn();
+  vi.stubGlobal("requestAnimationFrame", () => 123);
+  vi.stubGlobal("cancelAnimationFrame", cancel);
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json({items: [row("one")], next_cursor: "a"}))
+    .mockResolvedValueOnce(Response.json({items: [row("two")], next_cursor: "b"}))
+    .mockResolvedValueOnce(Response.json({}, {status: 403})));
+  const current = collection();
+  await current.load();
+  await current.loadRest(new AbortController().signal);
+  expect(current.getSnapshot()).toEqual({items: [], more: false, loading: false, error: "Fleets could not be loaded."});
+  expect(cancel).toHaveBeenCalledWith(123);
+});
+
+it("refreshes before searching further when the fleet list changes, and follows the new cursor", async () => {
+  const delay = Promise.withResolvers<Response>();
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({items: [row("old")], next_cursor: "a"}))
+    .mockReturnValueOnce(delay.promise)
+    .mockResolvedValueOnce(Response.json({items: [row("new")], next_cursor: "fresh"}))
+    .mockResolvedValueOnce(Response.json({items: [row("still-here")], next_cursor: "after"}))
+    .mockResolvedValueOnce(Response.json({items: [row("last")], next_cursor: null}));
+  vi.stubGlobal("fetch", fetcher);
+  const current = collection();
+  await current.load();
+  const reading = current.loadRest(new AbortController().signal);
+  current.refresh(0);
+  delay.resolve(Response.json({items: [row("stale")], next_cursor: "stale"}));
+  await reading;
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([path, `${path}?starting_after=a`, path,
+    `${path}?starting_after=fresh`, `${path}?starting_after=after`]);
+  expect(current.getSnapshot()).toEqual({items: [row("new"), row("still-here"), row("last")], more: false, loading: false, error: null});
+});
+
+it("keeps an old workspace out of the snapshot if a paint fires after disposal", async () => {
+  const scheduled = Promise.withResolvers<FrameRequestCallback>();
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { scheduled.resolve(callback); return 1; });
+  const pending = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json({items: [row("one")], next_cursor: "a"}))
+    .mockResolvedValueOnce(Response.json({items: [row("two")], next_cursor: "b"}))
+    .mockReturnValueOnce(pending.promise));
+  const current = collection();
+  await current.load();
+  const reading = current.loadRest(new AbortController().signal);
+  const paint = await scheduled.promise;
+  current.dispose();
+  paint(0);
+  pending.resolve(Response.json({items: [row("old")], next_cursor: null}));
+  await reading;
+  expect(current.getSnapshot()).toEqual({items: [], more: false, loading: false, error: null});
+});
+
+it("stops on a failed refresh during search and retries from the first page", async () => {
+  const second = Promise.withResolvers<Response>();
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({items: [row("one")], next_cursor: "a"}))
+    .mockReturnValueOnce(second.promise)
+    .mockResolvedValueOnce(Response.json({}, {status: 503}))
+    .mockResolvedValueOnce(Response.json({items: [row("new")], next_cursor: "b"}))
+    .mockResolvedValueOnce(Response.json({items: [row("two")], next_cursor: "c"}))
+    .mockResolvedValueOnce(Response.json({items: [row("three")], next_cursor: null}));
+  vi.stubGlobal("fetch", fetcher);
+  const current = collection();
+  await current.load();
+  const search = new AbortController();
+  const reading = current.loadRest(search.signal);
+  current.refresh(0);
+  second.resolve(Response.json({items: [row("two")], next_cursor: "stale"}));
+  await reading;
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(current.getSnapshot()).toEqual({items: [row("one"), row("two")], more: true, loading: false, error: "Fleets could not be loaded."});
+  await current.loadRest(search.signal);
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([path, `${path}?starting_after=a`, path,
+    path, `${path}?starting_after=b`, `${path}?starting_after=c`]);
+  expect(current.getSnapshot()).toEqual({items: [row("new"), row("two"), row("three")], more: false, loading: false, error: null});
+});
+
+it("retries a failed sidebar refresh from the first page when more rows were available", async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({items: [row("old")], next_cursor: "stale"}))
+    .mockResolvedValueOnce(Response.json({}, {status: 503}))
+    .mockResolvedValueOnce(Response.json({items: [row("new")], next_cursor: null}));
+  vi.stubGlobal("fetch", fetcher);
+  const current = collection();
+  await current.load();
+  await current.load();
+  expect(current.getSnapshot()).toMatchObject({items: [row("old")], more: true, error: "Fleets could not be loaded."});
+  await current.load(true);
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([path, path, path]);
+  expect(current.getSnapshot()).toEqual({items: [row("new")], more: false, loading: false, error: null});
+});

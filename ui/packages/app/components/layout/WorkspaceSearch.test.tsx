@@ -206,3 +206,23 @@ it("distinguishes the active Apps & tools navigation icon from the search shortc
   expect(link.querySelector("svg")?.getAttribute("stroke-width")).toBe("2.1");
   expect(link.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
 });
+
+it("retries the first page without closing search or losing the query, then searches older pages", async () => {
+  const fetcher = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(response(pageOf([FLEET_DETAIL], "older")))
+    .mockResolvedValueOnce(response(pageOf([{...FLEET_DETAIL, id: "older", name: "release-watch"}])));
+  render(<WorkspaceSearch workspace={WORKSPACE} collapsed />);
+  fireEvent.keyDown(window, {key: "k", ctrlKey: true});
+  const field = await screen.findByRole("searchbox");
+  fireEvent.change(field, {target: {value: "release"}});
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", {name: "Try again"}));
+  expect(await screen.findByRole("link", {name: "release-watch"})).toBeTruthy();
+  expect(document.activeElement).toBe(field);
+  expect(field).toHaveProperty("value", "release");
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    `/live/v1/workspaces/${WORKSPACE}/fleets`, `/live/v1/workspaces/${WORKSPACE}/fleets`,
+    `/live/v1/workspaces/${WORKSPACE}/fleets?starting_after=older`,
+  ]);
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -115,15 +115,15 @@ function Matches({collection, workspace, query, close, hasPages}: {
   const matches = page.items.filter(item => ("@" + item.name).toLowerCase().includes(query) || (item.status === AGENTSFLEET_STATUS.ARCHIVED && query === "archived"));
   return <>
     {matches.map(item => <FleetMatch key={item.id} item={item} workspace={workspace} close={close} />)}
-    {page.error ? <p role="alert">{!page.more ? "Couldn’t load fleets. Reopen search to retry." :
+    {page.error ? <p role="alert">{!page.more ? "Couldn’t load fleets." :
       searching ? "Some fleets could not be searched." : "Couldn’t load more fleets."}</p> :
       searching && page.more ? <output>Searching more fleets…</output> :
       page.loading && !page.more ? <output>Loading fleets…</output> :
       !hasPages && !matches.length ? <output>No matches.</output> : null}
-    {page.more && (!searching || page.error) ? <LoadMoreFleets loading={page.loading} retry={page.error ? "Try again" : undefined} onClick={event => {
+    {page.error || (page.more && !searching) ? <LoadMoreFleets loading={page.loading} retry={page.error ? "Try again" : undefined} onClick={event => {
       event.currentTarget.closest('[role="dialog"]')?.querySelector("input")?.focus();
-      if (searching) goOn();
-      else void collection.load(true);
+      if (page.more && searching) goOn();
+      else void collection.load(page.more);
     }} /> : null}
   </>;
 }

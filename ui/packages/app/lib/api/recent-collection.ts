@@ -30,9 +30,23 @@ export class RecentCollection<T extends {id: string}> {
 
   load(append = false): Promise<void> {
     if (this.#loading) return this.#loading;
-    const cursor = append ? this.#cursor : null;
-    if (append && !cursor) return Promise.resolve();
-    const pending = this.#read(cursor, append);
+    if (append && !this.#snapshot.more) return Promise.resolve();
+    return this.#start(append ? this.#cursor : null);
+  }
+
+  /** Clearing search finishes the current page. Disposing the owner stops even that request. */
+  async loadRest(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted && !this.#owner.signal.aborted) {
+      // A queued refresh takes priority. Resume the search on its new cursor chain.
+      if (this.#loading) await this.#loading;
+      else if (this.#snapshot.more) await this.#start(this.#cursor, this.#cursor ? signal : undefined);
+      else return;
+      if (this.#snapshot.error) return;
+    }
+  }
+
+  #start(cursor: string | null, search?: AbortSignal): Promise<void> {
+    const pending = this.#read(cursor, search);
     this.#loading = pending;
     const release = (): void => {
       this.#loading = null;
@@ -44,49 +58,58 @@ export class RecentCollection<T extends {id: string}> {
     return pending;
   }
 
-  /** Reads the pages after the loaded ones, one at a time, until the list ends, a page fails or `signal` aborts. */
-  async loadRest(signal: AbortSignal): Promise<void> {
-    await this.#loading;
-    const followed = new Set<string>();
-    while (!signal.aborted && !this.#owner.signal.aborted && this.#cursor !== null) {
-      if (followed.has(this.#cursor)) {
-        // A server that loops back has nothing new to give.
-        this.#cursor = null;
-        this.#update({more: false});
-        return;
-      }
-      followed.add(this.#cursor);
-      await this.load(true);
-      if (this.#snapshot.error !== null) return;
-    }
-  }
-
-  async #read(after: string | null, append: boolean): Promise<void> {
+  async #read(after: string | null, search?: AbortSignal): Promise<void> {
     this.#update({loading: true, error: null});
+    const append = after !== null;
+    const rows = new Map((append ? this.#snapshot.items : []).map(item => [item.id, item]));
+    const followed = new Set<string | null>();
+    let cursor = after;
+    let count = 0;
+    let error = null;
+    let frame: number | null = null;
+    // Search may read many pages between paints. Publish partial results while
+    // waiting on slow pages, and always flush the last ones, even in a hidden tab.
+    const items = () => [...rows.values()].filter(item => !this.#removed.has(item.id));
     try {
-      const rows = new Map((append ? this.#snapshot.items : []).map(item => [item.id, item]));
       // A refresh replaces the loaded pages together, using the new cursor
       // chain. Never fetch a page the person hasn't already opened.
       const limit = append ? 1 : Math.max(1, this.#pageCount);
-      let cursor = after;
-      let count = 0;
-      do {
+      for (;;) {
+        followed.add(cursor);
         const query = cursor ? `?${new URLSearchParams({starting_after: cursor})}` : "";
         const page = await liveRequest({path: `${this.path}${query}`}, this.schema, this.#owner.signal);
         this.#owner.signal.throwIfAborted();
         for (const item of page.items) rows.set(item.id, item);
-        cursor = page.next_cursor === cursor ? null : page.next_cursor;
+        cursor = followed.has(page.next_cursor) ? null : page.next_cursor;
         count += 1;
-      } while (cursor && count < limit);
-      this.#cursor = cursor;
-      this.#pageCount = append ? this.#pageCount + count : count;
-      if (!append) this.#readAt = performance.now();
-      this.#update({items: [...rows.values()].filter(item => !this.#removed.has(item.id)), more: cursor !== null});
+        if (!cursor || (search ? search.aborted || this.#refreshPending : count >= limit)) break;
+        if (search) frame ??= requestAnimationFrame(() => {
+          frame = null;
+          this.#update({items: items()});
+        });
+      }
     } catch (cause) {
       if (this.#owner.signal.aborted) return;
-      if (losesAccess(cause)) {this.#cursor = null; this.#pageCount = 0; this.#update({items: [], more: false});}
-      this.#update({error: "Fleets could not be loaded."});
-    } finally {this.#update({loading: false});}
+      error = "Fleets could not be loaded.";
+      if (losesAccess(cause)) {
+        this.#cursor = null;
+        this.#pageCount = 0;
+        this.#update({items: [], more: false, error, loading: false});
+        return;
+      }
+      if (!append) {
+        // Keep the last good rows, but retry the refresh from page one.
+        this.#cursor = null;
+        this.#update({error, loading: false});
+        return;
+      }
+    } finally {
+      if (frame !== null) cancelAnimationFrame(frame);
+    }
+    this.#cursor = cursor;
+    this.#pageCount = append ? this.#pageCount + count : count;
+    if (!append) this.#readAt = performance.now();
+    this.#update({items: items(), more: cursor !== null, error, loading: false});
   }
 
   #update(patch: Partial<Snapshot<T>>): void {
