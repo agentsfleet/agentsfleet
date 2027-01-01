@@ -104,6 +104,55 @@ async fn a_throttled_check_keeps_its_request_quote_and_deadline_for_five_sends()
     exercise(throttled).await;
 }
 
+// Value: protects=transient dropped connections (Transport) and HTTP 408 are
+// retryable end-to-end as documented by runner retry policy; fails_when=daemon
+// attempt resolution rejects Transport or 408 with DecisionUnavailable;
+// seam=reserve_decision retry_of against real Postgres.
+#[tokio::test]
+async fn a_transport_drop_and_408_retry_under_the_same_assessment() {
+    exercise(async |case: &Case| {
+        let fixture = Decisions::create(case).await;
+        let input = fixture.call_input().await;
+        let (_, initial) = fixture.reserve(&input).await;
+        fixture
+            .record(
+                call_id(&initial),
+                DecisionReceipt::Unknown {
+                    cause: DecisionUnavailableCause::Transport,
+                },
+            )
+            .await;
+        let (issued_after_drop, second) = fixture.reserve(&retry_of(&input, &initial)).await;
+        assert!(issued_after_drop);
+        same_assessment(&initial, &second, 1);
+
+        fixture
+            .record(
+                call_id(&second),
+                DecisionReceipt::Unknown {
+                    cause: DecisionUnavailableCause::ProviderStatus {
+                        status: 408,
+                        retry_delay: DecisionRetryDelay::Unspecified,
+                    },
+                },
+            )
+            .await;
+        let (issued_after_408, third) = fixture.reserve(&retry_of(&input, &second)).await;
+        assert!(issued_after_408);
+        same_assessment(&initial, &third, 2);
+        fixture
+            .record(call_id(&third), known(&request(&third)))
+            .await;
+        assert_eq!(fixture.counts().await, (3, 3, 1));
+        fixture
+            .model
+            .finish()
+            .await
+            .expect("decision model fixture lifecycle");
+    })
+    .await;
+}
+
 async fn throttled(case: &Case) {
     let fixture = Decisions::create(case).await;
     let input = fixture.call_input().await;

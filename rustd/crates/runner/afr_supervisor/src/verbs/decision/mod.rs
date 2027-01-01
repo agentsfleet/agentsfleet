@@ -26,8 +26,9 @@ impl FencedVerbs<'_> {
         &self,
         input: DecisionReservationInput,
     ) -> Result<DecisionEvaluation> {
-        self.evaluate_with(input, async |dispatch, timeouts, stop| {
-            physical(dispatch, timeouts, &stop).await
+        let http = &self.plane.decision_http;
+        self.evaluate_with(input, async move |dispatch, timeouts, stop| {
+            physical(http, dispatch, timeouts, &stop).await
         })
         .await
     }
@@ -215,7 +216,7 @@ fn progress_of(
         activity_id: call_id.to_owned(),
         durable_task_id: request
             .state
-            .get("durable_task")
+            .get("task")
             .and_then(|task| task.get("durable_task_id"))
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned),
@@ -247,7 +248,20 @@ fn progress_of(
     }
 }
 
+fn pooled_http(
+    pool: &std::sync::OnceLock<reqwest::Client>,
+    connect: std::time::Duration,
+) -> std::result::Result<reqwest::Client, af_providers::Error> {
+    if let Some(client) = pool.get() {
+        return Ok(client.clone());
+    }
+    let client = DecisionClient::guarded_http(connect)?;
+    let _installed = pool.set(client.clone());
+    Ok(client)
+}
+
 async fn physical(
+    http_pool: &std::sync::OnceLock<reqwest::Client>,
     dispatch: DecisionDispatch<'_>,
     timeouts: DecisionTimeouts,
     stop: &tokio_util::sync::CancellationToken,
@@ -269,11 +283,13 @@ async fn physical(
             cause: DecisionNotSentCause::Preflight,
         };
     };
-    let Ok(client) = DecisionClient::new(profile, credential, timeouts) else {
+    let Ok(http) = pooled_http(http_pool, timeouts.connect) else {
         return DecisionReceipt::NotSent {
             cause: DecisionNotSentCause::Build,
         };
     };
+    let client =
+        DecisionClient::with_client(http, profile, credential).with_physical(timeouts.physical);
     execute_call(client, request, dispatch.expires_at, stop).await
 }
 

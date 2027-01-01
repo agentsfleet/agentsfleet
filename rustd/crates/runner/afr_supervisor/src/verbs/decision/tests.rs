@@ -230,11 +230,13 @@ async fn physical_handles_expired_invalid_and_loopback_preflight_refusals() -> T
     }
 
     let stop = tokio_util::sync::CancellationToken::new();
+    let pool = std::sync::OnceLock::new();
     let timeouts = DecisionTimeouts::DEFAULT;
     let future = af_core::clock::after(af_core::clock::now(), Duration::from_secs(5));
 
     // Already expired -> NotSent::Preflight.
     let expired = physical(
+        &pool,
         make_dispatch(DecisionApi::Typesafe, af_core::clock::now())?,
         timeouts,
         &stop,
@@ -246,7 +248,7 @@ async fn physical_handles_expired_invalid_and_loopback_preflight_refusals() -> T
     let mut bad_profile = make_dispatch(DecisionApi::Typesafe, future)?;
     bad_profile.assignment.profile.model.clear();
     assert!(matches!(
-        physical(bad_profile, timeouts, &stop).await,
+        physical(&pool, bad_profile, timeouts, &stop).await,
         DecisionReceipt::NotSent { .. }
     ));
 
@@ -254,23 +256,28 @@ async fn physical_handles_expired_invalid_and_loopback_preflight_refusals() -> T
     let mut bad_req = make_dispatch(DecisionApi::Typesafe, future)?;
     bad_req.request.questions.clear();
     assert!(matches!(
-        physical(bad_req, timeouts, &stop).await,
+        physical(&pool, bad_req, timeouts, &stop).await,
         DecisionReceipt::NotSent { .. }
     ));
 
-    // Loopback endpoint refused by SSRF preflight -> NotSent::Preflight.
-    let refused_loopback = physical(
-        make_dispatch(DecisionApi::Typesafe, future)?,
-        timeouts,
-        &stop,
-    )
-    .await;
-    assert!(matches!(
-        refused_loopback,
-        DecisionReceipt::NotSent {
-            cause: DecisionNotSentCause::Preflight
-        }
-    ));
+    // Loopback endpoint refused by SSRF preflight -> NotSent::Preflight (initializes pool),
+    // and a second call reuses the initialized pooled client.
+    for _ in 0..2 {
+        let refused_loopback = physical(
+            &pool,
+            make_dispatch(DecisionApi::Typesafe, future)?,
+            timeouts,
+            &stop,
+        )
+        .await;
+        assert!(matches!(
+            refused_loopback,
+            DecisionReceipt::NotSent {
+                cause: DecisionNotSentCause::Preflight
+            }
+        ));
+    }
+    assert!(pool.get().is_some());
 
     Ok(())
 }

@@ -130,6 +130,7 @@ pub struct ControlPlane {
     pub(crate) stream: crate::uplink::StreamHandle,
     pub(crate) runtime: crate::config::RuntimePolicy,
     pub(crate) tuning: crate::config::Tuning,
+    pub(crate) decision_http: std::sync::OnceLock<reqwest::Client>,
 }
 
 impl ControlPlane {
@@ -140,6 +141,7 @@ impl ControlPlane {
             stream,
             runtime: crate::config::RuntimePolicy::DEFAULT,
             tuning: crate::config::Tuning::DEFAULT,
+            decision_http: std::sync::OnceLock::new(),
         }
     }
 

@@ -52,6 +52,23 @@ pub struct DecisionClient {
 }
 
 impl DecisionClient {
+    /// Build the guarded HTTP client shared across pooled decision calls.
+    ///
+    /// # Errors
+    /// Preserves a client-construction failure without printing credentials.
+    pub fn guarded_http(connect: Duration) -> Result<reqwest::Client> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "runner HTTP construction always passes through the shared DNS/redirect guard"
+        )]
+        af_egress::guarded(reqwest::Client::builder())
+            .https_only(true)
+            .connect_timeout(connect)
+            .retry(reqwest::retry::never())
+            .build()
+            .map_err(raise::client)
+    }
+
     /// Construct the same guarded transport used by the runner's coding client,
     /// bounded by `timeouts`.
     ///
@@ -62,16 +79,7 @@ impl DecisionClient {
         credential: SecretString,
         timeouts: DecisionTimeouts,
     ) -> Result<Self> {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "runner HTTP construction always passes through the shared DNS/redirect guard"
-        )]
-        let client = af_egress::guarded(reqwest::Client::builder())
-            .https_only(true)
-            .connect_timeout(timeouts.connect)
-            .retry(reqwest::retry::never())
-            .build()
-            .map_err(raise::client)?;
+        let client = Self::guarded_http(timeouts.connect)?;
         Ok(Self::with_client(client, profile, credential).with_physical(timeouts.physical))
     }
 
