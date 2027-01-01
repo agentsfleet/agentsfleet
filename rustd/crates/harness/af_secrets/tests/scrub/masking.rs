@@ -147,4 +147,40 @@ fn should_sanitize_null_bytes_and_scrub_secret_overlapping_marker_end() {
         !cleaned.contains("val-nul"),
         "secret must be masked: {cleaned:?}"
     );
+
+    // A secret value containing NUL itself still wins over standalone NUL,
+    // and a standalone NUL alongside normal secrets still becomes U+FFFD.
+    let nul_value = Scrub::of([("bin.key".to_owned(), "ab\0cd"), ("one".to_owned(), "Z")]).unwrap();
+    assert_eq!(
+        nul_value.text("pre ab\0cd mid \0 Z"),
+        "pre «secret:bin.key» mid \u{fffd} «secret:one»"
+    );
+    assert_eq!(nul_value.pending(""), 0);
+    assert_eq!(nul_value.pending("Z"), 0);
+}
+
+#[test]
+fn should_mask_and_stream_correctly_with_hundred_heterogeneous_secrets() {
+    let prefixes = ["sk-live-", "ghp_", "xoxb-", "AKIA", "AIzaSy", "glpat-"];
+    let pairs: Vec<(String, String)> = (0..100)
+        .map(|i| {
+            let prefix = prefixes.get(i % prefixes.len()).copied().unwrap_or("");
+            (
+                format!("cred_{i}"),
+                format!("{prefix}tok_{i:04}_abcdefghijklmnop"),
+            )
+        })
+        .collect();
+    let scrub = Scrub::of(pairs.iter().map(|(k, v)| (k.clone(), v.as_str()))).unwrap();
+    let target = pairs.get(73).map_or("", |(_, value)| value.as_str());
+    let payload = format!("clean prefix {target} mid \0 suffix");
+    assert_eq!(
+        scrub.text(&payload),
+        "clean prefix «secret:cred_73» mid \u{fffd} suffix"
+    );
+    let (head, tail) = target.split_at(9);
+    let mut carry = Carry::default();
+    let first = carry.push(&scrub, &format!("stream {head}"));
+    let second = carry.push(&scrub, &format!("{tail} done"));
+    assert_eq!(format!("{first}{second}"), "stream «secret:cred_73» done");
 }
