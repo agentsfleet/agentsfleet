@@ -31,7 +31,8 @@ export function SummaryPreview({kind, count, children}: {
   const [expanded, setExpanded] = useState(false);
   const files = kind === "files";
   const canExpand = count > SUMMARY_PREVIEW_MAX_ROWS;
-  if (!files && !canExpand) return children(false);
+  // Task rows own drafts. Changing their wrapper as work arrives would remount the editors.
+  if (!files && kind !== "tasks" && !canExpand) return children(false);
   const showAll = canExpand && expanded;
   return <>
     <Section id={listId} data-change-paths={files ? "" : undefined} aria-label={LIST_LABEL[kind]} tabIndex={showAll ? 0 : -1} className={cn("block", showAll &&
@@ -47,10 +48,15 @@ export function SummaryPreview({kind, count, children}: {
 }
 
 /** Slice before constructing row elements, so collapsed lists only mount three rows. */
-export function SummaryItems<T>({kind, items, children}: {
-  kind: SummaryPreviewKind; items: readonly T[]; children: (visible: readonly T[]) => ReactNode;
+export function SummaryItems<T>({kind, items, keepVisible, children}: {
+  kind: SummaryPreviewKind; items: readonly T[]; keepVisible?: T; children: (visible: readonly T[]) => ReactNode;
 }) {
   return <SummaryPreview kind={kind} count={items.length}>
-    {preview => children(preview ? items.slice(0, SUMMARY_PREVIEW_MAX_ROWS) : items)}
+    {preview => {
+      if (!preview) return children(items);
+      const visible = items.slice(0, SUMMARY_PREVIEW_MAX_ROWS);
+      if (keepVisible !== undefined && !visible.includes(keepVisible)) visible[visible.length - 1] = keepVisible;
+      return children(visible);
+    }}
   </SummaryPreview>;
 }

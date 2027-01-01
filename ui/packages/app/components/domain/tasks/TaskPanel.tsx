@@ -138,8 +138,9 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
   const view = useFleetDurableTaskView();
   const readOnly = view?.readOnly;
   const [selected, setSelected] = useState("");
-  if (selected && !tasks.some(task => task.id === selected)) setSelected("");
-  return <SummaryItems kind="tasks" items={ordered}>{visible => <Accordion type="single" collapsible value={selected} onValueChange={setSelected}>
+  const openTask = selected ? ordered.find(task => task.id === selected) : undefined;
+  if (selected && !openTask) setSelected("");
+  return <SummaryItems kind="tasks" items={ordered} keepVisible={openTask}>{visible => <Accordion type="single" collapsible value={selected} onValueChange={setSelected}>
     {visible.map(task => {
       const status = TASK_STATUS[task.status];
       const showStatus = status.attention || task.status === "waiting" || task.status === "paused";
