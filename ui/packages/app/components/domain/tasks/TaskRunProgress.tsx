@@ -1,13 +1,13 @@
 import type { MessageState } from "@assistant-ui/react";
 import { CheckCircleIcon, CloudArrowUpIcon, ListChecksIcon, TerminalWindowIcon } from "@phosphor-icons/react/ssr";
 import type { DurableTaskStatus } from "@/lib/api/tasks";
-import { latestDurableTaskActivity, readDurableTaskActivityHistory } from "@/lib/task-activity";
+import { latestDurableTaskActivity, readDurableTaskActivityHistory, type DurableTaskActivity } from "@/lib/task-activity";
 import type { ReactNode } from "react";
 import { readToolResult } from "../activity/replies/fleetReplyMessage";
 import { readRunProgress } from "../activity/tools/presentation/run-progress";
 import { recordedToolState } from "../activity/tools/presentation/tool-call-activity";
 import { CELL_STATE } from "../activity/tools/copy/tool-call-copy";
-import { DurableTaskActivityTimeline } from "./TaskActivityTimeline";
+import { TaskActivityDetails } from "./TaskActivityTimeline";
 
 const STOP_REASON = /^Work is blocked because its run ended without a result:\s*(.*?)\s*Resume the task to try again from its last saved progress\.$/su;
 const RUN_STOPPED = "Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress.";
@@ -30,6 +30,21 @@ export type TaskRunProgressData = {
   stopped: boolean;
 };
 
+function checkpointStatus(activity: DurableTaskActivity[], running: boolean, saved: boolean, canRetry: boolean) {
+  const transfer = activity.findLast(({progress}) => progress.operation !== "goal")?.progress;
+  if (running && transfer?.operation === "restore" && ["preparing", "verifying", "restoring"].includes(transfer.phase)) {
+    return "Restoring saved progress";
+  }
+  if (running && transfer?.operation === "capture" && ["preparing", "scanning", "uploading", "verifying"].includes(transfer.phase)) {
+    return "Saving progress";
+  }
+  const hasSave = saved || activity.some(({progress}) => progress.phase === "saved" || progress.phase === "restored");
+  const interrupted = transfer?.operation === "restore" && transfer.phase === "failed";
+  if (!hasSave) return interrupted ? "Restore interrupted" : "Progress not saved yet";
+  const status = canRetry ? "Progress saved. You can try again from here." : "Progress saved";
+  return interrupted ? `Restore interrupted. ${status}` : status;
+}
+
 export function TaskRunProgress({data, state, saved, children}: {
   data: TaskRunProgressData;
   state?: DurableTaskStatus;
@@ -38,10 +53,8 @@ export function TaskRunProgress({data, state, saved, children}: {
 }) {
   const {content, activity: value, running, stopped, outcome} = data;
   const reason = taskStopReason(outcome) ?? content.flatMap(part => part.type === "text" ? [taskStopReason(part.text)] : []).find(Boolean);
-  const activity = latestDurableTaskActivity(readDurableTaskActivityHistory(value) ?? {items: []});
-  const hasSave = saved || activity.some(({progress}) => progress.phase === "saved" || progress.phase === "restored");
-  const saving = running && activity.some(({progress}) => progress.operation === "capture" &&
-    ["preparing", "scanning", "uploading", "verifying"].includes(progress.phase));
+  const history = readDurableTaskActivityHistory(value);
+  const activity = history ? latestDurableTaskActivity(history) : [];
   const goal = activity.findLast(({progress}) => progress.operation === "goal");
   const failed = content.filter(part => part.type === "tool-call" &&
     recordedToolState(part.toolName, readToolResult(part.result), false) === CELL_STATE.FAILED).length;
@@ -63,7 +76,7 @@ export function TaskRunProgress({data, state, saved, children}: {
     <div className="flex flex-wrap items-center gap-x-md gap-y-xs">
       <p className="flex min-w-0 items-center gap-xs text-eyebrow leading-eyebrow text-muted-foreground">
         <CloudArrowUpIcon size={14} className="shrink-0" aria-hidden="true" />
-        {saving ? "Saving progress" : hasSave ? children ? "Progress saved. You can try again from here." : "Progress saved" : "Progress not saved yet"}
+        {checkpointStatus(activity, running, Boolean(saved), Boolean(children))}
       </p>
       {children}
     </div>
@@ -73,6 +86,6 @@ export function TaskRunProgress({data, state, saved, children}: {
         <dd className="wrap-anywhere text-right text-foreground">{value}</dd>
       </div>)}
     </dl>
-    <DurableTaskActivityTimeline value={value} />
+    {history?.items.length ? <TaskActivityDetails items={history.items} /> : null}
   </section>;
 }
