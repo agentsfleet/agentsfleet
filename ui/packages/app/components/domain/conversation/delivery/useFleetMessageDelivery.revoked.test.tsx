@@ -53,8 +53,8 @@ it("keeps the draft in a revoked tab and delivers it after reopening with access
   const id = getPendingSends(SCOPE)[0]?.operationId;
   await act(async () => {fireEvent.click(screen.getByRole("button", {name: RESEND_LABEL}));});
   expect(requests).not.toHaveBeenCalled();
-  view.unmount();
-  render(chat);
+  view.rerender(<StreamOwner>{null}</StreamOwner>);
+  view.rerender(chat);
   act(() => sourceAt(1).heartbeat());
   expect(screen.getByRole("textbox", {name: COMPOSER_NAME})).toHaveProperty("value", MESSAGE);
   fireEvent.click(screen.getByRole("button", {name: RESEND_LABEL}));
