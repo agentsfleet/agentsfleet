@@ -72,8 +72,10 @@ async fn read_with_limit(
     if response.meta.size != length {
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
+    let capacity =
+        usize::try_from(length).map_err(|_overflow| DurableTaskRefusal::CheckpointIncompatible)?;
     let mut stream = response.into_stream();
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(capacity);
     while let Some(chunk) = stream.next().await {
         let chunk = chunk?;
         if u64::try_from(bytes.len())
