@@ -203,13 +203,16 @@ describe("a reply's settling", () => {
     expect(screen.queryByText(/Worked for|Work completed|Reported cost/)).toBeNull();
   });
 
-  it("keeps task history inline through progress, reconciliation and settlement", () => {
+  it("keeps task history inline through progress, reconciliation and settlement", async () => {
     const durableTaskActivity: FleetTurn["durableTaskActivity"] = {items: [{kind: "durable_task_decision_completed", progress: {
       activity_id: "019f0000-0000-7000-8000-000000000001", durable_task_id: null, source_turn_id: null,
       operation: "goal", phase: "recorded", provider: null, model: null, completed: 1, total: 1,
     }}]};
     const view = render(<Transcriptless status={AGENTSFLEET_TURN_STATUS.RECEIVED} fields={{durableTaskActivity}} />);
-    expect(screen.getByRole("region", {name: "Task activity"})).toBeTruthy();
+    const disclosure = screen.getByText("Technical details (1 entry)");
+    expect(screen.queryByText("Assessment recorded · goal progress")).toBeNull();
+    fireEvent.click(disclosure);
+    expect(await screen.findByText("Assessment recorded · goal progress")).toBeTruthy();
     view.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED} text="" fields={{durableTaskActivity, replyRecovering: true}} />);
     expect(screen.getByText(/Loading final reply/)).toBeTruthy();
     expect(screen.getByRole("region", {name: "Task activity"})).toBeTruthy();
