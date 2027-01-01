@@ -19,8 +19,21 @@ import { AGENTSFLEET_TURN_STATUS, type FleetTurn } from "./fleet-stream-row";
 export class HeldTurns {
   #frames = new Map<string, LiveFrame[]>();
 
+  has(turnId: string): boolean {
+    return this.#frames.has(turnId);
+  }
+
+  /** A new subscription must never release the prior member's pending frames. */
+  revoke(turns: readonly FleetTurn[]): FleetTurn[] | undefined {
+    this.#frames.clear();
+    if (!turns.some(isAwaitingAck)) return;
+    return turns.filter(turn => !isAwaitingAck(turn));
+  }
+
   /** Takes `frame` when its turn is held, or starts holding a turn it opens. */
   take(frame: LiveFrame, turns: readonly FleetTurn[]): boolean {
+    // Gate changes update the fleet, independent of which tab sent the message.
+    if (frame.kind === FRAME_KIND.GATE_OPENED || frame.kind === FRAME_KIND.GATE_RESOLVED) return false;
     const turnId = "turn_id" in frame ? frame.turn_id : null;
     if (turnId === null) return false;
     const held = this.#frames.get(turnId);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { setupBackfillTests, fetchSpy, flushBackfill, pageWith, reconnect, MISSED_AT_MS, SEED_AT_MS } from "@/tests/helpers/fleet-stream-backfill-fixtures";
-import { appendOptimistic, reconcileOptimistic, getSnapshot, reconcileServerRows, subscribe } from "@/tests/helpers/fleet-streams";
+import { appendOptimistic, discardOptimistic, reconcileOptimistic, getSnapshot, reconcileServerRows, subscribe } from "@/tests/helpers/fleet-streams";
 import { setupRegistryTests, row, sourceAt, WS, Z_A } from "@/tests/helpers/fleet-stream-registry-fixtures";
 import { fleetActionsMock, getFleetTurnActionMock, resetFleetTurnAction } from "@/tests/helpers/fleet-stream-reply-action-mock";
 import { createEntry } from "./fleet-stream-entry";
@@ -121,6 +121,58 @@ describe("Saved receipts in live conversations", () => {
 describe("delivery and saved replies across a connection gap", () => {
   setupBackfillTests();
 
+  it("keeps a held completion's fleet status and approval count when history supplies the reply", async () => {
+    const saved = row({turn_id: "evt_held", actor: "steer:operator", request_json: JSON.stringify({message: "Check"}), response_text: "Done"});
+    fetchSpy.mockResolvedValueOnce(pageWith([saved]));
+    const release = subscribe(WS, Z_A, [], () => {});
+    const source = sourceAt(0);
+    const temp = appendOptimistic(Z_A, "Check", "steer:pending", saved.actor);
+    const turn_id = saved.turn_id;
+    source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id, actor: saved.actor});
+    source.emit({kind: FRAME_KIND.CHUNK, turn_id, text: "Draft", text_kind: "answer"});
+    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id, status: "processed", fleet_status: "active", pending_approvals: 2});
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: temp}]);
+    source.emit({kind: FRAME_KIND.CATCHING_UP, dropped: 1});
+    await flushBackfill();
+    reconcileOptimistic(Z_A, temp, turn_id, false);
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: turn_id, reply: "Done"}]);
+    expect(getSnapshot(Z_A).fleet).toEqual({status: "active", pendingApprovals: 2});
+    expect(getFleetTurnActionMock).not.toHaveBeenCalled();
+    release();
+  });
+
+  it("keeps the newest gate count when a refused send releases another tab's reply", async () => {
+    const release = subscribe(WS, Z_A, [], () => {});
+    const source = sourceAt(0);
+    const actor = "steer:operator";
+    const temp = appendOptimistic(Z_A, "Rejected", "steer:pending", actor);
+    const turn_id = "evt_elsewhere";
+    source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id, actor});
+    source.emit({kind: FRAME_KIND.GATE_OPENED, turn_id, gate_id: "gate", pending_approvals: 1});
+    expect(getSnapshot(Z_A).fleet.pendingApprovals).toBe(1);
+    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id, status: "processed", final_reply: "Other tab", pending_approvals: 2});
+    source.emit({kind: FRAME_KIND.GATE_OPENED, turn_id: "evt_other", gate_id: "next", pending_approvals: 3});
+    discardOptimistic(Z_A, temp);
+    await flushBackfill();
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: turn_id, reply: "Other tab"}]);
+    expect(getSnapshot(Z_A).fleet.pendingApprovals).toBe(3);
+    expect(getSnapshot(Z_A).approvalsSeq).toBe(2);
+    release();
+  });
+
+  it("does not let the decoder finish overwrite a newer gate", async () => {
+    const release = subscribe(WS, Z_A, [], () => {});
+    const source = sourceAt(0);
+    const turn_id = "evt_first";
+    source.emit({kind: FRAME_KIND.CHUNK, turn_id, text_kind: "answer", text: "Draft"});
+    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id, status: "processed", final_reply: "Done", fleet_status: "active", pending_approvals: 1});
+    source.emit({kind: FRAME_KIND.GATE_OPENED, turn_id: "evt_next", gate_id: "next", pending_approvals: 2});
+    await flushBackfill();
+    expect(getSnapshot(Z_A).fleet).toEqual({status: "active", pendingApprovals: 2});
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: turn_id, reply: "Done"}]);
+    release();
+  });
+
   it.each(["before", "after"])("keeps an admitted send when a queued 404 arrives %s the runner starts", async order => {
     const pending = Promise.withResolvers<unknown>();
     const id = "evt_queued";
@@ -133,8 +185,11 @@ describe("delivery and saved replies across a connection gap", () => {
     reconcileOptimistic(Z_A, temp, id, false);
     source.emit({kind: FRAME_KIND.TURN_ADMITTED, turn_id: id, actor, message});
     const heartbeat = setInterval(() => source.heartbeat(), 15_000);
-    await vi.advanceTimersByTimeAsync(REPLY_STALL_MS);
-    clearInterval(heartbeat);
+    try {
+      await vi.advanceTimersByTimeAsync(REPLY_STALL_MS);
+    } finally {
+      clearInterval(heartbeat);
+    }
     expect(getFleetTurnActionMock).toHaveBeenCalledTimes(1);
     const start = () => source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id: id, actor});
     if (order === "after") start();
