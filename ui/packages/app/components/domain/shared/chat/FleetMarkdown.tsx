@@ -15,6 +15,8 @@ import { MessageExpansion, MessagePreviewEnd } from "./MessageExpansion";
 import { ReplyFile } from "./ReplyFiles";
 import { CodeBlockFrame } from "@/components/assistant-ui/CodeBlock";
 
+type MarkdownTree = Pick<NonNullable<ExtraProps["node"]>, "children">;
+
 // Keep the streaming parser off the initial route. Saved history needs no
 // incomplete-token repair, and the same elements render both paths.
 const Streamdown = lazy<ComponentType<StreamdownProps>>(() => import("streamdown/core").then(
@@ -23,7 +25,6 @@ const Streamdown = lazy<ComponentType<StreamdownProps>>(() => import("streamdown
   () => ({default: SavedReply}),
 ));
 // No raw HTML parser for untrusted messages. Keep react-markdown's URL policy.
-type MarkdownTree = Pick<NonNullable<ExtraProps["node"]>, "children">;
 const REPLY_PLUGINS = [() => (tree: MarkdownTree, file: {toString(): string}) => {
   const source = file.toString();
   if (source.endsWith("\n")) return;

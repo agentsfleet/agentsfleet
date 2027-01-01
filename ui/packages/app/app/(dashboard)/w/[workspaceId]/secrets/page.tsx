@@ -1,3 +1,4 @@
+import type { TenantProvider } from "@/lib/types";
 import { EmptyState, PageHeader, PageLayout, PageTitle } from "@agentsfleet/design-system";
 import { KeyIcon } from "@phosphor-icons/react/ssr";
 import { z } from "zod";
@@ -30,13 +31,6 @@ export default async function SecretsPage({
       ? getAppCatalogCached(token, workspaceId).catch(() => [])
       : []),
   ]);
-  // Names repeat across workspaces. Keep the name protected if either identity is uncertain.
-  const otherWorkspace = providerResult.workspace_id !== workspaceId
-    && workspaceIdentity.safeParse(providerResult.workspace_id).success
-    && workspaceIdentity.safeParse(workspaceId).success;
-  const protectedSecretName = providerResult.mode === PROVIDER_MODE.self_managed && !otherWorkspace
-    ? providerResult.secret_ref
-    : null;
   // A connected app's grant secret is named for its catalog id, and
   // deleting that secret disconnects it — so the dialog must say so.
   const connections = Object.fromEntries(
@@ -58,9 +52,18 @@ export default async function SecretsPage({
       /> : <SecretsList
         workspaceId={workspaceId}
         secrets={secrets}
-        protectedSecretName={protectedSecretName}
+        protectedSecretName={protectedProviderKey(providerResult, workspaceId)}
         connections={connections}
       />}
     </PageLayout>
   );
+}
+
+// Names repeat across workspaces. Keep the name protected if either identity is uncertain.
+function protectedProviderKey(provider: TenantProvider, workspaceId: string) {
+  if (provider.mode !== PROVIDER_MODE.self_managed) return null;
+  const otherWorkspace = provider.workspace_id !== workspaceId
+    && workspaceIdentity.safeParse(provider.workspace_id).success
+    && workspaceIdentity.safeParse(workspaceId).success;
+  return otherWorkspace ? null : provider.secret_ref;
 }
