@@ -7,6 +7,9 @@ mod manifest;
 mod open;
 mod stream;
 
+use std::ops::Bound;
+
+use af_chunk_store::Resolved;
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
     CHECKPOINT_FORMAT, CheckpointMode, DurableTaskFileEntry, DurableTaskFilesResponse,
@@ -182,8 +185,7 @@ async fn list_in_tx(
         return Ok(unavailable());
     };
     let tree = manifest::resolve_tree(connection, &plan).await?;
-    let (items, total, next_cursor) =
-        paginate(manifest::entries_from_tree(tree), starting_after, limit);
+    let (items, total, next_cursor) = paginate(&tree, starting_after, limit);
     Ok(DurableTaskFilesResponse {
         items,
         total: Some(total),
@@ -200,15 +202,19 @@ pub(super) fn not_found_as_none<T>(result: Result<T>) -> Result<Option<T>> {
 }
 
 fn paginate(
-    all: Vec<DurableTaskFileEntry>,
+    tree: &Resolved,
     starting_after: Option<&str>,
     limit: u32,
 ) -> (Vec<DurableTaskFileEntry>, u64, Option<String>) {
-    let total = u64::try_from(all.len()).unwrap_or(u64::MAX);
+    let entries = tree.entries();
+    let total = u64::try_from(entries.len()).unwrap_or(u64::MAX);
     let cap = usize::try_from(limit).unwrap_or(usize::MAX).max(1);
-    let mut after = all
-        .into_iter()
-        .filter(|entry| starting_after.is_none_or(|cursor| entry.path() > cursor));
+    let mut after = starting_after
+        .map_or_else(
+            || entries.range::<str, _>(..),
+            |cursor| entries.range::<str, _>((Bound::Excluded(cursor), Bound::Unbounded)),
+        )
+        .filter_map(|(_, entry)| manifest::entry_to_wire(entry));
     let items: Vec<DurableTaskFileEntry> = after.by_ref().take(cap).collect();
     let has_more = after.next().is_some();
     let next_cursor = has_more

@@ -80,7 +80,7 @@ pub(super) fn apply_pages(
     tree: &mut Resolved,
 ) -> Result<()> {
     let mut digests = Vec::with_capacity(ids.len());
-    let mut previous: Option<String> = None;
+    let mut previous = String::new();
     for (position, id) in ids.iter().enumerate() {
         let digest = apply_one_page(pages, id, position, forbid_history, &mut previous, tree)?;
         digests.push((*id, digest));
@@ -99,7 +99,7 @@ fn apply_one_page(
     id: &str,
     position: usize,
     forbid_history: bool,
-    previous: &mut Option<String>,
+    previous: &mut String,
     tree: &mut Resolved,
 ) -> Result<String> {
     let page = pages
@@ -125,30 +125,30 @@ fn apply_one_page(
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
     for entry in contents.entries {
-        if previous.as_deref().is_some_and(|prev| prev >= entry.path()) {
+        if !previous.is_empty() && previous.as_str() >= entry.path() {
             return Err(DurableTaskRefusal::CheckpointIncompatible.into());
         }
-        *previous = Some(entry.path().to_owned());
+        entry.path().clone_into(previous);
         tree.apply(entry);
     }
     Ok(actual_digest)
 }
 
-pub(super) fn entries_from_tree(tree: Resolved) -> Vec<DurableTaskFileEntry> {
-    tree.into_entries()
-        .into_values()
-        .filter_map(|entry| match entry {
-            CheckpointEntry::File(file) => Some(DurableTaskFileEntry::File {
-                path: file.path,
-                size_bytes: file.size,
-                executable: file.executable,
-                tier: file.tier,
-            }),
-            CheckpointEntry::Directory { path } => Some(DurableTaskFileEntry::Directory { path }),
-            CheckpointEntry::Symlink { path, target } => {
-                Some(DurableTaskFileEntry::Symlink { path, target })
-            }
-            CheckpointEntry::Remove { .. } => None,
-        })
-        .collect()
+pub(super) fn entry_to_wire(entry: &CheckpointEntry) -> Option<DurableTaskFileEntry> {
+    match entry {
+        CheckpointEntry::File(file) => Some(DurableTaskFileEntry::File {
+            path: file.path.clone(),
+            size_bytes: file.size,
+            executable: file.executable,
+            tier: file.tier,
+        }),
+        CheckpointEntry::Directory { path } => {
+            Some(DurableTaskFileEntry::Directory { path: path.clone() })
+        }
+        CheckpointEntry::Symlink { path, target } => Some(DurableTaskFileEntry::Symlink {
+            path: path.clone(),
+            target: target.clone(),
+        }),
+        CheckpointEntry::Remove { .. } => None,
+    }
 }

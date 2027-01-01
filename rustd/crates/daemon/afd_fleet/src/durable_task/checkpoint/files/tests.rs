@@ -20,7 +20,7 @@ use af_wire::durable_task::{
 use jiff::Timestamp;
 
 use super::super::{object_row::Object, page::Page};
-use super::manifest::{apply_pages, entries_from_tree};
+use super::manifest::{apply_pages, entry_to_wire};
 use super::open::verify_objects;
 use super::stream::{SealedObject, plan_chunk_slices, slice_packed};
 use super::{not_found_as_none, paginate};
@@ -209,10 +209,9 @@ fn apply_pages_projects_tagged_entries_without_history_and_paginates() {
 
     let mut tree = Resolved::default();
     apply_pages(&pages, &[page_id.as_str()], &root, false, &mut tree).expect("valid page");
-    let entries = entries_from_tree(tree);
-    let (first, total, cursor) = paginate(entries.clone(), None, 2);
+    let (first, total, cursor) = paginate(&tree, None, 2);
     assert_eq!((total, first.len(), cursor.as_deref()), (3, 2, Some("out")));
-    let (second, total2, cursor2) = paginate(entries, cursor.as_deref(), 2);
+    let (second, total2, cursor2) = paginate(&tree, cursor.as_deref(), 2);
     assert_eq!((total2, second.len(), cursor2), (3, 1, None));
     assert_eq!(
         second.first(),
@@ -221,14 +220,15 @@ fn apply_pages_projects_tagged_entries_without_history_and_paginates() {
             target: "../checkpoint.txt".to_owned(),
         })
     );
+    let (after_end, total3, cursor3) = paginate(&tree, Some("zzz"), 2);
+    assert_eq!((total3, after_end.len(), cursor3), (3, 0, None));
 
-    let remove_tree = Resolved::from(BTreeMap::from([(
-        "gone.txt".to_owned(),
-        CheckpointEntry::Remove {
+    assert_eq!(
+        entry_to_wire(&CheckpointEntry::Remove {
             path: "gone.txt".to_owned(),
-        },
-    )]));
-    assert_eq!(entries_from_tree(remove_tree).len(), 0);
+        }),
+        None
+    );
     assert_eq!(not_found_as_none(Ok(7_u32)).expect("ok"), Some(7));
     assert_eq!(
         not_found_as_none::<u32>(Err(DurableTaskRefusal::NotFound.into())).expect("not found"),
