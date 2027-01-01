@@ -308,10 +308,9 @@ impl Harness<'_, '_> {
                 streak,
                 unmet_count,
             );
-            tracing::debug!(
-                event = "task_goal_no_progress_details",
-                unmet = ?self.unmet_streak.unmet,
-            );
+            for statement in &self.unmet_streak.unmet {
+                tracing::debug!(event = "task_goal_no_progress_statement", %statement);
+            }
             let message = no_progress_reply(said, &self.unmet_streak.unmet);
             report.disposition = DurableTaskDisposition::Blocked;
             report.decision_call_id = None;

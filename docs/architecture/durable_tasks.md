@@ -209,7 +209,10 @@ The daemon builds the request from the task's statements, the task state and a `
 It also includes the part of the person's message that describes the objective.
 
 The runner first prepares the cumulative action history for the run since its start.
-If the serialized payload exceeds the profile's `input_max_bytes`, or matches a size that already failed a raw check in this run, the runner summarises locally without spending a round trip; otherwise it sends the raw evidence first, and falls back to one summary if the daemon returns `UZ-REQ-002` or the decision provider returns HTTP 400 on the raw payload.
+If that payload exceeds `input_max_bytes`, or matches a size already refused in this run, the runner summarizes locally without calling the daemon.
+Otherwise, the runner sends the raw evidence first.
+
+If the daemon returns `UZ-REQ-002` or the provider returns HTTP 400, the runner falls back to one summary.
 
 The summary may use the model's whole output limit and the run's remaining time.
 If that time ends first, the task's message says the summary was not ready in time.

@@ -282,16 +282,16 @@ fn assert_evidence(native: &Publisher, expected: &str) -> crate::Result<()> {
     Ok(())
 }
 
-// Value: protects=propose_change's silent after_group goal check from
-// double-counting DT12 unmet_streak before on_answer delivers CONTINUE;
-// fails_when=after_group passes count_unmet=true and the closing answer blocks;
-// seam=propose_change after_group CONTINUE -> answer CONTINUE -> follow-up DONE.
+// Value: protects=a confirmed publication resets DT12's repeat streak and its
+// silent after_group check does not double-count before on_answer delivers
+// CONTINUE; fails_when=either after_group counts unmet or confirmed effect
+// omits unmet_streak.reset(); seam=CONTINUE -> propose_change -> CONTINUE -> DONE.
 #[tokio::test]
-async fn publication_continue_followed_by_answer_does_not_double_count_unmet_streak()
--> crate::Result<()> {
+async fn publication_continue_and_confirmed_effect_reset_unmet_streak() -> crate::Result<()> {
     let (checkout, mut native) = repaired().await;
     native.goals.replies = Mutex::new(
         [
+            evaluation("CONTINUE", Some(1.0), 0.0),
             evaluation("CONTINUE", Some(1.0), 0.0),
             evaluation("CONTINUE", Some(1.0), 0.0),
             evaluation("DONE", Some(1.0), 1.0),
@@ -300,6 +300,7 @@ async fn publication_continue_followed_by_answer_does_not_double_count_unmet_str
         .collect(),
     );
     let script = Script::new([
+        vec![say("Still preparing fix."), ended(false)],
         vec![publication_call(), ended(false)],
         vec![say("Published fix."), ended(false)],
         vec![say("Verified checks."), ended(false)],
@@ -307,6 +308,6 @@ async fn publication_continue_followed_by_answer_does_not_double_count_unmet_str
     let output = proposed(&script, &native, &checkout).await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
     assert_eq!(report.disposition, DurableTaskDisposition::Complete);
-    assert_eq!(script.sent().len(), 3);
+    assert_eq!(script.sent().len(), 4);
     Ok(())
 }

@@ -85,39 +85,33 @@ async fn run_hosted_tools(
 #[tokio::test]
 async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying_the_write()
 -> crate::Result<()> {
-    let write = afr_tools::catalog::MEMORY_STORE.name();
-    let read = afr_tools::catalog::MEMORY_RECALL.name();
-    let (output, requests) = run_hosted_tools(
-        &[write, read],
-        [
-            vec![
-                call(
-                    "write",
-                    write,
-                    serde_json::json!({"key": "count-to-three", "content": "three"}),
-                ),
-                ended(false),
-            ],
-            vec![ended(false)],
-            vec![
-                call("read", read, serde_json::json!({"query": "count-to-three"})),
-                ended(false),
-            ],
-            vec![ended(false)],
-        ],
-        [
-            evaluation("CONTINUE", Some(1.0), 0.02),
-            evaluation("DONE", Some(1.0), 0.97),
-        ],
-    )
-    .await?;
-    assert_eq!(
-        output
-            .task
-            .ok_or_else(crate::decision::unavailable)?
-            .disposition,
-        DurableTaskDisposition::Complete
+    let (write, read) = (
+        afr_tools::catalog::MEMORY_STORE.name(),
+        afr_tools::catalog::MEMORY_RECALL.name(),
     );
+    let steps = [
+        vec![
+            call(
+                "write",
+                write,
+                serde_json::json!({"key": "count-to-three", "content": "three"}),
+            ),
+            ended(false),
+        ],
+        vec![ended(false)],
+        vec![
+            call("read", read, serde_json::json!({"query": "count-to-three"})),
+            ended(false),
+        ],
+        vec![ended(false)],
+    ];
+    let replies = [
+        evaluation("CONTINUE", Some(1.0), 0.02),
+        evaluation("DONE", Some(1.0), 0.97),
+    ];
+    let (output, requests) = run_hosted_tools(&[write, read], steps, replies).await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Complete);
     assert_eq!(requests.len(), 2);
     let group = requests
         .last()
