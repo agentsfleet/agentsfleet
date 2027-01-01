@@ -31,6 +31,32 @@ struct PreparedOpen {
     objects: Vec<Object>,
 }
 
+impl PreparedOpen {
+    fn from_parts(
+        plan: Plan,
+        file: CheckpointFile,
+        size: usize,
+        objects: Vec<Object>,
+    ) -> Result<Self> {
+        let namespace = plan.namespace()?.into_owned();
+        Ok(Self {
+            workspace_id: plan.workspace_id,
+            namespace,
+            path: file.path,
+            size,
+            content: file.content,
+            objects,
+        })
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct ScopedObject {
+    #[sqlx(flatten)]
+    object: Object,
+    needs_protect: bool,
+}
+
 pub(super) async fn open_file(
     tasks: &DurableTasks,
     caller: CheckpointFileCaller<'_>,
@@ -39,33 +65,31 @@ pub(super) async fn open_file(
 ) -> Result<CheckpointFileReader> {
     let storage = guard::storage(tasks)?.clone();
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
-    let mut tx = transaction::begin(&mut connection).await?;
-    let (workspace_id, fleet_id) = resolve_caller(&mut tx, caller).await?;
-    let prepared = prepare_open_in_tx(
-        tasks,
-        &mut tx,
-        &workspace_id,
-        &fleet_id,
-        durable_task_id,
-        path,
-    )
-    .await?;
-    tx.commit()
-        .await
-        .map_err(query("commit durable task checkpoint file read custody"))?;
+    let prepared = if let Some(prepared) =
+        try_open_shared(tasks, &mut connection, caller, durable_task_id, path).await?
+    {
+        prepared
+    } else {
+        open_and_protect(tasks, &mut connection, caller, durable_task_id, path).await?
+    };
     transaction::recycle(connection);
     finish_open(storage, prepared).await
 }
 
-async fn prepare_open_in_tx(
+fn hold_seconds(tasks: &DurableTasks) -> i32 {
+    let link_secs = i32::try_from(LINK.as_secs()).unwrap_or(i32::MAX);
+    tasks.times().orphan_seconds().saturating_add(link_secs)
+}
+
+async fn load_target(
     tasks: &DurableTasks,
     connection: &mut PgConnection,
-    workspace_id: &Uuid7,
-    fleet_id: &Uuid7,
+    caller: CheckpointFileCaller<'_>,
     durable_task_id: &Uuid7,
     path: &str,
-) -> Result<PreparedOpen> {
-    let checkpoint_id = resolve_head(connection, workspace_id, fleet_id, durable_task_id)
+) -> Result<(Plan, CheckpointFile, usize)> {
+    let (workspace_id, fleet_id) = resolve_caller(connection, caller).await?;
+    let checkpoint_id = resolve_head(connection, &workspace_id, &fleet_id, durable_task_id)
         .await?
         .ok_or(DurableTaskRefusal::NotFound)?;
     let plan = load_ready_plan(connection, &checkpoint_id, durable_task_id).await?;
@@ -75,29 +99,68 @@ async fn prepare_open_in_tx(
     };
     let size = usize::try_from(file.size)
         .map_err(|_overflow| DurableTaskRefusal::CheckpointIncompatible)?;
-    let objects = load_and_protect_objects(tasks, connection, &plan, file).await?;
-    let namespace = plan.namespace()?.into_owned();
-    Ok(PreparedOpen {
-        workspace_id: plan.workspace_id,
-        namespace,
-        path: file.path.clone(),
-        size,
-        content: file.content.clone(),
-        objects,
-    })
+    Ok((plan, file.clone(), size))
 }
 
-async fn load_and_protect_objects(
+async fn try_open_shared(
     tasks: &DurableTasks,
     connection: &mut PgConnection,
-    plan: &Plan,
-    file: &CheckpointFile,
-) -> Result<Vec<Object>> {
-    let unique_ids = unique_object_ids(file)?;
+    caller: CheckpointFileCaller<'_>,
+    durable_task_id: &Uuid7,
+    path: &str,
+) -> Result<Option<PreparedOpen>> {
+    let mut tx = transaction::begin(connection).await?;
+    let (plan, file, size) = load_target(tasks, &mut tx, caller, durable_task_id, path).await?;
+    let unique_ids = unique_object_ids(&file)?;
     if unique_ids.is_empty() {
-        verify_objects(file, &unique_ids, &[])?;
-        return Ok(Vec::new());
+        verify_objects(&file, &unique_ids, &[])?;
+        tx.commit()
+            .await
+            .map_err(query("commit durable task checkpoint file read custody"))?;
+        return Ok(Some(PreparedOpen::from_parts(
+            plan,
+            file,
+            size,
+            Vec::new(),
+        )?));
     }
+    let (repository, scope_id) = plan.object_scope()?.columns();
+    let rows: Vec<ScopedObject> = sqlx::query_as(include_str!("../sql/objects_scope_shared.sql"))
+        .bind(&unique_ids)
+        .bind(&plan.workspace_id)
+        .bind(&plan.id)
+        .bind(&plan.base_id)
+        .bind(repository)
+        .bind(scope_id)
+        .bind(hold_seconds(tasks).div_euclid(2))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(query("load durable task file checkpoint objects"))?;
+    let needs_protect = rows.iter().any(|row| row.needs_protect);
+    let objects: Vec<Object> = rows.into_iter().map(|row| row.object).collect();
+    verify_objects(&file, &unique_ids, &objects)?;
+    if needs_protect {
+        tx.rollback()
+            .await
+            .map_err(query("release shared checkpoint file lock"))?;
+        return Ok(None);
+    }
+    tx.commit()
+        .await
+        .map_err(query("commit durable task checkpoint file read custody"))?;
+    Ok(Some(PreparedOpen::from_parts(plan, file, size, objects)?))
+}
+
+async fn open_and_protect(
+    tasks: &DurableTasks,
+    connection: &mut PgConnection,
+    caller: CheckpointFileCaller<'_>,
+    durable_task_id: &Uuid7,
+    path: &str,
+) -> Result<PreparedOpen> {
+    let mut tx = transaction::begin(connection).await?;
+    let (plan, file, size) = load_target(tasks, &mut tx, caller, durable_task_id, path).await?;
+    let unique_ids = unique_object_ids(&file)?;
     let (repository, scope_id) = plan.object_scope()?.columns();
     let rows: Vec<Object> = sqlx::query_as(include_str!("../sql/objects_scope.sql"))
         .bind(&unique_ids)
@@ -106,14 +169,15 @@ async fn load_and_protect_objects(
         .bind(&plan.base_id)
         .bind(repository)
         .bind(scope_id)
-        .fetch_all(&mut *connection)
+        .fetch_all(&mut *tx)
         .await
         .map_err(query("load durable task file checkpoint objects"))?;
-    verify_objects(file, &unique_ids, &rows)?;
-    let link_secs = i32::try_from(LINK.as_secs()).unwrap_or(i32::MAX);
-    let hold_seconds = tasks.times().orphan_seconds().saturating_add(link_secs);
-    let _checked_at = protect_objects(connection, &unique_ids, hold_seconds, None).await?;
-    Ok(rows)
+    verify_objects(&file, &unique_ids, &rows)?;
+    let _checked_at = protect_objects(&mut tx, &unique_ids, hold_seconds(tasks), None).await?;
+    tx.commit()
+        .await
+        .map_err(query("commit durable task checkpoint file read custody"))?;
+    PreparedOpen::from_parts(plan, file, size, rows)
 }
 
 fn unique_object_ids(file: &CheckpointFile) -> Result<Vec<Uuid7>> {

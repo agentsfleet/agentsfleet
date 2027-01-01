@@ -174,6 +174,7 @@ pub(super) async fn fault_cases(case: &Case) {
         seed_single_file_checkpoint(case, &tasks, &task, &server, "report.txt", b"sealed-report")
             .await;
     verify_concurrent_reads(case, &tasks, &task_id).await;
+    verify_reclaim_pin_refresh(case, &tasks, &task_id, &object.object_id).await;
     verify_tombstoned_object(case, &tasks, &task_id, &object.object_id).await;
     verify_key_faults(case, &fixture, &tasks, &task_id).await;
     verify_incompatible_format(case, &tasks, &task_id, &committed.checkpoint_id).await;
@@ -194,24 +195,55 @@ async fn verify_concurrent_reads(case: &Case, tasks: &DurableTasks, task_id: &Uu
         b1.wait().await;
         tasks.list_checkpoint_files(scope, task_id, None, 10).await
     };
-    let open_a = async {
-        b2.wait().await;
+    let open = async |b: Arc<Barrier>| {
+        b.wait().await;
         let reader = tasks
             .open_checkpoint_file(scope, task_id, "report.txt")
             .await?;
         read_all(reader, 0, 13).await
     };
-    let open_b = async {
-        b3.wait().await;
-        let reader = tasks
-            .open_checkpoint_file(scope, task_id, "report.txt")
-            .await?;
-        read_all(reader, 0, 13).await
-    };
-    let (listed, bytes_a, bytes_b) = tokio::join!(list_fut, open_a, open_b);
+    let (listed, bytes_a, bytes_b) = tokio::join!(list_fut, open(b2), open(b3));
     assert_eq!(listed.expect("concurrent list").total, Some(1));
     assert_eq!(bytes_a.expect("concurrent open a"), b"sealed-report");
     assert_eq!(bytes_b.expect("concurrent open b"), b"sealed-report");
+}
+
+async fn verify_reclaim_pin_refresh(
+    case: &Case,
+    tasks: &DurableTasks,
+    task_id: &Uuid7,
+    object_id: &str,
+) {
+    let (scope, obj_id) = (CheckpointFileCaller::Scope(&case.scope), id(object_id));
+    let mut conn = case.held.fixtures.database.acquire().await.expect("db");
+    let before: jiff_sqlx::Timestamp = sqlx::query_scalar(
+        "UPDATE runner.checkpoint_objects SET reclaim_after_at = now() + interval '10 seconds' \
+         WHERE id = $1 RETURNING reclaim_after_at",
+    )
+    .bind(&obj_id)
+    .fetch_one(&mut *conn)
+    .await
+    .expect("shorten reclaim_after_at");
+    let barrier = Arc::new(Barrier::new(2));
+    let open = async |b: Arc<Barrier>| {
+        b.wait().await;
+        let reader = tasks
+            .open_checkpoint_file(scope, task_id, "report.txt")
+            .await?;
+        read_all(reader, 0, 13).await
+    };
+    let (a, b) = tokio::join!(open(Arc::clone(&barrier)), open(Arc::clone(&barrier)));
+    assert_eq!(
+        (a.expect("refresh a"), b.expect("refresh b")),
+        (b"sealed-report".to_vec(), b"sealed-report".to_vec())
+    );
+    let after: jiff_sqlx::Timestamp =
+        sqlx::query_scalar("SELECT reclaim_after_at FROM runner.checkpoint_objects WHERE id = $1")
+            .bind(&obj_id)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("read refreshed reclaim_after_at");
+    assert!(after.to_jiff() > before.to_jiff(), "pin should extend");
 }
 
 async fn verify_tombstoned_object(
