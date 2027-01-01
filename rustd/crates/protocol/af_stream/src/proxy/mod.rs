@@ -47,9 +47,9 @@ pub(crate) fn resolve(
     let matcher = match bypass {
         Some(bypass) => {
             let checked = garde::Unvalidated::new(Address { value: &bypass }).validate()?;
-            matcher.no(checked.value).build()
+            matcher.no(checked.value).build_lossy()
         }
-        None => matcher.build(),
+        None => matcher.build_lossy(),
     };
     Ok(matcher.intercept(endpoint.uri()).map(|_| proxy))
 }

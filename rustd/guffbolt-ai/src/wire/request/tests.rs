@@ -100,7 +100,6 @@ fn should_lead_with_the_instructions_and_answer_each_call_under_its_tool() {
 
     let sent = built(Wire::Chat, &messages, &[]);
 
-    assert_eq!(sent.model.as_deref(), Some(MODEL));
     assert_eq!(sent.system_instructions(), Some(INSTRUCTIONS));
     let [
         _,

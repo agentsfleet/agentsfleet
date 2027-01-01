@@ -189,7 +189,7 @@ fn ending(api: Api, response: CompletionResponse) -> Ending {
     if let StopReason::Error(reason) = stop
         && response.tool_calls().next().is_some()
     {
-        let failed = Error::provider(ProviderError::Provider(reason));
+        let failed = Error::provider(ProviderError::provider(std::io::Error::other(reason)));
         return [spent, Err(failed)].into_iter();
     }
     let cut = !matches!(

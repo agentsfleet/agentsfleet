@@ -1,4 +1,7 @@
 [
+  {"id": "DeepSeek-Flash", "context_tokens": 1000000, "max_output_tokens": 393216, "inputs": ["text", "image"]},
   {"id": "MiniMax-M3", "context_tokens": 1000000, "max_output_tokens": 524288, "inputs": ["text", "image"]},
-  {"id": "MiniMax-M3.1-Flash", "context_tokens": 1000000, "max_output_tokens": 524288, "inputs": ["text", "image"]}
+  {"id": "MiniMax-M3.1-Flash", "context_tokens": 1000000, "max_output_tokens": 524288, "inputs": ["text", "image"]},
+  {"id": "MiniMax-M4", "context_tokens": 1000000, "max_output_tokens": 262144, "inputs": ["text", "image", "video"]},
+  {"id": "MiniMax-M4-Highspeed", "context_tokens": 1000000, "max_output_tokens": 262144, "inputs": ["text", "image", "video"]}
 ]

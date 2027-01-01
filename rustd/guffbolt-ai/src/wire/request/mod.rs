@@ -103,6 +103,8 @@ fn assemble(
                 description: spec.description.to_owned(),
                 parameters: spec.parameters.clone(),
                 annotations: ToolAnnotations::default(),
+                strict: None,
+                provenance: None,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -123,10 +125,7 @@ fn assemble(
         Wire::Chat | Wire::Gemini | Wire::Ollama => {}
     }
     built.max_tokens = request.max_output_tokens.map(u64::from);
-    Ok(built
-        .model(request.model)
-        .preamble(request.instructions)
-        .tools(tools))
+    Ok(built.preamble(request.instructions).tools(tools))
 }
 
 #[derive(Clone, Copy)]

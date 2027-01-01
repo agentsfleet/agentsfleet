@@ -12,13 +12,11 @@ use std::fmt::{self, Debug};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::{Bytes, BytesMut};
+use bytes::Bytes;
 use futures_util::stream::BoxStream;
 use futures_util::{TryStreamExt as _, future::BoxFuture};
 use http::{Request, Response};
-use rig_core::http_client::{
-    self as rig_http, HttpClientExt, LazyBody, MultipartForm, StreamingResponse,
-};
+use rig_core::http_client::{self as rig_http, HttpClientExt, RequestBody, ResponseBody};
 use rig_core::wasm_compat::WasmCompatSend;
 
 use super::stream::READ_TIMEOUT;
@@ -169,7 +167,7 @@ impl HttpTransport {
     async fn streaming(
         &self,
         request: Request<Bytes>,
-    ) -> Result<StreamingResponse, Box<rig_http::Error>> {
+    ) -> Result<Response<ResponseBody>, Box<rig_http::Error>> {
         let response = self
             .physical
             .send(request)
@@ -196,45 +194,32 @@ impl HttpTransport {
                 Ok(Some((chunk, (body, read, idle, bound))))
             },
         );
-        Ok(Response::from_parts(parts, Box::pin(body)))
+        Ok(Response::from_parts(parts, ResponseBody::stream(body)))
     }
 }
 
 impl HttpClientExt for HttpTransport {
     fn send(
         &self,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = rig_http::Result<Response<LazyBody>>> + WasmCompatSend + 'static {
+        req: Request<RequestBody>,
+    ) -> impl Future<Output = std::result::Result<Response<ResponseBody>, rig_http::Error>>
+    + WasmCompatSend
+    + 'static {
         let transport = self.clone();
         async move {
-            let response = transport.streaming(req).await.map_err(|source| *source)?;
-            let (parts, body) = response.into_parts();
-            let read: LazyBody = Box::pin(async move {
-                body.try_fold(BytesMut::new(), async move |mut body, chunk| {
-                    body.extend_from_slice(&chunk);
-                    Ok(body)
-                })
+            let (parts, body) = req.into_parts();
+            let bytes = match body {
+                RequestBody::Bytes(bytes) => bytes,
+                RequestBody::Multipart(_) => {
+                    return Err(rig_http::Error::permanent(Error::from(
+                        ErrorKind::Multipart,
+                    )));
+                }
+            };
+            transport
+                .streaming(Request::from_parts(parts, bytes))
                 .await
-                .map(BytesMut::freeze)
-            });
-            Ok(Response::from_parts(parts, read))
+                .map_err(|source| *source)
         }
-    }
-
-    fn send_multipart(
-        &self,
-        _request: Request<MultipartForm>,
-    ) -> impl Future<Output = rig_http::Result<Response<LazyBody>>> + WasmCompatSend + 'static {
-        std::future::ready(Err(rig_http::Error::permanent(Error::from(
-            ErrorKind::Multipart,
-        ))))
-    }
-
-    fn send_streaming(
-        &self,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = rig_http::Result<StreamingResponse>> + WasmCompatSend {
-        let transport = self.clone();
-        async move { transport.streaming(req).await.map_err(|source| *source) }
     }
 }

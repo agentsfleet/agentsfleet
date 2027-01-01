@@ -10,7 +10,7 @@ use trace::TurnTrace;
 use futures_util::StreamExt as _;
 use rig_core::completion::{CompletionRequest, CompletionResponse};
 use rig_core::operation::Completion;
-use rig_core::streaming::{CompletionStream, Item, StreamEvent};
+use rig_core::streaming::{Item, StreamEvent, Streamed};
 use rig_core::{DynModel, ProviderError};
 
 use super::count::InputCount;
@@ -92,7 +92,7 @@ impl TurnResult {
 
 /// Owns the SDK stream; provider codecs and event framing remain entirely in Rig.
 pub(crate) struct StreamTurn {
-    inner: Option<CompletionStream>,
+    inner: Option<Streamed<Completion>>,
     recovery: Recovery,
     trace: Option<TurnTrace>,
     observer: Option<Arc<dyn Observer>>,
@@ -135,14 +135,7 @@ impl StreamTurn {
         request: CompletionRequest,
         observer: Option<Arc<dyn Observer>>,
     ) -> Result<Self> {
-        let count = configured.input_count(
-            request
-                .model
-                .as_deref()
-                .or_else(|| model.id())
-                .unwrap_or_default(),
-            &request,
-        )?;
+        let count = configured.input_count(model.id().unwrap_or_default(), &request)?;
         Self::open_counted(configured, model, request, count, observer)
     }
 
@@ -157,11 +150,7 @@ impl StreamTurn {
         count: InputCount,
         observer: Option<Arc<dyn Observer>>,
     ) -> Result<Self> {
-        let model_name = request
-            .model
-            .as_deref()
-            .or_else(|| model.id())
-            .unwrap_or_default();
+        let model_name = model.id().unwrap_or_default();
         let recovery = Recovery::new(configured, model_name);
         let label: Box<str> = model_name.into();
         Ok(Self {
