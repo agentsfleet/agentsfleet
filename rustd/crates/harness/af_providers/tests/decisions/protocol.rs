@@ -30,7 +30,7 @@ async fn native_protocols_preserve_complete_questions_and_aggregate_usage() {
         .await
         .expect("native evaluation");
         let seen = server.next().await;
-        assert_native_exchange(&seen, &result);
+        assert_native_exchange(&seen, &result, api);
         assert_measurement(&measurements, expected_provider);
         assert_eq!(server.unconsumed(), 0, "one reserved evaluation sends once");
         assert!(seen.path.ends_with(if api == DecisionApi::Typesafe {
@@ -54,6 +54,11 @@ async fn openai_uses_native_named_arrays_and_retains_cache_subsets() {
         .expect("native OpenAI evaluation");
     let seen = server.next().await;
     assert_eq!(seen.path, "/v1/decisions");
+    assert_eq!(
+        seen.headers.get("typesafe-danger-zone-long-context"),
+        None,
+        "non-TypeSafe providers never receive TypeSafe-specific headers"
+    );
     assert_eq!(
         seen.body,
         json!({"model":"requested-model", "input":[{"role":"user","content":[{"type":"input_json","data":{"accepted_request":"Repair the importer","head":"head-b","checks":{"unit":"passed","integration":"pending"}}}]}],"questions":[
@@ -105,7 +110,18 @@ async fn openai_text_uses_direct_input(
     server.shutdown().await;
 }
 
-fn assert_native_exchange(seen: &fixture::Seen, result: &af_wire::decision::DecisionResult) {
+fn assert_native_exchange(
+    seen: &fixture::Seen,
+    result: &af_wire::decision::DecisionResult,
+    api: DecisionApi,
+) {
+    assert_eq!(
+        seen.headers
+            .get("typesafe-danger-zone-long-context")
+            .and_then(|value| value.to_str().ok()),
+        (api == DecisionApi::Typesafe).then_some("true"),
+        "long-context header is sent for TypeSafe only"
+    );
     assert_eq!(
         seen.body,
         json!({"model":"requested-model", "state":{"accepted_request":"Repair the importer", "head":"head-b", "checks":{"unit":"passed", "integration":"pending"}}, "questions":{

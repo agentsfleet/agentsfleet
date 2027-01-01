@@ -142,6 +142,7 @@ impl Harness<'_, '_> {
                 self.shared.mask_owned(text.to_string()),
             ));
         }
+        self.unmet_streak.reset();
         self.incorporated_input_sequence = input.sequence;
         if input.response_text.is_none() {
             tokio::select! {

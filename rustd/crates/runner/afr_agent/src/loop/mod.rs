@@ -38,7 +38,7 @@ pub(crate) struct Harness<'s, 'run> {
     /// files no longer sit on the task's head, so its end saves nothing.
     off_head: bool,
     durable_task_report: Option<af_wire::durable_task::DurableTaskReport>,
-    assessed_mark: durable_task::AssessedMark,
+    evidence_start: usize,
     unmet_streak: durable_task::UnmetStreak,
     /// Why this run ends, should its time end now: its work, or the goal check
     /// it waits for.

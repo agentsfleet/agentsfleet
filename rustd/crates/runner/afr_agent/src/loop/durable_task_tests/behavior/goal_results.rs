@@ -75,7 +75,6 @@ fn unanswered_goals() -> Vec<(DecisionEvaluation, &'static str)> {
         (unknown(DecisionUnavailableCause::Timeout), LATE),
         (status(401), KEY_REFUSED),
         (status(403), KEY_REFUSED),
-        (status(400), REQUEST_REFUSED),
         (status(404), REQUEST_REFUSED),
         (status(429), RATE_LIMITED),
         (status(529), RATE_LIMITED),

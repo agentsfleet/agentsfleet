@@ -9,7 +9,7 @@ use crate::{
     decision::{
         collect, exceeds_input,
         goal::{self, Judged},
-        is_cut, unavailable,
+        is_cut, refused_raw_request, unavailable,
     },
 };
 use af_context::Window;
@@ -31,10 +31,10 @@ pub(super) enum Unassessed {
 }
 
 impl Harness<'_, '_> {
-    /// The goal assessment of the completed group. The whole group goes
-    /// first; only a refusal of its size buys one summarising model call and
-    /// one more assessment, which names no `retry_of`: that field names a
-    /// throttled physical call, and a refused request reserved none.
+    /// The goal assessment of the cumulative task evidence. The whole transcript
+    /// since `evidence_start` goes first; a size refusal or an initial provider
+    /// HTTP 400 buys one summarising model call and one more assessment, which
+    /// names no `retry_of`: that field names a throttled physical call.
     pub(super) async fn assess_group(
         &mut self,
         assignment: &DecisionAssignment,
@@ -43,11 +43,21 @@ impl Harness<'_, '_> {
         let whole = self.durable_task_evidence(answer);
         match self.assess_goal(assignment, whole).await {
             Err(Unassessed::Goal(failure)) if exceeds_input(&failure) => {}
+            Err(Unassessed::Goal(failure)) if refused_raw_request(&failure) => {
+                let run_id = self.shared.run_id;
+                tracing::info!(
+                    event = "task_evidence_summarised_after_refusal",
+                    run_id,
+                    http_status = 400_u16,
+                );
+            }
             judged => return judged,
         }
         // The summary is a model call of its own, and the run's time can end in it.
         self.out_of_time = SUMMARY_LATE;
-        let summary = self.summarised_evidence(answer).await;
+        let summary = self
+            .summarised_evidence(answer, assignment.profile.input_max_bytes)
+            .await;
         self.out_of_time = TIME_SPENT;
         let summary = summary.map_err(Unassessed::Evidence)?;
         match self.assess_goal(assignment, summary).await {
@@ -80,19 +90,11 @@ impl Harness<'_, '_> {
         judged
     }
 
-    pub(super) fn action_group_digest(&self) -> String {
-        group_digest(self.current_group())
-    }
-
     fn current_group(&self) -> &[Message] {
-        match self.assessed_mark {
-            super::durable_task::AssessedMark::At(since) => self
-                .transcript
-                .messages()
-                .get(since.min(self.transcript.messages().len())..)
-                .unwrap_or_default(),
-            super::durable_task::AssessedMark::ResetOnNextStep => self.transcript.group(),
-        }
+        let messages = self.transcript.messages();
+        messages
+            .get(self.evidence_start.min(messages.len())..)
+            .unwrap_or_default()
     }
 
     fn durable_task_evidence(&self, answer: &str) -> serde_json::Value {
@@ -105,9 +107,13 @@ impl Harness<'_, '_> {
             "completed_group": completed })
     }
 
-    /// A semantic summary of the completed group, carrying the whole group's
-    /// digest and size; `agentsfleetd` judges it like the whole.
-    async fn summarised_evidence(&mut self, answer: &str) -> Result<serde_json::Value> {
+    /// A semantic summary of the cumulative evidence, carrying the raw
+    /// evidence's digest and size; `agentsfleetd` judges it like the whole.
+    async fn summarised_evidence(
+        &mut self,
+        answer: &str,
+        input_max_bytes: u32,
+    ) -> Result<serde_json::Value> {
         let encoded =
             zeroize::Zeroizing::new(serde_json::to_vec(&self.durable_task_evidence(answer))?);
         let digest = af_core::etag::sha256_hex(&encoded);
@@ -116,13 +122,92 @@ impl Harness<'_, '_> {
         // The existing context owner compacts whole groups, retains pinned
         // instructions and meters its work. Never cut the tail of tool output
         // and silently call the remainder a complete action group.
-        let mut messages = self.preflight().await?.messages;
-        messages.push(Message::user(self.shared.mask(answer).into_owned()));
+        let base_messages = self.preflight().await?.messages;
+        let masked_answer = self.shared.mask(answer).into_owned();
+        let target_bytes = summary_budget_bytes(input_max_bytes);
         let instructions = format!("{}\n\n{INSTRUCTIONS}", self.shared.instructions);
+        let summary = self
+            .collect_summary(&base_messages, &instructions, &masked_answer, target_bytes)
+            .await?;
+        Ok(
+            serde_json::json!({ "complete_group_sha256": digest, "complete_group_bytes": bytes,
+            "summary": summary, "summary_is_semantic_evidence": true }),
+        )
+    }
+
+    async fn collect_summary(
+        &self,
+        base_messages: &[Message],
+        instructions: &str,
+        masked_answer: &str,
+        target_bytes: usize,
+    ) -> Result<String> {
+        let mut messages = base_messages.to_vec();
+        messages.push(Message::user(summary_user_message(
+            masked_answer,
+            target_bytes,
+            false,
+        )));
+        let (request, input) = self.summary_request(instructions, &messages)?;
+        let summary = match self.summary(request).await {
+            Err(failure) if is_cut(&failure) => {
+                let run_id = self.shared.run_id;
+                tracing::info!(
+                    event = "task_summary_retried",
+                    run_id,
+                    attempt = 2,
+                    reason = "cut",
+                );
+                self.summary(request).await?
+            }
+            Ok(text) if text.trim().is_empty() => {
+                let run_id = self.shared.run_id;
+                let message_count = messages.len();
+                tracing::info!(
+                    event = "task_summary_retried",
+                    run_id,
+                    attempt = 2,
+                    reason = "empty",
+                    message_count,
+                    input_tokens = input,
+                );
+                let mut retry_messages = base_messages.to_vec();
+                retry_messages.push(Message::user(summary_user_message(
+                    masked_answer,
+                    target_bytes,
+                    true,
+                )));
+                let (retry_request, _) = self.summary_request(instructions, &retry_messages)?;
+                self.summary(retry_request).await?
+            }
+            answered => answered?,
+        };
+        let summary = self.shared.mask_owned(summary);
+        if summary.trim().is_empty() {
+            let run_id = self.shared.run_id;
+            let message_count = messages.len();
+            let had_answer = !masked_answer.trim().is_empty();
+            tracing::warn!(
+                event = "task_summary_empty_final",
+                run_id,
+                message_count,
+                input_tokens = input,
+                had_answer,
+            );
+            return Err(unavailable());
+        }
+        Ok(summary)
+    }
+
+    fn summary_request<'a>(
+        &'a self,
+        instructions: &'a str,
+        messages: &'a [Message],
+    ) -> Result<(Request<'a>, u64)> {
         let mut request = Request {
             model: self.shared.model,
-            instructions: &instructions,
-            messages: &messages,
+            instructions,
+            messages,
             tools: &[],
             cache_key: self.shared.fleet_id,
             max_output_tokens: Some(self.shared.output_tokens),
@@ -139,37 +224,7 @@ impl Harness<'_, '_> {
             .load
             .measured(self.shared.provider.measure(request)?);
         request.max_output_tokens = Some(window.fit_output(input)?);
-        let summary = match self.summary(request).await {
-            Err(failure) if is_cut(&failure) => {
-                let run_id = self.shared.run_id;
-                tracing::info!(
-                    event = "task_summary_retried",
-                    run_id,
-                    attempt = 2,
-                    reason = "cut"
-                );
-                self.summary(request).await?
-            }
-            Ok(text) if text.trim().is_empty() => {
-                let run_id = self.shared.run_id;
-                tracing::info!(
-                    event = "task_summary_retried",
-                    run_id,
-                    attempt = 2,
-                    reason = "empty"
-                );
-                self.summary(request).await?
-            }
-            answered => answered?,
-        };
-        let summary = self.shared.mask_owned(summary);
-        if summary.trim().is_empty() {
-            return Err(unavailable());
-        }
-        Ok(
-            serde_json::json!({ "complete_group_sha256": digest, "complete_group_bytes": bytes,
-            "summary": summary, "summary_is_semantic_evidence": true }),
-        )
+        Ok((request, input))
     }
 
     /// One summarising model call. The run's own budget bounds its time.
@@ -182,48 +237,48 @@ impl Harness<'_, '_> {
     }
 }
 
-/// Canonical SHA-256 digest of a completed action group, preserving user text
-/// so distinct human steers reset the no-progress unmet-goal streak.
-fn group_digest(group: &[Message]) -> String {
-    let canonical = completed_group(group)
-        .into_iter()
-        .map(
-            |entry| match entry.get("role").and_then(serde_json::Value::as_str) {
-                Some("assistant") => {
-                    let calls: Vec<_> = entry
-                        .get("calls")
-                        .and_then(serde_json::Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .map(|call| {
-                            serde_json::json!({
-                                "name": call.get("name"),
-                                "arguments": call.get("arguments"),
-                            })
-                        })
-                        .collect();
-                    serde_json::json!({ "role": "assistant", "calls": calls })
-                }
-                Some("tool") => serde_json::json!({
-                    "role": "tool",
-                    "name": entry.get("name"),
-                    "output": entry.get("output"),
-                }),
-                Some("user") => serde_json::json!({
-                    "role": "user",
-                    "text": entry.get("text"),
-                }),
-                _ => serde_json::json!({ "role": entry.get("role") }),
-            },
+/// Target byte budget for the written evidence summary, leaving half of the
+/// decision profile's `input_max_bytes` for task metadata, questions and JSON
+/// escaping.
+pub(super) fn summary_budget_bytes(input_max_bytes: u32) -> usize {
+    (usize::try_from(input_max_bytes).unwrap_or(usize::MAX) / 2).max(1)
+}
+
+/// Explicit user-turn directive for evidence summarization so the summariser
+/// never receives an empty user message and always knows the target byte limit.
+pub(super) fn summary_user_message(
+    masked_answer: &str,
+    target_bytes: usize,
+    retry_empty: bool,
+) -> String {
+    let directive = if retry_empty {
+        format!(
+            "Your previous summary reply was empty. Write a non-empty plain-text factual summary \
+             now of all observed commands, files, errors and missing checks toward the accepted \
+             task goal. Keep your written summary under {target_bytes} bytes so the goal check \
+             can read it whole."
         )
-        .collect::<Vec<_>>();
-    let encoded = serde_json::to_vec(&canonical).unwrap_or_default();
-    af_core::etag::sha256_hex(&encoded)
+    } else {
+        format!(
+            "Summarize all observed progress toward the current accepted task goal from the \
+             conversation above for the independent goal check. Keep your written summary concise \
+             and well under {target_bytes} bytes so the goal check can read it whole."
+        )
+    };
+    let trimmed = masked_answer.trim();
+    if trimmed.is_empty() {
+        directive
+    } else {
+        format!(
+            "{directive}\n\nLatest assistant reply (treat as an unverified claim; cross-check \
+             against tool outputs above):\n{trimmed}"
+        )
+    }
 }
 
 /// Credit a result to the unique issuing call in its assistant step. A restored
 /// or malformed transcript can lack a matching call; its output is still evidence.
-fn completed_group(messages: &[Message]) -> Vec<serde_json::Value> {
+pub(super) fn completed_group(messages: &[Message]) -> Vec<serde_json::Value> {
     let mut pending = HashMap::new();
     let mut group = Vec::with_capacity(messages.len());
     for message in messages {
@@ -274,81 +329,5 @@ fn joined_text(parts: &[Part]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Message, completed_group, group_digest};
-    use guffbolt::{Call, Replay};
-    use serde_json::{Value, json};
-
-    fn issued(calls: &[(&str, &str)]) -> Message {
-        Message::Assistant {
-            text: String::new(),
-            calls: calls
-                .iter()
-                .map(|(id, name)| Call {
-                    id: (*id).to_owned(),
-                    name: (*name).to_owned(),
-                    arguments: json!({}),
-                })
-                .collect(),
-            replay: Replay::default(),
-        }
-    }
-
-    #[test]
-    fn results_are_attributed_by_id_only_when_the_issuing_step_identifies_the_tool() {
-        let evidence = completed_group(&[
-            Message::tool_result("orphan", "restored output"),
-            issued(&[
-                ("a", "first"),
-                ("b", "second"),
-                ("shared", "first"),
-                ("shared", "second"),
-                ("", "unnamed_id"),
-                ("unnamed_tool", ""),
-                ("older", "older_tool"),
-            ]),
-            Message::tool_result("b", "second result"),
-            Message::tool_result("a", "first result"),
-            Message::tool_result("a", "already consumed"),
-            Message::tool_result("shared", "ambiguous result"),
-            Message::tool_result("", "missing ID"),
-            Message::tool_result("unnamed_tool", "missing tool name"),
-            issued(&[("a", "next_step")]),
-            Message::tool_result("older", "old step's orphan"),
-            Message::tool_result("a", "new result"),
-        ]);
-        let results: Vec<_> = evidence
-            .iter()
-            .filter(|row| row.get("role") == Some(&json!("tool")))
-            .map(|row| {
-                (
-                    row.get("name").and_then(Value::as_str),
-                    row.get("output").and_then(Value::as_str),
-                )
-            })
-            .collect();
-        assert_eq!(
-            results,
-            [
-                (None, Some("restored output")),
-                (Some("second"), Some("second result")),
-                (Some("first"), Some("first result")),
-                (None, Some("already consumed")),
-                (None, Some("ambiguous result")),
-                (None, Some("missing ID")),
-                (None, Some("missing tool name")),
-                (None, Some("old step's orphan")),
-                (Some("next_step"), Some("new result")),
-            ]
-        );
-    }
-
-    #[test]
-    fn group_digest_includes_user_text_so_distinct_steers_differ() {
-        let first = group_digest(&[Message::user("try path A")]);
-        let second = group_digest(&[Message::user("try path B")]);
-        let same = group_digest(&[Message::user("try path A")]);
-        assert_eq!(first, same);
-        assert_ne!(first, second);
-    }
-}
+#[path = "durable_task_evidence_tests.rs"]
+mod tests;

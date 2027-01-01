@@ -179,3 +179,95 @@ async fn a_summary_after_a_refused_length_asks_for_no_more_than_fits() -> crate:
     assert!(corrected < plain, "{asked:?}");
     Ok(())
 }
+
+fn provider_400() -> DecisionEvaluation {
+    DecisionEvaluation {
+        call_id: PENDING.to_owned(),
+        state: DecisionCallState::Unknown,
+        recorded: None,
+        failure: Some(DecisionReceipt::Unknown {
+            cause: DecisionUnavailableCause::ProviderStatus {
+                status: 400,
+                retry_delay: DecisionRetryDelay::Unspecified,
+            },
+        }),
+    }
+}
+
+// Value: protects=dense raw evidence rejected by the decision provider with
+// HTTP 400 recovers via semantic summarisation instead of hard-stopping;
+// fails_when=only 413 PAYLOAD_TOO_LARGE triggers summarisation; seam=raw 400
+// receipt through assess_group into summarised_evidence.
+#[tokio::test]
+async fn raw_provider_400_falls_back_to_summary_and_succeeds() -> crate::Result<()> {
+    let capture = af_core::test_util::trace::Capture::install();
+    let script = Script::new([
+        vec![say("Completed checks."), ended(false)],
+        vec![say(SUMMARY), ended(false)],
+    ]);
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let this_run = assigned_run(&[], 65_536);
+    let native = goals([provider_400(), evaluation("DONE", Some(1.0), 1.0)]);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Complete);
+    let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests
+            .get(1)
+            .and_then(|req| req.evidence.get("summary_is_semantic_evidence")),
+        Some(&serde_json::json!(true))
+    );
+    let sent = script.sent();
+    assert_eq!(sent.len(), 2);
+    let prompt_text = format!("{:?}", sent.get(1).and_then(|req| req.messages.last()));
+    assert!(
+        prompt_text.contains("12288 bytes"),
+        "summary prompt must tell the model the derived byte budget: {prompt_text}"
+    );
+    assert!(capture.events().iter().any(|ev| {
+        ev.field("event") == Some("task_evidence_summarised_after_refusal")
+            && ev.field("http_status") == Some("400")
+    }));
+    Ok(())
+}
+
+// Value: protects=a persistent HTTP 400 even on the compact summary fails
+// closed with REQUEST_REFUSED instead of looping; fails_when=a second 400
+// retries again or hides the refusal reason; seam=assess_group second check.
+#[tokio::test]
+async fn summarised_provider_400_fails_closed_as_request_refused() -> crate::Result<()> {
+    let script = Script::new([
+        vec![say("Completed checks."), ended(false)],
+        vec![say(SUMMARY), ended(false)],
+    ]);
+    let engine = super::super::super::tests::engine(vec![], &script);
+    let this_run = assigned_run(&[], 65_536);
+    let native = goals([provider_400(), provider_400()]);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    assert!(output.task.is_none());
+    assert_eq!(
+        output.result.outcome,
+        stop_causes::failed(
+            "we could not check whether the goal is met, because the check's model provider refused the request"
+        )
+    );
+    assert_eq!(
+        native
+            .requests
+            .lock()
+            .expect("fixture mutex is unpoisoned")
+            .len(),
+        2
+    );
+    Ok(())
+}

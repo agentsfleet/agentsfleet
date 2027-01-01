@@ -4,9 +4,13 @@ use std::time::Duration;
 
 use crate::transport::REPLY_MAX_BYTES;
 use af_crypto::secret::SecretString;
-use af_wire::decision::{DecisionProfile, DecisionRequest, DecisionResult};
+use af_wire::decision::{DecisionApi, DecisionProfile, DecisionRequest, DecisionResult};
 use futures_util::{TryStreamExt as _, future::BoxFuture};
 use garde::Valid;
+
+/// Opts `TypeSafe` System One calls into its documented 262k per-request and
+/// per-question context window (`https://docs.typesafe.ai/models.md#long-context`).
+const TYPESAFE_LONG_CONTEXT_HEADER: &str = "TypeSafe-Danger-Zone-Long-Context";
 
 use super::{DecisionEvaluator, document, preflight, wire};
 use crate::{
@@ -111,19 +115,23 @@ impl DecisionClient {
         let body = wire::encode(profile, request)?;
         // Validate the final header once. A builder refusal is known not to
         // have dispatched, and creates no validation-only secret buffer.
-        let outbound = self
+        let builder = self
             .client
             .post(endpoint)
             .bearer_auth(credential.expose())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .timeout(self.physical)
-            .body(body)
-            .build()
-            .map_err(|source| {
-                Error::from(ErrorKind::DecisionBuild {
-                    source: source.without_url(),
-                })
-            })?;
+            .body(body);
+        let builder = if profile.api == DecisionApi::Typesafe {
+            builder.header(TYPESAFE_LONG_CONTEXT_HEADER, "true")
+        } else {
+            builder
+        };
+        let outbound = builder.build().map_err(|source| {
+            Error::from(ErrorKind::DecisionBuild {
+                source: source.without_url(),
+            })
+        })?;
         let response = self.client.execute(outbound).await.map_err(|source| {
             if af_egress::blocked_address(&source) {
                 Error::from(ErrorKind::BlockedEndpoint)

@@ -2,13 +2,14 @@ export const DECISION_PROVIDER = "typesafe";
 export const DECISION_MODEL = "jev-latest";
 const DECISION_DOCS = "https://docs.typesafe.ai/api/system-one.md";
 const DECISION_VERIFIED_AT = "2026-11-16T10:30:00.000Z";
-// TypeSafe reads 32k tokens of evidence and one question by default
-// (https://docs.typesafe.ai/models.md#context-length, read Dec 25, 2026).
-// Four bytes a token is guffbolt-ai's own estimate too (`BYTES_PER_TOKEN`).
-const DECISION_LIMITS = "https://docs.typesafe.ai/models.md";
-const DECISION_LIMITS_VERIFIED_AT = "2026-12-25T05:00:00.000Z";
-const DECISION_CONTEXT_TOKENS = 32_000;
-const BYTES_PER_TOKEN = 4;
+// TypeSafe reads 262k tokens per request and per question with the long-context
+// header (https://docs.typesafe.ai/models.md#long-context, verified Jan 1, 2027).
+// Structured JSON and log evidence tokenizes around two bytes per token, so the
+// local byte guard budgets half of four bytes per token (Indy, Jan 1, 2027).
+const DECISION_LIMITS = "https://docs.typesafe.ai/models.md#long-context";
+const DECISION_LIMITS_VERIFIED_AT = "2027-01-01T05:30:00.000Z";
+const DECISION_CONTEXT_TOKENS = 262_000;
+const BYTES_PER_TOKEN = 2;
 
 /** A decision-only catalogue entry: no chat inference, one TypeSafe profile. */
 export function decisionModel() {
@@ -20,7 +21,7 @@ export function decisionModel() {
     decision: {
       enabled: true,
       profile: {
-        revision: "acceptance-32k", api: DECISION_PROVIDER, endpoint: "https://api.typesafe.ai/v1/systemone",
+        revision: "acceptance-262k", api: DECISION_PROVIDER, endpoint: "https://api.typesafe.ai/v1/systemone",
         capabilities: { noul: true, choice: true, score: true }, input_max_bytes: DECISION_CONTEXT_TOKENS * BYTES_PER_TOKEN,
         goal: { questions_revision: "dt-goal-v1", statement_min_bps: 9500,
           continue_action: { probability_bps: 8000, confidence_bps: 7000 }, wait: { probability_bps: 8500, confidence_bps: 7500 } },
