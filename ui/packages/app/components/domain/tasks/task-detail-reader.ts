@@ -8,43 +8,52 @@ type Read = {task: DurableTaskReference; attempt: number};
 const READERS = 3;
 
 /** A dropped detail can recover while unrelated tasks are still loading. */
-export function loadDurableTaskDetails(workspace: string, fleet: string, tasks: readonly DurableTaskReference[], signal: AbortSignal, observe: Observer): Promise<void> {
-  const finished = Promise.withResolvers<void>();
+export function loadDurableTaskDetails(workspace: string, fleet: string, tasks: readonly DurableTaskReference[], parent: AbortSignal, observe: Observer): Promise<void> {
+  if (parent.aborted) return Promise.resolve();
+  const controller = new AbortController();
+  const {signal} = controller;
+  const cancel = () => controller.abort();
+  parent.addEventListener("abort", cancel, {once: true});
   const unread = tasks.values();
   const due = new Set<Read>();
   let lastWasRetry = false;
   let active = 0;
   let waiting = 0;
 
-  function dispatch() {
-    while (!signal.aborted && active < READERS) {
-      // Alternate when both queues have work so an outage cannot starve new reads.
-      const fresh = lastWasRetry || !due.size ? unread.next().value : undefined;
-      const next = fresh ? {task: fresh, attempt: 0} : due.values().next().value;
-      if (!next) break;
-      lastWasRetry = due.delete(next);
-      active++;
-      void read(next).catch(finished.reject);
+  return new Promise<void>((resolve, reject) => {
+    function dispatch() {
+      while (!signal.aborted && active < READERS) {
+        // Alternate when both queues have work so an outage cannot starve new reads.
+        const fresh = lastWasRetry || !due.size ? unread.next().value : undefined;
+        const next = fresh ? {task: fresh, attempt: 0} : due.values().next().value;
+        if (!next) break;
+        lastWasRetry = due.delete(next);
+        active++;
+        void read(next);
+      }
+      if (!active && !waiting) resolve();
     }
-    if (!active && !waiting) finished.resolve();
-  }
 
-  async function read({task, attempt}: Read) {
-    const result = owned(task, await readDurableTask(workspace, fleet, task.id, signal));
-    active--;
-    if (!signal.aborted) observe(task, result);
-    if (!signal.aborted && retryableDurableTaskRead(result)) {
-      waiting++;
-      dispatch();
-      await waitForDurableTaskRetry(signal, attempt);
-      waiting--;
-      due.add({task, attempt: attempt + 1});
+    async function read({task, attempt}: Read) {
+      try {
+        const result = owned(task, await readDurableTask(workspace, fleet, task.id, signal));
+        active--;
+        if (!signal.aborted) observe(task, result);
+        if (!signal.aborted && retryableDurableTaskRead(result)) {
+          waiting++;
+          dispatch();
+          await waitForDurableTaskRetry(signal, attempt);
+          waiting--;
+          due.add({task, attempt: attempt + 1});
+        }
+        dispatch();
+      } catch (cause) {
+        cancel();
+        reject(cause);
+      }
     }
     dispatch();
-  }
-
-  dispatch();
-  return finished.promise;
+  }).finally(() => parent.removeEventListener("abort", cancel));
 }
 
 function owned(task: DurableTaskReference, result: DurableTaskRead<DurableTaskDetail>): DurableTaskRead<DurableTaskDetail> {

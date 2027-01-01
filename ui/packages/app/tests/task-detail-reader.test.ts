@@ -82,6 +82,27 @@ it("lets a retry run while another parallel read remains unanswered", async () =
   expect(observe).toHaveBeenCalledTimes(2);
 });
 
+it("stops queued work and pending retries when the detail observer throws", async () => {
+  vi.useFakeTimers();
+  const network = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, {status: 503}))
+    .mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return new Response(null, {status: 404});
+    });
+  vi.stubGlobal("fetch", network);
+  const failure = new Error("Observer failed");
+  const observe = vi.fn().mockImplementationOnce(() => {}).mockImplementation(() => {throw failure;});
+  const controller = new AbortController();
+  const refs = largeFleet().map(currentDurableTaskRef);
+  const failed = expect(loadDurableTaskDetails("workspace", "fleet", refs, controller.signal, observe)).rejects.toBe(failure);
+  await vi.runAllTimersAsync();
+  await failed;
+  expect(controller.signal.aborted).toBe(false);
+  expect(network).toHaveBeenCalledTimes(4);
+  expect(observe).toHaveBeenCalledTimes(2);
+  for (const [, init] of network.mock.calls) expect(init?.signal?.aborted).toBe(true);
+});
+
 it("bounds requests, shares each requested identity once, and aborts remaining work", async () => {
   const tasks = [...DURABLE_TASK_IDS.map(id => summary(id)), summary("019a42b0-0000-7000-8000-000000000126")];
   const requests = tasks.map(() => Promise.withResolvers<Response>());
