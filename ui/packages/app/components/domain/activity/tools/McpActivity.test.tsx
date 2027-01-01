@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { isMcpActivity, McpActivity } from "./McpActivity";
 
 vi.mock("./use-tool-call-read", () => ({useToolCallRead: vi.fn()}));
+afterEach(cleanup);
 
 it("shows named discoveries, and says which one it hides instead of dropping it", () => {
   const view = render(<McpActivity name="tool_search" args={{query:"issues"}} outcome={{
@@ -40,6 +41,23 @@ it("counts the tools a search found past the ones it kept, and reads them all on
   view.rerender(search({outputHead: lines.slice(-3).join("\n"), outputLineCount: 3}));
   expect(view.container.textContent).not.toMatch(/more/i);
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("can read a tool description cut within one line without exposing credentials", async () => {
+  const { FleetScopeProvider } = await import("../../conversation/stream/FleetScope");
+  const { useToolCallRead } = await import("./use-tool-call-read");
+  const output = "mcp__jira__find: " + "x".repeat(2300) + " Important ending\nAuthorization: private\nThese tools are offered from your next step.";
+  const read = vi.mocked(useToolCallRead);
+  read.mockReturnValue({kind: "full", call: {args: undefined, argsTruncated: false, changes: [], outputTruncated: false, output}});
+  const view = render(<FleetScopeProvider workspaceId="workspace" fleetId="fleet">
+    <McpActivity name="tool_search" turnId="turn" settled outcome={{callId: "call", outputHead: output.slice(0, 1021) + "…",
+      outputTail: "…" + output.slice(-1021), outputLineCount: 3}} /></FleetScopeProvider>);
+  expect(read).not.toHaveBeenCalled();
+  expect(view.container.textContent).not.toContain("Important ending");
+  fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+  expect(view.container.textContent).toContain("Important ending");
+  expect(view.container.textContent).not.toContain("private");
+  expect(read).toHaveBeenCalledExactlyOnceWith({workspaceId: "workspace", fleetId: "fleet"}, "turn", "call");
 });
 
 it("formats a namespaced call and names what it hides in structured and text output", () => {

@@ -7,15 +7,15 @@ import { CELL_STATE, moreLinesLabel, outputPreview } from "./copy/tool-call-copy
 import { sessionReceipt } from "./presentation/tool-receipts";
 
 /** Recorded results drive the upstream terminal; a missing exit code stays missing. */
-export function FleetCommandResult({command, outcome, state, fullOutput, toggleOutput}: {
-  command: string; outcome: ToolResult | undefined; state: CellState;
+export function FleetCommandResult({command, inputClipped, outcome, state, fullOutput, toggleOutput}: {
+  command: string; inputClipped: boolean; outcome: ToolResult | undefined; state: CellState;
   fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
 }) {
   const session = state === CELL_STATE.SETTLED ? sessionReceipt(outcome) : undefined;
   const output = session?.output ?? outcome;
   const preview = outputPreview(output?.outputHead, output?.outputLineCount, output?.status, output?.outputTail);
   const expanded = !!fullOutput;
-  const canToggle = toggleOutput && (expanded || preview.hiddenLines > 0 || preview.cut);
+  const canToggle = toggleOutput && (expanded || inputClipped || preview.hiddenLines > 0 || preview.cut);
   return <div className="space-y-xs" aria-label="Command result">
     <TerminalBlock command={command} lines={preview.rows}
       done={state !== CELL_STATE.RUNNING} outcome={state === CELL_STATE.SETTLED ? "unconfirmed" : state === CELL_STATE.RUNNING ? undefined : state}

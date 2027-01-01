@@ -28,6 +28,13 @@ export function isClipped(text: string): boolean {
   return text.endsWith(CLIP_MARK);
 }
 
+/** A required input can be omitted entirely, or clipped inside a nested edit. */
+export function incompleteInput(value: JsonValue | undefined): boolean {
+  if (value === undefined) return true;
+  if (typeof value === "string") return isClipped(value);
+  return value !== null && typeof value === "object" && Object.values(value).some(incompleteInput);
+}
+
 /** A sandbox path as the operator reads it: relative to the workspace. */
 export function workspacePath(path: string): string {
   return path.startsWith(WORKSPACE_ROOT) ? path.slice(WORKSPACE_ROOT.length) : path;

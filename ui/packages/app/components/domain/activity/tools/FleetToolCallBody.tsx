@@ -26,13 +26,13 @@ export function ToolPreviewCopy({preview}: {preview: Preview}) {
 }
 
 /** Only the recorded result belongs under Output or Error. */
-export function ToolCallBody({preview, fullOutput, toggleOutput}: {
-  preview: Preview; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
+export function ToolCallBody({preview, inputClipped, fullOutput, toggleOutput}: {
+  preview: Preview; inputClipped: boolean; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
 }) {
   const expanded = !!fullOutput;
   return <div className="flex min-w-0 flex-col gap-xs">
     {expanded ? fullOutput : <OutputPreview preview={preview} />}
-    {toggleOutput && (expanded || preview.hiddenLines > 0 || preview.cut)
+    {toggleOutput && (expanded || inputClipped || preview.hiddenLines > 0 || preview.cut)
       ? <InlineOutputToggle expanded={expanded} onToggle={toggleOutput} /> : null}
   </div>;
 }

@@ -19,7 +19,7 @@ import { subagentOutput } from "./SubagentOutput";
 import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
-import { isClipped, stringArg } from "./presentation/tool-call-text";
+import { incompleteInput, isClipped, stringArg } from "./presentation/tool-call-text";
 
 type ToolDetailsProps = {
   card: ToolCopy; kind: ActivityKind; name: string; args: ToolArgs | undefined; argsText: string | undefined; outcome: ToolResult | undefined;
@@ -63,7 +63,7 @@ function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggle
     copy = compact || fullOutput ? null : <ToolPreviewCopy preview={preview} />;
     body = compact ? <CompactToolResult name={name} preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} />
       : <><h4 className="sr-only">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
-      <ToolCallBody preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
+      <ToolCallBody preview={preview} inputClipped={kind === "write" && incompleteInput(args)} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
   }
   const footer = showOutcome || http || exit !== undefined ? <span className={cn("inline-flex items-center gap-sm", showOutcome && status.tone)} data-command-outcome="">
     {session?.status === "running" ? <span>Process running when recorded · session {session.id}</span> : showOutcome ? <>{status.icon}<span>{status.label}</span>{" "}
