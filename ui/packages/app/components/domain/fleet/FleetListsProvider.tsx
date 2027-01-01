@@ -273,14 +273,16 @@ function dropRow(removal: Removal, left: Schedule | null, lists: Setters): void 
 /** A router refresh replaces the first page. A manual reload starts a fresh walk. */
 function useScheduleList(workspace: string, fleet: string, seed: FleetListSeed["schedules"], revision: number) {
   const [schedules, load, update] = useFleetList(seed && "items" in seed ? undefined : seed);
+  const reloaded = useRef<{revision: number; seed?: FleetListSeed["schedules"]}>({revision});
   useEffect(() => {
-    if (revision === 0 && seed && !("items" in seed)) {
-      update(current => current.kind === "ready" && current.items === seed ? current : {kind: "ready", items: seed});
+    if (revision !== reloaded.current.revision) reloaded.current = {revision, seed};
+    const page = seed === reloaded.current.seed ? undefined : seed;
+    if (page && !("items" in page)) {
+      update(current => current.kind === "ready" && current.items === page ? current : {kind: "ready", items: page});
       return;
     }
     const controller = new AbortController();
-    const first = revision === 0 && seed && "items" in seed ? seed : undefined;
-    void load(readSchedules(workspace, fleet, controller.signal, first), controller.signal);
+    void load(readSchedules(workspace, fleet, controller.signal, page), controller.signal);
     return () => controller.abort();
   }, [workspace, fleet, seed, revision, load, update]);
   return [schedules, update] as const;

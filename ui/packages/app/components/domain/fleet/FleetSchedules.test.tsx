@@ -1,5 +1,5 @@
 import { BASE, calls, detail, lists, serve } from "@/tests/helpers/fleet-lists-fixture";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { FLEET_ID, SCHEDULE, WORKSPACE, pageOf, response } from "@/tests/helpers/fleet-fixtures";
@@ -50,8 +50,7 @@ it("discards an old continuation when a router refresh replaces the same fleetâ€
   let signal: AbortSignal | null | undefined;
   serve("GET", nextPage, init => {signal = init.signal; return pending.promise;});
   const view = openFleet();
-  await act(async () => {});
-  expect(signal?.aborted).toBe(false);
+  await waitFor(() => expect(signal?.aborted).toBe(false));
   view.rerender(<TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
     <FleetHeaderStatus workspaceId={WORKSPACE} fleetId={FLEET_ID} initial={0} schedules={detail.schedules} />
     <FleetListSections />
@@ -62,4 +61,22 @@ it("discards an old continuation when a router refresh replaces the same fleetâ€
   expect(screen.getByText(SCHEDULE.description)).toBeTruthy();
   expect(screen.queryByText("Paused timer")).toBeNull();
   expect(calls.filter(call => call.path.includes("/schedules"))).toHaveLength(1);
+});
+
+it("accepts new server schedules even after an earlier retry", async () => {
+  lists();
+  serve("GET", nextPage, () => response({}, 503));
+  const view = openFleet();
+  fireEvent.click(await screen.findByText("Wake-ups unavailable"));
+  fireEvent.click(screen.getByRole("button", {name: "Try again"}));
+  expect(await screen.findByText(SCHEDULE.description)).toBeTruthy();
+  serve("GET", `${BASE}/schedules`, () => response({}, 503));
+  view.rerender(<TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{...detail, schedules: first.items}}>
+    <FleetHeaderStatus workspaceId={WORKSPACE} fleetId={FLEET_ID} initial={0} schedules={first.items} />
+    <FleetListSections />
+  </FleetListsProvider></TooltipProvider>);
+  expect(await screen.findByText("Paused timer")).toBeTruthy();
+  expect(screen.queryByText("Scheduled")).toBeNull();
+  expect(screen.queryByText(SCHEDULE.description)).toBeNull();
+  expect(calls.filter(call => call.path.includes("/schedules")).map(call => call.path)).toEqual([nextPage, `${BASE}/schedules`]);
 });
