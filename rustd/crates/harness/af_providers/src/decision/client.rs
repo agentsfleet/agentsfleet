@@ -4,9 +4,13 @@ use std::time::Duration;
 
 use crate::transport::REPLY_MAX_BYTES;
 use af_crypto::secret::SecretString;
-use af_wire::decision::{DecisionProfile, DecisionRequest, DecisionResult};
+use af_wire::decision::{DecisionApi, DecisionProfile, DecisionRequest, DecisionResult};
 use futures_util::{TryStreamExt as _, future::BoxFuture};
 use garde::Valid;
+
+/// Opts `TypeSafe` System One calls into its documented 262k per-request and
+/// per-question context window (`https://docs.typesafe.ai/models.md#long-context`).
+const TYPESAFE_LONG_CONTEXT_HEADER: &str = "TypeSafe-Danger-Zone-Long-Context";
 
 use super::{DecisionEvaluator, document, preflight, wire};
 use crate::{
@@ -42,12 +46,29 @@ impl DecisionTimeouts {
 /// One frozen decision profile and its credential, over pooled guarded HTTP.
 pub struct DecisionClient {
     client: reqwest::Client,
-    profile: Valid<DecisionProfile>,
+    pub(super) profile: Valid<DecisionProfile>,
     credential: SecretString,
     physical: Duration,
 }
 
 impl DecisionClient {
+    /// Build the guarded HTTP client shared across pooled decision calls.
+    ///
+    /// # Errors
+    /// Preserves a client-construction failure without printing credentials.
+    pub fn guarded_http(connect: Duration) -> Result<reqwest::Client> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "runner HTTP construction always passes through the shared DNS/redirect guard"
+        )]
+        af_egress::guarded(reqwest::Client::builder())
+            .https_only(true)
+            .connect_timeout(connect)
+            .retry(reqwest::retry::never())
+            .build()
+            .map_err(raise::client)
+    }
+
     /// Construct the same guarded transport used by the runner's coding client,
     /// bounded by `timeouts`.
     ///
@@ -58,16 +79,7 @@ impl DecisionClient {
         credential: SecretString,
         timeouts: DecisionTimeouts,
     ) -> Result<Self> {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "runner HTTP construction always passes through the shared DNS/redirect guard"
-        )]
-        let client = af_egress::guarded(reqwest::Client::builder())
-            .https_only(true)
-            .connect_timeout(timeouts.connect)
-            .retry(reqwest::retry::never())
-            .build()
-            .map_err(raise::client)?;
+        let client = Self::guarded_http(timeouts.connect)?;
         Ok(Self::with_client(client, profile, credential).with_physical(timeouts.physical))
     }
 
@@ -95,13 +107,9 @@ impl DecisionClient {
         }
     }
 
-    pub(super) async fn send(
-        &self,
-        profile: &Valid<DecisionProfile>,
-        request: &Valid<DecisionRequest>,
-        credential: &SecretString,
-    ) -> Result<DecisionResult> {
-        if credential.is_empty() {
+    pub(super) async fn send(&self, request: &Valid<DecisionRequest>) -> Result<DecisionResult> {
+        let profile = &self.profile;
+        if self.credential.is_empty() {
             return Err(ErrorKind::DecisionPreflight {
                 reason: "the decision provider credential is missing",
             }
@@ -111,19 +119,23 @@ impl DecisionClient {
         let body = wire::encode(profile, request)?;
         // Validate the final header once. A builder refusal is known not to
         // have dispatched, and creates no validation-only secret buffer.
-        let outbound = self
+        let builder = self
             .client
             .post(endpoint)
-            .bearer_auth(credential.expose())
+            .bearer_auth(self.credential.expose())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .timeout(self.physical)
-            .body(body)
-            .build()
-            .map_err(|source| {
-                Error::from(ErrorKind::DecisionBuild {
-                    source: source.without_url(),
-                })
-            })?;
+            .body(body);
+        let builder = if profile.api == DecisionApi::Typesafe {
+            builder.header(TYPESAFE_LONG_CONTEXT_HEADER, "true")
+        } else {
+            builder
+        };
+        let outbound = builder.build().map_err(|source| {
+            Error::from(ErrorKind::DecisionBuild {
+                source: source.without_url(),
+            })
+        })?;
         let response = self.client.execute(outbound).await.map_err(|source| {
             if af_egress::blocked_address(&source) {
                 Error::from(ErrorKind::BlockedEndpoint)
@@ -161,26 +173,18 @@ impl DecisionEvaluator for DecisionClient {
         &'a self,
         request: &'a Valid<DecisionRequest>,
     ) -> BoxFuture<'a, Result<DecisionResult>> {
-        Box::pin(super::observe::evaluate(
-            self,
-            &self.profile,
-            request,
-            &self.credential,
-        ))
+        Box::pin(super::observe::evaluate(self, request))
     }
 }
 
 async fn read(response: reqwest::Response) -> Result<Vec<u8>> {
-    if response
-        .content_length()
-        .is_some_and(|size| size > u64::try_from(REPLY_MAX_BYTES).unwrap_or(u64::MAX))
-    {
-        return Err(ErrorKind::DecisionOversize.into());
-    }
-    let capacity = response
-        .content_length()
-        .and_then(|size| usize::try_from(size).ok())
-        .map_or(0, |size| size.min(REPLY_MAX_BYTES));
+    let capacity = match response.content_length() {
+        Some(size) if size > u64::try_from(REPLY_MAX_BYTES).unwrap_or(u64::MAX) => {
+            return Err(ErrorKind::DecisionOversize.into());
+        }
+        Some(size) => usize::try_from(size).unwrap_or(0),
+        None => 0,
+    };
     let mut bytes = Vec::with_capacity(capacity);
     let mut body = response.bytes_stream();
     while let Some(chunk) = body

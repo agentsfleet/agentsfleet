@@ -44,7 +44,7 @@ pub fn estimate(request: Request<'_>) -> Result<u64> {
             Ok(())
         }
     }
-    let body = without_media_bytes(&super::request::canonical(&request)?);
+    let body = super::request::canonical_for_measure(&request)?;
     let mut counter = ByteCounter(0);
     serde_json::to_writer(&mut counter, &body).map_err(crate::Error::unreadable)?;
     let _flushed = std::io::Write::flush(&mut counter);
@@ -155,6 +155,15 @@ impl Route {
     /// # Errors
     /// The selected wire cannot encode the request.
     pub(crate) fn measure_input(&self, model: &str, request: &CompletionRequest) -> Result<u64> {
+        let body = self.input_bytes(model, without_media_bytes(request))?;
+        Ok(widen(body.len().div_ceil(BYTES_PER_TOKEN)))
+    }
+
+    /// Estimate a request already built with [`PROBE_BASE64`] media placeholders.
+    ///
+    /// # Errors
+    /// The selected wire cannot encode the request.
+    pub(crate) fn measure_probed(&self, model: &str, request: CompletionRequest) -> Result<u64> {
         let body = self.input_bytes(model, request)?;
         Ok(widen(body.len().div_ceil(BYTES_PER_TOKEN)))
     }
@@ -162,8 +171,7 @@ impl Route {
     /// The body as sent, carrying the model's whole output allowance: the
     /// allowance written later is never larger, so its field never encodes
     /// longer than the one measured here.
-    fn input_bytes(&self, model: &str, request: &CompletionRequest) -> Result<Vec<u8>> {
-        let mut request = without_media_bytes(request);
+    fn input_bytes(&self, model: &str, mut request: CompletionRequest) -> Result<Vec<u8>> {
         request.max_tokens = Some(u64::from(self.max_output_tokens()));
         let encoded = self.encode_stream(model, request)?;
         Ok(super::json::json_request(encoded.request)?.into_body())
@@ -239,6 +247,46 @@ mod tests {
             single_attempt: false,
         };
         assert_eq!(estimate(req(&tiny))?, estimate(req(&huge))?);
+        assert_eq!(
+            without_media_bytes(&crate::wire::request::canonical(&req(&huge))?),
+            crate::wire::request::canonical_for_measure(&req(&huge))?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn measure_probed_matches_measure_input_for_large_inline_media() -> Result<()> {
+        let messages = [Message::user_parts(vec![
+            Part::text("describe"),
+            Part::media(Media::new(
+                MediaType::Png,
+                Bytes::from(vec![0x89; 256 * 1024]),
+            )),
+        ])];
+        let request = Request {
+            model: "claude-sonnet-4-6",
+            instructions: "Answer briefly.",
+            messages: &messages,
+            tools: &[],
+            cache_key: "",
+            max_output_tokens: None,
+            reasoning_effort: None,
+            single_attempt: false,
+        };
+        let route = Route::new(
+            crate::wire::Api::Messages,
+            "https://api.anthropic.com",
+            None,
+            4_096,
+            200_000,
+        )?;
+        let full = crate::wire::request::request(&route, crate::Inputs::ALL, &request)?;
+        let probed =
+            crate::wire::request::request_for_measure(&route, crate::Inputs::ALL, &request)?;
+        assert_eq!(
+            route.measure_input("claude-sonnet-4-6", &full)?,
+            route.measure_probed("claude-sonnet-4-6", probed)?,
+        );
         Ok(())
     }
 

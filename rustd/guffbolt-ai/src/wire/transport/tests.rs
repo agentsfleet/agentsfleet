@@ -28,8 +28,8 @@ fn transport(chunks: Vec<Result<Bytes, SendError>>) -> HttpTransport {
     HttpTransport::new(Arc::new(Physical(Mutex::new(Some(body))))).with_bound(Some(REPLY_MAX_BYTES))
 }
 
-fn request() -> Request<Bytes> {
-    Request::new(Bytes::new())
+fn request() -> Request<RequestBody> {
+    Request::new(RequestBody::Bytes(Bytes::new()))
 }
 
 fn oversized(error: &rig_http::Error) -> bool {
@@ -42,7 +42,7 @@ fn oversized(error: &rig_http::Error) -> bool {
 #[tokio::test]
 async fn response_headers_arrive_without_collecting_the_body() {
     let transport = transport(vec![Ok(Bytes::from_static(b"private body"))]);
-    let mut response = transport.send_streaming(request()).await.unwrap();
+    let mut response = transport.send(request()).await.unwrap();
     assert_eq!(response.status(), 429);
     assert_eq!(
         response.headers().get(http::header::RETRY_AFTER).unwrap(),
@@ -59,7 +59,10 @@ async fn response_headers_arrive_without_collecting_the_body() {
 async fn exact_wire_limit_is_accepted_by_the_buffered_sdk_seam() {
     let transport = transport(vec![Ok(Bytes::from(vec![b'x'; REPLY_MAX_BYTES]))]);
     let response = transport.send(request()).await.unwrap();
-    assert_eq!(response.into_body().await.unwrap().len(), REPLY_MAX_BYTES);
+    assert_eq!(
+        response.into_body().read_all().await.unwrap().len(),
+        REPLY_MAX_BYTES
+    );
 }
 
 #[tokio::test]
@@ -69,11 +72,7 @@ async fn the_first_byte_past_the_limit_ends_the_stream_with_the_shared_error() {
         Ok(Bytes::from_static(b"x")),
         Ok(Bytes::from_static(b"never published")),
     ]);
-    let mut response = transport
-        .send_streaming(request())
-        .await
-        .unwrap()
-        .into_body();
+    let mut response = transport.send(request()).await.unwrap().into_body();
     assert_eq!(
         response.next().await.unwrap().unwrap().len(),
         REPLY_MAX_BYTES
@@ -90,7 +89,9 @@ async fn the_first_byte_past_the_limit_ends_the_stream_with_the_shared_error() {
 async fn buffered_and_streaming_sdk_seams_enforce_the_same_limit() {
     let transport = transport(vec![Ok(Bytes::from(vec![b'x'; REPLY_MAX_BYTES + 1]))]);
     let response = transport.send(request()).await.unwrap();
-    assert!(oversized(&response.into_body().await.unwrap_err()));
+    assert!(oversized(
+        &response.into_body().read_all().await.unwrap_err()
+    ));
 }
 
 #[tokio::test]
@@ -101,11 +102,7 @@ async fn body_disconnect_preserves_its_source_and_is_never_classified_as_oversiz
             "fixture reset",
         )))),
     ]);
-    let mut body = transport
-        .send_streaming(request())
-        .await
-        .unwrap()
-        .into_body();
+    let mut body = transport.send(request()).await.unwrap().into_body();
     assert_eq!(body.next().await.unwrap().unwrap(), "part");
     let failure = body.next().await.unwrap().unwrap_err();
     assert!(!oversized(&failure));
@@ -117,7 +114,9 @@ async fn body_disconnect_preserves_its_source_and_is_never_classified_as_oversiz
 async fn multipart_is_refused_without_opening_the_physical_sender() {
     let transport = transport(Vec::new());
     let error = transport
-        .send_multipart(Request::new(MultipartForm::new()))
+        .send(Request::new(RequestBody::Multipart(
+            rig_http::MultipartForm::new(),
+        )))
         .await
         .err()
         .unwrap();
@@ -132,7 +131,7 @@ const SERVED_CHUNK: usize = 64 * 1024;
 /// through the default transport and rig's buffered seam, its body still to
 /// be read.
 #[cfg(feature = "reqwest")]
-async fn sent_whole(chunks: usize) -> Response<LazyBody> {
+async fn sent_whole(chunks: usize) -> Response<ResponseBody> {
     let app = axum::Router::new().fallback(async move || {
         let chunk = Bytes::from(vec![b'x'; SERVED_CHUNK]);
         let body = std::iter::repeat_n(chunk, chunks).map(Ok::<_, std::convert::Infallible>);
@@ -146,7 +145,7 @@ async fn sent_whole(chunks: usize) -> Response<LazyBody> {
     let request = Request::builder()
         .method(http::Method::POST)
         .uri(format!("http://{address}/v1/chat/completions"))
-        .body(Bytes::new())
+        .body(RequestBody::Bytes(Bytes::new()))
         .unwrap();
     transport.send(request).await.unwrap()
 }
@@ -159,7 +158,7 @@ async fn sent_whole(chunks: usize) -> Response<LazyBody> {
 async fn a_whole_reply_past_the_cap_is_refused_at_rigs_buffered_seam() {
     let sent = sent_whole(REPLY_MAX_BYTES / SERVED_CHUNK + 1).await;
 
-    let refused = sent.into_body().await.unwrap_err();
+    let refused = sent.into_body().read_all().await.unwrap_err();
 
     assert!(
         matches!(&refused, rig_http::Error::Permanent(_)) && oversized(&refused),
@@ -172,7 +171,7 @@ async fn a_whole_reply_past_the_cap_is_refused_at_rigs_buffered_seam() {
 async fn a_whole_reply_under_the_cap_is_read_whole_at_rigs_buffered_seam() {
     let sent = sent_whole(2).await;
 
-    let body = sent.into_body().await.unwrap();
+    let body = sent.into_body().read_all().await.unwrap();
 
     assert_eq!(body.len(), 2 * SERVED_CHUNK);
 }

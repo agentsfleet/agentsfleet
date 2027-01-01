@@ -51,6 +51,8 @@ fn prepared() -> CompletionRequest {
             parameters: json!({"type":"object","properties":{"path":{"type":"string"}},
             "required":["path"]}),
             annotations: ToolAnnotations::default(),
+            strict: None,
+            provenance: None,
         }
         .into(),
     );
@@ -141,12 +143,12 @@ fn input_that_fills_the_window_refuses_output_and_the_rest_bounds_it() {
 }
 
 #[test]
-fn counted_stream_uses_the_requests_explicit_model_override() {
+fn counted_stream_opens_for_models_id_without_sending_when_dropped() {
     for api in APIS {
         let settings = settings(api);
         let route = routed(&settings, LARGE_WINDOW).unwrap();
-        let request = body().model("request-specific-tag");
-        let count = route.input_count("request-specific-tag", &request).unwrap();
+        let request = body();
+        let count = route.input_count("saved-default-tag", &request).unwrap();
         let physical = Arc::new(Physical::default());
         let model = route.model(
             "saved-default-tag",

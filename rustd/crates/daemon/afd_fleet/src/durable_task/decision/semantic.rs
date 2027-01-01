@@ -3,7 +3,7 @@
 use af_core::id::Uuid7;
 use af_wire::{
     decision::{
-        DecisionAnswer, DecisionAssignment, DecisionOutcome, DecisionRequest, DecisionResult,
+        DecisionAnswer, DecisionAssignment, DecisionOutcome, DecisionResult, NamedQuestion,
         answer_matches,
     },
     durable_task::DecisionRecordDisposition,
@@ -27,32 +27,34 @@ struct Owner {
 pub(super) async fn disposition(
     tasks: &DurableTasks,
     call: &Call,
-    request: &DecisionRequest,
+    questions: &[NamedQuestion],
     result: &DecisionResult,
 ) -> DecisionRecordDisposition {
-    if !call.accounted || answered(request, result).is_none() {
+    if !call.accounted || answered(questions, result).is_none() {
         return DecisionRecordDisposition::Unusable;
     }
     match current(tasks, call).await {
         Ok(true) => DecisionRecordDisposition::Current,
         Ok(false) => DecisionRecordDisposition::Stale,
-        Err(fault) => {
-            let (decision_call_id, error_code, event, reason) = (
-                call.id.as_str(),
-                fault.code().as_str(),
-                &"dt_decision_context_unavailable",
-                &"semantic_lookup_failed",
-            );
-            tracing::warn!(event, decision_call_id, error_code, reason);
-            DecisionRecordDisposition::Unusable
-        }
+        Err(fault) => context_unavailable(call, &fault),
     }
 }
 
-/// `result`'s answers, when it answered every question `request` asked, in the
+pub(super) fn context_unavailable(call: &Call, fault: &crate::Error) -> DecisionRecordDisposition {
+    let (decision_call_id, error_code, event, reason) = (
+        call.id.as_str(),
+        fault.code().as_str(),
+        &"dt_decision_context_unavailable",
+        &"semantic_lookup_failed",
+    );
+    tracing::warn!(event, decision_call_id, error_code, reason);
+    DecisionRecordDisposition::Unusable
+}
+
+/// `result`'s answers, when it answered every question `questions` asked, in the
 /// question's kind, with known usage.
 pub(super) fn answered<'a>(
-    request: &DecisionRequest,
+    questions: &[NamedQuestion],
     result: &'a DecisionResult,
 ) -> Option<&'a BTreeMap<String, DecisionAnswer>> {
     let DecisionOutcome::Answered { answers } = &result.result else {
@@ -61,8 +63,8 @@ pub(super) fn answered<'a>(
     let matched = result
         .usage
         .is_some_and(|usage| usage.uncached_input().is_some())
-        && answers.len() == request.questions.len()
-        && request.questions.iter().all(|named| {
+        && answers.len() == questions.len()
+        && questions.iter().all(|named| {
             answers
                 .get(&named.name)
                 .is_some_and(|answer| answer_matches(&named.question, answer))

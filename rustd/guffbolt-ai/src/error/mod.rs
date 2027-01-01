@@ -294,7 +294,8 @@ impl Error {
                 Some(match source {
                     ProviderError::Http(_)
                     | ProviderError::Truncated
-                    | ProviderError::Stalled(_) => Failure::Lost,
+                    | ProviderError::Stalled(_)
+                    | ProviderError::TimedOut(_) => Failure::Lost,
                     ProviderError::Provider(_) => Failure::Ended,
                     _ if source.provider_response().is_some() => Failure::Ended,
                     _ => Failure::Unread,

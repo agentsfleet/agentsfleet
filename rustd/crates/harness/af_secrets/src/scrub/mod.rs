@@ -10,6 +10,7 @@
 //! chunk settles it.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt;
 use std::ops::Deref;
 
@@ -21,6 +22,12 @@ use zeroize::Zeroizing;
 use crate::credentials::{RunCredentials, SecretValue};
 use crate::error::Result;
 use crate::json;
+
+mod carry;
+mod prefix;
+
+pub use self::carry::Carry;
+use self::prefix::PrefixIndex;
 
 /// The name the provider key is masked under.
 const API_KEY_NAME: &str = "llm.api_key";
@@ -56,14 +63,40 @@ impl<T> Deref for Clean<T> {
 /// Its `Debug` prints how many values it masks, never a value.
 pub struct Scrub {
     matcher: AhoCorasick,
+    /// Whether `NUL` is matched inside `matcher` (only when a secret contains
+    /// `NUL`); otherwise `NUL` is checked separately so single-byte `NUL` never
+    /// shrinks `AhoCorasick` SIMD prefilter masks.
+    nul_in_matcher: bool,
     /// The secret values alone, without the NUL, for the held-tail check.
     secrets: Vec<Zeroizing<String>>,
-    /// One replacement per secret/NUL pattern (`0..replacements.len()`).
+    /// One replacement per secret (and trailing `NUL` when `nul_in_matcher`).
     replacements: Vec<String>,
-    /// Exact own `«secret:NAME»` markers registered as identity patterns after
-    /// `replacements` so double-scrubbing is strictly idempotent with zero
-    /// adversarial bypass.
+    /// Own `«secret:NAME»` markers that contain a secret substring, registered
+    /// as identity patterns after `replacements` so double-scrubbing stays
+    /// idempotent without polluting the automaton with non-ASCII markers.
     markers: Vec<String>,
+    /// Prefix lookup accelerating `pending()` over streamed chunks.
+    prefix: PrefixIndex,
+}
+
+fn build_matcher<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<AhoCorasick> {
+    // Leftmost-longest, so a secret that contains another is masked whole
+    // and an exact own marker starting earlier passes through unchanged.
+    Ok(AhoCorasick::builder()
+        .match_kind(MatchKind::LeftmostLongest)
+        .build(patterns)?)
+}
+
+fn collides_with_secret(marker: &str, secrets: &[Zeroizing<String>]) -> bool {
+    secrets.iter().any(|secret| {
+        let value = secret.as_str();
+        value == marker
+            || (value.contains('»')
+                && marker
+                    .char_indices()
+                    .skip(1)
+                    .any(|(idx, _)| value.starts_with(&marker[idx..])))
+    })
 }
 
 impl Scrub {
@@ -106,37 +139,43 @@ impl Scrub {
                 )
             })
             .unzip();
+        let nul_in_matcher = secrets.iter().any(|secret| secret.as_bytes().contains(&0));
+        if nul_in_matcher {
+            replacements.push(NUL_STAND_IN.to_owned());
+        }
+        let mut matcher = build_matcher(
+            secrets
+                .iter()
+                .map(|secret| secret.as_str())
+                .chain(nul_in_matcher.then_some(NUL)),
+        )?;
+        let mut seen = HashSet::with_capacity(replacements.len());
         let mut markers: Vec<String> = Vec::new();
         for marker in &replacements {
-            let collides = secrets.iter().any(|secret| {
-                let value = secret.as_str();
-                value == marker.as_str()
-                    || (value.contains('»')
-                        && marker
-                            .char_indices()
-                            .skip(1)
-                            .any(|(idx, _)| value.starts_with(&marker[idx..])))
-            });
-            if !collides && !markers.iter().any(|existing| existing == marker) {
+            if seen.insert(marker.as_str())
+                && matcher.is_match(marker)
+                && !collides_with_secret(marker, &secrets)
+            {
                 markers.push(marker.clone());
             }
         }
-        replacements.push(NUL_STAND_IN.to_owned());
-        let patterns = secrets
-            .iter()
-            .map(|secret| secret.as_str())
-            .chain([NUL])
-            .chain(markers.iter().map(String::as_str));
-        // Leftmost-longest, so a secret that contains another is masked whole
-        // and an exact own marker starting earlier passes through unchanged.
-        let matcher = AhoCorasick::builder()
-            .match_kind(MatchKind::LeftmostLongest)
-            .build(patterns)?;
+        if !markers.is_empty() {
+            matcher = build_matcher(
+                secrets
+                    .iter()
+                    .map(|secret| secret.as_str())
+                    .chain(nul_in_matcher.then_some(NUL))
+                    .chain(markers.iter().map(String::as_str)),
+            )?;
+        }
+        let prefix = PrefixIndex::build(&secrets, &markers);
         Ok(Self {
             matcher,
+            nul_in_matcher,
             secrets,
             replacements,
             markers,
+            prefix,
         })
     }
 
@@ -144,6 +183,14 @@ impl Scrub {
     /// nothing to mask (including when `text` carries only own markers).
     #[must_use]
     pub fn text<'t>(&self, text: &'t str) -> Cow<'t, str> {
+        let scrubbed = self.scrub_matches(text);
+        if self.nul_in_matcher || !scrubbed.as_bytes().contains(&0) {
+            return scrubbed;
+        }
+        Cow::Owned(scrubbed.replace(NUL, NUL_STAND_IN))
+    }
+
+    fn scrub_matches<'t>(&self, text: &'t str) -> Cow<'t, str> {
         let mut out: Option<String> = None;
         let mut cursor = 0;
         for found in self.matcher.find_iter(text) {
@@ -189,15 +236,45 @@ impl Scrub {
     /// a later chunk completes, rounded out to a character boundary.
     #[must_use]
     pub fn pending(&self, text: &str) -> usize {
-        let held = self
-            .secrets
+        let bytes = text.as_bytes();
+        let Some(&last) = bytes.last() else {
+            return 0;
+        };
+        if !self.prefix.contains_byte(last) {
+            return 0;
+        }
+        let window_start = bytes
+            .len()
+            .saturating_sub(self.prefix.max_len().saturating_sub(1));
+        let window = bytes.get(window_start..).unwrap_or_default();
+        let held = window
             .iter()
-            .map(|secret| secret.as_str())
-            .chain(self.markers.iter().map(String::as_str))
-            .map(|pattern| partial_head(text, pattern))
-            .max()
+            .enumerate()
+            .find_map(|(offset, &first)| {
+                let tail = window.get(offset..).unwrap_or_default();
+                self.prefix
+                    .bucket(first)
+                    .iter()
+                    .any(|&index| {
+                        self.pattern_bytes(index)
+                            .is_some_and(|pat| pat.len() > tail.len() && pat.starts_with(tail))
+                    })
+                    .then_some(tail.len())
+            })
             .unwrap_or(0);
         text.len() - text.floor_char_boundary(text.len() - held)
+    }
+
+    fn pattern_bytes(&self, index: usize) -> Option<&[u8]> {
+        self.secrets
+            .get(index)
+            .map(|secret| secret.as_bytes())
+            .or_else(|| {
+                index
+                    .checked_sub(self.secrets.len())
+                    .and_then(|marker_idx| self.markers.get(marker_idx))
+                    .map(String::as_bytes)
+            })
     }
 
     /// Where `text` may be cut so that everything before the cut is masked
@@ -207,7 +284,11 @@ impl Scrub {
     /// longer the secret, would go out unmasked.
     #[must_use]
     pub fn safe_cut(&self, text: &str) -> usize {
-        let mut cut = text.len() - self.pending(text);
+        let pending = self.pending(text);
+        if pending == 0 {
+            return text.len();
+        }
+        let mut cut = text.len() - pending;
         for found in self.matcher.find_iter(text) {
             if found.start() < cut && found.end() > cut {
                 cut = found.start();
@@ -217,73 +298,10 @@ impl Scrub {
     }
 }
 
-/// The longest proper prefix of `secret` that `text` ends with; a one-byte
-/// secret has none.
-fn partial_head(text: &str, secret: &str) -> usize {
-    let (text, secret) = (text.as_bytes(), secret.as_bytes());
-    let upper = secret.len().min(text.len().saturating_add(1));
-    (1..upper)
-        .rev()
-        .find(|&len| secret.get(..len).is_some_and(|head| text.ends_with(head)))
-        .unwrap_or(0)
-}
-
-/// One stream's held tail, so a secret split across chunks is never sent in
-/// pieces.
-///
-/// Its `Debug` prints how much is held, never the text: the tail may be the
-/// start of a secret.
-#[derive(Default)]
-pub struct Carry {
-    held: Zeroizing<String>,
-}
-
 impl fmt::Debug for Scrub {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Scrub")
             .field("secrets", &self.secrets.len())
             .finish_non_exhaustive()
-    }
-}
-
-impl fmt::Debug for Carry {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Carry")
-            .field("held_bytes", &self.held.len())
-            .finish()
-    }
-}
-
-impl Carry {
-    /// Appends `chunk` and returns what is safe to send now, masked.
-    ///
-    /// What to hold back is read from the raw text, before anything is
-    /// masked: a tail that completes one secret may still be the head of a
-    /// longer one, and masking it first would send the longer secret's rest
-    /// in the clear with the next chunk. The cut never lands inside a secret
-    /// the text holds whole, so a secret goes out masked in one piece or is
-    /// held whole until the next chunk settles what follows it.
-    pub fn push(&mut self, scrub: &Scrub, chunk: &str) -> String {
-        if !chunk.is_empty() {
-            if self.held.is_empty() {
-                self.held.push_str(chunk);
-            } else {
-                // Allocate fresh and drop the previous Zeroizing buffer so realloc
-                // never frees unwiped secret prefix bytes.
-                let mut grown = Zeroizing::new(String::with_capacity(
-                    self.held.len().saturating_add(chunk.len()),
-                ));
-                grown.push_str(&self.held);
-                grown.push_str(chunk);
-                self.held = grown;
-            }
-        }
-        let cut = scrub.safe_cut(&self.held);
-        let tail = self.held.split_off(cut);
-        let mut ready = std::mem::replace(&mut self.held, Zeroizing::new(tail));
-        // Masked raw bytes are wiped; an already-safe buffer moves without a copy.
-        scrub
-            .masked(&ready)
-            .unwrap_or_else(|| std::mem::take(&mut *ready))
     }
 }

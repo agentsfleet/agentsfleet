@@ -36,27 +36,55 @@ pub(crate) fn request(
     inputs: Inputs,
     request: &Request<'_>,
 ) -> Result<CompletionRequest> {
-    let effective = inputs.intersect(route.inputs(request.model));
+    build_request(route, inputs, request, false)
+}
+
+/// Like [`request`], emitting [`super::media::PROBE_BASE64`] directly for media.
+pub(crate) fn request_for_measure(
+    route: &Route,
+    inputs: Inputs,
+    request: &Request<'_>,
+) -> Result<CompletionRequest> {
+    build_request(route, inputs, request, true)
+}
+
+fn build_request(
+    route: &Route,
+    inputs: Inputs,
+    request: &Request<'_>,
+    probe_media: bool,
+) -> Result<CompletionRequest> {
+    let filter = Some(MediaFilter {
+        route,
+        model: request.model,
+        inputs: inputs.intersect(route.inputs(request.model)),
+    });
     let history = Conversation {
         tools: HashMap::new(),
-        filter: Some(MediaFilter {
-            route,
-            model: request.model,
-            inputs: effective,
-        }),
+        filter,
+        probe_media,
     }
     .map(request.messages)?;
     let built = assemble(route.api(), request, history)?;
     Ok(reasoning::apply(route, request.reasoning_effort, built))
 }
 
-/// `request` in the canonical chat shape for wire-free size estimation.
-///
-/// # Errors
-/// A call names no tool, or a result answers no call earlier in the
-/// conversation.
+#[cfg(test)]
 pub(crate) fn canonical(request: &Request<'_>) -> Result<CompletionRequest> {
-    let history = Conversation::default().map(request.messages)?;
+    assemble(
+        Wire::Chat,
+        request,
+        Conversation::default().map(request.messages)?,
+    )
+}
+
+/// `request` in canonical chat shape with [`super::media::PROBE_BASE64`] media.
+pub(crate) fn canonical_for_measure(request: &Request<'_>) -> Result<CompletionRequest> {
+    let history = Conversation {
+        probe_media: true,
+        ..Conversation::default()
+    }
+    .map(request.messages)?;
     assemble(Wire::Chat, request, history)
 }
 
@@ -75,6 +103,8 @@ fn assemble(
                 description: spec.description.to_owned(),
                 parameters: spec.parameters.clone(),
                 annotations: ToolAnnotations::default(),
+                strict: None,
+                provenance: None,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -95,10 +125,7 @@ fn assemble(
         Wire::Chat | Wire::Gemini | Wire::Ollama => {}
     }
     built.max_tokens = request.max_output_tokens.map(u64::from);
-    Ok(built
-        .model(request.model)
-        .preamble(request.instructions)
-        .tools(tools))
+    Ok(built.preamble(request.instructions).tools(tools))
 }
 
 #[derive(Clone, Copy)]
@@ -116,6 +143,7 @@ struct MediaFilter<'a> {
 struct Conversation<'a> {
     tools: HashMap<&'a str, VecDeque<(ToolName, CallId)>>,
     filter: Option<MediaFilter<'a>>,
+    probe_media: bool,
 }
 
 impl<'a> Conversation<'a> {
@@ -160,14 +188,22 @@ impl<'a> Conversation<'a> {
 
     fn user_media(&self, media: &Media) -> UserContent {
         let Some(filter) = self.filter else {
-            return Encoded::from_media(media).into_user_content();
+            return if self.probe_media {
+                Encoded::probe(media.media_type).into_user_content()
+            } else {
+                Encoded::from_media(media).into_user_content()
+            };
         };
         if !filter.inputs.contains(media.kind()) {
             return UserContent::text(media::not_sent(media));
         }
         let probe = Encoded::probe(media.media_type);
         if filter.route.encodes_user(filter.model, &probe) {
-            Encoded::from_media(media).into_user_content()
+            if self.probe_media {
+                probe.into_user_content()
+            } else {
+                Encoded::from_media(media).into_user_content()
+            }
         } else {
             UserContent::text(media::not_sent(media))
         }
@@ -234,7 +270,12 @@ impl<'a> Conversation<'a> {
 
     fn tool_media(&self, media: &Media) -> ToolResultContent {
         let Some(filter) = self.filter else {
-            return media::tool_image(media).map_or_else(
+            let image = if self.probe_media {
+                media::probe_tool_image(media)
+            } else {
+                media::tool_image(media)
+            };
+            return image.map_or_else(
                 || ToolResultContent::text(media::not_sent(media)),
                 ToolResultContent::Image,
             );
@@ -242,16 +283,16 @@ impl<'a> Conversation<'a> {
         if !filter.inputs.contains(Kind::Image) {
             return ToolResultContent::text(media::not_sent(media));
         }
-        let Some(probe) = media::probe_tool_image(media) else {
+        let Some(mut probe) = media::probe_tool_image(media) else {
             return ToolResultContent::text(media::not_sent(media));
         };
-        if filter.route.encodes_tool_image(filter.model, &probe)
-            && let Some(image) = media::tool_image(media)
-        {
-            ToolResultContent::Image(image)
-        } else {
-            ToolResultContent::text(media::not_sent(media))
+        if filter.route.encodes_tool_image(filter.model, &probe) {
+            if !self.probe_media {
+                media::fill_image(&mut probe, media);
+            }
+            return ToolResultContent::Image(probe);
         }
+        ToolResultContent::text(media::not_sent(media))
     }
 }
 

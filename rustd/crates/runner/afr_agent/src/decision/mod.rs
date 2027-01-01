@@ -11,8 +11,8 @@ pub(crate) mod goal;
 use crate::Result;
 use af_providers::Provider;
 use af_wire::durable_task::{
-    DecisionDurableTaskVersion, DecisionReceipt, DurableTaskContext, DurableTaskInputsQuery,
-    DurableTaskInputsResponse,
+    DecisionDurableTaskVersion, DecisionReceipt, DecisionUnavailableCause, DurableTaskContext,
+    DurableTaskInputsQuery, DurableTaskInputsResponse,
 };
 use afr_tools::RunVerbs;
 use guffbolt::{Request, Step};
@@ -36,7 +36,7 @@ pub(crate) fn unreadable() -> crate::Error {
 
 /// The goal check has no answer, for the reason in `failure`; none means that
 /// the time for one ran out.
-pub(crate) fn unanswered(failure: Option<DecisionReceipt>) -> crate::Error {
+fn unanswered(failure: Option<DecisionReceipt>) -> crate::Error {
     crate::error::ErrorKind::GoalUnanswered { failure }.into()
 }
 
@@ -63,6 +63,21 @@ pub(crate) fn exceeds_input(failure: &crate::Error) -> bool {
     matches!(failure.kind(), crate::error::ErrorKind::DurableTaskNative {
         reason: afr_tools::verbs::Unanswered::Refused(Some(code)),
     } if *code == af_core::error_code::PAYLOAD_TOO_LARGE)
+}
+
+/// Whether the decision provider refused a raw, unsummarised evidence payload
+/// with HTTP 400. Dense structured logs can pass the byte budget while still
+/// exceeding the provider's token limit, so an initial 400 buys one summary
+/// fallback before failing closed.
+pub(crate) fn refused_raw_request(failure: &crate::Error) -> bool {
+    matches!(
+        failure.kind(),
+        crate::error::ErrorKind::GoalUnanswered {
+            failure: Some(DecisionReceipt::Unknown {
+                cause: DecisionUnavailableCause::ProviderStatus { status: 400, .. },
+            }),
+        }
+    )
 }
 
 /// Whether `failure` is a model step that ended before its answer was whole.

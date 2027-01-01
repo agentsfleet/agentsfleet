@@ -6,22 +6,14 @@ use super::goal_fixture::*;
 use super::*;
 use af_core::test_util::trace::Capture;
 
-/// What a person reads when the goal check answered nothing they can use.
 const UNREADABLE: &str = "we could not check whether the goal is met, because the check sent an answer we could not read";
-/// What a person reads when the goal check could not be made at all.
 const NOT_MADE: &str =
     "we could not check whether the goal is met, because the check could not be made";
-/// What a person reads when the check's provider took no key of ours.
 const KEY_REFUSED: &str = "we could not check whether the goal is met, because the check's model provider refused its key";
-/// What a person reads when the check's provider rate-limited the request.
 const RATE_LIMITED: &str = "we could not check whether the goal is met, because the check's model provider rate-limited the request";
-/// What a person reads when the check's provider returned a server error.
 const PROVIDER_ERROR: &str = "we could not check whether the goal is met, because the check's model provider returned a server error";
-/// What a person reads when the check's provider refused the request itself.
 const REQUEST_REFUSED: &str = "we could not check whether the goal is met, because the check's model provider refused the request";
-/// What a person reads when nobody set the check's key.
 const NO_KEY: &str = "we could not check whether the goal is met, because no key is set for the check's model provider";
-/// What a person reads when the goal check never answered.
 const LATE: &str =
     "we could not check whether the goal is met, because the check did not answer in time";
 
@@ -75,7 +67,6 @@ fn unanswered_goals() -> Vec<(DecisionEvaluation, &'static str)> {
         (unknown(DecisionUnavailableCause::Timeout), LATE),
         (status(401), KEY_REFUSED),
         (status(403), KEY_REFUSED),
-        (status(400), REQUEST_REFUSED),
         (status(404), REQUEST_REFUSED),
         (status(429), RATE_LIMITED),
         (status(529), RATE_LIMITED),
@@ -108,13 +99,7 @@ async fn untrusted_goal_results_authorize_no_report() -> crate::Result<()> {
         let output = run(&engine, &this_run, &native, &prepared).await?;
         assert!(output.task.is_none());
         assert!(output.recovery.is_some());
-        assert_eq!(
-            output.result.outcome,
-            crate::ResultOutcome::Failed(crate::Failure {
-                class: None,
-                detail: reason.into(),
-            })
-        );
+        assert_eq!(output.result.outcome, stop_causes::failed(reason));
         assert!(output.result.content.is_empty());
         assert_eq!(
             native
@@ -146,11 +131,9 @@ async fn a_run_with_no_decision_model_says_its_goal_check_could_not_run() -> cra
     assert!(output.task.is_none());
     assert_eq!(
         output.result.outcome,
-        crate::ResultOutcome::Failed(crate::Failure {
-            class: None,
-            detail: "the task's goal check could not run, because no decision model is assigned to this run"
-                .into(),
-        })
+        stop_causes::failed(
+            "the task's goal check could not run, because no decision model is assigned to this run"
+        )
     );
     Ok(())
 }
@@ -180,13 +163,7 @@ async fn a_goal_check_the_daemon_refuses_says_why() -> crate::Result<()> {
         };
         let output = run(&engine, &assigned_run(&[], 16_384), &native, &prepared).await?;
         assert!(output.task.is_none());
-        assert_eq!(
-            output.result.outcome,
-            crate::ResultOutcome::Failed(crate::Failure {
-                class: None,
-                detail: reason.into(),
-            })
-        );
+        assert_eq!(output.result.outcome, stop_causes::failed(reason));
     }
     Ok(())
 }
@@ -194,7 +171,7 @@ async fn a_goal_check_the_daemon_refuses_says_why() -> crate::Result<()> {
 #[tokio::test]
 async fn a_blocked_answer_reports_blocked_with_its_call() -> crate::Result<()> {
     let capture = Capture::install();
-    let (output, requests, _) = judged_run(vec![picked("BLOCKED", 0.95, 0.95, 0.0)], None).await?;
+    let (output, requests, _) = judged_run(vec![picked("BLOCKED", 0.95, 0.95, 0.0)]).await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
     assert_eq!(report.disposition, DurableTaskDisposition::Blocked);
     assert_eq!(
@@ -224,7 +201,7 @@ async fn a_done_or_wait_that_falls_short_continues_or_waits() -> crate::Result<(
     // DONE with an unmet statement (0.89 under 0.90) hands back to the fleet
     // (`Continue`) instead of blocking the person; WAIT proceeds as `Waiting`
     // at any finite confidence or probability without blocking.
-    let (output, requests, _) = judged_run(vec![picked("DONE", 1.0, 1.0, 0.89)], None).await?;
+    let (output, requests, _) = judged_run(vec![picked("DONE", 1.0, 1.0, 0.89)]).await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
     assert_eq!(report.disposition, DurableTaskDisposition::Continue);
     assert_eq!(requests.len(), 1);
@@ -233,29 +210,11 @@ async fn a_done_or_wait_that_falls_short_continues_or_waits() -> crate::Result<(
         picked("WAIT", 1.0, 0.89, 0.0),
         picked("WAIT", 0.89, 1.0, 0.0),
     ] {
-        let (output, requests, _) = judged_run(vec![check], None).await?;
+        let (output, requests, _) = judged_run(vec![check]).await?;
         let report = output.task.ok_or_else(crate::decision::unavailable)?;
         assert_eq!(report.disposition, DurableTaskDisposition::Waiting);
         assert_eq!(requests.len(), 1);
     }
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_continue_with_lower_confidence_proceeds_without_blocking() -> crate::Result<()> {
-    let (output, requests, sent) = judged_run(
-        vec![picked("CONTINUE", 0.78, 0.71, 0.0)],
-        Some(PRODUCTION_CONTINUE),
-    )
-    .await?;
-    let report = output.task.ok_or_else(crate::decision::unavailable)?;
-    assert_eq!(report.disposition, DurableTaskDisposition::Continue);
-    assert!(report.decision_call_id.is_some());
-    assert_eq!(
-        (requests.len(), sent),
-        (1, 2),
-        "CONTINUE proceeds to the next model step rather than blocking"
-    );
     Ok(())
 }
 
@@ -264,13 +223,10 @@ async fn a_continue_with_lower_confidence_proceeds_without_blocking() -> crate::
 // confidence; seam=the root loop's goal check between action groups.
 #[tokio::test]
 async fn a_lower_confidence_continue_mid_run_proceeds_to_completion() -> crate::Result<()> {
-    let (output, requests, sent) = judged_run(
-        vec![
-            picked("CONTINUE", 0.78, 0.71, 0.0),
-            picked("DONE", 0.97, 0.97, 0.97),
-        ],
-        Some(PRODUCTION_CONTINUE),
-    )
+    let (output, requests, sent) = judged_run(vec![
+        picked("CONTINUE", 0.78, 0.71, 0.0),
+        picked("DONE", 0.97, 0.97, 0.97),
+    ])
     .await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
     assert_eq!(report.disposition, DurableTaskDisposition::Complete);
@@ -283,35 +239,41 @@ async fn a_lower_confidence_continue_mid_run_proceeds_to_completion() -> crate::
 }
 
 #[tokio::test]
-async fn a_continue_clearing_its_threshold_still_continues() -> crate::Result<()> {
-    let (output, requests, sent) = judged_run(
-        vec![
-            picked("CONTINUE", 0.93, 0.91, 0.0),
-            picked("DONE", 0.97, 0.97, 0.97),
-        ],
-        Some(PRODUCTION_CONTINUE),
-    )
-    .await?;
-    let report = output.task.ok_or_else(crate::decision::unavailable)?;
-    assert_eq!(report.disposition, DurableTaskDisposition::Complete);
-    assert_eq!(
-        (requests.len(), sent),
-        (2, 2),
-        "the first check continued the run"
-    );
-    Ok(())
-}
-
-#[tokio::test]
 async fn an_unknown_choice_or_refused_call_is_still_unavailable() -> crate::Result<()> {
     let mut refused = evaluation("DONE", Some(1.0), 1.0);
     recorded(&mut refused).result.result = DecisionOutcome::Refused;
     for check in [picked("ESCALATE", 1.0, 1.0, 0.0), refused] {
         let capture = Capture::install();
-        let (output, _, _) = judged_run(vec![check], None).await?;
+        let (output, _, _) = judged_run(vec![check]).await?;
         assert!(output.task.is_none(), "an unusable answer reports nothing");
         let failed = capture.only("task_goal_unavailable");
         assert_eq!(failed.field("error_code"), Some("UZ-INTERNAL-003"));
     }
+    Ok(())
+}
+
+// Value: protects=an accepted human steer resets DT12's repeat streak so a
+// steered retry is not prematurely escalated as stalled; fails_when=removing
+// unmet_streak.reset() on steer causes the second identical CONTINUE to block;
+// seam=root loop input incorporation between two identical unmet CONTINUEs.
+#[tokio::test]
+async fn an_accepted_human_steer_resets_the_unmet_streak_before_escalation() -> crate::Result<()> {
+    let mut native = recovery_fixture::receipts();
+    native.goals = goals([
+        evaluation("CONTINUE", Some(1.0), 0.0),
+        evaluation("CONTINUE", Some(1.0), 0.0),
+        evaluation("DONE", Some(1.0), 1.0),
+    ]);
+    native.inputs = vec![recovery_fixture::accepted("steer-1", 1)];
+    native.inputs_from = 4;
+    let script = Script::new([
+        vec![say("First pass."), ended(false)],
+        vec![say("Second pass after steer."), ended(false)],
+        vec![say("Third pass complete."), ended(false)],
+    ]);
+    let output = recovery_fixture::execute(&script, &native, None).await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Complete);
+    assert_eq!(script.sent().len(), 3);
     Ok(())
 }

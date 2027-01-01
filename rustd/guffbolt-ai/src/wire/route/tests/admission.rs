@@ -220,6 +220,8 @@ fn tool_schemas_and_pinned_instructions_cannot_be_omitted_from_admission() {
                 parameters: json!({"type":"object","properties":{
                 "path":{"type":"string","description":CORPUS.join("\n").repeat(16)}
             },"required":["path"]}),
+                strict: None,
+                provenance: None,
             }
             .into(),
         );

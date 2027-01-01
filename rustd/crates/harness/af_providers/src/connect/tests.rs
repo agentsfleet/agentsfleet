@@ -125,7 +125,7 @@ fn only_reviewed_chat_endpoints_accept_explicit_gateway_effort() {
 fn responses_admission_requires_a_dialect_that_can_encode_the_effort() {
     let connector = Connector::new().unwrap();
     let mut run = configured(InferenceApi::Responses);
-    run.policy.context.model = "gpt-5".into();
+    run.policy.context.model = "gpt-5.4".into();
     run.policy.reasoning_effort = Some(Effort::High);
     assert!(
         connector
@@ -155,7 +155,7 @@ fn admission_checks_model_specific_effort_on_named_chat_and_native_routes() {
         (
             InferenceApi::Chat,
             Some("openai"),
-            "gpt-5",
+            "gpt-5.4",
             Effort::High,
             Effort::Max,
         ),

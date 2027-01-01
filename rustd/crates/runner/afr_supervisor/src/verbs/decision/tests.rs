@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use std::time::Duration;
 
 type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-const ID: &str = "019f0000-0000-7000-8000-000000000001";
+pub(super) const ID: &str = "019f0000-0000-7000-8000-000000000001";
 /// What a throttled call waits when its provider names no wait.
 const WAIT: Duration = Duration::from_millis(250);
 
@@ -37,7 +37,7 @@ pub(super) fn client(server: &TestHttpsServer) -> TestResult<DecisionClient> {
     ))
 }
 
-fn request() -> TestResult<garde::Valid<DecisionRequest>> {
+pub(super) fn request() -> TestResult<garde::Valid<DecisionRequest>> {
     let request: DecisionRequest = serde_json::from_value(serde_json::json!({
         "call_id":ID,"purpose":"goal","state":{"accepted_request":"Retain the reviewed repair"},
         "questions":[{"name":"matches","question":{"type":"noul","instructions":"Does the evidence match?",
@@ -175,104 +175,6 @@ fn a_provider_delay_past_the_budget_buys_no_retry() {
         retry_delay: DecisionRetryDelay::TooLong,
     };
     assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }, WAIT), None);
-}
-
-#[tokio::test]
-async fn physical_handles_expired_invalid_and_loopback_preflight_refusals() -> TestResult {
-    let make_dispatch =
-        |api: DecisionApi, expires_at: jiff::Timestamp| -> TestResult<DecisionDispatch<'static>> {
-            let req = request()?.into_inner();
-            Ok(DecisionDispatch {
-                assessment_id: ID.to_owned(),
-                attempt: 0,
-                expires_at,
-                api_key: std::borrow::Cow::Borrowed("fixture-key"),
-                assignment: af_wire::decision::DecisionAssignment {
-                    revision_id: ID.to_owned(),
-                    profile: DecisionProfile {
-                        model_id: ID.to_owned(),
-                        revision: "reviewed".to_owned(),
-                        api,
-                        endpoint: "https://127.0.0.1:1/v1/systemone".to_owned(),
-                        model: "fixture-model".to_owned(),
-                        capabilities: DecisionCapabilities {
-                            noul: true,
-                            choice: true,
-                            score: true,
-                        },
-                        input_max_bytes: 24576,
-                    },
-                    goal: af_wire::decision::GoalDecisionPolicy {
-                        questions_revision: "dt-goal-v1".to_owned(),
-                        statement_min_bps: 7000,
-                        continue_action: af_wire::decision::DecisionThreshold {
-                            probability_bps: 7000,
-                            confidence_bps: 7000,
-                        },
-                        wait: af_wire::decision::DecisionThreshold {
-                            probability_bps: 7000,
-                            confidence_bps: 7000,
-                        },
-                    },
-                },
-                request: req,
-            })
-        };
-
-    for api in [
-        DecisionApi::Typesafe,
-        DecisionApi::Openai,
-        DecisionApi::Perplexity,
-        DecisionApi::Cloudflare,
-    ] {
-        let d = make_dispatch(api, af_core::clock::now())?;
-        assert!(progress_of(ID, &d).provider.is_some());
-    }
-
-    let stop = tokio_util::sync::CancellationToken::new();
-    let timeouts = DecisionTimeouts::DEFAULT;
-    let future = af_core::clock::after(af_core::clock::now(), Duration::from_secs(5));
-
-    // Already expired -> NotSent::Preflight.
-    let expired = physical(
-        make_dispatch(DecisionApi::Typesafe, af_core::clock::now())?,
-        timeouts,
-        &stop,
-    )
-    .await;
-    assert!(matches!(expired, DecisionReceipt::NotSent { .. }));
-
-    // Invalid profile (empty model) -> NotSent::Preflight.
-    let mut bad_profile = make_dispatch(DecisionApi::Typesafe, future)?;
-    bad_profile.assignment.profile.model.clear();
-    assert!(matches!(
-        physical(bad_profile, timeouts, &stop).await,
-        DecisionReceipt::NotSent { .. }
-    ));
-
-    // Invalid request (empty questions) -> NotSent::Preflight.
-    let mut bad_req = make_dispatch(DecisionApi::Typesafe, future)?;
-    bad_req.request.questions.clear();
-    assert!(matches!(
-        physical(bad_req, timeouts, &stop).await,
-        DecisionReceipt::NotSent { .. }
-    ));
-
-    // Loopback endpoint refused by SSRF preflight -> NotSent::Preflight.
-    let refused_loopback = physical(
-        make_dispatch(DecisionApi::Typesafe, future)?,
-        timeouts,
-        &stop,
-    )
-    .await;
-    assert!(matches!(
-        refused_loopback,
-        DecisionReceipt::NotSent {
-            cause: DecisionNotSentCause::Preflight
-        }
-    ));
-
-    Ok(())
 }
 
 #[tokio::test]

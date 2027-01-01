@@ -148,7 +148,7 @@ async fn disposition_returns_unusable_and_logs_when_semantic_lookup_fails() {
         },
     };
     assert_eq!(
-        disposition(&tasks, &call, &request, &result).await,
+        disposition(&tasks, &call, &request.questions, &result).await,
         DecisionRecordDisposition::Unusable
     );
 }

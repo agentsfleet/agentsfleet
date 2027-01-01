@@ -9,14 +9,10 @@ use crate::wire::Api as InferenceApi;
 use crate::wire::input_tokens;
 use crate::wire::json::json_request;
 use bytes::Bytes;
-use rig_core::http_client::{
-    self as http, LazyBody, MultipartForm, Request, Response, StreamingResponse,
-};
+use rig_core::http_client::{self as http, Request, RequestBody, Response, ResponseBody};
 use rig_core::message::Message;
 use rig_core::wasm_compat::WasmCompatSend;
 use std::sync::{Arc, Mutex};
-
-const UNUSED_OPERATION: &str = "unused transport operation";
 
 /// What one route is built from, as a caller would hold it.
 #[derive(Debug, Clone)]
@@ -132,34 +128,25 @@ struct Capture(Arc<Mutex<Vec<Request<Bytes>>>>);
 impl HttpClientExt for Capture {
     fn send(
         &self,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http::Result<Response<LazyBody>>> + WasmCompatSend + 'static {
-        self.0.lock().unwrap().push(req);
+        req: Request<RequestBody>,
+    ) -> impl Future<Output = std::result::Result<Response<ResponseBody>, http::Error>>
+    + WasmCompatSend
+    + 'static {
+        let (parts, body) = req.into_parts();
+        let bytes = match body {
+            RequestBody::Bytes(bytes) => bytes,
+            RequestBody::Multipart(_) => Bytes::new(),
+        };
+        self.0
+            .lock()
+            .unwrap()
+            .push(Request::from_parts(parts, bytes));
         async {
             Response::builder()
                 .status(400)
-                .body(Box::pin(async { Ok(Bytes::new()) }) as LazyBody)
+                .body(ResponseBody::Empty)
                 .map_err(http::Error::Protocol)
         }
-    }
-
-    fn send_multipart(
-        &self,
-        _: Request<MultipartForm>,
-    ) -> impl Future<Output = http::Result<Response<LazyBody>>> + WasmCompatSend + 'static {
-        std::future::ready(Err(http::Error::transient(std::io::Error::other(
-            UNUSED_OPERATION,
-        ))))
-    }
-
-    fn send_streaming(
-        &self,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http::Result<StreamingResponse>> + WasmCompatSend {
-        self.0.lock().unwrap().push(req);
-        std::future::ready(Err(http::Error::transient(std::io::Error::other(
-            UNUSED_OPERATION,
-        ))))
     }
 }
 

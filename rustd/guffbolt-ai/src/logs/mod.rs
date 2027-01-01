@@ -1,20 +1,21 @@
 //! What a process driving the providers logs of rig's own lines.
 //!
-//! rig traces every request it builds and every reply it reads, whole, before
-//! the loop's scrub has seen them (`rig_core::providers::internal::trace_json`),
-//! and some warnings repeat provider errors, finish reasons or call identifiers, which may quote
-//! the conversation. So whatever level an operator names, rig keeps its
-//! warnings and nothing below them, with the quoting modules off. rig is pinned
-//! exactly, so an upgrade that adds a line like it is a reviewed change.
+//! rig can emit warnings that repeat provider errors, finish reasons or call
+//! identifiers, which may quote the conversation (and older versions traced
+//! full request/reply payloads before the loop's scrub ran). So whatever level
+//! an operator names, rig keeps its warnings and nothing below them, with the
+//! quoting modules off. rig is pinned exactly, so an upgrade that adds a line
+//! like it is a reviewed change.
 
 use tracing_subscriber::filter::{LevelFilter, Targets};
 
 /// rig's targets: its own `rig::…` names and its module paths.
 const RIG: [&str; 2] = ["rig", "rig_core"];
 /// Modules whose warnings include untrusted provider response strings.
-const QUOTES_THE_PROVIDER: [&str; 2] = [
+const QUOTES_THE_PROVIDER: [&str; 3] = [
     "rig_core::operation::completion",
     "rig_core::providers::openai::wire::chat",
+    "rig_core::wire::reply",
 ];
 
 /// The filter for `level`: everything at `level`, rig at warn or quieter, and

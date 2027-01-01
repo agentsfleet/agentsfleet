@@ -17,13 +17,12 @@ pub(super) fn encode(
     profile: &Valid<DecisionProfile>,
     request: &Valid<DecisionRequest>,
 ) -> Result<Vec<u8>> {
-    let document = match profile.api {
-        DecisionApi::Openai => openai::encode(profile, request),
+    let body = match profile.api {
+        DecisionApi::Openai => openai::encode(profile, request)?,
         DecisionApi::Typesafe | DecisionApi::Perplexity | DecisionApi::Cloudflare => {
-            native::encode(profile, request)
+            native::encode(profile, request)?
         }
     };
-    let body = serde_json::to_vec(&document)?;
     if body.len() > usize::try_from(profile.input_max_bytes).unwrap_or(usize::MAX) {
         return Err(ErrorKind::DecisionPreflight {
             reason: "the complete encoded decision input exceeds the reviewed profile capacity",

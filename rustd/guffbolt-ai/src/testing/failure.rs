@@ -27,13 +27,15 @@ pub fn ended(body: &str) -> Error {
 /// The provider failed with `diagnostic` and kept no reply.
 #[must_use]
 pub fn diagnosed(diagnostic: &str) -> Error {
-    Error::provider(ProviderError::Provider(diagnostic.to_owned()))
+    Error::provider(ProviderError::provider(std::io::Error::other(
+        diagnostic.to_owned(),
+    )))
 }
 
 /// The reply decoded but does not answer the request, for `reason`.
 #[must_use]
 pub fn unanswered(reason: &str) -> Error {
-    Error::provider(ProviderError::Response(reason.to_owned()))
+    Error::provider(rig_core::error::ResponseFault::Missing.because(reason.to_owned()))
 }
 
 /// The connection failed with `source` before the provider replied.

@@ -2,15 +2,26 @@
 
 use std::collections::BTreeMap;
 
+use crate::Result;
 use af_wire::decision::{
     DecisionAnswer, DecisionInvalid, DecisionOutcome, DecisionProfile, DecisionQuestion,
     DecisionRequest,
 };
 use garde::Valid;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub(super) fn encode(profile: &Valid<DecisionProfile>, request: &Valid<DecisionRequest>) -> Value {
+#[derive(Serialize)]
+struct NativePayload<'a> {
+    model: &'a str,
+    state: &'a Value,
+    questions: BTreeMap<&'a str, Value>,
+}
+
+pub(super) fn encode(
+    profile: &Valid<DecisionProfile>,
+    request: &Valid<DecisionRequest>,
+) -> Result<Vec<u8>> {
     let questions: BTreeMap<_, _> = request
         .questions
         .iter()
@@ -35,10 +46,14 @@ pub(super) fn encode(profile: &Valid<DecisionProfile>, request: &Valid<DecisionR
                     levels,
                 } => json!({"type":"score", "instructions":instructions, "criteria":levels}),
             };
-            (&named.name, value)
+            (named.name.as_str(), value)
         })
         .collect();
-    json!({"model":profile.model, "state":request.state, "questions":questions})
+    Ok(serde_json::to_vec(&NativePayload {
+        model: &profile.model,
+        state: &request.state,
+        questions,
+    })?)
 }
 
 #[derive(Deserialize)]

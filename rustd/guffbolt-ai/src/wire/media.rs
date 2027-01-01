@@ -141,6 +141,11 @@ pub(crate) fn probe_tool_image(media: &Media) -> Option<Image> {
     })
 }
 
+/// Replaces a probe image's placeholder data with the base64-encoded bytes of `media`.
+pub(crate) fn fill_image(image: &mut Image, media: &Media) {
+    image.data = DocumentSourceKind::Base64(BASE64_STANDARD.encode(&media.data));
+}
+
 /// Deterministic not-sent text line substituted when a connection or model
 /// cannot carry `media`.
 pub(crate) fn not_sent(media: &Media) -> String {

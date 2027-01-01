@@ -42,32 +42,8 @@ impl Harness<'_, '_> {
                 .await
                 .map_err(crate::decision::native)?;
             for previous in page.effects {
-                if previous.ordinal
-                    != self
-                        .reconciled_effect_ordinal
-                        .checked_add(1)
-                        .ok_or_else(unavailable)?
-                {
-                    return Err(unavailable());
-                }
-                let effect = reread_unsettled(verbs, previous).await?;
-                if blocks_publication(effect.state, effect.commit.is_some()) {
-                    return Err(crate::error::ErrorKind::PublicationUnconfirmed.into());
-                }
-                if matches!(effect.state, DurableTaskEffectState::Confirmed) {
-                    self.confirmed_effect_watermark = effect.ordinal;
-                }
-                self.transcript.push(guffbolt::Message::user(
-                    self.shared
-                        .scrub
-                        .clean(
-                            serde_json::json!({ "native_publication_receipt": effect }).to_string(),
-                        )
-                        .into_inner(),
-                ));
-                self.reconciled_effect_ordinal = effect.ordinal;
-                if matches!(effect.state, DurableTaskEffectState::Confirmed) {
-                    own_head = effect.commit;
+                if let Some(commit) = self.apply_reconciled_effect(verbs, previous).await? {
+                    own_head = Some(commit);
                 }
             }
             if page.next_cursor.is_none() {
@@ -79,6 +55,39 @@ impl Harness<'_, '_> {
         }
         self.read_reconciled(&durable_task_id, own_head.as_deref())
             .await
+    }
+
+    async fn apply_reconciled_effect(
+        &mut self,
+        verbs: &dyn afr_tools::RunVerbs,
+        previous: DurableTaskEffect,
+    ) -> Result<Option<String>> {
+        if previous.ordinal
+            != self
+                .reconciled_effect_ordinal
+                .checked_add(1)
+                .ok_or_else(unavailable)?
+        {
+            return Err(unavailable());
+        }
+        let effect = reread_unsettled(verbs, previous).await?;
+        if blocks_publication(effect.state, effect.commit.is_some()) {
+            return Err(crate::error::ErrorKind::PublicationUnconfirmed.into());
+        }
+        if matches!(effect.state, DurableTaskEffectState::Confirmed) {
+            self.confirmed_effect_watermark = effect.ordinal;
+            self.unmet_streak.reset();
+        }
+        self.transcript.push(guffbolt::Message::user(
+            self.shared
+                .scrub
+                .clean(serde_json::json!({ "native_publication_receipt": effect }).to_string())
+                .into_inner(),
+        ));
+        self.reconciled_effect_ordinal = effect.ordinal;
+        Ok(matches!(effect.state, DurableTaskEffectState::Confirmed)
+            .then_some(effect.commit)
+            .flatten())
     }
 
     /// Reads the task again after the walk and keeps the read only when its

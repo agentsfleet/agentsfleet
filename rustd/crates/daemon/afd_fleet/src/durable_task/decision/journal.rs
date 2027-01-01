@@ -10,7 +10,7 @@ use sqlx::{PgConnection, types::Json};
 
 use super::{
     account::Plan,
-    row::{self, Call, Lookup},
+    row::{self, Call},
     sql,
 };
 use crate::{Result, durable_task::DurableTaskRefusal, error::query};
@@ -98,7 +98,7 @@ impl Recording<'_> {
         } else {
             None
         };
-        let saved = row::find(connection, Lookup::Id(&self.call.id))
+        let saved = row::find(connection, &self.call.id)
             .await?
             .ok_or(DurableTaskRefusal::NotFound)?;
         Ok(Written {

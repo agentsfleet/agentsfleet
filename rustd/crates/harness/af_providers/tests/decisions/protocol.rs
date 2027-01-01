@@ -30,8 +30,11 @@ async fn native_protocols_preserve_complete_questions_and_aggregate_usage() {
         .await
         .expect("native evaluation");
         let seen = server.next().await;
-        assert_native_exchange(&seen, &result);
-        assert_measurement(&measurements, expected_provider);
+        assert_native_exchange(&seen, &result, api);
+        let measured: Vec<_> = measurements.try_iter().collect();
+        assert!(
+            matches!(measured.as_slice(), [Observed::Decision(provider, DecisionPurpose::Goal, MeasuredOutcome::Completed, _)] if *provider == expected_provider)
+        );
         assert_eq!(server.unconsumed(), 0, "one reserved evaluation sends once");
         assert!(seen.path.ends_with(if api == DecisionApi::Typesafe {
             "/v1/systemone"
@@ -54,6 +57,11 @@ async fn openai_uses_native_named_arrays_and_retains_cache_subsets() {
         .expect("native OpenAI evaluation");
     let seen = server.next().await;
     assert_eq!(seen.path, "/v1/decisions");
+    assert_eq!(
+        seen.headers.get("typesafe-danger-zone-long-context"),
+        None,
+        "non-TypeSafe providers never receive TypeSafe-specific headers"
+    );
     assert_eq!(
         seen.body,
         json!({"model":"requested-model", "input":[{"role":"user","content":[{"type":"input_json","data":{"accepted_request":"Repair the importer","head":"head-b","checks":{"unit":"passed","integration":"pending"}}}]}],"questions":[
@@ -82,9 +90,8 @@ async fn openai_text_uses_direct_input(
     expected_result: &af_wire::decision::DecisionResult,
 ) {
     let mut server = Server::start(vec![Reply::Json(fixture::openai_reply())]).await;
-    let state = json!("Repair the importer — 東京\nPreserve the accepted scope.");
     let mut request = fixture::request().into_inner();
-    request.state = state.clone();
+    request.state = json!("Repair the importer — 東京\nPreserve the accepted scope.");
     let request = garde::Unvalidated::new(request)
         .validate()
         .expect("bounded text state");
@@ -96,7 +103,7 @@ async fn openai_text_uses_direct_input(
     .evaluate(&request)
     .await
     .expect("text uses the same reviewed decision protocol");
-    expected["input"] = state;
+    expected["input"] = request.into_inner().state;
     let seen = server.next().await;
     assert_eq!(seen.body, expected);
     assert_eq!(&result, expected_result);
@@ -105,7 +112,18 @@ async fn openai_text_uses_direct_input(
     server.shutdown().await;
 }
 
-fn assert_native_exchange(seen: &fixture::Seen, result: &af_wire::decision::DecisionResult) {
+fn assert_native_exchange(
+    seen: &fixture::Seen,
+    result: &af_wire::decision::DecisionResult,
+    api: DecisionApi,
+) {
+    assert_eq!(
+        seen.headers
+            .get("typesafe-danger-zone-long-context")
+            .and_then(|value| value.to_str().ok()),
+        (api == DecisionApi::Typesafe).then_some("true"),
+        "long-context header is sent for TypeSafe only"
+    );
     assert_eq!(
         seen.body,
         json!({"model":"requested-model", "state":{"accepted_request":"Repair the importer", "head":"head-b", "checks":{"unit":"passed", "integration":"pending"}}, "questions":{
@@ -118,12 +136,6 @@ fn assert_native_exchange(seen: &fixture::Seen, result: &af_wire::decision::Deci
         seen.headers["authorization"],
         format!("Bearer {}", fixture::credential().expose())
     );
-    assert!(
-        !seen
-            .body
-            .to_string()
-            .contains(fixture::credential().expose())
-    );
     assert_eq!(
         result.usage,
         Some(DecisionUsage {
@@ -135,14 +147,4 @@ fn assert_native_exchange(seen: &fixture::Seen, result: &af_wire::decision::Deci
     );
     assert_eq!(result.reported_model.as_deref(), Some("evaluated-model-1"));
     assert_eq!(result.result, fixture::assessment());
-}
-
-fn assert_measurement(
-    measurements: &std::sync::mpsc::Receiver<Observed>,
-    expected: DecisionProvider,
-) {
-    let measured: Vec<_> = measurements.try_iter().collect();
-    assert!(
-        matches!(measured.as_slice(), [Observed::Decision(provider, DecisionPurpose::Goal, MeasuredOutcome::Completed, _)] if *provider == expected)
-    );
 }

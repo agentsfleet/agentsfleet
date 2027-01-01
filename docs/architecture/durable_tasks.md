@@ -208,9 +208,11 @@ A Noul near 0.5 means the model is uncertain.
 The daemon builds the request from the task's statements, the task state and a `next_action` question for the target (`durable_task/decision/compile.rs`).
 It also includes the part of the person's message that describes the objective.
 
-The runner first sends the entire group of completed actions.
-If it exceeds the profile's `input_max_bytes`, the daemon returns `UZ-REQ-002` before checking funds.
-The runner then sends one summary of that group.
+The runner first prepares the cumulative action history for the run since its start.
+If that payload exceeds `input_max_bytes`, or matches a size already refused in this run, the runner summarizes locally without calling the daemon.
+Otherwise, the runner sends the raw evidence first.
+
+If the daemon returns `UZ-REQ-002` or the provider returns HTTP 400, the runner falls back to one summary.
 
 The summary may use the model's whole output limit and the run's remaining time.
 If that time ends first, the task's message says the summary was not ready in time.
@@ -284,12 +286,12 @@ Each provider call creates one `decision` usage line under the issuing run's wor
 A receipt can arrive directly or in the final report, and the daemon charges it only once.
 
 [Rows DT01 to DT03](./config_reference.md#durable-tasks-and-the-goal-check) give the time for one call, how often one goal check is sent, and its total time.
-A check is sent again only after HTTP 429 or 529.
+A check is sent again after HTTP 408, 429, 5xx, or a transport failure before a complete reply arrives.
 The runner and the daemon read `DECISION_SENDS` and `DECISION_TIME` from `af_wire::durable_task`.
 
 The reply can be up to 32 MiB.
 
-The daemon skips retries if it cannot tell whether the provider received the request.
+The daemon skips retries on timeouts and other unknown outcomes where the provider may still be processing the request.
 Missing usage never implies a free call.
 Timeouts, unsupported replies and provider failures cannot count as success.
 

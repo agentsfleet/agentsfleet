@@ -2,15 +2,46 @@
 
 use std::collections::BTreeMap;
 
+use crate::Result;
 use af_wire::decision::{
     DecisionAnswer, DecisionInvalid, DecisionOutcome, DecisionProfile, DecisionQuestion,
     DecisionRequest,
 };
 use garde::Valid;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub(super) fn encode(profile: &Valid<DecisionProfile>, request: &Valid<DecisionRequest>) -> Value {
+#[derive(Serialize)]
+struct OpenAiPayload<'a> {
+    model: &'a str,
+    input: OpenAiInput<'a>,
+    questions: Vec<Value>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum OpenAiInput<'a> {
+    Text(&'a str),
+    Json([OpenAiTurn<'a>; 1]),
+}
+
+#[derive(Serialize)]
+struct OpenAiTurn<'a> {
+    role: &'static str,
+    content: [OpenAiPart<'a>; 1],
+}
+
+#[derive(Serialize)]
+struct OpenAiPart<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    data: &'a Value,
+}
+
+pub(super) fn encode(
+    profile: &Valid<DecisionProfile>,
+    request: &Valid<DecisionRequest>,
+) -> Result<Vec<u8>> {
     let questions: Vec<_> = request.questions.iter().map(|named| {
         match &named.question {
         DecisionQuestion::Noul { instructions, criteria } => json!({
@@ -26,12 +57,23 @@ pub(super) fn encode(profile: &Valid<DecisionProfile>, request: &Valid<DecisionR
         }
         }
     }).collect();
-    let input = if request.state.is_string() {
-        request.state.clone()
-    } else {
-        json!([{"role":"user", "content":[{"type":"input_json", "data":request.state}]}])
-    };
-    json!({"model":profile.model, "input":input, "questions":questions})
+    let input = request.state.as_str().map_or_else(
+        || {
+            OpenAiInput::Json([OpenAiTurn {
+                role: "user",
+                content: [OpenAiPart {
+                    kind: "input_json",
+                    data: &request.state,
+                }],
+            }])
+        },
+        OpenAiInput::Text,
+    );
+    Ok(serde_json::to_vec(&OpenAiPayload {
+        model: &profile.model,
+        input,
+        questions,
+    })?)
 }
 
 #[derive(Deserialize)]

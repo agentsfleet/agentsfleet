@@ -37,7 +37,7 @@ fn sample_request(call_id: &str) -> TestResult<garde::Valid<DecisionRequest>> {
         "purpose": "goal",
         "state": {
             "accepted_request": "Verify decision evaluation",
-            "durable_task": { "durable_task_id": RUN_ID },
+            "task": { "durable_task_id": RUN_ID },
             "source_turn_id": TURN_ID
         },
         "questions": [{

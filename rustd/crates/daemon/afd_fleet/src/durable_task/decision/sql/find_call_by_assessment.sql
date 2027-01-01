@@ -21,12 +21,9 @@ SELECT id, original_runner_id, original_run_id,
        (EXTRACT(EPOCH FROM (clock_timestamp() - (receipt->>'failure_recorded_at')::timestamptz)) * 1000)::bigint AS failure_age_ms,
        created_at
 FROM runner.decision_calls
-WHERE (id = $1 AND $1 IS NOT NULL)
-   OR (original_run_id = $2 AND operation_id = $3 AND $2 IS NOT NULL)
-   OR ($4::uuid IS NOT NULL
-       AND durable_task_id = $4
-       AND durable_task_generation = $5
-       AND action_group_id = $6
-       AND context_hash = $7
-       AND attempt_number = $8)
+WHERE durable_task_id = $1
+  AND durable_task_generation = $2
+  AND action_group_id = $3
+  AND context_hash = $4
+  AND attempt_number = $5
 LIMIT 1

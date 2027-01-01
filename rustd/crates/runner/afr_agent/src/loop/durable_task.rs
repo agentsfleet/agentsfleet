@@ -32,42 +32,41 @@ pub(super) const WAITING: &str =
     "The action group finished. The task is waiting for its recorded dependency to complete.";
 /// What a person reads when a `CONTINUE` or `WAIT` missed its threshold.
 pub(super) const GOAL_UNCERTAIN: &str = "The goal check was not sure what this task should do next, so it stopped. Tell the fleet how to go on with `agentsfleet fleet steer`.";
-/// Consecutive identical unmet goal checks with no new group progress before
-/// escalating the task to the person (`Indy`, Dec 31, 2026).
+/// Consecutive identical unmet goal checks before escalating the task to the
+/// person (`Indy`, Dec 31, 2026; Jan 01, 2027).
 // limit: DT12
 pub(super) const UNMET_GOAL_REPEAT_LIMIT: u8 = 2;
 /// What a person reads when the goal check repeatedly returns the same unmet
 /// condition with no new progress.
 pub(crate) const GOAL_NO_PROGRESS: &str = "The goal check returned the same unmet condition twice with no new progress, so this task paused for your decision. Tell the fleet how to proceed or adjust the goal with `agentsfleet fleet steer`, or change what counts as done in the browser.";
 
-/// Tracks consecutive identical unmet-statement rejections with unchanged
-/// action-group evidence so a contradictory goal escalates to a person.
+/// Tracks consecutive identical unmet-statement sets so a stalled or
+/// contradictory goal escalates to a person regardless of varying read-only
+/// checks. Resets whenever unmet statements change or a person steers the task.
 #[derive(Debug, Default)]
 pub(super) struct UnmetStreak {
     unmet: Vec<String>,
-    digest: String,
     count: u8,
 }
 
 impl UnmetStreak {
     /// Updates the streak for a `Continue` check; returns `true` when it hits
     /// [`UNMET_GOAL_REPEAT_LIMIT`].
-    fn record_unmet(&mut self, unmet: Vec<String>, digest: String) -> bool {
+    fn record_unmet(&mut self, unmet: Vec<String>) -> bool {
         if unmet.is_empty() {
             *self = Self::default();
             return false;
         }
-        if self.unmet == unmet && self.digest == digest {
+        if self.unmet == unmet {
             self.count = self.count.saturating_add(1);
         } else {
             self.unmet = unmet;
-            self.digest = digest;
             self.count = 1;
         }
         self.count >= UNMET_GOAL_REPEAT_LIMIT
     }
 
-    fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         *self = Self::default();
     }
 }
@@ -85,14 +84,6 @@ fn no_progress_reply(said: &str, unmet: &[String]) -> String {
     } else {
         format!("{said}\n\n{notice}")
     }
-}
-
-/// Tracks the transcript index separating already-assessed work from the
-/// current unassessed action group across multi-step boundary evaluation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum AssessedMark {
-    At(usize),
-    ResetOnNextStep,
 }
 
 /// A durable task's additions to its root loop: inputs and confirmed effects
@@ -113,9 +104,6 @@ pub(super) struct DurableTask {
 
 impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
     fn budget(&self, root: &Harness<'s, 'run>) -> Budget {
-        if root.task.is_none() {
-            return Budget::Unbounded;
-        }
         root.durable_task_execution_budget()
             .map_or(Budget::Spent, Budget::Within)
     }
@@ -136,9 +124,6 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         _: u64,
         state: &guffbolt::DriveState,
     ) -> Option<Ending> {
-        if matches!(root.assessed_mark, AssessedMark::ResetOnNextStep) {
-            root.assessed_mark = AssessedMark::At(root.transcript.messages().len());
-        }
         let taken = async {
             root.take_task_state().await?;
             root.answer_durable_task_inputs().await
@@ -170,14 +155,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         if let Some(ending) = root.assess_durable_task(answer, answer, true).await {
             return Answer::End(ending);
         }
-        if root
-            .durable_task_report
-            .as_ref()
-            .is_some_and(|report| report.disposition == DurableTaskDisposition::Continue)
-        {
-            return Answer::Continue(CONTINUE.to_owned());
-        }
-        Answer::Accept
+        Answer::Continue(CONTINUE.to_owned())
     }
 
     async fn after_group(&mut self, root: &mut Harness<'s, 'run>) -> Option<Ending> {
@@ -185,7 +163,7 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
             return Some(root.unread(&failure));
         }
         if root.group_invoked_publication() {
-            return root.assess_durable_task("", "", true).await;
+            return root.assess_durable_task("", "", false).await;
         }
         None
     }
@@ -261,7 +239,7 @@ impl Harness<'_, '_> {
         let Some(budget) = self.durable_task_execution_budget() else {
             return Some(self.stopped(TIME_SPENT));
         };
-        let stop = self.stop.clone();
+        let stop = self.shared.stop;
         let taken = tokio::select! {
             biased;
             () = stop.cancelled() => return Some(Ending::Stopped),
@@ -284,7 +262,6 @@ impl Harness<'_, '_> {
         said: &str,
         count_unmet: bool,
     ) -> Option<Ending> {
-        self.task.as_ref()?;
         let Some(assignment) = self.shared.decision else {
             let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
             tracing::warn!(
@@ -320,28 +297,27 @@ impl Harness<'_, '_> {
                 return Some(self.stopped(reason));
             }
         };
-        if count_unmet && matches!(next, GoalNext::Continue) {
-            let digest = self.action_group_digest();
-            if self.unmet_streak.record_unmet(unmet.clone(), digest) {
-                let streak = self.unmet_streak.count;
-                let unmet_joined = unmet.join(",");
-                tracing::warn!(
-                    event = "task_goal_no_progress_escalated",
-                    streak,
-                    unmet = %unmet_joined,
-                );
-                self.unmet_streak.reset();
-                report.disposition = DurableTaskDisposition::Blocked;
-                report.decision_call_id = None;
-                self.durable_task_report = Some(report);
-                self.assessed_mark = AssessedMark::ResetOnNextStep;
-                return Some(Ending::Answered(no_progress_reply(said, &unmet)));
+        if count_unmet
+            && matches!(next, GoalNext::Continue)
+            && self.unmet_streak.record_unmet(unmet)
+        {
+            let streak = self.unmet_streak.count;
+            let unmet_count = self.unmet_streak.unmet.len();
+            tracing::warn!(
+                event = "task_goal_no_progress_escalated",
+                streak,
+                unmet_count,
+            );
+            for statement in &self.unmet_streak.unmet {
+                tracing::debug!(event = "task_goal_no_progress_statement", %statement);
             }
-        } else if count_unmet {
-            self.unmet_streak.reset();
+            let message = no_progress_reply(said, &self.unmet_streak.unmet);
+            report.disposition = DurableTaskDisposition::Blocked;
+            report.decision_call_id = None;
+            self.durable_task_report = Some(report);
+            return Some(Ending::Answered(message));
         }
         self.durable_task_report = Some(report);
-        self.assessed_mark = AssessedMark::ResetOnNextStep;
         match next {
             GoalNext::Continue if !self.durable_task_yield_due() => None,
             next => Some(Ending::Answered(reply(next, said))),
@@ -350,37 +326,22 @@ impl Harness<'_, '_> {
 }
 
 #[cfg(test)]
-mod unmet_streak_tests {
-    use super::{GOAL_NO_PROGRESS, UNMET_GOAL_REPEAT_LIMIT, UnmetStreak, no_progress_reply};
+mod unmet_tests {
+    use super::{GOAL_NO_PROGRESS, UnmetStreak, no_progress_reply};
 
     #[test]
-    fn escalates_on_second_identical_unmet_group_and_resets_on_progress() {
+    fn unmet_streak_escalates_on_second_repeat_and_resets_on_change() {
         let mut streak = UnmetStreak::default();
-        assert_eq!(UNMET_GOAL_REPEAT_LIMIT, 2);
-        // First identical unmet group continues.
-        assert!(!streak.record_unmet(vec!["file_created".to_owned()], "digest-a".to_owned()));
-        // Second identical unmet group with unchanged evidence escalates.
-        assert!(streak.record_unmet(vec!["file_created".to_owned()], "digest-a".to_owned()));
-
-        // A changed evidence digest resets the streak to 1.
+        assert!(!streak.record_unmet(vec!["file_created".to_owned()]));
+        assert!(streak.record_unmet(vec!["file_created".to_owned()]));
         streak.reset();
-        assert!(!streak.record_unmet(vec!["file_created".to_owned()], "digest-a".to_owned()));
-        assert!(!streak.record_unmet(vec!["file_created".to_owned()], "digest-b".to_owned()));
-        assert!(streak.record_unmet(vec!["file_created".to_owned()], "digest-b".to_owned()));
-
-        // A changed unmet set resets the streak to 1.
-        streak.reset();
-        assert!(!streak.record_unmet(vec!["stmt-1".to_owned()], "digest-a".to_owned()));
-        assert!(!streak.record_unmet(vec!["stmt-2".to_owned()], "digest-a".to_owned()));
-
-        // Empty unmet clears the streak.
-        assert!(!streak.record_unmet(Vec::new(), "digest-a".to_owned()));
-
+        assert!(!streak.record_unmet(vec!["stmt-1".to_owned(), "stmt-2".to_owned()]));
+        assert!(!streak.record_unmet(vec!["stmt-2".to_owned()]));
+        assert!(streak.record_unmet(vec!["stmt-2".to_owned()]));
+        assert!(!streak.record_unmet(Vec::new()));
+        assert!(!streak.record_unmet(vec!["stmt-2".to_owned()]));
         let msg = no_progress_reply("Checked again.", &["file_created".to_owned()]);
-        assert!(msg.contains("Checked again."));
-        assert!(msg.contains(GOAL_NO_PROGRESS));
-        assert!(msg.contains("Unmet statements: file_created"));
-
+        assert!(msg.contains("Checked again.") && msg.contains("Unmet statements: file_created"));
         assert_eq!(no_progress_reply("", &[]), GOAL_NO_PROGRESS);
     }
 }

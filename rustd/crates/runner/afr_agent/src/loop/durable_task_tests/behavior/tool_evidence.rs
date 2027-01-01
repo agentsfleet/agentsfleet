@@ -57,12 +57,39 @@ async fn goal_evidence_pairs_each_tool_result_with_the_call_that_returned_it() -
     Ok(())
 }
 
+async fn run_hosted_tools(
+    tools: &[&str],
+    steps: impl IntoIterator<Item = Vec<guffbolt::Chunk>>,
+    replies: impl IntoIterator<Item = DecisionEvaluation>,
+) -> crate::Result<(crate::RunOutput, Vec<DecisionReservationInput>)> {
+    let script = Script::new(steps);
+    let (transport, _sent) = af_egress::testing::RecordingTransport::replying(200, "");
+    let engine = crate::Loop::new(
+        afr_tools::Catalog::hosted(std::sync::Arc::new(transport)),
+        script.replay(),
+    );
+    let this_run = assigned_run(tools, 16_384);
+    let native = goals(replies);
+    let prepared = PreparedDurableTask {
+        execution_deadline: native.inputs.execution_deadline,
+        inputs: native.inputs.clone(),
+    };
+    let output = run(&engine, &this_run, &native, &prepared).await?;
+    let requests = native
+        .requests
+        .into_inner()
+        .expect("fixture mutex is unpoisoned");
+    Ok((output, requests))
+}
+
 #[tokio::test]
 async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying_the_write()
 -> crate::Result<()> {
-    let write = afr_tools::catalog::MEMORY_STORE.name();
-    let read = afr_tools::catalog::MEMORY_RECALL.name();
-    let script = Script::new([
+    let (write, read) = (
+        afr_tools::catalog::MEMORY_STORE.name(),
+        afr_tools::catalog::MEMORY_RECALL.name(),
+    );
+    let steps = [
         vec![
             call(
                 "write",
@@ -77,30 +104,14 @@ async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying
             ended(false),
         ],
         vec![ended(false)],
-    ]);
-    let (transport, _sent) = af_egress::testing::RecordingTransport::replying(200, "");
-    let engine = crate::Loop::new(
-        afr_tools::Catalog::hosted(std::sync::Arc::new(transport)),
-        script.replay(),
-    );
-    let this_run = assigned_run(&[write, read], 16_384);
-    let native = goals([
+    ];
+    let replies = [
         evaluation("CONTINUE", Some(1.0), 0.02),
         evaluation("DONE", Some(1.0), 0.97),
-    ]);
-    let prepared = PreparedDurableTask {
-        execution_deadline: native.inputs.execution_deadline,
-        inputs: native.inputs.clone(),
-    };
-    let output = run(&engine, &this_run, &native, &prepared).await?;
-    assert_eq!(
-        output
-            .task
-            .ok_or_else(crate::decision::unavailable)?
-            .disposition,
-        DurableTaskDisposition::Complete
-    );
-    let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
+    ];
+    let (output, requests) = run_hosted_tools(&[write, read], steps, replies).await?;
+    let report = output.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report.disposition, DurableTaskDisposition::Complete);
     assert_eq!(requests.len(), 2);
     let group = requests
         .last()
@@ -109,10 +120,16 @@ async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying
     assert_eq!(
         group,
         &serde_json::json!([
+            {"role":"assistant", "text":"", "calls":[{"call_id":"write", "name":"memory_store", "arguments":{"key":"count-to-three", "content":"three"}}]},
+            {"role":"tool", "call_id":"write", "name":"memory_store", "output":"stored count-to-three"},
+            {"role":"assistant", "text":"", "calls":[]},
+            {"role":"user", "text":"[Source: harness]\nThe accepted task goal remains incomplete. Continue the next bounded action group using the current evidence."},
             {"role":"assistant", "text":"", "calls":[{"call_id":"read", "name":"memory_recall", "arguments":{"query":"count-to-three"}}]},
             {"role":"tool", "call_id":"read", "name":"memory_recall", "output":"count-to-three (note): three"}
         ])
     );
+    let executed: Vec<&str> = output.records.iter().map(|r| r.tool.as_ref()).collect();
+    assert_eq!(executed, ["memory_store", "memory_recall"]);
     Ok(())
 }
 

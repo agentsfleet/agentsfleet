@@ -56,7 +56,7 @@ impl Attempt {
         }
         let delay = match parent.failure_reason.as_ref().map(|reason| &reason.0) {
             Some(DecisionUnavailableCause::ProviderStatus {
-                status: 429 | 500..=599,
+                status: 408 | 429 | 500..=599,
                 retry_delay,
             }) => match retry_delay {
                 DecisionRetryDelay::Unspecified => 0,
@@ -65,6 +65,7 @@ impl Attempt {
                     return Err(DurableTaskRefusal::DecisionUnavailable.into());
                 }
             },
+            Some(DecisionUnavailableCause::Transport) => 0,
             _ => return Err(DurableTaskRefusal::DecisionUnavailable.into()),
         };
         if parent.failure_age_ms.is_none_or(|elapsed| elapsed < delay) {

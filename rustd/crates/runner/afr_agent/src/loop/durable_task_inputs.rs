@@ -44,34 +44,9 @@ impl Harness<'_, '_> {
     }
 
     pub(super) async fn incorporate_durable_task_inputs(&mut self) -> crate::Result<()> {
-        if self.task.is_none() {
-            return Ok(());
-        }
         let verbs = self.shared.run.verbs;
-        let mut inputs = tokio::select! {
-            biased;
-            () = self.stop.cancelled() => return Err(crate::decision::unavailable()),
-            res = read_inputs(
-                verbs,
-                self.shared.fencing_token,
-                self.incorporated_input_sequence,
-            ) => res?,
-        };
-        loop {
-            for input in &inputs.accepted_inputs {
-                self.incorporate_one_input(verbs, input).await?;
-            }
-            let complete = inputs
-                .current_durable_task
-                .as_ref()
-                .is_none_or(|task| self.incorporated_input_sequence >= task.input_sequence);
-            if complete {
-                break;
-            }
-            if inputs.accepted_inputs.is_empty() {
-                return Err(crate::decision::unavailable());
-            }
-            inputs = tokio::select! {
+        let mut inputs = loop {
+            let inputs = tokio::select! {
                 biased;
                 () = self.stop.cancelled() => return Err(crate::decision::unavailable()),
                 res = read_inputs(
@@ -80,7 +55,20 @@ impl Harness<'_, '_> {
                     self.incorporated_input_sequence,
                 ) => res?,
             };
-        }
+            for input in &inputs.accepted_inputs {
+                self.incorporate_one_input(verbs, input).await?;
+            }
+            let complete = inputs
+                .current_durable_task
+                .as_ref()
+                .is_none_or(|task| self.incorporated_input_sequence >= task.input_sequence);
+            if complete {
+                break inputs;
+            }
+            if inputs.accepted_inputs.is_empty() {
+                return Err(crate::decision::unavailable());
+            }
+        };
         if let Some(prepared) = self.task.as_mut() {
             let fresh = inputs.current_durable_task.as_ref();
             let moved_away = changed_head(prepared.inputs.current_durable_task.as_ref(), fresh)
@@ -99,9 +87,6 @@ impl Harness<'_, '_> {
                 return Err(crate::decision::unavailable());
             }
             if let Some(task) = prepared.inputs.current_durable_task.as_mut() {
-                if self.incorporated_input_sequence < task.input_sequence {
-                    return Err(crate::decision::unavailable());
-                }
                 task.covered_input_sequence = self.incorporated_input_sequence;
                 task.confirmed_effect_watermark = self.confirmed_effect_watermark;
             }
@@ -142,6 +127,7 @@ impl Harness<'_, '_> {
                 self.shared.mask_owned(text.to_string()),
             ));
         }
+        self.unmet_streak.reset();
         self.incorporated_input_sequence = input.sequence;
         if input.response_text.is_none() {
             tokio::select! {

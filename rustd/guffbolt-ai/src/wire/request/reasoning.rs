@@ -104,7 +104,7 @@ mod tests {
         .unwrap();
         let refusal = route.clone().with_gateway_effort().unwrap_err();
         assert!(matches!(refusal.kind(), ErrorKind::Dialect));
-        let body = encode(&route, "gpt-5", Some(ReasoningEffort::High)).unwrap();
+        let body = encode(&route, "gpt-5.4", Some(ReasoningEffort::High)).unwrap();
         assert_eq!(
             body.pointer("/reasoning/effort").and_then(Value::as_str),
             Some("high")
@@ -113,10 +113,10 @@ mod tests {
             body.get("prompt_cache_key").and_then(Value::as_str),
             Some("release")
         );
-        let refused = encode(&route, "gpt-5", Some(ReasoningEffort::Max)).unwrap_err();
+        let refused = encode(&route, "gpt-5.4", Some(ReasoningEffort::Max)).unwrap_err();
         assert!(matches!(refused.kind(), ErrorKind::Request { .. }));
         assert!(
-            encode(&route, "gpt-5", None)
+            encode(&route, "gpt-5.4", None)
                 .unwrap()
                 .get("reasoning")
                 .is_none()
