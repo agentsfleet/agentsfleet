@@ -283,16 +283,14 @@ impl<'a> Conversation<'a> {
         if !filter.inputs.contains(Kind::Image) {
             return ToolResultContent::text(media::not_sent(media));
         }
-        let Some(probe) = media::probe_tool_image(media) else {
+        let Some(mut probe) = media::probe_tool_image(media) else {
             return ToolResultContent::text(media::not_sent(media));
         };
         if filter.route.encodes_tool_image(filter.model, &probe) {
-            if self.probe_media {
-                return ToolResultContent::Image(probe);
+            if !self.probe_media {
+                media::fill_image(&mut probe, media);
             }
-            if let Some(image) = media::tool_image(media) {
-                return ToolResultContent::Image(image);
-            }
+            return ToolResultContent::Image(probe);
         }
         ToolResultContent::text(media::not_sent(media))
     }

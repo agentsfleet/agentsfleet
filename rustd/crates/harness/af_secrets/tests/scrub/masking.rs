@@ -184,3 +184,11 @@ fn should_mask_and_stream_correctly_with_hundred_heterogeneous_secrets() {
     let second = carry.push(&scrub, &format!("{tail} done"));
     assert_eq!(format!("{first}{second}"), "stream «secret:cred_73» done");
 }
+
+#[test]
+fn should_skip_marker_identity_when_a_secret_overlaps_its_closing_guillemet() {
+    let scrub = Scrub::of([("api".to_owned(), "api"), ("tail".to_owned(), "api»tail")]).unwrap();
+    // Registering «secret:api» as an identity pattern would start leftmost at
+    // byte 0 and hide the overlapping secret "api»tail".
+    assert_eq!(scrub.text("«secret:api»tail"), "«secret:«secret:tail»");
+}

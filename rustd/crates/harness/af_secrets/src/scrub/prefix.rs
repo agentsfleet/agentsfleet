@@ -25,15 +25,15 @@ impl PrefixIndex {
             if pat.len() <= 1 {
                 continue;
             }
-            if let Some(&first) = pat.first()
-                && let Some(bucket) = by_first.get_mut(usize::from(first))
-            {
-                bucket.push(index);
-            }
+            pat.first()
+                .and_then(|&first| by_first.get_mut(usize::from(first)))
+                .into_iter()
+                .for_each(|bucket| bucket.push(index));
             for &byte in pat.get(..pat.len() - 1).unwrap_or_default() {
-                if let Some(word) = bytes.get_mut(usize::from(byte >> 6)) {
-                    *word |= 1_u64 << (byte & 63);
-                }
+                bytes
+                    .get_mut(usize::from(byte >> 6))
+                    .into_iter()
+                    .for_each(|word| *word |= 1_u64 << (byte & 63));
             }
         }
         Self {
