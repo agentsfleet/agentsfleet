@@ -8,6 +8,33 @@ it("answers with the work, and stops listening to the signal", async () => {
   expect(removed).toHaveBeenCalledTimes(1);
 });
 
+it("starts a send in browsers without Promise.withResolvers", async () => {
+  const original = Object.getOwnPropertyDescriptor(Promise, "withResolvers")!;
+  try {
+    Object.defineProperty(Promise, "withResolvers", {value: undefined});
+    expect(await untilAborted(new AbortController().signal, async () => "accepted")).toBe("accepted");
+  } finally {
+    Object.defineProperty(Promise, "withResolvers", original);
+  }
+});
+
+it("leaves no listener when starting a request throws synchronously", async () => {
+  const owner = new AbortController();
+  const added = vi.spyOn(owner.signal, "addEventListener");
+  const failure = new Error("could not start");
+  await expect(untilAborted(owner.signal, () => { throw failure; })).rejects.toBe(failure);
+  expect(added).not.toHaveBeenCalled();
+});
+
+it("observes cancellation during a synchronous request start", async () => {
+  const owner = new AbortController();
+  const reason = new Error("cancelled");
+  await expect(untilAborted(owner.signal, () => {
+    owner.abort(reason);
+    return new Promise<never>(() => undefined);
+  })).rejects.toBe(reason);
+});
+
 it("rejects with the work's own failure", async () => {
   await expect(untilAborted(new AbortController().signal, async () => { throw new TypeError("offline"); })).rejects.toThrow(TypeError);
 });

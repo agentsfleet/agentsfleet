@@ -5,11 +5,15 @@
  */
 export async function untilAborted<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
-  const aborted = Promise.withResolvers<never>();
-  const onAbort = (): void => aborted.reject(signal.reason);
-  signal.addEventListener("abort", onAbort, {once: true});
+  const pending = work();
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, {once: true});
+  });
   try {
-    return await Promise.race([work(), aborted.promise]);
+    return await Promise.race([pending, aborted]);
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
