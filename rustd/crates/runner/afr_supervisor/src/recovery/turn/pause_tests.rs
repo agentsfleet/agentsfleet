@@ -146,6 +146,8 @@ async fn a_publication_failing_after_resume_keeps_the_previous_generation() -> C
     assert!(log.steps().ends_with(&["release uncommitted"]));
     let failed = logs.only("checkpoint_publication_failed");
     assert_eq!(failed.field("owner_kind"), Some("turn"));
+    assert_eq!(failed.field("run_id"), Some(run.as_str()));
+    assert!(failed.field("publish_ms").is_some());
     Ok(())
 }
 

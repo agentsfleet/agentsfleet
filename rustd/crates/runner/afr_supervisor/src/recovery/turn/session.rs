@@ -158,6 +158,10 @@ impl<'a, 'native> TurnSession<'a, 'native> {
 }
 
 impl uploads::Publisher for TurnSession<'_, '_> {
+    fn run_id(&self) -> Option<&str> {
+        Some(self.native.run.as_str())
+    }
+
     async fn register(&mut self, descriptors: Vec<CheckpointPlaintext>) -> Result<Vec<Object>> {
         self.register_plaintext(descriptors).await
     }

@@ -195,6 +195,7 @@ async fn a_run_that_ends_while_its_save_publishes_still_waits_for_the_commit() -
     let run = fixture.run()?;
     let (sink, boundary) = BoundaryOwner::new(&run, Workspace::ApiOnly);
     let request = naming(snapshot(&fixture)?, Some(ID));
+    let capture = af_core::test_util::trace::Capture::install();
     let mut published = None;
 
     let (ending, kept) = boundary
@@ -212,6 +213,13 @@ async fn a_run_that_ends_while_its_save_publishes_still_waits_for_the_commit() -
         "the run's own ending"
     );
     assert_eq!(committed(publication.settled().await)?, CHECKPOINT);
+    let joined = capture.only("checkpoint_publication_joined");
+    assert!(joined.field("wait_ms").is_some());
+    assert_eq!(joined.field("run_id"), Some(run.ids.run.as_str()));
+    let upload = capture.only("checkpoint_upload_measured");
+    assert_eq!(upload.field("run_id"), joined.field("run_id"));
+    let saved = capture.only("checkpoint_published");
+    assert_eq!(saved.field("run_id"), joined.field("run_id"));
     assert!(kept.is_some(), "the owner hands back the tree it committed");
     server.stop();
     Ok(())

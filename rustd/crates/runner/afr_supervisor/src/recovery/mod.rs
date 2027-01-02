@@ -113,3 +113,33 @@ impl Drop for Object {
         }
     }
 }
+
+/// Logs how one owner's publication ended: the generation it committed, or
+/// the failure that left the previous generation current.
+fn log_publication<T>(
+    run_id: &str,
+    owner_kind: &'static str,
+    started: tokio::time::Instant,
+    published: &crate::Result<T>,
+    generation: impl FnOnce(&T) -> u64,
+) {
+    let publish_ms = uploads::millis(started.elapsed());
+    match published {
+        Ok(committed) => {
+            let generation = generation(committed);
+            tracing::info!(
+                event = "checkpoint_published",
+                run_id,
+                owner_kind,
+                generation,
+                publish_ms
+            );
+        }
+        // The run says once that no storage is configured; this is no outage.
+        Err(failure) if failure.code() == af_core::error_code::RUN_CHECKPOINT_UNCONFIGURED => {}
+        Err(failure) => {
+            let error_code = failure.code();
+            tracing::warn!(event = "checkpoint_publication_failed", run_id, owner_kind, publish_ms, %error_code);
+        }
+    }
+}

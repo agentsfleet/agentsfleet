@@ -139,6 +139,28 @@ The runner logs its stream operations at debug level only. `agentsfleet_runner_s
 
 The runner keeps at most 128 spans a second across its runs, however long a run is. It always keeps the root span (`afr_telemetry`'s `budget` module). Dropping a span drops its children too, and `agentsfleet_runner_spans_suppressed_total` counts each missing span.
 
+### Separating a slow shell from a slow save
+
+Use `runner_run_issued` as the attempt list. Map the daemon’s `agentsfleet_turn_id` to the
+runner’s `turn_id`. Join `run_acquired` by `run_id` and verify
+`turn_id` and `fleet_id` against the assignment.
+
+Keep unmatched rows visible and give each retry a separate run. Use the daemon's `queue_wait_ms` where present.
+Subtracting host timestamps across machines can turn clock skew into a queue delay.
+
+| Question | Evidence on that attempt |
+|---|---|
+| Was the model waiting on a provider? | Match `model_turn_completed` and `model_turn_failed` by `correlation_id` equal to the run ID. Compare durations and call counts. The `model_ms` segment also includes local work. |
+| Did a launch wait inline? | `command_inline_wait_measured` records `daemon`, `explicit_wait`, selected `budget_ms`, observed `wait_ms` and `backgrounded`. The clock starts after spawn and ends when inline collection returns. Verify readiness with a request after receiving the handle. |
+| Did publication delay termination? | `checkpoint_publication_joined.wait_ms` measures residual publication after work ends. Full overlap yields zero and a skipped save emits no join. For work ending during quiescence, count from publication start and measure any in-work receipt wait separately. |
+| Did storage consume that whole delay? | `checkpoint_published` and `checkpoint_publication_failed` include the run, owner kind and full `publish_ms` including uploads. Match `checkpoint_upload_measured` by run for registration and transfer timing. Use a common trace for multiple operations and compare the clocks without adding them. |
+| What made a restore slow? | Split `checkpoint_restore_measured` by `run_id` and `generation`. Compare initial authorization, files and history. Fetch and import are subdivisions of files. Time spent waiting for a file permit and releasing a pin falls outside the measure. |
+
+Keep identifiers in structured logs. Group the delivery histogram by stage and lane.
+
+A five-minute `event_to_complete` percentile includes time spent running the turn. Compare it with
+`event_to_assign` and `report_to_complete` for that lane and inspect the counts.
+
 ### The chat path's signals
 
 To trace a test that stopped mid-run, start with the turn identifier.
