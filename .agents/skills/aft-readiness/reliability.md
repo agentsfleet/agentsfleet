@@ -171,8 +171,12 @@ For the four-run fixture in the checker tests, the added fields include the foll
 "peak_fleets": 2
 ```
 
-Exit 2 means malformed counts, invalid intervals or inconsistent attempt sets. Exit 1 means
-gaps, stream errors or absent observations. Exit 0 means the provided counts reconcile.
+- Exit 0 prints a report when the provided counts reconcile.
+- Exit 1 prints an inconclusive report when the harvest shows unclassified admissions,
+  missing terminal frames, stream errors, zero admissions or zero stream observations.
+- Exit 2 prints an error to standard error for malformed counts, invalid intervals or
+  inconsistent attempt sets. An issued run missing from `--runs` is an inconsistent set
+  and produces no JSON report.
 
 Confirm source coverage against the original journal and independent assignment count before
 reporting time-weighted p10, peak, total and longest continuous milliseconds at each concurrency.
