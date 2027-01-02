@@ -30,7 +30,9 @@ impl NativeTurn<'_> {
         self.once = optional;
         let published = self.publish_snapshot(snapshot, source, stop).await;
         self.once = false;
-        uploads::logged("turn", started, &published, |saved| saved.generation);
+        crate::recovery::log_publication(self.run.as_str(), "turn", started, &published, |saved| {
+            saved.generation
+        });
         published
     }
 

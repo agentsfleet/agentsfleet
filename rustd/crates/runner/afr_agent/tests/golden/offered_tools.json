@@ -947,7 +947,7 @@
           ],
           "format": "uint64",
           "minimum": 0,
-          "description": "Milliseconds to wait for inline completion before auto-backgrounding: 5000 when absent, up to 30000.",
+          "description": "Milliseconds to wait for inline completion before auto-backgrounding: 5000 when absent, up to 30000. With daemon=true the default is 100 ms. Probe readiness before using a server.",
           "default": null
         },
         "notification_timeout_ms": {

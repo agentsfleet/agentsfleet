@@ -80,7 +80,13 @@ impl Capture<'_> {
         let saved = self
             .capture(&activity, &mut progress, source, history, base_paths)
             .await;
-        uploads::logged("durable_task", started, &saved, |(plan, _)| plan.generation);
+        crate::recovery::log_publication(
+            self.run.as_str(),
+            "durable_task",
+            started,
+            &saved,
+            |(plan, _)| plan.generation,
+        );
         let phase = if saved.is_ok() {
             Phase::Saved
         } else {

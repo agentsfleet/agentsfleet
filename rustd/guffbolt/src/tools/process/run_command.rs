@@ -18,6 +18,9 @@ use crate::tools::{Context, Handler, Limits, Schema};
 /// Default inline wait before a still-running command auto-backgrounds.
 // limit: TL02
 pub const DEFAULT_WAIT_BEFORE_ASYNC: Duration = Duration::from_secs(5);
+/// A declared server should hand control back promptly for a readiness probe.
+// limit: TL02
+pub const DEFAULT_DAEMON_WAIT: Duration = Duration::from_millis(100);
 /// Default stall notification delay for non-daemon background processes.
 // limit: TL02
 pub const DEFAULT_NOTIFICATION_TIMEOUT: Duration = Duration::from_secs(60);
@@ -95,12 +98,13 @@ impl Handler for RunCommand<'_> {
 
     fn schema(&self) -> Schema {
         let default_ms = saturating_millis(DEFAULT_WAIT_BEFORE_ASYNC.min(self.max_wait));
+        let daemon_ms = saturating_millis(DEFAULT_DAEMON_WAIT.min(self.max_wait));
         let max_ms = saturating_millis(self.max_wait);
         Schema::of::<RunCommandArgs>(Self::DESCRIPTION).with_argument(
             "wait_ms_before_async",
             format!(
                 "Milliseconds to wait for inline completion before auto-backgrounding: \
-                 {default_ms} when absent, up to {max_ms}."
+                 {default_ms} when absent, up to {max_ms}. With daemon=true the default is {daemon_ms} ms. Probe readiness before using a server."
             ),
         )
     }
@@ -134,8 +138,16 @@ impl Handler for RunCommand<'_> {
             collected: Collected::default(),
             notification_timeout,
         };
-        let wait = wait_duration(arguments.wait_ms_before_async, self.max_wait);
-        let ended = inline.until(Instant::now() + wait).await;
+        let wait = wait_duration(&arguments, self.max_wait);
+        let started = Instant::now();
+        let ended = inline.until(started + wait).await;
+        log_wait(
+            context.run_id,
+            &arguments,
+            wait,
+            started.elapsed(),
+            ended.is_none(),
+        );
         let budget = output::budget(arguments.max_output_tokens, edge_bytes);
 
         if let Some(ending) = ended {
@@ -210,10 +222,37 @@ fn build_spawn(args: &RunCommandArgs) -> Spawn {
     spawn
 }
 
-fn wait_duration(asked: Option<u64>, max_wait: Duration) -> Duration {
-    asked
-        .map_or(DEFAULT_WAIT_BEFORE_ASYNC, Duration::from_millis)
+fn wait_duration(args: &RunCommandArgs, max_wait: Duration) -> Duration {
+    let default = if args.daemon {
+        DEFAULT_DAEMON_WAIT
+    } else {
+        DEFAULT_WAIT_BEFORE_ASYNC
+    };
+    args.wait_ms_before_async
+        .map_or(default, Duration::from_millis)
         .min(max_wait)
+}
+
+fn log_wait(
+    run_id: &str,
+    args: &RunCommandArgs,
+    wait: Duration,
+    elapsed: Duration,
+    backgrounded: bool,
+) {
+    let daemon = args.daemon;
+    let explicit_wait = args.wait_ms_before_async.is_some();
+    let budget_ms = saturating_millis(wait);
+    let wait_ms = saturating_millis(elapsed);
+    tracing::info!(
+        event = "command_inline_wait_measured",
+        run_id,
+        daemon,
+        explicit_wait,
+        budget_ms,
+        wait_ms,
+        backgrounded
+    );
 }
 
 fn inline_reply(run_id: &str, collected: &Collected, ending: Ending, budget: usize) -> ToolOutput {

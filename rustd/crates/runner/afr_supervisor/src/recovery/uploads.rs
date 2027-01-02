@@ -28,36 +28,13 @@ pub(super) fn ciphertext_size(object: &af_wire::durable_task::CheckpointObject) 
     af_chunk_store::stored_ceiling(object.plaintext.size, object.cipher)
 }
 
-/// Logs how one owner's publication ended: the generation it committed, or
-/// the failure that left the previous generation current.
-pub(super) fn logged<T>(
-    owner_kind: &'static str,
-    started: tokio::time::Instant,
-    published: &Result<T>,
-    generation: impl FnOnce(&T) -> u64,
-) {
-    match published {
-        Ok(committed) => {
-            let generation = generation(committed);
-            let publish_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-            tracing::info!(
-                event = "checkpoint_published",
-                owner_kind,
-                generation,
-                publish_ms
-            );
-        }
-        // The run says once that no storage is configured; this is no outage.
-        Err(failure) if failure.code() == af_core::error_code::RUN_CHECKPOINT_UNCONFIGURED => {}
-        Err(failure) => {
-            let error_code = failure.code();
-            tracing::warn!(event = "checkpoint_publication_failed", owner_kind, %error_code);
-        }
-    }
-}
-
 /// The daemon end of one save: register plaintext, then upload a sealed batch.
 pub(super) trait Publisher {
+    /// A live owner ties the transfer timings to its publication.
+    fn run_id(&self) -> Option<&str> {
+        None
+    }
+
     /// Registers `descriptors`, answering one object for each, in order.
     async fn register(&mut self, descriptors: Vec<CheckpointPlaintext>) -> Result<Vec<Object>>;
 
@@ -98,11 +75,68 @@ pub(super) async fn publish(
     let mut pending = Pending::default();
     for (key, bytes) in catalog.history() {
         if let Some(object) = missing.remove(key) {
-            pending.push(publisher, object, bytes).await?;
+            let owned = Zeroizing::new(bytes.to_vec());
+            pending.push(publisher, object, owned).await?;
         }
     }
     if !missing.is_empty() {
         let source = source.ok_or_else(|| error::config("checkpoint file has no workspace"))?;
+        pending
+            .files(publisher, catalog, &mut missing, source)
+            .await?;
+    }
+    if !missing.is_empty() {
+        return Err(error::config("checkpoint chunk vanished before its upload"));
+    }
+    pending.flush(publisher).await?;
+    let run_id = publisher.run_id();
+    let (objects, uploaded) = (ids.len(), pending.uploaded.len());
+    let reused = objects.saturating_sub(to_upload);
+    let (put_ms, total_ms) = (millis(pending.put), millis(started.elapsed()));
+    tracing::info!(
+        event = "checkpoint_upload_measured",
+        run_id,
+        objects,
+        reused,
+        uploaded,
+        uploaded_ceiling_bytes = pending.ceiling_bytes,
+        batches = pending.batches,
+        concurrent_puts = CONCURRENT_PUTS,
+        register_ms,
+        put_ms,
+        total_ms,
+    );
+    Ok(Published {
+        ids,
+        uploaded: pending.uploaded,
+    })
+}
+
+pub(super) use af_core::clock::saturating_millis as millis;
+
+/// Each distinct chunk's object, and the objects still missing their bytes.
+pub(super) type Registered = (BTreeMap<String, String>, BTreeMap<String, Object>);
+
+/// Chunks waiting to be sealed and PUT together, and what was accepted.
+#[derive(Default)]
+pub(super) struct Pending {
+    batch: Vec<(Object, Zeroizing<Vec<u8>>)>,
+    bytes: u64,
+    uploaded: Vec<String>,
+    /// The batches' stored-size ceilings, batch count, and PUT time.
+    ceiling_bytes: u64,
+    batches: u64,
+    put: std::time::Duration,
+}
+
+impl Pending {
+    async fn files(
+        &mut self,
+        publisher: &mut impl Publisher,
+        catalog: &Catalog,
+        missing: &mut BTreeMap<String, Object>,
+        source: &dyn ChangeSource,
+    ) -> Result<()> {
         let mut changes = source.changes();
         let (mut req_packer, mut req_bundle) = (Packer::default(), None::<&str>);
         let (mut cache_packer, mut cache_bundle) = (Packer::default(), None::<&str>);
@@ -128,18 +162,14 @@ pub(super) async fn publish(
                 if active.is_some_and(|cur| cur != bundle_id)
                     && let Some(bundle) = packer.finish()
                 {
-                    pending
-                        .bundle(publisher, &mut missing, bundle, kind)
-                        .await?;
+                    self.bundle(publisher, missing, bundle, kind).await?;
                 }
                 *active = Some(bundle_id);
                 if let Some(bundle) = packer
                     .add(path, &bytes)
                     .map_err(|_refused| error::config("checkpoint file cannot be packed"))?
                 {
-                    pending
-                        .bundle(publisher, &mut missing, bundle, kind)
-                        .await?;
+                    self.bundle(publisher, missing, bundle, kind).await?;
                 }
                 continue;
             }
@@ -147,7 +177,7 @@ pub(super) async fn publish(
                 .file_chunk(&path, index)
                 .and_then(|key| missing.remove(key))
             {
-                pending.push(publisher, object, bytes).await?;
+                self.push(publisher, object, bytes).await?;
             }
         }
         for (mut packer, kind) in [
@@ -157,55 +187,12 @@ pub(super) async fn publish(
             if !missing.is_empty()
                 && let Some(bundle) = packer.finish()
             {
-                pending
-                    .bundle(publisher, &mut missing, bundle, kind)
-                    .await?;
+                self.bundle(publisher, missing, bundle, kind).await?;
             }
         }
+        Ok(())
     }
-    if !missing.is_empty() {
-        return Err(error::config("checkpoint chunk vanished before its upload"));
-    }
-    pending.flush(publisher).await?;
-    // Where a save's time goes, so its cost is measured before it is tuned.
-    tracing::info!(
-        event = "checkpoint_upload_measured",
-        objects = ids.len(),
-        reused = ids.len().saturating_sub(to_upload),
-        uploaded = pending.uploaded.len(),
-        uploaded_ceiling_bytes = pending.ceiling_bytes,
-        batches = pending.batches,
-        concurrent_puts = CONCURRENT_PUTS,
-        register_ms,
-        put_ms = millis(pending.put),
-        total_ms = millis(started.elapsed()),
-    );
-    Ok(Published {
-        ids,
-        uploaded: pending.uploaded,
-    })
-}
 
-pub(super) fn millis(elapsed: std::time::Duration) -> u64 {
-    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-}
-
-/// Each distinct chunk's object, and the objects still missing their bytes.
-pub(super) type Registered = (BTreeMap<String, String>, BTreeMap<String, Object>);
-
-/// Chunks waiting to be sealed and PUT together, and what was accepted.
-#[derive(Default)]
-pub(super) struct Pending {
-    batch: Vec<(Object, Zeroizing<Vec<u8>>)>,
-    bytes: u64,
-    uploaded: Vec<String>,
-    /// The batches' stored-size ceilings, batch count, and PUT time.
-    ceiling_bytes: u64,
-    batches: u64,
-    put: std::time::Duration,
-}
-
-impl Pending {
     pub(super) async fn push(
         &mut self,
         publisher: &mut impl Publisher,

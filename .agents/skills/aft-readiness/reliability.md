@@ -124,6 +124,75 @@ A sustained trial refills a fleet only after its prior turn settles. Count concu
    - Recommend a workload-specific batch only when repeated trials meet the agreed duration, overlap, latency and correctness criteria.
    - If that evidence is missing, say **no safe sustained limit established**.
 
+### Reconcile the evidence before comparing trials
+
+Run the [offline checker](../../../scripts/soak_evidence.py) at the repository root.
+Set `JOURNAL` to the directory holding the redacted trial and `STEADY_MS` to the measured steady window in milliseconds.
+See [the checker tests](../../../scripts/soak_evidence_test.py) for sample records.
+
+```bash
+python3 scripts/soak_evidence.py "$JOURNAL/evidence/e2_harvest.json"
+```
+
+For example, the redacted 0.695.0 harvest returns exit 1 with these aggregate fields.
+
+```text
+"status": "inconclusive"
+"streams_without_terminal": 258
+"unclassified_admissions": 171
+```
+
+1. Compare `summary.total_admitted` with the sum of `buckets.*.admitted_total`.
+   Reconcile differences against operation IDs, including replaced skips, timeouts and folded inputs.
+   Keep processed admissions, cancellations and child turns separate.
+2. Compare `sse.total` with `sse.saw_terminal` and check `sse.errors`. For every missing terminal
+   observation, record the observer cutoff, last cursor, reconnect, cancellation or hold, and
+   the authoritative turn read. Separate confirmed transport loss from an observer that stopped early.
+3. For one host and steady interval, export independent normalized JSON Lines from the
+   daemon assignments and runner events. Each issued row needs `run_id`, `turn_id` and
+   `fleet_id`. Map the daemon field `agentsfleet_turn_id` to `turn_id`.
+4. Include attempts active at the left boundary. Match every observed acquisition
+   with its own completion, failure or stop, preserving retries and children as distinct runs.
+   Observations have the same identifiers plus integer `start_ms` and `end_ms` relative to the
+   steady interval.
+5. Clip verified intervals to the window. Never infer an end from a missing record.
+   Preserve the original receipts for grading and pass all three window options together.
+
+```bash
+python3 scripts/soak_evidence.py "$JOURNAL/evidence/e2_harvest.json" \
+  --issued "$JOURNAL/issued.jsonl" --runs "$JOURNAL/observed.jsonl" --duration-ms "$STEADY_MS"
+```
+
+For the four-run fixture in the checker tests, the added fields include the following.
+
+```text
+"occupancy_ms": {"0": 20000, "1": 10000, "2": 70000}
+"p10_fleets": 0
+"peak_fleets": 2
+```
+
+- Exit 0 prints a report when the provided counts reconcile.
+- Exit 1 prints an inconclusive report when the harvest shows unclassified admissions,
+  missing terminal frames, stream errors, zero admissions or zero stream observations.
+- Exit 2 prints an error to standard error for malformed counts, invalid intervals or
+  inconsistent attempt sets. An issued run missing from `--runs` is an inconsistent set
+  and produces no JSON report.
+
+Confirm source coverage against the original journal and independent assignment count before
+reporting time-weighted p10, peak, total and longest continuous milliseconds at each concurrency.
+Idle time counts.
+
+- Compare matched shell launches with omitted waits and explicit 5,000 ms controls.
+  Probe a unique local response before claiming readiness. Check early failure, cancellation,
+  final cleanup, command count and extra model calls.
+- For checkpoint comparisons use identical history and workspace contents, both reused and changed.
+  Verify file bytes and history after resume. Use [the run timing fields](../../../docs/architecture/observability.md#separating-a-slow-shell-from-a-slow-save).
+- Sustain six and ten fleets before the larger trials above. Stop escalation on worse tails,
+  missing coverage, rising queues, memory pressure, unexpected stale writes or lost effects.
+  Stop admitting before either authorized budget expires, reserving time and spend for drain.
+- Record actual p50, p95 and p99 with sample counts, provider mix, deployment revision and
+  workload. If the budget only covers a short trial, report it as provisional.
+
 ## Tool coverage and evidence
 
 Build a matrix from the deployed tool catalog, including Guffbolt tools and enabled integrations.

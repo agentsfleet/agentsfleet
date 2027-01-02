@@ -184,7 +184,7 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
         } = job;
         let stop = self.stop.clone();
         // Poll work too: its stop grace can end while the quiesce waits.
-        let (quiesced, mut ended) = {
+        let (quiesced, ended) = {
             let mut quiesce = Box::pin(self.quiesce(snapshot));
             tokio::select! {
                 biased;
@@ -204,23 +204,37 @@ impl<'a, 'run> BoundaryOwner<'a, 'run> {
         };
         let (receipt, publication) = Publication::channel();
         let _gone = reply.send(Ok(RecoverySave::Publishing(publication)));
-        let mut published = Box::pin(self.publish(publish));
-        let published = if ended.is_some() {
-            published.await
-        } else {
-            tokio::select! {
-                biased;
-                published = &mut published => published,
-                ending = work.as_mut() => {
-                    ended = Some(ending);
-                    published.await
-                }
-            }
-        };
+        let (published, ended, wait) = join_publication(self.publish(publish), work, ended).await;
+        if !matches!(&published, Ok(RecoverySave::Skipped(_))) {
+            let run_id = self.run.ids.run.as_str();
+            let wait_ms = af_core::clock::saturating_millis(wait);
+            tracing::info!(event = "checkpoint_publication_joined", run_id, wait_ms);
+        }
         let _gone = receipt.send(published);
         drop(publishing);
         ended
     }
+}
+
+/// Time only the outstanding publication after the run has ended.
+async fn join_publication<T, U>(
+    published: impl Future<Output = T>,
+    work: &mut std::pin::Pin<&mut impl Future<Output = U>>,
+    ended: Option<U>,
+) -> (T, Option<U>, std::time::Duration) {
+    let mut published = Box::pin(published);
+    let ending = if let Some(value) = ended {
+        value
+    } else {
+        tokio::select! {
+            biased;
+            saved = &mut published => return (saved, None, std::time::Duration::ZERO),
+            ending = work.as_mut() => ending,
+        }
+    };
+    let started = tokio::time::Instant::now();
+    let saved = published.await;
+    (saved, Some(ending), started.elapsed())
 }
 
 #[cfg(test)]

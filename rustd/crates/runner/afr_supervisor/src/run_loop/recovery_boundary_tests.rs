@@ -128,3 +128,22 @@ async fn a_boundary_finding_a_publication_running_skips() -> Checked {
 async fn publication_settled(publication: Publication) -> Checked<RecoverySave> {
     Ok(publication.settled().await?)
 }
+
+#[tokio::test(start_paused = true)]
+async fn publication_join_measures_only_the_remaining_wait() {
+    use std::time::Duration;
+    use tokio::time::sleep;
+    let early = Duration::from_millis(20);
+    let late = Duration::from_millis(75);
+    for (publish, work, ended, expected) in [
+        (early, late, None, Duration::ZERO),
+        (late, early, None, Duration::from_millis(55)),
+        (late, early, Some(()), late),
+    ] {
+        let mut working = std::pin::pin!(sleep(work));
+        let ((), finished, waited) =
+            super::join_publication(sleep(publish), &mut working, ended).await;
+        assert_eq!(waited, expected);
+        assert_eq!(finished.is_some(), publish > work);
+    }
+}

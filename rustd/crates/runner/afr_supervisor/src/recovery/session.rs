@@ -260,6 +260,10 @@ impl Session<'_> {
 }
 
 impl uploads::Publisher for Session<'_> {
+    fn run_id(&self) -> Option<&str> {
+        Some(self.run.as_str())
+    }
+
     async fn register(&mut self, descriptors: Vec<CheckpointPlaintext>) -> Result<Vec<Object>> {
         self.register_plaintext(descriptors).await
     }

@@ -61,16 +61,33 @@ async fn a_turn_capture_past_its_checkpoint_limit_is_skipped_and_the_run_goes_on
     };
     let mut fixture = Fixture::new(turn_refused(limit))?;
     let run = fixture.run()?;
-    let (_, mut owner) = BoundaryOwner::new(&run, Workspace::ApiOnly);
-
-    let saved = owner.capture(turn(&fixture)?).await;
+    let (sink, boundary) = BoundaryOwner::new(&run, Workspace::ApiOnly);
+    let request = turn(&fixture)?;
+    let capture = af_core::test_util::trace::Capture::install();
+    let mut published = None;
+    let _result = boundary
+        .beside(async {
+            published = Some(sink.save(request).await);
+            crate::run_loop::failed(af_wire::report::FailureClass::RunnerCrash, "the run ended")
+        })
+        .await;
+    let Some(Ok(RecoverySave::Publishing(publication))) = published else {
+        return Err(error::config("expected a publication after quiescence"));
+    };
+    let saved = publication.settled().await;
 
     assert!(matches!(
         saved,
         Ok(RecoverySave::Skipped(RecoverySkip::Limit))
     ));
     assert!(!run.interrupt.is_cancelled());
-    drop(owner);
+    assert!(
+        !capture
+            .events()
+            .iter()
+            .any(|event| { event.field("event") == Some("checkpoint_publication_joined") })
+    );
+    drop(sink);
     drop(run);
     assert_eq!(
         fixture
