@@ -17,32 +17,51 @@ Proposed   owner sets requirements -> worker offers result -> verifiers check ->
 
 ## What it is
 
-The development soak ran 146 waves on `0.695.0` and 106 on `0.705.0`.
+The development soak ran 252 waves, with 146 on `0.695.0` and 106 on `0.705.0`.
 The [deployment diff](https://github.com/agentsfleet/agentsfleet/compare/c9a85ed456...c681b43a1a) changes no Rust logic.
 Source lines refer to [c681b43a1a](https://github.com/agentsfleet/agentsfleet/tree/c681b43a1abb68d68148d5445845562ec7403ae7) unless marked otherwise.
 
-**176 of 669 durable workload admissions ended blocked (26.3%).** The ledger counts 149/577 compute, 4/15 gate and 23/77 scheduled cases.
-The **false-block rate remains unknown** because those stop counts lack an independent verdict on each task.
+**The false-block rate is unknown.** The harvest counts 176 blocked tasks alongside 669 durable workload admissions.
+All 669 initial turns processed, and the receipts do not link each task to its admitting turn.
 
-The readiness ledger reports 252 waves across 100 fleets, 4,956 runs and 7,079 published checkpoints.
-Its seven workload rows sum to 4,037 turns but only 1,508 admissions against the stated 1,679.
-Keep the 171-admission difference open for reconciliation.
+| Workload | Admissions | Blocked tasks | Paused tasks |
+|---|---:|---:|---:|
+| Compute and checkpoint | 577 | 149 | 5 |
+| Gate and resume | 15 | 4 | 0 |
+| Scheduled memory | 77 | 23 | 0 |
+| **Total** | **669** | **176** | **5** |
+
+Dividing the two totals gives 26.3%. Only ten blocked tasks from two compute fleets appear individually.
+Classifying a false stop requires the original objective, independent evidence and a decision for the same task at that stop.
+
+Across 100 fleets, the seven workload rows sum to 4,037 turns and 1,508 admissions.
+They account for 1,347 processed admissions and 161 cancellations.
+The wave summary reports 1,679 admissions, leaving 171 unexplained.
 
 ### Findings
 
-The verdicts grade the proposed causes against the code and the readiness ledgers.
-The eight redacted journal files were unavailable for independent replay.
-Counts below come from the `0.695.0` ledger's capacity table, Track E.1 and findings section unless marked otherwise.
+I checked all eight redacted files against the readiness ledgers and the code.
+The soak ran for 3.59 hours. Four-hour counters cover a wider window and include 4,956 run acquisitions.
 
 | Finding | Verdict | Evidence and consequence |
 |---|---|---|
-| AF-R695-03 · completion | **Refined** | The ledger counts 431 `task_goal_no_progress_escalated` events, which can repeat. A separate E.1 task blocked after verified downloads. [`mod.rs:119–149`][tools-verbs-tasks-mod-rs-119] lets the model write `task_start` criteria. [`statement.rs:16–37`][wire-durable-task-statement-rs-16] checks shape, allowing circular questions such as “Is the task finished?” The reported scores of 0.86–0.89 miss the [local profile’s 0.95](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/deploy/local/bootstrap-decision.ts#L25). A second matching unmet set can block even after useful work. See [`durable_task.rs:300–318`][agent-loop-durable-task-rs-300]. |
-| AF-R695-01 · links | **Refined** | The relative target `alpha.txt` worked. Capture rejects `/workspace/report/alpha.txt` before upload via [`layout.rs:82–89`][supervisor-recovery-layout-rs-82] and [`manifest.rs:304–310`][wire-durable-task-checkpoint-manifest-rs-304]. The cited [`files.rs:172–185`][supervisor-recovery-files-rs-172] also rejects it on restore. Changing that guard alone leaves capture broken. |
-| AF-R695-04 · human gates | **Confirmed** for the history mismatch | The `ask_user` turn keeps `waiting` in `GET /turns` via [`select_fleet_page.sql:1–27`][turns-view-history-statement-select-fleet-page-sql-1]. Its approval can be answered and its continuation processed. [`TurnsList.tsx:61–67`][ui-components-domain-turns-TurnsList-tsx-61] shows amber and [`turn-summary.ts:258`][ui-lib-turns-turn-summary-ts-258] says “Waiting for reply”. The brief alone reports five identical prompts across nine generations. |
-| AF-R695-05 · extracts | **Refined** | Both 5xx responses were on `POST /v1/runners/me/runs/{run_id}/extracts`. The 98,292 requests span all routes. [`web.rs:58–104`][api-web-rs-58] handles a single-send web read. Page errors, invalid replies and reader outages can yield 502. Reservation or deadline failures can yield 503. See [`web.rs:41–74`][core-problem-web-rs-41]. The two causes need request traces. |
-| AF-R695-06 · publication | **Refined** | Eight `checkpoint_publication_failed` events comprise four [`UZ-INTERNAL-003`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-INTERNAL-003), three [`UZ-DT-002`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-DT-002) and one [`UZ-RUN-024`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-024). The ledger associates two `fleet_error` turns and reports 24 transient reconnects. One turn overlapped deployment. [Timeout and disconnect](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/rustd/crates/runner/afr_supervisor/src/error/classify.rs#L206-L208) share [`UZ-RUN-024`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-024). [`refusal.rs:54–59`][task-refusal-rs-54] also maps a retired base to stale state. [`mod.rs:165–187`][supervisor-downlink-mod-rs-165] separates retries from drain. Timing alone cannot establish a fence race. |
+| AF-R695-03 · completion | **Refined** | The harvest counts 1,097 unmet checks, 34 unavailable checks and 431 `task_goal_no_progress_escalated` events. The counters lack task identifiers. The ledger reports a later E.1 block, but the saved snapshot still says `running`. [`mod.rs:119–149`][tools-verbs-tasks-mod-rs-119] lets the model write `task_start` criteria. [`statement.rs:16–37`][wire-durable-task-statement-rs-16] checks shape, allowing circular questions such as “Is the task finished?” The ledger’s scores of 0.86–0.89 miss the [local profile’s 0.95](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/deploy/local/bootstrap-decision.ts#L25). A second matching unmet set can block even after useful work. See [`durable_task.rs:300–318`][agent-loop-durable-task-rs-300]. |
+| AF-R695-01 · links | **Refined** | The ledger reports success with `alpha.txt` and a generic save error on the absolute target. Capture rejects `/workspace/report/alpha.txt` before upload via [`layout.rs:82–89`][supervisor-recovery-layout-rs-82] and [`manifest.rs:304–310`][wire-durable-task-checkpoint-manifest-rs-304]. The cited [`files.rs:172–185`][supervisor-recovery-files-rs-172] also rejects it on restore. Changing that guard alone leaves capture broken. |
+| AF-R695-04 · human gates | **Confirmed** for the history mismatch | The `ask_user` turn keeps `waiting` in `GET /turns` via [`select_fleet_page.sql:1–27`][turns-view-history-statement-select-fleet-page-sql-1]. Its approval can be answered and its continuation processed. [`TurnsList.tsx:61–67`][ui-components-domain-turns-TurnsList-tsx-61] shows amber and [`turn-summary.ts:258`][ui-lib-turns-turn-summary-ts-258] says “Waiting for reply”. Five distinct gates for one fleet had the same submitted answer. Identical questions, nine generations and its final block remain unverified. |
+| AF-R695-05 · extracts | **Refined** | Four-hour metrics estimate 2.019 server errors on `POST /v1/runners/me/runs/{run_id}/extracts`. The estimated 98,292.208 requests span all routes. The route denominator is missing. [`web.rs:58–104`][api-web-rs-58] handles a single-send web read. Page errors, invalid replies and reader outages can yield 502. Reservation or deadline failures can yield 503. See [`web.rs:41–74`][core-problem-web-rs-41]. Request traces could distinguish them. |
+| AF-R695-06 · publication | **Refined** | The harvest counts 7,079 publications and eight `checkpoint_publication_failed` events. A failure rate per save needs save identifiers. Only the ledger splits failures into four [`UZ-INTERNAL-003`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-INTERNAL-003), three [`UZ-DT-002`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-DT-002) and one [`UZ-RUN-024`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-024). Both sampled `fleet_error` turns lack error detail. One overlapped deployment. [Timeout and disconnect](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/rustd/crates/runner/afr_supervisor/src/error/classify.rs#L206-L208) share [`UZ-RUN-024`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-024). [`refusal.rs:54–59`][task-refusal-rs-54] also maps a retired base to stale state. [`mod.rs:165–187`][supervisor-downlink-mod-rs-165] separates retries from drain. Timing alone cannot establish a fence race. |
 | AF-R695-02 · command-line interface (CLI) | **Refuted** for the missing lock | [`token-refresh.ts:34–36`][cli-commands-auth-token-refresh-ts-34] takes an [exclusive lock](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/cli/src/services/credentials.ts#L164-L172) and [rereads the session](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/cli/src/commands/auth/token-refresh.ts#L67-L87) on both revisions. A local empty-state check excluded a second holder, then allowed it after aging the lock by 31 seconds. [`state-lock.ts:98–105`][cli-lib-state-lock-ts-98] checks age before owner liveness. A [retry after an ambiguous response](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/cli/src/commands/auth/login-oauth-refresh.ts#L45-L76) also merits testing. Run `agentsfleet login` after a failed credential exchange. The cause of this [`UZ-AUTH-025`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-AUTH-025) remains open. |
 | AF-R665-06 · process and sibling gates | **Refined** | [`finish.rs:193–208`][agent-loop-finish-rs-193] deliberately closes processes at run end. [`recovery_notes.rs:48–65`][agent-loop-recovery-notes-rs-48] supplies restart context. A [denial can resume work](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/rustd/crates/daemon/afd_approval/src/inbox/resolve/mod.rs#L38-L49) while [only a grant lifts a restriction](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/rustd/crates/daemon/afd_approval/src/sql/resolve_gate.sql#L26-L53). [`fleet_approvals.sql:39–52`][db-20261108122600-fleet-approvals-sql-39] limits open resource cards, without identifying the same decision across resolved requests. |
+
+### What the receipts establish
+
+| Evidence | Direct observation | Limit |
+|---|---|---|
+| Active files and E.1 recovery | The same task listed six paths before restart and all six plus a 374-byte result afterward. Three downloads reported matching expected digests. The new file contained all three digest strings. One file’s digest fields match across the restart. | Both snapshots report matching byte ranges, rejected traversal and denied cross-fleet reads. The saved files remained readable after restart. Only the ledger reports a later block. |
+| E.1 answer and steering | The hold lasted 753.1 seconds. The runner restarted in 11.81 seconds. The matching gate returned HTTP 200 and `answered`. The task snapshot says `running` at generation four. | The 3,472 ms restore comes from the ledger. Both the steering and GitHub authorization records say `accepted` and `started`. Neither records an outcome. |
+| Gate journal | The journal records HTTP 200 for all 22 distinct gate submissions across 15 fleets. Eleven fleets had one submission each and three had two each. One had five over about 14 minutes. | The bucket also records 22 waiting turns. No identifiers connect those turns to the answers. The gate journal lacks questions and generations. |
+| Key controls | H.9 records a processed turn, a bad key with HTTP 401 and a processed turn after reset. A separate API-key test recorded a running task and later no open task. | The good and bad examples used different fleets. The later empty list cannot prove successful completion. These records cannot establish the cause of the CLI refresh failure. |
+| Runner events | Four-hour counters record 4,792 completed runs, 164 stops, 24 reconnect attempts and 15 recoveries. | A stream can retry several times. Subtracting counts cannot identify stranded streams or attribute a failed save to a disconnect. |
 
 ### Current state and ownership
 
@@ -280,9 +299,9 @@ All 20 followed the rule above.
 The isolated `UnmetStreak` implementation escalated only on the fourth check in A, B, A, A.
 After reset, A continued. The manifest validator accepted `alpha.txt` and rejected `/workspace/report/alpha.txt`.
 
-Track E.1 supplies a positive control from the ledger.
-An answer after a 753.1-second hold and runner restart resumed work with a 3,472 ms restore.
-That successful recovery cannot explain the reported repeat prompts.
+A two-process CLI probe used an empty state directory and aged the lock by adjusting its timestamps.
+The turn formatter returned “Waiting for reply” for the old row and “Completed” for a processed continuation.
+The formatter receives no approval state.
 
 ### What the models tested
 
@@ -300,6 +319,20 @@ The models assume serialized decisions, accurate verifier coverage and eventual 
 They cannot establish database isolation, provider delivery or crash recovery.
 External checks can change after the observation time.
 
+### Concurrent transactions
+
+I tested the proposed rules in disposable PostgreSQL 19 tables at `READ COMMITTED`.
+The second transaction reached a lock before the first committed.
+These checks cover specific transaction orders on a synthetic schema.
+
+| Test | Result | Control |
+|---|---|---|
+| Parent and child request the last unit | Only one conditional update reserved the unit. | Checking before updating admitted both. |
+| A verifier approves save 7 while save 8 commits | Checking the pointer during settlement rejected stale proof. | Omitting the check marked save 8 complete. |
+| A grant races a denial that holds the row | The denial stood and produced one wake record. | Disconnecting before commit left neither row. Submitting a grant and replaying it produced one answer and one wake. |
+
+The tests did not run the application’s delivery or recovery code.
+
 ### Decision and rollout
 
 | Choice | Scope and cost | Reversibility |
@@ -311,9 +344,9 @@ Choose B only if A cannot enforce one writer and atomic wake-up under contention
 Option A needs approval for proof policy, work allowances and any schema or interface change.
 This review changes no runtime behavior.
 
-1. **Reconcile the baseline.** Join task, generation, run, gate, decision, save and final state.
-   Independently label complete, incomplete and unknown at the time of each stop.
-   Count initial outcomes separately from steered recovery, by workload and deployed revision.
+1. **Reconcile the baseline.** Join each admission to its tasks, generations, runs, gates, decisions, saves and final states using full identifiers.
+   Record question identity, answer consumption and the last verified proof at each stop.
+   Label complete, incomplete and unknown separately before and after steering, by workload and deployed revision.
 
    For extracts, join the [web call](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/rustd/crates/daemon/afd_fleet/src/run/web/mod.rs#L163-L196), vendor status and request error.
    For saves, compare plan, base, writer fence and commit outcome before attributing a failure to deployment.
