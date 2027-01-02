@@ -161,8 +161,13 @@ pub(super) fn regular(directory: &Dir, name: &str) -> Result<File> {
     Ok(file)
 }
 
+pub(super) fn valid_path_text(value: &str) -> Result<()> {
+    garde::Validate::validate(&PathText { value })?;
+    Ok(())
+}
+
 pub(super) fn valid_path(path: &str) -> Result<()> {
-    garde::Validate::validate(&PathText { value: path })?;
+    valid_path_text(path)?;
     if path.split('/').any(|part| matches!(part, "" | "." | "..")) {
         return Err(error::config("checkpoint path is not a safe relative path"));
     }
@@ -170,7 +175,7 @@ pub(super) fn valid_path(path: &str) -> Result<()> {
 }
 
 pub(super) fn valid_link(path: &str, target: &str) -> Result<()> {
-    garde::Validate::validate(&PathText { value: target })?;
+    valid_path_text(target)?;
     let mut depth = path.split('/').count() - 1;
     for part in Path::new(target).components() {
         match part {

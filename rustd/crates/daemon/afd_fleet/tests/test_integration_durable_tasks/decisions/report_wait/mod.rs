@@ -21,6 +21,7 @@ mod authority;
 mod blocked;
 mod recheck;
 mod support;
+pub(super) use support::completed;
 mod wake;
 use support::{Observation, checkpoint_row, completion, continuing, counts, decision, observe};
 
@@ -196,66 +197,88 @@ async fn settle(
     );
 }
 
-// Value: protects=held statements end a pull-request task done whatever its
-// checks show, and the report reads no check to decide it; fails_when=a
-// completion reads the head, waits on its checks or blocks without a reader;
-// seam=the production report over live Postgres, the GitHub fixture scripted
-// with nothing, so any read would fail the report.
+// Value: protects=a completion can only name the current recovery point;
+// fails_when=the report can substitute another checkpoint after capture;
+// seam=real checkpoint publication and paid report settlement in Postgres.
 #[tokio::test]
-async fn held_statements_end_a_bound_task_done_whatever_its_checks() {
-    {
+async fn completion_rejects_a_replaced_save() {
+    exercise(async |case| {
+        let fixture = Decisions::create(case).await;
+        let task = fixture.bind_goal().await;
+        let server = Server::start(vec![]).await;
+        let tasks = github_authority::tasks(&fixture, &server).await;
+        let _target = publication_refusal::prepared(case, task.clone()).await;
+        let (prior, row) = capture(&fixture, &task).await;
+        let (checkpoint, saved) = support::replace_save(&fixture, &task, &prior, &row).await;
+        let mut semantic = completion(&fixture, task).await;
+        support::observe_checks(&server, Observation::Success);
+        support::empty_status(&server, &"0".repeat(40));
+        support::pull(&server, Observation::Success);
+        semantic.checkpoint_id = Some(prior);
+        Box::pin(support::assert_completion(
+            case,
+            &tasks,
+            semantic,
+            DurableTaskState::Blocked,
+            None,
+        ))
+        .await;
+        assert_eq!(checkpoint_row(case, &id(&checkpoint)).await, saved);
+        server.finish().await;
+        fixture.model.finish().await.expect("model cleanup");
+    })
+    .await;
+}
+
+// Value: protects=a green model score cannot conceal a failing, missing or
+// stale pull request check; fails_when=settlement trusts the model alone;
+// seam=the real report transaction, paid decision and GitHub transport.
+#[tokio::test]
+async fn completion_requires_current_pull_request_evidence() {
+    use DurableTaskState::{Blocked, Done, Waiting};
+    let failed = Some("validation_failed");
+    let missing = Some("validation_missing");
+    let pending = Some("validation_pending");
+    for (observation, legacy, expected, reason) in [
+        (Observation::Failure, "success", Blocked, failed),
+        (Observation::Missing, "missing", Blocked, missing),
+        (Observation::ChangedHead, "missing", Blocked, None),
+        (Observation::Closed, "missing", Blocked, None),
+        (Observation::Success, "failure", Blocked, failed),
+        (Observation::Pending, "success", Waiting, pending),
+        (Observation::Success, "success", Done, None),
+    ] {
         exercise(async |case| {
             let fixture = Decisions::create(case).await;
             let task = fixture.bind_goal().await;
             let server = Server::start(vec![]).await;
             let tasks = github_authority::tasks(&fixture, &server).await;
             let _target = publication_refusal::prepared(case, task.clone()).await;
-            let semantic = completion(&fixture, task.clone()).await;
-            let durable_task_id = id(&semantic.durable_task.durable_task_id);
-            assert_eq!(
-                completed(case, &tasks, semantic).await,
-                DurableTaskState::Done
-            );
-            assert_eq!(
-                counts(case, &durable_task_id).await.2,
-                0,
-                "no wait is armed"
-            );
-            // Nothing was scripted and nothing was read, so the App exchange
-            // was never reached to finish.
-            drop(server);
+            let (checkpoint, _) = capture(&fixture, &task).await;
+            let mut semantic = completion(&fixture, task).await;
+            semantic.checkpoint_id = Some(checkpoint);
+            support::observe_checks(&server, observation);
+            if matches!(observation, Observation::Missing) {
+                support::empty_status(&server, &"0".repeat(40));
+            }
+            if legacy != "missing" {
+                let head = "0".repeat(40);
+                server.push(serde_json::json!({
+                    "fixture_request":{"method":"GET", "path":format!("/repos/example/linkwarden/commits/{head}/status")},
+                    "response":{"sha":head, "state":legacy, "total_count":1, "statuses":[{"id":102,"context":"legacy","state":legacy}]}
+                }));
+            }
+            if expected == Done {
+                support::pull(&server, observation);
+            } else if expected == Waiting {
+                observe(&server, observation);
+            }
+            Box::pin(support::assert_completion(case, &tasks, semantic, expected, reason)).await;
+            server.finish().await;
             fixture.model.finish().await.expect("model cleanup");
         })
         .await;
     }
-}
-
-/// Reports `semantic` through the ordinary report, returning the state settled.
-async fn completed(
-    case: &Case,
-    tasks: &DurableTasks,
-    semantic: DurableTaskReport,
-) -> DurableTaskState {
-    let durable_task_id = id(&semantic.durable_task.durable_task_id);
-    let report = report_settlement::request(case, Some(semantic));
-    let mut plane = case.held.fixtures.plane();
-    plane.durable_task_reports = Some(Arc::new(tasks.clone()));
-    plane
-        .report_with(
-            &case.held.runner,
-            &report,
-            af_core::clock::after(case.held.now, crate::report_seed::SLICE),
-            None,
-            &mut af_observability::verb_span::VerbClock::untimed(),
-        )
-        .await
-        .expect("ordinary report settlement");
-    tasks
-        .read(&case.scope, &durable_task_id)
-        .await
-        .expect("settled task")
-        .context
-        .state
 }
 
 // Value: protects=a paid CONTINUE from the task's saved checkpoint queues

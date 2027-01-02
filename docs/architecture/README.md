@@ -56,6 +56,7 @@ The [four fixture fleets](../../tests/fixtures/fleets/README.md) give each path 
 | How does a long conversation stay inside the model's window? | [context_lifecycle.md#deciding-to-compact](./context_lifecycle.md#deciding-to-compact) |
 | How does a fleet keep one objective across runs? | [durable_tasks.md#how-a-task-starts](./durable_tasks.md#how-a-task-starts) |
 | Who judges whether a durable task is done? | [durable_tasks.md#goal-evaluation](./durable_tasks.md#goal-evaluation) |
+| How could a task prove completion and recover an answered question? | [Readiness review and proposal](./durable_task_readiness.md#proposed-ownership) |
 | How does a Slack mention reach a fleet? | [slack_mentions.md#how-a-mention-is-routed](./slack_mentions.md#how-a-mention-is-routed) |
 | How does a GitHub App event reach a fleet? | [apps.md#github-app-from-install-to-a-routed-event](./apps.md#github-app-from-install-to-a-routed-event) |
 | How does a custom webhook prove its signature? | [apps.md#webhook-signing-recipes](./apps.md#webhook-signing-recipes) |
@@ -100,6 +101,7 @@ The [four fixture fleets](../../tests/fixtures/fleets/README.md) give each path 
 | [`memory.md`](./memory.md) | What a fleet remembers across runs |
 | [`context_lifecycle.md`](./context_lifecycle.md) | Compacting a conversation near the model's window |
 | [`durable_tasks.md`](./durable_tasks.md) | One objective kept going across runs |
+| [`durable_task_readiness.md`](./durable_task_readiness.md) | Evidence and options for changing how tasks finish |
 | [`apps.md`](./apps.md) | Provider connections, the GitHub App and webhook signing |
 | [`slack_mentions.md`](./slack_mentions.md) | Slack mentions, routing and answers |
 | [`models.md`](./models.md) | Which model a fleet uses and whose key pays |

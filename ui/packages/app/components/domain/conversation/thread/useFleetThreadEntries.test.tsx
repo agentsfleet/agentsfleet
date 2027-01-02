@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
-import { AGENTSFLEET_TURN_STATUS, type FleetTurn } from "@/lib/streaming/fleet-stream-row";
-import { evt } from "@/tests/helpers/fleet-stream-fixtures";
+import { AGENTSFLEET_TURN_STATUS, rowToTurn, withServedTrigger, type FleetTurn } from "@/lib/streaming/fleet-stream-row";
+import { evt, row } from "@/tests/helpers/fleet-stream-fixtures";
 import { convertTurn as renderedTrigger } from "../stream/useFleetTurnStream";
 import { TurnRowSchema } from "@/lib/api/turn-history-schema";
 import { useFleetListRefresh } from "./use-fleet-list-refresh";
@@ -50,6 +50,35 @@ function converterMirror(convert: (entry: FleetThreadEntry) => ThreadMessageLike
 }
 
 describe("useFleetThreadEntries", () => {
+  it("updates only the linked question when the saved continuation arrives", () => {
+    const id = "0199a801-1000-7000-8000-000000000001";
+    const asked = rowToTurn(row({turn_id: id, status: "waiting", response_text: null}));
+    const saved = row({actor: `continuation:${id}`, event_type: "continuation", resumes_turn_id: id});
+    const live = evt({actor: saved.actor, id: saved.turn_id, role: "system"});
+    const view = renderHook(({rows}) => useFleetThreadEntries(rows, renderedTrigger), {initialProps: {rows: [asked, live]}});
+    const answered = withServedTrigger(live, saved);
+    view.rerender({rows: [asked, answered]});
+    const entry = view.result.current.entries[0];
+    const message = entry && view.result.current.convertEntry(entry);
+    expect(message?.metadata?.custom).toMatchObject({outcome: "Answered.", status: "waiting"});
+    expect(asked.outcome).toBe("Reply requested.");
+    view.rerender({rows: [asked, {...answered, reply: "Working…"}]});
+    expect(view.result.current.entries[0]).toBe(entry);
+    view.rerender({rows: [asked, live]});
+    expect(view.result.current.entries[0]).toMatchObject({turn: {outcome: "Reply requested."}});
+    view.rerender({rows: [asked, rowToTurn(saved)]});
+    expect(view.result.current.entries[0]).toMatchObject({turn: {outcome: "Answered."}});
+  });
+
+  it("rejects a matching payload without a native link or in a different task", () => {
+    const id = "0199a801-1000-7000-8000-000000000001";
+    const asked = rowToTurn(row({turn_id: id, status: "waiting", response_text: null}));
+    const saved = row({actor: `continuation:${id}`, event_type: "continuation", request_json: JSON.stringify({asked_turn_id: id})});
+    const wrong = rowToTurn({...saved, turn_id: "other", resumes_turn_id: id, durable_task_id: "0199a801-1000-7000-8000-000000000002"});
+    const view = renderHook(() => useFleetThreadEntries([asked, rowToTurn(saved), wrong], renderedTrigger));
+    expect(view.result.current.entries[0]).toMatchObject({turn: {outcome: "Reply requested."}});
+  });
+
   it("reuses an unchanged prefix but accepts edits, prepends, and trigger changes during streaming", () => {
     const first = operatorTurn(1);
     const running = {...operatorTurn(2), status: RECEIVED};

@@ -22,21 +22,22 @@ use crate::test_support::detail;
 
 /// One change a scripted quiesce yields.
 #[derive(Clone)]
-enum Scripted {
+pub(super) enum Scripted {
     Directory(&'static str),
+    Symlink(&'static str, String),
     File(&'static str, u64),
     Chunk(&'static str, u64),
 }
 
 /// A quiesce that yields `changes` in order, as a delta on `parent` when it
 /// names one.
-struct Quiesce {
+pub(super) struct Quiesce {
     changes: Vec<Scripted>,
     parent: Option<Uuid7>,
 }
 
 impl Quiesce {
-    fn of(changes: Vec<Scripted>) -> Self {
+    pub(super) fn of(changes: Vec<Scripted>) -> Self {
         Self {
             changes,
             parent: None,
@@ -50,6 +51,10 @@ impl ChangeSource for Quiesce {
             Ok(match scripted {
                 Scripted::Directory(path) => Change::Entry(CheckpointEntry::Directory {
                     path: (*path).to_owned(),
+                }),
+                Scripted::Symlink(path, target) => Change::Entry(CheckpointEntry::Symlink {
+                    path: (*path).to_owned(),
+                    target: target.clone(),
                 }),
                 Scripted::File(path, size) => {
                     Change::Entry(CheckpointEntry::File(CheckpointFile {
@@ -182,4 +187,68 @@ async fn a_read_whose_save_was_stopped_ends_at_the_next_change() {
         Some("checkpoint inventory cancelled"),
         "{refused:?}"
     );
+}
+
+#[tokio::test]
+async fn guest_links_are_relative_to_the_parent_and_keep_unresolved_components() {
+    let stop = CancellationToken::new();
+    for (path, target, expected) in [
+        ("alias", "/workspace", "."),
+        ("alias", "/workspace//café/日本語", "café/日本語"),
+        ("report/link", "/workspace/report/", "."),
+        ("report/link", "/workspace/reports/a", "../reports/a"),
+        ("report/sub/link", "/workspace/report/a", "../a"),
+        ("x/y/link", "/workspace/y/file", "../../y/file"),
+        (
+            "dir/link",
+            "/workspace/dir/alias/../data/",
+            "alias/../data/",
+        ),
+        ("dir/link", "./alias/../data", "./alias/../data"),
+    ] {
+        let source = Quiesce::of(vec![Scripted::Symlink(path, target.to_owned())]);
+        let catalog = read(&source, &stop).await.unwrap();
+        assert_eq!(
+            catalog.entries.get(path),
+            Some(&CheckpointEntry::Symlink {
+                path: path.to_owned(),
+                target: expected.to_owned(),
+            }),
+            "{path} -> {target}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_link_cannot_escape_or_cycle_through_a_retained_target() -> crate::Result<()> {
+    let stop = CancellationToken::new();
+    for (inherited, target) in [(".", "/workspace/a/../outside"), ("b", "/workspace/a")] {
+        let base = Quiesce::of(vec![Scripted::Symlink("a", inherited.to_owned())]);
+        let head = af_crypto::entropy::Entropy::new().uuid7(af_core::clock::now())?;
+        let lineage = read(&base, &stop).await?.lineage(head.clone());
+        let delta = Quiesce {
+            changes: vec![Scripted::Symlink("b", target.to_owned())],
+            parent: Some(head),
+        };
+        let refused = Catalog::read(
+            Some(&delta),
+            Zeroizing::new(Vec::new()),
+            (Vec::new(), Some(&lineage)),
+            None,
+            af_wire::durable_task::CHECKPOINT_PAGE_BYTES,
+            &stop,
+        )
+        .await;
+        assert_eq!(detail(&refused), Some("checkpoint link graph is invalid"));
+        let failure = refused.unwrap_err();
+        assert!(matches!(
+            failure.kind(),
+            crate::error::ErrorKind::Boundary { .. }
+        ));
+        assert_eq!(
+            failure.code(),
+            af_core::error_code::INTERNAL_OPERATION_FAILED
+        );
+    }
+    Ok(())
 }

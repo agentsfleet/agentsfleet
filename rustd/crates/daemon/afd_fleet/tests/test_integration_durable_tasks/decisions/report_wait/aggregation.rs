@@ -30,7 +30,7 @@ use super::{
 
 const HEAD: &str = "0000000000000000000000000000000000000000";
 
-fn push_pr_checks(server: &Server, checks: &[(&str, u64, &str, Option<&str>)]) {
+pub(super) fn push_pr_checks(server: &Server, checks: &[(&str, u64, &str, Option<&str>)]) {
     let repository = json!({"id": 101, "full_name": "example/linkwarden"});
     server.push(json!({
         "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/pulls/101"},
@@ -62,6 +62,7 @@ fn push_pr_checks(server: &Server, checks: &[(&str, u64, &str, Option<&str>)]) {
         },
         "response": {"total_count": runs.len(), "check_runs": runs}
     }));
+    super::support::empty_status(server, HEAD);
 }
 
 async fn read_task_wait_state(case: &Case, task: &Uuid7) -> (String, i32, i64, i64) {
@@ -81,7 +82,7 @@ async fn read_task_wait_state(case: &Case, task: &Uuid7) -> (String, i32, i64, i
     .expect("read task wait state")
 }
 
-async fn read_armed_ids(case: &Case, task: &Uuid7) -> (u64, u64) {
+pub(super) async fn read_armed_ids(case: &Case, task: &Uuid7) -> (u64, u64) {
     let mut conn = case
         .held
         .fixtures
@@ -106,6 +107,10 @@ async fn read_armed_ids(case: &Case, task: &Uuid7) -> (u64, u64) {
 #[tokio::test]
 async fn test_integration_pr_wait_aggregates_checks_and_recovers_out_of_tx() {
     exercise(async |case| Box::pin(verify_aggregation_and_out_of_tx_recheck(case)).await).await;
+    for settled in [false, true] {
+        exercise(async |case| Box::pin(super::recheck::pass_during_poll(case, settled)).await)
+            .await;
+    }
 }
 
 async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
@@ -138,66 +143,45 @@ async fn verify_aggregation_and_out_of_tx_recheck(case: &Case) {
         "arming a wait must schedule a wait_recheck timer"
     );
     assert_eq!(completed_0, 0, "all 3 checks start in_progress");
-    let (repository_id, installation_id) = read_armed_ids(case, &durable_task).await;
-
-    // Deliver 1 of 3 passing checks -> must stay Waiting without waking or bumping used_runs.
-    let woken_first = tasks
-        .wake_on_check(&DurableTaskCheck {
-            workspace_id: &case.held.acquired.opened.tenant_id,
-            installation_id,
-            repository_id,
-            head: HEAD,
-            delivery: "delivery-ci-build-pass",
-            check: Some(DeliveredCheck {
-                id: 101,
-                name: "ci-build",
-                app: "github-actions",
-                status: "completed",
-                conclusion: Some("success"),
-            }),
-        })
-        .await
-        .expect("deliver 1 of 3 passing checks");
-    assert_eq!(woken_first, 0, "1 of 3 passing checks must not wake task");
-    let (status, runs_after_1, _, completed_1) = read_task_wait_state(case, &durable_task).await;
-    assert_eq!(status, "waiting");
-    assert_eq!(runs_after_1, initial_runs, "used_runs unchanged");
-    assert_eq!(
-        completed_1, 1,
-        "wait_checks aggregated first completed check"
-    );
-
-    // Deliver 2 of 3 passing checks -> still Waiting.
-    let woken_second = tasks
-        .wake_on_check(&DurableTaskCheck {
-            workspace_id: &case.held.acquired.opened.tenant_id,
-            installation_id,
-            repository_id,
-            head: HEAD,
-            delivery: "delivery-ci-unit-pass",
-            check: Some(DeliveredCheck {
-                id: 102,
-                name: "ci-unit",
-                app: "github-actions",
-                status: "completed",
-                conclusion: Some("success"),
-            }),
-        })
-        .await
-        .expect("deliver 2 of 3 passing checks");
-    assert_eq!(woken_second, 0, "2 of 3 passing checks must not wake task");
-    let (_, _, _, completed_2) = read_task_wait_state(case, &durable_task).await;
-    assert_eq!(
-        completed_2, 2,
-        "wait_checks aggregated second completed check"
-    );
-
+    verify_partial_passes(case, &tasks, &durable_task, initial_runs).await;
     verify_out_of_tx_recheck(case, &server, &tasks, &durable_task).await;
 
     server.finish().await;
     fixture.model.finish().await.expect("model cleanup");
 
     Box::pin(verify_immediate_wake_on_failing_check(case, &three_pending)).await;
+}
+
+async fn verify_partial_passes(case: &Case, tasks: &DurableTasks, task: &Uuid7, initial_runs: i32) {
+    let (repository_id, installation_id) = read_armed_ids(case, task).await;
+    for (id, name, delivery, count) in [
+        (101, "ci-build", "delivery-ci-build-pass", 1),
+        (102, "ci-unit", "delivery-ci-unit-pass", 2),
+    ] {
+        let woken = tasks
+            .wake_on_check(&DurableTaskCheck {
+                workspace_id: &case.held.acquired.opened.tenant_id,
+                installation_id,
+                repository_id,
+                head: HEAD,
+                delivery,
+                check: Some(DeliveredCheck {
+                    id,
+                    name,
+                    app: "github-actions",
+                    status: "completed",
+                    conclusion: Some("success"),
+                }),
+            })
+            .await
+            .expect("partial check delivery");
+        assert_eq!(woken, 0, "partial success cannot wake the task");
+        let (status, runs, timers, completed) = read_task_wait_state(case, task).await;
+        assert_eq!(status, "waiting");
+        assert_eq!(runs, initial_runs, "used_runs unchanged");
+        assert_eq!(timers, 1);
+        assert_eq!(completed, count, "wait checks aggregated");
+    }
 }
 
 async fn verify_out_of_tx_recheck(
@@ -213,35 +197,7 @@ async fn verify_out_of_tx_recheck(
     ];
     push_pr_checks(server, &all_passed);
 
-    let db_for_hook = case.held.fixtures.database.clone();
-    let (max_checked_out, observed_http) =
-        (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
-    let (max_ref, calls_ref) = (Arc::clone(&max_checked_out), Arc::clone(&observed_http));
-    server.observe_requests(move |_method, path| {
-        let (db, calls, max) = (
-            db_for_hook.clone(),
-            Arc::clone(&calls_ref),
-            Arc::clone(&max_ref),
-        );
-        async move {
-            if !path.contains("/pulls/") && !path.contains("/check-runs") {
-                return;
-            }
-            calls.fetch_add(1, Ordering::SeqCst);
-            // Allow sqlx's async `after_release` hook on already-dropped connections to settle;
-            // a connection held across this HTTP call stays checked out for the entire wait.
-            let mut checked_out = 0;
-            for _ in 0..50 {
-                checked_out = db.snapshot().map_or(0, |s| s.open.saturating_sub(s.idle));
-                if checked_out == 0 {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-            max.fetch_max(checked_out, Ordering::SeqCst);
-        }
-    });
-
+    let (max_checked_out, observed_http) = observe_pool_during_http(case, server);
     age_wait_recheck_timer(case, durable_task).await;
     let claimed = claim_batch(&case.held.fixtures.database)
         .await
@@ -277,7 +233,40 @@ async fn verify_out_of_tx_recheck(
     );
 }
 
-async fn age_wait_recheck_timer(case: &Case, durable_task: &Uuid7) {
+fn observe_pool_during_http(case: &Case, server: &Server) -> (Arc<AtomicU32>, Arc<AtomicU32>) {
+    let db_for_hook = case.held.fixtures.database.clone();
+    let (max_checked_out, observed_http) =
+        (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    let (max_ref, calls_ref) = (Arc::clone(&max_checked_out), Arc::clone(&observed_http));
+    server.observe_requests(move |_method, path| {
+        let (db, calls, max) = (
+            db_for_hook.clone(),
+            Arc::clone(&calls_ref),
+            Arc::clone(&max_ref),
+        );
+        async move {
+            if !path.contains("/pulls/") && !path.contains("/check-runs") {
+                return;
+            }
+            calls.fetch_add(1, Ordering::SeqCst);
+            // Allow sqlx's async `after_release` hook on already-dropped connections to settle;
+            // a connection held across this HTTP call stays checked out for the entire wait.
+            let mut checked_out = 0;
+            for _ in 0..50 {
+                checked_out = db.snapshot().map_or(0, |s| s.open.saturating_sub(s.idle));
+                if checked_out == 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            max.fetch_max(checked_out, Ordering::SeqCst);
+        }
+    });
+
+    (max_checked_out, observed_http)
+}
+
+pub(super) async fn age_wait_recheck_timer(case: &Case, durable_task: &Uuid7) {
     let db = &case.held.fixtures.database;
     let mut conn = db.acquire().await.expect("age timer conn");
     sqlx::query(
@@ -297,21 +286,26 @@ async fn verify_immediate_wake_on_failing_check(
     three_pending: &[(&str, u64, &str, Option<&str>)],
 ) {
     let fail_case = case.sibling().await;
-    let fail_fixture = Decisions::create(&fail_case).await;
+    Box::pin(verify_failure(&fail_case, three_pending)).await;
+    fail_case.held.fixtures.cleanup().await;
+}
+
+async fn verify_failure(fail_case: &Case, three_pending: &[(&str, u64, &str, Option<&str>)]) {
+    let fail_fixture = Decisions::create(fail_case).await;
     let fail_task = fail_fixture.bind_goal().await;
     let fail_server = Server::start(vec![]).await;
     let fail_tasks: DurableTasks = github_authority::tasks(&fail_fixture, &fail_server).await;
-    let _target2 = publication_refusal::prepared(&fail_case, fail_task.clone()).await;
+    let _target2 = publication_refusal::prepared(fail_case, fail_task.clone()).await;
     let (cp2, _) = capture(&fail_fixture, &fail_task).await;
     let sem2 = decision(&fail_fixture, fail_task.clone(), &cp2).await;
     let fail_task_id = id(&sem2.durable_task.durable_task_id);
     push_pr_checks(&fail_server, three_pending);
     push_pr_checks(&fail_server, three_pending);
     assert_eq!(
-        completed(&fail_case, &fail_tasks, sem2).await,
+        completed(fail_case, &fail_tasks, sem2).await,
         DurableTaskState::Waiting
     );
-    let (fail_repo_id, fail_install_id) = read_armed_ids(&fail_case, &fail_task_id).await;
+    let (fail_repo_id, fail_install_id) = read_armed_ids(fail_case, &fail_task_id).await;
     let woken_fail = fail_tasks
         .wake_on_check(&DurableTaskCheck {
             workspace_id: &fail_case.held.acquired.opened.tenant_id,
@@ -333,7 +327,7 @@ async fn verify_immediate_wake_on_failing_check(
         woken_fail, 1,
         "a failing check must wake the waiting task immediately even while siblings run"
     );
-    let (fail_status, _, _, _) = read_task_wait_state(&fail_case, &fail_task_id).await;
+    let (fail_status, _, _, _) = read_task_wait_state(fail_case, &fail_task_id).await;
     assert_eq!(fail_status, "ready");
 
     fail_server.finish().await;
@@ -342,5 +336,4 @@ async fn verify_immediate_wake_on_failing_check(
         .finish()
         .await
         .expect("fail model cleanup");
-    fail_case.held.fixtures.cleanup().await;
 }

@@ -1,105 +1,128 @@
 [
   {
     "id": "E1", "name": "Goal recovery", "prime": "dispatcher", "reference": "linkwarden-restore",
-    "goal": "Resume the same durable goal after a clarification and a controlled runner restart.",
-    "human": "Answer the question and authorize the restart in the dev workspace.",
-    "evidence": "Record the goal, turn and checkpoint IDs, before and after file comparison, effect count, final Summary and billing entry."
+    "goal": "Compare these original and saved Linkwarden titles. Save a draft with links to both exports. Ask me how to handle punctuation before you finish the report. Leave it available to download without changing any bookmarks.",
+    "human": "Authorize the dev restart once. Answer the one question with “Preserve punctuation exactly.”",
+    "evidence": "Record the task, turn and checkpoint IDs, both file comparisons, effect count, final Summary and billing entry.",
+    "steps": [
+      "Attach two exports with matching bookmark IDs. Include an unchanged title and a title that lost its final question mark. Keep your expected list private.",
+      "Check that Dispatcher saved both copies and the draft. Leave the question open for over ten minutes, restart the approved runner and reopen the conversation on another client.",
+      "Answer once. Verify the same task resumes with both links working and the original file digests intact before any rewrite.",
+      "Download the report. Compare each flagged title with the exports. Check for one answer, no repeated question and no bookmark or repository changes."
+    ]
   },
   {
     "id": "E2", "name": "Multi-workspace soak", "prime": "scout", "reference": "chat-history",
-    "goal": "Exercise concurrent chats, tools and cancellations across workspaces for the agreed soak window.",
-    "human": "Confirm the test window and observe resource recovery after the burst.",
-    "evidence": "Record start and end times, workload, latency percentiles, failure count and runner, Postgres and core NATS dashboards."
+    "goal": "Compare the release notes from both teams in the background. Save a short brief with a link to each source.",
+    "human": "Use the approved test window and spending limit. Review exceptions if the systems do not recover after the burst.",
+    "evidence": "Record start and end times, workload, latency percentiles, failures and recovery on the runner, Postgres and core NATS dashboards.",
+    "steps": [
+      "Give Scout different notes and a different word of the day in each workspace. Include a customer change and an internal change in each set.",
+      "While the task runs, choose Reply to task and send “Cover only changes that affect customers.” Then send “What is today’s word?” in ordinary chat.",
+      "Reopen the conversation. Only the instruction should carry the task name. Verify each brief, source link and reply belongs to its workspace.",
+      "During the agreed load, keep chats and tools running while cancelling separate requests. Count each admission once and check recovery after the burst."
+    ]
   },
   {
     "id": "F1", "name": "Analytics verification", "prime": "scout", "reference": "posthog-sources",
-    "goal": "Observe the declared analytics events while completing the UI and CLI journeys.",
-    "human": "Watch the PostHog live stream and inspect event properties and replay redaction.",
+    "goal": "How many workspaces did we create in the last 24 hours? Check the browser and command-line activity too.",
+    "human": "Use the approved analytics connection and compare the result with an independent count.",
     "evidence": "Record event IDs, declared event names, timestamps and redacted privacy observations."
   },
   {
     "id": "F2", "name": "Overnight scheduler", "prime": "dispatcher", "reference": "scheduled",
-    "goal": "Observe three schedule cadences, a one-shot timer and a cancellation through a full 24-hour window.",
-    "human": "Confirm the schedule times and the morning delivery.",
+    "goal": "Watch our test release for a day. Tell me what changed every half hour, recall the last update at 2 am and give me a digest at 8:30 am, all in India time.",
+    "human": "Use the agreed schedule and delivery destination. Check the morning digest there.",
     "evidence": "Record schedule and turn IDs, expected and observed fire times in IST and UTC, duplicate or missed fires and delivery receipts."
   },
   {
     "id": "G1", "name": "Subagent fan-out", "prime": "dispatcher", "reference": "guffbolt-review",
-    "goal": "Coordinate three parallel subagents and collect their reports into one parent reply.",
-    "human": "Inspect the child lanes, hand-backs and final parent Summary.",
+    "goal": "Have three reviewers check the release in parallel. Cover the change, the tests and the rollback plan. Give me one recommendation with sources.",
+    "human": "Use the approved release materials. Flag any disagreement the reviewers cannot resolve.",
     "evidence": "Record parent and child IDs, completion states, hand-backs and usage totals."
   },
   {
     "id": "G2", "name": "Subagent access scope", "prime": "smith", "reference": "mcp-scout",
-    "goal": "Verify the effective tool offer and access policy for a non-MCP child fleet.",
-    "human": "Confirm the approved workspace connection and review the redacted policy.",
+    "goal": "Have a reviewer check the release using only the files I shared. Tell me what it could verify without connecting to our issue tracker.",
+    "human": "Use the approved test connection and verify access without exposing credentials.",
     "evidence": "Record the child run ID, tool names and policy decision with credential values excluded."
   },
   {
     "id": "G3", "name": "Background process cleanup", "prime": "smith", "reference": "tool-manage_process",
-    "goal": "Follow a background process through input, cancellation and parent shutdown.",
-    "human": "Observe the stop action and final process state.",
+    "goal": "Start a background worker in the disposable workspace. Send it a test message, show me its reply and stop it when I cancel.",
+    "human": "Use Stop on the test run while the worker is still active.",
     "evidence": "Record run and process IDs, cancellation receipt and runner cleanup metrics."
   },
   {
     "id": "H1", "name": "Live web search", "prime": "scout", "reference": "curious-otter",
-    "goal": "Run a public search and inspect the citation and provider outcome.",
-    "human": "Open the cited result and verify the visible source and error handling.",
-    "evidence": "Record the turn ID, search and fetch receipts and citation URL."
+    "goal": "Find IANA’s official documentation on example domains. Open the first result and check why I can use example.com in a guide. Give me a short answer and link to the page you read. Save that answer and link in a downloadable note.",
+    "human": "Open the citation to check that the page supports the answer.",
+    "evidence": "Record the turn ID, search and fetch receipts, provider outcome, citation URL and downloaded note.",
+    "steps": [
+      "Check which result Scout opened and whether the provider extracted the page. Distinguish a permitted local read from a successful extraction.",
+      "Reload the conversation and download the note. Verify the same source supports both answers and says the domain is reserved for examples.",
+      "If the page or save failed, check the visible explanation and last good file. Preserve the failed attempt even if a later read succeeds."
+    ]
   },
   {
     "id": "H2", "name": "MCP connection lifecycle", "prime": "smith", "reference": "mcp-scout",
-    "goal": "Verify discovery, calls, probe recovery and scoped revocation for the configured MCP servers.",
-    "human": "Complete the required sign-ins and approve each connection change.",
+    "goal": "Find the open Linkwarden issues through our connected tools. Tell me which sources you could reach.",
+    "human": "Reuse existing sign-ins. Approve only the connection changes needed for this test.",
     "evidence": "Record server and fleet IDs, tool discovery and probe outcomes and revocation observations by fleet."
   },
   {
     "id": "H3", "name": "Slack delivery", "prime": "envoy", "reference": "tool-message",
-    "goal": "Follow a Slack mention through its fleet reply and human approval.",
-    "human": "Send the mention, confirm the thread and complete the approval.",
+    "goal": "Please acknowledge this release alert in this thread. Ask me before posting the final update.",
+    "human": "Send the agreed Slack mention and decide the request once.",
     "evidence": "Record the Slack thread permalink, turn ID, approval ID and outbound message receipt."
   },
   {
     "id": "H4", "name": "Notion handoff", "prime": "envoy", "reference": "mcp-scout",
-    "goal": "Read and update the authorized Notion test page and observe connection refresh.",
-    "human": "Authorize the test page and verify the saved change in Notion.",
+    "goal": "Find the release checklist in Notion and mark the test handoff complete. Send me the page link.",
+    "human": "Use the authorized test page. Grant access only if it is missing.",
     "evidence": "Record the turn ID, page URL, observed revision and redacted refresh outcome."
   },
   {
     "id": "H5a", "name": "Zoho Desk triage", "prime": "envoy", "reference": "tool-request_access",
-    "goal": "Verify an authorized Zoho Desk ticket read, reply and disconnect.",
-    "human": "Connect the test account and inspect the reply in the ticket.",
+    "goal": "Read this Zoho Desk test ticket and reply there with its ticket number and the next step.",
+    "human": "Use the agreed test account and disconnect only within the approved test plan.",
     "evidence": "Record the ticket ID, turn ID, reply URL and disconnect outcome."
   },
   {
     "id": "H5b", "name": "GitHub scoped access", "prime": "envoy", "reference": "recorded-changes",
-    "goal": "Verify GitHub activity against the approved test repository and confirm revocation.",
-    "human": "Confirm the repository binding and inspect the recorded change on GitHub.",
-    "evidence": "Record the repository and turn IDs, PR or comment URL and revocation outcome."
+    "goal": "Review the linked pull request in the approved private repository. Summarize the changed files, line counts and checks. Leave the code untouched.",
+    "human": "Use the approved repository binding. Only an installation owner can accept a missing GitHub App grant.",
+    "evidence": "Record the repository and turn IDs, pull request or comment URL, head commit, both read results and scoped revocation outcome.",
+    "steps": [
+      "Open an existing sandbox pull request. Compare Envoy’s file paths and line counts with the GitHub diff. Check that the subscription names only this repository.",
+      "Verify the installation can read check runs and commit statuses on the same commit. If either read fails, leave the result unverified and hold the repair drill.",
+      "Verify the agreed revocation on the test fleet only. Keep the shared installation and Dispatcher’s access intact."
+    ]
   },
   {
     "id": "H6", "name": "Pushover delivery", "prime": "envoy", "reference": "tool-notify",
-    "goal": "Verify the notification offer before connection, after connection and after disconnect.",
-    "human": "Connect the test device and confirm the number of notifications actually received.",
-    "evidence": "Record the turn ID, delivery receipt, timestamps and observed device count."
+    "goal": "Send one Pushover alert when the test release is ready.",
+    "human": "Skip by default. Only when explicitly enabled, connect the test device and confirm the number of alerts received.",
+    "evidence": "Record the turn ID, delivery receipt, timestamps and observed device count, or the reason this optional case was skipped."
   },
   {
     "id": "H7", "name": "Host sign-in scope", "prime": "smith", "reference": "tool-http_request",
-    "goal": "Verify the approved host sign-in and replacement flow with the configured test service.",
-    "human": "Authorize replacement and inspect the redacted host-boundary verification.",
+    "goal": "Check that the test service recognizes our workspace after we replace its sign-in. Keep all credentials private.",
+    "human": "Authorize the agreed replacement and review the redacted result.",
     "evidence": "Record the host binding, conflict and replacement status and redacted boundary-check result."
   },
   {
     "id": "I1", "name": "Incident response", "prime": "dispatcher", "reference": "chief",
-    "goal": "Follow one synthetic incident through intake, investigation, human decision, a verified PR and follow-up.",
-    "human": "Confirm the incident scope, inspect the Slack and Pushover brief and approve the proposed repository action.",
-    "evidence": "Correlate the incident, parent and child turn IDs, decision, PR, independent check, Slack thread, Notion update and follow-up fire.",
+    "goal": "Linkwarden drops punctuation from saved titles. Investigate and brief me in Slack before editing. Once approved, fix it on the test branch, add a regression test and follow one pull request through its checks. Leave it unmerged.",
+    "human": "Use the agreed incident, repository and destinations. Review the proposed fix in Slack and decide once before any edit or push. Check Pushover only if enabled.",
+    "evidence": "Correlate the incident, task, parent and child turn IDs, decision, both commits, check runs, commit statuses, independent test, Slack thread, Notion update and follow-up fire.",
     "steps": [
-      "Agree on the dev incident, test repository and delivery destinations. Send a synthetic alert and confirm it wakes the owning fleet.",
-      "Follow the investigation in chat. Open the subagent hand-backs and compare their sources with the Slack thread and Notion runbook.",
-      "Confirm the Pushover brief arrived on your device. Review the proposed fix and make the approval decision.",
-      "After approval, open the pull request and verify the test run independently. Check that the Slack and Notion updates point to the same result.",
-      "Wait for the scheduled follow-up to fire. Record its actual time, turn ID and outcome."
+      "Send the synthetic alert and confirm it wakes Dispatcher. Compare the reviewers’ findings with the Slack thread, affected line and Notion runbook.",
+      "Use the approved runner restart while the decision is pending. Verify the saved files and one unanswered request. After approval, check the fix, regression test and strict build on the agreed sandbox branch.",
+      "Watch the first check fail. Without another message, the same task should read the failure and push a second commit to the same pull request.",
+      "Have the approved test integration hold a legacy commit status pending on the second commit while check runs pass. Confirm the task waits. Release the status and verify the timed recheck reads that commit.",
+      "Run the independent test against the final commit. Confirm both check sources pass and the pull request stays open. Check for one final link in Slack and Notion and no leaked secrets.",
+      "Watch the scheduled 15-minute follow-up fire. Record its actual time, turn ID and outcome. Confirm a new conversation recalls the incident and pull request."
     ]
   }
 ]

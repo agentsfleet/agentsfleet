@@ -194,3 +194,106 @@ async fn test_integration_repeated_wait_on_already_settled_head_blocks_without_l
     })
     .await;
 }
+
+/// The poll has read both checks before webhook A arrives. A stale pending
+/// response must not erase A, and a stale settled response must not wake early.
+pub(super) async fn pass_during_poll(case: &Case, settled: bool) {
+    use super::aggregation::{push_pr_checks, read_armed_ids};
+    let fixture = Decisions::create(case).await;
+    let task = fixture.bind_goal().await;
+    let server = Server::start(vec![]).await;
+    let tasks = github_authority::tasks(&fixture, &server).await;
+    let _target = publication_refusal::prepared(case, task.clone()).await;
+    let (checkpoint, _) = capture(&fixture, &task).await;
+    let semantic = decision(&fixture, task, &checkpoint).await;
+    let task = id(&semantic.durable_task.durable_task_id);
+    let pending = [
+        ("a", 101, "in_progress", None),
+        ("b", 102, "in_progress", None),
+    ];
+    push_pr_checks(&server, &pending);
+    push_pr_checks(&server, &pending);
+    assert_eq!(
+        completed(case, &tasks, semantic).await,
+        DurableTaskState::Waiting
+    );
+    let passed = [
+        ("a", 101, "completed", Some("success")),
+        ("b", 102, "completed", Some("success")),
+    ];
+    push_pr_checks(&server, if settled { &passed } else { &pending });
+    let scope = CheckScope {
+        workspace: case.held.acquired.opened.tenant_id.clone(),
+        target: read_armed_ids(case, &task).await,
+    };
+    scope.deliver_during_status(&tasks, &server);
+    verify_rescheduled(case, &tasks, &task).await;
+    assert_eq!(
+        scope.pass(&tasks, "b", 102).await,
+        1,
+        "B completes A without another poll"
+    );
+    let (continuations, generation, waits, _, _) = counts(case, &task).await;
+    assert_eq!((continuations, generation, waits), (1, 3, 0));
+    server.finish().await;
+    fixture.model.finish().await.expect("model cleanup");
+}
+
+async fn verify_rescheduled(case: &Case, tasks: &super::DurableTasks, task: &af_core::id::Uuid7) {
+    use super::aggregation::age_wait_recheck_timer;
+    use afd_cron::{TimerOutcome, timer::claim::claim_batch};
+    age_wait_recheck_timer(case, task).await;
+    let timer = claim_batch(&case.held.fixtures.database)
+        .await
+        .expect("claim")
+        .into_iter()
+        .find(|timer| timer.durable_task_id.as_ref() == Some(task))
+        .expect("timer");
+    assert!(matches!(
+        tasks.recheck_wait(&timer).await.expect("slow poll"),
+        TimerOutcome::RescheduleAt(_)
+    ));
+}
+
+#[derive(Clone)]
+struct CheckScope {
+    workspace: af_core::id::Uuid7,
+    target: (u64, u64),
+}
+
+impl CheckScope {
+    fn deliver_during_status(&self, tasks: &super::DurableTasks, server: &Server) {
+        let (scope, tasks) = (self.clone(), tasks.clone());
+        server.observe_requests(move |_, path| {
+            let (scope, tasks) = (scope.clone(), tasks.clone());
+            async move {
+                if path.ends_with("/status") {
+                    assert_eq!(scope.pass(&tasks, "a", 101).await, 0);
+                }
+            }
+        });
+    }
+
+    async fn pass(&self, tasks: &super::DurableTasks, name: &str, id: u64) -> usize {
+        use afd_fleet::durable_task::{
+            DeliveredCheck, DurableTaskCheck, DurableTaskLifecycle as _,
+        };
+        tasks
+            .wake_on_check(&DurableTaskCheck {
+                workspace_id: &self.workspace,
+                repository_id: self.target.0,
+                installation_id: self.target.1,
+                head: &"0".repeat(40),
+                delivery: name,
+                check: Some(DeliveredCheck {
+                    id,
+                    name,
+                    app: "github-actions",
+                    status: "completed",
+                    conclusion: Some("success"),
+                }),
+            })
+            .await
+            .expect("passing webhook")
+    }
+}

@@ -20,9 +20,9 @@ export function decisionModel() {
     decision: {
       enabled: true,
       profile: {
-        revision: "acceptance-262k", api: DECISION_PROVIDER, endpoint: "https://api.typesafe.ai/v1/systemone",
+        revision: "acceptance-262k-8000", api: DECISION_PROVIDER, endpoint: "https://api.typesafe.ai/v1/systemone",
         capabilities: { noul: true, choice: true, score: true }, input_max_bytes: DECISION_CONTEXT_TOKENS * BYTES_PER_TOKEN,
-        goal: { questions_revision: "dt-goal-v1", statement_min_bps: 9500,
+        goal: { questions_revision: "dt-goal-v1", statement_min_bps: 8000,
           continue_action: { probability_bps: 8000, confidence_bps: 7000 }, wait: { probability_bps: 8500, confidence_bps: 7500 } },
       },
       // TypeSafe publishes no input rate and bills no output tokens; this rate

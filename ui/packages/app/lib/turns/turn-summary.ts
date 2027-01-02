@@ -16,6 +16,7 @@ import { FLEET_ACTIVITY, fleetActivityText } from "./fleet-activity";
 // Re-exported below so every consumer keeps importing this one module.
 import {
   CONTINUATION_ACTOR_PREFIX, isGateContinuationActor, TASK_REPORT_PREFIX, taskReportHeadline,
+  QUESTION_STATUS,
   turnHeadlineFrom,
   steerMessageFrom,
 } from "./turn-payload";
@@ -212,7 +213,8 @@ export function guidanceFor(tag: string | null | undefined): string | null {
 
 export const OUTCOME = {
   WORKING: "Still working.",
-  WAITING_REPLY: "Waiting for reply.",
+  WAITING_REPLY: `${QUESTION_STATUS.REQUESTED}.`,
+  ANSWERED: `${QUESTION_STATUS.ANSWERED}.`,
   SLEEPING: "Sleeping until scheduled wake.",
   RECORDED: "Recorded.",
   WAITING_APPROVAL: "Waiting for approval.",
@@ -335,6 +337,7 @@ export {
   turnLinkFrom,
   turnReferenceFrom,
   HEADLINE,
+  QUESTION_STATUS,
   parsePayload,
   steerMessageFrom,
 } from "./turn-payload";

@@ -20,6 +20,7 @@ export const HEADLINE = {
 export const CONTINUATION_ACTOR_PREFIX = "continuation:";
 export const CONTINUATION_HEADLINE = "Run resumed";
 export const TASK_REPORT_PREFIX = "durable_task_report:";
+export const QUESTION_STATUS = { REQUESTED: "Reply requested", ANSWERED: "Answered" } as const;
 
 /** Gate responses inherit the UUID of the waiting turn as their actor. */
 export function isGateContinuationActor(actor: string): boolean {
@@ -31,7 +32,7 @@ export function usesSavedReceipt(actor: string): boolean {
   return isGateContinuationActor(actor) || actor.startsWith(TASK_REPORT_PREFIX);
 }
 const REPORT_STATES = new Map([
-  ["done", "Done"], ["blocked", "Blocked"], ["cancelled", "Canceled"], ["question", "Needs a reply"], ["paused", "Paused"],
+  ["done", "Done"], ["blocked", "Blocked"], ["cancelled", "Canceled"], ["question", QUESTION_STATUS.REQUESTED], ["paused", "Paused"],
 ]);
 
 /** Only the task producer can label an event as a task result. */

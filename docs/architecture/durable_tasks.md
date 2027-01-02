@@ -25,9 +25,9 @@ You can ask for an update in chat while the repair runs in its own queue, or lan
 | Fact | Value | Source |
 |---|---|---|
 | Who starts a task | The fleet's own model, with `task_start`, from a person's message, a task stop report, or an automated event (`webhook`, `webhook_app`, `schedule_fire`, `timer_fire`) | `afd_fleet::durable_task::bindings` |
-| Who judges it done | A decision model, from the task's statements | `af_providers::decision` |
+| Who judges it done | The daemon checks a paid goal decision against current inputs, effects, recovery and PR evidence | `afd_fleet::durable_task::report` |
 | Tables | `fleet.tasks`, `fleet.task_items`, `fleet.task_inputs`, `fleet.task_commits` | `afd_db/schema` |
-| Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
+| Decision tables | `runner.decision_calls`, `runner.decision_payloads`, `fleet.task_assessments` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
 | Runs per fleet at once | One chat run beside one active run per durable task; each owns a `loops.threads` row | [`data_flow.md`](./data_flow.md) |
 | Time per run | Time for work, then time kept for the goal check and the hand-off ([row DT05](./config_reference.md#durable-tasks-and-the-goal-check)) | `durable_task/run.rs`, `af_wire::durable_task` |
@@ -115,6 +115,9 @@ The [task query](../../rustd/crates/daemon/afd_fleet/src/durable_task/sql/read.s
 The fleet’s model writes these statements in `task_start` based on the outcome the person requested.
 Each holds a stable key, a yes/no question, and what counts as `true` and as `false`.
 
+Give each statement an observable outcome, such as an expected file or a named test.
+The `task_start` tool asks for a correction if both evidence descriptions are identical or the question only asks whether the task is finished.
+
 Keys must be unique within the task.
 Use ASCII letters, digits, `_`, `.` or `-`.
 Question and criterion text must fit the size limit, contain no NUL byte and include more than whitespace.
@@ -138,20 +141,35 @@ Once that interval starts, the runner accepts no new work for the attempt.
 The decision model evaluates the statements and picks a next action.
 The daemon uses those answers to update the task.
 
-If all statements pass, the daemon marks the task `done` regardless of the next action.
-GitHub checks matter for PR 88 because the person asked for them and the model included them in the statements.
-When a statement falls short, the next action determines what happens.
+Passing every statement makes the task eligible for completion regardless of the next action.
+The daemon checks for unread input and unresolved effects before accepting that result.
 
-| Next action | What the daemon does when a statement falls short |
+For a task with a save, the reported checkpoint must be current and ready for this run, generation, inputs and published effects.
+An API-only task with no saved state can still finish.
+
+For a pull request, the daemon requires a current save and checks the open head with GitHub.
+It reads check runs and commit statuses, including legacy checks that run alongside GitHub Actions.
+
+Private repositories need both **Checks** and **Commit statuses** read access on the GitHub App installation.
+An unreadable status prevents completion and a successful refresh of a waiting task.
+[Verify the grants before rollout](../../playbooks/operations/github_app_registration/001_playbook.md#upgrade-existing-installations).
+
+A completed check without a successful conclusion blocks the claim even when other checks are pending.
+An empty list or a changed head also prevents completion. Otherwise pending checks put the task into `waiting`.
+
+A passing set gets one more head check before settlement. This observation cannot guarantee that every required job has started.
+
+| Next action with unmet statements | Result |
 |---|---|
-| `CONTINUE` | Queues another continuation turn |
-| `WAIT` | Arms a wait on the bound pull request's current head and frees the thread |
-| `DONE` or `BLOCKED` | Blocks the task with reason `goal_blocked`, whatever the confidence |
-| `CONTINUE` or `WAIT` below its thresholds | Blocks the task with reason `goal_uncertain` |
+| `CONTINUE` or `DONE` | Ask for evidence of the missing statements, or queue a continuation when the slice ends |
+| `WAIT` | Arm a wait on the bound pull request's current head and free the thread |
+| `BLOCKED` | Stop with reason `goal_blocked` |
 
-The runner also checks the goal after each group of actions, so work can stop before the time limit.
-If that check leaves the next step uncertain, the run stops and asks the person for help.
-The person's reply wakes the task and queues another attempt.
+Two consecutive answers with the same unmet statements can stop the task.
+The runner identifies the statements and reports its last decision call.
+The daemon verifies both paid assessments from distinct action groups on the same task version before recording `goal_no_progress`.
+
+This means the evidence fell short twice. The worker may still have made useful changes.
 
 When the task stops, its reply gives the model's answer, the cause of the stop and `agentsfleet fleet steer`.
 If a run reaches the time limit, it replies with the model's last answer followed by `"continuing"`.
@@ -229,19 +247,20 @@ The daemon verifies each goal report against the recorded call and the threshold
 
 `GoalDecisionPolicy` stores the thresholds as integer basis points under question revision `dt-goal-v1`.
 One basis point is 0.01 percentage points.
-Each profile supplies its own thresholds without defaults in code.
+
+When the daemon [issues a run](../../rustd/crates/daemon/afd_fleet/src/run/decision.rs), it sets the minimum for each statement to 8,000 basis points (80 percent).
+This applies to every user, even when the runner's catalogue profile specifies a higher or lower value.
+Earlier runs keep their recorded thresholds.
 
 - Every statement must reach `statement_min_bps` for the task to finish.
-  The fleet's model reads GitHub checks with its tools when the statements require them.
-  The daemon adds no separate requirement for checks to pass.
-- For `CONTINUE` or `WAIT`, both the probability of the chosen action and the model's confidence must meet the thresholds.
-  The profile stores these pairs in `continue_action` and `wait`.
+- A valid next action needs a finite probability and confidence.
+  The profile stores `continue_action` and `wait`, but the shared [goal rule](../../rustd/crates/protocol/af_wire/src/decision/goal.rs) follows the explicit choice without applying those cutoffs.
 
-The runner and daemon apply the same rule, `af_wire::decision::goal_next`, to prepare and verify the report.
 The daemon refuses an ambiguous report with `UZ-DT-007`.
+Each accepted assessment records the paid decision ID, task generation, goal hash, save, input and effect positions and outcome in `fleet.task_assessments`.
+That insert and the state change commit together.
 
-For a `Blocked` report that names a goal call, the daemon reads the cause from that call.
-It rejects the stop if the call belongs to another run, satisfies every statement or clears the thresholds for `CONTINUE` or `WAIT`.
+Deleting a task erases its assessment history. The history does not extend checkpoint retention.
 
 ### Decision profiles
 
@@ -254,7 +273,8 @@ The call's receipt keeps the name the provider reported.
 
 ```text
 operator PATCH /v1/admin/runners/{id} {assigned_policy.decision_model_id}
-        ─► heartbeat ─► run issue freezes the profile in loops.runs.decision_snapshot
+        ─► heartbeat ─► run issue sets the statement cutoff to 80 percent
+        ─► loops.runs.decision_snapshot records the effective profile
         ─► each goal call uses that snapshot
 ```
 

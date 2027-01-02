@@ -1,7 +1,7 @@
 //! A head observation: the bound pull request must still be the one recorded,
 //! and every check run any app posted on its head is reported as it stands.
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Check, Snapshot};
 use crate::{
@@ -9,7 +9,6 @@ use crate::{
     durable_task::{
         DurableTaskRefusal,
         github::{
-            BoundPr,
             double::{INSTALLATION, Origin, Reply, credential},
             http::Session,
         },
@@ -21,60 +20,9 @@ const HEAD: &str = "1111111111111111111111111111111111111111";
 const PULL: &str = "GET /repos/example/linkwarden/pulls/12";
 const RUNS: &str = "GET /repos/example/linkwarden/commits/1111111111111111111111111111111111111111/check-runs?filter=latest&per_page=100&page=1";
 
-fn target() -> BoundPr {
-    BoundPr {
-        repository: "example/linkwarden".to_owned(),
-        repository_id: 42,
-        installation_id: INSTALLATION,
-        number: 12,
-        branch: "repair".to_owned(),
-        base: "main".to_owned(),
-        head: HEAD.to_owned(),
-        tree: "2222222222222222222222222222222222222222".to_owned(),
-        url: "https://github.com/example/linkwarden/pull/12".to_owned(),
-    }
-}
-
-fn check(id: u64, app: &str, status: &str, conclusion: Option<&str>) -> Check {
-    Check {
-        id,
-        name: format!("check-{id}"),
-        app: app.to_owned(),
-        status: status.to_owned(),
-        conclusion: conclusion.map(str::to_owned),
-    }
-}
-
-fn snapshot(open: bool, head: &str, checks: Vec<Check>) -> Snapshot {
-    Snapshot {
-        open,
-        head: head.to_owned(),
-        checks,
-    }
-}
-
-/// The open pull request on `repair` into `main`, with `number` as its number.
-fn pull(number: u32) -> Value {
-    json!({
-        "number": number,
-        "state": "open",
-        "merged": false,
-        "head": {"sha": HEAD, "ref": "repair", "repo": {"id": 42, "full_name": "example/linkwarden"}},
-        "base": {"sha": "3333333333333333333333333333333333333333", "ref": "main",
-            "repo": {"id": 42, "full_name": "Example/Linkwarden"}},
-    })
-}
-
-fn run(id: u64, app: &str, head: &str, status: &str, conclusion: Option<&str>) -> Value {
-    json!({
-        "id": id,
-        "name": format!("check-{id}"),
-        "head_sha": head,
-        "status": status,
-        "conclusion": conclusion,
-        "app": {"slug": app},
-    })
-}
+#[path = "status_fixtures.rs"]
+mod fixtures;
+use fixtures::{check, contexts, dep, legacy, page, pull, run, snapshot, target};
 
 fn refusal<T>(result: Result<T>) -> Option<DurableTaskRefusal> {
     match result.err()?.kind() {
@@ -123,15 +71,6 @@ fn wait_settles_on_all_completed_or_any_failed_check_on_open_bound_head() {
         snapshot(true, HEAD, Vec::new()),
     ] {
         assert!(!waiting.wait_settled(&target), "{waiting:?}");
-    }
-}
-
-fn dep(head: &str, checks: Vec<Check>) -> af_wire::durable_task::DurableTaskDependency {
-    af_wire::durable_task::DurableTaskDependency {
-        active: false,
-        head: head.to_owned(),
-        checks,
-        updated_at: af_core::clock::now(),
     }
 }
 
@@ -220,6 +159,8 @@ async fn a_pull_request_that_is_no_longer_the_bound_one_is_an_invalid_target() {
         Some(DurableTaskRefusal::InvalidTarget)
     );
     assert_eq!(origin.requests(), [PULL]);
+
+    completion::recheck_bound_pull().await;
 }
 
 // Value: protects=a wait never settles on part of a head's checks, and a
@@ -242,14 +183,6 @@ async fn a_run_listing_that_ends_short_of_its_total_is_stale() {
     assert_eq!(origin.requests(), [PULL, RUNS]);
 }
 
-/// Runs `first` to `last`, each a completed success, of `total`.
-fn page(total: u64, runs: std::ops::RangeInclusive<u64>) -> Reply {
-    let runs: Vec<Value> = runs
-        .map(|id| run(id, "github-actions", HEAD, "completed", Some("success")))
-        .collect();
-    Reply::json(&json!({"total_count": total, "check_runs": runs}))
-}
-
 // Value: protects=a head with more than a hundred checks is read whole;
 // fails_when=the task blocks past one page, or a check a new run pushed onto
 // the next page is counted twice; seam=three pages, the third overlapping.
@@ -260,6 +193,7 @@ async fn a_head_with_many_checks_is_read_page_by_page() {
         page(230, 1..=100),
         page(230, 101..=200),
         page(231, 200..=231),
+        Reply::json(&json!({"sha":HEAD, "total_count":0,"statuses":[]})),
     ])
     .await;
 
@@ -270,7 +204,21 @@ async fn a_head_with_many_checks_is_read_page_by_page() {
     assert_eq!(ids, Some((1..=231).collect()));
     let pages = [1, 2, 3].map(|page| RUNS.replace("&page=1", &format!("&page={page}")));
     let [first, second, third] = pages;
-    assert_eq!(origin.requests(), [PULL.to_owned(), first, second, third]);
+    let legacy = format!("GET /repos/example/linkwarden/commits/{HEAD}/status");
+    assert_eq!(
+        origin.requests(),
+        [PULL.to_owned(), first, second, third, legacy]
+    );
+
+    // A page overlap can hide a red rerun. Wake observations tolerate
+    // duplicates, completion requires a stable listing.
+    for second in [page(101, 100..=101), page(102, 101..=102)] {
+        let changed = Origin::start(vec![Reply::json(&pull(12)), page(101, 1..=100), second]).await;
+        assert_eq!(
+            refusal(changed.session(true).completion_status(&target()).await),
+            Some(DurableTaskRefusal::StaleState)
+        );
+    }
 }
 
 #[tokio::test]
@@ -301,6 +249,7 @@ async fn every_apps_check_run_on_the_head_is_reported() {
             run(8, "vercel", HEAD, "completed", Some("success")),
             run(9, "greptile-apps", HEAD, "in_progress", None),
         ]})),
+        contexts(1, 41, "pending"),
     ])
     .await;
 
@@ -315,10 +264,15 @@ async fn every_apps_check_run_on_the_head_is_reported() {
                 check(7, "github-actions", "completed", Some("failure")),
                 check(8, "vercel", "completed", Some("success")),
                 check(9, "greptile-apps", "in_progress", None),
+                Check {
+                    name: String::from("ci/41"),
+                    ..check(41, "", "in_progress", None)
+                },
             ],
         })
     );
-    assert_eq!(origin.requests(), [PULL, RUNS]);
+    let url = format!("GET /repos/example/linkwarden/commits/{HEAD}/status");
+    assert_eq!(origin.requests(), [PULL, RUNS, url.as_str()]);
 }
 
 #[tokio::test]
@@ -340,32 +294,7 @@ async fn legacy_commit_statuses_are_read_when_check_runs_are_empty() {
     .await;
 
     let observed = origin.session(true).status(&target()).await.ok();
-    assert_eq!(
-        observed.map(|snapshot| snapshot.checks),
-        Some(vec![
-            Check {
-                id: 41,
-                name: "ci/circleci".to_owned(),
-                app: String::new(),
-                status: "completed".to_owned(),
-                conclusion: Some("success".to_owned()),
-            },
-            Check {
-                id: 42,
-                name: "ci/buildkite".to_owned(),
-                app: String::new(),
-                status: "in_progress".to_owned(),
-                conclusion: None,
-            },
-            Check {
-                id: 43,
-                name: "ci/jenkins".to_owned(),
-                app: String::new(),
-                status: "completed".to_owned(),
-                conclusion: Some("failure".to_owned()),
-            },
-        ])
-    );
+    assert_eq!(observed.map(|snapshot| snapshot.checks), Some(legacy()));
     assert_eq!(origin.requests(), [PULL, RUNS, status_path.as_str()]);
 
     let mismatch = Origin::start(vec![
@@ -379,3 +308,6 @@ async fn legacy_commit_statuses_are_read_when_check_runs_are_empty() {
         Some(DurableTaskRefusal::InvalidTarget)
     );
 }
+
+#[path = "status_completion_tests.rs"]
+mod completion;

@@ -23,7 +23,6 @@ use std::time::{Duration, Instant};
 
 use af_chunk_store::{ChunkSource, Resolved, Stored};
 use af_core::id::Uuid7;
-use af_wire::durable_task::CheckpointEntry;
 use afr_engine::{Environment, Sandbox, SnapshotFormat, SnapshotRef};
 use zeroize::Zeroizing;
 
@@ -194,12 +193,7 @@ pub(super) async fn land_measured<C: Custody>(
 /// # Errors
 /// A target leaves the workspace, or the links form a cycle or escape.
 pub(super) fn links_inside(tree: &Resolved) -> Result<()> {
-    super::links::validate(tree.entries().values().filter_map(|entry| match entry {
-        CheckpointEntry::Symlink { path, target } => Some((path.as_str(), target.as_str())),
-        CheckpointEntry::File(_)
-        | CheckpointEntry::Directory { .. }
-        | CheckpointEntry::Remove { .. } => None,
-    }))
+    super::links::validate_entries(tree.entries().values())
 }
 
 #[cfg(test)]

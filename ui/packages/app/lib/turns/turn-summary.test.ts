@@ -119,13 +119,16 @@ describe("failurePresentationFor / failureSentenceFor / guidanceFor", () => {
 });
 
 describe("outcomeFor / outcomeForStatus", () => {
+  it("keeps a lone historical question neutral", () => {
+    expect(outcomeFor(row({status: TURN_STATUS.WAITING}))).toBe("Reply requested.");
+  });
+
   it.each([
     ["received", { status: TURN_STATUS.RECEIVED }, OUTCOME.WORKING],
     ["queued", { status: THREAD_STATUS.QUEUED }, OUTCOME.WORKING],
     ["gate_blocked", { status: TURN_STATUS.GATE_BLOCKED }, OUTCOME.WAITING_APPROVAL],
     ["fleet_error", { status: TURN_STATUS.FLEET_ERROR }, OUTCOME.FAILED],
     ["processed", { status: TURN_STATUS.PROCESSED }, OUTCOME.COMPLETED],
-    ["waiting", { status: TURN_STATUS.WAITING }, "Waiting for reply."],
     ["sleeping", { status: TURN_STATUS.SLEEPING }, "Sleeping until scheduled wake."],
     ["recorded", { status: TURN_STATUS.RECORDED }, "Recorded."],
     ["cancelled", { status: TURN_STATUS.CANCELLED }, OUTCOME.STOPPED],

@@ -1,9 +1,166 @@
 use super::*;
+use crate::recovery::Capture;
+use crate::recovery::catalog_read_tests::{Quiesce, Scripted};
 use af_wire::durable_task::CheckpointLink;
+use zeroize::Zeroizing;
 
 /// A chain link's generation, and the page that holds its delta.
 const LINK: &str = "019f0000-0000-7000-8000-000000000004";
 const LINK_PAGE: &str = "019f0000-0000-7000-8000-000000000005";
+
+async fn capture_guest(plane: &ControlPlane, source: &Quiesce) -> crate::Result<CheckpointPlan> {
+    let identity = id();
+    let task = task();
+    Capture {
+        plane,
+        transfers: &crate::recovery::Transfers::new()?,
+        run: &identity,
+        workspace: &identity,
+        fence: FENCE,
+        task: &task,
+        taken: &taken(),
+        mode: CheckpointMode::Incremental,
+        base: None,
+        stop: &CancellationToken::new(),
+        lineage: None,
+        slot: None,
+        build_cache: None,
+    }
+    .run(Some(source), Zeroizing::new(Vec::new()), vec![])
+    .await
+}
+
+#[tokio::test]
+async fn workspace_links_survive_restore() -> crate::Result<()> {
+    for target in ["alpha.txt", "/workspace/report/alpha.txt"] {
+        let source = Quiesce::of(vec![
+            Scripted::Directory("report"),
+            Scripted::File("report/alpha.txt", 0),
+            Scripted::Symlink("report/link.txt", target.to_owned()),
+        ]);
+        let (plane, _calls, _) = remote(Archive::empty(), |_, _| None);
+        let saved = capture_guest(&plane, &source).await;
+        assert!(
+            matches!(&saved, Ok(plan) if plan.manifest_root.is_some()),
+            "{target}: {saved:?}"
+        );
+        let lander = Lander::on(&toolbox()).await;
+        let identity = id();
+        let task = task();
+        Restore {
+            plane: &plane,
+            transfers: &crate::recovery::Transfers::new()?,
+            run: &identity,
+            workspace: &identity,
+            fence: FENCE,
+            task: &task,
+            stop: &CancellationToken::new(),
+        }
+        .run(Some(lander.landing()))
+        .await?;
+        let link = lander.workspace().join("report/link.txt");
+        assert_eq!(fs::read_link(&link)?.to_str(), Some("alpha.txt"));
+        assert_eq!(fs::read(link)?, b"");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn capture_refuses_foreign_and_escaping_links_before_allocating_a_plan() -> crate::Result<()>
+{
+    for target in [
+        "/etc/passwd",
+        "/workspace-other/data",
+        "/workspace/../outside",
+        "/workspace/report/../../outside",
+        "../../outside",
+    ] {
+        let source = Quiesce::of(vec![Scripted::Symlink("report/link", target.to_owned())]);
+        let (plane, mut calls, _) = remote(Archive::empty(), |_, _| None);
+        let failure = capture_guest(&plane, &source).await.unwrap_err();
+        config_failure(&failure, "checkpoint symlink escapes its workspace");
+        assert_eq!(
+            failure.code(),
+            af_core::error_code::INTERNAL_OPERATION_FAILED
+        );
+        let requests = drain(&mut calls).await;
+        assert!(requests.iter().all(|call| call.verb == Verb::Progress));
+        assert_eq!(phases(&requests).last().map(String::as_str), Some("failed"));
+    }
+    check_guest_target_bounds().await
+}
+
+async fn check_guest_target_bounds() -> crate::Result<()> {
+    let pad = af_wire::durable_task::PATH_MAX_BYTES - "/workspace/b".len();
+    let at_limit = format!("/workspace/{}b", "a/".repeat(pad / 2));
+    let (plane, _calls, _) = remote(Archive::empty(), |_, _| None);
+    let source = Quiesce::of(vec![Scripted::Symlink("link", at_limit.clone())]);
+    let saved = capture_guest(&plane, &source).await?;
+    assert!(saved.manifest_root.is_some());
+    // A short relative result must not rescue an oversized guest target.
+    // Climbing from a deep parent can also put a valid source over the limit.
+    for (path, target) in [
+        ("link", format!("{at_limit}b")),
+        ("w/x/y/z/link", at_limit),
+        ("link", "/workspace/a\0b".to_owned()),
+        ("link", "/workspace/a\\b".to_owned()),
+        ("link", String::new()),
+    ] {
+        let source = Quiesce::of(vec![Scripted::Symlink(path, target)]);
+        let (plane, mut calls, _) = remote(Archive::empty(), |_, _| None);
+        let failure = capture_guest(&plane, &source).await.unwrap_err();
+        assert!(matches!(
+            failure.kind(),
+            crate::error::ErrorKind::Invalid { .. }
+        ));
+        assert_eq!(
+            failure.code(),
+            af_core::error_code::INTERNAL_OPERATION_FAILED
+        );
+        assert!(
+            drain(&mut calls)
+                .await
+                .iter()
+                .all(|call| call.verb == Verb::Progress)
+        );
+    }
+    Ok(())
+}
+
+/// Even an absolute link that would be safe to convert during capture
+/// violates the stored manifest's relative-only rule.
+async fn an_absolute_link_in_a_stored_manifest_never_lands() -> crate::Result<()> {
+    let archive = Archive::saved(vec![CheckpointEntry::Symlink {
+        path: "alias".to_owned(),
+        target: "/workspace/file".to_owned(),
+    }]);
+    let (plane, _calls, _) = remote(archive, |_, _| None);
+    let lander = Lander::on(&toolbox()).await;
+    let identity = id();
+    let task = task();
+    let failure = Restore {
+        plane: &plane,
+        transfers: &crate::recovery::Transfers::new()?,
+        run: &identity,
+        workspace: &identity,
+        fence: FENCE,
+        task: &task,
+        stop: &CancellationToken::new(),
+    }
+    .run(Some(lander.landing()))
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        failure.kind(),
+        crate::error::ErrorKind::Invalid { .. }
+    ));
+    assert_eq!(
+        failure.code(),
+        af_core::error_code::INTERNAL_OPERATION_FAILED
+    );
+    assert_eq!(fs::read_dir(lander.workspace())?.count(), 0);
+    Ok(())
+}
 
 #[tokio::test]
 async fn restore_verifies_base_and_overlay_before_writing_a_fresh_workspace() -> crate::Result<()> {
@@ -46,7 +203,7 @@ async fn restore_verifies_base_and_overlay_before_writing_a_fresh_workspace() ->
         phases(&requests).last().map(String::as_str),
         Some("restored")
     );
-    Ok(())
+    an_absolute_link_in_a_stored_manifest_never_lands().await
 }
 
 #[tokio::test]

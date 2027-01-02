@@ -212,21 +212,14 @@ impl AccessRestrictions {
         by: &str,
         inbox: &Inbox,
     ) -> Result<RestoreOutcome> {
-        let mut connection = self.database.acquire().await?;
-        let mut tx = connection
-            .begin()
+        let slot = inbox.continuation_slot().await?;
+        let mut tx = sqlx::Transaction::begin(self.database.acquire().await?, None)
             .await
             .map_err(error::query(CONTEXT_RESTORE))?;
-        let fleet_exists: bool = sqlx::query_scalar(crate::sql::LOCK_FLEET_THREAD)
-            .bind(fleet)
-            .bind(workspace)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(error::query(CONTEXT_RESTORE))?;
-        if !fleet_exists {
+        if !Inbox::lock_restore(&mut tx, workspace, fleet).await? {
             return Ok(RestoreOutcome::FleetAbsent);
         }
-        let row = sqlx::query_as::<_, RestoredRow>(restriction_sql::RESTORE_RESTRICTION)
+        let mut row = sqlx::query_as::<_, RestoredRow>(restriction_sql::RESTORE_RESTRICTION)
             .bind(restriction)
             .bind(fleet)
             .bind(workspace)
@@ -237,10 +230,6 @@ impl AccessRestrictions {
             .fetch_one(&mut *tx)
             .await
             .map_err(error::query(CONTEXT_RESTORE))?;
-        tx.commit().await.map_err(error::query(CONTEXT_RESTORE))?;
-        drop(connection);
-
-        let mut row = row;
         if row.fleet_archived {
             return Ok(RestoreOutcome::FleetArchived);
         }
@@ -250,7 +239,9 @@ impl AccessRestrictions {
             return Ok(RestoreOutcome::RestrictionAbsent);
         };
         if let Some(win) = row.into_win() {
-            inbox.complete_won(win).await?;
+            inbox.commit_resolution(tx, win, slot).await?;
+        } else {
+            tx.commit().await.map_err(error::query(CONTEXT_RESTORE))?;
         }
         Ok(RestoreOutcome::Restored {
             resource_namespace,

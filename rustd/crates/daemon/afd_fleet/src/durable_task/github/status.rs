@@ -1,6 +1,5 @@
 //! What a pull request's head shows: whether it is still open at the bound
-//! head, and every check run any app posted there. It decides no completion;
-//! a waiting task wakes on it.
+//! head, and checks and commit statuses reported there.
 
 use super::{
     BoundPr,
@@ -132,22 +131,24 @@ struct CheckRun {
     conclusion: Option<String>,
     app: Option<App>,
 }
-#[derive(Deserialize)]
-struct CombinedStatus {
-    sha: String,
-    statuses: Vec<CommitStatus>,
-}
-#[derive(Deserialize)]
-struct CommitStatus {
-    id: u64,
-    context: String,
-    state: String,
-}
+#[path = "status_contexts.rs"]
+mod contexts;
 
 impl Session<'_> {
     /// The pull request, then the latest check run per check on its head, from
     /// every app.
     pub(in crate::durable_task) async fn status(&self, target: &BoundPr) -> Result<Snapshot> {
+        self.observe(target, false).await
+    }
+
+    pub(in crate::durable_task) async fn completion_status(
+        &self,
+        target: &BoundPr,
+    ) -> Result<Snapshot> {
+        self.observe(target, true).await
+    }
+
+    async fn observe(&self, target: &BoundPr, complete: bool) -> Result<Snapshot> {
         if self.installation_id != target.installation_id {
             return Err(DurableTaskRefusal::InvalidTarget.into());
         }
@@ -156,6 +157,41 @@ impl Session<'_> {
             .repository
             .split_once('/')
             .ok_or(DurableTaskRefusal::InvalidTarget)?;
+        let pr = self.pull(target, owner, name).await?;
+        let open = pr.state == "open" && !pr.merged;
+        if !open || pr.head.sha != target.head {
+            return Ok(Snapshot {
+                open,
+                head: pr.head.sha,
+                checks: Vec::new(),
+            });
+        }
+        let mut checks = self.check_runs(owner, name, &target.head, complete).await?;
+        // A refresh replaces the saved observation. Keep both sources even
+        // while pending so a check-run webhook cannot lose a legacy blocker.
+        checks.extend(
+            self.commit_statuses(owner, name, &target.head, complete)
+                .await?,
+        );
+        if complete
+            && !checks.is_empty()
+            && checks.iter().all(|check| {
+                check.status == "completed" && check.conclusion.as_deref() == Some("success")
+            })
+        {
+            let latest = self.pull(target, owner, name).await?;
+            if latest.state != "open" || latest.merged || latest.head.sha != target.head {
+                return Err(DurableTaskRefusal::StaleState.into());
+            }
+        }
+        Ok(Snapshot {
+            open,
+            head: pr.head.sha,
+            checks,
+        })
+    }
+
+    async fn pull(&self, target: &BoundPr, owner: &str, name: &str) -> Result<PullRequest> {
         let pr: PullRequest = self
             .get(&path(&[
                 "repos",
@@ -173,67 +209,35 @@ impl Session<'_> {
         {
             return Err(DurableTaskRefusal::InvalidTarget.into());
         }
-        let open = pr.state == "open" && !pr.merged;
-        if !open || pr.head.sha != target.head {
-            return Ok(Snapshot {
-                open,
-                head: pr.head.sha,
-                checks: Vec::new(),
-            });
-        }
-        let mut checks = self.check_runs(owner, name, &target.head).await?;
-        if checks.is_empty() {
-            checks = self.commit_statuses(owner, name, &target.head).await?;
-        }
-        Ok(Snapshot {
-            open,
-            head: pr.head.sha,
-            checks,
-        })
-    }
-
-    /// Fallback to GitHub's legacy Commit Statuses API when no Checks API runs
-    /// exist on `head` (e.g., `CircleCI`, Jenkins, Buildkite status contexts).
-    async fn commit_statuses(&self, owner: &str, name: &str, head: &str) -> Result<Vec<Check>> {
-        let path = path(&["repos", owner, name, "commits", head, "status"])?;
-        let combined: CombinedStatus = self.get(&path).await?;
-        if combined.sha != head {
-            return Err(DurableTaskRefusal::InvalidTarget.into());
-        }
-        let mut checks = Vec::new();
-        let mut seen = BTreeSet::new();
-        for item in combined.statuses {
-            if item.id == 0 || !seen.insert(item.id) {
-                continue;
-            }
-            let (status, conclusion) = match item.state.as_str() {
-                "success" => ("completed", Some("success")),
-                "failure" | "error" => ("completed", Some("failure")),
-                _ => ("in_progress", None),
-            };
-            checks.push(Check {
-                id: item.id,
-                name: item.context,
-                app: String::new(),
-                status: status.to_owned(),
-                conclusion: conclusion.map(str::to_owned),
-            });
-        }
-        Ok(checks)
+        Ok(pr)
     }
 
     /// The latest run of every check on `head`, from every app, read page by
     /// page. A run posted while they are read moves the others along, so one can
     /// arrive twice; a listing that ends short of its own total changed too, and
     /// is not read as the whole.
-    async fn check_runs(&self, owner: &str, name: &str, head: &str) -> Result<Vec<Check>> {
+    async fn check_runs(
+        &self,
+        owner: &str,
+        name: &str,
+        head: &str,
+        complete: bool,
+    ) -> Result<Vec<Check>> {
         let path = path(&["repos", owner, name, "commits", head, "check-runs"])?;
         let (mut checks, mut seen) = (Vec::new(), BTreeSet::new());
         let mut page = 1_u32;
+        let mut expected = None;
         loop {
             let runs: CheckRuns = self
                 .get(&format!("{path}?filter=latest&per_page={PAGE}&page={page}"))
                 .await?;
+            if complete
+                && expected
+                    .replace(runs.total_count)
+                    .is_some_and(|total| total != runs.total_count)
+            {
+                return Err(DurableTaskRefusal::StaleState.into());
+            }
             let full = runs.check_runs.len() == PAGE;
             for run in runs.check_runs {
                 if run.head_sha != head || run.id == 0 {
@@ -247,9 +251,15 @@ impl Session<'_> {
                         status: run.status,
                         conclusion: run.conclusion,
                     });
+                } else if complete {
+                    return Err(DurableTaskRefusal::StaleState.into());
                 }
             }
-            if u64::try_from(checks.len()).unwrap_or(u64::MAX) >= runs.total_count {
+            let count = u64::try_from(checks.len()).unwrap_or(u64::MAX);
+            if complete && count > runs.total_count {
+                return Err(DurableTaskRefusal::StaleState.into());
+            }
+            if count >= runs.total_count {
                 return Ok(checks);
             }
             if !full {

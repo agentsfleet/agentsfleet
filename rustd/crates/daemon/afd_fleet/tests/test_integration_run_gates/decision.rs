@@ -45,6 +45,8 @@ async fn issued_selection_survives_edits_revocation_and_catalogue_removal() {
         af_wire::inference::MODEL_ID_MAX_BYTES
     );
     assert_eq!(initial_profile.profile.revision, "reviewed-1");
+    // Existing catalogues can require 95 percent. All new runs use 80 percent.
+    assert_eq!(initial_profile.goal.statement_min_bps, 8_000);
     assert_stored(&fixtures.database, &initial).await;
 
     let revised = revise_and_check(&fixtures, &mut model, &second, &initial).await;
@@ -176,7 +178,7 @@ async fn revise_and_check(
         .expect("decision")
         .configuration;
     configuration.profile.revision = "reviewed-2".into();
-    configuration.profile.goal.statement_min_bps = 9600;
+    configuration.profile.goal.statement_min_bps = 7_000;
     assert!(
         model
             .models
@@ -189,7 +191,7 @@ async fn revise_and_check(
     let initial_profile = initial.decision.as_deref().expect("first selection");
     assert_ne!(initial_profile.revision_id, revised_profile.revision_id);
     assert_eq!(revised_profile.profile.revision, "reviewed-2");
-    assert_eq!(revised_profile.goal.statement_min_bps, 9600);
+    assert_eq!(revised_profile.goal.statement_min_bps, 8_000);
     assert_stored(&fixtures.database, &revised).await;
     assert_stored(&fixtures.database, initial).await;
     revised

@@ -20,7 +20,8 @@ pub struct LedgerBacklog {
 }
 
 impl Turns {
-    /// How many rows remain unsettled, and how long the oldest has waited.
+    /// How many turns count against the backlog and how long the oldest has waited.
+    /// A task answer held behind an open sibling counts once the sibling closes.
     ///
     /// Read whole rather than from a replay batch: a batch is capped, and a
     /// capped count reported as the backlog would say "thirty-two" of a
@@ -36,6 +37,7 @@ impl Turns {
                 crate::Producer::DurableTaskContinuation.as_str(),
                 crate::Producer::QuestionAnswer.as_str(),
             ])
+            .bind(crate::Producer::QuestionAnswer.as_str())
             .fetch_one(&mut *connection)
             .await
             .map(BacklogRow::into_backlog)

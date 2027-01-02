@@ -12,6 +12,7 @@ use afd_api_wire::approval::status as approval_status;
 use afd_approval::{
     Decision, Requested, Resolution, ResourceKind, RestoreOutcome, RestrictOutcome,
 };
+use afd_turns::Producer;
 
 use crate::access_lane::{
     GITHUB, NOTION_MCP, REVIEWER, SENTRY, answer, answer_turn, ask_restore, cards, is_restricted,
@@ -198,6 +199,59 @@ async fn restore_while_card_is_pending_resolves_card_and_resumes_turn() {
     assert_eq!(
         body.get("message").and_then(|v| v.as_str()),
         Some("approved")
+    );
+}
+
+// Value: protects=access stays restricted until the waiting turn gets its
+// answer, fails_when=either restore path commits before admission,
+// seam=AccessRestrictions::restore and Inbox::resolve over Postgres.
+#[tokio::test]
+async fn a_failed_continuation_keeps_the_restriction_and_card_together() {
+    let lane = Lane::isolated().await;
+    let turn = lane.asking_turn().await;
+    restrict(&lane, namespace::VAULT, SENTRY).await;
+    let asked = ask_restore(&lane, SENTRY, ResourceKind::Secret, &turn).await;
+    let Requested::Raised {
+        action,
+        restriction,
+        ..
+    } = asked
+    else {
+        unreachable!("expected a new card, got {asked:?}");
+    };
+    let pending = only_card(&lane).await;
+    let full = lane.full_inbox();
+    let refused = restrictions(&lane)
+        .restore(&lane.workspace, &lane.fleet, &restriction, REVIEWER, &full)
+        .await
+        .expect_err("the continuation cannot fit");
+    assert_eq!(refused.code(), af_core::error_code::INTERNAL_DB_UNAVAILABLE);
+    assert!(is_restricted(&lane, namespace::VAULT, SENTRY).await);
+    assert_eq!(only_card(&lane).await, pending);
+
+    let scope = Some(lane.fleet.as_str());
+    let refused = full
+        .resolve(action.as_str(), Decision::Approved, REVIEWER, "", scope)
+        .await
+        .expect_err("the card cannot bypass the admission limit");
+    assert_eq!(refused.code(), af_core::error_code::INTERNAL_DB_UNAVAILABLE);
+    assert!(is_restricted(&lane, namespace::VAULT, SENTRY).await);
+    assert_eq!(only_card(&lane).await, pending);
+    assert_eq!(
+        lane.continuations(Producer::QuestionAnswer, &action).await,
+        0
+    );
+
+    let retry = restore(&lane, &restriction).await;
+    assert!(matches!(retry, RestoreOutcome::Restored { .. }));
+    lane.assert_atomic_continuation(&action).await;
+    let replay = restore(&lane, &restriction).await;
+    assert_eq!(replay, RestoreOutcome::RestrictionAbsent);
+    assert!(!is_restricted(&lane, namespace::VAULT, SENTRY).await);
+    assert_eq!(only_card(&lane).await.status, approval_status::APPROVED);
+    assert_eq!(
+        lane.continuations(Producer::QuestionAnswer, &action).await,
+        1
     );
 }
 

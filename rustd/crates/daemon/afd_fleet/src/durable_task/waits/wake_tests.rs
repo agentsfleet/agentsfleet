@@ -48,6 +48,11 @@ fn merge_check_updates_id_and_app_on_name_match() {
     assert_eq!(first.app, "github-actions");
     assert_eq!(first.conclusion.as_deref(), Some("success"));
 
+    unseen_failure(checks);
+    distinguish_same_name();
+}
+
+fn unseen_failure(mut checks: Vec<StoredCheck>) {
     // Unseen check name pushes a new entry; failure wakes immediately even if others pending.
     let woke_new = merge_check(
         &mut checks,
@@ -61,6 +66,51 @@ fn merge_check_updates_id_and_app_on_name_match() {
     );
     assert!(woke_new);
     assert_eq!(checks.len(), 2);
+}
+
+fn distinguish_same_name() {
+    let pending = StoredCheck {
+        id: 41,
+        name: "lint".to_owned(),
+        app: String::new(),
+        status: "in_progress".to_owned(),
+        conclusion: None,
+    };
+    let delivered = DeliveredCheck {
+        id: 42,
+        name: "lint",
+        app: "github-actions",
+        status: "completed",
+        conclusion: Some("success"),
+    };
+    for (id, app) in [(41, ""), (42, ""), (41, "github-actions")] {
+        let other = StoredCheck {
+            id,
+            app: app.to_owned(),
+            ..pending.clone()
+        };
+        let mut checks = vec![other.clone()];
+        assert!(!merge_check(&mut checks, delivered));
+        assert!(!merge_check(&mut checks, delivered));
+        assert_eq!(checks.first(), Some(&other));
+        assert_eq!(checks.len(), 2);
+    }
+
+    let mut legacy = vec![pending.clone()];
+    for id in [0, 41] {
+        let anonymous = DeliveredCheck {
+            id,
+            app: "",
+            ..delivered
+        };
+        assert!(!merge_check(&mut legacy, anonymous));
+        assert_eq!(legacy.first(), Some(&pending));
+    }
+    let missing = StoredCheck { id: 0, ..pending };
+    let mut ambiguous = vec![missing.clone(), missing.clone()];
+    assert!(!merge_check(&mut ambiguous, delivered));
+    assert_eq!(ambiguous.first(), Some(&missing));
+    assert_eq!(ambiguous.len(), 3);
 }
 
 #[test]

@@ -7,12 +7,10 @@
 //! raise site. The hull is `af_core::error_shell!`, so nothing here repeats
 //! what its sibling crates already share.
 //!
-//! # A gate answered but not continued is its own incident
+//! # A continuation refusal rolls back the decision
 //!
-//! [`ErrorKind::TurnWrite`] is distinct from [`ErrorKind::Datastore`] because
-//! the remedies differ: a decision Postgres recorded whose continuation would
-//! not admit is a run a person unblocked and nothing restarted, which an
-//! operator resolves by retrying the decision.
+//! [`ErrorKind::TurnWrite`] retains the ledger's refusal, including retryable
+//! capacity errors. The gate stays answerable until the full transaction commits.
 
 use af_core::error::DETAIL_DATABASE_UNAVAILABLE;
 use af_core::error_code::{self, ErrorCode};
@@ -71,6 +69,10 @@ pub(crate) enum ErrorKind {
         #[source]
         source: afd_turns::Error,
     },
+
+    /// The existing turn belongs to a different answer under this action.
+    #[error("the action already identifies a different continuation")]
+    ContinuationConflict,
 }
 
 impl Error {
@@ -83,7 +85,7 @@ impl Error {
                 DETAIL_DATABASE_UNAVAILABLE,
                 DETAIL_OPERATION_FAILED,
             ),
-            ErrorKind::Entropy { .. } => (
+            ErrorKind::Entropy { .. } | ErrorKind::ContinuationConflict => (
                 error_code::INTERNAL_OPERATION_FAILED,
                 DETAIL_OPERATION_FAILED,
             ),
@@ -123,7 +125,9 @@ impl Error {
         match self.kind() {
             ErrorKind::Datastore { .. } => true,
             ErrorKind::TurnWrite { source } => source.is_datastore_unavailable(),
-            ErrorKind::Query { .. } | ErrorKind::Entropy { .. } => false,
+            ErrorKind::Query { .. }
+            | ErrorKind::Entropy { .. }
+            | ErrorKind::ContinuationConflict => false,
         }
     }
 }

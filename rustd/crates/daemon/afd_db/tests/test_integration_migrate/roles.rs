@@ -79,6 +79,7 @@ const ROLE_PRIVILEGES: &[(&str, &str, &[Verb])] = &[
     ("fleet.tasks", "api_runtime", READ_WRITE),
     ("fleet.task_inputs", "api_runtime", WRITE_ONCE),
     ("fleet.task_commits", "api_runtime", APPEND_ONLY),
+    ("fleet.task_assessments", "api_runtime", APPEND_ONLY),
     ("fleet.access_restrictions", "api_runtime", WRITE_ONCE),
     ("fleet.repositories", "api_runtime", READ_WRITE),
     ("app.connections", "api_runtime", READ_WRITE),

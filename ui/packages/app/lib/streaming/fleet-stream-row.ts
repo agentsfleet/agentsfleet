@@ -5,6 +5,7 @@ import type { ContextProgress } from "../context-progress";
 import { DurableTaskId } from "@/lib/api/tasks";
 import { readNanos } from "@/lib/api/nanos";
 import { FLEET_ACTIVITY } from "@/lib/turns/fleet-activity";
+import { gateLinks, type GateLinks } from "@/lib/turns/turn-gate-state";
 import {
   TURN_STATUS,
   THREAD_STATUS,
@@ -102,7 +103,7 @@ export type FleetToolCall = ToolOutcome & {
   closedAtSettle?: true;
 };
 
-export type FleetTurn = {
+export type FleetTurn = GateLinks & {
   id: string;
   role: "user" | "assistant" | "system";
   actor: string;
@@ -244,6 +245,7 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
     custom: { requestJson: request_json },
     durableTaskActivity: readDurableTaskActivityHistory(bodies.durable_task_activity),
     ...turnTask(row),
+    ...gateLinks(row),
     ...(trace === null ? {} : { tools: trace.calls, omittedCallCount: trace.omitted }),
   };
 }
@@ -261,6 +263,10 @@ export function turnTask(row: Pick<TurnRow, "durable_task_id" | "durable_task_ti
  * A turn's body is written once, with the turn, so the served copy is the one
  * to show. Live frames can also omit the task identity and files. */
 export function withServedTrigger(turn: FleetTurn, row: TurnRow | TurnDetail | undefined): FleetTurn {
+  if (row) {
+    const {questionKey, answerToKey} = gateLinks(row);
+    if (questionKey !== turn.questionKey || answerToKey !== turn.answerToKey) turn = {...turn, questionKey, answerToKey};
+  }
   if (row?.durable_task_id) {
     const task = turnTask(row, turn);
     if (task.durableTaskId && (turn.durableTaskId !== task.durableTaskId || turn.durableTaskTitle !== task.durableTaskTitle)) {

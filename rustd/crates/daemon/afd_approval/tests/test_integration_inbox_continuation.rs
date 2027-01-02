@@ -1,17 +1,17 @@
-//! What an approved access card lands, and what it leaves untouched.
-//!
-//! The answer turn is a NEW turn carrying `resumes_turn_id`; the waiting row
-//! is never reopened. Both halves are proven here over live Postgres: the row
-//! that appears, the row that does not change, and the idempotence that keeps
-//! a second answer from resuming the run twice.
+//! Each answer creates one continuation on Postgres and leaves its asking turn intact.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use af_core::id::Uuid7;
-use afd_approval::{Decision, Inbox, Resolution};
-use afd_turns::{Budgets, Turns};
+use afd_approval::{Decision, Resolution};
+use afd_turns::Producer;
+use tokio::sync::Barrier;
+use tokio::task::JoinSet;
 
 use crate::lane::Lane;
 
@@ -81,34 +81,28 @@ async fn an_approved_gate_lands_a_continuation_naming_what_it_resumes() {
 async fn a_second_answer_does_not_continue_the_run_again() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate().await;
-
-    lane.inbox
+    let first = lane
+        .inbox
         .resolve(action.as_str(), Decision::Approved, OPERATOR, NOTE, None)
         .await
-        .expect("the resolve must not fault");
+        .expect("the approval can be recorded");
+    let Resolution::Resolved(winner) = first else {
+        unreachable!("the approval wins, got {first:?}");
+    };
     let after_first = lane.event_count().await;
-
     let second = lane
         .inbox
         .resolve(
             action.as_str(),
-            Decision::Approved,
+            Decision::Denied,
             OTHER_OPERATOR,
             NOTE,
             None,
         )
         .await
-        .expect("the resolve must not fault");
-
-    // The loser writes nothing: the `WHERE status = 'pending'` guard means the
-    // second answer never reaches the continuation at all, so a retried resolve
-    // restarts one run rather than two.
-    assert!(matches!(second, Resolution::AlreadyResolved(_)));
-    assert_eq!(
-        after_first,
-        lane.event_count().await,
-        "answering twice continues the run once"
-    );
+        .expect("the denial reads the standing approval");
+    assert_eq!(second, Resolution::AlreadyResolved(winner));
+    assert_eq!(after_first, lane.event_count().await);
 }
 
 /// The negative half — answering a gate leaves the waiting row alone.
@@ -150,78 +144,205 @@ async fn waiting_row(lane: &Lane, turn: &Uuid7) -> (String, Option<String>) {
     .expect("the waiting turn is readable")
 }
 
-/// An approval whose continuation could not be admitted is settled by the
-/// retry: exactly one continuation lands, and a third answer lands none.
-///
-/// The first answer moves the row and then fails, so every later answer
-/// takes the already-resolved path. Without the retry landing it, the run a
-/// person approved would never restart.
+// Value: protects=a gate stays answerable when the durable queue is full,
+// fails_when=the decision commits before admission, seam=Inbox::resolve on Postgres.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_retry_lands_the_continuation_the_first_answer_could_not() {
+async fn answer_is_atomic_with_continuation() {
     let lane = Lane::isolated().await;
-    let action = lane.seed_gate().await;
-    let before = lane.event_count().await;
-    refuse_continuation(&lane, &action, before).await;
-
-    let retried = lane
-        .inbox
-        .resolve(action.as_str(), Decision::Approved, OPERATOR, NOTE, None)
+    let (action, asked) = lane.waiting_question().await;
+    let key = action.as_str();
+    let history = waiting_row(&lane, &asked).await;
+    let refused = lane
+        .full_inbox()
+        .resolve(key, Decision::Answered, OPERATOR, NOTE, None)
         .await
-        .expect("the retry settles the standing approval");
-    let Resolution::AlreadyResolved(retried) = retried else {
-        unreachable!("the first answer already moved the row, got {retried:?}");
-    };
-    let continuation = retried
-        .continuation_turn_id
-        .expect("the retry lands the continuation the first answer owed");
+        .expect_err("the continuation cannot fit");
+    assert_eq!(refused.code(), af_core::error_code::INTERNAL_DB_UNAVAILABLE);
+    assert!(refused.is_datastore_unavailable());
+    assert_eq!(lane.status_of(&action).await, "pending");
     assert_eq!(
-        lane.event_count().await,
-        before + 1,
-        "exactly one continuation"
+        lane.continuations(Producer::QuestionAnswer, &action).await,
+        0
+    );
+
+    // Drop the successful response. A fresh inbox must find the committed
+    // answer even if the retry has no admission capacity and gives a new answer.
+    lane.inbox
+        .resolve(key, Decision::Answered, OPERATOR, NOTE, None)
+        .await
+        .expect("the retry can admit the continuation");
+    lane.assert_atomic_continuation(&action).await;
+    assert!(lane.continuation_is_unsettled(&action).await);
+    let replay = lane
+        .full_inbox()
+        .resolve(key, Decision::Answered, OTHER_OPERATOR, "new", None)
+        .await
+        .expect("a replay needs no capacity");
+    let Resolution::AlreadyResolved(stored) = replay else {
+        unreachable!("the first committed answer stands, got {replay:?}");
+    };
+    assert_eq!(stored.resolved_by, OPERATOR);
+    assert_eq!(stored.detail, NOTE);
+    let continuation = stored.continuation_turn_id.expect("committed answer");
+    assert_eq!(
+        lane.continuations(Producer::QuestionAnswer, &action).await,
+        1
     );
     assert_eq!(
         lane.event_column(continuation.as_str(), "resumes_turn_id")
             .await,
-        retried.turn_id.map(String::from),
-        "the continuation names the blocked event it resumes"
+        Some(asked.to_string())
     );
-
-    let third = lane
-        .inbox
-        .resolve(
-            action.as_str(),
-            Decision::Approved,
-            OTHER_OPERATOR,
-            NOTE,
-            None,
-        )
-        .await
-        .expect("a third answer reads the standing decision");
-    let Resolution::AlreadyResolved(third) = third else {
-        unreachable!("the row stays answered, got {third:?}");
-    };
-    assert_eq!(
-        third.continuation_turn_id.as_ref().map(Uuid7::as_str),
-        Some(continuation.as_str()),
-        "the third answer finds the continuation already landed"
-    );
-    assert_eq!(lane.event_count().await, before + 1, "and lands none");
+    assert_eq!(waiting_row(&lane, &asked).await, history);
 }
 
-async fn refuse_continuation(lane: &Lane, action: &Uuid7, before: i64) {
-    // A ledger with no room refuses the continuation after the row moved.
-    let full = Budgets {
-        deployment_backlog: 0,
-    };
-    let refusing = Inbox::new(
-        lane.pool.clone(),
-        lane.bus.clone(),
-        Turns::for_tests(lane.pool.clone(), lane.bus.clone()).with_budgets(full),
-    );
-    refusing
-        .resolve(action.as_str(), Decision::Approved, OPERATOR, NOTE, None)
+// Value: protects=both access decisions reach the waiting turn together with
+// the gate change, fails_when=one decision commits alone, seam=Inbox::resolve.
+#[tokio::test]
+async fn an_access_decision_rolls_back_if_its_answer_cannot_land() {
+    let lane = Lane::isolated().await;
+    for decision in [Decision::Approved, Decision::Denied] {
+        let action = lane.seed_gate().await;
+        let before = lane.event_count().await;
+        let refused = lane
+            .full_inbox()
+            .resolve(action.as_str(), decision, OPERATOR, NOTE, None)
+            .await
+            .expect_err("the continuation cannot fit");
+        assert_eq!(refused.code(), af_core::error_code::INTERNAL_DB_UNAVAILABLE);
+        assert_eq!(lane.status_of(&action).await, "pending");
+        assert_eq!(lane.event_count().await, before);
+        let retry = lane
+            .inbox
+            .resolve(action.as_str(), decision, OPERATOR, NOTE, None)
+            .await
+            .expect("the retry has capacity");
+        let Resolution::Resolved(winner) = retry else {
+            unreachable!("the retry wins, got {retry:?}");
+        };
+        lane.assert_atomic_continuation(&action).await;
+        let replay = lane
+            .full_inbox()
+            .resolve(action.as_str(), decision, OTHER_OPERATOR, NOTE, None)
+            .await
+            .expect("a replay reads the first answer");
+        assert!(winner.continuation_turn_id.is_some());
+        assert_eq!(replay, Resolution::AlreadyResolved(winner));
+        assert_eq!(lane.event_count().await, before + 1);
+    }
+}
+
+// Value: protects=one asking turn per action, fails_when=a collision consumes
+// a second question before or after admission, seam=Inbox::resolve on Postgres.
+#[tokio::test]
+async fn an_existing_continuation_cannot_answer_a_different_turn() {
+    let first = Lane::isolated().await;
+    let second = Lane::isolated().await;
+    let (action, asked) = first.waiting_question().await;
+    first.seed_question_for(&action).await;
+    first.gate_turn(&action, Some(&asked)).await;
+    first
+        .inbox
+        .resolve(action.as_str(), Decision::Answered, OPERATOR, NOTE, None)
         .await
-        .expect_err("the continuation's turn is refused");
-    assert_eq!(lane.status_of(action).await, "approved");
-    assert_eq!(lane.event_count().await, before, "nothing continued yet");
+        .expect("two cards for one turn share one answer");
+
+    let same_fleet = first.seed_question().await;
+    let cross_fleet = first.seed_question().await;
+    let mixed = first.seed_gate().await;
+    for (lane, key, scope, waiting, landed) in [
+        (&first, &same_fleet, None, 2, 0),
+        (&second, &cross_fleet, None, 2, 0),
+        (&first, &mixed, None, 2, 0),
+        (&second, &action, Some(&second.fleet), 1, 1),
+        (&first, &action, Some(&first.fleet), 1, 1),
+    ] {
+        lane.seed_question_for(key).await;
+        if key == &mixed {
+            let turn = lane.asking_turn().await;
+            lane.gate_turn(key, Some(&turn)).await;
+        }
+        let before = lane.event_count().await;
+        let fleet = scope.map(Uuid7::as_str);
+        let refused = lane
+            .inbox
+            .resolve(key.as_str(), Decision::Answered, OPERATOR, NOTE, fleet)
+            .await
+            .expect_err("one action cannot resume two turns");
+        assert_eq!(
+            refused.code(),
+            af_core::error_code::INTERNAL_OPERATION_FAILED
+        );
+        assert!(!refused.is_datastore_unavailable());
+        assert_eq!(lane.event_count().await, before);
+        let count = lane.continuations(Producer::QuestionAnswer, key).await;
+        assert_eq!(count, landed);
+        assert_eq!(pending_cards(lane, key, scope).await, waiting);
+    }
+}
+
+async fn pending_cards(lane: &Lane, key: &Uuid7, scope: Option<&Uuid7>) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fleet.approvals WHERE action_id = $1 AND resolved_at IS NULL
+         AND (fleet_id = $2 OR $2 IS NULL)",
+    )
+    .bind(key)
+    .bind(scope)
+    .fetch_one(&mut *lane.connection().await)
+    .await
+    .expect("pending cards")
+}
+
+// Value: protects=all concurrent answers observe one decision and one
+// continuation, fails_when=a loser misses or rewrites the winner's turn,
+// seam=Inbox::resolve on a contended Postgres gate.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_answers_share_one_committed_continuation() {
+    const CALLERS: usize = 100;
+    let lane = Lane::isolated().await;
+    let action = lane.seed_gate().await;
+    let start = Arc::new(Barrier::new(CALLERS));
+    let active = Arc::new(AtomicUsize::new(0));
+    let mut callers = JoinSet::new();
+    for index in 0..CALLERS {
+        let barrier = Arc::clone(&start);
+        let in_flight = Arc::clone(&active);
+        let inbox = lane.inbox.clone();
+        let action = action.clone();
+        callers.spawn(async move {
+            let decision = if index.is_multiple_of(2) {
+                Decision::Approved
+            } else {
+                Decision::Denied
+            };
+            barrier.wait().await;
+            let count = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            let result = inbox
+                .resolve(action.as_str(), decision, OPERATOR, NOTE, None)
+                .await;
+            in_flight.fetch_sub(1, Ordering::SeqCst);
+            (count, result.expect("the decision is readable"))
+        });
+    }
+    let mut peak = 0;
+    let mut winners = Vec::new();
+    let mut replays = Vec::new();
+    while let Some(result) = callers.join_next().await {
+        let (count, outcome) = result.expect("the caller joined");
+        peak = peak.max(count);
+        match outcome {
+            Resolution::Resolved(row) => winners.push(row),
+            Resolution::AlreadyResolved(row) => replays.push(row),
+            other => unreachable!("the fixture is answerable, got {other:?}"),
+        }
+    }
+    assert!(peak > 1);
+    assert_eq!(winners.len(), 1);
+    let winner = winners.pop().expect("one answer won");
+    assert!(winner.continuation_turn_id.is_some());
+    assert_eq!(replays.len(), CALLERS - 1);
+    assert!(replays.iter().all(|row| row == &winner));
+    let count = lane.continuations(Producer::QuestionAnswer, &action).await;
+    assert_eq!(count, 1);
+    lane.assert_atomic_continuation(&action).await;
 }

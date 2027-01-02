@@ -11,8 +11,23 @@ use sqlx::PgConnection;
 #[derive(Debug)]
 pub struct PreparedTurn<'a> {
     turn: IncomingTurn<'a>,
+    slot: TurnSlot,
+}
+
+/// A single turn's identifier and backlog sample, taken before a transaction
+/// that determines the turn's payload. Capacity is checked at admission.
+#[derive(Debug)]
+pub struct TurnSlot {
     row_id: Uuid7,
     estimate: u64,
+}
+
+impl TurnSlot {
+    /// Bind the turn selected by the transaction without acquiring another connection.
+    #[must_use]
+    pub const fn bind(self, turn: IncomingTurn<'_>) -> PreparedTurn<'_> {
+        PreparedTurn { turn, slot: self }
+    }
 }
 
 impl Turns {
@@ -21,9 +36,17 @@ impl Turns {
     /// # Errors
     /// Preserves capacity, entropy and datastore failures without recording acceptance.
     pub async fn prepare<'a>(&self, turn: IncomingTurn<'a>) -> Result<PreparedTurn<'a>> {
+        Ok(self.prepare_slot().await?.bind(turn))
+    }
+
+    /// Prepare for a turn whose contents depend on a later transaction.
+    /// Call before opening the transaction because a sample can use the pool.
+    ///
+    /// # Errors
+    /// Reports a failure to mint the turn identifier.
+    pub async fn prepare_slot(&self) -> Result<TurnSlot> {
         let now = clock::now();
-        Ok(PreparedTurn {
-            turn,
+        Ok(TurnSlot {
             row_id: self.entropy.uuid7(now)?,
             estimate: self.deployment_estimate(now).await,
         })
@@ -71,12 +94,12 @@ impl Turns {
         let ledger = self
             .insert_on(
                 connection,
-                &prepared.row_id,
+                &prepared.slot.row_id,
                 &prepared.turn,
                 key,
                 &prepared.turn.payload_digest(),
                 insert::Gates {
-                    estimate: prepared.estimate,
+                    estimate: prepared.slot.estimate,
                     runnable: None,
                     lane,
                 },
@@ -132,7 +155,7 @@ impl Turns {
         let (_inserted, resolved_id) = self
             .stage_internal_on(
                 connection,
-                &prepared.row_id,
+                &prepared.slot.row_id,
                 prepared.turn,
                 None,
                 Some(lane_id),

@@ -28,7 +28,8 @@ impl Exchange {
                 .expect("generated public key"),
             write,
             installed: json!({"contents":"write","pull_requests":"write",
-                "workflows":"write","actions":"read","checks":"read","metadata":"read"}),
+                "workflows":"write","actions":"read","checks":"read",
+                "statuses":"read","metadata":"read"}),
             reads: 0,
             mints: 0,
         }
@@ -76,7 +77,8 @@ impl Exchange {
             "checks": "read",
             "contents": "read",
             "metadata": "read",
-            "pull_requests": "read"
+            "pull_requests": "read",
+            "statuses": "read"
         });
         let granted_permissions = if body == json!({}) {
             assert!(

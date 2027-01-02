@@ -51,5 +51,9 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         ("query", query("resolve decision")(sqlx::Error::RowNotFound)),
         ("entropy", ErrorKind::Entropy { source: entropy }.into()),
         ("turn write", ErrorKind::TurnWrite { source: turn }.into()),
+        (
+            "continuation conflict",
+            ErrorKind::ContinuationConflict.into(),
+        ),
     ]
 }

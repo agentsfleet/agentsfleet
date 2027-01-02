@@ -14,11 +14,10 @@
 //! source turn and call identity, so one message may bind several tasks while a
 //! retry of the same call replays cleanly.
 
-use af_wire::decision::NoulCriteria;
+mod criteria;
 use af_wire::durable_task::{
     DurableTaskBindingItem, DurableTaskBindingsInput, DurableTaskBindingsResponse,
     DurableTaskControlAction, DurableTaskInputAction, DurableTaskRequestedTarget,
-    DurableTaskStatement,
 };
 use garde::Validate as _;
 use guffbolt::ToolOutput;
@@ -123,7 +122,9 @@ impl Handler for TaskStart {
         check passes. A change to an existing pull request is always such work: only a task \
         publishes to its branch, and this run cannot push there. Do not call it for a question, \
         a greeting or an approval; answer those in plain text. Starts a task with the objective \
-        you write, judged done against the statements you write; its first run follows this one.";
+        you write. Name observable evidence for each statement, such as file contents or a \
+        passing check on the current commit. The task's own status cannot prove success. \
+        Its first run follows this one.";
     type Arguments = NewTask;
 
     async fn run(&self, arguments: NewTask, context: ToolContext<'_, '_>) -> ToolOutput {
@@ -132,6 +133,10 @@ impl Handler for TaskStart {
             Err(refusal) => return refusal,
         };
         let mask = &context.run.text_mask;
+        let statements = match criteria::prepare(arguments.statements, mask) {
+            Ok(statements) => statements,
+            Err(refusal) => return refusal,
+        };
         let item = DurableTaskBindingItem::NewWork {
             title: mask.mask_owned(arguments.title),
             objective: mask.mask_owned(arguments.objective),
@@ -141,11 +146,7 @@ impl Handler for TaskStart {
                     DurableTaskRequestedTarget::ExistingPr { repository, number }
                 }
             },
-            statements: arguments
-                .statements
-                .into_iter()
-                .map(|entry| statement(entry, mask))
-                .collect(),
+            statements,
         };
         bind(context, source_turn_id, item).await
     }
@@ -242,17 +243,6 @@ async fn source_turn(
                  (machine/API-key steer turns cannot start or steer tasks).",
             )
         })
-}
-
-fn statement(statement: Statement, mask: &af_egress::TextMask) -> DurableTaskStatement {
-    DurableTaskStatement {
-        id: statement.id,
-        question: mask.mask_owned(statement.question),
-        criteria: NoulCriteria {
-            yes: mask.mask_owned(statement.yes),
-            no: mask.mask_owned(statement.no),
-        },
-    }
 }
 
 /// Derives a deterministic RFC 9562 `UUIDv7` `operation_id` for one tool call.

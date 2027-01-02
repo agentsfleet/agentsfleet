@@ -13,6 +13,10 @@ use sqlx::PgConnection;
 /// The event an unreadable stored decision profile is logged under.
 const EVENT_PROFILE_UNREADABLE: &str = "runner_decision_profile_unreadable";
 
+/// Every statement needs 80 percent on newly issued runs (DT04).
+// limit: DT04
+const GOAL_STATEMENT_MIN_BPS: u16 = 8_000;
+
 /// Caller keeps the host lock through writing both run and snapshot.
 ///
 /// A stored profile this build cannot read refuses the issue as
@@ -30,7 +34,12 @@ pub(super) async fn freeze(
     Ok(
         match afd_runner::decision_assignment_on(connection, runner).await? {
             None => Ok(None),
-            Some(Ok(selected)) => Ok(Some(selected.assignment)),
+            Some(Ok(mut selected)) => {
+                // Freeze the same cutoff for the runner and the daemon. Older
+                // receipts keep their issued policy, even across a deployment.
+                selected.assignment.goal.statement_min_bps = GOAL_STATEMENT_MIN_BPS;
+                Ok(Some(selected.assignment))
+            }
             Some(Err(unreadable)) => {
                 let fresh = logged
                     .lock()

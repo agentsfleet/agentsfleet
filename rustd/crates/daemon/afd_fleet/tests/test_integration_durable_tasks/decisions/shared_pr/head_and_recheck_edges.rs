@@ -32,7 +32,11 @@ pub(super) fn fake_timer(
         schedule_id: None,
         durable_task_id,
         timer_type,
-        prompt: "recheck".to_owned(),
+        prompt: if timer_type == TimerType::WaitRecheck {
+            "wait_recheck:1".to_owned()
+        } else {
+            "recheck".to_owned()
+        },
         fire_at: now,
         claimed_at: now,
         exact_timing: true,
@@ -41,6 +45,68 @@ pub(super) fn fake_timer(
         daemon: false,
         exhausted: false,
     }
+}
+
+/// Change exactly one counter while the live request is in flight. A head-only
+/// guard or a check performed solely before HTTP cannot distinguish these waits.
+pub(super) fn supersede_during_pull(
+    case: &Case,
+    server: &Server,
+    task: &Uuid7,
+    advance_generation: bool,
+) {
+    let (database, task) = (case.held.fixtures.database.clone(), task.clone());
+    server.observe_requests(move |_, path| {
+        let (database, task) = (database.clone(), task.clone());
+        async move {
+            if path.contains("/pulls/") {
+                sqlx::query(
+                    "UPDATE fleet.tasks SET generation = generation + $2, \
+                     wait_state = jsonb_set(wait_state, '{sequence}', to_jsonb($3::bigint)) \
+                     WHERE id = $1",
+                )
+                .bind(task)
+                .bind(i64::from(advance_generation))
+                .bind(if advance_generation { 1_i64 } else { 2_i64 })
+                .execute(&mut *database.acquire().await.expect("replace wait"))
+                .await
+                .expect("same head, new wait");
+            }
+        }
+    });
+}
+
+pub(super) async fn assert_superseded(
+    case: &Case,
+    tasks: &DurableTasks,
+    timer: &ClaimedTimer,
+    task: &Uuid7,
+    advance_generation: bool,
+) {
+    assert_eq!(
+        tasks.recheck_wait(timer).await.expect("late result"),
+        TimerOutcome::CancelledRace
+    );
+    // No HTTP response is queued for an old sequence or the wrong workspace.
+    let mut replay = timer.clone();
+    if advance_generation {
+        replay.workspace_id = Some(mint_id());
+    }
+    assert_eq!(
+        tasks.recheck_wait(&replay).await.expect("stale timer"),
+        TimerOutcome::CancelledRace
+    );
+    let (state, sequence, checks): (String, i64, i32) = sqlx::query_as(
+        "SELECT status, (wait_state->>'sequence')::bigint, jsonb_array_length(wait_state->'checks') \
+         FROM fleet.tasks WHERE id = $1 AND wait_cancelled_at IS NULL AND wait_head = target->>'head'",
+    )
+    .bind(task)
+    .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("observer"))
+    .await
+    .expect("replacement wait is still live");
+    assert_eq!(state, "waiting");
+    assert_eq!(sequence, if advance_generation { 1 } else { 2 });
+    assert_eq!(checks, 0, "stale checks did not replace the fresh snapshot");
 }
 
 async fn verify_head_refresh_retry_edges(case: &Case, tasks: &DurableTasks, pr_task_id: &Uuid7) {

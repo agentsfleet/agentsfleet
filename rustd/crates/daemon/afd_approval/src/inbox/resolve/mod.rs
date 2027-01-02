@@ -88,81 +88,121 @@ impl Inbox {
             .await
     }
 
-    /// Completes continuation admission and live-tail announcement for a gate
-    /// resolved atomically by `AccessRestrictions::restore`.
-    pub(crate) async fn complete_won(&self, row: StoredWin) -> Result<Resolved> {
-        self.won(row).await
+    /// Sample the turn backlog before taking a pooled connection for resolution.
+    pub(crate) async fn continuation_slot(&self) -> Result<afd_turns::TurnSlot> {
+        Ok(self.turns.prepare_slot().await?)
     }
 
-    async fn won(&self, row: StoredWin) -> Result<Resolved> {
-        let pending_approvals = row.pending_approvals;
+    /// The active turn is the durable work queue. Its history, the decision and
+    /// any access change must become visible to the scheduler together.
+    pub(crate) async fn commit_resolution(
+        &self,
+        mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
+        row: StoredWin,
+        slot: afd_turns::TurnSlot,
+    ) -> Result<Resolved> {
         let mut resolved = Resolved::from(row.resolution);
-        let (continuation, continued_counters) = if let Some(continues) =
+        let continuation = if let Some(continues) =
             Continues::of(&resolved.status, &resolved.gate_type)
-            && let Some(turn_id) = resolved.turn_id.clone()
+            && let Some(turn_id) = &resolved.turn_id
         {
-            match self.continue_from(&resolved, &turn_id, continues).await {
-                Ok((id, counters)) => (Ok(id), counters),
-                Err(fault) => (Err(fault), None),
-            }
+            Some(
+                self.stage_continuation(&mut tx, slot, &resolved, turn_id, continues)
+                    .await?,
+            )
         } else {
-            (Ok(None), None)
+            None
         };
-        let counters = match continued_counters {
-            Some(counters) => Some(counters),
-            None => {
-                afd_turns::view::fleet_counters_best_effort(&self.database, &resolved.fleet_id)
-                    .await
-            }
-        };
+        tx.commit().await.map_err(error::query(CONTEXT_RESOLVE))?;
+
+        let counters =
+            afd_turns::view::fleet_counters_best_effort(&self.database, &resolved.fleet_id).await;
+        if let Some(turn) = continuation {
+            self.notify_continuation(&resolved, &turn, counters).await;
+            resolved.continuation_turn_id = Some(turn.stored.id);
+        }
         self.announce(Answer {
             fleet_id: &resolved.fleet_id,
             gate_id: resolved.gate_id.as_str(),
             turn_id: resolved.turn_id.as_ref().map(Uuid7::as_str),
             status: &resolved.status,
             resolved_by: &resolved.resolved_by,
-            pending_approvals,
+            pending_approvals: row.pending_approvals,
             counters,
         })
         .await;
-        resolved.continuation_turn_id = continuation?;
         Ok(resolved)
     }
 
-    async fn continue_from(
+    async fn stage_continuation(
         &self,
+        connection: &mut sqlx::PgConnection,
+        slot: afd_turns::TurnSlot,
         resolved: &Resolved,
         turn_id: &Uuid7,
         continues: Continues,
-    ) -> Result<(Option<Uuid7>, Option<FleetCounters>)> {
+    ) -> Result<Continuation> {
         let actor = format!("{CONTINUATION_ACTOR_PREFIX}{turn_id}");
-        let kind = af_wire::turn::TurnKind::Continuation.as_str();
         let body = continues.body(resolved, turn_id);
         let request_json = body.to_string();
-        let admitted = self
-            .turns
-            .admit(afd_turns::IncomingTurn {
-                producer: ANSWER_PRODUCER,
-                key: afd_turns::Key::Repeated(resolved.action_id.as_str()),
-                fleet: &resolved.fleet_id,
-                workspace: &resolved.workspace_id,
-                actor: actor.as_str(),
-                event_type: af_wire::turn::TurnKind::Continuation,
-                request_json: &request_json,
-                reply: afd_turns::Reply::Inherit { turn_id },
-                sender_id: None,
-            })
-            .await?;
+        let turn = afd_turns::IncomingTurn {
+            producer: ANSWER_PRODUCER,
+            key: afd_turns::Key::Repeated(resolved.action_id.as_str()),
+            fleet: &resolved.fleet_id,
+            workspace: &resolved.workspace_id,
+            actor: &actor,
+            event_type: af_wire::turn::TurnKind::Continuation,
+            request_json: &request_json,
+            reply: afd_turns::Reply::Inherit { turn_id },
+            sender_id: None,
+        };
+        let admitted = self.turns.stage(connection, slot.bind(turn)).await?;
+        let stored = admitted.stored;
+        if admitted.replayed
+            && (stored.fleet != resolved.fleet_id || stored.digest != turn.payload_digest())
+        {
+            return Err(error::ErrorKind::ContinuationConflict.into());
+        }
+        let opened: bool = sqlx::query_scalar(afd_turns::view::sql::INSERT_TURN)
+            .bind(&resolved.fleet_id)
+            .bind(&stored.id)
+            .bind(&resolved.workspace_id)
+            .bind(&actor)
+            .bind(af_wire::turn::TurnKind::Continuation.as_str())
+            .bind(sqlx::types::Json(body))
+            .bind(turn_id)
+            .bind(af_core::turn::status::RECEIVED)
+            .fetch_one(connection)
+            .await
+            .map_err(error::query(CONTEXT_CONTINUE))?;
+        Ok(Continuation {
+            stored,
+            actor,
+            opened,
+        })
+    }
 
-        let (inserted, counters) = self
-            .insert_continuation(resolved, &admitted.stored.id, &actor, turn_id, body)
-            .await?;
-        if inserted {
+    async fn notify_continuation(
+        &self,
+        resolved: &Resolved,
+        turn: &Continuation,
+        counters: Option<FleetCounters>,
+    ) {
+        // After a lost wake the committed turn waits for another scheduling event.
+        if let Err(fault) = self
+            .turns
+            .confirm(ANSWER_PRODUCER, resolved.action_id.as_str())
+            .await
+        {
+            let error_code = fault.code();
+            tracing::warn!(event = "continuation_wake_failed", %error_code);
+        }
+        if turn.opened {
             let frame = TailFrame::TurnReceived {
-                turn_id: Cow::Borrowed(admitted.stored.id.as_str()),
-                actor: Cow::Borrowed(&actor),
-                event_type: Cow::Borrowed(kind),
-                created_at: admitted.stored.created_at,
+                turn_id: Cow::Borrowed(turn.stored.id.as_str()),
+                actor: Cow::Borrowed(&turn.actor),
+                event_type: Cow::Borrowed(af_wire::turn::TurnKind::Continuation.as_str()),
+                created_at: turn.stored.created_at,
                 message: None,
                 message_trimmed: false,
                 counters,
@@ -171,45 +211,14 @@ impl Inbox {
             let publication = self.bus.publish_frame(&subject, &frame).await;
             afd_bus::observe_notification(&subject, publication);
         }
-
-        Ok((Some(admitted.stored.id), counters))
-    }
-
-    async fn insert_continuation(
-        &self,
-        resolved: &Resolved,
-        stored_id: &Uuid7,
-        actor: &str,
-        turn_id: &Uuid7,
-        body: serde_json::Value,
-    ) -> Result<(bool, Option<FleetCounters>)> {
-        let mut connection = self.database.acquire().await?;
-        let landed = sqlx::query_as::<_, Landed>(afd_turns::view::sql::INSERT_TURN)
-            .bind(&resolved.fleet_id)
-            .bind(stored_id)
-            .bind(&resolved.workspace_id)
-            .bind(actor)
-            .bind(af_wire::turn::TurnKind::Continuation.as_str())
-            .bind(sqlx::types::Json(body))
-            .bind(turn_id)
-            .bind(af_core::turn::status::RECEIVED)
-            .fetch_one(&mut *connection)
-            .await
-            .map_err(error::query(CONTEXT_CONTINUE))?;
-        let inserted = landed.inserted;
-        let counters = if inserted {
-            afd_turns::view::fleet_counters_best_effort_on(&mut connection, &resolved.fleet_id)
-                .await
-        } else {
-            None
-        };
-        Ok((inserted, counters))
     }
 }
 
-#[derive(Debug, sqlx::FromRow)]
-struct Landed {
-    inserted: bool,
+#[derive(Debug)]
+struct Continuation {
+    stored: afd_turns::Repeated,
+    actor: String,
+    opened: bool,
 }
 
 mod stood;

@@ -83,7 +83,7 @@ pub(crate) async fn apply(
     let Some(settlement) = settlement else {
         return settle_missing(connection, &current, end).await;
     };
-    if is_moved_restart(&current, &settlement) {
+    if settlement.plan.restart_on_moved_head || current.head_moved {
         if let Some((expected_head, moved)) = &settlement.plan.moved_head {
             head::advance_on(connection, &current.durable_task_id, expected_head, moved).await?;
         }
@@ -116,16 +116,6 @@ fn is_stale(current: &Current) -> bool {
         || current.status != DurableTaskState::Running.as_str()
 }
 
-fn is_moved_restart(current: &Current, settlement: &DurableTaskSettlement<'_>) -> bool {
-    settlement.plan.restart_on_moved_head
-        || (current.head_moved
-            && settlement
-                .plan
-                .input
-                .as_ref()
-                .is_none_or(|input| input.disposition != DurableTaskDisposition::Complete))
-}
-
 async fn settle_with_evidence(
     connection: &mut PgConnection,
     current: &Current,
@@ -140,6 +130,8 @@ async fn settle_with_evidence(
         let unverified = "recovery_or_completion_unverified";
         return stop_blocked(connection, current, unverified, None).await;
     };
+    super::settle_commit::record_assessment(connection, current, settlement.plan, state, reason)
+        .await?;
     if state == DurableTaskState::Ready {
         let (plan, turn) = (settlement.plan, settlement.turn);
         return continue_ready(connection, current, plan, turn, reason).await;
@@ -161,14 +153,32 @@ async fn settle_with_evidence(
         )
         .await?;
     }
-    let notice = (state == DurableTaskState::Blocked && reason == Some("wait_already_settled"))
-        .then_some(ALREADY_SETTLED);
+    let notice = outcome_notice(settlement.plan, reason);
     let report_text = notice.unwrap_or(end.answer_text);
     Ok(SettledTask {
         notice: notice.map(Cow::Borrowed),
-        outcome: notice.map(|_settled| DurableTaskOutcome::Unavailable),
+        outcome: notice
+            .filter(|_| state == DurableTaskState::Blocked)
+            .map(|_| DurableTaskOutcome::Unavailable),
         stop_report: report_for(current, state, reason, end.verdict.waiting(), report_text),
     })
+}
+
+fn outcome_notice(plan: &super::PreparedReport, reason: Option<&str>) -> Option<&'static str> {
+    match reason {
+        Some("wait_already_settled") => Some(ALREADY_SETTLED),
+        Some("validation_failed") => Some(VALIDATION_FAILED),
+        Some("validation_missing") => Some(VALIDATION_MISSING),
+        Some("validation_pending")
+            if plan
+                .input
+                .as_ref()
+                .is_some_and(|input| input.disposition == DurableTaskDisposition::Complete) =>
+        {
+            Some(VALIDATION_PENDING)
+        }
+        _ => None,
+    }
 }
 
 async fn settle_ready(
@@ -334,3 +344,7 @@ const UNVERIFIED: &str =
     "Work is blocked because its completion or recovery evidence could not be verified.";
 const RUN_STOPPED: &str = "Work is blocked because someone stopped its run. Resume the task to go on from its last saved progress.";
 const ALREADY_SETTLED: &str = "Work is blocked because the pull request checks on this commit already settled without a new change.";
+const VALIDATION_FAILED: &str = "Work is blocked because checks on the current pull request commit did not pass. Inspect those checks before resuming.";
+const VALIDATION_MISSING: &str = "Work is blocked because no checks were found on the current pull request commit. Verify the checks before resuming.";
+const VALIDATION_PENDING: &str =
+    "The task is waiting for checks on the current pull request commit.";

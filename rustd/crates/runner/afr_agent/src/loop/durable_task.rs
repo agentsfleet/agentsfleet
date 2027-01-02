@@ -19,7 +19,7 @@ use crate::decision::{goal::Judged, is_cut};
 type Answer = guffbolt::Answer<af_providers::Error>;
 
 /// What the model is told when its goal assessment says to go on.
-const CONTINUE: &str = "The accepted task goal remains incomplete. Continue the next bounded action group using the current evidence.";
+const CONTINUE: &str = "The accepted task goal remains incomplete. Gather new evidence for the unmet statements before answering again. Read back the result or run the relevant check. Identify a missing prerequisite if you cannot verify it.";
 /// What the assessment that ends an execution slice is told.
 const SLICE_ENDING: &str = "Execution slice is ending; preserve current work for continuation.";
 /// What a person reads when the goal check picked `BLOCKED`, or `DONE` while a
@@ -38,7 +38,7 @@ pub(super) const GOAL_UNCERTAIN: &str = "The goal check was not sure what this t
 pub(super) const UNMET_GOAL_REPEAT_LIMIT: u8 = 2;
 /// What a person reads when the goal check repeatedly returns the same unmet
 /// condition with no new progress.
-pub(crate) const GOAL_NO_PROGRESS: &str = "The goal check returned the same unmet condition twice with no new progress, so this task paused for your decision. Tell the fleet how to proceed or adjust the goal with `agentsfleet fleet steer`, or change what counts as done in the browser.";
+pub(crate) const GOAL_NO_PROGRESS: &str = "Two checks left the same statements unverified. The task is blocked for your decision. Tell the fleet how to proceed or adjust the goal with `agentsfleet fleet steer`, or change what counts as done in the browser.";
 
 /// Tracks consecutive identical unmet-statement sets so a stalled or
 /// contradictory goal escalates to a person regardless of varying read-only
@@ -155,7 +155,8 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         if let Some(ending) = root.assess_durable_task(answer, answer, true).await {
             return Answer::End(ending);
         }
-        Answer::Continue(CONTINUE.to_owned())
+        let missing = root.unmet_streak.unmet.join(", ");
+        Answer::Continue(format!("{CONTINUE} Unmet statements: {missing}"))
     }
 
     async fn after_group(&mut self, root: &mut Harness<'s, 'run>) -> Option<Ending> {
@@ -313,7 +314,6 @@ impl Harness<'_, '_> {
             }
             let message = no_progress_reply(said, &self.unmet_streak.unmet);
             report.disposition = DurableTaskDisposition::Blocked;
-            report.decision_call_id = None;
             self.durable_task_report = Some(report);
             return Some(Ending::Answered(message));
         }

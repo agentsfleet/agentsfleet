@@ -88,5 +88,16 @@ it("names a durable task stop and discloses the recorded report separately", () 
   expect(headline("cancelled", null, "fleet_control")).toBe("Check the release · Canceled");
   const longSummary = "Review the result. ".repeat(24) + "✅";
   expect(headline("done", longSummary, null)).toBe("Check the release · Done");
-  expect(headline("question", "Which tag?", null)).toBe("Check the release · Needs a reply");
+});
+
+it("shows a saved question report as history without requesting another reply", () => {
+  const id = "019f0000-0000-7000-8000-000000000001";
+  const payload = {kind: "durable_task_report", durable_task_id: id, title: "Check the release",
+    state: "question", summary: "Which tag?", generation: 2};
+  mockStream([rowToTurn({...SCHEDULE_TURN, event_type: "chat", actor: "durable_task_report:" + id,
+    request_json: JSON.stringify(payload)})]);
+  renderThread();
+  expect(screen.getByText("Check the release · Reply requested")).toBeTruthy();
+  expect(screen.getByText("Which tag?")).toBeTruthy();
+  expect(screen.queryByText(/Needs a reply|Answered/)).toBeNull();
 });

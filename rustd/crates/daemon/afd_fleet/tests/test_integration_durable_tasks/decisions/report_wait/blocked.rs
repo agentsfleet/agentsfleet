@@ -191,6 +191,7 @@ fn pending(server: &Server, head: &str) {
     server.push(json!({"fixture_request":{"method":"GET",
         "path":format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100&page=1")},
         "response":{"total_count":1,"check_runs":runs}}));
+    super::support::empty_status(server, head);
 }
 
 /// Delivers a finished check on `head` of `task`'s pull request, answering
