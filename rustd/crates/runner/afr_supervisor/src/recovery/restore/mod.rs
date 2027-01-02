@@ -278,7 +278,7 @@ impl Restore<'_> {
 }
 
 #[cfg(test)]
-#[path = "tests/restore/nonempty.rs"]
+#[path = "../tests/restore/nonempty.rs"]
 mod nonempty_tests;
 
 /// Where a restore's time goes, so its cost is measured before it is
