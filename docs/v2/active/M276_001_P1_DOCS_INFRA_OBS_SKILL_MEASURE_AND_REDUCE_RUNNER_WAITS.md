@@ -50,6 +50,10 @@ A shell server that stays running can hold a turn for five seconds before the ne
 | `rustd/crates/runner/afr_supervisor/src/recovery/catalog/mod.rs` | EDIT | Borrow history chunk type |
 | `rustd/crates/runner/afr_supervisor/src/recovery/catalog/pages.rs` | EDIT | Zip keys with borrowed slices |
 | `rustd/crates/runner/afr_supervisor/src/recovery/restore/history_tests.rs` | CREATE | Assert pointer identity |
+| `rustd/crates/runner/afr_supervisor/src/recovery/mod.rs` | EDIT | Correlate publication and upload by run |
+| `rustd/crates/runner/afr_supervisor/src/recovery/session.rs` | EDIT | Correlate publication and upload by run |
+| `rustd/crates/runner/afr_supervisor/src/recovery/turn/pause_tests.rs` | EDIT | Assert failed save timing and owner |
+| `rustd/crates/runner/afr_supervisor/src/recovery/turn/session.rs` | EDIT | Correlate publication and upload by run |
 | `rustd/crates/runner/afr_supervisor/src/recovery/uploads.rs` | EDIT | Copy only missing storage bytes and include run ID |
 | `rustd/crates/runner/afr_supervisor/src/recovery/restore.rs` | EDIT | Move first unique buffer and record run |
 | `rustd/crates/runner/afr_supervisor/src/recovery/restore/history.rs` | CREATE | Isolate verified reconstruction and shared chunks |
@@ -62,12 +66,13 @@ A shell server that stays running can hold a turn for five seconds before the ne
 | `docs/architecture/config_reference.md` | EDIT | Document TL02 |
 | `docs/architecture/observability.md` | EDIT | Document correlated events |
 | `.agents/skills/aft-readiness/reliability.md` | EDIT | Add replay and release checks |
-| `VERSION` | EDIT | Synchronize one release number from the latest base |
+| `./VERSION` | EDIT | Synchronize one release number from the latest base |
 | `rustd/Cargo.toml` | EDIT | Synchronize one release number from the latest base |
 | `rustd/Cargo.lock` | EDIT | Synchronize one release number from the latest base |
 | `cli/package.json` | EDIT | Synchronize one release number from the latest base |
 | `scripts/soak_evidence.py` | CREATE | Reconcile counts and optional complete per-run intervals offline |
 | `scripts/soak_evidence_test.py` | CREATE | Check mismatches and overlapping windows |
+| `rustd/crates/runner/afr_supervisor/src/run_loop/tests/recovery/ownership/live.rs` | EDIT | Exclude skipped publication from delay |
 | `rustd/crates/runner/afr_supervisor/src/run_loop/tests/recovery/ownership/files.rs` | EDIT | Check exposed publication wait |
 | `rustd/crates/runner/afr_supervisor/src/recovery/tests/restore/success.rs` | EDIT | Check full restore receipt and pin |
 
@@ -97,35 +102,35 @@ Mirror `rustd/guffbolt/tests/public_api/process/exec_fake.rs`, `rustd/crates/run
 
 Only change an omitted inline wait for an explicit daemon. Use the audit's 100 ms trial within max_yield. Retain inline exit and background process notifications. Describe the probe requirement to the caller. Measure the observed wait and selected budget without logging commands.
 
-- **Dimension 1.1** — short daemon budget → Test `daemon_uses_short_wait_only_when_omitted` (unit): persistent fake server returns its process handle in 100 ms, an explicit longer wait wins.
-- **Dimension 1.2** — early process failure → Test `daemon_reports_early_failure_inline` (unit): a nonzero exit inside the wait returns its code.
-- **Dimension 1.3** — foreground regression → Test `run_command_clamps_wait_ms_before_async_to_max_yield` (unit): an absent foreground budget stays at five seconds and a request above the maximum is clamped.
+- **Dimension 1.1** — DONE — short daemon budget → Test `daemon_uses_short_wait_only_when_omitted` (unit): persistent fake server returns its process handle in 100 ms, an explicit longer wait wins.
+- **Dimension 1.2** — DONE — early process failure → Test `daemon_reports_early_failure_inline` (unit): a nonzero exit inside the wait returns its code.
+- **Dimension 1.3** — DONE — foreground regression → Test `run_command_clamps_wait_ms_before_async_to_max_yield` (unit): an absent foreground budget stays at five seconds and a request above the maximum is clamped.
 
 ### §2 — Keep checkpoint bytes under existing custody
 
 Borrow catalog slices until a missing object needs owned bytes. Move the first uniquely owned history chunk into the restore buffer. Append subsequent chunks in order and still verify every digest before returning. Never retain plaintext outside existing zeroizing buffers.
 
-- **Dimension 2.1** — borrow history → Test `history_borrows_catalog_bytes_before_registration` (unit): the catalog exposes the original allocation.
-- **Dimension 2.2** — restore → Test `nonempty_history_is_decrypted_and_checked_against_its_manifest_root` (unit): authenticated history returns the original bytes.
-- **Dimension 2.3** — fail closed → Test `matching_ciphertext_descriptor_does_not_bypass_a_failed_authentication_tag` (unit): altered content is refused.
-- **Dimension 2.4** — preserve shared data → Test `history_reuses_owned_bytes_and_preserves_shared_chunks` (unit): the first private chunk moves and a repeated shared chunk remains intact.
+- **Dimension 2.1** — DONE — borrow history → Test `history_borrows_catalog_bytes_before_registration` (unit): the catalog exposes the original allocation.
+- **Dimension 2.2** — DONE — restore → Test `nonempty_history_is_decrypted_and_checked_against_its_manifest_root` (unit): authenticated history returns the original bytes.
+- **Dimension 2.3** — DONE — fail closed → Test `matching_ciphertext_descriptor_does_not_bypass_a_failed_authentication_tag` (unit): altered content is refused.
+- **Dimension 2.4** — DONE — preserve shared data → Test `history_reuses_owned_bytes_and_preserves_shared_chunks` (unit): the first private chunk moves and a repeated shared chunk remains intact.
 
 ### §3 — Account for elapsed time and qualification
 
 Join existing provider correlation IDs to the worker run and issued turn. Record the last outstanding wait when work ends before publication. Preserve the existing barrier and the earlier run segment definitions. Add one reproducible decision procedure for the readiness operator.
 
-- **Dimension 3.1** — delivery join → Test `test_run_completed_logs_its_segments` (unit): acquisition matches the assigned run_id, turn_id, fleet_id and terminal timing.
-- **Dimension 3.2** — no early release → Test `a_boundary_finding_a_publication_running_skips` (unit): the second publication skips until the owner releases.
-- **Dimension 3.3** — incomplete observations → Test `reconcile_soak` (manual): replay the redacted harvest, require unresolved counts 171 and 258 and refuse qualification on five seconds at 16 concurrent fleets.
+- **Dimension 3.1** — DONE — delivery join → Test `test_run_completed_logs_its_segments` (unit): acquisition matches the assigned run_id, turn_id, fleet_id and terminal timing.
+- **Dimension 3.2** — DONE — no early release → Test `a_boundary_finding_a_publication_running_skips` (unit): the second publication skips until the owner releases.
+- **Dimension 3.3** — DONE — incomplete observations → Test `reconcile_soak` (manual): replay the redacted harvest, require unresolved counts 171 and 258 and refuse qualification on five seconds at 16 concurrent fleets.
 
-- **Dimension 3.4** — distinguish publication overlap → Test `publication_join_measures_only_the_remaining_wait` (unit): under a paused clock, a pending save records the time after work ends and a finished save reports zero. If work ended during quiescence, measure only from publication start. No event for a skipped save.
-- **Dimension 3.5** — reject ambiguous attempts → Test `test_duplicate_run_refused` (unit): repeated run identity fails rather than multiplying observed fleet time.
-- **Dimension 3.6** — merge simultaneous intervals → Test `test_overlap_counts_each_fleet_once` (unit): overlapping children of one fleet count once and endpoints meeting at one timestamp never add a fleet.
-- **Dimension 3.7** — withhold qualification → Test `test_partial_summary_is_inconclusive` (unit): missing terminal and admission rows yield an inconclusive result.
+- **Dimension 3.4** — DONE — distinguish publication overlap → Test `publication_join_measures_only_the_remaining_wait` (unit): under a paused clock, a pending save records the time after work ends and a finished save reports zero. If work ended during quiescence, measure only from publication start. No event for a skipped save.
+- **Dimension 3.5** — DONE — reject ambiguous attempts → Test `test_duplicate_run_refused` (unit): repeated run identity fails rather than multiplying observed fleet time.
+- **Dimension 3.6** — DONE — merge simultaneous intervals → Test `test_overlap_counts_each_fleet_once` (unit): overlapping children of one fleet count once and endpoints meeting at one timestamp never add a fleet.
+- **Dimension 3.7** — DONE — withhold qualification → Test `test_partial_summary_is_inconclusive` (unit): missing terminal and admission rows yield an inconclusive result.
 
 Run `python3 scripts/soak_evidence.py evidence/e2_harvest.json` using the owner-uploaded aft-readiness-695-redacted.zip, extracted in the shared workspace. Record counts and exit status in PR Session Notes. Require 171 unmatched admissions and 258 streams missing terminal observations, with nonzero exit.
 
-Optional `--runs PATH` consumes JSON Lines (one run_id, fleet_id, turn_id, start_ms, end_ms per row, milliseconds from one steady-window origin). Use `--duration-ms` for that whole window. Count half-open intervals by distinct fleet. Output only aggregate counts, durations and status. Subtract bucket admissions from summary admissions and observed terminal frames from observed streams. For the optional normalized run journal, match acquisition and closure by unique run ID, using turn and fleet from the same attempt. Require full interval coverage. An operator joins provider correlation_id and runner_run_issued on that same run before interpreting fleet.delivery stage and lane. Never match by time alone. The operator keeps the aggregate result outside Git and separately proves scheduled and sustained capacity after deployment using the readiness procedure.
+Pair `--issued PATH` from the daemon with the separate observer file. Optional `--runs PATH` consumes JSON Lines (one run_id, fleet_id, turn_id, start_ms, end_ms per row, milliseconds from one steady-window origin). Use `--duration-ms` for that whole window. Count half-open intervals by distinct fleet. Output only aggregate counts, durations and status. Subtract bucket admissions from summary admissions and observed terminal frames from observed streams. For the optional normalized run journal, match acquisition and closure by unique run ID, using turn and fleet from the same attempt. Require full interval coverage. An operator joins provider correlation_id and runner_run_issued on that same run before interpreting fleet.delivery stage and lane. Never match by time alone. The operator keeps the aggregate result outside Git and separately proves scheduled and sustained capacity after deployment using the readiness procedure.
 
 ## Interfaces
 
@@ -151,7 +156,9 @@ Keep shell arguments and process result sentences stable. A process ID requires 
 
 | Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
 |---|---|---|---|---|---|
-| `command_inline_wait_measured` | operator | process wait ends | run_id, daemon, explicit_wait, budget_ms and wait_ms from post-spawn to inline return | omit arguments | `daemon_uses_short_wait_only_when_omitted` |
+| `command_inline_wait_measured` | operator | process wait ends | run_id, daemon, explicit_wait, backgrounded, budget_ms and wait_ms from post-spawn to inline return | omit arguments | `daemon_uses_short_wait_only_when_omitted` |
+| `checkpoint_upload_measured` | operator | upload ends | run_id, counts and durations | no contents | `a_run_that_ends_while_its_save_publishes_still_waits_for_the_commit` |
+| `checkpoint_publication_failed` | operator | publication fails | run_id, owner_kind, publish_ms, error_code | no message or contents | `a_publication_failing_after_resume_keeps_the_previous_generation` |
 | `checkpoint_restore_measured` | operator | checkpoint completes | run, generation and duration | omit bytes | `restore_verifies_base_and_overlay_before_writing_a_fresh_workspace` |
 | `checkpoint_published` | operator | save committed | run_id, generation, publish_ms including upload | omit contents | `a_run_that_ends_while_its_save_publishes_still_waits_for_the_commit` |
 | `run_acquired` | operator | worker starts | run_id, turn_id, fleet_id | identifiers only | `test_run_completed_logs_its_segments` |
@@ -161,15 +168,15 @@ Keep shell arguments and process result sentences stable. A process ID requires 
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|---|---|---|---|---|
-| R1 | Daemon timing (§1) | `cd rustd && cargo test -p guffbolt --features tools --test public_api process::exec_fake` | exit 0 | P0 | |
-| R2 | Restore verification (§2) | `cd rustd && cargo test -p afr_supervisor recovery` | exit 0 | P0 | |
-| R3 | Timing (§3) | `cd rustd && cargo test -p afr_supervisor run_loop` | exit 0 | P0 | |
-| R4 | Evidence reconciliation (§3) | `python3 scripts/soak_evidence_test.py` | exit 0 | P0 | |
+| R1 | Daemon timing (§1) | `cd rustd && cargo test -p guffbolt --features tools --test public_api process::exec_fake` | exit 0 | P0 | PASS |
+| R2 | Restore verification (§2) | `cd rustd && cargo test -p afr_supervisor --all-features --lib recovery` | exit 0 | P0 | PASS |
+| R3 | Timing (§3) | `cd rustd && cargo test -p afr_supervisor --all-features --lib run_loop` | exit 0 | P0 | PASS |
+| R4 | Evidence reconciliation (§3) | `python3 scripts/soak_evidence_test.py` | exit 0 | P0 | PASS |
 | S1 | Lint | `make lint-all` | exit 0 | P0 | |
 | S2 | Unit | `make test-unit` | exit 0 | P0 | |
 | S3 | Integration | `make test-integration` | exit 0 | P0 | |
-| S4 | Version | `make check-version` | exit 0 | P0 | |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| S4 | Version | `make check-version` | exit 0 | P0 | PASS |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | 13 findings across all refs, origin/main clean. Check PR range separately. |
 
 ## Dead Code Sweep
 

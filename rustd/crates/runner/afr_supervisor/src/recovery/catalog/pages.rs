@@ -5,7 +5,6 @@ use super::{Catalog, HistoryChunk, PLACEHOLDER, files};
 use crate::{Result, error};
 use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointPage};
 use std::collections::BTreeMap;
-use zeroize::Zeroizing;
 
 impl Catalog {
     /// The history chunks, by key, with their bytes.
@@ -13,7 +12,7 @@ impl Catalog {
         self.history_chunks
             .iter()
             .zip(self.history.chunks(files::chunk_bytes()))
-            .map(|((key, _descriptor), bytes)| (key.as_str(), Zeroizing::new(bytes.to_vec())))
+            .map(|((key, _descriptor), bytes)| (key.as_str(), bytes))
     }
 
     pub(in crate::recovery) fn history_root(

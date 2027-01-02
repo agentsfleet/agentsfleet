@@ -1,7 +1,9 @@
 //! `run_command` and `manage_process` on the fake environment with paused clock.
 
 use super::*;
+use crate::logged::Logged;
 use guffbolt::tools::Limits;
+use tracing::instrument::WithSubscriber as _;
 
 /// The sentences a client matches to show a command as still running. The
 /// app's tests read this file too, so new wording fails a test on each side.
@@ -208,5 +210,63 @@ async fn a_command_whose_call_is_dropped_is_heard_to_its_end() {
         matches!(&ended, guffbolt::tools::process::ProcessEvent::Exited { exit_code: Some(3), output_tail, .. } if output_tail == "half"),
         "{ended:?}"
     );
+    assert!(sessions.is_quiescent());
+}
+
+#[tokio::test(start_paused = true)]
+async fn daemon_uses_short_wait_only_when_omitted() {
+    let fake = Fake::default();
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+    for (args, ms) in [
+        (json!({"command_line":"serve","daemon":true}), 100),
+        (
+            json!({"command_line":"serve","daemon":true,"wait_ms_before_async":750}),
+            750,
+        ),
+        (
+            json!({"command_line":"serve","daemon":true,"wait_ms_before_async":0}),
+            0,
+        ),
+    ] {
+        let logs = Logged::default();
+        let start = tokio::time::Instant::now();
+        let output = call(&tools, "run_command", args)
+            .with_subscriber(logs.subscriber())
+            .await;
+        assert_eq!(start.elapsed(), Duration::from_millis(ms));
+        let (_, event) = logs
+            .take()
+            .into_iter()
+            .find(|(_, fields)| {
+                fields
+                    .get("event")
+                    .is_some_and(|name| name == "command_inline_wait_measured")
+            })
+            .expect("one inline wait");
+        assert_eq!(event["run_id"], "run-1");
+        assert_eq!(event["explicit_wait"], (ms != 100).to_string());
+        assert_eq!(event["backgrounded"], "true");
+        assert_eq!(event["budget_ms"], ms.to_string());
+        assert_eq!(event["wait_ms"], ms.to_string());
+        assert!(!event.values().any(|v| v.contains("serve")));
+        assert!(output.text.contains("process_id"), "{}", output.text);
+        assert_eq!(output.exit_code, None);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn daemon_reports_early_failure_inline() {
+    let fake = Fake::acting([Act::End {
+        said: "bind failed",
+        ending: Ending::Exited(1),
+        abandoned: false,
+    }]);
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+    let args = json!({"command_line":"serve","daemon":true});
+    let output = call(&tools, "run_command", args).await;
+    assert_eq!(output.exit_code, Some(1));
+    assert!(output.text.contains("bind failed"));
     assert!(sessions.is_quiescent());
 }

@@ -2,7 +2,8 @@
 //! starts one on the host itself.
 //!
 //! `run_command` executes a shell command inline if it finishes within
-//! `wait_ms_before_async`, or auto-backgrounds it into [`Sessions`] and emits
+//! `wait_ms_before_async` (a shorter default for a declared daemon),
+//! or auto-backgrounds it into [`Sessions`] and emits
 //! reactive [`ProcessEvent`] notifications; `manage_process` lists, inspects,
 //! feeds input to, or kills background processes. `git` runs the environment's
 //! git.

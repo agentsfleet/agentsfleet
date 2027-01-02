@@ -15,6 +15,10 @@ use af_wire::durable_task::{
 };
 use zeroize::Zeroizing;
 
+mod history;
+#[cfg(test)]
+mod history_tests;
+
 #[derive(Debug)]
 pub(crate) struct Restore<'a> {
     pub(crate) plane: &'a ControlPlane,
@@ -239,7 +243,7 @@ impl Restore<'_> {
         };
         let landed = started.elapsed();
         let history = session.history(history_ids).await?;
-        log_measured(session.progress, started, authorized, landed, fetch_elapsed);
+        log_measured(&session, started, authorized, landed, fetch_elapsed);
         let _ = cache_trimmed;
         Ok(Restored {
             plan: session.plan,
@@ -273,34 +277,6 @@ impl Restore<'_> {
     }
 }
 
-impl Session<'_> {
-    async fn history(&mut self, ids: Vec<String>) -> Result<SecretBytes> {
-        self.authorized.expect(ids.clone());
-        let mut history = Zeroizing::new(Vec::new());
-        let mut digests = Vec::new();
-        for batch in ids.chunks(af_chunk_store::READ_WINDOW) {
-            let chunks = self.download_batch(batch).await?;
-            for (id, bytes) in batch.iter().zip(chunks) {
-                digests.push((
-                    id.clone(),
-                    af_core::etag::sha256_hex(bytes.expose()),
-                    crate::byte_count(bytes.expose().len()),
-                ));
-                history.extend_from_slice(bytes.expose());
-            }
-        }
-        let root = af_crypto::checkpoint_digest::history_root(
-            digests
-                .iter()
-                .map(|(id, digest, size)| (id.as_str(), digest.as_str(), *size)),
-        );
-        if self.plan.history_digest.as_deref() != Some(root.as_str()) {
-            return Err(error::config("checkpoint history root mismatch"));
-        }
-        Ok(SecretBytes::new(std::mem::take(&mut *history)))
-    }
-}
-
 #[cfg(test)]
 #[path = "tests/restore/nonempty.rs"]
 mod nonempty_tests;
@@ -308,7 +284,7 @@ mod nonempty_tests;
 /// Where a restore's time goes, so its cost is measured before it is
 /// tuned: authorization, fetching vs importing files, then history.
 fn log_measured(
-    progress: &super::progress::Progress,
+    session: &Session<'_>,
     started: tokio::time::Instant,
     authorized: std::time::Duration,
     landed: std::time::Duration,
@@ -320,12 +296,19 @@ fn log_measured(
     let files_ms = millis(files_elapsed);
     let fetch_ms = millis(fetch_elapsed);
     let import_ms = millis(import_elapsed);
-    let history_ms = millis(started.elapsed().saturating_sub(landed));
-    let total_ms = millis(started.elapsed());
+    let elapsed = started.elapsed();
+    let history_ms = millis(elapsed.saturating_sub(landed));
+    let total_ms = millis(elapsed);
+    let run_id = session.run.as_str();
+    let generation = session.plan.generation;
+    let objects = session.progress.completed;
+    let acknowledged_bytes = session.progress.bytes.acknowledged;
     tracing::info!(
         event = "checkpoint_restore_measured",
-        objects = progress.completed,
-        acknowledged_bytes = progress.bytes.acknowledged,
+        run_id,
+        generation,
+        objects,
+        acknowledged_bytes,
         authorize_ms,
         files_ms,
         fetch_ms,

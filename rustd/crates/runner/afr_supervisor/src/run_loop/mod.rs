@@ -198,7 +198,9 @@ impl Lessee {
         });
         let run_id = run.ids.run.as_str();
         let event = EVENT_ACQUIRED;
-        tracing::info!(run_id, event);
+        let fleet_id = run.ids.fleet.as_str();
+        let turn_id = run.payload.event.turn_id.as_ref();
+        tracing::info!(run_id, turn_id, fleet_id, event);
         Box::pin(run.run(turns, admission)).await.map(drop)
     }
 }

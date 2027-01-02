@@ -74,6 +74,14 @@ async fn test_run_completed_logs_its_segments() {
 
     rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
 
+    let acquired = capture.only("run_acquired");
+    let assigned = payload(RUN_ID, FLEET_ID);
+    assert_eq!(acquired.field("run_id"), Some(RUN_ID));
+    assert_eq!(acquired.field("fleet_id"), Some(FLEET_ID));
+    assert_eq!(
+        acquired.field("turn_id"),
+        Some(assigned.event.turn_id.as_ref())
+    );
     let line = capture.only(EVENT_COMPLETED);
     let read: Vec<Option<u64>> = FIELDS.iter().map(|field| millis(&line, field)).collect();
     assert!(

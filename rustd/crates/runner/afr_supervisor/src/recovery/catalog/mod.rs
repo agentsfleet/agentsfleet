@@ -26,7 +26,7 @@ mod test_build;
 mod trim;
 
 /// One history chunk's key and its bytes.
-pub(super) type HistoryChunk<'a> = (&'a str, Zeroizing<Vec<u8>>);
+pub(super) type HistoryChunk<'a> = (&'a str, &'a [u8]);
 
 pub(super) const PLACEHOLDER: &str = "00000000-0000-7000-8000-000000000000";
 

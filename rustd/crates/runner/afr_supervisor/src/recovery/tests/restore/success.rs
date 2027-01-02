@@ -7,6 +7,7 @@ const LINK_PAGE: &str = "019f0000-0000-7000-8000-000000000005";
 
 #[tokio::test]
 async fn restore_verifies_base_and_overlay_before_writing_a_fresh_workspace() -> crate::Result<()> {
+    let capture = af_core::test_util::trace::Capture::install();
     let archive = overlay_archive();
     let (plane, mut calls, _) = remote(archive, |_, _| None);
     let lander = Lander::on(&toolbox()).await;
@@ -23,6 +24,13 @@ async fn restore_verifies_base_and_overlay_before_writing_a_fresh_workspace() ->
     }
     .run(Some(lander.landing()))
     .await?;
+    let event = capture.only("checkpoint_restore_measured");
+    assert_eq!(event.field("run_id"), Some(identity.as_str()));
+    assert_eq!(
+        event.field("generation"),
+        Some(restored.plan.generation.to_string().as_str())
+    );
+    assert!(event.field("total_ms").is_some());
     assert_eq!(restored.history.expose(), b"");
     assert_eq!(
         restored.base_paths,
