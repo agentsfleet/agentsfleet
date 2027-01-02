@@ -157,6 +157,12 @@ fn owned(lane: &TestDatabase, owner: &Owner) -> OwnedRows {
          WHERE c.workspace_id = w.id AND w.tenant_id = $1 AND c.durable_task_id IS NOT NULL",
         &owner.tenant,
     );
+    // This fixture deletes its accounting rows before the tenant cascade.
+    cleanup.record(
+        "DELETE FROM fleet.task_assessments a USING runner.decision_calls c \
+         WHERE a.id = c.id AND c.tenant_id = $1",
+        &owner.tenant,
+    );
     cleanup.record(CLEANUP_TENANT, &owner.tenant);
     cleanup.record_text(
         "DELETE FROM runner.runners WHERE labels ? $1::text",
