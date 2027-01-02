@@ -158,7 +158,7 @@ Subtracting host timestamps across machines can turn clock skew into a queue del
 
 Keep identifiers in structured logs. Group the delivery histogram by stage and lane.
 
-A five-minute `event_to_complete` percentile includes execution. Compare it with
+A five-minute `event_to_complete` percentile includes time spent running the turn. Compare it with
 `event_to_assign` and `report_to_complete` for that lane and inspect the counts.
 
 ### The chat path's signals
