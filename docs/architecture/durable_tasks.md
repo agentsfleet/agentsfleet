@@ -150,6 +150,10 @@ An API-only task with no saved state can still finish.
 For a pull request, the daemon requires a current save and checks the open head with GitHub.
 It reads check runs and commit statuses, including legacy checks that run alongside GitHub Actions.
 
+Private repositories need both **Checks** and **Commit statuses** read access on the GitHub App installation.
+An unreadable status prevents completion and a successful refresh of a waiting task.
+[Verify the grants before rollout](../../playbooks/operations/github_app_registration/001_playbook.md#upgrade-existing-installations).
+
 A completed check without a successful conclusion blocks the claim even when other checks are pending.
 An empty list or a changed head also prevents completion. Otherwise pending checks put the task into `waiting`.
 

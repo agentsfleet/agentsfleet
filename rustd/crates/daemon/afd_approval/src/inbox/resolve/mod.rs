@@ -94,7 +94,7 @@ impl Inbox {
     }
 
     /// The active turn is the durable work queue. Its history, the decision and
-    /// any access change must all be visible to a poller at the same commit.
+    /// any access change must become visible to the scheduler together.
     pub(crate) async fn commit_resolution(
         &self,
         mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
@@ -188,7 +188,7 @@ impl Inbox {
         turn: &Continuation,
         counters: Option<FleetCounters>,
     ) {
-        // The assignment poll also sees a committed turn after a lost wake.
+        // After a lost wake the committed turn waits for another scheduling event.
         if let Err(fault) = self
             .turns
             .confirm(ANSWER_PRODUCER, resolved.action_id.as_str())

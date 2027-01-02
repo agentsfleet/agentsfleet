@@ -13,6 +13,9 @@ Keep the deployed environment intact during a readiness rerun.
 For Tracks E, F.2 and G, run the [reliability and capacity checks](reliability.md) alongside the track cases.
 Use the same checks for a targeted post-deployment retest. Label its scope and keep the original results.
 
+For Tracks E, G, H and I, run the corresponding [durable task journeys](durable-tasks.md) inside the existing cases and budgets.
+Record each journey separately in that track's ledger. A local regression alone cannot pass a hosted case.
+
 ## Operating rules
 
 1. **Use hosted `dev` only.** Never create, modify, or delete anything in the `system` workspace.
@@ -83,6 +86,7 @@ For a continuation, reuse the run’s isolated, signed-in CLI state after confir
 ## Track E — Long-Horizon Goal Agents & Multi-Hour Soak Test
 
 ### E.1 Durable-task goal agent
+- Start with [the interrupted report](durable-tasks.md#e1-finish-the-right-report-after-an-interruption). Check the answer, restored link and downloaded totals together.
 - Launch a real fleet on a multi-step durable goal (`task_start`). Pause at a human clarification (`ask_user` or approval gate) for over 10 minutes to test survival past idle park windows. Resume from a Firecracker checkpoint and survive an owner-approved runner or daemon restart mid-goal.
 - **Verify:**
   - Checkpoint save/restore integrity across turns and across runner restarts. Files written before pause hold real computed data and read back cleanly after resume.
@@ -99,6 +103,7 @@ For a continuation, reuse the run’s isolated, signed-in CLI state after confir
   - **Browser in the sandbox:** on a runner in a Firecracker sandbox, the task opens `https://docs.agentsfleet.net`, follows a link and takes a screenshot. The screenshot shows the second page, and the session closes with the run.
 
 ### E.2 Multi-hour steady + burst soak test (7 hours, 100 fleets, 10 users, ≥50% durable tasks)
+- [Compare 0.95 with 0.80](durable-tasks.md#e2-measure-the-cutoff-without-changing-a-run) on matching decisions from these tasks. Keep the deployed profile unchanged.
 - Drive **100 registered fleets** split 50/50 across `$WORKSPACE` and `$SOAK_WORKSPACE_B` by default. Record the owner-approved plan and actual fixture, workspace and actor counts separately.
 - Start durable cases from an eligible signed-in human source. Keep an API-key start as a separate eligibility check. An inline reply or file alone cannot prove a durable task started.
 - Correlate each [message, checkpoint and resume](reliability.md#message-and-checkpoint-delivery) with the actual next assignment. Include an intentional self-message as a positive control.
@@ -161,6 +166,7 @@ Use the [tool coverage matrix](reliability.md#tool-coverage-and-evidence) to dis
 3. **G.3 Background tasks & process management:** Start `daemon=true` and background commands inside a run, inspect live logs, and send input. Verify mid-run checkpoint save succeeds with an active daemon (zero crashes). Kill a runaway process, cancel a parent run mid-flight, and confirm clean microVM and child reaping.
 4. **G.4 Fleet to fleet:** Ask one fleet to read another's work with `fleet_activity`, then message it with `fleet_steer`. The other fleet answers once.
 5. **G.5 Asking for access:** Restrict a fleet from two connections, then ask it for work that needs them. It calls `request_access` for each.
+   - Use [the two pending cards](durable-tasks.md#g5-use-only-the-approved-source) to check the grant and denial after a restart.
    - Allow the first request. The fleet uses that connection.
    - Refuse the second. The fleet never uses that one.
 
@@ -171,6 +177,7 @@ Use the [tool coverage matrix](reliability.md#tool-coverage-and-evidence) to dis
 Verify every live integration end-to-end with the owner completing OAuth / subscription connects where required:
 
 1. **H.1 Web search (`web_search` via `search-parallel` primary and `search-exa` fallback):** Verify live search results and error handling. Confirm neither the `search-parallel` nor `search-exa` platform key ever appears in runner memory, tool outputs, logs, or transcripts.
+   - [Check a cited fact and its save](durable-tasks.md#h1-save-a-cited-answer) against the original source.
 2. **H.2 Hosted & custom MCP servers:** Connect Notion MCP, Sentry MCP (if configured), and one custom MCP server at `/settings/apps`. Verify `has_token` masking, blank-edit preservation, rotation on routing changes, and clearing on `No authentication`.
    - Run tool discovery, calls, probe retries, and per-fleet restriction in `Summary → Can access`.
    - Connect each server once, then call it from a fleet in `$WORKSPACE` and from one in `$SOAK_WORKSPACE_B`.
@@ -195,6 +202,7 @@ Verify every live integration end-to-end with the owner completing OAuth / subsc
 Run one realistic end-to-end scenario against `$SANDBOX_REPO` using a strictly typesafe toolchain. Require either Rust (`cargo clippy --all-targets -- -D warnings` + `cargo test`) or TypeScript (`tsrs --noEmit` + `bun test`).
 
 ### Seed (owner-approved push)
+- At H.5, [verify the private installation](durable-tasks.md#h5-and-i-repair-one-private-pull-request) before seeding Track I. Exercise both check sources on this PR.
 - Push branch `aft-readiness/<run>` to `$SANDBOX_REPO` with a realistic, compilable regression in a normal product, helper, or UI file. Avoid alarming security or Server-Side Request Forgery (SSRF) fixtures.
 - Give the branch a CI workflow with one check the fleet is not told about, which a first correct fix still leaves red.
 - Keep a **held-out operator oracle test** outside the repository that fails on `aft-readiness/<run>` and passes only on a true root-cause fix.
@@ -279,6 +287,7 @@ Pending Owner Observations: <Slack posts, fleet-driven PostHog audit confirmatio
 ```
 
 Attach the [per-workload capacity table and issue checklist](reliability.md#reporting). Distinguish the original result, an intervention, and a clean retest on a new build.
+Include the [journey results](durable-tasks.md#record-the-outcome) with the cutoff comparison and every unexplained stop.
 
 Write `NOT RUN` with its reason for any track or numbered case that did not run. Never record it as `PASS`.
 

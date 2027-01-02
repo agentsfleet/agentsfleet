@@ -31,7 +31,7 @@ pub(super) async fn recheck_bound_pull() {
 
 // Value: protects=completion includes the last legacy status alongside checks;
 // fails_when=a later failure disappears or a full green head can never finish;
-// seam=two status pages, a changed count and repeated or missing identifiers.
+// seam=two status pages, denied access, changed counts and repeated or missing identifiers.
 #[tokio::test]
 async fn completion_reads_every_legacy_context_before_accepting_green() {
     let status_path = format!("GET /repos/example/linkwarden/commits/{HEAD}/status?page=2");
@@ -62,6 +62,38 @@ async fn completion_reads_every_legacy_context_before_accepting_green() {
     reject_changing_contexts().await;
     verify_context_totals().await;
     reject_unknown_states().await;
+    reject_unreadable_statuses().await;
+}
+
+// A private installation can read green checks before its owner accepts
+// Commit statuses. Neither a wait refresh nor a completion can use that subset.
+async fn reject_unreadable_statuses() {
+    for completing in [false, true] {
+        let origin = Origin::start(vec![
+            Reply::json(&pull(12)),
+            page(1, 1..=1),
+            Reply::status(403),
+        ])
+        .await;
+        let session = origin.session(true);
+        let result = if completing {
+            session.completion_status(&target()).await
+        } else {
+            session.status(&target()).await
+        };
+        let code = result.as_ref().err().map(|error| error.code().as_str());
+        assert_eq!(code, Some("UZ-DT-010"));
+        assert!(matches!(
+            result.as_ref().err().map(crate::Error::kind),
+            Some(super::ErrorKind::DurableTaskRemoteStatus { status: 403 })
+        ));
+        assert_eq!(
+            origin.requests().last(),
+            Some(&format!(
+                "GET /repos/example/linkwarden/commits/{HEAD}/status"
+            ))
+        );
+    }
 }
 
 async fn reject_unknown_states() {

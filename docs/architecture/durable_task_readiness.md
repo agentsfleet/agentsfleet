@@ -99,7 +99,14 @@ This example combines separate regression cases. The overnight files do not trac
    Now one transaction writes the answer, any access change, the continuation and its opened history entry.
 
    A refusal rolls back all of them so the person can try again.
-   A retry of a committed answer reads the winning receipt. The queue remains available if a notification gets lost.
+   A retry of a committed answer reads the winning receipt.
+
+   The scheduler [waits for events](datastore_scaling.md) and never polls the queue.
+   After a silent notification loss, the saved turn can wait indefinitely for another wake, new runner capacity or reconnection.
+
+   The [lost wake test](../../rustd/crates/e2e/af_e2e/tests/test_integration_runner_stream/authority/lost_wake.rs) shows two heartbeats issue nothing.
+   The next wake issues the older turn first.
+   [GitHub waits](../../rustd/crates/daemon/afd_fleet/src/durable_task/waits/mod.rs) have their own timer for missed webhooks.
 
 5. **Continue after an answer.** The reply to the question can wake the blocked task.
    A restore that lacks the question in its saved context can still lead to another question, even if the card exists.
@@ -154,7 +161,30 @@ This example combines separate regression cases. The overnight files do not trac
    A replay cannot charge the same decision again or invent another outcome for that generation.
 
 The stricter completion rule prevents specific false successes.
-The unchanged threshold can still block valid work. A test that independently calculates the expected total would resolve a different question, whether the report is correct.
+The unchanged threshold can still block valid work.
+The [hosted report case](../../.agents/skills/aft-readiness/durable-tasks.md#e1-finish-the-right-report-after-an-interruption) checks the arithmetic independently.
+
+### What a lower statement cutoff changes
+
+A paired local probe called `af_wire::decision::goal_next` with cutoffs of 9,500 and 8,000 basis points.
+It varied the total score across 0.7999, 0.80, 0.86, 0.89, 0.9499, 0.95 and 0.99.
+Each score faced all four actions with probability 0.40 and confidence 0.25.
+
+| Score for selecting the right file | Requests to complete at 0.95 | Requests to complete at 0.80 |
+|---|---|---|
+| 0.99 | 8 of 28 | 24 of 28 |
+| 0.79 | 0 of 28 | 0 of 28 |
+
+When all statements pass, the runner requests completion regardless of the model's action.
+The 16 extra completion requests include four `WAIT` and four `BLOCKED` choices.
+
+With `CONTINUE`, the illustrative 0.86 and 0.89 pair reaches the repeated miss at 0.95.
+At 0.80 the first score already requests completion. The daemon still checks the save, authority and dependencies.
+
+These synthetic cases measure routing. They cannot estimate correctness or how many overnight stops a lower cutoff would prevent.
+The overnight records lack individual scores.
+
+Compare both policies against the same saved work [during readiness](../../.agents/skills/aft-readiness/durable-tasks.md#e2-measure-the-cutoff-without-changing-a-run) before changing a shared profile.
 
 ### Baseline state and ownership
 
