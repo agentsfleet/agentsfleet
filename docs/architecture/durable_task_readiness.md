@@ -124,11 +124,13 @@ This example combines separate regression cases. The overnight files do not trac
    Only a pending approval card asks the person to act.
 
 6. **Check the result.** A decision model scores each statement.
-   With a 0.95 minimum, 0.86 and 0.89 both leave the same statement unmet even if the file has changed.
+   With the previous 0.95 minimum, 0.86 and 0.89 both left the same statement unmet even if the file changed.
    Previously the next instruction was generic and a repeated miss discarded the decision ID.
 
-   Now the worker gets the missing statement names and a request for fresh evidence.
-   For a repeated miss, the daemon checks that two consecutive assessed groups both yield `Continue` with the same unmet names on the same task version.
+   New runs use a minimum of 0.80 for every statement. A score of 0.86 now clears that test.
+   If a statement still falls short, the worker gets its name and a request for fresh evidence.
+
+   The daemon checks two consecutive groups on the same task version. Both must yield `Continue` with the same unmet names.
 
    It can then record `goal_no_progress` separately from a missing prerequisite. A failed provider send does not count as a second judgment.
 
@@ -161,8 +163,8 @@ This example combines separate regression cases. The overnight files do not trac
    A replay cannot charge the same decision again or invent another outcome for that generation.
 
 The stricter completion rule prevents specific false successes.
-The unchanged threshold can still block valid work.
-The [hosted report case](../../.agents/skills/aft-readiness/durable-tasks.md#e1-finish-the-right-report-after-an-interruption) checks the arithmetic independently.
+An incorrect result can also receive a high score.
+The [hosted report case](../../.agents/skills/aft-readiness/durable-tasks.md#e1-finish-the-right-report-after-an-interruption) compares the saved output with the original inputs.
 
 ### What a lower statement cutoff changes
 
@@ -184,7 +186,7 @@ At 0.80 the first score already requests completion. The daemon still checks the
 These synthetic cases measure routing. They cannot estimate correctness or how many overnight stops a lower cutoff would prevent.
 The overnight records lack individual scores.
 
-Compare both policies against the same saved work [during readiness](../../.agents/skills/aft-readiness/durable-tasks.md#e2-measure-the-cutoff-without-changing-a-run) before changing a shared profile.
+Verify the effective cutoff and [compare both policies on the same work](../../.agents/skills/aft-readiness/durable-tasks.md#e2-measure-the-cutoff-without-changing-a-run) during readiness.
 
 ### Baseline state and ownership
 

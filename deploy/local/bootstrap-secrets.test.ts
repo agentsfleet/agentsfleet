@@ -128,7 +128,7 @@ describe("task goal check", () => {
     });
     expect(await configureDecisions(first, FIXTURE_WORKSPACE)).toBe(DECISION_ID);
     expect(created).toMatchObject({ provider: "typesafe", model_id: "jev-latest", prices: [],
-      decision: { enabled: true, profile: { revision: "acceptance-262k", api: "typesafe",
+      decision: { enabled: true, profile: { revision: "acceptance-262k-8000", api: "typesafe",
         endpoint: "https://api.typesafe.ai/v1/systemone", capabilities: { noul: true },
         // TypeSafe's documented 262k long-context tokens, at two bytes a token.
         input_max_bytes: 524_000 } }, metadata: { context_cap_tokens: 262_000 } });
@@ -137,7 +137,7 @@ describe("task goal check", () => {
       prices: z.array(z.object({ prompt_tokens_above: z.literal(0), output_nanos_per_mtok: z.literal("0") })).length(1),
     }) }).parse(created);
     // The statements decide done, so the profile carries thresholds for waiting and continuing only.
-    expect(decision.decision.profile.goal).toEqual({ questions_revision: "dt-goal-v1", statement_min_bps: 9500,
+    expect(decision.decision.profile.goal).toEqual({ questions_revision: "dt-goal-v1", statement_min_bps: 8000,
       continue_action: { probability_bps: 8000, confidence_bps: 7000 }, wait: { probability_bps: 8500, confidence_bps: 7500 } });
     expect(saved).toEqual({ name: "decision-typesafe", kind: "platform_key", data: { api_key: "ts_test_only" } });
 

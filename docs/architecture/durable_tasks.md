@@ -247,7 +247,10 @@ The daemon verifies each goal report against the recorded call and the threshold
 
 `GoalDecisionPolicy` stores the thresholds as integer basis points under question revision `dt-goal-v1`.
 One basis point is 0.01 percentage points.
-Each profile supplies its own thresholds without defaults in code.
+
+When the daemon [issues a run](../../rustd/crates/daemon/afd_fleet/src/run/decision.rs), it sets the minimum for each statement to 8,000 basis points (80 percent).
+This applies to every user, even when the runner's catalogue profile specifies a higher or lower value.
+Earlier runs keep their recorded thresholds.
 
 - Every statement must reach `statement_min_bps` for the task to finish.
 - A valid next action needs a finite probability and confidence.
@@ -270,7 +273,8 @@ The call's receipt keeps the name the provider reported.
 
 ```text
 operator PATCH /v1/admin/runners/{id} {assigned_policy.decision_model_id}
-        ─► heartbeat ─► run issue freezes the profile in loops.runs.decision_snapshot
+        ─► heartbeat ─► run issue sets the statement cutoff to 80 percent
+        ─► loops.runs.decision_snapshot records the effective profile
         ─► each goal call uses that snapshot
 ```
 

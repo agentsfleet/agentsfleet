@@ -86,7 +86,7 @@ For a continuation, reuse the run’s isolated, signed-in CLI state after confir
 ## Track E — Long-Horizon Goal Agents & Multi-Hour Soak Test
 
 ### E.1 Durable-task goal agent
-- Start with [the interrupted report](durable-tasks.md#e1-finish-the-right-report-after-an-interruption). Check the answer, restored link and downloaded totals together.
+- Start with [the interrupted report](durable-tasks.md#e1-finish-the-right-report-after-an-interruption). Check the answer, restored links and downloaded title report together.
 - Launch a real fleet on a multi-step durable goal (`task_start`). Pause at a human clarification (`ask_user` or approval gate) for over 10 minutes to test survival past idle park windows. Resume from a Firecracker checkpoint and survive an owner-approved runner or daemon restart mid-goal.
 - **Verify:**
   - Checkpoint save/restore integrity across turns and across runner restarts. Files written before pause hold real computed data and read back cleanly after resume.
@@ -103,7 +103,7 @@ For a continuation, reuse the run’s isolated, signed-in CLI state after confir
   - **Browser in the sandbox:** on a runner in a Firecracker sandbox, the task opens `https://docs.agentsfleet.net`, follows a link and takes a screenshot. The screenshot shows the second page, and the session closes with the run.
 
 ### E.2 Multi-hour steady + burst soak test (7 hours, 100 fleets, 10 users, ≥50% durable tasks)
-- [Compare 0.95 with 0.80](durable-tasks.md#e2-measure-the-cutoff-without-changing-a-run) on matching decisions from these tasks. Keep the deployed profile unchanged.
+- [Compare 0.95 with 0.80](durable-tasks.md#e2-measure-the-cutoff-without-changing-a-run) on matching decisions from these tasks. Verify 0.80 on every new run and compare 0.95 offline.
 - Drive **100 registered fleets** split 50/50 across `$WORKSPACE` and `$SOAK_WORKSPACE_B` by default. Record the owner-approved plan and actual fixture, workspace and actor counts separately.
 - Start durable cases from an eligible signed-in human source. Keep an API-key start as a separate eligibility check. An inline reply or file alone cannot prove a durable task started.
 - Correlate each [message, checkpoint and resume](reliability.md#message-and-checkpoint-delivery) with the actual next assignment. Include an intentional self-message as a positive control.

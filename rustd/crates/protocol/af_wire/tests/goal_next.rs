@@ -7,8 +7,7 @@ use af_wire::decision::{
     NEXT_ACTION, NamedQuestion, NoulCriteria, goal_next,
 };
 
-/// The production profile's thresholds: `CONTINUE` and `WAIT` each need
-/// probability 0.80 and confidence 0.70; a statement holds at 0.90.
+/// New runs use an inclusive 80 percent threshold for every statement.
 fn policy() -> GoalDecisionPolicy {
     let threshold = DecisionThreshold {
         probability_bps: 8_000,
@@ -16,7 +15,7 @@ fn policy() -> GoalDecisionPolicy {
     };
     GoalDecisionPolicy {
         questions_revision: "dt-goal-v1".to_owned(),
-        statement_min_bps: 9_000,
+        statement_min_bps: 8_000,
         continue_action: threshold,
         wait: threshold,
     }
@@ -63,8 +62,12 @@ fn next(answers: &BTreeMap<String, DecisionAnswer>) -> Option<GoalNext> {
 #[test]
 fn held_statements_complete_whatever_the_next_action_says() {
     assert_eq!(
-        next(&answers(0.95, "BLOCKED", 0.99, Some(0.99))),
+        next(&answers(0.80, "BLOCKED", 0.99, Some(0.99))),
         Some(GoalNext::Complete)
+    );
+    assert_eq!(
+        next(&answers(0.7999, "DONE", 0.99, Some(0.99))),
+        Some(GoalNext::Continue)
     );
 }
 
