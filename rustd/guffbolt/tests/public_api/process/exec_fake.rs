@@ -244,11 +244,16 @@ async fn daemon_uses_short_wait_only_when_omitted() {
                     .is_some_and(|name| name == "command_inline_wait_measured")
             })
             .expect("one inline wait");
-        assert_eq!(event["run_id"], "run-1");
-        assert_eq!(event["explicit_wait"], (ms != 100).to_string());
-        assert_eq!(event["backgrounded"], "true");
-        assert_eq!(event["budget_ms"], ms.to_string());
-        assert_eq!(event["wait_ms"], ms.to_string());
+        let field = |key: &str| event.get(key).map(String::as_str);
+        let expected = ms.to_string();
+        assert_eq!(field("run_id"), Some("run-1"));
+        assert_eq!(
+            field("explicit_wait"),
+            Some(if ms == 100 { "false" } else { "true" })
+        );
+        assert_eq!(field("backgrounded"), Some("true"));
+        assert_eq!(field("budget_ms"), Some(expected.as_str()));
+        assert_eq!(field("wait_ms"), Some(expected.as_str()));
         assert!(!event.values().any(|v| v.contains("serve")));
         assert!(output.text.contains("process_id"), "{}", output.text);
         assert_eq!(output.exit_code, None);
