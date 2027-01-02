@@ -99,6 +99,11 @@
 | `rustd/crates/daemon/afd_fleet/src/durable_task/github/status_completion_tests.rs` | EDIT | Refuse incomplete reads |
 | `tests/fixtures/fleets/hitl/tracks.json` | EDIT | Match real user requests to the fixture fleets |
 | `docs/human_app.html` | EDIT | Synchronize the existing walkthroughs with their source |
+| `rustd/crates/daemon/afd_fleet/src/run/decision.rs` | EDIT | Set the approved cutoff once at issue |
+| `rustd/crates/daemon/afd_fleet/tests/test_integration_run_gates/decision.rs` | EDIT | Check high and low catalogue settings on the wire and in storage |
+| `rustd/crates/protocol/af_wire/tests/goal_next.rs` | EDIT | Check the exact cutoff and just below |
+| `deploy/local/bootstrap-decision.ts` | EDIT | Keep the acceptance profile consistent |
+| `deploy/local/bootstrap-secrets.test.ts` | EDIT | Pin the local seed and revision |
 
 ## Applicable Rules
 
@@ -147,6 +152,8 @@
 - **Dimension 4.2** — Describe each user outcome and the evidence needed → Review the hosted cases against the independent audit.
 
 - **Dimension 4.3** — Show the same user requests in the drill and readiness cases → Test `live verification brief` (browser).
+
+- **Dimension 4.4** — Apply the same 80 percent threshold to all new runs → Test `issued_selection_survives_edits_revocation_and_catalogue_removal` (integration).
 
 ## Interfaces
 
@@ -234,3 +241,8 @@ Correct the queue wake explanation and require effective GitHub permission check
 > The user journeys are in the @tests/fixtures/fleets too so read them on what we have built. Make it more realistic on how an end user will use.
 
 Keep the four fleet identities and technical controls. Update the existing human journeys and their embedded copy.
+
+> I want 0.8 or 80% check across every where. It can affect allt eh users.
+
+This supersedes the earlier comparison-only plan. Set 8,000 basis points for every new assignment.
+Keep previous decisions on their original snapshot. Leave live infrastructure alone.
