@@ -1,65 +1,46 @@
 //! Short out-of-transaction DB commit helpers for `wait_recheck` transitions.
 
-use af_core::id::Uuid7;
-use af_wire::durable_task::DurableTaskState;
-use afd_cron::{TimerOutcome, TimerStore, TimerType};
+use af_wire::durable_task::{DurableTaskCheck, DurableTaskState};
+use afd_cron::{ClaimedTimer, TimerOutcome, TimerStore, TimerType};
 
 use crate::error::{Result, query};
 
 use super::super::{
-    DurableTaskScope, DurableTasks,
-    continuation::Continuation,
-    github::{BoundPr, LiveHead},
-    guard, head, row, sql, transaction,
+    DurableTasks, continuation::Continuation, github::LiveHead, head, row, sql, transaction,
 };
-use super::wake::HEARING;
+use super::{recheck::ActiveWait, wake::HEARING};
 
 const CONTEXT_RECHECK: &str = "recheck durable task wait";
 
 pub(super) async fn block_waiting(
     tasks: &DurableTasks,
-    scope: &DurableTaskScope,
-    task_id: &Uuid7,
-    expected_head: &str,
+    wait: &ActiveWait,
     reason: &'static str,
 ) -> Result<TimerOutcome> {
-    let Some(version) = commit_block_waiting(tasks, scope, task_id, expected_head).await? else {
+    let Some(version) = commit_block_waiting(tasks, wait).await? else {
         return Ok(TimerOutcome::CancelledRace);
     };
-    tasks.publish_changed(scope, task_id, version).await;
+    tasks
+        .publish_changed(&wait.scope, &wait.task_id, version)
+        .await;
     let (event, durable_task_id, state) = (
         "dt_transition",
-        task_id.as_str(),
+        wait.task_id.as_str(),
         DurableTaskState::Blocked.as_str(),
     );
     tracing::info!(event, durable_task_id, state, reason);
     Ok(TimerOutcome::Fired)
 }
 
-async fn commit_block_waiting(
-    tasks: &DurableTasks,
-    scope: &DurableTaskScope,
-    task_id: &Uuid7,
-    expected_head: &str,
-) -> Result<Option<u64>> {
+async fn commit_block_waiting(tasks: &DurableTasks, wait: &ActiveWait) -> Result<Option<u64>> {
     let mut conn = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut conn).await?;
-    guard::scope(&mut tx, scope).await?;
-    let live: Option<(String, i64)> = sqlx::query_as(include_str!("sql/lock_live_wait.sql"))
-        .bind(task_id)
-        .bind(&scope.fleet_id)
-        .bind(&scope.workspace_id)
-        .bind(expected_head)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(query(CONTEXT_RECHECK))?;
-    let Some((status, resource_version)) = live.filter(|(s, _)| HEARING.contains(&s.as_str()))
-    else {
+    let Some(current) = wait.lock_on(&mut tx).await? else {
         tx.rollback().await.map_err(query(CONTEXT_RECHECK))?;
         transaction::recycle(conn);
         return Ok(None);
     };
-    let _ = status;
+    let task_id = &wait.task_id;
     sqlx::query(include_str!("../report/sql/transition.sql"))
         .bind(task_id)
         .bind(DurableTaskState::Blocked.as_str())
@@ -77,95 +58,120 @@ async fn commit_block_waiting(
     TimerStore::cancel_for_task_by_type(&mut tx, task_id, TimerType::WaitRecheck).await?;
     tx.commit().await.map_err(query(CONTEXT_RECHECK))?;
     transaction::recycle(conn);
-    let next_version = row::counter(resource_version.saturating_add(1), "resource version")?;
+    let next_version = row::counter(
+        current.resource_version.saturating_add(1),
+        "resource version",
+    )?;
     Ok(Some(next_version))
 }
 
-pub(super) async fn wake_moved_head(
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Wake<'a> {
+    Moved(&'a LiveHead),
+    Settled(&'a [DurableTaskCheck]),
+}
+
+enum Commit {
+    Cancelled,
+    Retry,
+    Woke(i64, i64),
+}
+
+pub(super) async fn wake_rechecked(
     tasks: &DurableTasks,
-    scope: &DurableTaskScope,
-    task_id: &Uuid7,
-    target: &BoundPr,
-    moved: &LiveHead,
+    wait: &ActiveWait,
+    wake: Wake<'_>,
+    timer: Option<&ClaimedTimer>,
 ) -> Result<TimerOutcome> {
+    let (scope, task_id) = (&wait.scope, &wait.task_id);
     let base = Continuation::read_next(tasks, scope, task_id, CONTEXT_RECHECK).await?;
     let expected_generation = base.generation();
-    let delivery = format!("head_moved:{}:{expected_generation}", moved.head);
+    if row::counter(wait.generation, "generation")?.checked_add(1) != Some(expected_generation) {
+        return Ok(TimerOutcome::CancelledRace);
+    }
+    let (reason, delivery) = match wake {
+        Wake::Moved(moved) => (
+            "head_moved",
+            format!(
+                "head_moved:{}:{expected_generation}:{}",
+                moved.head, wait.sequence
+            ),
+        ),
+        Wake::Settled(_) => (
+            "check_result",
+            format!("recheck:{}:{}", wait.generation, wait.sequence),
+        ),
+    };
     let continuation = base.woken_by(task_id, &delivery);
     let prepared = tasks.turns.prepare(continuation.turn()).await?;
-    let Some((generation, resource_version)) = commit_moved_head(
-        tasks,
-        scope,
-        task_id,
-        target,
-        moved,
-        expected_generation,
-        prepared,
-    )
-    .await?
-    else {
-        return Ok(TimerOutcome::CancelledRace);
+    let (generation, resource_version) = match commit_wake(tasks, wait, wake, prepared).await? {
+        Commit::Cancelled => return Ok(TimerOutcome::CancelledRace),
+        Commit::Retry => return Ok(super::recheck::reschedule(timer)),
+        Commit::Woke(generation, version) => (generation, version),
     };
     let version = row::counter(resource_version, "resource version")?;
     tasks.publish_changed(scope, task_id, version).await;
     continuation.confirm(tasks).await;
-    let (event, durable_task_id, state, reason) = (
+    let (event, durable_task_id, state) = (
         "dt_transition",
         task_id.as_str(),
         DurableTaskState::Ready.as_str(),
-        "head_moved",
     );
     tracing::info!(event, durable_task_id, generation, state, reason);
     Ok(TimerOutcome::Fired)
 }
 
-async fn commit_moved_head(
+async fn commit_wake(
     tasks: &DurableTasks,
-    scope: &DurableTaskScope,
-    task_id: &Uuid7,
-    target: &BoundPr,
-    moved: &LiveHead,
-    expected_generation: u64,
+    wait: &ActiveWait,
+    wake: Wake<'_>,
     prepared: afd_turns::PreparedTurn<'_>,
-) -> Result<Option<(i64, i64)>> {
+) -> Result<Commit> {
     let mut conn = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut conn).await?;
-    guard::scope(&mut tx, scope).await?;
-    let woken: Option<(i64, i64)> = sqlx::query_as(include_str!("sql/wake.sql"))
-        .bind(task_id)
-        .bind(&target.head)
+    let Some(current) = wait.lock_on(&mut tx).await? else {
+        tx.rollback().await.map_err(query(CONTEXT_RECHECK))?;
+        transaction::recycle(conn);
+        return Ok(Commit::Cancelled);
+    };
+    // The observed checks and their continuation must commit together.
+    if let Wake::Settled(checks) = wake {
+        if !current.checks_current {
+            tx.rollback().await.map_err(query(CONTEXT_RECHECK))?;
+            transaction::recycle(conn);
+            return Ok(Commit::Retry);
+        }
+        wait.update_checks_on(&mut tx, checks).await?;
+    }
+    let woken: (i64, i64) = sqlx::query_as(include_str!("sql/wake.sql"))
+        .bind(&wait.task_id)
+        .bind(&wait.target.head)
         .bind(DurableTaskState::Ready.as_str())
         .bind(HEARING.as_slice())
-        .fetch_optional(&mut *tx)
+        .fetch_one(&mut *tx)
         .await
         .map_err(query(CONTEXT_RECHECK))?;
-    let Some((generation, resource_version)) =
-        woken.filter(|(g, _)| row::counter(*g, "generation").ok() == Some(expected_generation))
-    else {
+    if !stage_wake(&mut tx, tasks, wait, wake, prepared).await? {
         tx.rollback().await.map_err(query(CONTEXT_RECHECK))?;
         transaction::recycle(conn);
-        return Ok(None);
-    };
-    let bound = stage_moved_head(&mut tx, tasks, task_id, target, moved, prepared).await?;
-    if !bound {
-        tx.rollback().await.map_err(query(CONTEXT_RECHECK))?;
-        transaction::recycle(conn);
-        return Ok(None);
+        return Ok(Commit::Cancelled);
     }
     tx.commit().await.map_err(query(CONTEXT_RECHECK))?;
     transaction::recycle(conn);
-    Ok(Some((generation, resource_version)))
+    Ok(Commit::Woke(woken.0, woken.1))
 }
 
-async fn stage_moved_head(
+async fn stage_wake(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tasks: &DurableTasks,
-    task_id: &Uuid7,
-    target: &BoundPr,
-    moved: &LiveHead,
+    wait: &ActiveWait,
+    wake: Wake<'_>,
     prepared: afd_turns::PreparedTurn<'_>,
 ) -> Result<bool> {
-    let _ = head::advance_on(&mut *tx, task_id, &target.head, moved).await?;
+    let task_id = &wait.task_id;
+    if let Wake::Moved(moved) = wake {
+        let _ = head::advance_on(&mut *tx, task_id, &wait.target.head, moved).await?;
+    }
     super::super::continuation::retire(&mut *tx, task_id).await?;
     TimerStore::cancel_for_task_by_type(&mut *tx, task_id, TimerType::WaitRecheck).await?;
     let admitted = tasks
@@ -189,7 +195,7 @@ async fn stage_moved_head(
 #[cfg(test)]
 mod test_integration_races {
     #![expect(clippy::expect_used, reason = "integration test asserts race paths")]
-    use super::{block_waiting, wake_moved_head};
+    use super::{ActiveWait, Wake, block_waiting, wake_rechecked};
     use crate::durable_task::{
         DurableTaskDependencies, DurableTaskScope, DurableTasks,
         github::{BoundPr, LiveHead},
@@ -304,7 +310,6 @@ mod test_integration_races {
     async fn test_integration_recheck_commit_returns_cancelled_race_when_task_is_not_waiting() {
         let db = TestDatabase::shared().open(afd_db::DbRole::Api, &[]).await;
         let (tasks, scope, task) = seed_paused_task(&db).await;
-        let head = "0".repeat(40);
         let target = BoundPr {
             installation_id: 1,
             repository_id: 1,
@@ -312,7 +317,7 @@ mod test_integration_races {
             number: 1,
             branch: "fix".into(),
             base: "main".into(),
-            head: head.clone(),
+            head: "0".repeat(40),
             tree: "1".repeat(40),
             url: "https://github.com/o/r/pull/1".into(),
         };
@@ -320,14 +325,22 @@ mod test_integration_races {
             head: "2".repeat(40),
             tree: "3".repeat(40),
         };
+        let wait = ActiveWait {
+            scope,
+            task_id: task,
+            target,
+            generation: 2,
+            sequence: 1,
+            observed_checks: None,
+        };
         assert_eq!(
-            block_waiting(&tasks, &scope, &task, &head, "pr_closed")
+            block_waiting(&tasks, &wait, "pr_closed")
                 .await
                 .expect("block race"),
             TimerOutcome::CancelledRace
         );
         assert_eq!(
-            wake_moved_head(&tasks, &scope, &task, &target, &moved)
+            wake_rechecked(&tasks, &wait, Wake::Moved(&moved), None)
                 .await
                 .expect("wake race"),
             TimerOutcome::CancelledRace

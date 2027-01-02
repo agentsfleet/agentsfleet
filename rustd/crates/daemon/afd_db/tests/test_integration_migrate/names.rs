@@ -93,6 +93,11 @@ fn key_names_match(
             || (table == "tasks"
                 && column == "id"
                 && target == "threads")
+            // The paid call can settle only once. Its id also keys the assessment.
+            || (table == "task_assessments"
+                && column == "id"
+                && target == "decision_calls"
+                && arity == 1)
     } else {
         arity > 1
             && (column == target_column

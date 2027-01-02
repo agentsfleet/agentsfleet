@@ -76,6 +76,39 @@ fn checks_green() -> serde_json::Value {
         "no": "A required check failed or has not run."}])
 }
 
+// Value: protects=an observable goal before any binding is sent;
+// fails_when=the worker can offer task status itself as proof;
+// seam=the registered task_start handler and the recording transport.
+#[tokio::test]
+async fn rejects_circular_completion_statements() {
+    for (question, yes, no) in [
+        (
+            "Is the task finished?",
+            "The task is finished.",
+            "The task is unfinished.",
+        ),
+        (
+            "Is this task COMPLETE?",
+            "It is complete.",
+            "It is incomplete.",
+        ),
+        ("Does the file exist?", "Present.", " Present. "),
+    ] {
+        let (output, asked) = called(
+            TaskStart,
+            Ok(answered(DurableTaskInputAction::NewWork, false)),
+            start(&json!([{"id":"task-finished", "question":question, "yes":yes, "no":no}])),
+        )
+        .await;
+        assert_eq!(
+            output.error_code,
+            Some(ToolErrorCode::InvalidArguments.into())
+        );
+        assert!(output.text.contains("evidence"), "{output:?}");
+        assert_eq!(asked, []);
+    }
+}
+
 /// A start posts one new-work item with the model's written objective and a
 /// valid per-call `UUIDv7` operation id, and the model reads that the task runs
 /// on its own.

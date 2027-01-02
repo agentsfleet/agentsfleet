@@ -205,6 +205,7 @@ pub(super) fn reply(next: GoalNext, said: &str) -> String {
     let cause = match stop {
         GoalStop::Blocked => GOAL_BLOCKED,
         GoalStop::Uncertain => GOAL_UNCERTAIN,
+        GoalStop::NoProgress => super::durable_task::GOAL_NO_PROGRESS,
     };
     if said.is_empty() {
         cause.to_owned()

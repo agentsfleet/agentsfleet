@@ -21,6 +21,7 @@ import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { PulseIcon, WarningIcon, CheckCircleIcon, XCircleIcon } from "@phosphor-icons/react/ssr";
 import type { TurnDetail, TurnLocator, TurnRow } from "@/lib/api/turns";
 import { byInstant } from "@/lib/api/decode";
+import { historyStatus } from "@/lib/turns/turn-gate-state";
 import { useTurnDetail } from "./use-turn-detail";
 import {
   formatRequestValue,
@@ -31,7 +32,9 @@ import {
 import {
   failurePresentationFor,
   guidanceFor,
+  OUTCOME,
   outcomeFor,
+  QUESTION_STATUS,
   replyBodyFor,
   SENDER,
   TURN_STATUS,
@@ -40,6 +43,7 @@ import {
 
 type TurnDetailsDialogProps = {
   row: TurnRow | TurnLocator | null;
+  answered?: ReadonlySet<string>;
   refresh?: string;
   onOpenChange: (open: boolean) => void;
 };
@@ -89,7 +93,6 @@ const TURN_TONES: Record<string, TurnTone> = {
     Icon: XCircleIcon,
   },
   [TURN_STATUS.GATE_BLOCKED]: WARNING_TONE,
-  [TURN_STATUS.WAITING]: {alertVariant: "info", iconLabel: "Turn waiting for reply", Icon: PulseIcon, showOutcome: true},
   [TURN_STATUS.SLEEPING]: {alertVariant: "info", iconLabel: "Sleeping turn", Icon: PulseIcon, showOutcome: true},
   [TURN_STATUS.RECORDED]: {alertVariant: "info", iconLabel: "Recorded turn", Icon: PulseIcon, showOutcome: true},
   [TURN_STATUS.RECEIVED]: {
@@ -99,7 +102,7 @@ const TURN_TONES: Record<string, TurnTone> = {
   },
 };
 
-export function TurnDetailsDialog({ row, refresh, onOpenChange }: TurnDetailsDialogProps) {
+export function TurnDetailsDialog({ row, refresh, answered, onOpenChange }: TurnDetailsDialogProps) {
   // Fetched here rather than in `TurnDetails` so the request is keyed on the
   // open row and is torn down with the dialog, not with a render.
   const supplied = row && "status" in row ? row : null;
@@ -111,7 +114,7 @@ export function TurnDetailsDialog({ row, refresh, onOpenChange }: TurnDetailsDia
   return (
     <Dialog open={row !== null} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-svh max-w-3xl overflow-y-auto">
-        {known ? <TurnDetails row={known} detail={current} /> : row ? <DialogHeader>
+        {known ? <TurnDetails row={known} detail={current} answered={answered} /> : row ? <DialogHeader>
           <DialogTitle>{TURN_DETAILS_TITLE}</DialogTitle>
           <DialogDescription>{loaded.kind === "failed" ? "Run details unavailable. Close and try again." : "Loading run details…"}</DialogDescription>
         </DialogHeader> : null}
@@ -127,13 +130,19 @@ export function InlineRunDetails({row, refresh}: {row: TurnLocator; refresh: str
   return <TurnDetails row={loaded.detail} detail={loaded.detail} inline />;
 }
 
-function TurnDetails({ row, detail, inline = false }: { row: TurnRow; detail: TurnDetail | null; inline?: boolean }) {
+type DetailsProps = {row: TurnRow; detail: TurnDetail | null; inline?: boolean; answered?: ReadonlySet<string>};
+
+function TurnDetails({ row, detail, answered, inline = false }: DetailsProps) {
   const response = detail ? replyBodyFor(detail) : "";
   const failure = row.failure_label ? failurePresentationFor(row.failure_label) : null;
   // The chat and result keep a plain sentence; inspect gives operators the
   // recorded runner cause without presenting it as retry guidance.
-  const tone = TURN_TONES[row.status] ?? WARNING_TONE;
-  const result = response || (failure || tone.showOutcome ? outcomeFor(row) : "") || (detail ? NO_RESULT : RESULT_UNCONFIRMED);
+  const question = row.status === TURN_STATUS.WAITING ? historyStatus(row, answered) : undefined;
+  const tone: TurnTone = question
+    ? {alertVariant: "info", iconLabel: question, Icon: PulseIcon, showOutcome: true}
+    : TURN_TONES[row.status] ?? WARNING_TONE;
+  const outcome = question === QUESTION_STATUS.ANSWERED ? OUTCOME.ANSWERED : outcomeFor(row);
+  const result = response || (failure || tone.showOutcome ? outcome : "") || (detail ? NO_RESULT : RESULT_UNCONFIRMED);
   const runnerDiagnostic = row.failure_label === "runner_crash" ? row.failure_detail?.trim() : null;
   const guidance = response ? null : guidanceFor(row.failure_label);
   if (inline) return <>
@@ -151,11 +160,12 @@ function TurnDetails({ row, detail, inline = false }: { row: TurnRow; detail: Tu
     </details>
   </>;
 
+  const summary = question ? (response ? `${question}. ${response}` : result) : `${row.status}: ${result}.`;
   return (
     <>
-      <TurnDetailsHeader row={row} result={result} />
+      <TurnDetailsHeader row={row} summary={summary} />
       <div className="space-y-lg pt-lg">
-        <TurnResult result={result} tone={tone} />
+        <TurnResult result={result} tone={tone} caption={response ? question : undefined} />
         {runnerDiagnostic ? <RunnerDiagnostic detail={runnerDiagnostic} /> : null}
         <RequestContext row={row} detail={detail} />
         {guidance ? <StartupFix guidance={guidance} hasCause={hasCause(row)} /> : null}
@@ -176,7 +186,7 @@ function RunnerDiagnostic({ detail }: { detail: string }) {
   );
 }
 
-function TurnDetailsHeader({ row, result }: { row: TurnRow; result: string }) {
+function TurnDetailsHeader({ row, summary }: { row: TurnRow; summary: string }) {
   const actor = senderLabelFor(row.actor);
   const created = new Date(row.created_at);
   return (
@@ -185,7 +195,7 @@ function TurnDetailsHeader({ row, result }: { row: TurnRow; result: string }) {
         <div className="min-w-0">
           <DialogTitle>{TURN_DETAILS_TITLE}</DialogTitle>
           <DialogDescription className="sr-only">
-            {row.status}: {result}. {actor}, {row.event_type}.
+            {summary} {actor}, {row.event_type}.
           </DialogDescription>
         </div>
         <span className="flex shrink-0 items-baseline gap-sm text-label text-muted-foreground">
@@ -203,7 +213,7 @@ function TurnDetailsHeader({ row, result }: { row: TurnRow; result: string }) {
   );
 }
 
-function TurnResult({ result, tone }: { result: string; tone: TurnTone }) {
+function TurnResult({ result, tone, caption }: { result: string; tone: TurnTone; caption?: string }) {
   const resultId = useId();
   const { Icon } = tone;
   return (
@@ -211,6 +221,7 @@ function TurnResult({ result, tone }: { result: string; tone: TurnTone }) {
       <div className="flex items-start gap-md">
         <Icon size={18} className="mt-xs shrink-0" aria-label={tone.iconLabel} />
         <AlertDescription id={resultId} className="min-w-0 flex-1 text-foreground">
+          {caption ? <span className="text-label text-muted-foreground">{caption}</span> : null}
           <FleetMarkdown>{result}</FleetMarkdown>
         </AlertDescription>
       </div>

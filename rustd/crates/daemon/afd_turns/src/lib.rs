@@ -37,7 +37,7 @@ pub use self::error::{Error, Result};
 pub use self::incoming::{IncomingTurn, Key, Producer, Reply};
 pub use self::repeat::Repeated;
 pub use self::run_facts::PersonSteer;
-pub use self::stage::PreparedTurn;
+pub use self::stage::{PreparedTurn, TurnSlot};
 
 /// What admitting a turn decided.
 #[derive(Debug, Clone, PartialEq, Eq)]

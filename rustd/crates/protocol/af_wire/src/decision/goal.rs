@@ -30,6 +30,8 @@ pub enum GoalStop {
     Blocked,
     /// A `CONTINUE` or `WAIT` missed its threshold.
     Uncertain,
+    /// Two distinct action groups left the same completion statements unmet.
+    NoProgress,
 }
 
 impl GoalStop {
@@ -39,6 +41,7 @@ impl GoalStop {
         match self {
             Self::Blocked => "goal_blocked",
             Self::Uncertain => "goal_uncertain",
+            Self::NoProgress => "goal_no_progress",
         }
     }
 }

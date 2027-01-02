@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 use super::{Catalog, Chunk, Open, described, descriptor, key};
 use crate::{
     Result, error,
-    recovery::{build_cache::BuildCachePolicy, files, tree::ChangeSource},
+    recovery::{build_cache::BuildCachePolicy, files, links, tree::ChangeSource},
 };
 
 impl Catalog {
@@ -99,6 +99,9 @@ impl Catalog {
         self.close_file()?;
         let path = entry.path().to_owned();
         files::valid_path(&path)?;
+        if let CheckpointEntry::Symlink { target, .. } = &mut entry {
+            links::relativize(&path, target)?;
+        }
         if let CheckpointEntry::File(file) = &mut entry {
             if let Some(policy) = build_cache
                 && policy.file_cache_root(&file.path).is_some()

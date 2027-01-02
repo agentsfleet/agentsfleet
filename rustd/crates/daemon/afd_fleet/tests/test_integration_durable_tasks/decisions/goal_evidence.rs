@@ -240,3 +240,78 @@ async fn a_wait_the_goal_decision_does_not_name_is_ambiguous() {
     })
     .await;
 }
+
+// Value: protects=an escalation requires two independent paid checks at this
+// task version; fails_when=one answer suffices or a real repeat is discarded;
+// seam=production reservation, accounting and report preparation in Postgres.
+#[tokio::test]
+async fn a_no_progress_stop_needs_two_matching_assessments() {
+    exercise(async |case| {
+        let fixture = Decisions::create(case).await;
+        let task = accepted(&fixture).await;
+        let unmet = |result: &mut DecisionResult| {
+            next_action(result, "CONTINUE");
+            statements_at(result, 0.86);
+        };
+        let first = decided(&fixture, goal(), &task, unmet).await;
+        refused(
+            &fixture,
+            report(&task, DurableTaskDisposition::Blocked, first),
+            error_code::DURABLE_TASK_INPUT_AMBIGUOUS,
+        )
+        .await;
+        // A failed physical request is neither a passing nor a second unmet
+        // assessment. The subsequent successful check has a fresh group id.
+        let (_, draft) = fixture.reserve(&fixture.goal_reservation(&task)).await;
+        fixture
+            .record(
+                &request(&draft).call_id,
+                DecisionReceipt::Unknown {
+                    cause: af_wire::durable_task::DecisionUnavailableCause::ProviderStatus {
+                        status: 400,
+                        retry_delay: af_wire::durable_task::DecisionRetryDelay::Unspecified,
+                    },
+                },
+            )
+            .await;
+        let second = decided(&fixture, goal(), &task, unmet).await;
+        let semantic = report(&task, DurableTaskDisposition::Blocked, second.clone());
+        assert_eq!(
+            super::report_wait::completed(case, &fixture.tasks, semantic).await,
+            af_wire::durable_task::DurableTaskState::Blocked
+        );
+        let reason: String =
+            sqlx::query_scalar("SELECT reason FROM fleet.task_assessments WHERE id=$1")
+                .bind(super::super::fixture::id(&second))
+                .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("reader"))
+                .await
+                .expect("the last paid check remains attributable");
+        assert_eq!(reason, "goal_no_progress");
+        fixture.model.finish().await.expect("model cleanup");
+    })
+    .await;
+}
+
+// Value: protects=only the latest paid check can end this task;
+// fails_when=an old passing call hides a later unmet assessment on the same run;
+// seam=production accounting, report validation and settlement in Postgres.
+#[tokio::test]
+async fn a_newer_unmet_assessment_supersedes_an_earlier_pass() {
+    exercise(async |case| {
+        let fixture = Decisions::create(case).await;
+        let task = accepted(&fixture).await;
+        let old = decided(&fixture, goal(), &task, muddled).await;
+        let _new = decided(&fixture, goal(), &task, |result| {
+            next_action(result, "CONTINUE");
+            statements_at(result, 0.0);
+        })
+        .await;
+        let claim = report(&task, DurableTaskDisposition::Complete, old);
+        assert_eq!(
+            super::report_wait::completed(case, &fixture.tasks, claim).await,
+            af_wire::durable_task::DurableTaskState::Blocked
+        );
+        fixture.model.finish().await.expect("model cleanup");
+    })
+    .await;
+}

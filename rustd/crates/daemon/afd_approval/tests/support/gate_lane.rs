@@ -96,6 +96,39 @@ impl Lane {
         Self::open_in(TestDatabase::shared(), mint(), mint()).await
     }
 
+    /// Point at the same gate store with no spare capacity for new turns.
+    pub(crate) fn full_inbox(&self) -> Inbox {
+        let full = afd_turns::Budgets {
+            deployment_backlog: 0,
+        };
+        Inbox::new(
+            self.pool.clone(),
+            self.bus.clone(),
+            afd_turns::Turns::for_tests(self.pool.clone(), self.bus.clone()).with_budgets(full),
+        )
+    }
+
+    /// A freshly resolved gate and its open history entry must have the same
+    /// Postgres writer, even if no consumer ever sees the wake notification.
+    pub(crate) async fn assert_atomic_continuation(&self, action: &Uuid7) {
+        let (decision, opened): (String, String) = sqlx::query_as(
+            "SELECT g.xmin::text, t.xmin::text
+             FROM fleet.approvals g
+             JOIN loops.active_turns t ON t.fleet_id = g.fleet_id
+              AND t.workspace_id = g.workspace_id AND t.resumes_turn_id = g.turn_id
+              AND t.producer = $3 AND t.producer_key = g.action_id::text
+             WHERE g.fleet_id = $1 AND g.action_id = $2
+               AND g.resolved_at IS NOT NULL AND t.opened_at IS NOT NULL",
+        )
+        .bind(&self.fleet)
+        .bind(action)
+        .bind(afd_turns::Producer::QuestionAnswer.as_str())
+        .fetch_one(&mut *self.connection().await)
+        .await
+        .expect("the gate and its continuation are visible");
+        assert_eq!(decision, opened, "the same transaction committed both rows");
+    }
+
     /// A private database for tests asserting over deployment-wide tables
     /// such as cluster system timers (`ISO-2`).
     pub(crate) async fn private() -> Self {

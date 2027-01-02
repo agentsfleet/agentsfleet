@@ -7,9 +7,8 @@
 //!
 //! # What this crate has that the others do not
 //!
-//! Every kind here carries a source, and that is the property worth pinning:
-//! this crate wraps the turn ledger and the datastore, so a lift replaced by a
-//! stringify would leave an operator with no chain to follow.
+//! Each wrapped error keeps its source. A conflicting continuation is a local
+//! invariant failure, so it has no underlying error.
 //!
 //! Every count below was MEASURED against the sample set, not chosen. Each is a
 //! pin: a lift swapped for a `to_string()` fails here instead of reaching an

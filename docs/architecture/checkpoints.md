@@ -235,6 +235,16 @@ An older snapshot cannot reinstate a previous network policy.
 The supervisor owns the store and keeps keys, nonces and signed links outside the guest.
 The [kernel test](../../rustd/crates/runner/main/examples/kernel_lane/snapshot_keys.rs) checks for these values after a save and restore.
 
+### Symbolic links in a workspace
+
+At capture the supervisor translates an absolute guest target under `/workspace` to a path relative to the link's parent.
+For example, a link in `/workspace/report` pointing to `/workspace/report/alpha.txt` can survive a change of host directory.
+
+The supervisor checks both path lengths and follows the combined base and overlay link graph before requesting an upload.
+It preserves unresolved parent components during the check so that an intermediate link cannot hide an escape.
+
+Foreign roots, escapes and cycles fail capture. Stored manifests and restore still require relative link targets.
+
 ### Restore on a replacement runner
 
 For a chat turn with recovery enabled, the daemon and replacement runner follow these steps.

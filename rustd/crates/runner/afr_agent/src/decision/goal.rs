@@ -13,6 +13,7 @@ use crate::Result;
 use af_wire::{
     decision::{
         DecisionAnswer, DecisionAssignment, DecisionOutcome, GoalNext, NEXT_ACTION, goal_next,
+        unmet_statements,
     },
     durable_task::{
         DecisionAssessment, DecisionCallState, DecisionRecordDisposition, DecisionReservationInput,
@@ -90,24 +91,6 @@ const fn disposition(next: GoalNext) -> DurableTaskDisposition {
         GoalNext::Continue => DurableTaskDisposition::Continue,
         GoalNext::Stopped(_) => DurableTaskDisposition::Blocked,
     }
-}
-
-/// Sorted names of completion statements that did not meet `min_bps`.
-fn unmet_statements(
-    questions: &[af_wire::decision::NamedQuestion],
-    answers: &BTreeMap<String, DecisionAnswer>,
-    min_bps: u16,
-) -> Vec<String> {
-    let mut unmet: Vec<String> = questions
-        .iter()
-        .filter(|question| {
-            !matches!(answers.get(&question.name), Some(DecisionAnswer::Noul { noul })
-                if noul.is_finite() && *noul >= f64::from(min_bps) / 10_000.0)
-        })
-        .map(|question| question.name.clone())
-        .collect();
-    unmet.sort();
-    unmet
 }
 
 /// Records why a check left statements unmet, even when its answer

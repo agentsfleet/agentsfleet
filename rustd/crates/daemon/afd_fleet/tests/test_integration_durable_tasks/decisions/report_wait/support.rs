@@ -96,6 +96,18 @@ async fn decided(
 }
 
 pub(super) fn observe(server: &Server, observation: Observation) {
+    observe_checks(server, observation);
+    if !matches!(observation, Observation::ChangedHead | Observation::Closed) {
+        empty_status(server, &"0".repeat(40));
+    }
+}
+
+pub(super) fn empty_status(server: &Server, head: &str) {
+    server.push(json!({"fixture_request":{"method":"GET", "path":format!("/repos/example/linkwarden/commits/{head}/status")},
+        "response":{"sha":head,"total_count":0,"statuses":[]}}));
+}
+
+pub(super) fn pull(server: &Server, observation: Observation) -> String {
     let head = if matches!(observation, Observation::ChangedHead) {
         "f"
     } else {
@@ -114,6 +126,11 @@ pub(super) fn observe(server: &Server, observation: Observation) {
         "head":{"sha":head,"ref":"repair","repo":repository},
         "base":{"sha":"0".repeat(40),"ref":"main","repo":repository}}}),
     );
+    head
+}
+
+pub(super) fn observe_checks(server: &Server, observation: Observation) {
+    let head = pull(server, observation);
     if matches!(observation, Observation::ChangedHead | Observation::Closed) {
         return;
     }
@@ -135,10 +152,6 @@ pub(super) fn observe(server: &Server, observation: Observation) {
     };
     server.push(json!({"fixture_request":{"method":"GET", "path":format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100&page=1")},
         "response":{"total_count":runs.len(),"check_runs":runs}}));
-    if matches!(observation, Observation::Missing) {
-        server.push(json!({"fixture_request":{"method":"GET", "path":format!("/repos/example/linkwarden/commits/{head}/status")},
-            "response":{"sha":head,"state":"pending","statuses":[]}}));
-    }
 }
 
 pub(super) fn assert_state(
@@ -193,5 +206,135 @@ pub(super) fn assert_counts(counts: (i64, i64, i64, i64, i64), state: DurableTas
     assert_eq!(
         counts, expected,
         "one native continuation only when work is ready, one charged goal and runtime line"
+    );
+}
+
+pub(super) async fn replace_save(
+    fixture: &Decisions<'_>,
+    task: &DecisionDurableTaskVersion,
+    prior: &str,
+    row: &Value,
+) -> (String, Value) {
+    use super::checkpoint;
+    use af_wire::durable_task::CheckpointMode;
+    let case = fixture.case;
+    let storage = checkpoint::storage(fixture);
+    let mut delta = checkpoint::input(
+        task,
+        case,
+        CheckpointMode::Incremental,
+        row["checkpoint_base_id"].as_str().map(str::to_owned),
+        &"0".repeat(40),
+    );
+    delta.parent = Some(prior.to_owned());
+    let plan = storage
+        .plan_checkpoint(case.run(), &checkpoint::valid(delta))
+        .await
+        .expect("plan a real replacement");
+    let plan = checkpoint::complete(&storage, case, task, &plan).await;
+    let saved = checkpoint_row(case, &id(&plan.checkpoint_id)).await;
+    (plan.checkpoint_id, saved)
+}
+
+use super::{DurableTasks, id, report_settlement};
+use afd_fleet::durable_task::DurableTaskLifecycle as _;
+use std::sync::Arc;
+
+/// Reports `semantic` through the ordinary report, returning the state settled.
+pub(in super::super) async fn completed(
+    case: &Case,
+    tasks: &DurableTasks,
+    semantic: DurableTaskReport,
+) -> DurableTaskState {
+    let durable_task_id = id(&semantic.durable_task.durable_task_id);
+    let report = report_settlement::request(case, Some(semantic));
+    let mut plane = case.held.fixtures.plane();
+    plane.durable_task_reports = Some(Arc::new(tasks.clone()));
+    plane
+        .report_with(
+            &case.held.runner,
+            &report,
+            af_core::clock::after(case.held.now, crate::report_seed::SLICE),
+            None,
+            &mut af_observability::verb_span::VerbClock::untimed(),
+        )
+        .await
+        .expect("ordinary report settlement");
+    tasks
+        .read(&case.scope, &durable_task_id)
+        .await
+        .expect("settled task")
+        .context
+        .state
+}
+
+/// Assert the paid decision's durable verdict alongside the visible task state.
+/// A closed PR, changed head or superseded checkpoint has no verified verdict.
+pub(super) async fn assert_completion(
+    case: &Case,
+    tasks: &DurableTasks,
+    semantic: DurableTaskReport,
+    expected: DurableTaskState,
+    reason: Option<&str>,
+) {
+    let task = id(&semantic.durable_task.durable_task_id);
+    let assessed = json!([
+        semantic.decision_call_id,
+        expected.as_str(),
+        reason,
+        semantic.checkpoint_id
+    ]);
+    assert_eq!(completed(case, tasks, semantic).await, expected);
+    let mut conn = case
+        .held
+        .fixtures
+        .database
+        .acquire()
+        .await
+        .expect("observer");
+    let history: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_array(id, status, reason, checkpoint_id) \
+         FROM fleet.task_assessments WHERE durable_task_id = $1",
+    )
+    .bind(task)
+    .fetch_all(&mut *conn)
+    .await
+    .expect("read assessments");
+    if expected == DurableTaskState::Blocked && reason.is_none() {
+        assert!(history.is_empty(), "unverified reports have no assessment");
+    } else {
+        assert_eq!(history, [assessed]);
+    }
+    if expected != DurableTaskState::Done {
+        assert_notice(&mut conn, &case.held.turn_id, expected, reason).await;
+    }
+}
+
+async fn assert_notice(
+    conn: &mut sqlx::PgConnection,
+    turn: &Uuid7,
+    expected: DurableTaskState,
+    reason: Option<&str>,
+) {
+    let (answer, stop): (String, Option<String>) = sqlx::query_as(
+        "SELECT e.answer_text, (SELECT r.request_json->>'summary' FROM loops.active_turns r \
+         WHERE r.fleet_id = e.fleet_id AND r.request_json->>'kind' = 'durable_task_report') \
+         FROM loops.done_turns e WHERE e.id = $1",
+    )
+    .bind(turn)
+    .fetch_one(conn)
+    .await
+    .expect("settled answer and stop report");
+    let notice = match reason {
+        Some("validation_failed") => "did not pass",
+        Some("validation_missing") => "no checks were found",
+        Some("validation_pending") => "waiting for checks",
+        _ => "could not be verified",
+    };
+    assert!(answer.contains(notice), "expected {notice} in {answer}");
+    assert!(!answer.contains("requested work is complete"));
+    assert_eq!(
+        stop,
+        (expected == DurableTaskState::Blocked).then_some(answer)
     );
 }

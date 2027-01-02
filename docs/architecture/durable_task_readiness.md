@@ -7,11 +7,12 @@ executable: false
 
 # Durable task readiness and the completion decision
 
-**Pilot [Option A](#decision-and-rollout) on file tasks.** Give `agentsfleetd` one place to decide what can run next.
+**[Option A](#decision-and-rollout) starts with the [changes in this branch](#changes-in-this-branch).**
+[Follow a task before and after the change](#one-task-before-and-after). The next readiness decision needs a matched hosted run.
 Keep pull request (PR) decisions under human review until the verifier knows every required check.
 
 ```text
-Today      model writes criteria -> model scores evidence -> runner reports -> daemon settles
+Baseline   model writes criteria -> model scores evidence -> runner reports -> daemon settles
 Proposed   owner sets requirements -> worker offers result -> verifiers check -> daemon settles
 ```
 
@@ -63,7 +64,99 @@ The soak ran for 3.59 hours. Four-hour counters cover a wider window and include
 | Key controls | H.9 records a processed turn, a bad key with HTTP 401 and a processed turn after reset. A separate API-key test recorded a running task and later no open task. | The good and bad examples used different fleets. The later empty list cannot prove successful completion. These records cannot establish the cause of the CLI refresh failure. |
 | Runner events | Four-hour counters record 4,792 completed runs, 164 stops, 24 reconnect attempts and 15 recoveries. | A stream can retry several times. Subtracting counts cannot identify stranded streams or attribute a failed save to a disconnect. |
 
-### Current state and ownership
+### One task before and after
+
+Consider a request to generate a totals report, ask which input file to use and update an existing PR.
+This example combines separate regression cases. The overnight files do not trace a single task through all these events.
+
+1. **Create the task.** The fleet calls `task_start`. The daemon saves the goal, assigns a task thread and queues its first turn in `ready`.
+   Previously a well-formed question such as “Is the task finished?” was enough to start.
+
+   The tool now asks the worker to replace that question or indistinguishable yes and no answers.
+   A useful question is “Does the total in the report equal the sum of the selected rows?”
+   A person can still edit the goal.
+
+2. **Give a worker a turn.** A runner leases the work, taking the task to `running`.
+   The task ID survives restarts. The run ID identifies this attempt.
+
+   Its generation identifies the task version, and the stop generation changes when earlier work must lose authority.
+   These existing checks keep a late worker from overwriting a pause or cancellation.
+
+3. **Save the draft.** The task keeps a draft outside the Git checkout in `report/alpha.txt` and links to it from `report/latest`.
+   An absolute target of `/workspace/report/alpha.txt` used to fail capture even though the file was inside the guest.
+   Capture now stores `alpha.txt` for that link.
+
+   It checks both inherited and changed links for loops and escapes before allocating the upload.
+   A replacement runner can restore the tree at a different host location. A background process still needs a restart.
+
+   If the person pauses, the daemon cancels current work and fences off the old report.
+   Resume queues a new generation from the last committed save. Unsaved work can be lost.
+
+4. **Ask and stop.** When the worker reports an `ask_user` question, the daemon creates the card during settlement.
+   The task can be `blocked` while the asking turn says `waiting`.
+
+   Previously the database could record the answer and then refuse to queue the turn that delivered it.
+   Now one transaction writes the answer, any access change, the continuation and its opened history entry.
+
+   A refusal rolls back all of them so the person can try again.
+   A retry of a committed answer reads the winning receipt. The queue remains available if a notification gets lost.
+
+5. **Continue after an answer.** The reply to the question can wake the blocked task.
+   A restore that lacks the question in its saved context can still lead to another question, even if the card exists.
+
+   An **access request** can already be open before the worker reports its stop.
+   If the decision arrives early, settlement can advance the queued continuation once the other required decisions are in.
+   Denying access delivers a denial without granting access.
+
+   A replacement worker reads saved history and the answer. The original turn remains historical.
+
+   Before, that turn could keep saying “Waiting for reply”.
+
+   Now the page checks the parent turn, the continuation actor, workspace, fleet and task.
+   It says “Answered” on a match and “Reply requested” when the page lacks proof.
+   Only a pending approval card asks the person to act.
+
+6. **Check the result.** A decision model scores each statement.
+   With a 0.95 minimum, 0.86 and 0.89 both leave the same statement unmet even if the file has changed.
+   Previously the next instruction was generic and a repeated miss discarded the decision ID.
+
+   Now the worker gets the missing statement names and a request for fresh evidence.
+   For a repeated miss, the daemon checks that two consecutive assessed groups both yield `Continue` with the same unmet names on the same task version.
+
+   It can then record `goal_no_progress` separately from a missing prerequisite. A failed provider send does not count as a second judgment.
+
+   A person or an authorized fleet run can steer or resume the task. Editing the criteria alone leaves it stopped.
+   On the new attempt the worker checks the totals and uses `propose_change` for the regular report file in the checkout.
+
+   When the daemon confirms publication, the streak resets. Changed symlinks cannot be published.
+   The next step assumes a fresh passing assessment.
+
+7. **Prepare the report.** In three separate tests the old daemon accepted an earlier passing assessment, a replaced checkpoint and a PR with a failing check.
+   Now it checks the reported decision against the run and task version first.
+
+   For a PR, the daemon reads GitHub outside the settlement transaction.
+   It checks the open PR head, the latest run of each check and the legacy commit statuses.
+   It refuses inconsistent totals, duplicate contexts or a conflict with the overall status.
+
+   A green set gets a final head check before the database transaction.
+   GitHub can still change after that read.
+
+8. **Decide and record.** Under lock the daemon rechecks the decision and the latest save.
+   If the runner names save 7 while the task points at save 8, it preserves save 8 and refuses the claim.
+   It also checks the run, both generations, processed inputs, published changes and PR commit.
+
+   New unread instructions can send work back to `ready`.
+   An empty combined PR result or any completed result other than success blocks the claim, even with another check still running.
+   Otherwise pending checks move the task to `waiting`, where a check update can wake it for another assessment.
+
+   When everything passes, the task becomes `done`.
+   The daemon records the accepted assessment against the prior generation in the same transaction that advances the task.
+   A replay cannot charge the same decision again or invent another outcome for that generation.
+
+The stricter completion rule prevents specific false successes.
+The unchanged threshold can still block valid work. A test that independently calculates the expected total would resolve a different question, whether the report is correct.
+
+### Baseline state and ownership
 
 A task owns a thread. Each turn records a request or continuation. A run leases that work.
 
@@ -290,7 +383,7 @@ These are design tests, without live fault injection.
 | Ambiguous `/extracts` response or session rotation | Held for single-send reads | Allow one local read only on a 502 or 503 with [`UZ-WEB-009`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-WEB-009) and [explicit permission](https://github.com/agentsfleet/agentsfleet/blob/c681b43a1abb68d68148d5445845562ec7403ae7/rustd/crates/runner/afr_supervisor/src/error/raise.rs#L108-L111). Test delayed rotation and crash before save with synthetic sessions separately. |
 | Replace everything while older runners and questions remain live | Landed | One writer per owner. Replay read-only, drain or isolate old work, and reconcile effects before cutover. |
 
-### Checks against current code
+### Checks against the baseline
 
 A local probe called `af_wire::decision::goal_next` with `statement_min_bps=9500`.
 It tried 0.86, 0.89, 0.9499, 0.95 and 0.99 against all four actions at probability 0.4 and confidence 0.25.
@@ -331,7 +424,58 @@ These checks cover specific transaction orders on a synthetic schema.
 | A verifier approves save 7 while save 8 commits | Checking the pointer during settlement rejected stale proof. | Omitting the check marked save 8 complete. |
 | A grant races a denial that holds the row | The denial stood and produced one wake record. | Disconnecting before commit left neither row. Submitting a grant and replaying it produced one answer and one wake. |
 
-The tests did not run the application’s delivery or recovery code.
+These synthetic transactions did not run the application’s delivery or recovery code.
+
+### Changes in this branch
+
+The daemon owns the final decision. The worker supplies a result, the current save and its latest assessment.
+
+A task can still block after useful work. The new checks keep specific failures identifiable.
+
+| Boundary | Change | Remaining limit |
+|---|---|---|
+| Goal | [Task creation](../../rustd/crates/runner/afr_tools/src/verbs/tasks/criteria.rs) rejects identical evidence and common questions about the task's own status. A retry names missing evidence. [Settlement](../../rustd/crates/daemon/afd_fleet/src/durable_task/decision/authorize.rs) checks two distinct, paid assessments on one task version before recording `goal_no_progress`. | The score threshold stays in force. Wording checks cannot prove that a statement covers every requirement. |
+| Save | [Capture](../../rustd/crates/runner/afr_supervisor/src/recovery/links.rs) makes safe absolute guest links relative. [Completion](../../rustd/crates/daemon/afd_fleet/src/durable_task/report/evidence.rs) verifies the current save against its owner, generation, input, published work and target. | API-only work with no save can finish. A verified checkpoint proves custody and coverage. It does not prove its files meet the objective. |
+| Pull request | The [GitHub reader](../../rustd/crates/daemon/afd_fleet/src/durable_task/github/status.rs) checks both check runs and commit statuses. A green result gets a final head read. An empty combined result blocks completion. | A job that never reported is invisible without an independent list of required checks. GitHub can change after the last read. |
+| Human decision | The [approval writer](../../rustd/crates/daemon/afd_approval/src/inbox/resolve/stood.rs) stages the answer and its continuation together. [History](../../ui/packages/app/lib/turns/turn-gate-state.ts) says “Answered” only for a matching continuation. A page without that proof says “Reply requested”. | The approval card owns pending action. A different question with similar text still needs its own answer. |
+| CLI | Both the [local lock and its reclaim guard](../../cli/src/lib/state-lock.ts) respect a live owner even after the stale interval. On recovery, Bun’s SQLite library locks an empty private file while the process replaces dead markers. | The empty `.reclaim.sqlite` file remains on disk. A lost refresh response can still leave the exchange ambiguous. |
+| Extracts and publication | The audit identifies where a request or save trace would distinguish the plausible causes. | No evidence justifies retrying a potentially consumed request or overriding a newer writer. |
+
+The [additive migration](../../rustd/crates/daemon/afd_db/schema/20270102050000_fleet_task_assessments.sql) creates `fleet.task_assessments`.
+For an outcome audit, join its `id` to `runner.decision_calls.id` to identify the reporting run and policy.
+Compare the stored task, fleet, workspace, generation, stop generation, goal hash, input and publication positions with the task version at assessment time.
+
+Read `status`, `reason`, `created_at` and `checkpoint_id` together.
+A blocked task may retain an older recovery point. History never extends file retention.
+
+The checkpoint column records the pointer under the settlement lock.
+A later save in the same generation can arrive after the model scored the work.
+The row cannot establish which bytes the model saw.
+
+The daemon inserts the row in the same transaction as the transition. An unverified report cannot create one.
+Deleting the task removes its rows.
+
+Mira also challenged the order of events in this implementation.
+
+| Counterexample | How the branch handles it |
+|---|---|
+| An older passing decision arrives after a newer unmet one | At commit the daemon checks for a later goal call in that run. |
+| Provider retries or a rejected request precede a summary | Only a previous accounted result can support a repeated unmet set. The daemon checks the two action groups and task versions. |
+| A changed count or duplicate check ID appears between pages | Completion follows both paginated APIs and refuses an inconsistent listing. |
+| Two access cards open on one turn | The sampled queue excludes a held answer while its sibling remains open. Access grants survive individually. The final answer can supersede an early wake. |
+| A slow process owns the secondary reclaim file | The file carries the writer’s identity so a timeout alone cannot evict a live owner. |
+| Two processes observe the same abandoned lock | Only one process at a time can inspect and remove the old reclaim marker. |
+| A delayed GitHub reply arrives on a later wait for the same commit | The daemon checks the task generation and wait sequence under lock before updating checks or waking work. |
+| A workflow and an unrelated status both use the name `lint` | A webhook cannot replace another source or known identifier by name. |
+| A webhook advances a check while an older poll is still in flight | The poll compares the stored checks under lock. A changed set keeps its progress and schedules a fresh observation. |
+| One check run passes while a legacy context remains pending | Every refresh reads both sources. The saved observation retains pending legacy work. |
+| The overall GitHub result changes while the page count stays the same | The daemon checks agreement across pages and against the collected statuses before accepting completion. |
+| Two pending cards with one action would send a reply to different turns | The transaction refuses conflicting destinations. Duplicate cards on one turn can still share the same answer. |
+
+Use one revision for the daemon, runner, CLI and dashboard. Rehearse on a separate development database with the matching schema.
+
+Before switching revisions, account for live work, outstanding gates and committed effects.
+A rollback also needs a matched set of binaries and a compatible database.
 
 ### Decision and rollout
 
@@ -341,8 +485,8 @@ The tests did not run the application’s delivery or recovery code.
 | **B · replace task orchestration** | Rebuild task scheduling, attempt ownership, gate delivery, proof storage and projections together. Replace the runner and API interfaces as a pair. Every active wait, saved chain and client needs a cutover plan. | Rehearse on an isolated copy. Drain the old service before transferring ownership. After new effects, reconcile and roll forward. |
 
 Choose B only if A cannot enforce one writer and atomic wake-up under contention.
-Option A needs approval for proof policy, work allowances and any schema or interface change.
-This review changes no runtime behavior.
+The approved targeted fixes cover the boundaries above.
+Independent requirement ownership and a shared work allowance remain design decisions.
 
 1. **Reconcile the baseline.** Join each admission to its tasks, generations, runs, gates, decisions, saves and final states using full identifiers.
    Record question identity, answer consumption and the last verified proof at each stop.

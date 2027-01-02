@@ -47,7 +47,7 @@ async fn statements_that_hold_complete_the_task_whatever_the_next_action_says() 
 }
 
 #[tokio::test]
-async fn repeated_identical_unmet_checks_escalate_to_blocked_without_decision_receipt()
+async fn repeated_identical_unmet_checks_escalate_with_the_last_decision_receipt()
 -> crate::Result<()> {
     let capture = af_core::test_util::trace::Capture::install();
     let checks = vec![
@@ -66,7 +66,12 @@ async fn repeated_identical_unmet_checks_escalate_to_blocked_without_decision_re
     let output = run(&engine, &this_run, &native, &prepared).await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
     assert_eq!(report.disposition, DurableTaskDisposition::Blocked);
-    assert_eq!(report.decision_call_id, None);
+    let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        report.decision_call_id.as_deref(),
+        requests.last().map(|request| request.operation_id.as_str())
+    );
     assert!(output.result.content.contains("Unmet statements: verified"));
     assert_eq!(script.sent().len(), 2);
     let events = capture.events();
@@ -114,7 +119,12 @@ async fn varying_tool_checks_with_same_unmet_statements_escalate_at_two() -> cra
     let output = run(&engine, &this_run, &native, &prepared).await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
     assert_eq!(report.disposition, DurableTaskDisposition::Blocked);
-    assert_eq!(report.decision_call_id, None);
+    let requests = native.requests.lock().expect("fixture mutex is unpoisoned");
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        report.decision_call_id.as_deref(),
+        requests.last().map(|request| request.operation_id.as_str())
+    );
     assert!(output.result.content.contains("Unmet statements: verified"));
     assert_eq!(script.sent().len(), 4);
     Ok(())

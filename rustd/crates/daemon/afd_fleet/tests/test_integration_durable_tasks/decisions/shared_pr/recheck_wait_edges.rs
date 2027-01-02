@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::Case;
 use super::fixture::{H0, H1};
-use super::head_and_recheck_edges::fake_timer;
+use super::head_and_recheck_edges::{assert_superseded, fake_timer, supersede_during_pull};
 
 fn pull_response(state: &str, head: &str, repository: &Value) -> Value {
     json!({
@@ -26,12 +26,16 @@ fn pull_response(state: &str, head: &str, repository: &Value) -> Value {
     })
 }
 
-fn checks_response(head: &str, runs: &Value) -> Value {
+fn script_checks(server: &Server, head: &str, runs: &Value) {
     let total = runs.as_array().map_or(0, Vec::len);
-    json!({
+    server.push(json!({
         "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100&page=1")},
         "response": { "total_count": total, "check_runs": runs }
-    })
+    }));
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{head}/status")},
+        "response": {"sha":head, "state":"pending", "total_count":0, "statuses":[]}
+    }));
 }
 
 async fn arm_waiting_on(case: &Case, pr_task_id: &Uuid7, head: &'static str) {
@@ -80,17 +84,36 @@ pub(super) async fn verify_recheck_transitions(
     verify_empty_checks_block(case, tasks, server, pr_task_id, &timer, &repo).await;
     arm_waiting_on(case, pr_task_id, H0).await;
     verify_in_progress_then_settled_wake(tasks, server, &timer, &repo).await;
+
+    // A late pending snapshot, failure or closure must leave a new wait alone.
+    for advance_generation in [false, true] {
+        supersede_during_pull(case, server, pr_task_id, advance_generation);
+        for state in ["in_progress", "completed", "closed", "moved"] {
+            arm_waiting_on(case, pr_task_id, H0).await;
+            if state == "moved" {
+                script_moved_head(server, &repo);
+            } else if state == "closed" {
+                server.push(pull_response("closed", H0, &repo));
+            } else {
+                server.push(pull_response("open", H0, &repo));
+                let conclusion = (state == "completed").then_some("failure");
+                let runs = json!([{"id":77,"name":"ci","app":{"slug":"github-actions"},
+                    "head_sha":H0,"status":state,"conclusion":conclusion}]);
+                script_checks(server, H0, &runs);
+            }
+            Box::pin(assert_superseded(
+                case,
+                tasks,
+                &timer,
+                pr_task_id,
+                advance_generation,
+            ))
+            .await;
+        }
+    }
 }
 
-async fn verify_moved_head(
-    case: &Case,
-    tasks: &DurableTasks,
-    server: &Server,
-    pr_task_id: &Uuid7,
-    timer: &ClaimedTimer,
-    repo: &Value,
-) {
-    arm_waiting_on(case, pr_task_id, H0).await;
+fn script_moved_head(server: &Server, repo: &Value) {
     let moved_tree = "3333333333333333333333333333333333333333";
     server.push(pull_response("open", H1, repo));
     server.push(pull_response("open", H1, repo));
@@ -102,6 +125,18 @@ async fn verify_moved_head(
         "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/git/commits/{H1}")},
         "response": { "sha": H1, "tree": { "sha": moved_tree } }
     }));
+}
+
+async fn verify_moved_head(
+    case: &Case,
+    tasks: &DurableTasks,
+    server: &Server,
+    pr_task_id: &Uuid7,
+    timer: &ClaimedTimer,
+    repo: &Value,
+) {
+    arm_waiting_on(case, pr_task_id, H0).await;
+    script_moved_head(server, repo);
     assert_eq!(
         tasks.recheck_wait(timer).await.expect("moved head wakes"),
         TimerOutcome::Fired
@@ -142,17 +177,7 @@ async fn verify_moved_head_replay_cancels_race(
         .await
         .expect("rewind generation");
     arm_waiting_on(case, pr_task_id, H0).await;
-    let moved_tree = "3333333333333333333333333333333333333333";
-    server.push(pull_response("open", H1, repo));
-    server.push(pull_response("open", H1, repo));
-    server.push(json!({
-        "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/branches/repair"},
-        "response": { "protected": false, "commit": { "sha": H1 } }
-    }));
-    server.push(json!({
-        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/git/commits/{H1}")},
-        "response": { "sha": H1, "tree": { "sha": moved_tree } }
-    }));
+    script_moved_head(server, repo);
     assert_eq!(
         tasks
             .recheck_wait(timer)
@@ -270,11 +295,7 @@ async fn verify_empty_checks_block(
     let mut empty_timer = timer.clone();
     empty_timer.fired_count = 2;
     server.push(pull_response("open", H0, repo));
-    server.push(checks_response(H0, &json!([])));
-    server.push(json!({
-        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{H0}/status")},
-        "response": {"sha": H0, "state": "pending", "statuses": []}
-    }));
+    script_checks(server, H0, &json!([]));
     assert!(matches!(
         tasks
             .recheck_wait(&empty_timer)
@@ -292,10 +313,11 @@ async fn verify_in_progress_then_settled_wake(
     repo: &Value,
 ) {
     server.push(pull_response("open", H0, repo));
-    server.push(checks_response(
+    script_checks(
+        server,
         H0,
         &json!([{"id": 76, "name": "ci", "head_sha": H0, "status": "in_progress", "conclusion": null, "app": {"slug": "github-actions"}}]),
-    ));
+    );
     assert!(matches!(
         tasks
             .recheck_wait(timer)
@@ -304,10 +326,11 @@ async fn verify_in_progress_then_settled_wake(
         TimerOutcome::RescheduleAt(_)
     ));
     server.push(pull_response("open", H0, repo));
-    server.push(checks_response(
+    script_checks(
+        server,
         H0,
         &json!([{"id": 77, "name": "ci", "head_sha": H0, "status": "completed", "conclusion": "success", "app": {"slug": "github-actions"}}]),
-    ));
+    );
     assert_eq!(
         tasks
             .recheck_wait(timer)

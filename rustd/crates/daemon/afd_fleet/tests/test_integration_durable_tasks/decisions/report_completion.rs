@@ -9,6 +9,7 @@ use super::{
     reply::known_result,
     steps::{choose, durable_tasks_enabled},
 };
+use af_core::id::Uuid7;
 use af_wire::{
     decision::DecisionOutcome,
     durable_task::{
@@ -60,6 +61,7 @@ async fn done(case: &Case) {
     durable_tasks_enabled(case, false).await;
     let durable_task_id = task.durable_task_id.clone();
     let semantic = completion(&fixture, task).await;
+    let decision = semantic.decision_call_id.clone().expect("assessed report");
     let report = report_settlement::request(case, Some(semantic));
     let mut plane = case.held.fixtures.plane();
     plane.durable_task_reports = Some(Arc::new(fixture.tasks.clone()));
@@ -94,6 +96,7 @@ async fn done(case: &Case) {
         snapshot
     );
     assert_eq!(fixture.counts().await, (1, 1, 1));
+    assert_history(case, &durable_task_id, &decision).await;
     fixture.model.finish().await.expect("model cleanup");
 }
 
@@ -112,4 +115,18 @@ async fn assert_done(fixture: &Decisions<'_>, durable_task_id: &str) -> DurableT
     // tool made none.
     assert_eq!(fixture.counts().await, (1, 1, 1));
     snapshot
+}
+
+async fn assert_history(case: &Case, durable_task_id: &str, decision: &str) {
+    let history: Vec<(Uuid7, String, i64, Option<Uuid7>)> = sqlx::query_as(
+        "SELECT a.id, a.status, a.generation, a.checkpoint_id
+         FROM fleet.task_assessments a JOIN runner.decision_calls c ON a.id=c.id
+         WHERE a.durable_task_id=$1 AND c.original_run_id=$2",
+    )
+    .bind(id(durable_task_id))
+    .bind(&case.held.run_key)
+    .fetch_all(&mut *case.held.fixtures.database.acquire().await.expect("reader"))
+    .await
+    .expect("assessment after replay");
+    assert_eq!(history, [(id(decision), String::from("done"), 1, None)]);
 }

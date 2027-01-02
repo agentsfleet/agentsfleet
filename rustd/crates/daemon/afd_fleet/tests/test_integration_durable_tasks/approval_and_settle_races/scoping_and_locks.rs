@@ -1,14 +1,17 @@
 //! Approval generation/sibling scoping and cross-lane lock ordering races.
 
+use af_core::id::Uuid7;
 use af_wire::durable_task::DurableTaskState;
-use afd_approval::Decision;
+use afd_approval::{Decision, Inbox, Resolution};
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
-use afd_turns::Producer;
+use afd_turns::{Budgets, Producer, Turns};
 
 use super::super::{
-    decisions::stop_reports::report_turns_for, fixture::exercise,
-    race_edges::wait_for_blocked_waiter, task_tools::started,
+    decisions::stop_reports::report_turns_for,
+    fixture::{Case, exercise},
+    race_edges::wait_for_blocked_waiter,
+    task_tools::started,
 };
 use super::steer_support::{
     answered_receipt_input, assert_thread_unlocked_nowait, bind_task_run_with_idle_chat_lane,
@@ -86,7 +89,7 @@ async fn same_turn_mixed_auto_and_open_human_approval_blocks_until_all_resolved(
         let task_id = start_and_bind_task_turn(case, "mixed-parallel-cards").await;
         let auto_action = raise_secret_card(case, "github").await;
         let human_action = raise_secret_card(case, "sentry").await;
-        let _auto_cont = resolve_card(
+        let auto_cont = resolve_card(
             case,
             auto_action.as_str(),
             Decision::Approved,
@@ -101,6 +104,8 @@ async fn same_turn_mixed_auto_and_open_human_approval_blocks_until_all_resolved(
             (DurableTaskState::Blocked.as_str().into(), 2, false)
         );
         assert_eq!(report_turns_for(case, &task_id).await.len(), 1);
+        // The authority change survives retirement of the superseded wake.
+        assert_access_decision(case, &auto_action, &auto_cont, "approved", true).await;
 
         let human_cont = resolve_card(
             case,
@@ -112,8 +117,100 @@ async fn same_turn_mixed_auto_and_open_human_approval_blocks_until_all_resolved(
         .await;
         let (_, _, generation, _, _) = continuation_row(case, &human_cont).await;
         assert_eq!(generation, Some(2));
+        assert_access_decision(case, &human_action, &human_cont, "approved", false).await;
         assert_eq!(
             task_state(case, &task_id).await,
+            (DurableTaskState::Ready.as_str().into(), 2, true)
+        );
+    })
+    .await;
+}
+
+async fn assert_access_decision(
+    case: &Case,
+    action: &Uuid7,
+    answer: &Uuid7,
+    status: &str,
+    retired: bool,
+) {
+    let mut db = case.held.fixtures.database.acquire().await.expect("db");
+    let observed: (String, bool, String, bool) = sqlx::query_as(
+        "SELECT g.status, EXISTS(
+             SELECT 1 FROM fleet.access_restrictions ar
+              WHERE ar.fleet_id = g.fleet_id AND ar.resource_namespace = g.resource_namespace
+                AND ar.resource_name = g.resource_name
+         ), a.request_json->>'message', a.retired
+         FROM fleet.approvals g JOIN (
+            SELECT fleet_id, producer_key, resumes_turn_id, request_json, false AS retired
+              FROM loops.active_turns WHERE id = $3
+            UNION ALL
+            SELECT fleet_id, producer_key, resumes_turn_id, request_json, true
+              FROM loops.done_turns WHERE id = $3
+         ) a ON a.fleet_id = g.fleet_id AND a.producer_key = g.action_id::text
+            AND a.resumes_turn_id = g.turn_id
+         WHERE g.fleet_id = $1 AND g.action_id = $2 AND g.resolved_at IS NOT NULL",
+    )
+    .bind(&case.scope.fleet_id)
+    .bind(action)
+    .bind(answer)
+    .fetch_one(&mut *db)
+    .await
+    .expect("the decision keeps its original answer and resource");
+    assert_eq!(
+        observed,
+        (
+            status.to_owned(),
+            status == "denied",
+            status.to_owned(),
+            retired
+        )
+    );
+}
+
+// Value: protects=a waiting answer cannot consume the final slot that would
+// unlock its own task, fails_when=the queue counts an unclaimable sibling,
+// seam=Inbox::resolve and Turns::backlog over a private Postgres database.
+#[tokio::test]
+async fn a_held_access_answer_leaves_capacity_for_the_last_sibling() {
+    exercise(async |case| {
+        let task = start_and_bind_task_turn(case, "held-access-answer").await;
+        let first = raise_secret_card(case, "github").await;
+        let last = raise_secret_card(case, "linear").await;
+        report_waiting(case, "Review access requests.").await;
+        let before = case.turns.backlog().await.expect("initial backlog").rows;
+        let held = resolve_card(case, first.as_str(), Decision::Denied, "human:1", "").await;
+        assert_eq!(
+            case.turns.backlog().await.expect("held backlog").rows,
+            before
+        );
+        assert_eq!(
+            task_state(case, &task).await,
+            (DurableTaskState::Blocked.as_str().into(), 2, false)
+        );
+
+        // A new process samples the durable backlog before the final answer.
+        let database = case.held.fixtures.database.clone();
+        let bus = case.held.fixtures.bus().clone();
+        let turns = Turns::for_tests(database.clone(), bus.clone()).with_budgets(Budgets {
+            deployment_backlog: before + 1,
+        });
+        let scope = Some(case.scope.fleet_id.as_str());
+        let result = Inbox::new(database, bus, turns)
+            .resolve(last.as_str(), Decision::Approved, "human:2", "", scope)
+            .await
+            .expect("the remaining slot is usable");
+        let Resolution::Resolved(winner) = result else {
+            unreachable!("the final answer wins, got {result:?}");
+        };
+        let resumed = winner.continuation_turn_id.expect("last answer");
+        assert_access_decision(case, &first, &held, "denied", false).await;
+        assert_access_decision(case, &last, &resumed, "approved", false).await;
+        assert_eq!(
+            case.turns.backlog().await.expect("ready backlog").rows,
+            before + 2
+        );
+        assert_eq!(
+            task_state(case, &task).await,
             (DurableTaskState::Ready.as_str().into(), 2, true)
         );
     })

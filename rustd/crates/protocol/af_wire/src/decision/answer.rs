@@ -19,10 +19,31 @@ pub fn statements_hold(
     min_bps: u16,
 ) -> bool {
     !questions.is_empty()
-        && questions.iter().all(|question| {
-            matches!(answers.get(&question.name), Some(DecisionAnswer::Noul { noul })
-                if noul.is_finite() && *noul >= f64::from(min_bps) / 10_000.0)
-        })
+        && questions
+            .iter()
+            .all(|question| holds(answers.get(&question.name), min_bps))
+}
+
+fn holds(answer: Option<&DecisionAnswer>, min_bps: u16) -> bool {
+    matches!(answer, Some(DecisionAnswer::Noul { noul })
+        if noul.is_finite() && *noul >= f64::from(min_bps) / 10_000.0)
+}
+
+/// Stable statement names below the same threshold used for completion.
+/// Both sides compare these names across consecutive goal checks.
+#[must_use]
+pub fn unmet_statements(
+    questions: &[NamedQuestion],
+    answers: &BTreeMap<String, DecisionAnswer>,
+    min_bps: u16,
+) -> Vec<String> {
+    let mut unmet: Vec<_> = questions
+        .iter()
+        .filter(|question| !holds(answers.get(&question.name), min_bps))
+        .map(|question| question.name.clone())
+        .collect();
+    unmet.sort();
+    unmet
 }
 
 /// Checks the complete typed distribution against its accepted question.

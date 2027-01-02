@@ -69,3 +69,31 @@ pub(super) async fn continue_ready(
         .map_err(query("bind continuation before report releases its lane"))?;
     Ok(SettledTask::default())
 }
+
+/// Record only accepted, paid decisions, on the same connection as the state
+/// transition. A stale or unverified report is never an assessment.
+pub(super) async fn record_assessment(
+    connection: &mut PgConnection,
+    current: &Current,
+    plan: &PreparedReport,
+    state: DurableTaskState,
+    reason: Option<&str>,
+) -> Result<()> {
+    let Some(call) = plan
+        .input
+        .as_ref()
+        .and_then(|input| input.decision_call_id.as_deref())
+    else {
+        return Ok(());
+    };
+    sqlx::query_scalar::<_, af_core::id::Uuid7>(include_str!("sql/record_assessment.sql"))
+        .bind(&current.durable_task_id)
+        .bind(crate::durable_task::guard::wire(call)?)
+        .bind(&plan.run_id)
+        .bind(state.as_str())
+        .bind(reason)
+        .fetch_one(connection)
+        .await
+        .map_err(query("record the assessed task version before settlement"))?;
+    Ok(())
+}

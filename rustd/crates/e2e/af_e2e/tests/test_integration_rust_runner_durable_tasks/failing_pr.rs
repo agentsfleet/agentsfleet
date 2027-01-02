@@ -194,6 +194,10 @@ fn script_pending_check(server: &Server, head: &str) {
             "app": {"slug": "github-actions"}, "head_sha": head,
             "status": "in_progress", "conclusion": null}]}
     }));
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": format!("/repos/{REPOSITORY}/commits/{head}/status")},
+        "response": {"sha": head, "total_count": 0, "statuses": []}
+    }));
 }
 
 /// The commit `work` is at.

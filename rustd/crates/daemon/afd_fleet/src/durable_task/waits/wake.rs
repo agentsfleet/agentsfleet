@@ -10,10 +10,8 @@ use afd_cron::{TimerStore, TimerType};
 use sqlx::{PgConnection, types::Json};
 
 use super::super::{
-    DurableTaskScope, DurableTasks,
-    continuation::Continuation,
-    github::{BoundPr, status::is_failing_conclusion},
-    guard, row, sql, transaction,
+    DurableTaskScope, DurableTasks, continuation::Continuation,
+    github::status::is_failing_conclusion, guard, row, sql, transaction,
 };
 use crate::error::{Result, query};
 
@@ -61,7 +59,7 @@ pub struct DurableTaskCheck<'a> {
     pub delivery: &'a str,
     /// Optional individual check result to aggregate into `fleet.tasks.wait_checks`.
     /// When `Some`, wakes immediately on failure or once all tracked checks complete.
-    /// When `None`, wakes immediately (used by recheck or unscoped deliveries).
+    /// When `None`, wakes immediately (unscoped deliveries).
     pub check: Option<DeliveredCheck<'a>>,
 }
 
@@ -119,35 +117,34 @@ pub(in crate::durable_task) async fn on_check(
     Ok(woken)
 }
 
-/// Wakes `id`, waiting at `generation` on `target`'s head, when the read
-/// after its wait was armed found the checks settled. That read is the
-/// delivery: one per armed wait, so a second read wakes nothing.
-pub(in crate::durable_task) async fn on_recheck(
-    tasks: &DurableTasks,
-    scope: &DurableTaskScope,
-    id: &Uuid7,
-    target: &BoundPr,
-    generation: u64,
-) -> Result<bool> {
-    let delivery = format!("recheck:{generation}");
-    let check = DurableTaskCheck {
-        workspace_id: &scope.workspace_id,
-        installation_id: target.installation_id,
-        repository_id: target.repository_id,
-        head: &target.head,
-        delivery: &delivery,
-        check: None,
-    };
-    wake(tasks, scope, id, &check).await
+/// A workflow, an app and a legacy status can share a display name.
+/// Prefer a known source and ID. A missing stored ID may resolve by name only
+/// when exactly one compatible candidate remains.
+fn matching_check<'a>(
+    checks: &'a mut [StoredCheck],
+    delivered: DeliveredCheck<'_>,
+) -> Option<&'a mut StoredCheck> {
+    let exact = delivered.id != 0
+        && !delivered.app.is_empty()
+        && checks
+            .iter()
+            .any(|row| row.id == delivered.id && row.app == delivered.app);
+    let mut candidates = checks.iter_mut().filter(|row| {
+        if exact {
+            return row.id == delivered.id && row.app == delivered.app;
+        }
+        !delivered.name.is_empty()
+            && row.name == delivered.name
+            && row.id == 0
+            && (row.app == delivered.app || row.app.is_empty())
+    });
+    let first = candidates.next()?;
+    candidates.next().is_none().then_some(first)
 }
 
-/// Merges `delivered` into `checks` in-place (by non-zero id, else by name) and returns
-/// whether the aggregated wait should wake immediately.
+/// Merge a delivery and decide whether the whole wait can wake.
 pub(super) fn merge_check(checks: &mut Vec<StoredCheck>, delivered: DeliveredCheck<'_>) -> bool {
-    let matched = checks.iter_mut().find(|existing| {
-        (delivered.id != 0 && existing.id == delivered.id)
-            || (!delivered.name.is_empty() && existing.name == delivered.name)
-    });
+    let matched = matching_check(checks, delivered);
     if let Some(existing) = matched {
         if delivered.id != 0 {
             existing.id = delivered.id;

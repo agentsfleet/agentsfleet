@@ -111,15 +111,25 @@ test("acquireCredentialsLock propagates unexpected link or reclaim errors", asyn
     linkSpy.mockRestore();
   }
   const lockPath = path.join(dir, STATE_FILE_CREDENTIALS_LOCK);
+  // The caller cannot release a newly linked lock if temp cleanup rejects.
+  const cleanupSpy = spyOn(fs, "unlink").mockRejectedValueOnce(Object.assign(new Error("EIO"), {code: "EIO"}));
+  try {
+    await assert.rejects(acquireCredentialsLock({ [STATE_DIR_ENV]: dir }), {code: "EIO"});
+    await assert.rejects(fs.lstat(lockPath), {code: "ENOENT"});
+  } finally {
+    cleanupSpy.mockRestore();
+  }
   await fs.writeFile(lockPath, "999999:dead\n", "utf8");
-  const openSpy = spyOn(fs, "open").mockRejectedValueOnce(Object.assign(new Error("EIO"), { code: "EIO" }));
+  const reclaimSpy = spyOn(fs, "link")
+    .mockRejectedValueOnce(Object.assign(new Error("EEXIST"), { code: "EEXIST" }))
+    .mockRejectedValueOnce(Object.assign(new Error("EIO"), { code: "EIO" }));
   try {
     await assert.rejects(
       () => acquireCredentialsLock({ [STATE_DIR_ENV]: dir }, { timeoutMs: 50 }),
       /EIO/,
     );
   } finally {
-    openSpy.mockRestore();
+    reclaimSpy.mockRestore();
     await fs.rm(dir, { recursive: true, force: true });
   }
 });

@@ -66,12 +66,18 @@ async fn next(
                     .map_or("prerequisite_unavailable", GoalStop::reason),
             ),
         ))),
-        // Held statements end the task done, bound pull request or not: the
-        // statements are its completion checks; no check result grants or refuses it.
-        DurableTaskDisposition::Complete => Ok(Some((DurableTaskState::Done, None))),
-        DurableTaskDisposition::Continue | DurableTaskDisposition::Waiting => {
-            resumed(connection, current, plan, input).await
+        // A first API-only result can legitimately have no saved files. Once
+        // a checkpoint exists, an omitted or stale pointer cannot finish work.
+        DurableTaskDisposition::Complete
+            if current.checkpoint_id.is_none()
+                && input.checkpoint_id.is_none()
+                && plan.target.is_none() =>
+        {
+            Ok(Some((DurableTaskState::Done, None)))
         }
+        DurableTaskDisposition::Complete
+        | DurableTaskDisposition::Continue
+        | DurableTaskDisposition::Waiting => resumed(connection, current, plan, input).await,
     }
 }
 
@@ -99,6 +105,9 @@ async fn resumed(
     if !saved {
         return Ok(None);
     }
+    if input.disposition == DurableTaskDisposition::Complete {
+        return Ok(completion(plan));
+    }
     if input.disposition == DurableTaskDisposition::Continue {
         return Ok(Some((DurableTaskState::Ready, None)));
     }
@@ -113,4 +122,27 @@ async fn resumed(
             (DurableTaskState::Waiting, Some("validation_pending"))
         }
     }))
+}
+
+/// Model confidence cannot override current negative or incomplete evidence.
+fn completion(plan: &PreparedReport) -> Option<(DurableTaskState, Option<&'static str>)> {
+    use af_wire::durable_task::DurableTaskState::{Blocked, Done, Waiting};
+    if plan.target.is_none() {
+        return Some((Done, None));
+    }
+    let (status, _) = plan.open_at_head()?;
+    let checks = &status.checks;
+    if checks.is_empty() {
+        return Some((Blocked, Some("validation_missing")));
+    }
+    if checks
+        .iter()
+        .any(|check| check.status == "completed" && check.conclusion.as_deref() != Some("success"))
+    {
+        return Some((Blocked, Some("validation_failed")));
+    }
+    if checks.iter().any(|check| check.status != "completed") {
+        return Some((Waiting, Some("validation_pending")));
+    }
+    Some((Done, None))
 }

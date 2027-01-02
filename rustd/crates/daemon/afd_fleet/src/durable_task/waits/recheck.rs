@@ -1,24 +1,21 @@
-//! Out-of-transaction `wait_recheck` fallback and PR head-move / PR-close healing.
-//!
-//! Healthy GitHub webhook deliveries wake `Waiting` tasks and cancel their
-//! `wait_recheck` timer before it ever fires (zero GitHub API calls). When a
-//! webhook is dropped, `recheck_wait` heals the wait on a sparse backoff
-//! (`60s -> 5m -> 15m -> 30m`) with zero database connection held during HTTP (`CNX`).
+//! GitHub can take longer to answer than a wait lives. Capture the wait before
+//! HTTP and match it again under the task lock before applying any observation.
 
 use af_core::{clock, id::Uuid7};
-use afd_cron::{ClaimedTimer, TimerOutcome, TimerStore};
-use sqlx::types::Json;
+use af_wire::durable_task::DurableTaskCheck;
+use afd_cron::{ClaimedTimer, TimerOutcome, TimerStore, TimerType};
+use serde_json::value::RawValue;
+use sqlx::{PgConnection, types::Json};
 
 use crate::error::{ErrorKind, Result, query};
 
 use super::super::{
     DurableTaskRefusal, DurableTaskScope, DurableTasks,
-    github::{BoundPr, LiveHead, StoredTarget, status::Snapshot},
-    row,
+    github::{BoundPr, Session, StoredTarget},
+    guard, row, transaction,
 };
-use super::recheck_commit::{block_waiting, wake_moved_head};
-use super::wait_recheck_delay;
-use super::wake::{HEARING, on_recheck};
+use super::recheck_commit::{Wake, block_waiting, wake_rechecked};
+use super::{recheck_prompt, wait_recheck_delay, wake::HEARING};
 
 const CONTEXT_RECHECK: &str = "recheck durable task wait";
 
@@ -26,51 +23,95 @@ const CONTEXT_RECHECK: &str = "recheck durable task wait";
 struct RecheckRow {
     workspace_id: Uuid7,
     fleet_id: Uuid7,
-    status: String,
     generation: i64,
     target: Json<StoredTarget>,
-    wait_expected_head: Option<String>,
-    wait_cancelled_at: Option<jiff_sqlx::Timestamp>,
+    sequence: i64,
+    observed_checks: Option<Json<Box<RawValue>>>,
 }
 
-/// Handles a claimed `wait_recheck` timer strictly out-of-transaction (`CNX`):
-/// 1. Short read acquires target & approved scope, then drops the DB connection.
-/// 2. Calls GitHub HTTP with zero database connection held.
-/// 3. Commits wake / head-move / block / sparse reschedule in a short transaction.
+#[derive(sqlx::FromRow)]
+pub(super) struct LockedWait {
+    pub(super) resource_version: i64,
+    pub(super) checks_current: bool,
+}
+
+#[derive(Debug)]
+pub(super) struct ActiveWait {
+    pub(super) scope: DurableTaskScope,
+    pub(super) task_id: Uuid7,
+    pub(super) target: BoundPr,
+    pub(super) generation: i64,
+    pub(super) sequence: i64,
+    pub(super) observed_checks: Option<Json<Box<RawValue>>>,
+}
+
+impl ActiveWait {
+    fn matches_timer(&self, timer: &ClaimedTimer) -> bool {
+        timer.timer_type == TimerType::WaitRecheck
+            && timer.workspace_id.as_ref() == Some(&self.scope.workspace_id)
+            && timer.fleet_id.as_ref() == Some(&self.scope.fleet_id)
+            && timer.durable_task_id.as_ref() == Some(&self.task_id)
+            && timer.prompt == recheck_prompt(self.sequence)
+    }
+
+    pub(super) async fn lock_on(&self, conn: &mut PgConnection) -> Result<Option<LockedWait>> {
+        guard::scope(conn, &self.scope).await?;
+        sqlx::query_as(include_str!("sql/lock_live_wait.sql"))
+            .bind(&self.task_id)
+            .bind(&self.scope.fleet_id)
+            .bind(&self.scope.workspace_id)
+            .bind(Json(&self.target))
+            .bind(self.generation)
+            .bind(self.sequence)
+            .bind(HEARING.as_slice())
+            .bind(&self.observed_checks)
+            .fetch_optional(conn)
+            .await
+            .map_err(query(CONTEXT_RECHECK))
+    }
+
+    pub(super) async fn update_checks_on(
+        &self,
+        conn: &mut PgConnection,
+        checks: &[DurableTaskCheck],
+    ) -> Result<()> {
+        sqlx::query(include_str!("sql/update_checks.sql"))
+            .bind(&self.task_id)
+            .bind(&self.target.head)
+            .bind(Json(checks))
+            .execute(conn)
+            .await
+            .map_err(query(CONTEXT_RECHECK))?;
+        Ok(())
+    }
+}
+
+/// A sparse timer belongs to one arming, even if its task waits again at the same head.
 pub(in crate::durable_task) async fn recheck_wait(
     tasks: &DurableTasks,
     timer: &ClaimedTimer,
 ) -> Result<TimerOutcome> {
     let Some(task_id) = timer.durable_task_id.as_ref() else {
-        cancel_timer_once(tasks, &timer.id).await?;
-        return Ok(TimerOutcome::CancelledRace);
+        return cancel_timer_once(tasks, &timer.id).await;
     };
     let Some(github) = tasks.dependencies.github.as_ref() else {
         return Ok(TimerOutcome::Fired);
     };
-    let Some((scope, generation, target)) = load_active_wait(tasks, task_id, &timer.id).await?
+    let Some(wait) = load_active_wait(tasks, task_id)
+        .await?
+        .filter(|wait| wait.matches_timer(timer))
     else {
-        return Ok(TimerOutcome::CancelledRace);
+        return cancel_timer_once(tasks, &timer.id).await;
     };
-
     let live = async {
-        let session = github.read_session_for_scope(&scope).await?;
-        recheck_with_session(
-            tasks,
-            &scope,
-            task_id,
-            &target,
-            generation,
-            &session,
-            Some(timer),
-        )
-        .await
+        let session = github.read_session_for_scope(&wait.scope).await?;
+        observe(tasks, &wait, &session, Some(timer)).await
     }
     .await;
     match live {
         Ok(outcome) => Ok(outcome),
         Err(fault) if is_invalid_target(&fault) => {
-            block_waiting(tasks, &scope, task_id, &target.head, "target_invalid").await
+            block_waiting(tasks, &wait, "target_invalid").await
         }
         Err(fault) => Err(fault),
     }
@@ -85,72 +126,58 @@ const fn is_invalid_target(fault: &crate::Error) -> bool {
     )
 }
 
-/// Reads live PR status & checks over an already-minted GitHub session and commits
-/// wake / head-move / block / sparse reschedule. Shared by immediate post-arm
-/// `PreparedReport::recheck` and sparse `wait_recheck` timers.
+/// The immediate post-arm read uses the original report's scope, PR and generation.
 pub(in crate::durable_task) async fn recheck_with_session(
     tasks: &DurableTasks,
     scope: &DurableTaskScope,
     task_id: &Uuid7,
     target: &BoundPr,
     generation: u64,
-    session: &super::super::github::Session<'_>,
+    session: &Session<'_>,
     timer: Option<&ClaimedTimer>,
 ) -> Result<TimerOutcome> {
-    let snapshot = session.status(target).await?;
-    let moved = if snapshot.open && snapshot.head != target.head {
-        target.live_head(session).await?
+    let Some(wait) = load_active_wait(tasks, task_id).await? else {
+        return Ok(TimerOutcome::CancelledRace);
+    };
+    if &wait.scope != scope
+        || &wait.target != target
+        || row::counter(wait.generation, "generation")? != generation
+        || timer.is_some_and(|timer| !wait.matches_timer(timer))
+    {
+        return Ok(TimerOutcome::CancelledRace);
+    }
+    observe(tasks, &wait, session, timer).await
+}
+
+async fn observe(
+    tasks: &DurableTasks,
+    wait: &ActiveWait,
+    session: &Session<'_>,
+    timer: Option<&ClaimedTimer>,
+) -> Result<TimerOutcome> {
+    let snapshot = session.status(&wait.target).await?;
+    if !snapshot.open {
+        return block_waiting(tasks, wait, "pr_closed").await;
+    }
+    let checks = if snapshot.head == wait.target.head {
+        if snapshot.wait_settled(&wait.target) {
+            return wake_rechecked(tasks, wait, Wake::Settled(&snapshot.checks), timer).await;
+        }
+        Some(snapshot.checks.as_slice())
     } else {
+        if let Some(live) = wait.target.live_head(session).await? {
+            return wake_rechecked(tasks, wait, Wake::Moved(&live), timer).await;
+        }
+        // The head reverted between reads. Never copy the other head's checks.
         None
     };
-    settle_recheck(
-        tasks,
-        scope,
-        task_id,
-        target,
-        generation,
-        &snapshot,
-        moved.as_ref(),
-        timer,
-    )
-    .await
+    if !keep_waiting(tasks, wait, checks).await? {
+        return Ok(TimerOutcome::CancelledRace);
+    }
+    Ok(reschedule(timer))
 }
 
-/// Reconciles an already-read post-arm `Snapshot` against `fleet.tasks`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shared out-of-tx commit helper for both post-arm recheck and timer recheck_wait"
-)]
-async fn settle_recheck(
-    tasks: &DurableTasks,
-    scope: &DurableTaskScope,
-    task_id: &Uuid7,
-    target: &BoundPr,
-    generation: u64,
-    snapshot: &Snapshot,
-    moved: Option<&LiveHead>,
-    timer: Option<&ClaimedTimer>,
-) -> Result<TimerOutcome> {
-    if !snapshot.open {
-        return block_waiting(tasks, scope, task_id, &target.head, "pr_closed").await;
-    }
-    if snapshot.head != target.head {
-        return match moved {
-            Some(live) => wake_moved_head(tasks, scope, task_id, target, live).await,
-            None => Ok(reschedule_or_fired(timer)),
-        };
-    }
-
-    update_wait_checks(tasks, task_id, &target.head, &snapshot.checks).await?;
-    if snapshot.wait_settled(target) {
-        let _woke = on_recheck(tasks, scope, task_id, target, generation).await?;
-        return Ok(TimerOutcome::Fired);
-    }
-
-    Ok(reschedule_or_fired(timer))
-}
-
-fn reschedule_or_fired(timer: Option<&ClaimedTimer>) -> TimerOutcome {
+pub(super) fn reschedule(timer: Option<&ClaimedTimer>) -> TimerOutcome {
     timer.map_or(TimerOutcome::Fired, |t| {
         TimerOutcome::RescheduleAt(clock::after(
             clock::now(),
@@ -159,59 +186,53 @@ fn reschedule_or_fired(timer: Option<&ClaimedTimer>) -> TimerOutcome {
     })
 }
 
-async fn load_active_wait(
+async fn keep_waiting(
     tasks: &DurableTasks,
-    task_id: &Uuid7,
-    timer_id: &Uuid7,
-) -> Result<Option<(DurableTaskScope, u64, BoundPr)>> {
+    wait: &ActiveWait,
+    checks: Option<&[DurableTaskCheck]>,
+) -> Result<bool> {
+    let mut conn = transaction::acquire(tasks.runs.pool()).await?;
+    let mut tx = transaction::begin(&mut conn).await?;
+    let current = wait.lock_on(&mut tx).await?;
+    if current.as_ref().is_some_and(|row| row.checks_current)
+        && let Some(checks) = checks
+    {
+        wait.update_checks_on(&mut tx, checks).await?;
+    }
+    tx.commit().await.map_err(query(CONTEXT_RECHECK))?;
+    transaction::recycle(conn);
+    Ok(current.is_some())
+}
+
+async fn load_active_wait(tasks: &DurableTasks, task_id: &Uuid7) -> Result<Option<ActiveWait>> {
     let mut conn = tasks.runs.pool().acquire().await?;
     let row: Option<RecheckRow> = sqlx::query_as(include_str!("sql/select_for_recheck.sql"))
         .bind(task_id)
+        .bind(HEARING.as_slice())
         .fetch_optional(&mut *conn)
         .await
         .map_err(query(CONTEXT_RECHECK))?;
     let Some(row) = row else {
-        let _ = TimerStore::cancel_by_id(&mut conn, timer_id).await?;
         return Ok(None);
     };
     let StoredTarget::ExistingPr(target) = row.target.0 else {
-        let _ = TimerStore::cancel_by_id(&mut conn, timer_id).await?;
         return Ok(None);
     };
-    let active = HEARING.contains(&row.status.as_str())
-        && row.wait_cancelled_at.is_none()
-        && row.wait_expected_head.as_deref() == Some(target.head.as_str());
-    if !active {
-        let _ = TimerStore::cancel_by_id(&mut conn, timer_id).await?;
-        return Ok(None);
-    }
-    let scope = DurableTaskScope {
-        workspace_id: row.workspace_id,
-        fleet_id: row.fleet_id,
-    };
-    let generation = row::counter(row.generation, "generation")?;
-    Ok(Some((scope, generation, target)))
+    Ok(Some(ActiveWait {
+        scope: DurableTaskScope {
+            workspace_id: row.workspace_id,
+            fleet_id: row.fleet_id,
+        },
+        task_id: task_id.clone(),
+        generation: row.generation,
+        sequence: row.sequence,
+        observed_checks: row.observed_checks,
+        target,
+    }))
 }
 
-async fn update_wait_checks(
-    tasks: &DurableTasks,
-    task_id: &Uuid7,
-    head_sha: &str,
-    checks: &[af_wire::durable_task::DurableTaskCheck],
-) -> Result<()> {
-    let mut conn = tasks.runs.pool().acquire().await?;
-    sqlx::query(include_str!("sql/update_checks.sql"))
-        .bind(task_id)
-        .bind(head_sha)
-        .bind(Json(checks))
-        .execute(&mut *conn)
-        .await
-        .map_err(query(CONTEXT_RECHECK))?;
-    Ok(())
-}
-
-async fn cancel_timer_once(tasks: &DurableTasks, timer_id: &Uuid7) -> Result<()> {
+async fn cancel_timer_once(tasks: &DurableTasks, timer_id: &Uuid7) -> Result<TimerOutcome> {
     let mut conn = tasks.runs.pool().acquire().await?;
     let _ = TimerStore::cancel_by_id(&mut conn, timer_id).await?;
-    Ok(())
+    Ok(TimerOutcome::CancelledRace)
 }

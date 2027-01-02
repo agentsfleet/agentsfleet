@@ -45,6 +45,10 @@ pub const fn wait_recheck_delay(fired_count: u32) -> Duration {
     Duration::from_secs(secs)
 }
 
+fn recheck_prompt(sequence: i64) -> String {
+    format!("wait_recheck:{sequence}")
+}
+
 pub(in crate::durable_task) async fn arm(
     connection: &mut PgConnection,
     entropy: &Entropy,
@@ -53,7 +57,7 @@ pub(in crate::durable_task) async fn arm(
     target: &BoundPr,
     dependency: &Snapshot,
 ) -> Result<()> {
-    let generation: i64 = sqlx::query_scalar(include_str!("sql/arm.sql"))
+    let wait_sequence: i64 = sqlx::query_scalar(include_str!("sql/arm.sql"))
         .bind(task)
         .bind(&target.head)
         .bind(Json(&dependency.checks))
@@ -62,7 +66,7 @@ pub(in crate::durable_task) async fn arm(
         .map_err(query("arm exact-head wait before releasing execution"))?;
     TimerStore::cancel_for_task_by_type(&mut *connection, task, TimerType::WaitRecheck).await?;
     let fire_at = clock::after(clock::now(), WAIT_RECHECK_INITIAL_DELAY);
-    let prompt = format!("wait_recheck:{generation}");
+    let prompt = recheck_prompt(wait_sequence);
     TimerStore::insert_on(
         &mut *connection,
         entropy,
@@ -87,7 +91,7 @@ pub(in crate::durable_task) async fn arm(
         },
     )
     .await?;
-    let (event, durable_task_id, wait_sequence) = (&"dt_wait_armed", task.as_str(), generation);
+    let (event, durable_task_id) = (&"dt_wait_armed", task.as_str());
     tracing::info!(event, durable_task_id, wait_sequence);
     Ok(())
 }

@@ -17,6 +17,7 @@ import { PulseIcon, CaretRightIcon } from "@phosphor-icons/react/ssr";
 import { compareNanos, formatDollars } from "@/lib/money";
 import type { TurnRow, TurnsPage } from "@/lib/api/turns";
 import { TURN_STATUS, senderLabelFor } from "@/lib/turns/turn-summary";
+import { answeredQuestions, gateLinks, historyStatus } from "@/lib/turns/turn-gate-state";
 import { MODEL_CHANGED_LABEL } from "@/lib/turns/turn-payload";
 import { EVENTS } from "@/lib/analytics/events";
 import { agentDisplayName } from "@/lib/fleets/agent-label";
@@ -49,8 +50,6 @@ const TURNS_EMPTY_DESCRIPTION = "Fleet activity appears here.";
 // An unknown figure renders a dash — never a fabricated zero.
 const VALUE_UNKNOWN = "—";
 const NULL_METRIC_SORT_VALUE = -1;
-// The summary tooltip carries more context than the 160-char preview, but a
-// multi-megabyte agent response must not ride into the DOM per row.
 const TOKEN_COUNT_FORMAT = new Intl.NumberFormat();
 const RUNS_PREFIX = "×";
 const RUNS_CLOSED_MARK = "▸";
@@ -63,23 +62,17 @@ const STATUS_VARIANT: Record<string, BadgeVariant> = {
   [TURN_STATUS.FLEET_ERROR]: "destructive",
   [TURN_STATUS.GATE_BLOCKED]: "amber",
   [TURN_STATUS.RECEIVED]: "cyan",
-  [TURN_STATUS.WAITING]: "amber",
   [TURN_STATUS.SLEEPING]: "default",
   [TURN_STATUS.RECORDED]: "default",
 };
 
-// The workspace turn feed in the standard table every sibling data surface
-// uses (API keys, secrets, runners, billing). One row per turn; the summary
-// column carries the response preview or the plain-language failure reason.
 function createTurnColumns(
   onInspect: (row: TurnRow) => void,
   runs: RunsColumn,
+  answered: ReadonlySet<string>,
 ): DataTableColumn<TurnRow>[] {
   return [
     {
-      // Leading column: which fleet, by the name it carries everywhere else.
-      // This printed `01a0…7b2a` — the durable id, correct and unreadable, and
-      // the same class of thing as a raw user subject in the Decided column.
       key: "fleet", primary: true,
       header: "Fleet",
       sortValue: (row) => agentDisplayName(row.fleet_id),
@@ -92,6 +85,14 @@ function createTurnColumns(
       sortValue: (row) => Date.parse(row.created_at),
       cell: (row) => <TurnTimeCell row={row} />,
     },
+    ...metricColumns(),
+    ...inspectionColumns(onInspect, answered),
+    ...activityColumns(runs),
+  ];
+}
+
+function metricColumns(): DataTableColumn<TurnRow>[] {
+  return [
     {
       key: "tokens",
       header: "Tokens",
@@ -133,24 +134,27 @@ function createTurnColumns(
         </DimmedWhenAbsent>
       ),
     },
+  ];
+}
+
+function inspectionColumns(
+  onInspect: (row: TurnRow) => void,
+  answered: ReadonlySet<string>,
+): DataTableColumn<TurnRow>[] {
+  const status = (row: TurnRow) => historyStatus(row, answered);
+  return [
     {
       key: "status",
       header: "Status",
-      sortValue: (row) => row.status,
+      sortValue: status,
       cell: (row) => (
         <Badge variant={STATUS_VARIANT[row.status] ?? "default"}>
-          {row.status}
+          {status(row)}
         </Badge>
       ),
     },
     {
-      // Inspect is the only place a failure is explained, deliberately. A
-      // Failure column here printed one sentence from `failure_label` and
-      // "No failure recorded" on every healthy row, while Status already
-      // flagged the failure and this dialog already showed that same sentence
-      // plus its recorded cause and the fix hint.
-      // Right-aligned: a row action aligns right in every table, and here it
-      // keeps its place after Status (docs/DESIGN_SYSTEM.md).
+      // Inspect carries the recorded cause and the fix hint.
       key: "details",
       header: "Details",
       numeric: true,
@@ -168,6 +172,11 @@ function createTurnColumns(
         </Button>
       ),
     },
+  ];
+}
+
+function activityColumns(runs: RunsColumn): DataTableColumn<TurnRow>[] {
+  return [
     {
       key: "actor",
       header: "Actor",
@@ -183,12 +192,7 @@ function createTurnColumns(
       cell: (row) => row.event_type === EVENTS.model_changed ? MODEL_CHANGED_LABEL : row.event_type,
     },
     {
-      // Trailing column: how many consecutive identical deliveries this row
-      // stands for. Blank for a row that stands only for itself, so the eye
-      // catches the repeats rather than a column of "×1". It closes the row
-      // because the figures an operator scans for — time, tokens, duration,
-      // cost — belong beside the fleet, not behind a repeat count. A count, so
-      // it aligns right.
+      // Only repeated deliveries need a count.
       key: "runs",
       header: "Runs",
       numeric: true,
@@ -198,18 +202,10 @@ function createTurnColumns(
   ];
 }
 
-export function TurnsList({ initial, pageSize, fleetId }: TurnsListProps) {
-  const [selected, setSelected] = useState<TurnRow | null>(null);
+// Runs of the same failure collapse to their first row within this page.
+function useTurnGroups(rows: TurnRow[]) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
-
-  // The page lives in the URL; the Server Component above already fetched it.
-  // Nothing is fetched here, so there is no client cache to fall out of sync
-  // and no error state of its own — a failed page is the server's to report.
-  const feed = useUrlCursorPages(initial.next_cursor, pageSize);
-
-  // Runs of the same failure collapse to their first row. Page-local by
-  // construction: this only ever sees the rows the server returned.
-  const entries = useMemo(() => groupTurnRows(initial.items), [initial.items]);
+  const entries = useMemo(() => groupTurnRows(rows), [rows]);
   const items = useMemo(
     () =>
       entries.flatMap((entry) =>
@@ -236,11 +232,18 @@ export function TurnsList({ initial, pageSize, fleetId }: TurnsListProps) {
         }),
     };
   }, [entries, opened]);
+  return {items, runs};
+}
 
+export function TurnsList({ initial, pageSize, fleetId }: TurnsListProps) {
+  const [selected, setSelected] = useState<TurnRow | null>(null);
+  const feed = useUrlCursorPages(initial.next_cursor, pageSize);
+  const {items, runs} = useTurnGroups(initial.items);
+  const answered = useMemo(() => answeredQuestions(initial.items.map(gateLinks)), [initial.items]);
   const columns = useMemo(() => {
-    const all = createTurnColumns(setSelected, runs);
+    const all = createTurnColumns(setSelected, runs, answered);
     return fleetId ? all.filter((column) => column.key !== "fleet") : all;
-  }, [fleetId, runs]);
+  }, [fleetId, runs, answered]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -270,7 +273,7 @@ export function TurnsList({ initial, pageSize, fleetId }: TurnsListProps) {
           />
         }
       />
-      {selected && <TurnDetailsDialog row={selected} onOpenChange={() => setSelected(null)} />}
+      {selected && <TurnDetailsDialog row={selected} answered={answered} onOpenChange={() => setSelected(null)} />}
     </div>
   );
 }

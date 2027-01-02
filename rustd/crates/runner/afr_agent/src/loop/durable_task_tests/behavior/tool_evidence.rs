@@ -123,7 +123,7 @@ async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying
             {"role":"assistant", "text":"", "calls":[{"call_id":"write", "name":"memory_store", "arguments":{"key":"count-to-three", "content":"three"}}]},
             {"role":"tool", "call_id":"write", "name":"memory_store", "output":"stored count-to-three"},
             {"role":"assistant", "text":"", "calls":[]},
-            {"role":"user", "text":"[Source: harness]\nThe accepted task goal remains incomplete. Continue the next bounded action group using the current evidence."},
+            {"role":"user", "text":"[Source: harness]\nThe accepted task goal remains incomplete. Gather new evidence for the unmet statements before answering again. Read back the result or run the relevant check. Identify a missing prerequisite if you cannot verify it. Unmet statements: verified"},
             {"role":"assistant", "text":"", "calls":[{"call_id":"read", "name":"memory_recall", "arguments":{"query":"count-to-three"}}]},
             {"role":"tool", "call_id":"read", "name":"memory_recall", "output":"count-to-three (note): three"}
         ])

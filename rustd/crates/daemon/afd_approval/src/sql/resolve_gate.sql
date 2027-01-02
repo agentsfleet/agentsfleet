@@ -41,7 +41,7 @@ WITH fleet AS MATERIALIZED (
     AND NOT EXISTS (SELECT 1 FROM fleet.fleets z
                      WHERE z.id = fleet.approvals.fleet_id AND z.status = $8)
   RETURNING id, action_id, workspace_id, fleet_id, resource_namespace, resource_name,
-            status, resolved_at, resolution, detail, approval_type, turn_id
+            status, resolved_at, resolution, detail, approval_type, turn_id, created_at
 ), lifted AS (
   DELETE FROM fleet.access_restrictions ar
   USING resolved r
@@ -53,10 +53,21 @@ WITH fleet AS MATERIALIZED (
   RETURNING ar.id
 )
 
+-- A re-raised action can move several cards. Check the entire update against
+-- the same representative a replay reads, before the caller commits it.
 SELECT id AS gate_id, action_id, workspace_id,
        fleet_id, status, resolved_at, resolution, detail, turn_id, approval_type,
+       EXISTS (SELECT 1 FROM resolved r
+               WHERE (r.approval_type, r.resource_namespace, r.resource_name)
+                 IS DISTINCT FROM (resolved.approval_type, resolved.resource_namespace,
+                                   resolved.resource_name)) AS gate_conflict,
+       EXISTS (SELECT 1 FROM resolved r
+               WHERE (r.workspace_id, r.fleet_id, r.turn_id)
+                 IS DISTINCT FROM (resolved.workspace_id, resolved.fleet_id,
+                                   resolved.turn_id)) AS turn_conflict,
        (SELECT COUNT(*) FROM fleet.approvals g
          WHERE g.fleet_id = resolved.fleet_id AND g.resolved_at IS NULL
            AND g.id NOT IN (SELECT id FROM resolved)
            AND (SELECT COUNT(*) FROM lifted) >= 0) AS pending_approvals
 FROM resolved
+ORDER BY created_at DESC, id DESC LIMIT 1

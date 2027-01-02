@@ -5,6 +5,8 @@ import type { ThreadMessageLike } from "@assistant-ui/react";
 
 import { ENTRY_KIND, groupThreadTurns, type ThreadEntry } from "@/lib/turns/turn-grouping";
 import { FLEET_ACTIVITY } from "@/lib/turns/fleet-activity";
+import { answeredQuestions } from "@/lib/turns/turn-gate-state";
+import { OUTCOME } from "@/lib/turns/turn-summary";
 import { SAVE_NOTICE_RESUMED_META } from "@/lib/turns/turn-save-notices";
 import { AGENTSFLEET_TURN_STATUS, type FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import { toReplyMessage } from "../../activity/replies/fleetReplyMessage";
@@ -85,6 +87,7 @@ export function useFleetThreadEntries(
 
 type Projection = {
   turns: FleetTurn[];
+  answers: Map<FleetTurn, FleetTurn>;
   grouped: ThreadEntry[];
   triggers: Map<string, TriggerEntry>;
   entries: FleetThreadEntry[];
@@ -105,15 +108,30 @@ function projectTurns(turns: FleetTurn[], prior: Projection | null, convert: (tu
     if (pair[0]?.kind === SPLIT.TRIGGER && pair[0] === prior.entries.at(-2) && pair[1]?.kind === SPLIT.REPLY) {
       const entries = prior.entries.slice();
       entries[entries.length - 1] = pair[1];
-      return {turns, entries, grouped: prior.grouped.with(-1, entry), triggers: prior.triggers};
+      return {...prior, turns, entries, grouped: prior.grouped.with(-1, entry)};
     }
   }
-  const grouped = groupThreadTurns(turns, prior?.grouped);
+  const answers = new Map<FleetTurn, FleetTurn>();
+  const grouped = groupThreadTurns(presentAnswers(turns, answers, prior), prior?.grouped);
   const triggers = new Map<string, TriggerEntry>();
   const held = prior?.triggers ?? triggers;
   const entries = grouped.flatMap(entry => expandedOnce(entry, held, convert));
   for (const entry of entries) if (entry.kind === SPLIT.TRIGGER) triggers.set(entry.key, entry);
-  return {turns, grouped, triggers, entries};
+  return {turns, answers, grouped, triggers, entries};
+}
+
+// Keep the stream immutable. Reuse the same displayed question while its
+// answer is present so a later chunk doesn't repaint the settled history.
+function presentAnswers(turns: FleetTurn[], answers: Map<FleetTurn, FleetTurn>, prior: Projection | null): FleetTurn[] {
+  const answered = answeredQuestions(turns);
+  if (!answered.size) return turns;
+  return turns.map(turn => {
+    if (!turn.questionKey || !answered.has(turn.questionKey)
+        || turn.status !== AGENTSFLEET_TURN_STATUS.WAITING || turn.failureLabel) return turn;
+    const shown = prior?.answers.get(turn) ?? {...turn, outcome: OUTCOME.ANSWERED};
+    answers.set(turn, shown);
+    return shown;
+  });
 }
 
 // The expansion of each grouped entry, kept for as long as that entry object

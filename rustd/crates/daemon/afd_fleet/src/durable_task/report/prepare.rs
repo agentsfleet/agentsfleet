@@ -34,7 +34,7 @@ pub(super) async fn prepare(
         }
     };
     let Some((dependency, reader)) =
-        resolve_wait_dependency(tasks, run, input, &owned, target.as_ref()).await
+        resolve_dependency(tasks, run, input, &owned, target.as_ref()).await
     else {
         return Ok(None);
     };
@@ -58,20 +58,20 @@ pub(super) async fn prepare(
     }))
 }
 
-/// Only `Waiting` reads the bound pull-request head and arms a check wait;
-/// `Blocked` and `Complete` proceed unarmed. Returns `None` if a `Waiting`
-/// report cannot read a live head to arm on.
-async fn resolve_wait_dependency(
+/// Waits observe wake conditions. A bound completion also has to exclude
+/// failures on the current commit. Both reads precede the ledger transaction.
+async fn resolve_dependency(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     input: &DurableTaskReport,
     owned: &execution::Owned,
     target: Option<&BoundPr>,
 ) -> Option<(Option<Snapshot>, Option<Reader>)> {
-    if input.disposition != DurableTaskDisposition::Waiting {
+    let completing = input.disposition == DurableTaskDisposition::Complete && target.is_some();
+    if !completing && input.disposition != DurableTaskDisposition::Waiting {
         return Some((None, None));
     }
-    let (evidence, reader) = read_dependency(tasks, run, owned, target?).await?;
+    let (evidence, reader) = read_dependency(tasks, run, owned, target?, completing).await?;
     Some((Some(evidence), reader))
 }
 
@@ -219,6 +219,7 @@ async fn read_dependency(
     run: DurableTaskRun<'_>,
     owned: &execution::Owned,
     target: &BoundPr,
+    completing: bool,
 ) -> Option<(Snapshot, Option<Reader>)> {
     let github = tasks.dependencies.github.as_ref()?;
     let session = match github.read_session(run).await {
@@ -235,7 +236,13 @@ async fn read_dependency(
         .current
         .run_expires_at
         .min(owned.current.thread_expires_at);
-    match session.with_deadline(deadline).status(target).await {
+    let session = session.with_deadline(deadline);
+    let status = if completing {
+        session.completion_status(target).await
+    } else {
+        session.status(target).await
+    };
+    match status {
         Ok(evidence) => Some((evidence, reader)),
         Err(fault) => {
             tracing::warn!(event = "dt_report_dependency_unavailable", run_id = run.run_id.as_str(), error_code = %fault.code());

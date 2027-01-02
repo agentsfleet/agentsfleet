@@ -155,6 +155,9 @@ impl Catalog {
         ceiling: usize,
     ) -> Result<Self> {
         self.close_file()?;
+        // A delta can escape through a link it inherited. Rebase passes
+        // the merged tree here even when it eventually writes a delta.
+        super::links::validate_entries(self.entries.values())?;
         self.view = View::of(&self);
         self.count();
         for path in base_paths {
