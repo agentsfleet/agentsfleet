@@ -1,0 +1,183 @@
+# M275_001: Verify durable task outcomes
+
+**Prototype:** v2.0.0
+**Milestone:** M275
+**Workstream:** 001
+**Date:** Jan 02, 2027
+**Status:** IN_PROGRESS
+**Priority:** P1, tasks lose progress or stop with unclear evidence.
+**Categories:** API, DOCS, UI
+**Batch:** B1, one coordinated change
+**Depends on:** none
+**Provenance:** agent-generated from the approved durable task audit
+**Canonical architecture:** `docs/architecture/durable_task_readiness.md` §Proposed ownership
+
+## Intent
+
+**Goal:** A task resumes from one answered question and finishes only with current evidence.
+**Problem:** A question can look pending after its answer, and a saved file can disagree with a completion report.
+**Solution summary:** Store the answer with its continuation, preserve safe guest links and check completion against the recorded assessment and save.
+**Design flow:** Incoming resolution or report → lock scope → verify and write → publish after commit → display the recorded outcome.
+
+## PR Intent & comprehension handshake
+
+- **PR title (eventual):** Preserve durable task evidence across questions and checkpoints
+- **Intent (one sentence):** Keep verified work accessible and show which questions still require action.
+- **Authoring handshake:** Implement targeted safeguards in the audit branch with regressions and an additive schema.
+- **ASSUMPTIONS I'M MAKING** Existing valid clients and saves keep working. The hosted soak needs a separate deployed environment.
+- **Implementer handshake:** The one approved branch carries the audit, fixes and tests. No live deployment.
+
+## Implementing agent — read these first
+
+1. `docs/architecture/durable_task_readiness.md` — evidence limits and adversarial cases
+2. `rustd/crates/daemon/afd_fleet/src/durable_task/report/evidence.rs` — settlement boundary
+3. `rustd/crates/daemon/afd_approval/src/inbox/resolve/stood.rs` — transactional resolution
+4. `rustd/crates/runner/afr_supervisor/src/recovery/links.rs` — link containment
+5. `ui/packages/app/lib/turns/turn-summary.ts` — history captions
+
+## Files Changed (blast radius)
+
+| File | Action | Why |
+|---|---|---|
+| `./VERSION` | EDIT | Release metadata |
+| `cli/package.json` | EDIT | CLI release metadata |
+| `rustd/Cargo.toml` | EDIT | Rust release metadata |
+| `rustd/Cargo.lock` | EDIT | Rust package versions |
+| `docs/architecture/README.md` | EDIT | Architecture index |
+| `docs/architecture/durable_task_readiness.md` | EDIT | Audit and decisions |
+| `docs/architecture/durable_tasks.md` | EDIT | Execution and stop policy |
+| `docs/architecture/checkpoints.md` | EDIT | Link handling |
+| `docs/architecture/config_reference.md` | EDIT | Progress rules |
+| `rustd/crates/runner/afr_supervisor/src/recovery/{catalog/scan,catalog/mod,links,source/mod,catalog_read_tests,tests/restore/success}.rs` | EDIT | Safe guest links and graph tests |
+| `rustd/crates/daemon/afd_approval/src/inbox/resolve/{mod,stood}.rs` | EDIT | Single transaction for answer admission |
+| `rustd/crates/daemon/afd_approval/src/restriction.rs` | EDIT | Access restoration |
+| `rustd/crates/daemon/afd_approval/src/sql/{lock_gate_fleet_thread,lock_fleet_thread}.sql` | EDIT | Acquire the correct lock |
+| `rustd/crates/daemon/afd_turns/src/{lib,stage/mod}.rs` | EDIT | Stage the accessible successor |
+| `rustd/crates/daemon/afd_approval/tests/test_integration_{inbox_continuation,access_restrictions}.rs` | EDIT | Crash and duplicate answer cases |
+| `ui/packages/app/components/domain/turns/{TurnsList,TurnDetailsDialog}.tsx` | EDIT | Show historical question state |
+| `ui/packages/app/components/domain/conversation/thread/useFleetThreadEntries*` | EDIT | Render answered entries with scope |
+| `ui/packages/app/lib/turns/turn-{gate-state,summary}*.ts` | EDIT | Project historical answers and test identity |
+| `ui/packages/app/tests/{turn-details-dialog,turns-list}.test.tsx` | EDIT | Test the displayed answer state |
+| `rustd/crates/daemon/afd_db/schema/20270102050000_fleet_task_assessments.sql` | CREATE | Store evidence references per accepted outcome |
+| `rustd/crates/daemon/afd_db/src/migration.rs` | EDIT | Register the additive migration |
+| `rustd/crates/daemon/afd_db/tests/*` | EDIT | Validate migrations |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/report/` | EDIT | Guard last save and record evidence |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/decision/authorize.rs` | EDIT | Retain the assessed call on escalation |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/github/status.rs` | EDIT | Check pull request status observations |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/accept/` | EDIT | Check objective acceptance |
+| `rustd/crates/daemon/afd_fleet/tests/test_integration_durable_tasks/` | EDIT | Test checkpoint, decision and concurrent task settlement |
+| `rustd/crates/protocol/af_wire/src/decision/goal.rs` | EDIT | Represent the repeated unmet stop cause |
+| `rustd/crates/runner/afr_agent/src/loop/durable_task*.rs` | EDIT | Retain evidence and request missing proof |
+| `rustd/crates/runner/afr_agent/src/decision/goal.rs` | EDIT | Keep assessed statement evidence |
+| `rustd/crates/runner/afr_agent/tests/` | EDIT | Test unmet goal recovery |
+| `rustd/crates/runner/afr_tools/src/verbs/tasks/` | EDIT | Require observable completion tests |
+| `rustd/crates/runner/afr_tools/tests/` | EDIT | Exercise the task tool |
+| `rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs` | EDIT | Check final save report handoff |
+| `docs/v2/active/M275_001_P1_API_DOCS_UI_VERIFY_DURABLE_TASK_OUTCOMES.md` | CREATE | Record and close the reviewed plan |
+
+## Applicable Rules
+
+- **tests.md** — TEST-REDGREEN, TEST-OUTCOME, TCF
+- **domains/architecture.md** — ARCH-LAND, ARCH-GROUND
+- **domains/sql.md** — SQL migration and transaction rules
+- **docs.md** — DOC-S6, DOC-02
+
+## Applicable Gates
+
+| Gate | Fires? | Satisfaction strategy |
+|---|---|---|
+| orly gate work | yes | Keep all edits scoped |
+| orly gate pr | yes | Run repository checks with an independent review |
+| File and function length | yes | Put independent helpers in their owning modules |
+
+## Prior-Art / Reference Implementations
+
+- **Reference:** `rustd/crates/daemon/afd_fleet/src/durable_task/report/checkpoint.sql` checks the reported save against the run and its cursors.
+- **Reference:** `rustd/crates/daemon/afd_turns/src/stage/mod.rs` stages work on the caller's transaction.
+
+## Sections (implementation slices)
+
+### §1 — Preserve one continuation
+
+- **Dimension 1.1** — Deliver an answer once across replay and rollback → Test `answer_is_atomic_with_continuation` (integration).
+- **Dimension 1.2** — Distinguish pending from history → Test `links answers to their exact waiting turn` (unit).
+
+### §2 — Restore safe workspace links
+
+- **Dimension 2.1** — Capture guest links without accepting escapes → Test `workspace_links_survive_restore` (unit).
+
+### §3 — Bind the outcome to the evidence
+
+- **Dimension 3.1** — Reject stale proof → Test `completion_rejects_a_replaced_save` (integration).
+- **Dimension 3.2** — Keep an attributable no-progress stop → Test `unmet_streak_escalates_on_second_repeat_and_resets_on_change` (unit).
+- **Dimension 3.3** — Require an observable criterion → Test `rejects_circular_completion_statements` (unit).
+
+## Interfaces
+
+Preserve wire shapes. Store only the identities needed to reconstruct the assessment.
+Each operation checks the same task, run and current version before writing.
+
+## Failure Modes
+
+| Mode | Kind | Cause | Handling | Test |
+|---|---|---|---|---|
+| Lost answer | failure | Admission failed | Roll back the resolution | `answer_is_atomic_with_continuation` |
+| Link escape | security | Malformed link | Reject before upload | `workspace_links_survive_restore` |
+| Stale proof | failure | The saved version moved | Refuse completion | `completion_rejects_a_replaced_save` |
+| Repeated question | failure | A history row has no proof | Show neutral history | `links answers to their exact waiting turn` |
+
+## Invariants
+
+1. A denied request confers no authority.
+2. A saved link cannot escape the guest workspace.
+3. A stale report cannot replace the current decision.
+
+## Metrics & Observability
+
+Keep task, decision and checkpoint identities together under the task boundary.
+Keep private evidence, answers and user paths out of telemetry.
+
+## Acceptance Rubric (single scoring surface)
+
+| # | Criterion | Verify | Expected | Priority | Graded |
+|---|---|---|---|---|---|
+| R1 | Safe recovery and current settlement | `make test-integration` | exit 0 | P0 | |
+| R2 | Runner and history tests | `make test-unit` | exit 0 | P0 | |
+| S1 | Source and format | `make lint-all` | exit 0 | P0 | |
+| S2 | Synchronized version | `make check-version` | exit 0 | P0 | |
+| S3 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+
+### Behaviour evals
+
+Repeat a file task, a denied gate, a duplicate answer and a missing proof in a dedicated hosted soak after deployment.
+
+## Dead Code Sweep
+
+Check the former split answer path, the history-only amber caption and any removed helpers.
+
+## Out of Scope
+
+No deployment or new model vendor. No reset of active tasks or checkpoint history.
+
+## Product Clarity (authoring record)
+
+1. **Successful user moment** — Read saved work and answer a question once.
+2. **Preserved user behaviour** — Existing task controls still work.
+3. **Optimal-way check** — Verify before settling.
+4. **Rebuild-vs-iterate** — Keep task identities and tighten ownership.
+5. **What we build** — Scoped decisions, transactional delivery, link recovery and truthful history.
+6. **What we do NOT build** — A second scheduler.
+7. **Fit with existing features** — Preserve tenant separation and replay.
+8. **Surface order** — Shared daemon followed by the browser.
+9. **Dashboard restraint** — Only a current pending decision requests attention.
+10. **Confused-user next step** — Review unmet evidence and steer the task.
+
+## Decomposition & alternatives (patch vs refactor)
+
+The owner chose targeted changes over a replacement. The current task and turn owners already hold the required locks.
+
+## Discovery (consult log)
+
+> Yes, implement the targeted fixes with schema changes and regression tests in this PR.
+
+The owner requested one PR. The approved audit carries the option comparison and counterexamples.
