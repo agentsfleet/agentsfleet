@@ -323,8 +323,8 @@ If the provider rotated the token before the crash and the new token was lost, c
 - A redelivery returns `replayed` for fleets that already have a turn. Only fleets missing a turn get a new one.
 - The GitHub App ignores `deployment_status`. Events on a repair branch cannot start another investigation. Check results can still reach a waiting task.
 - Zoho Desk, Jira and Linear can send supported events to subscribed fleets. Each fleet can reply on the original ticket or issue.
-- The read-only token requests only permissions the installation holds. Reading annotations needs **Checks** (`checks`).
-  Durable tasks also read **Commit statuses** (`statuses`) on the pull request head.
+- The read-only token requests only permissions the installation holds.
+  Durable tasks need **Checks** (`checks`) for runs and annotations and **Commit statuses** (`statuses`) for legacy results.
   [Verify each installation before rollout](../../playbooks/operations/github_app_registration/001_playbook.md#upgrade-existing-installations) to avoid 403 responses on private repositories.
 - The daemon can send replies to GitHub pull requests and issue comments. A `workflow_run` event has no automatic reply destination.
 
