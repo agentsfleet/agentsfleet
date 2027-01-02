@@ -137,7 +137,7 @@ async fn publication_join_measures_only_the_remaining_wait() {
     let late = Duration::from_millis(75);
     for (publish, work, ended, expected) in [
         (early, late, None, Duration::ZERO),
-        (late, early, None, late - early),
+        (late, early, None, Duration::from_millis(55)),
         (late, early, Some(()), late),
     ] {
         let mut working = std::pin::pin!(sleep(work));
